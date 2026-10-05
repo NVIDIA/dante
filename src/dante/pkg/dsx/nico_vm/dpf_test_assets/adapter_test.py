@@ -167,7 +167,12 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
         self.assertEqual(stack["version"], "0.5")
         self.assertEqual(len(stack["devices"]), 6)
-        self.assertEqual(len(stack["vms"]["nico-local-dpf-tor"]["nics"]), 6)
+        tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
+        self.assertEqual(tor_nics, [
+            {"network": f"nico-local-dpf-uplink-{number}{suffix}",
+             "mac": f"52:54:00:30:00:{number + offset:02x}"}
+            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 4)
+        ] + [{"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"}])
         for definition in stack["devices"].values():
             build = Path(definition["build"])
             self.assertTrue(build.is_dir())
@@ -330,7 +335,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.addCleanup(self.temporary.cleanup)
         self.runtime = Path(self.temporary.name).resolve() / "runtime"
         self.runtime.mkdir()
-        self.config = dict(working_directory="/home/test/vm", source_path=str(Path(self.temporary.name).resolve()/"nico"),
+        self.config = dict(working_directory=str(Path(self.temporary.name).resolve()/"vm"), source_path=str(Path(self.temporary.name).resolve()/"nico"),
             kubeconfig_path="/home/test/.kube/config", kubectl_path="/snap/microk8s/current/kubectl",
             registry="192.0.2.1:5000/team/nico", image_tag="example-v1", chart_version="0.2.1+build.3",
             scout_binary_path="/home/test/source with spaces/forge-scout", cni_artifacts_directory="",
@@ -966,6 +971,14 @@ elif tool=='vm':
                              "examples/nico-local-dpf/src/hbn-chart/tools/publish.sh",
                              "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
                     (source/name).write_text("#!/bin/sh\nexit 0\n")
+                # This test observes architecture routing; cache transport has a
+                # separate behavioral fixture in artifact_cache_test.py.
+                (source/"dante/helper-cache.sh").write_text("""dante_vm_build_helper() {
+  local arch=$1 output=$2 package=$3
+  GOARCH="$arch" go build -o "$output" "$package"
+  chmod 0755 "$output"
+}
+""")
                 bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
                 bmc.parent.mkdir(parents=True, exist_ok=True)
                 bmc.write_text("#!/bin/sh\nexit 0\n")
@@ -1135,6 +1148,20 @@ exec bash "$@"
         _, third = configure.bind_artifact_cache(third_runtime, snapshot, self.config)
         self.assertNotEqual(second, third)
         self.assertEqual((third_runtime/"mkosi-cache/download.deb").read_text(), "package cache")
+
+    def test_completed_cni_package_cannot_hide_changed_registry_inputs(self):
+        configure = module("configure")
+        with mock.patch.dict(os.environ, {"DANTE_DPF_CNI_CACHE_IMAGE": "nvcr.io/org/team/cni:inputs-old"}):
+            _, first = configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        (first / "cni").mkdir()
+        (first / "cni/.complete").touch()
+        second_runtime = self.runtime.parent / "second-runtime"
+        second_runtime.mkdir()
+        with mock.patch.dict(os.environ, {"DANTE_DPF_CNI_CACHE_IMAGE": "nvcr.io/org/team/cni:inputs-current"}):
+            _, second = configure.bind_artifact_cache(second_runtime, SNAPSHOT, self.config)
+        self.assertNotEqual(first, second)
+        self.assertTrue((first / "cni/.complete").exists())
+        self.assertFalse((second_runtime / "cni/.complete").exists())
 
     def test_cache_rejects_unowned_directories_and_redirected_links(self):
         configure = module("configure")

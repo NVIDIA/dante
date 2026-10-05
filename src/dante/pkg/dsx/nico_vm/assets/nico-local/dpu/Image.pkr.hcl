@@ -89,7 +89,7 @@ source "qemu" "dpu" {
   ssh_username         = "vm"
   ssh_private_key_file = var.vm_ssh_private_key_file
   ssh_timeout          = "30m"
-  shutdown_command     = "sudo shutdown -P now"
+  shutdown_command     = "sudo sh -c 'rm -f /home/vm/.ssh/authorized_keys; shutdown -P now'"
   cd_label             = "CIDATA"
   cd_content = {
     "meta-data" = "instance-id: vm-dpu\nlocal-hostname: dpu\n"
@@ -123,6 +123,19 @@ build {
       set -eu
       trap 'printf "%s\\n" "VM-BEHAVIORAL-DPU/1 ERROR" >/dev/ttyAMA0' EXIT
       . /etc/vm/environment
+      # A published disk never retains its builder's SSH authorization.
+      if [ -n "$${VM_SSH_AUTHORIZED_KEY:-}" ]; then
+        case "$VM_SSH_AUTHORIZED_KEY" in
+          ssh-ed25519\ *) ;;
+          *) echo "VM_SSH_AUTHORIZED_KEY must be an Ed25519 SSH public key" >&2; exit 1 ;;
+        esac
+        install -d -o vm -g vm -m 0700 /home/vm/.ssh
+        key_file=$(mktemp /home/vm/.ssh/.authorized_keys.XXXXXX)
+        printf '%s\n' "$VM_SSH_AUTHORIZED_KEY" >"$key_file"
+        chown vm:vm "$key_file"
+        chmod 0600 "$key_file"
+        mv "$key_file" /home/vm/.ssh/authorized_keys
+      fi
       . /usr/local/libexec/vm-machine-interface-id
 
       : "$${DPU_HOST_MAC:?DPU_HOST_MAC is required}"
@@ -524,4 +537,12 @@ locals {
   vm_memory_mib = "4096"
   vm_ssh_user   = "vm"
   vm_probes     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-behavioral-dpu-ready"], attempts = 100, interval = "2s", timeout = "3s" } })
+}
+
+locals {
+  vm_ssh_identity = "instance"
+}
+
+locals {
+  vm_cache_ignore_variables = jsonencode(["nico_dpu_serial_log"])
 }

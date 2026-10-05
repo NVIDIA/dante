@@ -110,7 +110,7 @@ source "qemu" "bmc" {
   ssh_username         = "vm"
   ssh_private_key_file = var.vm_ssh_private_key_file
   ssh_timeout          = "10m"
-  shutdown_command     = "sudo shutdown -P now"
+  shutdown_command     = "sudo sh -c 'rm -f /home/vm/.ssh/authorized_keys; shutdown -P now'"
   cd_label             = "cidata"
   cd_content = {
     "meta-data" = "instance-id: vm-nico-local-bmc-image\nlocal-hostname: nico-local-bmc\n"
@@ -205,4 +205,8 @@ locals {
   vm_memory_mib = "1024"
   vm_ssh_user   = "vm"
   vm_probes     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-nico-bmc-ready"], attempts = 100, interval = "4s", timeout = "3s" } })
+}
+
+locals {
+  vm_ssh_identity = "instance"
 }

@@ -819,6 +819,10 @@ def cached_command(args):
     if not indexes or any(flag_enabled(args, flag) for flag in ("--help", "-h")):
         return args
     operation = args[indexes[0]]
+    # Helmfile can use Helm's historical fetch alias for OCI chart downloads.
+    # Keep the original argv intact for a genuine cache-miss fallback.
+    if operation == "fetch":
+        operation = "pull"
     indexes = indexes[1:]
     if operation == "repo" and defer_repository(args):
         return None

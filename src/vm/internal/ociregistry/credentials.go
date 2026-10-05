@@ -164,6 +164,10 @@ type StoreKeychain struct {
 }
 
 func (k StoreKeychain) Resolve(resource authn.Resource) (authn.Authenticator, error) {
+	return k.ResolveContext(context.Background(), resource)
+}
+
+func (k StoreKeychain) ResolveContext(ctx context.Context, resource authn.Resource) (authn.Authenticator, error) {
 	credential, ok, err := k.Store.Load(resource.RegistryStr())
 	if err != nil {
 		return nil, err
@@ -172,7 +176,7 @@ func (k StoreKeychain) Resolve(resource authn.Resource) (authn.Authenticator, er
 		return authn.FromConfig(authn.AuthConfig{Username: credential.Username, Password: credential.Secret}), nil
 	}
 	if k.Fallback != nil {
-		return k.Fallback.Resolve(resource)
+		return authn.Resolve(ctx, k.Fallback, resource)
 	}
 	return authn.Anonymous, nil
 }

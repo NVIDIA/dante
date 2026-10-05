@@ -15,8 +15,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	"github.com/nvidia/dante/src/vm/internal/clients/deviceregistry"
 	"github.com/nvidia/dante/src/vm/internal/clients/godevice"
 	"github.com/nvidia/dante/src/vm/internal/deviceartifact"
@@ -42,6 +42,7 @@ type Compiler interface {
 }
 
 type Service struct {
+	Cache    artifactcache.Config
 	Store    *state.Store
 	Registry Registry
 	Compiler Compiler
@@ -49,11 +50,7 @@ type Service struct {
 }
 
 func New(store *state.Store) (*Service, error) {
-	credentials, err := ociregistry.DefaultCredentialStore()
-	if err != nil {
-		return nil, localError("device registry credentials cannot be located", "", err)
-	}
-	return &Service{Store: store, Platform: HostPlatform(), Compiler: godevice.Compiler{Resolve: gotoolchain.Resolve}, Registry: deviceregistry.Client{Keychain: ociregistry.StoreKeychain{Store: credentials, Fallback: authn.DefaultKeychain}}}, nil
+	return &Service{Store: store, Platform: HostPlatform(), Compiler: godevice.Compiler{Resolve: gotoolchain.Resolve}, Registry: deviceregistry.Client{Keychain: ociregistry.RequestKeychain{}}}, nil
 }
 
 // HostPlatform is the portable package baseline for this host's CPU architecture.

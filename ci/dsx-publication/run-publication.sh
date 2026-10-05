@@ -142,6 +142,9 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
   # shellcheck source=ci/dsx-publication/prepare-builder.sh
   source "$script_dir/prepare-builder.sh"
+  if [[ $mode == images ]]; then
+    prepare_vm_binary "$source_dir" "$run_dir"
+  fi
   architecture=arm64
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"

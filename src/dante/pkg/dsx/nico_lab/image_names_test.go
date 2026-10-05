@@ -5,6 +5,7 @@ package nico_lab
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
@@ -38,7 +39,7 @@ func TestRequiredImagePlatformsMatchSourceTargets(t *testing.T) {
 
 func TestImageInventoryUsesSourceRepositoryNames(t *testing.T) {
 	for _, dpf := range []bool{false, true} {
-		req := BuildImagesRequest{Target: "images-all", DPFEnabled: dpf, IncludeMachineATron: true, Architecture: "arm64", Registry: "localhost:5000/build", Tag: "source", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+		req := BuildImagesRequest{Target: "images-all", DPFEnabled: dpf, SourceRevision: strings.Repeat("a", 40), IncludeMachineATron: true, Architecture: "arm64", Registry: "localhost:5000/build", Tag: "source", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
 		inventory, err := ImageInventory(req)
 		if err != nil {
 			t.Fatal(err)

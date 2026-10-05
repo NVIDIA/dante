@@ -141,7 +141,7 @@ func normalize(c types.Config) (types.Config, error) {
 }
 
 func nicoRequest(c types.Config) nico_lab.BuildImagesRequest {
-	return nico_lab.BuildImagesRequest{SourcePath: sourcePath(c, "nico"), Registry: c.StagingRegistry, Tag: c.NicoTag, Target: c.NicoTarget, Architecture: strings.TrimPrefix(c.Platform, "linux/"), BuilderName: c.BuilderName, PackagingBuilderName: c.PackagingBuilderName, BFBKernelVersion: c.BFBKernelVersion, ReuseBuilder: enabled(c.ReuseBuilder, false), RegistryInsecure: true, IncludeMachineATron: enabled(c.IncludeMachineATron, true), DPFEnabled: enabled(c.IncludeDPF, true), DPFChartVersion: "0.1.0", DPFBuildVersion: "v0.0.1", Timeout: c.TimeoutSeconds, ImageRegistry: c.ImageRegistry, ChartRegistry: c.ChartRegistry}
+	return nico_lab.BuildImagesRequest{SourceRevision: c.Sources["nico"].Revision, SourcePath: sourcePath(c, "nico"), Registry: c.StagingRegistry, Tag: c.NicoTag, Target: c.NicoTarget, Architecture: strings.TrimPrefix(c.Platform, "linux/"), BuilderName: c.BuilderName, PackagingBuilderName: c.PackagingBuilderName, BFBKernelVersion: c.BFBKernelVersion, ReuseBuilder: enabled(c.ReuseBuilder, false), RegistryInsecure: true, IncludeMachineATron: enabled(c.IncludeMachineATron, true), DPFEnabled: enabled(c.IncludeDPF, true), DPFChartVersion: "0.1.0", DPFBuildVersion: "v0.0.1", Timeout: c.TimeoutSeconds, ImageRegistry: c.ImageRegistry, ChartRegistry: c.ChartRegistry}
 }
 func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
 	registry := c.ImageRegistry.WithDefaults(cachetypes.Config{})

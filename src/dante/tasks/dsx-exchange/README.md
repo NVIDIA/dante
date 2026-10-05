@@ -59,6 +59,17 @@ reconcile these resources after deployment.
   NICo check. `wire-nico-event-bus` owns it now and `deploy-nico-core`
   preserves `nico-api.dsxExchangeEventBusConfig` / `extraEnv` from the live
   release when the credential Secret exists.
+- **Wiring must retain modeled-DPF's PXE `Recreate` strategy.** The wiring
+  upgrade preserves `spec.strategy` for existing Deployments owned by the
+  selected Helm release, using a scoped post-renderer. It checks release
+  revision, Deployment UID, Helm ownership, and the captured strategy before
+  rendering, and fails if those inputs change. Other resources, new Deployments,
+  and Pod templates remain chart-generated. This requires Python 3 with PyYAML
+  on the target, already installed by the NICo prerequisites. The two managed
+  event-bus environment entries are merged by name into the release's effective
+  `nico-api.extraEnv`; unrelated environment entries, including credential
+  `valueFrom` references, are retained. Temporary Helm values stay private and
+  are removed on exit.
 - `bootstrap-event-bus-vault` writes the shared `vault-dgxc-dsx-auth`
   Kubernetes auth role that `tasks/launch-layer`'s tasks also depend on
   -- run this workflow first.
@@ -70,3 +81,25 @@ The application deployment tasks accept `build_images: false` by default,
 the DANTE runner, stream the images to the target, push from the target to the
 configured registry, and deploy with generated image values. See the
 [source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
+
+### Validation helper image
+
+`validate-event-bus` accepts the following options for its temporary OAuth/NATS
+validation Pod in `event-bus-csc`:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `helper_pod.image` | Empty (`natsio/nats-box:0.14.5`) | Explicit tagged or digest-pinned NATS helper image, including a previously published mirror. |
+| `helper_pod.pull_secret_name` | Empty | Existing image pull secret in `event-bus-csc`; empty retains Kubernetes service-account/default credential behavior. |
+
+```yaml
+tasks:
+  validate-event-bus:
+    helper_pod:
+      image: nvcr.io/0494871591892252/devtech-core/mirror-docker-io-natsio-nats-box:0.14.5
+      pull_secret_name: runtime-pulls
+```
+
+Create the selected secret and publish/verify the selected image before running
+validation. The helper settings do not change the application releases, their
+service accounts, or the existing validation success criteria.

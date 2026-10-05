@@ -42,7 +42,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithHelperPodImage(t.conf.HelperPod)
 	if err := eventbus.Validate(client, secretsDir); err != nil {
 		return r, err
 	}

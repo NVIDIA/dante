@@ -29,6 +29,12 @@ type InspectRequest struct {
 
 // Recipe is image metadata owned by Image.pkr.hcl rather than by a caller.
 type Recipe struct {
+	SSHIdentity          string
+	CacheInputs          []string
+	CacheRemoteInputs    []string
+	CacheIgnoreVariables []string
+	// DeclaredVariables is nil when an alternate inspector cannot enumerate inputs.
+	DeclaredVariables []string
 	Parent            string
 	Format            string
 	Architecture      string

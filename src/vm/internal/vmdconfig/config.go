@@ -9,6 +9,7 @@ package vmdconfig
 import (
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/logging"
 	"github.com/nvidia/dante/src/vm/internal/registryhost"
@@ -23,6 +24,8 @@ import (
 type VMDConfig struct {
 	LogLevel                     logging.Level `json:"log_level"`
 	DefaultImageRegistry         string        `json:"default_image_registry,omitempty"`
+	ArtifactRegistry             string        `json:"artifact_registry,omitempty"`
+	ArtifactPublish              bool          `json:"artifact_publish,omitempty"`
 	RequestTimeout               time.Duration `json:"request_timeout"`
 	ActionTimeout                time.Duration `json:"action_timeout"`
 	ReconciliationTimeout        time.Duration `json:"reconciliation_timeout"`
@@ -83,6 +86,9 @@ func Default() VMDConfig {
 // Validate rejects incomplete snapshots and budgets that escape their owning
 // action or request ceiling.
 func (c VMDConfig) Validate() error {
+	if err := (artifactcache.Config{Repository: c.ArtifactRegistry, Publish: c.ArtifactPublish}).Validate(); err != nil {
+		return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "artifact cache configuration is invalid", Cause: err}
+	}
 	if !c.LogLevel.Valid() {
 		return &diagnostic.Error{
 			Code: diagnostic.CodeInvalidInput, Summary: "vm daemon configuration is invalid",

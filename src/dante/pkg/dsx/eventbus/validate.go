@@ -27,17 +27,21 @@ func Validate(client nico.Client, secretsDir string) error {
 	if strings.TrimSpace(secretsDir) == "" {
 		secretsDir = DefaultKeycloakSecretsDir
 	}
-	output, err := client.RunScriptCapture(validateEventBusScript, map[string]string{
+	environment, err := client.HelperPodEnvironment("natsio/nats-box:0.14.5", map[string]string{
 		"DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR": secretsDir,
 		"DANTE_EVENT_BUS_KEYCLOAK_HOST":        keycloak.ClusterHost,
 	})
+	if err != nil {
+		return err
+	}
+	output, err := client.RunScriptCapture(validateEventBusScript, environment)
 	if err != nil {
 		return fmt.Errorf("event-bus validation failed:\n%s\n%w", output, err)
 	}
 	return nil
 }
 
-const validateEventBusScript = keycloak.ClientSecretShellFunction + `
+const validateEventBusScript = keycloak.ClientSecretShellFunction + nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 SECRETS_DIR="${DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR}"
 KC="microk8s kubectl"
@@ -122,6 +126,7 @@ print(value)
 check "CSC cluster has leaf connections" check_csc_leaf_connections
 
 echo "== OAuth2 (Keycloak) auth + pub/sub round trip =="
+dante_check_helper_pull_secret event-bus-csc || exit 1
 LAUNCHLAYER_SECRET=$(keycloak_client_secret event-bus launchlayer "${SECRETS_DIR}/launchlayer.secret" || true)
 check "launchlayer client-credentials token authenticates and round-trips a message" bash -c "
   SECRET=\"${LAUNCHLAYER_SECRET}\"
@@ -130,7 +135,7 @@ check "launchlayer client-credentials token authenticates and round-trips a mess
     -d grant_type=client_credentials -d client_id=launchlayer -d client_secret=\"\$SECRET\" \
     | sed -n 's/.*\"access_token\":\"\([^\"]*\).*/\1/p')
   [ -n \"\$TOKEN\" ] || exit 1
-  $KC -n event-bus-csc run natsvalidate --rm -i --restart=Never --image=natsio/nats-box:0.14.5 --command -- \
+  $KC -n event-bus-csc run natsvalidate --rm -i --restart=Never --image=\"\$DANTE_HELPER_IMAGE\" --overrides=\"\$DANTE_HELPER_POD_OVERRIDES\" --command -- \
     nats --server nats://nats.event-bus-csc.svc.cluster.local:4222 --user=\"\$TOKEN\" pub validate.smoke ok \
     2>&1 | grep -q 'Published'
 "

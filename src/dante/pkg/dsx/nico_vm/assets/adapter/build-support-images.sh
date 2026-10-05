@@ -3,11 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/bmc-cache.sh"
 image=$DANTE_DPF_SUPPORT_REGISTRY/bmc-mock:nico-local
 case $(uname -m) in aarch64|arm64) platform=linux/arm64 ;; x86_64|amd64) platform=linux/amd64 ;; *) exit 1 ;; esac
 bmc_cached=false
-if [[ -n ${DANTE_DPF_BMC_CACHE_IMAGE:-} ]]; then
+use_bmc_cache=false
+if dante_bmc_cache_eligible; then use_bmc_cache=true; fi
+if [[ $use_bmc_cache == true ]]; then
   if dante_pull_cached_image "$DANTE_DPF_BMC_CACHE_IMAGE" "$platform" "$image"; then
+    dante_bmc_verify_cache_identity "$image"
     docker push "$image"
     bmc_cached=true
   else
@@ -18,8 +22,9 @@ fi
 if [[ $bmc_cached != true ]]; then
   NICO_LOCAL_REGISTRY="$DANTE_DPF_SUPPORT_REGISTRY" NICO_BMC_PLATFORM="$platform" NICO_BMC_OUTPUT=push \
     "$DANTE_DPF_SOURCE/examples/nico-local/build-bmc-mock.sh"
-  if [[ -n ${DANTE_DPF_BMC_CACHE_IMAGE:-} ]]; then
+  if [[ $use_bmc_cache == true ]]; then
     docker pull --platform "$platform" "$image"
+    dante_bmc_verify_cache_identity "$image"
     dante_publish_cached_image "$image" "$DANTE_DPF_BMC_CACHE_IMAGE"
   fi
 fi

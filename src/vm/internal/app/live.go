@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	qemubackend "github.com/nvidia/dante/src/vm/internal/backend/qemu"
 	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
 	toolip "github.com/nvidia/dante/src/vm/internal/clients/ip"
@@ -28,6 +29,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/logging"
 	vmmedia "github.com/nvidia/dante/src/vm/internal/media"
 	"github.com/nvidia/dante/src/vm/internal/network"
+	"github.com/nvidia/dante/src/vm/internal/ociregistry"
 	"github.com/nvidia/dante/src/vm/internal/pairing"
 	"github.com/nvidia/dante/src/vm/internal/reconcile"
 	vmstack "github.com/nvidia/dante/src/vm/internal/stack"
@@ -148,6 +150,8 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 		PairEndpointCheck: pairing.HostEndpointAvailabilityChecker{},
 		Host: func(scope Scope) HostService {
 			setup := host.NewSetupManager(scope.Stdout, scope.Stderr)
+			setup.ArtifactCache = artifactcache.Config{Repository: scope.VMDConfig.ArtifactRegistry, Publish: scope.VMDConfig.ArtifactPublish}
+			setup.ArtifactKeychain = ociregistry.RequestKeychain{}
 			readiness := host.NewReadinessService()
 			return NewHostService(HostServiceConfig{
 				DependenciesResolved: setup.Dependencies,

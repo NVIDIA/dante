@@ -15,15 +15,16 @@ import (
 // the SDN install and the first worker join.
 type ValidateTenantRequest struct {
 	DHNamespace string
+	VMNodeType  string
 	// MinNodes is the number of Ready tenant nodes required (default 1).
 	MinNodes int
 	// WaitSeconds bounds how long the checks are retried before the result
 	// is final (default 600: the SDN images are pulled after the join).
 	WaitSeconds int
 	// ExpectVirtualization adds the install-vmaas-tenant-virtualization
-	// checks: cpu and gpu workers, KubeVirt and CDI Deployed, longhorn
+	// checks: cpu infra and VMNodeType workers, KubeVirt and CDI Deployed, longhorn
 	// default class, gpu-operator (unless SkipGPUOperator), and the DH
-	// allocator pool seeing healthy gpu VM capacity.
+	// allocator pool seeing healthy VM capacity of the selected node type.
 	ExpectVirtualization bool
 	SkipGPUOperator      bool
 	// SkipKyverno skips the Kyverno and pull-secret-policy checks (mirror
@@ -38,6 +39,10 @@ type ValidateTenantRequest struct {
 // the control plane's own addons (CoreDNS, konnectivity agent) running on
 // the workers. Fails if any check fails.
 func ValidateTenant(client nico.Client, req ValidateTenantRequest) error {
+	nodeType, err := vmNodeType(req.VMNodeType)
+	if err != nil {
+		return fmt.Errorf("vmaas.ValidateTenant: %w", err)
+	}
 	if strings.TrimSpace(req.DHNamespace) == "" {
 		req.DHNamespace = LaunchLayerDHNamespace
 	}
@@ -49,6 +54,7 @@ func ValidateTenant(client nico.Client, req ValidateTenantRequest) error {
 	}
 	output, err := client.RunScriptCapture(validateTenantScript, map[string]string{
 		"DANTE_DH_NAMESPACE":        req.DHNamespace,
+		"DANTE_VM_NODE_TYPE":        nodeType,
 		"DANTE_MIN_NODES":           fmt.Sprint(req.MinNodes),
 		"DANTE_MULTUS_NS":           MultusNamespace,
 		"DANTE_FRR_NS":              FRRK8sNamespace,
@@ -82,7 +88,7 @@ func ValidateTenant(client nico.Client, req ValidateTenantRequest) error {
 const validateTenantScript = `
 set -u
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
-` + kubectlFallback + `
+` + kubectlFallback + vmPlacementScript + `
 fail=0
 pass() { echo "PASS: $*"; }
 failed() { echo "FAIL: $*"; fail=1; }
@@ -144,18 +150,18 @@ check_named kube-system deployment '^coredns' "tenant control plane CoreDNS addo
 check_named kube-system daemonset '^konnectivity-agent' "tenant control plane konnectivity addon"
 
 # Worker roles: KubeVirt/CDI/gpu-operator control components pin to
-# nodeType=cpu, VM capacity is nodeType=gpu (shard-allocation's live vm source).
+# nodeType=cpu; VM capacity uses the configured shard-allocation node type.
 if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
   types="$(tk get nodes -o jsonpath='{range .items[*]}{.metadata.labels.nodeType}{" "}{end}' 2>/dev/null)"
   case " $types" in *" cpu "*) pass "a nodeType=cpu tenant worker exists" ;; *) failed "no nodeType=cpu tenant worker (labels: ${types:-<none>})" ;; esac
-  case " $types" in *" gpu "*) pass "a nodeType=gpu tenant worker exists" ;; *) failed "no nodeType=gpu tenant worker (labels: ${types:-<none>})" ;; esac
+  case " $types" in *" ${DANTE_VM_NODE_TYPE} "*) pass "a nodeType=${DANTE_VM_NODE_TYPE} tenant VM worker exists" ;; *) failed "no nodeType=${DANTE_VM_NODE_TYPE} tenant VM worker (labels: ${types:-<none>})" ;; esac
   for kind_ns_name in "kubevirt ${DANTE_KUBEVIRT_NS} kubevirt" "cdi ${DANTE_CDI_NS} cdi"; do
     set -- $kind_ns_name
     phase="$(tk -n "$2" get "$1" "$3" -o jsonpath='{.status.phase}' 2>/dev/null)"
     if [ "$phase" = "Deployed" ]; then pass "$1 $2/$3 phase Deployed"; else failed "$1 $2/$3 phase ${phase:-<missing>}"; fi
   done
-  sched="$(tk get nodes -l nodeType=gpu -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.labels.kubevirt\.io/schedulable}{" "}{end}' 2>/dev/null)"
-  case "$sched" in *"=true"*) pass "virt-handler marks the gpu worker kubevirt.io/schedulable ($sched)" ;; *) failed "gpu worker not kubevirt.io/schedulable=true ($sched)" ;; esac
+  sched="$(tk get nodes -l "nodeType=${DANTE_VM_NODE_TYPE}" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.labels.kubevirt\.io/schedulable}{" "}{end}' 2>/dev/null)"
+  case "$sched" in *"=true"*) pass "virt-handler marks the ${DANTE_VM_NODE_TYPE} worker kubevirt.io/schedulable ($sched)" ;; *) failed "${DANTE_VM_NODE_TYPE} worker not kubevirt.io/schedulable=true ($sched)" ;; esac
   check_named "${DANTE_LONGHORN_NS}" daemonset '^longhorn-manager' longhorn
   check_named "${DANTE_LONGHORN_NS}" deployment '^longhorn-driver-deployer' longhorn
   sc="$(tk get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{end}' 2>/dev/null)"
@@ -186,20 +192,11 @@ if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
   fi
   # shard-allocation lists VM candidates live on every hold (tenant Nodes with
   # the nodeType label: Ready, not cordoned, no NoExecute taint,
-  # kubevirt.io/schedulable=true); the gpu worker must pass that rule.
-  live="$(tk get nodes -l nodeType=gpu -o json 2>/dev/null | python3 -c '
-import json, sys
-nodes = json.load(sys.stdin)["items"]
-ok = [n["metadata"]["name"] for n in nodes
-      if n["metadata"]["labels"].get("kubevirt.io/schedulable") == "true"
-      and not n["spec"].get("unschedulable")
-      and not any(t.get("effect") == "NoExecute" for t in n["spec"].get("taints") or [])
-      and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions") or [])]
-print(len(ok), " ".join(ok))' 2>/dev/null || echo 0)"
-  if [ "${live%% *}" -ge 1 ] 2>/dev/null; then
-    pass "gpu worker is a live VM placement candidate (Ready, uncordoned, kubevirt.io/schedulable=true): ${live#* }"
+  # kubevirt.io/schedulable=true); the selected worker type must pass that rule.
+  if live="$(vm_candidates)" && [ "${live%% *}" -ge 1 ] 2>/dev/null; then
+    pass "${DANTE_VM_NODE_TYPE} worker is a live VM placement candidate (Ready, uncordoned, kubevirt.io/schedulable=true): ${live#* }"
   else
-    failed "no tenant gpu node passes shard-allocation's live VM candidate rule (Ready, uncordoned, no NoExecute taint, kubevirt.io/schedulable=true)"
+    failed "no tenant ${DANTE_VM_NODE_TYPE} node passes shard-allocation's live VM candidate rule (Ready, uncordoned, no NoExecute taint, kubevirt.io/schedulable=true)"
   fi
 fi
 

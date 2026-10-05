@@ -7,6 +7,10 @@ cp -a "$DANTE_DPF_SNAPSHOT/." "$DANTE_DPF_SOURCE/"
 python3 "$DANTE_DPF_SOURCE/dante/configure-pxe-cache.py" standalone "$DANTE_DPF_RUNTIME" "$DANTE_DPF_SOURCE"
 source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
 source "$DANTE_DPF_SOURCE/dante/pxe-cache.sh"
+source "$DANTE_DPF_SOURCE/dante/helper-cache.sh"
+VM_STATE_DIR=${VM_STATE_DIR:-$DANTE_DPF_RUNTIME/vm-state}
+export VM_STATE_DIR
+python3 "$DANTE_DPF_SOURCE/dante/configure-vm-cache.py" "$DANTE_DPF_SOURCE" "$VM_STATE_DIR" dpf
 dante_dpf_prepare_pxe_builder "$NICO_LOCAL_PXE_BUILDER_IMAGE" "${NICO_LOCAL_PXE_BUILDER_BASE_IMAGE:-ubuntu:26.04}"
 [[ ${DANTE_DPF_PXE_BUILDER_ONLY:-false} != true ]] || exit 0
 test -x "$DANTE_DPF_SCOUT"
@@ -17,13 +21,13 @@ export GOFLAGS=-buildvcs=false CGO_ENABLED=0 GOOS=linux
 lab=$DANTE_DPF_SOURCE/library/nico/lab
 example=$DANTE_DPF_SOURCE/examples/nico-local-dpf
 for binary in installer-media; do
-  GOARCH=$native_arch go build -trimpath -o "$DANTE_DPF_RUNTIME/bin/$binary" "$example/src/$binary"
+  dante_vm_build_helper "$native_arch" "$DANTE_DPF_RUNTIME/bin/$binary" "$example/src/$binary"
 done
 for binary in firmware-installer host-firmware-installer; do
-  GOARCH=arm64 go build -trimpath -o "$DANTE_DPF_RUNTIME/boot-artifacts/$binary" "$example/src/$binary"
+  dante_vm_build_helper arm64 "$DANTE_DPF_RUNTIME/boot-artifacts/$binary" "$example/src/$binary"
 done
-GOARCH=$native_arch go build -trimpath -o "$DANTE_DPF_RUNTIME/bin/oci-append" "$lab/cmd/nico-local-oci-append/main.go"
-GOARCH=$native_arch go build -trimpath -o "$DANTE_DPF_RUNTIME/boot-artifacts/nico-local-tftpd" "$lab/cmd/nico-local-tftpd/main.go"
+dante_vm_build_helper "$native_arch" "$DANTE_DPF_RUNTIME/bin/oci-append" "$lab/cmd/nico-local-oci-append/main.go"
+dante_vm_build_helper "$native_arch" "$DANTE_DPF_RUNTIME/boot-artifacts/nico-local-tftpd" "$lab/cmd/nico-local-tftpd/main.go"
 if [[ $native_arch == amd64 ]]; then
   : "${DANTE_DPF_HOST_PXE_IMAGE:?x86 DPF PXE requires an existing host boot-artifact image}"
   docker pull --platform linux/amd64 "$DANTE_DPF_HOST_PXE_IMAGE"

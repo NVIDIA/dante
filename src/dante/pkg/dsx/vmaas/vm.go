@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 const (
@@ -39,6 +40,7 @@ type VMImageRequest struct {
 	Name, Source, Capacity, StorageClass, VolumeMode string
 	DHNamespace                                      string
 	TimeoutMinutes                                   int
+	RequireSourceIdentity                            bool
 }
 
 func (r VMImageRequest) withDefaults() VMImageRequest {
@@ -79,6 +81,11 @@ type VMImageResult struct {
 // FailedAttachVolume.
 func CreateVMImage(client nico.Client, req VMImageRequest) (VMImageResult, error) {
 	req = req.withDefaults()
+	if req.RequireSourceIdentity {
+		if err := verifyGoldenImageSource(client, req, true); err != nil {
+			return VMImageResult{}, err
+		}
+	}
 	env := map[string]string{
 		"DANTE_GOLDEN_NAMESPACE": VMImageGoldenNamespace,
 		"DANTE_DH_NAMESPACE":     req.DHNamespace,
@@ -92,6 +99,11 @@ func CreateVMImage(client nico.Client, req VMImageRequest) (VMImageResult, error
 	output, err := client.RunScriptCapture(vmImageScript, env)
 	if err != nil {
 		return VMImageResult{}, fmt.Errorf("vmaas.CreateVMImage: %w", err)
+	}
+	if req.RequireSourceIdentity {
+		if err := verifyGoldenImageSource(client, req, false); err != nil {
+			return VMImageResult{}, err
+		}
 	}
 	return VMImageResult{
 		Name: req.Name, Source: req.Source, Capacity: req.Capacity,
@@ -194,6 +206,7 @@ echo "DANTE_IMAGE_CREATED=${created}"
 // VMRequest controls ProvisionVM.
 type VMRequest struct {
 	InstanceType            string
+	VMNodeType              string
 	OrgID, UserID, Username string
 	VPCName, VPCID          string
 	SSHPublicKeyPath        string
@@ -241,11 +254,16 @@ type VMResult struct {
 // image must exist (CreateVMImage).
 func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 	req = req.withDefaults()
+	nodeType, err := vmNodeType(req.VMNodeType)
+	if err != nil {
+		return VMResult{}, fmt.Errorf("vmaas.ProvisionVM: %w", err)
+	}
 	env := map[string]string{
 		"DANTE_CSC_NAMESPACE":    req.CSCNamespace,
 		"DANTE_DH_NAMESPACE":     req.DHNamespace,
 		"DANTE_GOLDEN_NAMESPACE": VMImageGoldenNamespace,
 		"DANTE_INSTANCE_TYPE":    req.InstanceType,
+		"DANTE_VM_NODE_TYPE":     nodeType,
 		"DANTE_ORG_ID":           req.OrgID,
 		"DANTE_USER_ID":          req.UserID,
 		"DANTE_USERNAME":         req.Username,
@@ -258,6 +276,9 @@ func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 	}
 	if err := client.RunScript(provisionVMScript, env); err != nil {
 		return VMResult{}, fmt.Errorf("vmaas.ProvisionVM: %w", err)
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return VMResult{InstanceType: req.InstanceType}, nil
 	}
 	output, err := client.RunScriptCapture(vmReportScript, env)
 	if err != nil {
@@ -280,7 +301,7 @@ func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 
 // provisionVMScript: quota, VPC, SSH key, request (or adoption), then follow
 // the request to RUNNING and the VirtualMachineInstance to Running.
-const provisionVMScript = workerCommon + `
+const provisionVMScript = workerCommon + vmPlacementScript + `
 started=$(date +%s)
 # clone_blocker prints the newest FailedAttachVolume event raised in the
 # golden namespace since this run started: CDI clones the VM's root disk from
@@ -379,18 +400,10 @@ print(json.dumps({"vpc_name": sys.argv[1], "vpc_type": "VIRTUALIZED", "descripti
   # shard-allocation lists VM candidates live on every hold: tenant Nodes
   # with the nodeType label that are Ready, not cordoned, carry no NoExecute
   # taint and are labelled kubevirt.io/schedulable=true. Apply the same rule.
-  live="$(tk get nodes -l nodeType=gpu -o json 2>/dev/null | python3 -c '
-import json, sys
-nodes = json.load(sys.stdin)["items"]
-ok = [n["metadata"]["name"] for n in nodes
-      if n["metadata"]["labels"].get("kubevirt.io/schedulable") == "true"
-      and not n["spec"].get("unschedulable")
-      and not any(t.get("effect") == "NoExecute" for t in n["spec"].get("taints") or [])
-      and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions") or [])]
-print(len(ok), " ".join(ok))' 2>/dev/null || echo 0)"
+  live="$(vm_candidates)" || { echo "PRECONDITION FAILED: cannot query live VM candidates" >&2; exit 1; }
   avail="${live%% *}"
-  [ "${avail:-0}" -ge 1 ] || { echo "PRECONDITION FAILED: no tenant gpu node is a live VM candidate (Ready, uncordoned, kubevirt.io/schedulable=true)" >&2; exit 1; }
-  echo "live VM candidates: ${avail} gpu node(s) (${live#* })"
+  [ "${avail:-0}" -ge 1 ] || { echo "PRECONDITION FAILED: no tenant ${DANTE_VM_NODE_TYPE} node is a live VM candidate (Ready, uncordoned, no NoExecute taint, kubevirt.io/schedulable=true)" >&2; exit 1; }
+  echo "live VM candidates: ${avail} ${DANTE_VM_NODE_TYPE} node(s) (${live#* })"
   body="$(python3 -c '
 import json, sys
 req = {"instance_type": sys.argv[1], "num_instances": 1, "vpc_id": sys.argv[2],
@@ -426,7 +439,10 @@ for r in json.load(sys.stdin).get("requests") or []:
   [ -n "$vmi" ] || vmi="$(tk get vmi -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.phase} {.status.nodeName}{"\n"}{end}' 2>/dev/null | grep -F "${instance_id:-@@}" | head -1 || true)"
   now="request=${req_status:-?} instance=${instance_id:-<none>} status=${inst_status:-?} virtualinstance=${vi_phase:-<none>} vmi=[${vmi:-<none>}]"
   [ "$now" != "$last" ] && { echo "$(date -u +%H:%M:%S) $now"; last="$now"; }
-  case "$inst_status" in RUNNING) case "$vmi" in *" Running "*) echo "VM instance $instance_id RUNNING with its VirtualMachineInstance Running"; break ;; esac ;; esac
+  case "$inst_status" in RUNNING) case "$vmi" in *" Running "*)
+    vm_require_placement "${vmi##* }" || exit 1
+    echo "VM instance $instance_id RUNNING with its VirtualMachineInstance Running on nodeType=${DANTE_VM_NODE_TYPE}"; break
+    ;; esac ;; esac
   case "$req_status$inst_status" in *FAILED*|*ERROR*) echo "POSTCONDITION FAILED: VM provisioning failed ($now)" >&2; [ -n "$instance_id" ] && microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get virtualinstances "$instance_id" -o yaml 2>/dev/null | sed -n '/^status:/,$p' | head -40 >&2; exit 1 ;; esac
   blocker="$(clone_blocker)"
   [ -z "$blocker" ] || { echo "POSTCONDITION FAILED: the VM's root disk clone cannot attach the golden image ($blocker); the golden image has no usable data left: terminate the instance (DELETE $compute_api/v1/instances {\"instance_ids\":[\"${instance_id:-?}\"]}), rerun create-vmaas-vm-image (it re-imports a lost image) and retry" >&2; exit 1; }

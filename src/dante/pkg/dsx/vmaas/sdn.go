@@ -5,14 +5,17 @@ package vmaas
 
 import (
 	"fmt"
+	valuetypes "github.com/nvidia/dante/src/dante/pkg/dsx/vmaas/types"
 	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 // TenantSDNRequest controls InstallTenantSDN.
 type TenantSDNRequest struct {
+	Releases map[string]valuetypes.ReleaseValues
 	// MirrorNamespace and MirrorSecretName locate the mirrored tenant admin
 	// kubeconfig (mirror-vmaas-tenant-kubeconfig). Defaults launchlayer-dh /
 	// tenant-admin-kubeconfig.
@@ -73,6 +76,9 @@ type TenantSDNResult struct {
 // then the four releases. Idempotent.
 func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult, error) {
 	req = req.withDefaults()
+	if err := validateReleaseOverrides(req.Releases, "multus", "frr-k8s", "ovn-k8s", "reflector"); err != nil {
+		return TenantSDNResult{}, err
+	}
 	namespaces := []string{MultusNamespace, FRRK8sNamespace, OVNKubernetesNamespace, ReflectorSourceNamespace}
 	output, err := client.RunScriptCapture(tenantKubeconfigAndNamespacesScript, map[string]string{
 		"DANTE_MIRROR_NAMESPACE":        req.MirrorNamespace,
@@ -90,6 +96,12 @@ func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult
 		return TenantSDNResult{}, fmt.Errorf("vmaas.InstallTenantSDN: %w", err)
 	}
 	apiServer := markerValue(output, "DANTE_TENANT_API_SERVER")
+	if dante_exec.DefaultExecMode == "dry-run" {
+		// Render the remaining release plans without inventing a discovered
+		// tenant endpoint. This reserved placeholder is never contacted or
+		// returned as a live result.
+		apiServer = "https://tenant-api.invalid"
+	}
 	if apiServer == "" {
 		return TenantSDNResult{}, fmt.Errorf("vmaas.InstallTenantSDN: tenant API server not reported by the kubeconfig step")
 	}
@@ -133,7 +145,7 @@ func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult
 		values: []string{multus}, tenant: true, noWait: true})
 	if !strings.Contains(crdPresent, "DANTE_FRR_CRD=present") {
 		bootstrap := frrRelease
-		bootstrap.values = []string{frr, "defaultFrrConfig:\n  create: false\n"}
+		bootstrap.finalValues = []string{"defaultFrrConfig:\n  create: false\n"}
 		releases = append(releases, bootstrap)
 	}
 	releases = append(releases, frrRelease)
@@ -144,9 +156,13 @@ func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult
 			tenant: true, noWait: true},
 	)
 	for _, r := range releases {
+		r.valuesFiles = req.Releases[r.name].ValuesFiles
 		if err := deployRelease(client, r); err != nil {
 			return TenantSDNResult{}, fmt.Errorf("vmaas.InstallTenantSDN: release %s: %w", r.name, err)
 		}
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return TenantSDNResult{}, nil
 	}
 	return TenantSDNResult{APIServer: apiServer}, nil
 }

@@ -53,7 +53,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.Chart.Ref != "" {
 		registry = registry.WithoutReferences(t.conf.Chart.Ref)
 	}
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry)
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry).WithHelperPodImage(t.conf.HelperPod)
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
 	imageBuild := t.conf.ImageBuild
 	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())

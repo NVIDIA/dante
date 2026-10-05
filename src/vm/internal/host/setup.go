@@ -15,7 +15,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/artifactbundle"
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	toolacl "github.com/nvidia/dante/src/vm/internal/clients/acl"
 	toolapparmor "github.com/nvidia/dante/src/vm/internal/clients/apparmor"
 	toolapt "github.com/nvidia/dante/src/vm/internal/clients/apt"
@@ -59,24 +62,26 @@ type SetupOptions struct {
 }
 
 type SetupManager struct {
-	InstallNative func(context.Context) error
-	InstallGo     func(context.Context) error
-	Stdout        io.Writer
-	Stderr        io.Writer
-	Apt           toolapt.Client
-	AptRepository toolaptrepository.Client
-	AppArmor      toolapparmor.Client
-	Udev          tooludev.Client
-	Modules       toolmodule.Client
-	ACL           toolacl.Client
-	GOOS          string
-	GOARCH        string
-	Root          string
-	Executable    func() (string, error)
-	EffectiveUID  func() int
-	RealUID       func() int
-	Getenv        func(string) string
-	Stat          func(string) (os.FileInfo, error)
+	ArtifactCache    artifactcache.Config
+	ArtifactKeychain authn.Keychain
+	InstallNative    func(context.Context) error
+	InstallGo        func(context.Context) error
+	Stdout           io.Writer
+	Stderr           io.Writer
+	Apt              toolapt.Client
+	AptRepository    toolaptrepository.Client
+	AppArmor         toolapparmor.Client
+	Udev             tooludev.Client
+	Modules          toolmodule.Client
+	ACL              toolacl.Client
+	GOOS             string
+	GOARCH           string
+	Root             string
+	Executable       func() (string, error)
+	EffectiveUID     func() int
+	RealUID          func() int
+	Getenv           func(string) string
+	Stat             func(string) (os.FileInfo, error)
 }
 
 type aptDependencyOperation struct {
@@ -419,7 +424,7 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 		}
 		install := m.InstallNative
 		if install == nil {
-			installer := nativeqemu.Installer{Root: m.target(nativeqemu.Root), Builder: native.Builder{Stdout: m.Stdout, Stderr: m.Stderr}}
+			installer := nativeqemu.Installer{Root: m.target(nativeqemu.Root), Builder: native.Builder{Stdout: m.Stdout, Stderr: m.Stderr}, Cache: m.ArtifactCache, Bundles: &artifactbundle.Client{Config: m.ArtifactCache, Keychain: m.ArtifactKeychain}}
 			install = installer.Install
 		}
 		if err := action.Do(ctx, "install native QEMU frontend", func() error { return install(ctx) }); err != nil {

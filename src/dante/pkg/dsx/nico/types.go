@@ -6,6 +6,7 @@
 package nico
 
 import (
+	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"time"
 )
 
@@ -175,6 +176,7 @@ type MachineATronResult struct {
 
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
 type PrerequisitesRequest struct {
+	Releases                map[string]nicotypes.PrerequisiteReleaseValues
 	SourcePath              string
 	Environment             map[string]string
 	ExtraArgs               []string

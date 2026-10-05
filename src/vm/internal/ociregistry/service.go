@@ -82,11 +82,21 @@ type Service struct {
 	Transport http.RoundTripper
 }
 
+// MissingManifestError identifies an absent tag, not a corrupt image whose
+// referenced config or blobs happen to return HTTP 404.
+type MissingManifestError struct{ Cause error }
+
+func (e *MissingManifestError) Error() string { return "remote image manifest is absent" }
+func (e *MissingManifestError) Unwrap() error { return e.Cause }
+
 // Inspect reads and validates a remote VM image manifest and config without
 // downloading any image layer payloads.
 func (s Service) Inspect(ctx context.Context, reference name.Reference) (Metadata, error) {
 	image, err := remote.Image(reference, s.options(ctx)...)
 	if err != nil {
+		if missingManifest(err, reference) {
+			return Metadata{}, &MissingManifestError{Cause: err}
+		}
 		return Metadata{}, fmt.Errorf("read remote image: %w", err)
 	}
 	mediaType, err := image.MediaType()
@@ -986,6 +996,13 @@ func (s Service) options(ctx context.Context) []remote.Option {
 func isStatus(err error, status int) bool {
 	var transportError *transport.Error
 	return errors.As(err, &transportError) && transportError.StatusCode == status
+}
+
+func missingManifest(err error, reference name.Reference) bool {
+	var response *transport.Error
+	return errors.As(err, &response) && response.StatusCode == http.StatusNotFound &&
+		response.Request != nil && response.Request.Method == http.MethodGet && response.Request.URL != nil &&
+		response.Request.URL.Path == "/v2/"+reference.Context().RepositoryStr()+"/manifests/"+reference.Identifier()
 }
 
 func hasRegistryErrorCode(err error, codes ...transport.ErrorCode) bool {

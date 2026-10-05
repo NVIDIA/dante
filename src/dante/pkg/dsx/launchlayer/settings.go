@@ -11,11 +11,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	launchtypes "github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
 
 // SettingsPatchRequest controls ApplyLaunchLayerSettings.
 type SettingsPatchRequest struct {
+	SandboxImage launchtypes.SandboxImage
 	// Namespace of the CSC release (settings-internal Service). Default
 	// launchlayer-csc.
 	Namespace string
@@ -118,16 +120,26 @@ func ApplyLaunchLayerSettings(client nico.Client, req SettingsPatchRequest) erro
 	if err != nil {
 		return fmt.Errorf("launchlayer.ApplyLaunchLayerSettings: %w", err)
 	}
+	patch, err = settingsPatchWithSandbox(patch, req.SandboxImage)
+	if err != nil {
+		return fmt.Errorf("launchlayer.ApplyLaunchLayerSettings: %w", err)
+	}
+	if sandboxImageEnabled(req.SandboxImage) {
+		if err := client.RunScript(sandboxImageScript(req.SandboxImage, true), nil); err != nil {
+			return fmt.Errorf("launchlayer.ApplyLaunchLayerSettings sandbox archive preflight: %w", err)
+		}
+	}
 	sections, err := settingsPatchSections(patch)
 	if err != nil {
 		return fmt.Errorf("launchlayer.ApplyLaunchLayerSettings: %w", err)
 	}
 	if err := client.RunScript(applySettingsScript, map[string]string{
-		"DANTE_SETTINGS_NAMESPACE": req.Namespace,
-		"DANTE_SETTINGS_SERVICE":   req.ServiceName,
-		"DANTE_SETTINGS_USERNAME":  req.Username,
-		"DANTE_SETTINGS_PATCH":     string(patch),
-		"DANTE_SETTINGS_SECTIONS":  sections,
+		"DANTE_SETTINGS_NAMESPACE":       req.Namespace,
+		"DANTE_SETTINGS_SANDBOX_PROFILE": req.SandboxImage.ClusterNodeProfile,
+		"DANTE_SETTINGS_SERVICE":         req.ServiceName,
+		"DANTE_SETTINGS_USERNAME":        req.Username,
+		"DANTE_SETTINGS_PATCH":           string(patch),
+		"DANTE_SETTINGS_SECTIONS":        sections,
 	}); err != nil {
 		return fmt.Errorf("launchlayer.ApplyLaunchLayerSettings: %w", err)
 	}
@@ -171,11 +183,11 @@ case "$code" in
 esac
 
 curl -s -m 30 "$base/v1/settings" > "$resp"
-printf '%s\n' "${DANTE_SETTINGS_SECTIONS}" | python3 - "$resp" <<'PYEOF'
-import json, sys
+python3 - "$resp" <<'PYEOF'
+import json, os, sys
 live = json.load(open(sys.argv[1]))
 missing = []
-for line in sys.stdin.read().splitlines():
+for line in os.environ["DANTE_SETTINGS_SECTIONS"].splitlines():
     if not line.strip():
         continue
     section, _, entry = line.partition("\t")
@@ -183,6 +195,12 @@ for line in sys.stdin.read().splitlines():
         missing.append(section)
     elif entry and (not isinstance(live[section], dict) or entry not in live[section]):
         missing.append(f"{section}/{entry}")
+profile = os.environ.get("DANTE_SETTINGS_SANDBOX_PROFILE", "")
+if profile:
+    expected = json.loads(os.environ["DANTE_SETTINGS_PATCH"])["cluster_node_profiles"][profile]["pre_join_script"]
+    actual = live.get("cluster_node_profiles", {}).get(profile, {}).get("pre_join_script")
+    if actual != expected:
+        missing.append("cluster_node_profiles/" + profile + "/pre_join_script exact sandbox preparation")
 if missing:
     print("POSTCONDITION FAILED: settings read back without: " + ", ".join(sorted(set(missing))), file=sys.stderr)
     sys.exit(1)

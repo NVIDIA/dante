@@ -40,7 +40,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
-	if err := launchlayer.DeployCNPGSharedCluster(client); err != nil {
+	if err := launchlayer.DeployCNPGSharedCluster(client, t.conf.ValuesFiles...); err != nil {
 		return r, err
 	}
 	r.DeployCnpgSharedCluster = &types.Result{Done: true}

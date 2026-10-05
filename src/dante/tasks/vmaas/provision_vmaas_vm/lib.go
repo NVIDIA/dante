@@ -41,7 +41,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	result, err := vmaas.ProvisionVM(client, vmaas.VMRequest{
 		InstanceType: t.conf.InstanceType, VMProfile: t.conf.VMProfile,
-		OrgID: t.conf.OrgID, UserID: t.conf.UserID, Username: t.conf.Username,
+		VMNodeType: t.conf.VMNodeType,
+		OrgID:      t.conf.OrgID, UserID: t.conf.UserID, Username: t.conf.Username,
 		VPCName: t.conf.VPCName, VPCID: t.conf.VPCID, SSHPublicKeyPath: t.conf.SSHPublicKeyPath,
 		MaxAllocated: t.conf.MaxAllocated, TimeoutMinutes: t.conf.TimeoutMinutes,
 	})

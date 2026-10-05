@@ -36,3 +36,8 @@ locals {
   vm_boot_once = "network"
   vm_ssh_user = "ubuntu"
 }
+
+# This sparse disk contains no builder identity.
+locals {
+  vm_ssh_identity = "instance"
+}
