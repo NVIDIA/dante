@@ -8,6 +8,7 @@
   let zoom = 1;
   let pan = { x: 0, y: 0 };
   let resizeObserver;
+  let animationFrame;
   window.NICO_SOFTWARE_STACK = {
     render: () =>
       `<div class="stack-ss">
@@ -17,21 +18,26 @@
 <button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>Infrastructure management: NICo owns managed-host lifecycle and state; RMS manages racks.</p></button>
 <button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-g">StratumSim + vmctl emulation</span><h3>Device interfaces</h3><p>StratumSim emulates Redfish BMCs, NVOS switches, and power and cooling telemetry. vmctl VMs emulate compute hosts on the management network.</p></button>
 <button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Datacenter and hosts</h3><p>StratumSim simulates racks, NVLink switches, power distribution, and liquid cooling. Compute hosts run as vmctl virtual machines.</p></button>
-<div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to isolate a layer; select it to keep it in view.</span></div>
+<div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to zoom into a layer; select it to keep it in view.</span></div>
 </div>
 </div><p class="stack-context">Demo architecture · This illustration explains the software and simulation layers; it is not a live inventory or deployment-health view.</p>`,
     unmount() {
       resizeObserver?.disconnect();
+      cancelAnimationFrame(animationFrame);
     },
     mount(host) {
       resizeObserver?.disconnect();
+      cancelAnimationFrame(animationFrame);
       const scene = host.querySelector("#stack-scene"),
         stage = host.querySelector("#stack-stage");
       const W = 270,
         D = 270;
       const namespace = "http://www.w3.org/2000/svg";
       const layers = [];
-      let isolated = selected;
+      let focusWeights = [0, 0, 0, 0];
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      );
       function svg(tag, attributes = {}) {
         const element = document.createElementNS(namespace, tag);
         for (const [key, value] of Object.entries(attributes))
@@ -110,6 +116,7 @@
           x: parseFloat(values.left),
           y: parseFloat(values.top),
           size: parseFloat(values["font-size"]),
+          anchor: values["text-anchor"] || "start",
         };
       }
       const FL = "left:10px;top:3px;font-size:12px";
@@ -118,8 +125,12 @@
         layers.push(value);
         return value;
       }
-      const Z = [0, 125, 250, 375],
-        T = [26, 20, 20, 20];
+      // Use one vertical rhythm for every platform and every software block.
+      const layerPitch = 180,
+        platformHeight = 20,
+        blockHeight = 30;
+      const Z = [0, 1, 2, 3].map((index) => index * layerPitch),
+        T = Z.map(() => platformHeight);
       let L = layer(0);
       box(
         L,
@@ -189,6 +200,11 @@
         lbl("Fabric", "", "left:6px;top:8px;font-size:12px"),
         "",
       );
+      const margin = 25,
+        gap = 15;
+      const cellWidth = (W - 2 * margin - gap) / 2;
+      const cellDepth = (D - 2 * margin - gap) / 2;
+      const blockDepth = D - 2 * margin;
       L = layer(1);
       box(
         L,
@@ -207,21 +223,29 @@
         ),
       );
       [
-        ["Redfish BMC", 25, 140],
-        ["NVOS switch", 140, 140],
-        ["Power telemetry", 25, 205],
-        ["Cooling telemetry", 140, 205],
+        ["Redfish BMC", margin, margin],
+        ["NVOS switch", margin + cellWidth + gap, margin],
+        ["Power telemetry", margin, margin + cellDepth + gap],
+        [
+          "Cooling telemetry",
+          margin + cellWidth + gap,
+          margin + cellDepth + gap,
+        ],
       ].forEach(([n, x, y]) =>
         box(
           L,
           "g",
           x,
           y,
-          105,
-          48,
-          8,
+          cellWidth,
+          cellDepth,
+          blockHeight,
           Z[1] + T[1],
-          lbl(n, "", "left:8px;top:16px;font-size:12px"),
+          lbl(
+            n,
+            "",
+            `left:${cellWidth / 2}px;top:${cellDepth / 2 - 7}px;font-size:12px;text-anchor:middle`,
+          ),
           "",
         ),
       );
@@ -241,25 +265,33 @@
       box(
         L,
         "p",
-        25,
-        125,
-        105,
-        125,
-        30,
+        margin,
+        margin,
+        cellWidth,
+        blockDepth,
+        blockHeight,
         Z[2] + T[2],
-        lbl("NICo", "", "left:14px;top:72px;font-size:18px"),
+        lbl(
+          "NICo",
+          "",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 9}px;font-size:22px;text-anchor:middle`,
+        ),
         "",
       );
       box(
         L,
         "p",
-        140,
-        125,
-        105,
-        125,
-        30,
+        margin + cellWidth + gap,
+        margin,
+        cellWidth,
+        blockDepth,
+        blockHeight,
         Z[2] + T[2],
-        lbl("RMS", "", "left:14px;top:72px;font-size:18px"),
+        lbl(
+          "RMS",
+          "",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 9}px;font-size:22px;text-anchor:middle`,
+        ),
         "",
       );
       L = layer(3);
@@ -278,25 +310,33 @@
       box(
         L,
         "p",
-        25,
-        125,
-        105,
-        125,
-        30,
+        margin,
+        margin,
+        cellWidth,
+        blockDepth,
+        blockHeight,
         Z[3] + T[3],
-        lbl("DSX", "Exchange", "left:14px;top:60px;font-size:18px"),
+        lbl(
+          "DSX",
+          "Exchange",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:22px;text-anchor:middle`,
+        ),
         "",
       );
       box(
         L,
         "p",
-        140,
-        125,
-        105,
-        125,
-        30,
+        margin + cellWidth + gap,
+        margin,
+        cellWidth,
+        blockDepth,
+        blockHeight,
         Z[3] + T[3],
-        lbl("DSX", "Flex", "left:14px;top:60px;font-size:18px"),
+        lbl(
+          "DSX",
+          "Flex",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:22px;text-anchor:middle`,
+        ),
         "",
       );
       let rx = rotation.rx,
@@ -336,11 +376,35 @@
           (width - 28) / (bounds.right - bounds.left),
           (height - 52) / (bounds.bottom - bounds.top),
         );
-        const scale = fit * zoom;
-        const offsetX =
-          width * (0.5 + pan.x) - ((bounds.left + bounds.right) / 2) * scale;
-        const offsetY =
-          height * (0.5 + pan.y) - ((bounds.top + bounds.bottom) / 2) * scale;
+        const focusAmount = focusWeights.reduce(
+          (sum, weight) => sum + weight,
+          0,
+        );
+        let cameraScale = fit * (1 - focusAmount);
+        let centerX = ((bounds.left + bounds.right) / 2) * (1 - focusAmount);
+        let centerY = ((bounds.top + bounds.bottom) / 2) * (1 - focusAmount);
+        layers.forEach((layer, index) => {
+          if (!focusWeights[index]) return;
+          const points = layer.faces.flatMap((face) =>
+            face.points.map((projectPoint) => project(projectPoint)),
+          );
+          const left = Math.min(...points.map((p) => p.x)),
+            right = Math.max(...points.map((p) => p.x));
+          const top = Math.min(...points.map((p) => p.y)),
+            bottom = Math.max(...points.map((p) => p.y));
+          cameraScale +=
+            focusWeights[index] *
+            Math.min(
+              fit * 2.2,
+              (width - 64) / (right - left),
+              (height - 80) / (bottom - top),
+            );
+          centerX += (focusWeights[index] * (left + right)) / 2;
+          centerY += (focusWeights[index] * (top + bottom)) / 2;
+        });
+        const scale = cameraScale * zoom;
+        const offsetX = width * (0.5 + pan.x) - centerX * scale;
+        const offsetY = height * (0.5 + pan.y) - centerY * scale;
         const screen = (point) => {
           const projected = project(point);
           return {
@@ -360,8 +424,12 @@
             class: "stack-layer",
             "data-l": layer.index,
           });
-          if (isolated !== null && String(layer.index) !== isolated)
-            group.setAttribute("visibility", "hidden");
+          const opacity = Math.max(
+            0,
+            1 - focusAmount + focusWeights[layer.index],
+          );
+          group.setAttribute("opacity", opacity);
+          if (opacity < 0.001) group.setAttribute("visibility", "hidden");
           const blocks = [...layer.blocks].sort(
             (a, b) => a.z - b.z || a.y - b.y || a.x - b.x,
           );
@@ -413,6 +481,7 @@
                 x: label.x,
                 y: label.y + label.size * 0.85,
                 "font-size": label.size,
+                "text-anchor": label.anchor,
                 transform: `matrix(${unitX.x - point.x} ${unitX.y - point.y} ${unitY.x - point.x} ${unitY.y - point.y} ${point.x} ${point.y})`,
               });
               text.textContent = label.title;
@@ -506,8 +575,28 @@
 
       const cards = [...host.querySelectorAll(".stack-card")];
       function hot(i) {
-        isolated = i;
-        draw();
+        cancelAnimationFrame(animationFrame);
+        const from = [...focusWeights];
+        const target = layers.map((layer) =>
+          String(layer.index) === i ? 1 : 0,
+        );
+        const start = performance.now();
+        const duration =
+          reducedMotion.matches ||
+          from.every((value, index) => value === target[index])
+            ? 0
+            : 700;
+        function animate(now) {
+          const progress = duration ? Math.min(1, (now - start) / duration) : 1;
+          const eased = progress * progress * (3 - 2 * progress);
+          focusWeights = from.map(
+            (value, index) => value + (target[index] - value) * eased,
+          );
+          draw();
+          if (progress < 1) animationFrame = requestAnimationFrame(animate);
+        }
+        if (duration) animationFrame = requestAnimationFrame(animate);
+        else animate(start);
         cards.forEach((c) => {
           c.classList.toggle("stack-on", c.dataset.l === i);
           c.setAttribute("aria-pressed", String(c.dataset.l === selected));

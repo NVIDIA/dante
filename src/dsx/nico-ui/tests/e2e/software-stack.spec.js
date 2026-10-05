@@ -126,6 +126,10 @@ test("solid tops remain visible across the supported rotation range", async ({
     const x = bounds.x + bounds.width / 2,
       y = bounds.y + bounds.height / 2;
     await page.mouse.move(x, y);
+    for (const index of [0, 1, 2, 3])
+      await expect(
+        page.locator(`.stack-layer[data-l="${index}"]`),
+      ).toHaveAttribute("opacity", "1");
     await page.mouse.down();
     await page.mouse.move(x + (45 - rz) / 0.3, y + (62 - rx) / 0.2, {
       steps: 8,
@@ -155,4 +159,39 @@ test("solid tops remain visible across the supported rotation range", async ({
     for (const surface of surfaces)
       expect(surface.visible, `rotation ${rx}, ${rz}`).toBe(surface.expected);
   }
+});
+
+test("hover centers and enlarges a layer, then restores the overview", async ({
+  page,
+  nicoApi,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 1050 });
+  await openMockNICo(page, nicoApi);
+  await page.goto("./#software-stack");
+  const stage = page.locator("#stack-stage");
+  const layer = page.locator('.stack-layer[data-l="3"]');
+  const other = page.locator('.stack-layer[data-l="0"]');
+  await expect(layer).toBeVisible();
+  const original = await layer.boundingBox();
+  await page.locator('.stack-card[data-l="3"]').hover();
+  await expect
+    .poll(async () => Number(await other.getAttribute("opacity")))
+    .toBeLessThan(0.95);
+  expect(Number(await other.getAttribute("opacity"))).toBeGreaterThan(0);
+  await expect(other).toHaveAttribute("opacity", "0");
+  const focused = await layer.boundingBox();
+  const viewport = await stage.boundingBox();
+  expect(focused.width).toBeGreaterThan(original.width * 1.2);
+  expect(
+    Math.abs(focused.x + focused.width / 2 - viewport.x - viewport.width / 2),
+  ).toBeLessThan(2);
+  expect(
+    Math.abs(focused.y + focused.height / 2 - viewport.y - viewport.height / 2),
+  ).toBeLessThan(2);
+  await stage.hover();
+  await expect(other).toHaveAttribute("opacity", "1");
+  const restored = await layer.boundingBox();
+  expect(restored.x).toBeCloseTo(original.x, 1);
+  expect(restored.y).toBeCloseTo(original.y, 1);
+  expect(restored.width).toBeCloseTo(original.width, 1);
 });
