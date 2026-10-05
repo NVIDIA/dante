@@ -14,13 +14,12 @@
       `<div class="stack-ss">
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
-<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>DSX</h3><p>Datacenter operations: Exchange event bus (AsyncAPI) and Flex power-flexibility policy.</p></button>
-<button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>Infrastructure management: NICo owns managed-host lifecycle and state; RMS manages racks.</p></button>
-<button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-g">StratumSim + vmctl emulation</span><h3>Device interfaces</h3><p>StratumSim emulates Redfish BMCs, NVOS switches, and power and cooling telemetry. vmctl VMs emulate compute hosts on the management network.</p></button>
-<button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Datacenter and hosts</h3><p>StratumSim simulates racks, NVLink switches, power distribution, and liquid cooling. Compute hosts run as vmctl virtual machines.</p></button>
+<button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>Launch Layer and VMaaS</h3><p>Launch Layer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
+<button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
+<button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Simulation infrastructure</h3><p>StratumSim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
 <div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to zoom into a layer; select it to keep it in view.</span></div>
 </div>
-</div><p class="stack-context">Demo architecture · This illustration explains the software and simulation layers; it is not a live inventory or deployment-health view.</p>`,
+</div><p class="stack-context">Logical demo architecture · Cloud services consume managed host capacity; NICo coordinates host lifecycle and RMS hardware operations. StratumSim and vmctl provide the simulation infrastructure and its emulated interfaces. This view does not indicate which services are enabled in the selected deployment.</p>`,
     unmount() {
       resizeObserver?.disconnect();
       cancelAnimationFrame(animationFrame);
@@ -34,7 +33,7 @@
         D = 270;
       const namespace = "http://www.w3.org/2000/svg";
       const layers = [];
-      let focusWeights = [0, 0, 0, 0];
+      let focusWeights = [0, 0, 0];
       const reducedMotion = window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       );
@@ -129,7 +128,7 @@
       const layerPitch = 180,
         platformHeight = 20,
         blockHeight = 30;
-      const Z = [0, 1, 2, 3].map((index) => index * layerPitch),
+      const Z = [0, 1, 2].map((index) => index * layerPitch),
         T = Z.map(() => platformHeight);
       let L = layer(0);
       box(
@@ -143,8 +142,8 @@
         Z[0],
         "",
         lbl(
-          "StratumSim + vmctl",
-          "datacenter & hosts",
+          "Simulation infrastructure",
+          "",
           "left:10px;top:6px;font-size:12px",
         ),
       );
@@ -167,89 +166,20 @@
       box(
         L,
         "g",
-        25,
+        30,
         224,
-        62,
+        210,
         32,
-        22,
+        12,
         T[0],
-        lbl("CDU", "", "left:6px;top:8px;font-size:12px"),
-        "",
-      );
-      box(
-        L,
-        "g",
-        102,
-        224,
-        62,
-        32,
-        22,
-        T[0],
-        lbl("Power", "", "left:6px;top:8px;font-size:12px"),
-        "",
-      );
-      box(
-        L,
-        "g",
-        179,
-        224,
-        66,
-        32,
-        16,
-        T[0],
-        lbl("Fabric", "", "left:6px;top:8px;font-size:12px"),
+        lbl("StratumSim", "", "left:14px;top:8px;font-size:16px"),
         "",
       );
       const margin = 25,
         gap = 15;
       const cellWidth = (W - 2 * margin - gap) / 2;
-      const cellDepth = (D - 2 * margin - gap) / 2;
       const blockDepth = D - 2 * margin;
       L = layer(1);
-      box(
-        L,
-        "g",
-        0,
-        0,
-        W,
-        D,
-        T[1],
-        Z[1],
-        "",
-        lbl(
-          "Emulated device interfaces",
-          "",
-          "left:10px;top:3px;font-size:12px",
-        ),
-      );
-      [
-        ["Redfish BMC", margin, margin],
-        ["NVOS switch", margin + cellWidth + gap, margin],
-        ["Power telemetry", margin, margin + cellDepth + gap],
-        [
-          "Cooling telemetry",
-          margin + cellWidth + gap,
-          margin + cellDepth + gap,
-        ],
-      ].forEach(([n, x, y]) =>
-        box(
-          L,
-          "g",
-          x,
-          y,
-          cellWidth,
-          cellDepth,
-          blockHeight,
-          Z[1] + T[1],
-          lbl(
-            n,
-            "",
-            `left:${cellWidth / 2}px;top:${cellDepth / 2 - 7}px;font-size:12px;text-anchor:middle`,
-          ),
-          "",
-        ),
-      );
-      L = layer(2);
       box(
         L,
         "p",
@@ -257,8 +187,8 @@
         0,
         W,
         D,
-        T[2],
-        Z[2],
+        T[1],
+        Z[1],
         "",
         lbl("Infrastructure management", "NVIDIA software", FL),
       );
@@ -270,7 +200,7 @@
         cellWidth,
         blockDepth,
         blockHeight,
-        Z[2] + T[2],
+        Z[1] + T[1],
         lbl(
           "NICo",
           "",
@@ -286,7 +216,7 @@
         cellWidth,
         blockDepth,
         blockHeight,
-        Z[2] + T[2],
+        Z[1] + T[1],
         lbl(
           "RMS",
           "",
@@ -294,7 +224,7 @@
         ),
         "",
       );
-      L = layer(3);
+      L = layer(2);
       box(
         L,
         "p",
@@ -302,10 +232,10 @@
         0,
         W,
         D,
-        T[3],
-        Z[3],
+        T[2],
+        Z[2],
         "",
-        lbl("Datacenter operations", "NVIDIA software", FL),
+        lbl("Cloud services", "NVIDIA software", FL),
       );
       box(
         L,
@@ -315,10 +245,10 @@
         cellWidth,
         blockDepth,
         blockHeight,
-        Z[3] + T[3],
+        Z[2] + T[2],
         lbl(
-          "DSX",
-          "Exchange",
+          "Launch",
+          "Layer",
           `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:22px;text-anchor:middle`,
         ),
         "",
@@ -331,11 +261,11 @@
         cellWidth,
         blockDepth,
         blockHeight,
-        Z[3] + T[3],
+        Z[2] + T[2],
         lbl(
-          "DSX",
-          "Flex",
-          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:22px;text-anchor:middle`,
+          "VMaaS",
+          "",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:19px;text-anchor:middle`,
         ),
         "",
       );
@@ -492,7 +422,7 @@
                 });
                 // Give software names a second line, rather than squeezing their
                 // descriptions into tiny text on the same tilted surface.
-                if (label.title === "DSX") {
+                if (label.title === "Launch") {
                   subtitle.setAttribute("x", label.x);
                   subtitle.setAttribute("dy", 17);
                   subtitle.setAttribute("font-size", 15);

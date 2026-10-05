@@ -15,22 +15,28 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page).toHaveURL(/#provider\/software-stack/);
   const stage = page.getByRole("group", { name: /Interactive software stack/ });
   const scene = page.locator("#stack-scene");
+  await expect(page.locator(".stack-layer")).toHaveCount(3);
+  await expect(page.locator(".stack-card")).toHaveCount(3);
+  const simulation = page.locator('.stack-layer[data-l="0"]');
+  await expect(simulation).toContainText("StratumSim");
+  await expect(simulation).toContainText("vmctl");
+  await expect(simulation).not.toContainText(/CDU|Power|Fabric/);
   const initial = await scene.getAttribute("data-rotation");
   await stage.focus();
   await page.keyboard.press("ArrowLeft");
   expect(await scene.getAttribute("data-rotation")).not.toBe(initial);
   const physical = page.getByRole("button", {
-    name: /StratumSim simulation \+ vmctl VMs Datacenter and hosts/,
+    name: /StratumSim simulation \+ vmctl VMs Simulation infrastructure/,
   });
   await physical.click();
   await expect(physical).toHaveAttribute("aria-pressed", "true");
   await stage.hover();
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeVisible();
-  await expect(page.locator('.stack-layer[data-l="3"]')).toBeHidden();
+  await expect(page.locator('.stack-layer[data-l="2"]')).toBeHidden();
   await page.getByRole("button", { name: "Reset view", exact: true }).click();
   await expect(physical).toHaveAttribute("aria-pressed", "false");
   await expect(scene).toHaveAttribute("data-rotation", initial);
-  await expect(page.locator('.stack-layer[data-l="3"]')).toBeVisible();
+  await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Software stack", exact: true }),
@@ -54,7 +60,7 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
     name: /NVIDIA software, unmodified NICo and RMS/,
   });
   await card.focus();
-  await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
+  await expect(page.locator('.stack-layer[data-l="1"]')).toBeVisible();
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(card).toHaveAttribute("aria-pressed", "true");
@@ -126,7 +132,7 @@ test("solid tops remain visible across the supported rotation range", async ({
     const x = bounds.x + bounds.width / 2,
       y = bounds.y + bounds.height / 2;
     await page.mouse.move(x, y);
-    for (const index of [0, 1, 2, 3])
+    for (const index of [0, 1, 2])
       await expect(
         page.locator(`.stack-layer[data-l="${index}"]`),
       ).toHaveAttribute("opacity", "1");
@@ -137,7 +143,7 @@ test("solid tops remain visible across the supported rotation range", async ({
     await page.mouse.up();
     const surfaces = await page
       .locator(
-        '.stack-layer[data-l="3"] .stack-block:not([data-block="0"]) [data-face="top"]',
+        '.stack-layer[data-l="2"] .stack-block:not([data-block="0"]) [data-face="top"]',
       )
       .evaluateAll((faces) =>
         faces.map((face) => {
@@ -169,11 +175,11 @@ test("hover centers and enlarges a layer, then restores the overview", async ({
   await openMockNICo(page, nicoApi);
   await page.goto("./#software-stack");
   const stage = page.locator("#stack-stage");
-  const layer = page.locator('.stack-layer[data-l="3"]');
+  const layer = page.locator('.stack-layer[data-l="2"]');
   const other = page.locator('.stack-layer[data-l="0"]');
   await expect(layer).toBeVisible();
   const original = await layer.boundingBox();
-  await page.locator('.stack-card[data-l="3"]').hover();
+  await page.locator('.stack-card[data-l="2"]').hover();
   await expect
     .poll(async () => Number(await other.getAttribute("opacity")))
     .toBeLessThan(0.95);
@@ -181,7 +187,8 @@ test("hover centers and enlarges a layer, then restores the overview", async ({
   await expect(other).toHaveAttribute("opacity", "0");
   const focused = await layer.boundingBox();
   const viewport = await stage.boundingBox();
-  expect(focused.width).toBeGreaterThan(original.width * 1.2);
+  // Three planes already fill more of the stage; focus zoom is capped to fit.
+  expect(focused.width).toBeGreaterThan(original.width * 1.05);
   expect(
     Math.abs(focused.x + focused.width / 2 - viewport.x - viewport.width / 2),
   ).toBeLessThan(2);

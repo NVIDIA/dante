@@ -1640,7 +1640,7 @@
   }
 
   const renderers = {
-    "software-stack": () => `${pageHeader("Software stack", "Explore the layers behind the demo, from simulated infrastructure to datacenter operations.")}<div id="software-stack-content">${window.NICO_SOFTWARE_STACK.render()}</div>`,
+    "software-stack": () => `${pageHeader("Software stack", "Explore compute services, infrastructure control, and the simulation behind the demo.")}<div id="software-stack-content">${window.NICO_SOFTWARE_STACK.render()}</div>`,
     onboarding: renderOnboarding,
     hardware: () => '<div id="hardware-content"></div>',
     overview: renderOverview,

@@ -248,3 +248,17 @@
     height: 460px;
   }
 }
+
+.stack-stage {
+  height: 740px;
+}
+@media (max-width: 700px) {
+  .stack-stage {
+    height: 530px;
+  }
+}
+@media (max-width: 600px) {
+  .stack-stage {
+    height: 460px;
+  }
+}
