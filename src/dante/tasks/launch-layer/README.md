@@ -224,6 +224,16 @@ tasks:
 | `controller_ip` | `192.168.49.233` | Controller address on the admin segment. |
 | `gateway_ip` | `192.168.49.254` | ToR services gateway address on the admin segment. |
 | `route_image` | effective `image_registry` reference for `nico-vm-router` | Image containing `sh` and `ip` for controller/PXE route init containers. |
+| `route_pull_secret_name` | automatic DSX selection for NVCR when an effective `image_registry` API key is available; otherwise empty | Secret required in both `nico-system` and `launchlayer-dh`. Automatic selection creates or updates only Dante-owned `dante-dsx-registry` using the DSX key. Explicit other names remain caller-managed and must already be Docker config Secrets in both namespaces. |
+
+Both DH tasks append the selected route credential to the PXE and rendered
+controller pull-secret lists, preserving private VMaaS and caller-selected
+credentials. The secret preflight runs before gateway changes. The private
+`NGC_LAUNCHLAYER_API_KEY` is never used to create the DSX route credential.
+For a caller-managed credential, set `route_pull_secret_name: route-registry`
+under the same `tenant_network` block on both tasks and provision that secret
+in both namespaces first. The controller post-renderer requires Python PyYAML,
+already installed by the modeled-DPF prerequisites.
 
 The provider implements the reference topology's admin subnet
 `192.168.49.0/24`, PXE VIP `192.168.49.201`, tenant prefix
@@ -338,3 +348,21 @@ account unless it is already root. The existing controller SSH command timeout
 must cover both the original cloud-init wait and archive import; select a
 longer chart-supported `cluster-node.ssh_command_timeout_seconds` through the
 CSC values file when required. Each archive is limited to 128 MiB.
+
+### Modeled-DPF site fabric prefix
+
+Set `tenant_network.site_prefix` to the canonical IPv4 CIDR of the selected
+NICo site's ready provider IP block on both `deploy-launch-layer-dh` and
+`enable-vmaas-dh-services`. The default remains `7.243.100.0/25` for existing
+workspaces. The selected prefix controls the PXE and controller return routes,
+ToR policy rule and guest-local NAT. Set the matching
+`vpcShard.serviceConfig.service.clients.nico.site-prefix` in a final chart
+`values_files` override, together with each service's actual site UUID/org.
+These identifiers must be discovered again after resetting and recreating a site.
+
+A prefix migration requires the same recorded ToR, admin network, image and
+controller/gateway addresses, the exact owned PXE snapshot, and the reserved
+routing rule matching the old or new recorded prefix. Unrelated policy rules
+and the six native EVPN peers are retained. Conflicting state fails before
+route mutation; an interrupted owned migration is retryable. Existing host
+bootstrap or PXE transfers must finish before this task rolls the PXE pod.

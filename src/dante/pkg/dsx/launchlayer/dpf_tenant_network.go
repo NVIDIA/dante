@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"regexp"
 	"strings"
 
 	networktypes "github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer/types"
@@ -21,6 +22,9 @@ var dpfTenantNetworkScript string
 
 //go:embed scripts/dpf_services_gateway.sh
 var dpfServicesGatewayScript string
+
+//go:embed scripts/dpf_route_pull_secret.py
+var dpfRoutePullSecretScript string
 
 // DeployLaunchLayerDHWithTenantNetwork selects a real lab gateway for both DH upgrades.
 // The legacy provider remains the default; modeled-dpf requires the owned VM runtime.
@@ -45,6 +49,13 @@ func normalizeTenantNetwork(c networktypes.TenantNetwork) (networktypes.TenantNe
 	if !path.IsAbs(c.WorkingDirectory) || path.Clean(c.WorkingDirectory) != c.WorkingDirectory || c.WorkingDirectory == "/" {
 		return c, fmt.Errorf("modeled-dpf tenant network requires an absolute, clean NICo VM working_directory")
 	}
+	if c.SitePrefix == "" {
+		c.SitePrefix = "7.243.100.0/25"
+	}
+	prefix, err := netip.ParsePrefix(c.SitePrefix)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() == 0 || prefix != prefix.Masked() || prefix.String() != c.SitePrefix {
+		return c, fmt.Errorf("modeled-dpf site_prefix must be a canonical IPv4 network CIDR with a nonzero prefix length")
+	}
 	if c.ControllerIP == "" {
 		c.ControllerIP = "192.168.49.233"
 	}
@@ -65,6 +76,35 @@ func normalizeTenantNetwork(c networktypes.TenantNetwork) (networktypes.TenantNe
 	if strings.TrimSpace(c.RouteImage) == "" || strings.ContainsAny(c.RouteImage, "\n\r\x00") {
 		return c, fmt.Errorf("modeled-dpf requires a route_image containing iproute2")
 	}
+	if c.RoutePullSecretName != "" && (len(c.RoutePullSecretName) > 253 || !regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$`).MatchString(c.RoutePullSecretName)) {
+		return c, fmt.Errorf("invalid route_pull_secret_name")
+	}
+	return c, nil
+}
+
+// PrepareTenantNetworkPullSecret uses only the task's effective DSX registry key.
+// Explicit custom secrets remain caller-owned and are checked by the gateway
+// preflight in both namespaces before any gateway or deployment mutation.
+func PrepareTenantNetworkPullSecret(client interface {
+	EnsureImagePullSecret(namespace, name, apiKey string) error
+}, c networktypes.TenantNetwork, dsxAPIKey string) (networktypes.TenantNetwork, error) {
+	c, err := normalizeTenantNetwork(c)
+	if err != nil || c.Provider != "modeled-dpf" {
+		return c, err
+	}
+	if c.RoutePullSecretName == "" && strings.HasPrefix(c.RouteImage, "nvcr.io/") && strings.TrimSpace(dsxAPIKey) != "" {
+		c.RoutePullSecretName = "dante-dsx-registry"
+	}
+	if c.RoutePullSecretName == "dante-dsx-registry" && strings.TrimSpace(dsxAPIKey) != "" {
+		if !strings.HasPrefix(c.RouteImage, "nvcr.io/") {
+			return c, fmt.Errorf("automatic DSX route credentials require an nvcr.io route image")
+		}
+		for _, namespace := range []string{"nico-system", "launchlayer-dh"} {
+			if err := client.EnsureImagePullSecret(namespace, c.RoutePullSecretName, dsxAPIKey); err != nil {
+				return c, fmt.Errorf("prepare tenant route credential: %w", err)
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -81,7 +121,7 @@ func prepareTenantNetwork(client nico.Client, selection nico_types.HelmReleaseOv
 }
 
 func runDPFTenantNetwork(client nico.Client, c networktypes.TenantNetwork, mode string) error {
-	payload, err := json.Marshal(map[string]string{"working_directory": c.WorkingDirectory, "controller_ip": c.ControllerIP, "gateway_ip": c.GatewayIP, "route_image": c.RouteImage, "mode": mode, "gateway_script": dpfServicesGatewayScript})
+	payload, err := json.Marshal(map[string]string{"working_directory": c.WorkingDirectory, "controller_ip": c.ControllerIP, "gateway_ip": c.GatewayIP, "route_image": c.RouteImage, "site_prefix": c.SitePrefix, "route_pull_secret_name": c.RoutePullSecretName, "mode": mode, "gateway_script": dpfServicesGatewayScript})
 	if err != nil {
 		return err
 	}

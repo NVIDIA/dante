@@ -17,8 +17,28 @@ TOR = "nico-local-dpf-tor"
 ADMIN = "nico-local-dpf-admin"
 MAC = "52:54:00:30:00:fe"
 PXE_KEY = "nico-system/deployment/nico-pxe"
-PREFIX = "7.243.100.0/25"
+DEFAULT_PREFIX = "7.243.100.0/25"
 INIT = "dante-dpf-tenant-routes"
+
+
+def site_prefix(c):
+    value = c.get("site_prefix") or DEFAULT_PREFIX
+    network = ipaddress.IPv4Network(value, strict=True)
+    if str(network) != value or network.prefixlen == 0:
+        raise ValueError("site_prefix must be a canonical IPv4 network CIDR with a nonzero prefix length")
+    return value
+
+
+def previous_prefix(recorded, identity):
+    """Only the prefix may migrate; all recorded owner/network/image fields match."""
+    if recorded is None:
+        return identity["site_prefix"]
+    old = dict(recorded)
+    prefix = site_prefix(old)
+    old["site_prefix"] = identity["site_prefix"]
+    if old != identity:
+        raise ValueError("gateway identity/configuration changed; explicit teardown is required")
+    return prefix
 
 
 def run(*args):
@@ -158,6 +178,15 @@ for attempt in range(3):
 '''
 
 
+def route_without_server_defaults(container):
+    result = copy.deepcopy(container)
+    for key, default in (("resources", {}), ("terminationMessagePath", "/dev/termination-log"),
+                         ("terminationMessagePolicy", "File")):
+        if result.get(key) == default:
+            result.pop(key)
+    return result
+
+
 def pxe_patch(current, c):
     template = current["spec"]["template"]
     networks = json.loads(template["metadata"]["annotations"]["k8s.v1.cni.cncf.io/networks"])
@@ -168,20 +197,57 @@ def pxe_patch(current, c):
     if not any(v["name"] == "nico-local-pxe-artifacts" for v in inits):
         raise ValueError("DPF PXE artifact init container is missing")
     route = {"name": INIT, "image": c["route_image"], "imagePullPolicy": "IfNotPresent",
-             "command": ["sh", "-ec", f"ip route replace {PREFIX} via {c['gateway_ip']} dev admin src 192.168.49.201 mtu 1450"],
+             "command": ["sh", "-ec", f"ip route replace {site_prefix(c)} via {c['gateway_ip']} dev admin src 192.168.49.201 mtu 1450"],
              "securityContext": {"capabilities": {"add": ["NET_ADMIN"]}}}
     old = [v for v in inits if v["name"] == INIT]
-    if old:
-        if old != [route]:
+    replace_old = False
+    if old and [route_without_server_defaults(v) for v in old] != [route]:
+        # Main sets this only from the matching owned state record, after the
+        # exact live PXE snapshot check. No arbitrary route is adopted.
+        previous = c.get("_previous_site_prefix")
+        prior = copy.deepcopy(route)
+        if previous:
+            prior["command"][2] = prior["command"][2].replace(site_prefix(c), previous, 1)
+        if not previous or [route_without_server_defaults(v) for v in old] != [prior]:
             raise ValueError("existing DPF tenant route differs; refusing to overwrite")
+        replace_old = True
+    updates = []
+    if not old or replace_old:
+        if replace_old:
+            inits = [route if v.get("name") == INIT else v for v in inits]
+        else:
+            inits.append(route)
+        updates.append({"op": "add", "path": "/spec/template/spec/initContainers", "value": inits})
+    secret = c.get("route_pull_secret_name", "")
+    pulls = copy.deepcopy(template["spec"].get("imagePullSecrets", []))
+    if secret and not any(v.get("name") == secret for v in pulls):
+        pulls.append({"name": secret})
+        updates.append({"op": "add", "path": "/spec/template/spec/imagePullSecrets", "value": pulls})
+    if not updates:
         return []
-    inits.append(route)
-    return [{"op": "test", "path": "/metadata/resourceVersion", "value": current["metadata"]["resourceVersion"]},
-            {"op": "add", "path": "/spec/template/spec/initContainers", "value": inits}]
+    return [{"op": "test", "path": "/metadata/resourceVersion", "value": current["metadata"]["resourceVersion"]}, *updates]
+
+
+def validate_pull_secret(c):
+    secret = c.get("route_pull_secret_name", "")
+    if not secret:
+        return
+    for namespace in ("nico-system", "launchlayer-dh"):
+        # Read only metadata and type. Credential data must never enter logs.
+        kind = kube("-n", namespace, "get", "secret", secret, "-o", "jsonpath={.type}").strip()
+        if kind != "kubernetes.io/dockerconfigjson":
+            raise ValueError("route pull secret must be a dockerconfigjson Secret in " + namespace)
 
 
 def projection(resource):
-    result = {key: resource[key] for key in ("spec", "data", "type") if key in resource}
+    result = {key: copy.deepcopy(resource[key]) for key in ("spec", "data", "type") if key in resource}
+    # Kubernetes defaults the newly added init before returning the live
+    # Deployment. Normalize only that owned container for comparisons; retain
+    # exact original/returned snapshots for teardown and interrupted updates.
+    inits = result.get("spec", {}).get("template", {}).get("spec", {}).get("initContainers", [])
+    for index, container in enumerate(inits):
+        if container.get("name") == INIT:
+            inits[index] = route_without_server_defaults(container)
     annotations = resource.get("metadata", {}).get("annotations", {})
     result["metadata"] = {"annotations": {k: v for k, v in annotations.items() if k in ("k8s.v1.cni.cncf.io/networks", "metallb.universe.tf/loadBalancerIPs")}}
     return result
@@ -241,7 +307,7 @@ def values(c):
     return {"baremetalInstanceController": {
         "podAnnotations": {"k8s.v1.cni.cncf.io/networks": json.dumps([{"name": "vm-admin", "namespace": "nico-system", "interface": "admin", "ips": [c["controller_ip"] + "/24"]}])},
         "initContainers": [{"name": "tenant-route", "image": c["route_image"], "imagePullPolicy": "IfNotPresent",
-                            "command": ["sh", "-ec", f"ip route replace {PREFIX} via {c['gateway_ip']} dev admin src {c['controller_ip']} mtu 1450"],
+                            "command": ["sh", "-ec", f"ip route replace {site_prefix(c)} via {c['gateway_ip']} dev admin src {c['controller_ip']} mtu 1450"],
                             "securityContext": {"capabilities": {"add": ["NET_ADMIN"]}}}]}}
 
 
@@ -267,11 +333,11 @@ for path, content in p["files"].items():
 
 
 def install_gateway(vm, c, owner):
-    script = c["gateway_script"].replace("__CONTROLLER__", c["controller_ip"]).replace("__GATEWAY__", c["gateway_ip"]).replace("__OWNER__", shlex.quote(owner))
+    script = c["gateway_script"].replace("__CONTROLLER__", c["controller_ip"]).replace("__GATEWAY__", c["gateway_ip"]).replace("__OWNER__", shlex.quote(owner)).replace("__SITE_PREFIX__", shlex.quote(site_prefix(c))).replace("__PREVIOUS_PREFIX__", shlex.quote(c.get("_previous_site_prefix", site_prefix(c))))
     files = {"/etc/dante-dpf-services/setup.sh": script,
              "/etc/systemd/system/frr.service.d/90-dante-dpf-services.conf": "[Service]\nExecStartPost=/bin/systemctl --no-block restart dante-dpf-services.service\n",
              "/etc/dante-dpf-services/frr.conf": frr_config(c),
-             "/etc/systemd/network/04-dante-dpf-services.network": "[Match]\nMACAddress=" + MAC + "\n[Network]\nDHCP=no\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n",
+             "/etc/systemd/network/04-dante-dpf-services.network": "[Match]\nMACAddress=" + MAC + "\n[Network]\nDHCP=no\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n[RoutingPolicyRule]\nTo=" + site_prefix(c) + "\nTable=10050100\nPriority=900\n",
              "/etc/systemd/system/dante-dpf-services.service": "[Unit]\nDescription=DANTE modeled-DPF services gateway\nAfter=nico-local-fabric.service frr.service\nRequires=frr.service nico-local-fabric.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/dante-dpf-services/setup.sh\n[Install]\nWantedBy=multi-user.target\n"}
     run(*vm, "shell", TOR, "--", "sudo", "-n", "python3", "-c", INSTALL, json.dumps({"owner": owner, "files": files}))
     run(*vm, "shell", TOR, "--", "sudo", "-n", "systemctl", "daemon-reload")
@@ -292,12 +358,16 @@ def verify(vm, c):
     if len([p for p in peers.values() if p.get("state") == "Established"]) < 6:
         raise ValueError("services gateway requires all six native EVPN peers established")
     kube("-n", "nico-system", "rollout", "status", "deployment/nico-pxe", "--timeout=180s")
-    route = kube("-n", "nico-system", "exec", "deployment/nico-pxe", "--", "ip", "route", "show", PREFIX)
-    if f"via {c['gateway_ip']} dev admin" not in route:
+    route = kube("-n", "nico-system", "exec", "deployment/nico-pxe", "--", "ip", "route", "show", site_prefix(c))
+    if not route.split() or route.split()[0] != site_prefix(c) or f"via {c['gateway_ip']} dev admin" not in route:
         raise ValueError("PXE return route is absent on admin")
     deployment = controller_deployment(obj("-n", "launchlayer-dh", "get", "deployments")["items"])
     if not deployment:
         raise ValueError("baremetal controller deployment is absent")
+    expected_route = values(c)["baremetalInstanceController"]["initContainers"][0]
+    actual_routes = [v for v in deployment["spec"]["template"]["spec"].get("initContainers", []) if v.get("name") == "tenant-route"]
+    if len(actual_routes) != 1 or actual_routes[0].get("command") != expected_route["command"]:
+        raise ValueError("controller return-route prefix differs from selected site")
     name = "deployment/" + deployment["metadata"]["name"]
     kube("-n", "launchlayer-dh", "rollout", "status", name, "--timeout=180s")
     # Distroless controllers need not contain ip; verify the applied Multus
@@ -314,6 +384,8 @@ def verify(vm, c):
 
 
 def main(c):
+    c["site_prefix"] = site_prefix(c)
+    c.pop("_previous_site_prefix", None)
     for key in ("controller_ip", "gateway_ip"):
         ip = ipaddress.IPv4Address(c[key])
         if ip not in ipaddress.IPv4Network("192.168.49.0/24") or not 233 <= int(str(ip).split(".")[-1]) <= 254 or str(ip) == "192.168.49.250":
@@ -322,6 +394,7 @@ def main(c):
         raise ValueError("controller and gateway addresses must differ")
     if c["mode"] not in ("prepare", "verify"):
         raise ValueError("unknown tenant network operation")
+    validate_pull_secret(c)
     working = Path(c["working_directory"])
     runtime = working / "dpf/runtime"
     if working.resolve() != working or runtime.resolve() != runtime:
@@ -355,11 +428,12 @@ def main(c):
         raise ValueError("gateway state directory is a symlink")
     state_dir.mkdir(mode=0o700, exist_ok=True)
     owner = "dante-dpf-services:" + machine["id"]
-    identity = {k: c[k] for k in ("working_directory", "controller_ip", "gateway_ip", "route_image")}
+    identity = {k: c[k] for k in ("working_directory", "controller_ip", "gateway_ip", "route_image", "site_prefix")}
     identity.update(tor_id=machine["id"], network_id=admin_id)
     marker = state_dir / "state.json"
-    if marker.exists() and json.loads(marker.read_text()) != identity:
-        raise ValueError("gateway identity/configuration changed; explicit teardown is required")
+    if marker.is_symlink():
+        raise ValueError("gateway identity marker is a symlink")
+    c["_previous_site_prefix"] = previous_prefix(json.loads(marker.read_text()) if marker.exists() else None, identity)
     namespace = kube("get", "namespace", "launchlayer-dh", "--ignore-not-found", "-o", "name").strip()
     deployment = controller_deployment(obj("-n", "launchlayer-dh", "get", "deployments")["items"]) if namespace else None
     allowed = occupancy(obj("get", "pods", "-A")["items"], obj("get", "services", "-A")["items"], deployment, c["controller_ip"], c["gateway_ip"])
@@ -374,11 +448,15 @@ def main(c):
         pending_path.unlink()
     validate_pxe_snapshot(pxe, applied[PXE_KEY])
     patch = pxe_patch(pxe, c)
-    atomic(marker, json.dumps(identity, sort_keys=True))
+    # Retain the old identity until both gateway and PXE have switched. A
+    # retry can then finish either side of an interrupted owned migration.
+    if not marker.exists():
+        atomic(marker, json.dumps(identity, sort_keys=True))
     install_gateway(vm, c, owner)
     if patch:
         expected = copy.deepcopy(pxe)
-        expected["spec"]["template"]["spec"]["initContainers"] = patch[1]["value"]
+        for update in patch[1:]:
+            expected["spec"]["template"]["spec"][update["path"].rsplit("/", 1)[1]] = update["value"]
         atomic(pending_path, json.dumps({"before": pxe, "expected": expected}))
         changed = json.loads(kube("-n", "nico-system", "patch", "deployment", "nico-pxe", "--type=json", "-p", json.dumps(patch), "-o", "json"))
         # Extend only this owned object's after-image; original before-image is
@@ -389,6 +467,7 @@ def main(c):
         atomic(applied_path, json.dumps(applied))
         pending_path.unlink()
     atomic(state_dir / "values.json", json.dumps(values(c), indent=2))
+    atomic(marker, json.dumps(identity, sort_keys=True))
     kube("-n", "nico-system", "rollout", "status", "deployment/nico-pxe", "--timeout=180s")
     print("modeled-DPF services gateway prepared on the owned ToR")
 

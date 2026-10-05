@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 import copy
+import configparser
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("gateway", Path(__file__).with_name("dpf_tenant_network.py"))
@@ -27,6 +29,63 @@ def pxe():
 
 
 class GatewayTests(unittest.TestCase):
+    def test_live_route_defaults_are_preserved_and_nondefault_edits_rejected(self):
+        current = pxe()
+        current["spec"]["template"]["spec"]["initContainers"] = g.pxe_patch(current, CONFIG)[1]["value"]
+        route = current["spec"]["template"]["spec"]["initContainers"][-1]
+        route.update(resources={}, terminationMessagePath="/dev/termination-log", terminationMessagePolicy="File")
+        before = copy.deepcopy(current)
+        self.assertEqual(g.pxe_patch(current, CONFIG), [])
+        self.assertEqual(current, before)
+        patch = g.pxe_patch(current, {**CONFIG, "route_pull_secret_name": "route-dsx"})
+        self.assertEqual(len(patch), 2)
+        self.assertEqual(patch[1]["path"], "/spec/template/spec/imagePullSecrets")
+        self.assertEqual(current, before)
+        for key, value in (("resources", {"requests": {"cpu": "1"}}),
+                           ("terminationMessagePath", "/another-path"),
+                           ("terminationMessagePolicy", "FallbackToLogsOnError"),
+                           ("workingDir", "/unexpected")):
+            changed = copy.deepcopy(before)
+            changed["spec"]["template"]["spec"]["initContainers"][-1][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "refusing to overwrite"):
+                g.pxe_patch(changed, CONFIG)
+
+    def test_route_secret_checks_both_namespaces_before_any_mutation(self):
+        config = {**CONFIG, "route_pull_secret_name": "caller-pulls"}
+        for results in (["kubernetes.io/dockerconfigjson"] * 2,
+                        ["Opaque"], ["kubernetes.io/dockerconfigjson", "Opaque"]):
+            with mock.patch.object(g, "kube", side_effect=results) as kube:
+                if "Opaque" in results:
+                    with self.assertRaisesRegex(ValueError, "dockerconfigjson"):
+                        g.validate_pull_secret(config)
+                else:
+                    g.validate_pull_secret(config)
+                for index, call in enumerate(kube.call_args_list):
+                    self.assertEqual(call.args, ("-n", ("nico-system", "launchlayer-dh")[index], "get", "secret", "caller-pulls", "-o", "jsonpath={.type}"))
+        with mock.patch.object(g, "kube", side_effect=RuntimeError("missing secret")):
+            with self.assertRaisesRegex(RuntimeError, "missing secret"):
+                g.validate_pull_secret(config)
+        with mock.patch.object(g, "kube") as kube:
+            g.validate_pull_secret(CONFIG)
+            kube.assert_not_called()
+
+    def test_pxe_pull_secret_patch_retains_private_secret_and_restore_projection(self):
+        current = pxe()
+        current["spec"]["template"]["spec"]["imagePullSecrets"] = [{"name": "private-existing"}]
+        config = {**CONFIG, "route_pull_secret_name": "route-dsx"}
+        patch = g.pxe_patch(current, config)
+        self.assertEqual(patch[-1]["value"], [{"name": "private-existing"}, {"name": "route-dsx"}])
+        after = copy.deepcopy(current)
+        for update in patch[1:]:
+            after["spec"]["template"]["spec"][update["path"].rsplit("/", 1)[1]] = update["value"]
+        self.assertEqual(g.pxe_patch(after, config), [])
+        recovered = g.recover_pxe_update(after, {g.PXE_KEY: current}, {"before": current, "expected": after})
+        self.assertEqual(recovered[g.PXE_KEY], after)
+        self.assertEqual(current["spec"]["template"]["spec"]["imagePullSecrets"], [{"name": "private-existing"}])
+        # A prior route-only attachment must still gain credentials on upgrade.
+        after["spec"]["template"]["spec"]["imagePullSecrets"] = [{"name": "private-existing"}]
+        self.assertEqual(len(g.pxe_patch(after, config)), 2)
+
     def test_installer_makes_networkd_config_readable_without_opening_private_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             etc = Path(tmp).resolve() / "etc"
@@ -44,7 +103,9 @@ class GatewayTests(unittest.TestCase):
                                        ("systemd/network/04-dante-dpf-services.network", 0o644)):
                 self.assertEqual((etc / relative).stat().st_mode & 0o777, expected)
 
-    def test_gateway_script_raises_bridge_before_vlan_and_preserves_native_ports(self):
+    def run_gateway_fixture(self, selected, previous, rules, marker=None, error=None,
+                            reconfigure_rules=None, error_phase="preflight",
+                            rule_delete_error=None, drop_rule_on_frr=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             tools = root / "bin"
@@ -55,6 +116,10 @@ class GatewayTests(unittest.TestCase):
             config = root / "config"
             config.mkdir()
             (config / "owner").write_text("test-owner")
+            if marker is not None: (config / "site-prefix").write_text(marker)
+            (root / "rules.json").write_text(json.dumps(rules))
+            if reconfigure_rules is not None:
+                (root / "reconfigure-rules.json").write_text(json.dumps(reconfigure_rules))
             (root / "ready").touch()
             fake = tools / "fake"
             fake.write_text("#!" + sys.executable + r'''
@@ -64,6 +129,14 @@ state = json.loads(statefile.read_text()) if statefile.exists() else {}
 name = pathlib.Path(sys.argv[0]).name; a = sys.argv[1:]
 with (root/'commands.jsonl').open('a') as f: f.write(json.dumps([name]+a)+'\n')
 if name == 'ip':
+ if a == ['-j','-4','rule','show']: print((root/'rules.json').read_text())
+ if a[:2] == ['rule','add']:
+  rules=json.loads((root/'rules.json').read_text());rules.append({'priority':900,'src':'all','dst':a[3],'table':10050100});(root/'rules.json').write_text(json.dumps(rules))
+ if a[:2] == ['rule','del']:
+  if os.environ.get('RULE_DELETE_ERROR'): raise SystemExit(os.environ['RULE_DELETE_ERROR'])
+  rules=json.loads((root/'rules.json').read_text());remaining=[v for v in rules if not(v.get('priority')==900 and (v.get('dst','')+('/'+str(v['dstlen']) if 'dstlen' in v else ''))==a[3] and str(v.get('table'))=='10050100')]
+  if remaining == rules: raise SystemExit('RTNETLINK answers: No such file or directory')
+  (root/'rules.json').write_text(json.dumps(remaining))
  if a[:2] == ['link','show']:
   sys.exit(0 if a[2].startswith('dpu') or a[2] in state else 1)
  if a[:2] == ['link','add']: state[a[2]] = False
@@ -76,22 +149,159 @@ if name == 'ip':
  if a == ['-j','-4','route','show','table','main','default']:
   print(json.dumps([{'dev':'egress0','gateway':'10.0.2.2'}]))
 if name == 'vtysh' and a == ['-c','show running-config']: print('router bgp 65000')
+if name == 'networkctl' and a == ['reconfigure','svcadmin'] and (root/'reconfigure-rules.json').exists():
+ (root/'rules.json').write_text((root/'reconfigure-rules.json').read_text())
+if name == 'vtysh' and a[:1] == ['-f'] and os.environ.get('DROP_RULE_ON_FRR'):
+ rules=json.loads((root/'rules.json').read_text());(root/'rules.json').write_text(json.dumps([v for v in rules if v.get('priority')!=900]))
 if name == 'nft' and a[:2] == ['list','table']: sys.exit(1)
-if name == 'nft' and a == ['-f','-']: sys.stdin.read()
+if name == 'nft' and a == ['-f','-']: (root/'nft.txt').write_text(sys.stdin.read())
 statefile.write_text(json.dumps(state))
 ''')
             fake.chmod(0o755)
             for name in ("ip", "bridge", "vtysh", "nft", "networkctl", "sysctl"):
                 (tools / name).symlink_to(fake)
             script = Path(__file__).with_name("dpf_services_gateway.sh").read_text()
-            script = script.replace("__CONTROLLER__", CONFIG["controller_ip"]).replace("__GATEWAY__", CONFIG["gateway_ip"]).replace("__OWNER__", "test-owner")
+            script = script.replace("__CONTROLLER__", CONFIG["controller_ip"]).replace("__GATEWAY__", CONFIG["gateway_ip"]).replace("__OWNER__", "test-owner").replace("__SITE_PREFIX__", selected).replace("__PREVIOUS_PREFIX__", previous)
             script = script.replace("/sys/class/net", str(sysfs)).replace("/etc/dante-dpf-services", str(config)).replace("/run/nico-fabric-ready", str(root / "ready"))
             result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"], "TEST_ROOT": str(root)})
+                                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"], "TEST_ROOT": str(root),
+                                         "RULE_DELETE_ERROR": rule_delete_error or "", "DROP_RULE_ON_FRR": "1" if drop_rule_on_frr else ""})
+            commands = [json.loads(line) for line in ((root / "commands.jsonl").read_text() if (root / "commands.jsonl").exists() else "").splitlines()]
+            if error:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                if error_phase == "preflight":
+                    self.assertFalse(any(command[0] == "ip" and command[1] in ("link", "route", "address") for command in commands))
+                if error_phase in ("preflight", "reconcile"):
+                    self.assertFalse(any(command[:2] == ["ip", "rule"] for command in commands))
+                    self.assertEqual(json.loads((root / "rules.json").read_text()), rules if reconfigure_rules is None else reconfigure_rules)
+                    self.assertFalse((root / "nft.txt").exists())
+                self.assertEqual((config / "site-prefix").read_text() if (config / "site-prefix").exists() else None, marker)
+                return
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((config / "site-prefix").read_text().strip(), selected)
+            final_rules = json.loads((root / "rules.json").read_text())
+            self.assertEqual([v for v in final_rules if v.get("priority") == 900], [{"priority": 900, "src": "all", "dst": selected, "table": 10050100}])
+            self.assertEqual([v for v in final_rules if v.get("priority") != 900], [v for v in rules if v.get("priority") != 900])
+            nft = (root / "nft.txt").read_text()
+            self.assertEqual(nft.count('ip saddr ' + selected), 4)
+            if previous != selected: self.assertNotIn(previous, nft)
             self.assertTrue(json.loads((root / "state.json").read_text())["dsx-svi50100"])
             self.assertTrue((config / "links-ready").exists())
             self.assertTrue((config / "nft-ready").exists())
+            return commands
+
+    def test_networkd_rule_is_scoped_to_owned_admin_link_and_selected_prefix(self):
+        config = {**CONFIG, "site_prefix": "10.123.0.0/24", "gateway_script": "test-script"}
+        with mock.patch.object(g, "run") as run:
+            g.install_gateway(["vm"], config, "test-owner")
+        files = json.loads(run.call_args_list[0].args[-1])["files"]
+        self.assertEqual([p for p in files if p.startswith("/etc/systemd/network")],
+                         ["/etc/systemd/network/04-dante-dpf-services.network"])
+        network = configparser.ConfigParser()
+        network.read_string(files["/etc/systemd/network/04-dante-dpf-services.network"])
+        self.assertEqual(dict(network["Match"]), {"macaddress": g.MAC})
+        self.assertEqual(dict(network["RoutingPolicyRule"]),
+                         {"to": "10.123.0.0/24", "table": "10050100", "priority": "900"})
+        self.assertEqual(dict(network["Network"]),
+                         {"dhcp": "no", "linklocaladdressing": "no", "ipv6acceptra": "no"})
+
+    def test_gateway_reconciles_rule_after_networkd_reconfiguration(self):
+        unrelated = {"priority": 800, "src": "all", "dst": "192.0.2.0/24", "table": 42}
+        old = {"priority": 900, "src": "all", "dst": g.DEFAULT_PREFIX, "table": 10050100}
+        selected = {**old, "dst": "10.123.0.0/24"}
+        for after in ([unrelated], [unrelated, selected]):
+            with self.subTest(after=after):
+                commands = self.run_gateway_fixture(selected["dst"], g.DEFAULT_PREFIX, [unrelated, old],
+                                                    reconfigure_rules=after)
+                self.assertFalse(any(command[:3] == ["ip", "rule", "del"] for command in commands))
+                self.assertEqual(sum(command[:3] == ["ip", "rule", "add"] for command in commands),
+                                 1 if len(after) == 1 else 0)
+
+    def test_gateway_rejects_rule_conflict_appearing_during_reconfiguration(self):
+        old = {"priority": 900, "src": "all", "dst": g.DEFAULT_PREFIX, "table": 10050100}
+        for conflicting in ({**old, "dst": "10.99.0.0/24"}, {**old, "table": 42}):
+            with self.subTest(conflicting=conflicting):
+                self.run_gateway_fixture("10.123.0.0/24", g.DEFAULT_PREFIX, [old],
+                                         reconfigure_rules=[conflicting], error_phase="reconcile",
+                                         error="routing rule priority900")
+
+    def test_gateway_does_not_mask_delete_failure_or_missing_final_rule(self):
+        old = {"priority": 900, "src": "all", "dst": g.DEFAULT_PREFIX, "table": 10050100}
+        self.run_gateway_fixture("10.123.0.0/24", g.DEFAULT_PREFIX, [old],
+                                 rule_delete_error="permission denied", error_phase="apply",
+                                 error="permission denied")
+        self.run_gateway_fixture("10.123.0.0/24", g.DEFAULT_PREFIX, [old],
+                                 drop_rule_on_frr=True, error_phase="verify",
+                                 error="selected services routing rule is missing after setup")
+
+    def test_gateway_selected_prefix_preserves_native_ports_and_unrelated_rules(self):
+        unrelated = {"priority": 800, "src": "all", "dst": "192.0.2.0/24", "table": 42}
+        for previous, rules, marker in (
+            ("10.123.0.0/24", [unrelated], None),
+            (g.DEFAULT_PREFIX, [unrelated, {"priority": 900, "src": "all", "dst": "7.243.100.0", "dstlen": 25, "table": "10050100"}], None),
+            (g.DEFAULT_PREFIX, [unrelated, {"priority": 900, "src": "all", "dst": "10.123.0.0/24", "table": 10050100}], "10.123.0.0/24"),
+        ):
+            with self.subTest(previous=previous, marker=marker):
+                self.run_gateway_fixture("10.123.0.0/24", previous, rules, marker)
+
+    def test_gateway_conflicting_prefix_fails_before_network_mutation(self):
+        for rule in (
+            {"priority": 900, "src": "all", "dst": "10.99.0.0/24", "table": 10050100},
+            {"priority": 900, "src": "all", "dst": g.DEFAULT_PREFIX, "table": 42},
+            {"priority": 900, "src": "10.0.0.0/24", "dst": g.DEFAULT_PREFIX, "table": 10050100},
+            {"priority": 900, "src": "all", "dst": g.DEFAULT_PREFIX, "table": 10050100, "fwmark": "0x1"},
+        ):
+            with self.subTest(rule=rule):
+                self.run_gateway_fixture("10.123.0.0/24", g.DEFAULT_PREFIX, [rule], error="routing rule priority900")
+        self.run_gateway_fixture("10.123.0.0/24", g.DEFAULT_PREFIX, [], "10.99.0.0/24", error="gateway site prefix differs")
+
+    def test_site_prefix_validates_and_renders_actual_pxe_controller_commands(self):
+        self.assertEqual(g.site_prefix(CONFIG), g.DEFAULT_PREFIX)
+        for invalid in ("10.123.0.1/24", "fd00::/64", "10.123.0.0/99", "0.0.0.0/0", "10.123.0.0/024"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError): g.site_prefix({"site_prefix": invalid})
+        c = {**CONFIG, "site_prefix": "10.123.0.0/24"}
+        route = g.pxe_patch(pxe(), c)[1]["value"][-1]
+        self.assertEqual(route["command"][2], "ip route replace 10.123.0.0/24 via 192.168.49.254 dev admin src 192.168.49.201 mtu 1450")
+        controller = g.values(c)["baremetalInstanceController"]["initContainers"][0]
+        self.assertEqual(controller["command"][2], "ip route replace 10.123.0.0/24 via 192.168.49.254 dev admin src 192.168.49.233 mtu 1450")
+        self.assertEqual(set(g.values(c)), {"baremetalInstanceController"})
+
+    def test_verification_reads_exact_selected_prefix_and_checks_six_peers(self):
+        c = {**CONFIG, "site_prefix": "10.123.0.0/24"}
+        routes = {"routes": {c["controller_ip"] + "/32": [{}], "192.168.49.201/32": [{}], "0.0.0.0/0": [{}]}}
+        peers = {"peers": {str(i): {"state": "Established"} for i in range(6)}}
+        def run(*args):
+            return json.dumps(peers if "summary" in args[-1] else routes)
+        with mock.patch.object(g, "run", side_effect=run), mock.patch.object(g, "kube", return_value="7.243.100.0/25 via 192.168.49.254 dev admin") as kube:
+            with self.assertRaisesRegex(ValueError, "PXE return route"): g.verify(["vm"], c)
+            self.assertEqual(kube.call_args.args[-1], "10.123.0.0/24")
+        peers["peers"].pop("5")
+        with mock.patch.object(g, "run", side_effect=run), mock.patch.object(g, "kube") as kube:
+            with self.assertRaisesRegex(ValueError, "six native"): g.verify(["vm"], c)
+            kube.assert_not_called()
+
+    def test_prefix_migration_requires_complete_identity_and_exact_owned_pxe(self):
+        identity = {"site_prefix": "10.123.0.0/24", "tor_id": "owned-tor", "network_id": "owned-admin", "route_image": CONFIG["route_image"]}
+        old = {k: v for k, v in identity.items() if k != "site_prefix"}
+        self.assertEqual(g.previous_prefix(old, identity), g.DEFAULT_PREFIX)
+        self.assertEqual(g.previous_prefix(identity, identity), "10.123.0.0/24")
+        for key in ("tor_id", "network_id", "route_image"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "identity/configuration"):
+                g.previous_prefix({**old, key: "foreign"}, identity)
+        current = pxe()
+        current["spec"]["template"]["spec"]["initContainers"] = g.pxe_patch(current, CONFIG)[1]["value"]
+        before = copy.deepcopy(current)
+        c = {**CONFIG, "site_prefix": "10.123.0.0/24"}
+        with self.assertRaisesRegex(ValueError, "refusing to overwrite"): g.pxe_patch(current, c)
+        c["_previous_site_prefix"] = g.previous_prefix(old, identity)
+        patch = g.pxe_patch(current, c)
+        self.assertEqual(current, before)
+        self.assertEqual(patch[1]["value"][:-1], before["spec"]["template"]["spec"]["initContainers"][:-1])
+        current["spec"]["template"]["spec"]["initContainers"] = patch[1]["value"]
+        self.assertEqual(g.pxe_patch(current, c), [])
+        current["spec"]["template"]["spec"]["initContainers"][-1]["image"] = "foreign"
+        with self.assertRaisesRegex(ValueError, "refusing to overwrite"): g.pxe_patch(current, c)
 
     def test_identical_site_config_aliases_share_one_routing_profile(self):
         text = '\n'.join(f'''[fnn.routing_profiles.{name}]
@@ -183,6 +393,31 @@ route_targets_on_exports = [{{asn=4266030000, vni={vni}}}]''' for name, vni in [
         changed["spec"]["replicas"] = 17
         with self.assertRaisesRegex(ValueError, "changed outside"):
             g.recover_pxe_update(changed, applied, pending)
+
+    def test_interrupted_first_route_patch_accepts_only_server_defaults(self):
+        before = pxe()
+        expected = copy.deepcopy(before)
+        expected["spec"]["template"]["spec"]["initContainers"] = g.pxe_patch(before, CONFIG)[1]["value"]
+        current = copy.deepcopy(expected)
+        current["metadata"]["resourceVersion"] = "43"
+        route = current["spec"]["template"]["spec"]["initContainers"][-1]
+        route.update(resources={}, terminationMessagePath="/dev/termination-log", terminationMessagePolicy="File")
+        original = copy.deepcopy(current)
+        applied = {g.PXE_KEY: before}
+        recovered = g.recover_pxe_update(current, applied, {"before": before, "expected": expected})
+        self.assertEqual(recovered[g.PXE_KEY], original)
+        self.assertEqual(current, original)
+        self.assertEqual(applied[g.PXE_KEY], before)
+        for key, value in (("terminationMessagePolicy", "FallbackToLogsOnError"),
+                           ("resources", {"limits": {"memory": "1Gi"}})):
+            changed = copy.deepcopy(current)
+            changed["spec"]["template"]["spec"]["initContainers"][-1][key] = value
+            with self.assertRaisesRegex(ValueError, "changed outside"):
+                g.recover_pxe_update(changed, applied, {"before": before, "expected": expected})
+        changed = copy.deepcopy(current)
+        changed["spec"]["template"]["spec"]["initContainers"][0]["resources"] = {}
+        with self.assertRaisesRegex(ValueError, "changed outside"):
+            g.recover_pxe_update(changed, applied, {"before": before, "expected": expected})
 
     def test_tor_requires_owned_identity_all_native_links_and_admin_mac(self):
         machine = {"name": g.TOR, "stack": "nico-local-dpf", "state": "running", "nics": [

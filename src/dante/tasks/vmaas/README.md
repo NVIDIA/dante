@@ -624,3 +624,30 @@ DataStore reconciliation after a repair. The task waits for genuine ready
 status at the current generation before completing. Older selected charts
 without this readiness contract retain their existing DataStore check.
 This does not replace or fully upgrade the chart's other CRD schemas.
+
+When the selected chart supports kubelet JSON patches, the same preparation
+adds only its missing `configurationJSONPatches` property to the existing
+TenantControlPlane CRD. For an existing NICo `carbide-dpf-cluster` running
+Kubernetes1.34 in the selected namespace, the task verifies the live
+DPUCluster UID and TCP owner reference before adding NVIDIA's kubelet
+compatibility patches. They remove `crashLoopBackOff` and
+`imagePullCredentialsVerificationPolicy` and explicitly disable
+`KubeletCrashLoopBackOffMax` and `KubeletEnsureSecretPulledImages`.
+
+Unrelated JSON-patch operations and custom feature gates are retained.
+Conflicting operations, ambiguous feature-gate edits, foreign owners and
+concurrent changes fail without overwriting those settings. The task does
+not change TCP Kubernetes versions, images, other tenants, or guest files.
+After upgrading Kamaji it verifies the actual tenant `kube-system/kubelet-config`
+ConfigMap through the TCP-owned admin kubeconfig. The selected operator
+must really generate the compatible fields; accepting the CRD/TCP schema
+alone is insufficient and stale generated output causes a readiness failure.
+If Helm leaves the same operator pod template and generated DPF configuration
+is still incompatible, the task requests one guarded rollout of that
+Helm-owned Kamaji Deployment to refresh its cached schema. This also covers
+an interrupted earlier repair. A normal Helm rollout or already-compatible
+output requires no extra restart. Existing tenant control-plane Deployments
+and Pods are preserved.
+Existing guest configurations require the normal supported join or refresh
+flow after the producer is fixed. This upgrade check does not add compatibility
+to an independently selected newer Kamaji operator during NICo prerequisites.

@@ -59,6 +59,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, err
 		}
 	}
+	network, err = launchlayer.PrepareTenantNetworkPullSecret(client, network, imageBuild.ImageRegistry.NGCAPIKey)
+	if err != nil {
+		return r, err
+	}
 	if err := launchlayer.DeployLaunchLayerDHWithTenantNetwork(client, network, false, selection); err != nil {
 		return r, err
 	}

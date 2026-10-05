@@ -77,7 +77,7 @@ func DeployKamaji(client nico.Client, req KamajiRequest) error {
 	})
 	environment["DANTE_KAMAJI_NAMESPACE"] = req.Namespace
 	environment["DANTE_KAMAJI_DATASTORE"] = req.DataStore
-	if err := client.RunScript(script+kamajiReadyScript, environment); err != nil {
+	if err := client.RunScript(script+kamajiDPFKubeletRefreshScript+kamajiReadyScript+kamajiDPFKubeletVerifyScript, environment); err != nil {
 		return fmt.Errorf("vmaas.DeployKamaji: %w", err)
 	}
 	return nil
@@ -86,13 +86,35 @@ func DeployKamaji(client nico.Client, req KamajiRequest) error {
 //go:embed assets/kamaji-datastore-schema.py
 var kamajiDataStoreSchemaHelper string
 
+//go:embed assets/kamaji-dpf-kubelet.py
+var kamajiDPFKubeletHelper string
+
 func kamajiDataStoreSchemaScript() string {
-	return `DANTE_KAMAJI_DATASTORE_READY_REQUIRED="$(python3 - "$chart_dir/kamaji/crds" <<'DANTE_KAMAJI_SCHEMA_PY'
+	return `cat > "$chart_dir/dante-kamaji-datastore-schema.py" <<'DANTE_KAMAJI_SCHEMA_PY'
 ` + kamajiDataStoreSchemaHelper + `
 DANTE_KAMAJI_SCHEMA_PY
-)" || exit 1
+chmod 0600 "$chart_dir/dante-kamaji-datastore-schema.py"
+DANTE_KAMAJI_DATASTORE_READY_REQUIRED="$(python3 "$chart_dir/dante-kamaji-datastore-schema.py" "$chart_dir/kamaji/crds")" || exit 1
+DANTE_KAMAJI_DPF_HELPER="$chart_dir/dante-kamaji-dpf-kubelet.py"
+DANTE_KAMAJI_DPF_STATE="$chart_dir/dante-kamaji-dpf-state.json"
+cat > "$DANTE_KAMAJI_DPF_HELPER" <<'DANTE_KAMAJI_DPF_HELPER_PY'
+` + kamajiDPFKubeletHelper + `
+DANTE_KAMAJI_DPF_HELPER_PY
+chmod 0600 "$DANTE_KAMAJI_DPF_HELPER"
+python3 "$DANTE_KAMAJI_DPF_HELPER" prepare "$chart_dir/kamaji/crds" "$DANTE_KAMAJI_NAMESPACE" "$DANTE_KAMAJI_DPF_STATE"
 `
 }
+
+const kamajiDPFKubeletRefreshScript = `
+# An unchanged operator template may retain a cache from before the schema fix.
+python3 "$DANTE_KAMAJI_DPF_HELPER" refresh "$DANTE_KAMAJI_DPF_STATE"
+`
+
+const kamajiDPFKubeletVerifyScript = `
+# An accepted CRD/TCP field does not prove that this operator supports it.
+# Read back the real generated tenant configuration after operator readiness.
+python3 "$DANTE_KAMAJI_DPF_HELPER" verify "$DANTE_KAMAJI_DPF_STATE"
+`
 
 const kamajiReadyScript = `
 set -eu

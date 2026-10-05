@@ -49,12 +49,14 @@ func ResolveChart(override nico_types.HelmReleaseOverride) (string, string) {
 }
 
 type release struct {
-	name      string
-	namespace string
-	chartRef  string
-	version   string
-	values    []string
-	override  nico_types.HelmReleaseOverride
+	name            string
+	namespace       string
+	chartRef        string
+	version         string
+	values          []string
+	override        nico_types.HelmReleaseOverride
+	routePullSecret string
+	routeImage      string
 }
 
 // DeployCNPGOperator installs the shared CloudNativePG operator
@@ -160,11 +162,17 @@ func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork,
 			values = append(values, vmaasServicesValues)
 		}
 	}
+	routePullSecret := ""
+	if network.Provider == "modeled-dpf" {
+		routePullSecret = network.RoutePullSecretName
+	}
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: DefaultChartRef, version: DefaultVersion,
-		override: selection,
-		values:   values,
+		override:        selection,
+		routePullSecret: routePullSecret,
+		routeImage:      network.RouteImage,
+		values:          values,
 	}, 3, ApplyCNPGResources); err != nil {
 		return err
 	}
@@ -253,6 +261,11 @@ func deployReleaseWithRetry(client nico.Client, r release, attempts int, preflig
 // pkg/dsx/eventbus.deployRelease) so a release interrupted mid-install
 // doesn't wedge future runs.
 func deployRelease(client nico.Client, r release) error {
+	script, env := launchLayerReleaseScript(r)
+	return client.RunScript(script, env)
+}
+
+func launchLayerReleaseScript(r release) (string, map[string]string) {
 	const timeoutSeconds = 300
 	r.chartRef, r.version = r.override.Resolve(r.chartRef, r.version)
 	log.Notice("launch-layer release", "release", r.name, "namespace", r.namespace, "chart", r.chartRef, "version", r.version)
@@ -314,6 +327,16 @@ esac
 		helmArgs = append(helmArgs, "-f", file)
 	}
 	helmArgs = append(helmArgs, "--wait", "--timeout", strconv.Itoa(timeoutSeconds)+"s")
+	if r.routePullSecret != "" {
+		// Rendered manifests already contain the selected chart's complete pull
+		// secret list, including private VMaaS and caller values. Append only to
+		// the actual route controller, without replacing Helm's arrays.
+		env["DANTE_ROUTE_PULL_SECRET_RENDERER"] = dpfRoutePullSecretScript
+		script.WriteString("umask 077\nDANTE_ROUTE_RENDER_DIR=$(mktemp -d)\ntrap 'rm -rf -- \"$DANTE_ROUTE_RENDER_DIR\"' EXIT\n")
+		script.WriteString("printf '%s' \"$DANTE_ROUTE_PULL_SECRET_RENDERER\" > \"$DANTE_ROUTE_RENDER_DIR/render.py\"\n")
+		script.WriteString("printf '%s\\n' '#!/bin/sh' 'exec python3 \"$(dirname \"$0\")/render.py\" \"$@\"' > \"$DANTE_ROUTE_RENDER_DIR/render\"\nchmod 700 \"$DANTE_ROUTE_RENDER_DIR/render\"\n")
+		helmArgs = append(helmArgs, "--post-renderer", "${DANTE_ROUTE_RENDER_DIR}/render", "--post-renderer-args", r.routePullSecret, "--post-renderer-args", r.routeImage)
+	}
 
 	// "|| HELM_STATUS=$?": under this script's set -euo pipefail, a bare
 	// failing helm command would kill the script immediately, before ever
@@ -346,7 +369,7 @@ esac
 fi
 `, r.namespace, r.namespace, r.namespace, r.namespace)
 
-	return client.RunScript(script.String(), env)
+	return script.String(), env
 }
 
 func releaseEnvKey(name string) string {

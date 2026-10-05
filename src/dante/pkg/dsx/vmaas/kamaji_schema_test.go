@@ -4,17 +4,119 @@
 package vmaas
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
 
 func TestKamajiDataStoreSchemaGuards(t *testing.T) {
 	output, err := exec.Command("python3", "assets/test_kamaji_datastore_schema.py").CombinedOutput()
 	if err != nil {
 		t.Fatalf("schema guards: %v\n%s", err, output)
+	}
+}
+
+func TestKamajiDPFKubeletCompatibilityGuards(t *testing.T) {
+	output, err := exec.Command("python3", "assets/test_kamaji_dpf_kubelet.py").CombinedOutput()
+	if err != nil {
+		t.Fatalf("DPF kubelet compatibility: %v\n%s", err, output)
+	}
+}
+
+func TestKamajiDPFPreparationAndPostcheckSurroundHelmUpgrade(t *testing.T) {
+	for _, removeProof := range []bool{false, true} {
+		t.Run(map[bool]string{false: "proof-preserved", true: "missing-postcheck-proof"}[removeProof], func(t *testing.T) {
+			dir := t.TempDir()
+			helper := `#!/usr/bin/env python3
+import json,os,pathlib,sys
+args=sys.argv[1:]
+if args[0]=='pull':
+ chart=pathlib.Path(args[args.index('--untardir')+1])/'kamaji';(chart/'crds').mkdir(parents=True)
+ status={'type':'object','properties':{}}
+ fields={'configurationJSONPatches':{'type':'array','items':{'type':'object'}}}
+ for name,properties in [('datastores',{'status':status}),('tenantcontrolplanes',{'spec':{'properties':{'kubernetes':{'properties':{'kubelet':{'properties':fields}}}}}})]:
+  crd={'kind':'CustomResourceDefinition','metadata':{'name':name+'.kamaji.clastix.io','uid':'crd-uid','resourceVersion':'1'},'spec':{'group':'kamaji.clastix.io','versions':[{'name':'v1alpha1','served':True,'storage':True,'schema':{'openAPIV3Schema':{'properties':properties}}}]}}
+  (chart/'crds'/('kamaji.clastix.io_'+name+'.yaml')).write_text(json.dumps(crd))
+ pathlib.Path(os.environ['CHART_PATH']).write_text(str(chart))
+elif args[0]=='status': print('{}')
+elif args[0]=='upgrade':
+ chart=pathlib.Path(args[3]);state=chart.parent/'dante-kamaji-dpf-state.json'
+ assert state.is_file() and not json.loads(state.read_text())['required']
+ assert state.stat().st_mode & 0o777 == 0o600
+ assert '--version' not in args
+ pathlib.Path(os.environ['UPGRADED']).write_text('upgraded')
+else:raise AssertionError(args)
+`
+			kubectl := `#!/usr/bin/env python3
+import os,pathlib,sys
+args=sys.argv[1:]
+assert args.pop(0)=='kubectl'
+if args[0]=='-n':args=args[2:]
+chart=pathlib.Path(pathlib.Path(os.environ['CHART_PATH']).read_text())
+if args[:2]==['get','crd']:
+ name=args[2]
+ if name=='dpuclusters.provisioning.dpu.nvidia.com':sys.exit(0)
+ print((chart/'crds'/('kamaji.clastix.io_'+name.split('.')[0]+'.yaml')).read_text());sys.exit(0)
+assert pathlib.Path(os.environ['UPGRADED']).is_file(),args
+if args[0] in ('wait','rollout'):sys.exit(0)
+if args[:2]==['get','pods']:print('kamaji-test')
+elif args[:2]==['get','pod']:print('Running' if 'phase' in args[-1] else '0')
+elif args[:2]==['get','statefulset']:pass
+elif args[:2]==['get','datastore']:
+ pathlib.Path(os.environ['READY']).write_text('ready')
+ if os.environ['REMOVE_PROOF']=='true':(chart.parent/'dante-kamaji-dpf-state.json').unlink(missing_ok=True)
+ print('{}')
+else:raise AssertionError(args)
+`
+			for name, body := range map[string]string{"helm": helper, "microk8s": kubectl, "sleep": "#!/bin/sh\nexit 0\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			originalPath := os.Getenv("PATH")
+			invocations, _ := hostQEMUTestExecution(t, "standard")
+			captureDir := filepath.Dir(invocations)
+			capture := `#!/usr/bin/env python3
+import json,os,pathlib,sys
+pathlib.Path(__file__).with_name('captured.json').write_text(json.dumps({'args':sys.argv[1:],'environment':{k:v for k,v in os.environ.items() if k.startswith('DANTE_')}}))
+`
+			if err := os.WriteFile(filepath.Join(captureDir, "bash"), []byte(capture), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", captureDir+":"+originalPath)
+			if err := DeployKamaji(nico.NewClient(""), KamajiRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			capturedBytes, err := os.ReadFile(filepath.Join(captureDir, "captured.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var captured struct {
+				Args        []string          `json:"args"`
+				Environment map[string]string `json:"environment"`
+			}
+			if err := json.Unmarshal(capturedBytes, &captured); err != nil || len(captured.Args) != 2 || captured.Args[0] != "-c" {
+				t.Fatalf("capturing actual DeployKamaji script: %v", err)
+			}
+			// Execute the actual public-client script against fake external tools.
+			command := exec.Command("/bin/bash", "-eu", "-c", captured.Args[1])
+			command.Env = append(os.Environ(), "PATH="+dir+":"+originalPath, "TMPDIR="+dir, "CHART_PATH="+filepath.Join(dir, "chart-path"), "UPGRADED="+filepath.Join(dir, "upgraded"), "READY="+filepath.Join(dir, "ready"), "REMOVE_PROOF="+map[bool]string{false: "false", true: "true"}[removeProof])
+			for key, value := range captured.Environment {
+				command.Env = append(command.Env, key+"="+value)
+			}
+			output, err := command.CombinedOutput()
+			if (err != nil) != removeProof {
+				t.Fatalf("removeProof=%v err=%v output=%s", removeProof, err, output)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "ready")); err != nil {
+				t.Fatal("actual DeployKamaji readiness was not executed before the postcheck")
+			}
+		})
 	}
 }
 func TestPreparedChartIsInstalledAfterPreparation(t *testing.T) {
