@@ -153,6 +153,22 @@ guest login, and cleanup only after the allocation is gone and the host is
 healthy and Ready. A process listed as running is insufficient proof that its
 guest passed the startup gates.
 
+## Disk space in recovery bundles
+
+The bundled vm runtime forwards guest discard requests for writable QCOW2 root
+disks. Guest filesystem trimming can reclaim unused space in the host overlay
+when the guest's storage layers permit discard. It does not reduce the disk's
+virtual capacity. Encrypted mappings must allow discard for trimming to reach
+the virtual disk; retain the guest's intended encryption policy.
+
+Capture preserves the declared payload, including retained images and writable
+overlays. It does not remove caches or flatten image chains. Ciphertext usually
+compresses poorly, so a stopped-state bundle containing encrypted worker disks
+can be much larger than a bundle of prepared startup images. Record complete
+download bytes, decoded payload bytes and virtual disk capacity separately.
+After preparing smaller images or changing the capture scope, qualify the
+resulting bundle with a fresh restore and the same application checks.
+
 ## Profile contract
 
 The installation root must contain `owner.json` with
