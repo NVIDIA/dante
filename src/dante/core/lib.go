@@ -287,6 +287,11 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		log.RegisterTask(invocation.Name)
 	}
 	resumeStartIndex := cursorState.resumeStartIndex()
+	if c.Resume && cursorState.restored != nil {
+		if err := restoreResumedNICoUI(c, r); err != nil {
+			return r, fmt.Errorf("restore NICo UI connections after workflow resume: %w", err)
+		}
+	}
 	if c.Resume {
 		log.Notice(fmt.Sprintf("Resume enabled; using report directory %s", c.ReportDir))
 		if cursorState.enabled {
