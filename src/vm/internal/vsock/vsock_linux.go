@@ -18,6 +18,7 @@ import (
 )
 
 const afVsock = 40
+const soVMConnectTimeout = 6 // SO_VM_SOCKETS_CONNECT_TIMEOUT_OLD, Linux UAPI.
 
 type rawSockaddrVM struct {
 	Family    uint16
@@ -35,6 +36,9 @@ func (Dialer) DialContext(ctx context.Context, cid, port uint32) (net.Conn, erro
 	if err != nil {
 		return nil, fmt.Errorf("create vsock: %w", err)
 	}
+	if err := configureConnectTimeout(ctx, fd); err != nil {
+		return nil, errors.Join(fmt.Errorf("configure vsock connect timeout: %w", err), closeVsock(fd))
+	}
 	address := rawSockaddrVM{Family: afVsock, CID: cid, Port: port}
 	_, _, errno := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address)) // #nosec G103 -- audited Linux AF_VSOCK sockaddr syscall boundary
 	if errno != 0 && errno != syscall.EINPROGRESS {
@@ -48,6 +52,24 @@ func (Dialer) DialContext(ctx context.Context, cid, port uint32) (net.Conn, erro
 		}
 	}
 	return newConn(fd, cid, port)
+}
+
+func configureConnectTimeout(ctx context.Context, fd int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return nil
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return context.DeadlineExceeded
+	}
+	// Linux otherwise aborts the handshake after two seconds, even when the
+	// caller has a longer deadline. Cancellation still interrupts waitConnected.
+	timeout := syscall.NsecToTimeval(remaining.Nanoseconds())
+	return syscall.SetsockoptTimeval(fd, afVsock, soVMConnectTimeout, &timeout)
 }
 
 func newConn(fd int, cid, port uint32) (*Conn, error) {
