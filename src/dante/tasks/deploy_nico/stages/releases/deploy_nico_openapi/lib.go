@@ -51,6 +51,7 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	nico.StopRetainedEndpointTunnelCleanup("nico-openapi")
 	deployed, err := client.DeployOpenAPI(nico.OpenAPIRequest{
 		SourcePath: t.conf.SourcePath, SpecPath: t.conf.SpecPath,
 		ContainerName: t.conf.ContainerName, Image: t.conf.Image,
@@ -70,8 +71,12 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	if forward == nil {
 		closeSSH()
+	} else {
+		nico.RetainEndpointTunnelCleanup("nico-openapi", func() {
+			_ = forward.Close()
+			closeSSH()
+		})
 	}
-	_ = forward // A started forward intentionally owns the SSH client until the Dante process exits.
 	proxyURL := report_visualizer.OpenAPIProxyURL(t.workflowConf)
 	log.Notice("NICo OpenAPI UI is available through the DANTE Visualizer proxy", "url", proxyURL)
 	log.LogLink(log.Link{

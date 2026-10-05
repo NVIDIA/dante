@@ -152,12 +152,28 @@ func TargetsThisHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// namesOneSocket reports whether both ends of a request resolve to the same
-// socket once the target host is known to be this machine.
+// namesOneSocket compares loopback addresses without resolving hostnames.
+// localhost follows the IPv4 loopback convention used by endpoint helpers;
+// other loopback IPs and address families still identify different sockets.
 func namesOneSocket(req LocalForwardRequest) bool {
-	return req.LocalPort == req.RemotePort &&
-		TargetsThisHost(req.LocalHost) &&
-		TargetsThisHost(req.RemoteHost)
+	if req.LocalPort != req.RemotePort {
+		return false
+	}
+	local := loopbackSocketIP(req.LocalHost)
+	remote := loopbackSocketIP(req.RemoteHost)
+	return local != nil && remote != nil && local.Equal(remote)
+}
+
+func loopbackSocketIP(host string) net.IP {
+	host = strings.TrimSpace(host)
+	if strings.EqualFold(host, "localhost") {
+		return net.IPv4(127, 0, 0, 1)
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || !ip.IsLoopback() {
+		return nil
+	}
+	return ip
 }
 
 func normalizeLocalForwardRequest(req LocalForwardRequest) LocalForwardRequest {
