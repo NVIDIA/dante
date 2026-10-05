@@ -25,6 +25,16 @@ func RetainEndpointTunnelCleanup(key string, cleanup func()) {
 	}
 }
 
+// HasRetainedEndpointTunnelCleanup reports whether this process already owns
+// an endpoint group. Its cleanup may also stop remote helpers, so callers must
+// not discard it merely to recreate a missing local listener.
+func HasRetainedEndpointTunnelCleanup(key string) bool {
+	retainedEndpointTunnelCleanups.Lock()
+	defer retainedEndpointTunnelCleanups.Unlock()
+	_, exists := retainedEndpointTunnelCleanups.cleanups[key]
+	return exists
+}
+
 // StopRetainedEndpointTunnelCleanup closes one process-local tunnel group.
 func StopRetainedEndpointTunnelCleanup(key string) {
 	retainedEndpointTunnelCleanups.Lock()

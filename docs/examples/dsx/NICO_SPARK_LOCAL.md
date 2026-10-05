@@ -113,12 +113,31 @@ global:
     enabled: true
     host: 127.0.0.1
     port: 8889
-    # Retain the generated NICo UI and proxy configuration.
+    # Retain each proxy's generated enablement, paths, and ports.
+    nico_rest_proxy:
+      local_host: 127.0.0.1
+    keycloak_proxy:
+      local_host: 127.0.0.1
+    nico_kubernetes_proxy:
+      local_host: 127.0.0.1
+    temporal_proxy:
+      local_host: 127.0.0.1
+    openapi_proxy:
+      local_host: 127.0.0.1
 ```
 
 These are field edits, not replacement top-level objects. Forced workspace
 regeneration currently restores bridge-mode defaults; reapply this documented
 variant afterward. No new generator flag is required.
+
+The same YAML networking settings apply when running the native DANTE binary
+directly on Spark; Docker launch options do not apply in that case. Keep the
+SSH target and backend listener addresses consistent. `127.0.0.2` is a distinct
+loopback address: a service bound only to `127.0.0.1` needs a separate forward
+before a proxy configured for `127.0.0.2` can reach it. When changing the Keycloak
+proxy address on an existing deployment, also apply the matching REST issuer
+configuration through `deploy-nico-rest`; changing the browser-facing port does
+not require changing the issuer.
 
 Replace only the launch networking option with `--network host` and remove `-p`:
 
@@ -135,7 +154,8 @@ docker run --rm -it --name dante-local-run-nico-spark-local \
 
 `StartLocalForwardUnlessSelfLoop` in `src/dante/pkg/ssh/port_forward.go`
 reuses an existing endpoint only for a loopback SSH target when both forwarding
-ends are loopback and their ports match. Different ports still require a tunnel;
+ends name the same loopback address and their ports match. Different addresses
+or ports still require a tunnel;
 the helper does not resolve arbitrary Spark hostnames or verify network-namespace
 identity. Dry-run still records forwarding intent. This optimization is not a
 blanket guarantee against port conflicts or a substitute for SSH authentication.
@@ -149,6 +169,16 @@ locally. Keep the terminal/session alive, or use the same command with `-d`
 instead of `-it` and follow it with `docker logs -f dante-local-run-nico-spark-local`.
 With `block_on_exit: always`, a running container does not prove the workflow
 is still progressing or has succeeded; inspect the task results.
+
+When a checkpoint resume skips `deploy-nico`, DANTE reconnects the enabled REST,
+Keycloak, Kubernetes status, Temporal, and OpenAPI proxies to the endpoints from
+the existing deployment. This also applies when reopening a completed report
+to serve its UI. Resume restores local SSH listeners and checks that each
+upstream answers HTTP; it does not redeploy services or restart pods. A missing
+upstream fails resume with its endpoint name and address. Check the remote
+forward or service before retrying. Older binaries that only restore report
+links can show a healthy Kubernetes cluster while the UI returns 502 because
+the previous process's SSH listeners no longer exist.
 
 Optionally, if another machine is available for browser access, forward only
 the Visualizer port from that machine:
