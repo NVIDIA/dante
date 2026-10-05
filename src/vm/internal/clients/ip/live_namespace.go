@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nvidia-dev/vmctl/internal/action"
-	"github.com/nvidia-dev/vmctl/internal/diagnostic"
-	"github.com/nvidia-dev/vmctl/internal/invocation"
-	runtimeprocess "github.com/nvidia-dev/vmctl/internal/reconcile/process"
-	"github.com/nvidia-dev/vmctl/internal/vmdconfig"
+	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/invocation"
+	runtimeprocess "github.com/nvidia/dante/src/vm/internal/reconcile/process"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
 type namespaceProcess interface {
