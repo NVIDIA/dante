@@ -24,17 +24,22 @@ import (
 // asserting on unverified strings here would just be guessing. Returns a
 // real error if any check fails.
 func ValidateLaunchLayerCSC(client nico.Client) error {
-	output, err := client.RunScriptCapture(validateLaunchLayerCSCScript, nil)
+	environment, err := client.HelperPodEnvironment("postgres:16-alpine", nil)
+	if err != nil {
+		return err
+	}
+	output, err := client.RunScriptCapture(validateLaunchLayerCSCScript, environment)
 	if err != nil {
 		return fmt.Errorf("launch-layer CSC validation failed:\n%s\n%w", output, err)
 	}
 	return nil
 }
 
-const validateLaunchLayerCSCScript = `
+const validateLaunchLayerCSCScript = nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 KC="microk8s kubectl"
 FAILURES=0
+dante_check_helper_pull_secret launchlayer-csc || exit 1
 
 check() {
   local desc="$1"; shift
@@ -86,7 +91,7 @@ check "settings-db-credentials secret present" bash -c "
 "
 check "real psql connection to ll_settings succeeds" bash -c "
   PASS=\$($KC -n launchlayer-csc get secret settings-db-credentials -o jsonpath='{.data.password}' | base64 -d)
-  $KC -n launchlayer-csc run psql-settings-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
+  $KC -n launchlayer-csc run psql-settings-validate --rm -i --restart=Never --image=\"\$DANTE_HELPER_IMAGE\" --overrides=\"\$DANTE_HELPER_POD_OVERRIDES\" --env=\"PGPASSWORD=\$PASS\" --command -- \
     psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_settings -d ll_settings -c 'SELECT 1' | grep -q '1 row'
 "
 
@@ -96,7 +101,7 @@ check "tenant-mgmt-db-credentials secret present" bash -c "
 "
 check "real psql connection to ll_tenant_mgmt succeeds" bash -c "
   PASS=\$($KC -n launchlayer-csc get secret tenant-mgmt-db-credentials -o jsonpath='{.data.password}' | base64 -d)
-  $KC -n launchlayer-csc run psql-tenant-mgmt-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
+  $KC -n launchlayer-csc run psql-tenant-mgmt-validate --rm -i --restart=Never --image=\"\$DANTE_HELPER_IMAGE\" --overrides=\"\$DANTE_HELPER_POD_OVERRIDES\" --env=\"PGPASSWORD=\$PASS\" --command -- \
     psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_tenant_mgmt -d ll_tenant_mgmt -c 'SELECT 1' | grep -q '1 row'
 "
 

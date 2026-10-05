@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[Unit]
+Description=Await durable BMC acknowledgment of the installed DPU disk boot
+Requires=nico-local-firmware-status.service
+Wants=network-online.target
+After=nico-local-firmware-status.service network-online.target
+Before=dpu-agent.service
+RequiresMountsFor=/boot/efi
+AssertPathExists=/boot/efi/NICO/INSTALLED
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/nico-local-firmware-installer await-ack
+TimeoutStartSec=310
+RemainAfterExit=yes
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+RequiredBy=dpu-agent.service

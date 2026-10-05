@@ -613,3 +613,38 @@ func TestVMBMCSourceVersionAndExplicitCacheOverridesStayAligned(t *testing.T) {
 		t.Fatalf("image override ignored: %s", ref)
 	}
 }
+
+func TestNICoServiceInventoryUsesCanonicalSourceWithIndependentAlias(t *testing.T) {
+	config := catalogConfig()
+	config.Groups = []string{"nico"}
+	config.NicoTag = "runtime-alias"
+	config.Sources = map[string]types.Source{"nico": {Revision: strings.Repeat("a", 40)}}
+	first, err := Inventory(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Sources["nico"] = types.Source{Revision: strings.Repeat("b", 40)}
+	second, err := Inventory(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexed := indexImages(second)
+	changed := 0
+	for _, image := range first {
+		other := indexed[image.Key]
+		switch image.Key {
+		case "nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server":
+			if image.Reference == other.Reference || !strings.Contains(image.Reference, ":runtime-alias-dpf-") {
+				t.Fatalf("service source identity lost: %+v vs %+v", image, other)
+			}
+			changed++
+		default:
+			if image.Reference != other.Reference {
+				t.Fatalf("unrelated image reference changed: %s", image.Key)
+			}
+		}
+	}
+	if changed != 2 {
+		t.Fatalf("got %d adapted service images", changed)
+	}
+}

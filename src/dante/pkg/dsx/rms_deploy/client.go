@@ -26,7 +26,6 @@ const DefaultRepository = "https://github.com/dsx-ai-factory/nv-rms.git"
 var (
 	gitRevision = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]*$`)
 	commitSHA   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	imageDigest = regexp.MustCompile(`^localhost:32000/rms-api@sha256:[0-9a-f]{64}$`)
 )
 
 // Request selects either a source build or a published image for the same Helm lifecycle.
@@ -180,7 +179,7 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 		}
 		checkoutCtx, cancelCheckout := context.WithTimeout(ctx, 35*time.Minute)
 		output, err := c.remote.Run(checkoutCtx, checkoutScript, map[string]string{
-			"RMS_REPOSITORY": req.Repository, "RMS_REVISION": req.Revision, "RMS_SOURCE": req.SourcePath,
+			"RMS_REPOSITORY": req.Repository, "RMS_REVISION": req.Revision, "RMS_SOURCE": req.SourcePath, "RMS_CACHE_IMAGE": cacheImage,
 		})
 		cancelCheckout()
 		if err != nil {
@@ -215,12 +214,15 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 			return result, fmt.Errorf("build and publish RMS image: %w", err)
 		}
 		digest := marker(output, "DANTE_RMS_IMAGE")
-		if !imageDigest.MatchString(digest) {
-			return result, fmt.Errorf("RMS build did not report a registry image digest")
+		selectedImage := cacheImage
+		if selectedImage == "" {
+			selectedImage = "localhost:32000/rms-api:" + result.Revision
+		}
+		req.ImageRepository, req.ImageTag, err = pinnedRegistryImage(selectedImage, digest)
+		if err != nil {
+			return result, fmt.Errorf("RMS build: %w", err)
 		}
 		result.Image = digest
-		req.ImageRepository = "localhost:32000/rms-api"
-		req.ImageTag = result.Revision + strings.TrimPrefix(digest, req.ImageRepository)
 	}
 	deployed, err := c.deployHelm(ctx, req)
 	deployed.Repository, deployed.Revision, deployed.SourcePath = result.Repository, result.Revision, result.SourcePath
@@ -278,11 +280,15 @@ func marker(output []byte, key string) string {
 
 const checkoutScript = `set -euo pipefail
 export GIT_TERMINAL_PROMPT=0
-for command in git docker curl microk8s timeout; do
+for command in git docker timeout; do
   command -v "$command" >/dev/null || { echo "missing $command" >&2; exit 1; }
 done
-timeout --foreground --kill-after=15s 10m microk8s status --wait-ready >/dev/null
-timeout --foreground --kill-after=15s 150s microk8s kubectl wait node --all --for=condition=Ready --timeout=120s
+if [ -z "${RMS_CACHE_IMAGE:-}" ]; then
+  command -v curl >/dev/null
+  command -v microk8s >/dev/null
+  timeout --foreground --kill-after=15s 10m microk8s status --wait-ready >/dev/null
+  timeout --foreground --kill-after=15s 150s microk8s kubectl wait node --all --for=condition=Ready --timeout=120s
+fi
 if [ ! -e "$RMS_SOURCE" ]; then
   mkdir -p "$(dirname "$RMS_SOURCE")"
   timeout --foreground --kill-after=15s 10m git clone "$RMS_REPOSITORY" "$RMS_SOURCE"
@@ -304,29 +310,33 @@ printf 'DANTE_RMS_REVISION=%s\n' "$(git -C "$RMS_SOURCE" rev-parse HEAD)"
 `
 
 const buildScript = `set -euo pipefail
-timeout --foreground --kill-after=15s 10m microk8s enable registry
-for attempt in $(seq 1 60); do
-  if curl --connect-timeout 5 --max-time 10 --noproxy '*' -fsS http://localhost:32000/v2/ >/dev/null; then break; fi
-  [ "$attempt" -lt 60 ] || { echo "MicroK8s registry did not become ready" >&2; exit 1; }
-  sleep 2
-done
-image="localhost:32000/rms-api:$RMS_SHA"
-cache_hit=false
 if [ -n "${RMS_CACHE_IMAGE:-}" ]; then
   platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
-  if dante_pull_cached_image "$RMS_CACHE_IMAGE" "$platform" "$image"; then
-    cache_hit=true
+  if dante_pull_cached_image "$RMS_CACHE_IMAGE" "$platform"; then
+    :
   else
     status=$?
     [ "$status" -eq 3 ] || exit "$status"
+    image="dante-rms-build:$RMS_SHA"
+    timeout --foreground --kill-after=15s 4h docker build --platform "$platform" --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
+    dante_publish_cached_image "$image" "$RMS_CACHE_IMAGE"
+    # Pull the published selection even if another builder won the race. Its
+    # verified platform and registry digest, not the local build, are deployed.
+    dante_pull_cached_image "$RMS_CACHE_IMAGE" "$platform"
   fi
-fi
-if [ "$cache_hit" = false ]; then
+  image="$RMS_CACHE_IMAGE"
+else
+  timeout --foreground --kill-after=15s 10m microk8s enable registry
+  for attempt in $(seq 1 60); do
+    if curl --connect-timeout 5 --max-time 10 --noproxy '*' -fsS http://localhost:32000/v2/ >/dev/null; then break; fi
+    [ "$attempt" -lt 60 ] || { echo "MicroK8s registry did not become ready" >&2; exit 1; }
+    sleep 2
+  done
+  image="localhost:32000/rms-api:$RMS_SHA"
   timeout --foreground --kill-after=15s 4h docker build --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
-  if [ -n "${RMS_CACHE_IMAGE:-}" ]; then dante_publish_cached_image "$image" "$RMS_CACHE_IMAGE"; fi
+  timeout --foreground --kill-after=15s 20m docker push "$image"
 fi
-timeout --foreground --kill-after=15s 20m docker push "$image"
-digest="$(timeout --foreground --kill-after=15s 30s docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | awk '/^localhost:32000\/rms-api@sha256:/ {print; exit}')"
-case "$digest" in localhost:32000/rms-api@sha256:*) ;; *) echo "unexpected RMS image digest: $digest" >&2; exit 1 ;; esac
+repository="${image%:*}"
+digest="$(timeout --foreground --kill-after=15s 30s docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | awk -v prefix="$repository@sha256:" 'index($0,prefix)==1 {print; exit}')"
 printf 'DANTE_RMS_IMAGE=%s\n' "$digest"
 `

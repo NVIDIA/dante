@@ -4,6 +4,7 @@
 package vmaas
 
 import (
+	_ "embed"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 // KamajiRequest configures the Kamaji operator release. Zero values take
 // the dsx-sbom pins.
 type KamajiRequest struct {
+	ValuesFiles      []string
 	Namespace        string
 	Version          string
 	ImageRepository  string
@@ -60,22 +62,59 @@ func kamajiValues(r KamajiRequest) (string, error) {
 // Idempotent -- `helm upgrade --install`.
 func DeployKamaji(client nico.Client, req KamajiRequest) error {
 	req = req.withDefaults()
+	if err := validateValuesFiles(req.ValuesFiles); err != nil {
+		return err
+	}
 	values, err := kamajiValues(req)
 	if err != nil {
 		return err
 	}
-	if err := deployRelease(client, release{
+	script, environment := releaseScript(release{
 		name: "kamaji", namespace: req.Namespace,
 		chartRef: KamajiChartRef, version: req.Version,
-		values: []string{values},
-	}); err != nil {
+		values: []string{values}, valuesFiles: req.ValuesFiles,
+		prepareChartScript: kamajiDataStoreSchemaScript(),
+	})
+	environment["DANTE_KAMAJI_NAMESPACE"] = req.Namespace
+	environment["DANTE_KAMAJI_DATASTORE"] = req.DataStore
+	if err := client.RunScript(script+kamajiDPFKubeletRefreshScript+kamajiReadyScript+kamajiDPFKubeletVerifyScript, environment); err != nil {
 		return fmt.Errorf("vmaas.DeployKamaji: %w", err)
 	}
-	return client.RunScript(kamajiReadyScript, map[string]string{
-		"DANTE_KAMAJI_NAMESPACE": req.Namespace,
-		"DANTE_KAMAJI_DATASTORE": req.DataStore,
-	})
+	return nil
 }
+
+//go:embed assets/kamaji-datastore-schema.py
+var kamajiDataStoreSchemaHelper string
+
+//go:embed assets/kamaji-dpf-kubelet.py
+var kamajiDPFKubeletHelper string
+
+func kamajiDataStoreSchemaScript() string {
+	return `cat > "$chart_dir/dante-kamaji-datastore-schema.py" <<'DANTE_KAMAJI_SCHEMA_PY'
+` + kamajiDataStoreSchemaHelper + `
+DANTE_KAMAJI_SCHEMA_PY
+chmod 0600 "$chart_dir/dante-kamaji-datastore-schema.py"
+DANTE_KAMAJI_DATASTORE_READY_REQUIRED="$(python3 "$chart_dir/dante-kamaji-datastore-schema.py" "$chart_dir/kamaji/crds")" || exit 1
+DANTE_KAMAJI_DPF_HELPER="$chart_dir/dante-kamaji-dpf-kubelet.py"
+DANTE_KAMAJI_DPF_STATE="$chart_dir/dante-kamaji-dpf-state.json"
+cat > "$DANTE_KAMAJI_DPF_HELPER" <<'DANTE_KAMAJI_DPF_HELPER_PY'
+` + kamajiDPFKubeletHelper + `
+DANTE_KAMAJI_DPF_HELPER_PY
+chmod 0600 "$DANTE_KAMAJI_DPF_HELPER"
+python3 "$DANTE_KAMAJI_DPF_HELPER" prepare "$chart_dir/kamaji/crds" "$DANTE_KAMAJI_NAMESPACE" "$DANTE_KAMAJI_DPF_STATE"
+`
+}
+
+const kamajiDPFKubeletRefreshScript = `
+# An unchanged operator template may retain a cache from before the schema fix.
+python3 "$DANTE_KAMAJI_DPF_HELPER" refresh "$DANTE_KAMAJI_DPF_STATE"
+`
+
+const kamajiDPFKubeletVerifyScript = `
+# An accepted CRD/TCP field does not prove that this operator supports it.
+# Read back the real generated tenant configuration after operator readiness.
+python3 "$DANTE_KAMAJI_DPF_HELPER" verify "$DANTE_KAMAJI_DPF_STATE"
+`
 
 const kamajiReadyScript = `
 set -eu
@@ -117,6 +156,17 @@ for attempt in $(seq 1 60); do
   sleep 5
 done
 microk8s kubectl get datastore "$ds"
+if [ "${DANTE_KAMAJI_DATASTORE_READY_REQUIRED:-0}" = "1" ]; then
+  echo "kamaji: waiting for DataStore validation readiness"
+  microk8s kubectl wait --for=jsonpath='{.status.ready}'=true --timeout=300s "datastore/$ds"
+  microk8s kubectl get datastore "$ds" -o json | python3 -c '
+import json,sys
+value=json.load(sys.stdin)
+status=value.get("status", {})
+if status.get("ready") is not True or status.get("observedGeneration") != value["metadata"]["generation"]:
+    raise SystemExit("POSTCONDITION FAILED: DataStore readiness is stale or false")
+'
+fi
 `
 
 // render substitutes DANTE_* placeholders and refuses to hand back a

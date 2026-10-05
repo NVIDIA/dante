@@ -27,7 +27,14 @@ func CreateLaunchLayerNATSStreams(client nico.Client, keycloakSecretsDir string)
 	if strings.TrimSpace(keycloakSecretsDir) == "" {
 		return fmt.Errorf("launchlayer.CreateLaunchLayerNATSStreams: keycloakSecretsDir must not be empty")
 	}
+	environment, err := client.HelperPodEnvironment("natsio/nats-box:latest", nil)
+	if err != nil {
+		return err
+	}
 	if err := client.RunScript(runNATSStreamsPodScript, map[string]string{
+		"DANTE_HELPER_IMAGE":                      environment["DANTE_HELPER_IMAGE"],
+		"DANTE_HELPER_PULL_SECRET_NAME":           environment["DANTE_HELPER_PULL_SECRET_NAME"],
+		"DANTE_HELPER_PULL_SECRETS_JSON":          environment["DANTE_HELPER_PULL_SECRETS_JSON"],
 		"DANTE_STREAM_JOB_NAME":                   "compute-api-nats-streams",
 		"DANTE_STREAM_CONFIGMAP_NAME":             "compute-api-nats-streams-script",
 		"DANTE_STREAM_CREATE_SCRIPT":              createComputeAPINatsStreamsScript,
@@ -36,6 +43,9 @@ func CreateLaunchLayerNATSStreams(client nico.Client, keycloakSecretsDir string)
 		return fmt.Errorf("create compute-api NATS streams: %w", err)
 	}
 	if err := client.RunScript(runNATSStreamsPodScript, map[string]string{
+		"DANTE_HELPER_IMAGE":                      environment["DANTE_HELPER_IMAGE"],
+		"DANTE_HELPER_PULL_SECRET_NAME":           environment["DANTE_HELPER_PULL_SECRET_NAME"],
+		"DANTE_HELPER_PULL_SECRETS_JSON":          environment["DANTE_HELPER_PULL_SECRETS_JSON"],
 		"DANTE_STREAM_JOB_NAME":                   "vpc-nats-streams",
 		"DANTE_STREAM_CONFIGMAP_NAME":             "vpc-nats-streams-script",
 		"DANTE_STREAM_CREATE_SCRIPT":              createVPCNatsStreamsScript,
@@ -44,6 +54,9 @@ func CreateLaunchLayerNATSStreams(client nico.Client, keycloakSecretsDir string)
 		return fmt.Errorf("create vpc NATS streams: %w", err)
 	}
 	if err := client.RunScript(runNATSStreamsPodScript, map[string]string{
+		"DANTE_HELPER_IMAGE":                      environment["DANTE_HELPER_IMAGE"],
+		"DANTE_HELPER_PULL_SECRET_NAME":           environment["DANTE_HELPER_PULL_SECRET_NAME"],
+		"DANTE_HELPER_PULL_SECRETS_JSON":          environment["DANTE_HELPER_PULL_SECRETS_JSON"],
 		"DANTE_STREAM_JOB_NAME":                   "sg-nats-streams",
 		"DANTE_STREAM_CONFIGMAP_NAME":             "sg-nats-streams-script",
 		"DANTE_STREAM_CREATE_SCRIPT":              createSGNatsStreamsScript,
@@ -54,7 +67,7 @@ func CreateLaunchLayerNATSStreams(client nico.Client, keycloakSecretsDir string)
 	return nil
 }
 
-const runNATSStreamsPodScript = keycloak.ClientSecretShellFunction + `
+const runNATSStreamsPodScript = keycloak.ClientSecretShellFunction + nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 
 # The launchlayer Keycloak client secret. Source of truth is Vault
@@ -81,6 +94,7 @@ microk8s kubectl -n event-bus-csc create configmap "${DANTE_STREAM_CONFIGMAP_NAM
 
 microk8s kubectl -n event-bus-csc delete pod "${DANTE_STREAM_JOB_NAME}" --ignore-not-found --wait=true
 
+dante_check_helper_pull_secret event-bus-csc || exit 1
 POD_FILE="$(mktemp)"
 cat > "${POD_FILE}" <<EOF
 apiVersion: v1
@@ -90,9 +104,10 @@ metadata:
   namespace: event-bus-csc
 spec:
   restartPolicy: Never
+  imagePullSecrets: ${DANTE_HELPER_PULL_SECRETS_JSON}
   containers:
     - name: create-streams
-      image: natsio/nats-box:latest
+      image: "${DANTE_HELPER_IMAGE}"
       command: ["/bin/sh", "/scripts/create-nats-streams.sh"]
       env:
         - name: NATS_SERVER

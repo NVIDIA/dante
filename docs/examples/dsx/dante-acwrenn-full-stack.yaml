@@ -400,19 +400,20 @@ tasks:
   # Order: deploy-kamaji, install-vmaas-host-qemu,
   # create-vmaas-tenant-control-plane, mirror-vmaas-tenant-kubeconfig,
   # apply-vmaas-tenant-resources, install-vmaas-tenant-sdn,
-  # install-vmaas-tenant-virtualization, provision-vmaas-tenant-worker,
-  # provision-vmaas-vm, create-vmaas-vm-image, enable-vmaas-dh-services,
+  # provision-vmaas-tenant-worker, install-vmaas-tenant-virtualization,
+  # enable-vmaas-dh-services, create-vmaas-vm-image, provision-vmaas-vm,
   # validate-vmaas-bootstrap, validate-vmaas-tenant.
+  # SDN is registered without waiting before the first worker can become
+  # Ready. The virtualization operators then wait for a joined CPU worker.
+  # The DH VM controllers and a ready golden image must precede the VM request.
   deploy-kamaji: {}
   install-vmaas-host-qemu: {}
   create-vmaas-tenant-control-plane: {}
   mirror-vmaas-tenant-kubeconfig: {}
   apply-vmaas-tenant-resources: {}
   install-vmaas-tenant-sdn: {}
-  install-vmaas-tenant-virtualization: {}
   provision-vmaas-tenant-worker: {}
-  provision-vmaas-vm: {}
-  create-vmaas-vm-image: {}
+  install-vmaas-tenant-virtualization: {}
   enable-vmaas-dh-services:
     gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
     image_build:
@@ -424,6 +425,8 @@ tasks:
         mono-inventory:
           path: mono-inventory
           tag: v1.1.0-rc.11
+  create-vmaas-vm-image: {}
+  provision-vmaas-vm: {}
   validate-vmaas-bootstrap: {}
   validate-vmaas-tenant: {}
 
@@ -462,11 +465,11 @@ workflows:
     - mirror-vmaas-tenant-kubeconfig
     - apply-vmaas-tenant-resources
     - install-vmaas-tenant-sdn
-    - install-vmaas-tenant-virtualization
     - provision-vmaas-tenant-worker
-    - provision-vmaas-vm
-    - create-vmaas-vm-image
+    - install-vmaas-tenant-virtualization
     - enable-vmaas-dh-services
+    - create-vmaas-vm-image
+    - provision-vmaas-vm
     - validate-vmaas-bootstrap
     - validate-vmaas-tenant
 

@@ -206,6 +206,7 @@ running the task. The filesystem containing `source_path` must meet
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo build-host validation |
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
+| `source_revision` | string | unset | Full lowercase 40-character NICo source commit for DPF service caching. Defaults to the checkout stage result, then a full commit in `tag`. |
 | `minimum_disk_gb` | integer | `150` | Minimum free disk space required on the build filesystem |
 | `require_linux` | boolean | `true` | Require a Linux build host |
 | `commands` | list of string | — | Commands that must be available; defaults to git, make, docker, helm, helmfile, and python3. Image caching additionally requires skopeo. |
@@ -255,6 +256,14 @@ BlueField BFB artifacts; `prepare-nico-dpf` builds the modeled DPU firmware
 instead. The builder must support ARM64 container execution, and Helm with OCI
 support and binutils `strings` must be installed. Transient registry failures
 during DPF builds are retried three times within `timeout_seconds`.
+
+The shared `forge-dpu-agent` and `forge-dhcp-server` cache tags include a digest
+of the full NICo source commit, ARM64 target, embedded build version, and Dante
+service Dockerfile. The agent also includes the modeled firmware-query helper.
+Changes to those inputs select new cache tags while the local runtime tag stays
+unchanged. The build requires a matching source checkout with no tracked changes.
+`source_revision` supplies the full commit explicitly; when unset, the stage uses
+the preceding checkout result, or a full commit already supplied as `tag`.
 
 The result records the source path, registry, tag, target, detected
 architecture, published images (including `machine-a-tron` unless disabled),
@@ -540,6 +549,13 @@ DPF cleanup before preparation can replace the runtime. Dry-run records
 archive staging and commands without building images, creating VMs, or
 contacting Kubernetes.
 
+The shared OVS CNI cache tag appends an input digest after any configured tag.
+The digest covers the linked adapter, pinned upstream build recipe and base,
+diagnostic dependency, toolchain selection, and ARM64 platform. A changed
+recipe selects a new immutable reference and a separate local artifact directory;
+a completed package from an older reference cannot hide the new build. Existing
+plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | Skip DPF modeled-hardware preparation |
@@ -575,7 +591,8 @@ when DSX already owns these services.
 Helmfile chart downloads that return HTTP 429, 500, 502, 503, or 504 are retried
 through a temporary Helm wrapper (`chart_download_attempts`,
 `chart_download_retry_delay`); other errors fail immediately. On ARM64 hosts the
-wrapper selects the native `ghcr.io/zalando/postgres-operator` image. Supply
+wrapper defaults to the native `ghcr.io/zalando/postgres-operator` image. Explicit
+release values files take precedence over that fallback. Supply
 secrets through the process environment or pre-created Kubernetes Secrets, not
 `environment`.
 
@@ -590,8 +607,38 @@ secrets through the process environment or pre-created Kubernetes Secrets, not
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout; may come from configure-nico |
 | `environment` | map of string to string | — | Non-secret environment overrides passed to the upstream prerequisites installer |
 | `extra_args` | list of string | — | Additional supported arguments passed to helm-prereqs/setup.sh |
+| `releases` | map of release name to object | `{}` | Explicit operator values overrides; supported names are `metallb`, `postgres-operator`, `cert-manager`, `vault`, `external-secrets`, `argo-cd`, `kamaji`, `maintenance-operator`, `node-feature-discovery`, and `nico-prereqs` |
+| `releases.<name>.values_files` | list of string | `[]` | Unique clean absolute paths on the SSH target; checked before installation and appended in order after built-in values for that release's install/upgrade |
 | `chart_download_attempts` | integer | `3` | Maximum Helmfile chart download attempts for transient HTTP errors; 1 disables retries |
 | `chart_download_retry_delay` | duration | `5s` | Base delay between chart download attempts, multiplied by the failed attempt number |
+
+For example, select a previously published operator image through a values file
+on the target host:
+
+```yaml
+tasks:
+  deploy-nico:
+    deploy-nico-prerequisites:
+      releases:
+        postgres-operator:
+          values_files: [/srv/dante/postgres-operator-images.yaml]
+```
+
+The referenced file can contain the chart's normal image settings:
+
+```yaml
+image:
+  registry: nvcr.io
+  repository: your-org/your-team/postgres-operator
+  tag: v1.15.1
+```
+
+Use each selected chart's supported pull-secret settings and provision its
+namespace-local credentials before installing a private image. These overrides
+preserve the source charts and versions. They do not rewrite raw Kubernetes
+manifests, images embedded in generated resources, or the existing MicroK8s
+installation. A chart coming from the configured registry does not imply its
+runtime images also come from that registry.
 
 ### NICo Release Stages
 
@@ -907,6 +954,21 @@ stops after the Core linkage barrier. With `dpf.enabled`, it registers DPF
 Expected Machines, waits for DPF provisioning, and verifies DPU and host
 readiness without power or validation mutations.
 
+Before either flow, the stage preserves per-MAC root BMC credentials already
+readable by Forge, including passwords rotated by Site Explorer. If Forge
+cannot read a credential, Dante resolves the exact MAC and IP from Forge's
+interface inventory and verifies the configured credential with a Redfish
+session before supplying it. Missing DHCP inventory is polled for at most
+30 seconds; ambiguous or invalid addresses fail immediately.
+The session is removed after verification;
+authentication, transport, ambiguous inventory, and cleanup errors stop the
+stage without writing that credential. Forge's status response does not
+distinguish absence from a credential-backend error, and its write API has no
+atomic create-if-absent operation. Dante checks the status again immediately
+before writing and preserves a credential that became readable meanwhile.
+Existing but incorrect credentials require explicit repair through NICo's
+credential administration API; this stage does not replace them automatically.
+
 Both VM stacks register `hostLifecycleProfile.disableLockdown: true`, matching
 the vendored examples' policy of not exercising physical-host lockdown.
 DPU provisioning and final NICo host readiness are still required.
@@ -942,7 +1004,7 @@ the HTTP Host header while retaining the private tunnel connection.
 | `api_insecure_skip_verify` | boolean | `false` | Allow an explicitly trusted lab endpoint with a self-signed TLS certificate |
 | `default_bmc_username` | string | `root` | Factory BMC username registered on the disposable NICo VM Expected Machines |
 | `default_bmc_password` | string | `factory_password` | Factory BMC password registered on the disposable NICo VM Expected Machines (secret) Environment alias: `NICO_VM_BMC_FACTORY_PASSWORD`. |
-| `dpu_factory_bmc_password` | string | `0penBmc` | Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle (secret) Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
+| `dpu_factory_bmc_password` | string | `0penBmc` | Initial root password verified against an inventoried DPU BMC before supplying an unreadable Forge credential; existing readable credentials are preserved (secret). Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
 | `sudo_password` | string | — | Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
 | `bmc_image` | string | — | BMC image used when a blank DPU guest must be recreated |
 | `dpu_agent_image` | string | — | DPU agent image used when a blank DPU guest must be recreated |

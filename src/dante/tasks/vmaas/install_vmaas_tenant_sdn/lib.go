@@ -41,6 +41,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	req := vmaas.TenantSDNRequest{
+		Releases:        t.conf.Releases,
 		MirrorNamespace: t.conf.MirrorNamespace, MirrorSecretName: t.conf.MirrorSecretName,
 		PullSecretName: t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		ServiceCIDR: t.conf.ServiceCIDR, PodNetwork: t.conf.PodNetwork, CoreDNSClusterIP: t.conf.CoreDNSClusterIP,

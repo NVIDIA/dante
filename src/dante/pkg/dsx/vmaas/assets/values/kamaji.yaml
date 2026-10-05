@@ -18,10 +18,10 @@ resources: null
 image:
   repository: DANTE_KAMAJI_IMAGE_REPOSITORY
   tag: DANTE_KAMAJI_IMAGE_TAG
-cfssl:
-  image:
-    tag: DANTE_KAMAJI_CFSSL_TAG
 kamaji-etcd:
+  jobs:
+    cfssl:
+      tag: DANTE_KAMAJI_CFSSL_TAG
   selfSignedCertificates:
     enabled: true
   certManager:

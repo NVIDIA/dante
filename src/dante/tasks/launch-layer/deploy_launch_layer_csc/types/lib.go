@@ -12,6 +12,7 @@ import (
 
 // Config controls the CSC-tier csc Helm release.
 type Config struct {
+	HelperPod            nico_types.HelperPodImage      `yaml:"helper_pod" helptext:"Credential-check helper image and optional existing namespace-local image pull Secret"`
 	ChartRegistry        charttypes.Config              `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
 	ImageRegistry        cachetypes.Config              `yaml:"image_registry" helptext:"Shared image repository, tag, and per-image overrides; inherits global.image_registry"`
 	BuildImages          *bool                          `yaml:"build_images" default:"false" helptext:"Clone and build application images on the runner, sync to the target, push to the registry, and deploy them"`

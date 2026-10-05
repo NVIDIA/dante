@@ -81,6 +81,7 @@ func (t stage) run(prior *stages.Results) error {
 		}
 		defer closeSSH()
 		_, err = nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults())).DeployPrerequisites(nico.PrerequisitesRequest{
+			Releases:                t.conf.Releases,
 			SourcePath:              sourcePath,
 			Environment:             prerequisitesEnvironment(conf),
 			ExtraArgs:               t.conf.ExtraArgs,

@@ -261,13 +261,13 @@ func (c *CLI) hostCommand() *urfavecli.Command {
 	return &urfavecli.Command{
 		Name:         "host",
 		Usage:        "inspect, install, and configure host dependencies",
-		Action:       actionFor(c.host),
+		Action:       c.localAction(actionFor(c.host)),
 		OnUsageError: frameworkUsageError,
 		Commands: []*urfavecli.Command{
-			commandLeaf("deps", "inspect or install host dependencies", "", func(ctx context.Context, command *urfavecli.Command) int {
+			c.localProcessActions(commandLeaf("deps", "inspect or install host dependencies", "", func(ctx context.Context, command *urfavecli.Command) int {
 				return c.hostDeps(ctx, command.Args().Slice(), command.Bool("install"), command.Bool("build-tools"))
-			}, boolOption("install", "install required runtime packages"), boolOption("build-tools", "include optional image-build system packages")),
-			commandLeaf("setup", "configure the host for vm", "", func(ctx context.Context, command *urfavecli.Command) int {
+			}, boolOption("install", "install required runtime packages"), boolOption("build-tools", "include optional image-build system packages"))),
+			c.localConfiguredProcessActions(commandLeaf("setup", "configure the host for vm", "", func(ctx context.Context, command *urfavecli.Command) int {
 				return c.hostSetup(ctx, command.Args().Slice(), host.SetupOptions{
 					Apply: command.Bool("apply"), Development: command.Bool("development"),
 					SkipDeps: command.Bool("skip-deps"), UserID: command.Int("user-id"), NativeDevices: command.Bool("native-devices"),
@@ -277,7 +277,7 @@ func (c *CLI) hostCommand() *urfavecli.Command {
 				boolOption("apply", "apply the displayed host setup plan"), boolOption("development", "authorize the current executable path without installing it"),
 				boolOption("native-devices", "build and install QEMU with the native PCI frontend"),
 				boolOption("device-builds", "install the Go toolchain and C compiler that build native devices"),
-				boolOption("skip-deps", "skip host dependency installation"), intOption("user-id", 0, "device ACL user ID when not invoked through sudo")),
+				boolOption("skip-deps", "skip host dependency installation"), intOption("user-id", 0, "device ACL user ID when not invoked through sudo"))),
 		},
 	}
 }
@@ -466,6 +466,7 @@ func (c *CLI) rootCommands() []*urfavecli.Command {
 		c.daemonActions(c.deviceCommand()),
 		c.daemonActions(c.devicesCommand()),
 		c.daemonActions(c.firmwareCommand()),
+		c.localActions(c.artifactsCommand()),
 		c.stackCommand(),
 		c.localActions(leaf("completion", "generate a shell completion script", "<bash|zsh|fish>", c.completion)),
 		c.localProcessActions(leaf("doctor", "check host readiness", "", func(ctx context.Context, args []string) int {
@@ -474,7 +475,7 @@ func (c *CLI) rootCommands() []*urfavecli.Command {
 			}
 			return c.doctor(ctx)
 		})),
-		c.localProcessActions(c.hostCommand()),
+		c.hostCommand(),
 		c.localActions(commandLeaf("version", "print build provenance and supported formats", "", func(_ context.Context, command *urfavecli.Command) int {
 			if command.Args().Len() != 0 {
 				return c.usageFail(unexpectedArguments("vm version", command.Args().Slice(), "vm version [--format text|json]"))

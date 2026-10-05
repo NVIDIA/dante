@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nvidia/dante/src/vm/internal/buildinput"
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/nvidia/dante/src/vm/internal/commandlog"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
@@ -31,6 +31,9 @@ type BuildRequest struct {
 }
 
 func (s ImageService) Build(ctx context.Context, request BuildRequest) (_ domain.Image, returnErr error) {
+	if err := s.ArtifactCache.Validate(); err != nil {
+		return domain.Image{}, err
+	}
 	if s.Store == nil {
 		return domain.Image{}, invalidOperation("image store is unavailable")
 	}
@@ -58,13 +61,15 @@ func (s ImageService) Build(ctx context.Context, request BuildRequest) (_ domain
 	parentReference := request.Parent
 	parentDeclaredByRecipe := false
 	var recipe domain.ImageRecipe
+	variables := inheritedBuildArguments(ctx, request.Arguments)
 	if inspector, ok := s.Builder.(RecipeInspector); ok {
 		commandlog.SetFailurePhase(ctx, "inspect recipe")
-		inspected, err := inspector.Inspect(ctx, request.Directory, request.Arguments)
+		inspected, err := inspector.Inspect(ctx, request.Directory, variables)
 		if err != nil {
 			return domain.Image{}, err
 		}
 		recipe = inspected
+		variables = recipeBuildArguments(variables, request.Arguments, recipe.DeclaredVariables)
 		if recipe.Parent != "" && request.Parent != "" {
 			return domain.Image{}, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "image parent is declared twice", Fields: []diagnostic.Field{{Label: "recipe parent", Value: recipe.Parent}, {Label: "command-line parent", Value: request.Parent}}, Hint: "remove '--from' or remove local.vm_from from Image.pkr.hcl"}
 		}
@@ -111,24 +116,35 @@ func (s ImageService) Build(ctx context.Context, request BuildRequest) (_ domain
 	if err != nil {
 		return domain.Image{}, err
 	}
-	variables := cloneBuildArguments(request.Arguments)
 	variables["vm_ssh_authorized_key"] = strings.TrimSpace(sshIdentity.PublicKey)
 	variables["vm_ssh_private_key_file"] = sshIdentity.PrivateKeyPath
-	cacheArguments := cloneBuildArguments(request.Arguments)
-	cacheArguments["vm_ssh_authorized_key"] = variables["vm_ssh_authorized_key"]
 	commandlog.SetFailurePhase(ctx, "calculate build inputs")
-	buildMetadata, err := buildinput.Calculate(ctx, buildinput.Request{
-		Sources: []buildinput.Source{{
-			Kind: "file", Root: request.Directory, Path: request.Directory,
-			ExcludeDirectories: []string{"output"}, ExcludeFiles: []string{"packer-manifest.json"},
-		}},
-		Arguments: cacheArguments, ParentOutputHash: parentOutputHash(parent),
-	})
+	buildMetadata, err := s.calculateBuildInputs(ctx, request.Directory, variables, recipe, parent)
 	if err != nil {
 		return domain.Image{}, &diagnostic.Error{
 			Code: diagnostic.CodeUnavailable, Summary: "image build inputs could not be calculated",
 			Fields: []diagnostic.Field{{Label: "build directory", Value: request.Directory}}, Cause: err,
 		}
+	}
+	var registryReference name.Tag
+	remoteEnabled := s.ArtifactCache.Enabled() && recipe.SSHIdentity == "instance"
+	if remoteEnabled {
+		if s.RegistryCache == nil {
+			return domain.Image{}, invalidOperation("image registry cache is unavailable")
+		}
+		registryReference, err = s.ArtifactCache.Reference("images", buildMetadata.Hash)
+		if err != nil {
+			return domain.Image{}, err
+		}
+	}
+	publish := func(image domain.Image) (domain.Image, error) {
+		if remoteEnabled && s.ArtifactCache.Publish {
+			commandlog.SetFailurePhase(ctx, "publish image build cache")
+			if err := s.RegistryCache.Publish(ctx, registryReference, image); err != nil {
+				return domain.Image{}, err
+			}
+		}
+		return image, nil
 	}
 	commandlog.SetFailurePhase(ctx, "check build cache")
 	if !request.NoCache {
@@ -141,10 +157,26 @@ func (s ImageService) Build(ctx context.Context, request BuildRequest) (_ domain
 			if err := verifyImageChain(ctx, s.Store, chain); err != nil {
 				return domain.Image{}, err
 			}
-			return cached, nil
+			return publish(cached)
 		}
 		if resolveErr != nil && !errors.Is(resolveErr, identifier.ErrNotFound) {
 			return domain.Image{}, resolveErr
+		}
+		if remoteEnabled {
+			commandlog.SetFailurePhase(ctx, "restore image build cache")
+			if err := s.Store.CheckImageBuild(ctx, request.Tag); err != nil {
+				return domain.Image{}, err
+			}
+			restored, hit, err := s.RegistryCache.Restore(ctx, registryReference, buildMetadata, request.Tag)
+			if err != nil {
+				return domain.Image{}, err
+			}
+			if hit {
+				if restored.BuildInput == nil || restored.BuildInput.Hash != buildMetadata.Hash {
+					return domain.Image{}, fmt.Errorf("restored image build inputs do not match requested inputs")
+				}
+				return restored, nil
+			}
 		}
 	}
 	commandlog.SetFailurePhase(ctx, "prepare build")
@@ -176,13 +208,32 @@ func (s ImageService) Build(ctx context.Context, request BuildRequest) (_ domain
 	if parent != nil && image.CPUModel == "" {
 		image.CPUModel = parent.CPUModel
 	}
+	commandlog.SetFailurePhase(ctx, "revalidate build inputs")
+	finalMetadata, err := s.calculateBuildInputs(ctx, request.Directory, variables, recipe, parent)
+	if err != nil {
+		return domain.Image{}, &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "image build inputs could not be revalidated",
+			Fields: []diagnostic.Field{{Label: "build directory", Value: request.Directory}}, Cause: err,
+		}
+	}
+	if finalMetadata.Hash != buildMetadata.Hash {
+		return domain.Image{}, &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "image build inputs changed while the image was building",
+			Fields: []diagnostic.Field{{Label: "build directory", Value: request.Directory}},
+			Hint:   "stabilize the recipe and source inputs, then retry the build",
+		}
+	}
 	image.ID, image.Tag, image.CreatedAt = id, request.Tag, createdAt
 	image.BuildInput = &buildMetadata
 	commandlog.SetFailurePhase(ctx, "publish image")
 	if err := ctx.Err(); err != nil {
 		return domain.Image{}, err
 	}
-	return s.Store.PublishImage(ctx, image)
+	published, err := s.Store.PublishImage(ctx, image)
+	if err != nil {
+		return domain.Image{}, err
+	}
+	return publish(published)
 }
 
 func parentOutputHash(parent *domain.Image) string {

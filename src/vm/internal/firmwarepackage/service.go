@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/nvidia/dante/src/vm/internal/clients/firmwareregistry"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
@@ -38,11 +37,7 @@ type Service struct {
 }
 
 func New(store *state.Store) (*Service, error) {
-	credentials, err := ociregistry.DefaultCredentialStore()
-	if err != nil {
-		return nil, localError("firmware registry credentials cannot be located", "", err)
-	}
-	return &Service{Store: store, Platform: firmwareartifact.Platform{OS: "unknown", Architecture: runtime.GOARCH}, Registry: firmwareregistry.Client{Keychain: ociregistry.StoreKeychain{Store: credentials, Fallback: authn.DefaultKeychain}}}, nil
+	return &Service{Store: store, Platform: firmwareartifact.Platform{OS: "unknown", Architecture: runtime.GOARCH}, Registry: firmwareregistry.Client{Keychain: ociregistry.RequestKeychain{}}}, nil
 }
 
 func localError(summary, path string, cause error) error {

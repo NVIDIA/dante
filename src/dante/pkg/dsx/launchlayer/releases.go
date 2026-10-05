@@ -6,8 +6,10 @@ package launchlayer
 import (
 	"encoding/json"
 	"fmt"
+	networktypes "github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer/types"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -47,12 +49,14 @@ func ResolveChart(override nico_types.HelmReleaseOverride) (string, string) {
 }
 
 type release struct {
-	name      string
-	namespace string
-	chartRef  string
-	version   string
-	values    []string
-	override  nico_types.HelmReleaseOverride
+	name            string
+	namespace       string
+	chartRef        string
+	version         string
+	values          []string
+	override        nico_types.HelmReleaseOverride
+	routePullSecret string
+	routeImage      string
 }
 
 // DeployCNPGOperator installs the shared CloudNativePG operator
@@ -60,11 +64,14 @@ type release struct {
 // cluster shardAllocation and the CSC-tier services
 // need. Ported from dsx-exchange's helmfile.yaml cnpg-operator release.
 // Idempotent -- `helm upgrade --install`.
-func DeployCNPGOperator(client nico.Client) error {
+func DeployCNPGOperator(client nico.Client, valuesFiles ...string) error {
+	if err := validateCNPGValuesFiles(valuesFiles); err != nil {
+		return err
+	}
 	return deployRelease(client, release{
 		name: "cnpg-operator", namespace: "cnpg-system",
 		chartRef: "cnpg/cloudnative-pg", version: "0.27.1",
-		values: []string{cnpgOperatorValues},
+		values: []string{cnpgOperatorValues}, override: nico_types.HelmReleaseOverride{ValuesFiles: valuesFiles},
 	})
 }
 
@@ -72,11 +79,14 @@ func DeployCNPGOperator(client nico.Client) error {
 // Postgres cluster (values/cnpg-shared-cluster.yaml) backing
 // ll_shard_allocation (DH tier) and the six CSC-tier service databases.
 // Requires DeployCNPGOperator to have already run. Idempotent.
-func DeployCNPGSharedCluster(client nico.Client) error {
+func DeployCNPGSharedCluster(client nico.Client, valuesFiles ...string) error {
+	if err := validateCNPGValuesFiles(valuesFiles); err != nil {
+		return err
+	}
 	return deployRelease(client, release{
 		name: "cnpg-shared-cluster", namespace: "cnpg-shared",
 		chartRef: "cnpg/cluster", version: "0.8.1",
-		values: []string{cnpgSharedClusterValues},
+		values: []string{cnpgSharedClusterValues}, override: nico_types.HelmReleaseOverride{ValuesFiles: valuesFiles},
 	})
 }
 
@@ -102,7 +112,7 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
 func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, nil, overrides...)
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, nil, overrides...)
 }
 
 // DeployLaunchLayerDHWithVMaaSServices is DeployLaunchLayerDH with
@@ -115,13 +125,18 @@ func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmRelease
 // DeployLaunchLayerDH provides. Requires bootstrap-event-bus-vault to have
 // bound the four service accounts to the Vault Agent role.
 func DeployLaunchLayerDHWithVMaaSServices(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, []string{vmaasServicesValues}, overrides...)
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, []string{vmaasServicesValues}, overrides...)
 }
 
-func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
+func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
 	var selection nico_types.HelmReleaseOverride
 	if len(overrides) > 0 {
 		selection = overrides[0]
+	}
+	var err error
+	selection, network, err = prepareTenantNetwork(client, selection, network)
+	if err != nil {
+		return err
 	}
 	values := []string{
 		launchLayerDisableAllValues,
@@ -147,17 +162,26 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 			values = append(values, vmaasServicesValues)
 		}
 	}
+	routePullSecret := ""
+	if network.Provider == "modeled-dpf" {
+		routePullSecret = network.RoutePullSecretName
+	}
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: DefaultChartRef, version: DefaultVersion,
-		override: selection,
-		values:   values,
+		override:        selection,
+		routePullSecret: routePullSecret,
+		routeImage:      network.RouteImage,
+		values:          values,
 	}, 3, ApplyCNPGResources); err != nil {
 		return err
 	}
 	// The controller's Multus attachment (baremetal-instance-controller.yaml)
 	// is useless until the lab router advertises it and PXE can route back
 	// to tenants -- wire that up as part of the same deploy.
+	if network.Provider == "modeled-dpf" {
+		return runDPFTenantNetwork(client, network, "verify")
+	}
 	return ConfigureNICoLocalTenantNetwork(client)
 }
 
@@ -237,6 +261,11 @@ func deployReleaseWithRetry(client nico.Client, r release, attempts int, preflig
 // pkg/dsx/eventbus.deployRelease) so a release interrupted mid-install
 // doesn't wedge future runs.
 func deployRelease(client nico.Client, r release) error {
+	script, env := launchLayerReleaseScript(r)
+	return client.RunScript(script, env)
+}
+
+func launchLayerReleaseScript(r release) (string, map[string]string) {
 	const timeoutSeconds = 300
 	r.chartRef, r.version = r.override.Resolve(r.chartRef, r.version)
 	log.Notice("launch-layer release", "release", r.name, "namespace", r.namespace, "chart", r.chartRef, "version", r.version)
@@ -298,6 +327,16 @@ esac
 		helmArgs = append(helmArgs, "-f", file)
 	}
 	helmArgs = append(helmArgs, "--wait", "--timeout", strconv.Itoa(timeoutSeconds)+"s")
+	if r.routePullSecret != "" {
+		// Rendered manifests already contain the selected chart's complete pull
+		// secret list, including private VMaaS and caller values. Append only to
+		// the actual route controller, without replacing Helm's arrays.
+		env["DANTE_ROUTE_PULL_SECRET_RENDERER"] = dpfRoutePullSecretScript
+		script.WriteString("umask 077\nDANTE_ROUTE_RENDER_DIR=$(mktemp -d)\ntrap 'rm -rf -- \"$DANTE_ROUTE_RENDER_DIR\"' EXIT\n")
+		script.WriteString("printf '%s' \"$DANTE_ROUTE_PULL_SECRET_RENDERER\" > \"$DANTE_ROUTE_RENDER_DIR/render.py\"\n")
+		script.WriteString("printf '%s\\n' '#!/bin/sh' 'exec python3 \"$(dirname \"$0\")/render.py\" \"$@\"' > \"$DANTE_ROUTE_RENDER_DIR/render\"\nchmod 700 \"$DANTE_ROUTE_RENDER_DIR/render\"\n")
+		helmArgs = append(helmArgs, "--post-renderer", "${DANTE_ROUTE_RENDER_DIR}/render", "--post-renderer-args", r.routePullSecret, "--post-renderer-args", r.routeImage)
+	}
 
 	// "|| HELM_STATUS=$?": under this script's set -euo pipefail, a bare
 	// failing helm command would kill the script immediately, before ever
@@ -330,7 +369,7 @@ esac
 fi
 `, r.namespace, r.namespace, r.namespace, r.namespace)
 
-	return client.RunScript(script.String(), env)
+	return script.String(), env
 }
 
 func releaseEnvKey(name string) string {
@@ -393,4 +432,13 @@ func containsValues(values []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+func validateCNPGValuesFiles(files []string) error {
+	for _, file := range files {
+		if !path.IsAbs(file) || path.Clean(file) != file || strings.ContainsAny(file, "\x00\r\n") {
+			return fmt.Errorf("CNPG values_files requires clean absolute paths on the target host: %q", file)
+		}
+	}
+	return nil
 }

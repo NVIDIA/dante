@@ -39,10 +39,15 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
+	sourceRevision := t.conf.SourceRevision
+	if sourceRevision == "" && prior.CheckoutNicoSource != nil {
+		sourceRevision = prior.CheckoutNicoSource.Revision
+	}
 	result, err := nico_lab.NewClient(sshClient).BuildImages(nico_lab.BuildImagesRequest{
-		ImageRegistry: t.conf.ImageRegistry,
-		ChartRegistry: t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),
-		SourcePath:    t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
+		SourceRevision: sourceRevision,
+		ImageRegistry:  t.conf.ImageRegistry,
+		ChartRegistry:  t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),
+		SourcePath:     t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName, PackagingBuilderName: t.conf.PackagingBuilderName,
 		BFBKernelVersion:    t.conf.BFBKernelVersion,
 		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,

@@ -9,6 +9,9 @@ import subprocess
 import sys
 
 digest = hashlib.sha256()
+# Earlier builders could copy caller-umask 0700 source directories into /usr.
+# Never reuse those artifacts after correcting checkout/extraction permissions.
+digest.update(b"public-source-permissions-v2\0")
 
 
 def file(label, path):
@@ -31,6 +34,24 @@ if mode == "static":
     # Tracked source, submodule commits, and local edits affect the generated PXE.
     digest.update(subprocess.check_output(["git", "-C", str(source), "submodule", "status", "--recursive"]))
     digest.update(subprocess.check_output(["git", "-C", str(source), "diff", "--binary", "HEAD", "--", "pxe"]))
+    # Git records executable bits, but not directory or read permissions. These
+    # trees are copied verbatim into mkosi guest filesystems, so reject old
+    # restrictive checkouts before accepting a remote hit and hash their modes.
+    for name in ("mkosi.skeleton", "mkosi.extra", "mkosi.profiles"):
+        root = source / "pxe" / name
+        if not root.exists():
+            continue
+        for path in [root, *sorted(root.rglob("*"))]:
+            if path.is_symlink():
+                continue
+            mode_bits = path.stat().st_mode & 0o777
+            required = 0o555 if path.is_dir() else 0o444
+            if mode_bits & required != required:
+                raise ValueError(
+                    f"PXE public-source input has restrictive permissions: {path}; "
+                    "recreate the lab checkout with a public-source umask of 022"
+                )
+            digest.update(f"mode:{path.relative_to(source)}:{mode_bits:o}\0".encode())
     file("scout", scout)
     for path in sorted(assets.rglob("*")):
         # The pinned PXE recipe writes this output back into the asset tree.

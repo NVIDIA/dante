@@ -42,7 +42,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	useEmulation := t.conf.UseEmulation != nil && *t.conf.UseEmulation
 	req := vmaas.TenantVirtualizationRequest{
-		PullSecretName: t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
+		Releases:                      t.conf.Releases,
+		KubeVirtImageRepositoryPrefix: t.conf.KubeVirtImageRepositoryPrefix,
+		CDIImageRepositoryPrefix:      t.conf.CDIImageRepositoryPrefix,
+		CDIPullSecretName:             t.conf.CDIPullSecretName,
+		PullSecretName:                t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		UseEmulation: useEmulation, SkipGPUOperator: t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
 		LabSizing:      t.conf.LabSizing != nil && *t.conf.LabSizing,
 		SkipKyverno:    t.conf.SkipKyverno != nil && *t.conf.SkipKyverno,
