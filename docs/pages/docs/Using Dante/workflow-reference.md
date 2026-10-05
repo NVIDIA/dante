@@ -722,7 +722,15 @@ Only serializable workflow results survive a process restart. If a task returns
 an in-process handle such as a running proxy object, resume from the task that
 creates that handle so it can reestablish the process-local resource.
 
-Resuming a completed report without `--resume-from` is a no-op. Automatic
+NICo Visualizer proxies are restored automatically when resume skips a
+checkpointed `deploy-nico` deployment. DANTE reconnects enabled REST, Keycloak,
+Kubernetes status, Temporal, and OpenAPI endpoints and checks HTTP connectivity
+before continuing. Existing services must still be available: this recovery
+does not redeploy services or restart pods, and an unavailable upstream fails
+resume with an endpoint-specific error.
+
+Resuming a completed report without `--resume-from` runs no tasks; enabled NICo
+Visualizer connections are still restored for browsing the existing deployment. Automatic
 selection excludes completed reports, so select one explicitly with
 `--resume-report <run-id>` when reopening an existing completed run.
 

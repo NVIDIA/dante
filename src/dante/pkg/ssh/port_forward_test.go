@@ -92,6 +92,40 @@ func TestStartLocalForwardUnlessSelfLoopStartsWhenPortsDiffer(t *testing.T) {
 	assert.ErrorContains(t, err, "ssh client is required")
 }
 
+func TestStartLocalForwardUnlessSelfLoopComparesEndpointAddresses(t *testing.T) {
+	for _, testCase := range []struct {
+		name, local, remote string
+		skip                bool
+	}{
+		{"same IPv4", "127.0.0.1", "127.0.0.1", true},
+		{"localhost to IPv4", "localhost", "127.0.0.1", true},
+		{"IPv4 to localhost", "127.0.0.1", "LocalHost", true},
+		{"same alternate IPv4", "127.0.0.2", "127.0.0.2", true},
+		{"different IPv4", "127.0.0.2", "127.0.0.1", false},
+		{"localhost to alternate IPv4", "localhost", "127.0.0.2", false},
+		{"same IPv6", "::1", "0:0:0:0:0:0:0:1", true},
+		{"IPv4 to IPv6", "127.0.0.1", "::1", false},
+		{"IPv6 to IPv4", "::1", "127.0.0.1", false},
+		{"localhost to IPv6", "localhost", "::1", false},
+		{"unresolved local host", "nico-host.invalid", "127.0.0.1", false},
+		{"unresolved remote host", "127.0.0.1", "nico-host.invalid", false},
+		{"same non-loopback", "192.0.2.1", "192.0.2.1", false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			forward, err := StartLocalForwardUnlessSelfLoop(nil, LocalForwardRequest{
+				LocalHost: testCase.local, LocalPort: 18388,
+				RemoteHost: testCase.remote, RemotePort: 18388,
+			}, "127.0.0.1")
+			if testCase.skip {
+				assert.NilError(t, err)
+			} else {
+				assert.ErrorContains(t, err, "ssh client is required")
+			}
+			assert.Assert(t, forward == nil)
+		})
+	}
+}
+
 func TestStartLocalForwardUnlessSelfLoopRecordsIntentInDryRun(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
