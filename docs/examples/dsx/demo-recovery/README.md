@@ -183,6 +183,7 @@ bundles must be authored by the trusted operator of that installation.
 | `sidecar_services` | No | User services stopped before the VMs and started after them. |
 | `stacks` | Yes | Allowed stack names; an unexpected VM owner blocks replacement. |
 | `stack_files` | Yes | Absolute manifests, started in order and stopped in reverse order. |
+| `stack_start_command` | No | Nonempty argument array for an operator-supplied startup helper. The driver appends the owned VM client and one stack manifest. It replaces the direct `vmctl stack up` call and must return zero only when that stack is ready. |
 | `payload_paths` | Yes | Unique, non-overlapping paths relative to `root` that form the complete saved state. |
 | `quiesce_commands` | No | Argument arrays that stop application writes before a capture. A failed quiesce blocks capture. |
 | `resume_commands` | No | Argument arrays run after VM startup, including application services stopped during capture. |
@@ -196,6 +197,14 @@ that `stack up` itself waits for. For example, after quiescing MicroK8s, the
 control-plane VM must start its snap services before Vault unseal and NICo
 readiness checks. Test this ordering on a cold VM boot before relying on a
 capture.
+
+If a captured image needs a boot service repaired while native startup is still
+waiting for readiness, package a helper such as
+`"stack_start_command": ["python3", "/home/demo/demo-recovery/kit/start-stack.py"]`.
+The helper receives the VM client and stack manifest as its last two arguments.
+It must keep the native readiness checks, propagate startup failures, and finish
+before `resume_commands` or sidecars start. Include it in the declared payload;
+without this field, the driver continues to call native `stack up` directly.
 
 The archive saves persistent files, not guest RAM. A profile using in-memory
 event streams must recreate their prerequisites through its saved startup

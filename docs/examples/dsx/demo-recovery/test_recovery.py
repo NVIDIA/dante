@@ -176,6 +176,40 @@ class RecoverySafetyTests(unittest.TestCase):
             self.assertEqual(execute.call_args_list[0].args[0], ['systemctl', '--user', 'start', 'demo.service'])
             self.assertEqual(execute.call_args_list[-1].args[0], ['systemctl', '--user', 'start', 'console.service'])
 
+    def test_stack_start_helper_precedes_resume_and_console(self):
+        profile = {'vm_client': '/demo/vm', 'stack_files': ['/demo/stack.yaml'],
+                   'daemon_service': 'demo.service', 'sidecar_services': ['console.service'],
+                   'stack_start_command': ['python3', '/demo/kit/start-stack.py'],
+                   'resume_commands': [['resume-applications']]}
+        with patch.object(r, 'run') as execute:
+            r.start_demo(profile)
+        self.assertEqual([c.args[0] for c in execute.call_args_list], [
+            ['systemctl', '--user', 'start', 'demo.service'],
+            ['python3', '/demo/kit/start-stack.py', '/demo/vm', '/demo/stack.yaml'],
+            ['resume-applications'],
+            ['systemctl', '--user', 'start', 'console.service'],
+        ])
+
+    def test_failed_stack_start_helper_does_not_resume_applications(self):
+        profile = {'vm_client': '/demo/vm', 'stack_files': ['/demo/stack.yaml'],
+                   'daemon_service': 'demo.service', 'sidecar_services': ['console.service'],
+                   'stack_start_command': ['start-stack'],
+                   'resume_commands': [['resume-applications']]}
+        error = r.subprocess.CalledProcessError(1, ['start-stack'])
+        with patch.object(r, 'run', side_effect=[None, error]) as execute, \
+                self.assertRaises(r.subprocess.CalledProcessError):
+            r.start_demo(profile)
+        self.assertEqual(execute.call_count, 2)
+
+    def test_stack_start_helper_rejects_malformed_commands(self):
+        for command in ['start-stack', [], [''], [None]]:
+            profile = {'vm_client': '/demo/vm', 'stack_files': ['/demo/stack.yaml'],
+                       'daemon_service': 'demo.service', 'stack_start_command': command}
+            with self.subTest(command=command), patch.object(r, 'run') as execute, \
+                    self.assertRaises(ValueError):
+                r.start_demo(profile)
+            self.assertEqual(execute.call_count, 1)
+
     def test_path_escape_rejected(self):
         for name in ['/etc/passwd', '../state', 'state/../../outside', '.', '']:
             with self.subTest(name=name), self.assertRaises(ValueError):
