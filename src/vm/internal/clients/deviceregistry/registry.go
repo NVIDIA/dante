@@ -55,7 +55,11 @@ func registryError(operation string, ref name.Reference, cause error) error {
 		fields = append(fields, diagnostic.Field{Label: "registry status", Value: strconv.Itoa(response.StatusCode)})
 		switch response.StatusCode {
 		case http.StatusNotFound:
-			code, hint = diagnostic.CodeNotFound, "check the device repository, tag, or digest"
+			code, hint = diagnostic.CodeCorrupt, "the referenced device artifact is incomplete; restore its missing registry content"
+			manifestPath := "/v2/" + ref.Context().RepositoryStr() + "/manifests/" + ref.Identifier()
+			if operation == "listing" || (operation == "lookup" && response.Request != nil && response.Request.Method == http.MethodGet && response.Request.URL != nil && response.Request.URL.Path == manifestPath) {
+				code, hint = diagnostic.CodeNotFound, "check the device repository, tag, or digest"
+			}
 		case http.StatusUnauthorized, http.StatusForbidden:
 			code, hint = diagnostic.CodePermission, "run 'vm image login' for this registry and check repository permissions"
 		case http.StatusBadRequest, http.StatusUnsupportedMediaType:
@@ -216,7 +220,7 @@ func (c Client) Pull(ctx context.Context, ref name.Reference, platform deviceart
 	// Resolve a mutable tag exactly once. All subsequent fetches use digests.
 	desc, err := remote.Get(ref, options...)
 	if err != nil {
-		return deviceartifact.Bundle{}, registryError("pull", ref, err)
+		return deviceartifact.Bundle{}, registryError("lookup", ref, err)
 	}
 	pinned := ref.Context().Digest(desc.Digest.String())
 	img, err := remote.Image(pinned, options...)

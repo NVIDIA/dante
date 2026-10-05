@@ -136,7 +136,7 @@ microk8s kubectl apply -f "${SECRETS_FILE}"
 // deploy-launch-layer-csc's pre-upgrade DB-migration Jobs would otherwise
 // race it.
 func ApplyCSCResources(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string) error {
-	return runScriptWithRetry(client, applyCSCResourcesScript, map[string]string{
+	environment, err := client.HelperPodEnvironment("postgres:16-alpine", map[string]string{
 		"DANTE_LAUNCHLAYER_CSC_NAMESPACE_MANIFEST":         launchlayerCSCNamespaceManifest,
 		"DANTE_VAULT_AUTH_MANIFEST":                        vaultAuthManifest,
 		"DANTE_INVENTORY_SECRETS_MANIFEST":                 inventorySecretsManifest,
@@ -144,10 +144,14 @@ func ApplyCSCResources(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPI
 		"DANTE_CSC_NATS_STREAMCREATE_CREDENTIALS_MANIFEST": cscNatsStreamcreateCredentialsManifest,
 		"DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR":          keycloakSecretsDir,
 		"DANTE_NGC_LAUNCHLAYER_API_KEY":                    ngcLaunchlayerAPIKey,
-	}, 3)
+	})
+	if err != nil {
+		return err
+	}
+	return runScriptWithRetry(client, applyCSCResourcesScript, environment, 3)
 }
 
-const applyCSCResourcesScript = keycloak.ClientSecretShellFunction + `
+const applyCSCResourcesScript = keycloak.ClientSecretShellFunction + nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 export VAULT_SKIP_VERIFY=true
 VAULT_TOKEN=$(microk8s kubectl get secret -n vault vaultroottoken -o jsonpath='{.data.token}' | base64 -d)
@@ -237,7 +241,8 @@ echo "== waiting for the new CSC-tier passwords to actually work against Postgre
 # instead; it's deleted once at the end regardless of outcome.
 CHECK_POD="cnpg-password-sync-wait"
 microk8s kubectl -n cnpg-shared delete pod "$CHECK_POD" --ignore-not-found --wait=true >/dev/null 2>&1 || true
-microk8s kubectl -n cnpg-shared run "$CHECK_POD" --image=postgres:16-alpine --restart=Never --command -- sleep 600
+dante_check_helper_pull_secret cnpg-shared || exit 1
+microk8s kubectl -n cnpg-shared run "$CHECK_POD" --image="$DANTE_HELPER_IMAGE" --overrides="$DANTE_HELPER_POD_OVERRIDES" --restart=Never --command -- sleep 600
 microk8s kubectl -n cnpg-shared wait --for=condition=Ready "pod/${CHECK_POD}" --timeout=60s
 
 cleanup_check_pod() {

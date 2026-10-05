@@ -4,6 +4,7 @@
 package nico
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
@@ -30,7 +32,7 @@ func TestPrerequisiteOperatorNativeArchitecture(t *testing.T) {
 			root := t.TempDir()
 			for name, body := range map[string]string{
 				"uname":   "#!/bin/sh\nprintf '%s\\n' '" + test.arch + "'\n",
-				"helm":    "#!/bin/sh\nprintf '%s\\n' \"$@\"\n",
+				"helm":    "#!/bin/sh\nprintf '%s\\n' \"$@\"\nfor argument in \"$@\"; do if [ -f \"$argument\" ]; then cat \"$argument\"; fi; done\n",
 				"wrapper": prerequisiteHelmDownloadRetry,
 			} {
 				assert.NilError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0700))
@@ -39,8 +41,74 @@ func TestPrerequisiteOperatorNativeArchitecture(t *testing.T) {
 			command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "DANTE_NICO_HELM_BINARY="+filepath.Join(root, "helm"), "DANTE_NICO_HELM_RETRY_DIR="+root, "DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS=1")
 			output, err := command.CombinedOutput()
 			assert.NilError(t, err, string(output))
-			assert.Equal(t, strings.Contains(string(output), "image.registry=ghcr.io\n--set-string\nimage.repository=zalando/postgres-operator"), test.native)
+			assert.Equal(t, strings.Contains(string(output), `"registry":"ghcr.io","repository":"zalando/postgres-operator"`), test.native)
+			assert.Assert(t, !strings.Contains(string(output), "--set-string"), "fallback must permit caller values to win")
 			assert.Assert(t, strings.Contains(string(output), "--version\n1.11.0\n"))
+		})
+	}
+}
+
+func TestPrerequisiteCallerValuesWinWithoutChangingSourceOrRetryArguments(t *testing.T) {
+	for _, operation := range []string{"install", "upgrade", "template", "pull"} {
+		t.Run(operation, func(t *testing.T) {
+			root := t.TempDir()
+			caller := filepath.Join(root, "caller values.json")
+			assert.NilError(t, os.WriteFile(caller, []byte(`{"image":{"registry":"nvcr.io","repository":"org/team/postgres-operator"}}`), 0o600))
+			for name, body := range map[string]string{
+				"uname":   "#!/bin/sh\nprintf 'aarch64\\n'\n",
+				"sleep":   "#!/bin/sh\nexit 0\n",
+				"wrapper": prerequisiteHelmDownloadRetry,
+				"helm": `#!/usr/bin/env python3
+import json,os,pathlib,sys
+args=sys.argv[1:]; paths=[]; image={}
+for index,value in enumerate(args):
+ if value in ('-f','--values'):
+  paths.append(args[index+1]); image.update(json.loads(pathlib.Path(args[index+1]).read_text()).get('image',{}))
+record=pathlib.Path(os.environ['TEST_RECORD'])
+with record.open('a') as f:f.write(json.dumps({'args':args,'paths':paths,'image':image})+'\n')
+if len(record.read_text().splitlines()) == 1:
+ print('Error: failed to fetch https://charts.example.test/operator.tgz : 503 Service Unavailable',file=sys.stderr);sys.exit(1)
+`,
+			} {
+				assert.NilError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o700))
+			}
+			configuration, err := json.Marshal(map[string]nicotypes.PrerequisiteReleaseValues{"postgres-operator": {ValuesFiles: []string{caller}}, "cert-manager": {ValuesFiles: []string{filepath.Join(root, "unselected does not exist")}}})
+			assert.NilError(t, err)
+			args := []string{filepath.Join(root, "wrapper"), operation, "--namespace", "test", "postgres-operator", "postgres-operator/postgres-operator", "--version", "1.15.1"}
+			if operation == "pull" {
+				args = []string{filepath.Join(root, "wrapper"), operation, "postgres-operator/postgres-operator", "--version", "1.15.1"}
+			}
+			command := exec.Command("bash", args...)
+			command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "DANTE_NICO_HELM_BINARY="+filepath.Join(root, "helm"), "DANTE_NICO_HELM_RETRY_DIR="+root,
+				"DANTE_NICO_HELM_RELEASE_VALUES="+string(configuration), "DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS=2", "DANTE_NICO_HELM_DOWNLOAD_DELAY=0", "TEST_RECORD="+filepath.Join(root, "calls"))
+			output, err := command.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			calls, err := os.ReadFile(filepath.Join(root, "calls"))
+			assert.NilError(t, err)
+			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+			assert.Equal(t, len(lines), 2)
+			assert.Equal(t, lines[0], lines[1], "retry duplicated or changed appended flags")
+			var observed struct {
+				Paths []string
+				Image map[string]string
+			}
+			assert.NilError(t, json.Unmarshal([]byte(lines[0]), &observed))
+			switch operation {
+			case "install", "upgrade":
+				assert.Equal(t, len(observed.Paths), 2)
+				assert.Equal(t, observed.Paths[1], caller)
+				assert.Equal(t, observed.Image["registry"], "nvcr.io")
+				assert.Equal(t, observed.Image["repository"], "org/team/postgres-operator")
+			case "template":
+				assert.Equal(t, len(observed.Paths), 1)
+				assert.Equal(t, observed.Image["registry"], "ghcr.io")
+			case "pull":
+				assert.Equal(t, len(observed.Paths), 0)
+			}
+			if len(observed.Paths) > 0 {
+				_, err := os.Stat(observed.Paths[0])
+				assert.Assert(t, os.IsNotExist(err), "fallback tempfile survived")
+			}
 		})
 	}
 }
@@ -229,4 +297,29 @@ func TestPrerequisiteDownloadsDryRunAndValidation(t *testing.T) {
 	assert.NilError(t, os.WriteFile(installer, []byte("exit 99\n"), 0o700))
 	_, err = NewClient("").DeployPrerequisites(PrerequisitesRequest{SourcePath: root})
 	assert.NilError(t, err)
+	// Dry-run records caller-selected files without requiring remote files locally.
+	_, err = NewRemoteClient(nil, "").DeployPrerequisites(PrerequisitesRequest{SourcePath: "/srv/nico", Releases: map[string]nicotypes.PrerequisiteReleaseValues{"cert-manager": {ValuesFiles: []string{"/srv/nico-runtime-images.yaml"}}}})
+	assert.NilError(t, err)
+	for _, releases := range []map[string]nicotypes.PrerequisiteReleaseValues{
+		{"unknown": {}}, {"vault": {ValuesFiles: []string{"relative.yaml"}}}, {"metallb": {ValuesFiles: []string{"/a/../values.yaml"}}},
+		{"vault": {ValuesFiles: []string{"/values.yaml", "/values.yaml"}}}, {"vault": {ValuesFiles: []string{"/values\n.yaml"}}},
+	} {
+		_, err := NewRemoteClient(nil, "").DeployPrerequisites(PrerequisitesRequest{SourcePath: "/srv/nico", Releases: releases})
+		assert.Assert(t, err != nil)
+	}
+}
+
+func TestPrerequisiteValuesPreflightRunsBeforeInstaller(t *testing.T) {
+	root := t.TempDir()
+	installer := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(installer), 0o700))
+	assert.NilError(t, os.WriteFile(installer, []byte("#!/bin/sh\ntouch \"$TEST_CALLED\"\n"), 0o700))
+	request := PrerequisitesRequest{SourcePath: root, ChartDownloadAttempts: 1, Releases: map[string]nicotypes.PrerequisiteReleaseValues{"kamaji": {ValuesFiles: []string{filepath.Join(root, "missing.yaml")}}}}
+	command := exec.Command("bash", "-c", prerequisiteInstallerScript(installer, nil, request))
+	command.Env = append(os.Environ(), "TEST_CALLED="+filepath.Join(root, "called"))
+	output, err := command.CombinedOutput()
+	assert.Assert(t, err != nil)
+	assert.Assert(t, strings.Contains(string(output), "values file missing or unreadable"))
+	_, err = os.Stat(filepath.Join(root, "called"))
+	assert.Assert(t, os.IsNotExist(err))
 }

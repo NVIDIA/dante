@@ -57,9 +57,9 @@ type Module struct {
 }
 
 // buildFlags select the compiled output; Toolchain reports them so a change
-// invalidates packages cached from earlier flags. The build ID is omitted
-// because it hashes source bytes, so it would give comment-only edits a new
-// package digest and restart the device's guests.
+// invalidates packages cached from earlier flags. Omitting the build ID keeps
+// library bytes deterministic; build-input identity is recorded separately
+// in the package metadata.
 var buildFlags = []string{"-buildvcs=false", "-trimpath", "-ldflags=-buildid=", "-buildmode=c-shared"}
 
 func environment() []string {
@@ -130,7 +130,7 @@ func (m Module) modfile(ctx context.Context, command goCommand) ([]string, error
 }
 
 // environmentInputs are the go env values that change compiled output.
-var environmentInputs = []string{"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM64", "GOEXPERIMENT", "GOFLAGS", "CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOTOOLCHAIN"}
+var environmentInputs = []string{"GOVERSION", "GOTOOLDIR", "GOOS", "GOARCH", "GOAMD64", "GOARM64", "GOEXPERIMENT", "GOFLAGS", "CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOTOOLCHAIN"}
 
 // Toolchain reports the toolchain settings and build flags that determine a
 // device build from source, using the same environment as Build.
@@ -156,6 +156,9 @@ func (c Compiler) Toolchain(ctx context.Context, source string) (map[string]stri
 		return nil, failure(errors.New("go env returned no settings"))
 	}
 	toolchain["vmctl:build-flags"] = strings.Join(buildFlags, " ")
+	if err := identifyToolchain(ctx, command, source, toolchain); err != nil {
+		return nil, failure(err)
+	}
 	return toolchain, nil
 }
 

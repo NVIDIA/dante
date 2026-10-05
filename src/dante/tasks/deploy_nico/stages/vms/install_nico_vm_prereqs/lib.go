@@ -47,6 +47,7 @@ func (t stage) run(prior *stages.Results) error {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
 	result, err := nico_vm.NewClient(sshClient).Install(nico_vm.InstallRequest{
+		ImageRegistry:    t.workflowConf.ImageRegistryDefaults(),
 		WorkingDirectory: t.conf.WorkingDirectory, LocalVMBinaryPath: t.conf.LocalVMBinaryPath,
 		RemoteVMBinaryPath: t.conf.RemoteVMBinaryPath, RemoteVMSourcePath: t.conf.RemoteVMSourcePath,
 		VMBinarySHA256: t.conf.VMBinarySHA256, RuntimeUserID: t.conf.RuntimeUserID, SudoPassword: sudoPassword,

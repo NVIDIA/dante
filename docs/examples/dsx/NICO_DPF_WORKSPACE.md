@@ -97,6 +97,27 @@ The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
 existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
 build assets, while `dpf.chart_version` selects the four NICo service charts.
 
+The DPF adapter starts PXE after preparing its network attachments and before
+starting NICo API. It requires HTTP 200 from the exact selected BFB URL and
+the ARM iPXE bootloader URL; an AMD64 host also checks its x86 bootloader URL.
+These bounded HEAD requests verify that the files are served without downloading
+the full images. Activation retains the prepared PXE pod so an active BFB
+download is not interrupted. Guest installation and enrollment still pass
+through the normal DPF readiness checks.
+
+This ordering prevents NICo from creating a BFB while PXE is stopped. In DPF
+v26.4.0, a transient BFB download error waits ten minutes before its automatic
+retry. Any such wait in an earlier run belongs to deployment defect time and
+remains in the raw stage timing.
+
+Public source checkout and archive extraction use readable file and directory
+permissions even when the caller uses a private `077` umask. Credential and
+runtime configuration files retain the caller's mask. The PXE cache rejects
+restrictive mkosi source trees and includes their permissions in its identity;
+recreate an affected lab checkout before rebuilding. Previously generated
+installer images with inaccessible `/usr` directories are not reused by the
+corrected recipe.
+
 To change a workspace between DPF and normal NICo, clean up with its current
 configuration first, then regenerate with the other option. `--force` replaces
 generated YAML and README files, so preserve any custom settings before using

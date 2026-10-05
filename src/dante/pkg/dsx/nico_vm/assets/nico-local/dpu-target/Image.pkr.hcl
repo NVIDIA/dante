@@ -46,3 +46,8 @@ locals {
   vm_ssh_user   = "vm"
   vm_probes     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-behavioral-dpu-ready"], attempts = 100, interval = "3s", timeout = "3s" } })
 }
+
+# This sparse disk contains no builder identity.
+locals {
+  vm_ssh_identity = "instance"
+}

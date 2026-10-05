@@ -3,10 +3,13 @@
 
 """Exercise bootstrap safety boundaries without installing packages or a runner."""
 
+import json
 import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -93,6 +96,71 @@ install_helm
 """)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("unexpected", result.stderr)
+
+    def test_publication_vm_uses_selected_source_and_native_pinned_toolchain(self):
+        for machine, architecture in (("aarch64", "arm64"), ("x86_64", "amd64")):
+            with self.subTest(machine=machine), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                source = root / "selected source"
+                (source / "src/vm").mkdir(parents=True)
+                binary = root / "tools"
+                binary.mkdir()
+                compiler = binary / "go"
+                compiler.write_text(f"#!{sys.executable}\n" + """
+import json, os
+from pathlib import Path
+import sys
+keys = ('GOWORK', 'GOTOOLCHAIN', 'CGO_ENABLED', 'GOOS', 'GOARCH')
+Path(os.environ['VM_BUILD_RECORD']).write_text(json.dumps({
+    'directory': str(Path.cwd()), 'args': sys.argv[1:],
+    'env': {key: os.environ.get(key) for key in keys}}))
+output = Path(sys.argv[sys.argv.index('-o') + 1])
+output.write_text('#!/bin/sh\\nexit 0\\n')
+output.chmod(0o755)
+""")
+                compiler.chmod(0o755)
+                output = root / "run directory/bin/vm"
+                record = root / "record.json"
+                body = f"""
+uname() {{ if [[ "$1" == -s ]]; then printf Linux; else printf {machine}; fi; }}
+prepare_vm_binary {shlex.quote(str(source))} {shlex.quote(str(output.parent.parent))}
+[[ "$VM_BIN" == {shlex.quote(str(output))} && -x "$VM_BIN" ]]
+"""
+                result = self.shell("prepare-builder.sh", body, env={
+                    "PATH": str(binary) + os.pathsep + os.environ["PATH"], "VM_BUILD_RECORD": str(record),
+                    "GOWORK": "/unrelated/workspace/go.work", "GOTOOLCHAIN": "local", "GOARCH": "invalid",
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                build = json.loads(record.read_text())
+                self.assertEqual(build["directory"], str(source / "src/vm"))
+                self.assertEqual(build["env"], {"GOWORK": "off", "GOTOOLCHAIN": "go1.26.7",
+                                               "CGO_ENABLED": "1", "GOOS": "linux", "GOARCH": architecture})
+                self.assertEqual(build["args"], ["build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+                                                "-o", str(output), "./cmd/vm"])
+
+    def test_publication_vm_build_failure_preserves_existing_selection(self):
+        result = self.shell("prepare-builder.sh", """
+uname() { if [[ "$1" == -s ]]; then printf Linux; else printf aarch64; fi; }
+mkdir() { :; }
+cd() { :; }
+go() { return 23; }
+VM_BIN=/existing/vm
+if prepare_vm_binary /selected/source /run; then exit 99; else status=$?; fi
+[[ "$VM_BIN" == /existing/vm ]] || exit 98
+exit "$status"
+""")
+        self.assertEqual(result.returncode, 23, result.stderr)
+
+    def test_publication_vm_missing_source_cannot_build_the_callers_directory(self):
+        result = self.shell("prepare-builder.sh", """
+uname() { if [[ "$1" == -s ]]; then printf Linux; else printf aarch64; fi; }
+mkdir() { :; }
+cd() { return 1; }
+go() { echo 'unexpected compiler invocation' >&2; return 0; }
+prepare_vm_binary /missing/source /run
+""")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("unexpected compiler invocation", result.stderr)
 
 if __name__ == "__main__":
     unittest.main()

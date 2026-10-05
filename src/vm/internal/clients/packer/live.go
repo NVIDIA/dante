@@ -6,6 +6,7 @@ package packer
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -136,6 +137,8 @@ func packerEnvironment(variables map[string]string) []string {
 
 func parseInspection(output string) (Recipe, error) {
 	values := map[string]string{}
+	var declaredVariables []string
+	variableNames := make(map[string]bool)
 	observedUI := false
 	for _, record := range strings.Split(output, "\n") {
 		payload, ok := inspectionPayload(record)
@@ -149,6 +152,20 @@ func parseInspection(output string) (Recipe, error) {
 				continue
 			}
 			name = strings.TrimSpace(name)
+			if name == "> input-variables" {
+				if declaredVariables == nil {
+					declaredVariables = []string{}
+				}
+				continue
+			}
+			if variable, ok := strings.CutPrefix(name, "var."); ok {
+				if variable == "" || variableNames[variable] {
+					return Recipe{}, &RecipeError{Problem: RecipeMalformedOutput, Cause: errors.New("input variable name is empty or repeated")}
+				}
+				variableNames[variable] = true
+				declaredVariables = append(declaredVariables, variable)
+				continue
+			}
 			field, recognized := recipeLocal(name)
 			if !recognized {
 				continue
@@ -191,7 +208,26 @@ func parseInspection(output string) (Recipe, error) {
 		return Recipe{}, recipeValueError("vm_boot_once", errors.New("value must be \"network\" or empty"))
 	}
 	_, hasProbes := values["vm_probes"]
+	sshIdentity := values["vm_ssh_identity"]
+	if sshIdentity != "" && sshIdentity != "instance" {
+		return Recipe{}, recipeValueError("vm_ssh_identity", errors.New("value must be instance or omitted"))
+	}
+	cacheInputs, err := recipeStringList(values, "vm_cache_inputs")
+	if err != nil {
+		return Recipe{}, err
+	}
+	remoteInputs, err := recipeStringList(values, "vm_cache_remote_inputs")
+	if err != nil {
+		return Recipe{}, err
+	}
+	ignoredVariables, err := recipeStringList(values, "vm_cache_ignore_variables")
+	if err != nil {
+		return Recipe{}, err
+	}
+	sort.Strings(declaredVariables)
 	return Recipe{
+		DeclaredVariables: declaredVariables,
+		SSHIdentity:       sshIdentity, CacheInputs: cacheInputs, CacheRemoteInputs: remoteInputs, CacheIgnoreVariables: ignoredVariables,
 		Parent: parent, Format: format, Architecture: architecture,
 		CPUModel: values["vm_cpu_model"], CPUs: cpus, MemoryMiB: memoryMiB,
 		BootOnceNetwork: bootOnce == "network", SSHUser: values["vm_ssh_user"],
@@ -202,11 +238,30 @@ func parseInspection(output string) (Recipe, error) {
 func recipeLocal(name string) (string, bool) {
 	field := strings.TrimPrefix(name, "local.")
 	switch field {
-	case "vm_from", "vm_format", "vm_arch", "vm_cpu_model", "vm_cpus", "vm_memory_mib", "vm_boot_once", "vm_ssh_user", "vm_probes":
+	case "vm_from", "vm_format", "vm_arch", "vm_cpu_model", "vm_cpus", "vm_memory_mib", "vm_boot_once", "vm_ssh_user", "vm_probes", "vm_ssh_identity", "vm_cache_inputs", "vm_cache_remote_inputs", "vm_cache_ignore_variables":
 		return field, true
 	default:
 		return "", false
 	}
+}
+
+func recipeStringList(values map[string]string, field string) ([]string, error) {
+	raw, present := values[field]
+	if !present {
+		return nil, nil
+	}
+	var result []string
+	if err := json.Unmarshal([]byte(raw), &result); err != nil || result == nil {
+		return nil, recipeValueError(field, errors.New("value must be jsonencode of a string list"))
+	}
+	seen := map[string]bool{}
+	for _, value := range result {
+		if value == "" || value != strings.TrimSpace(value) || seen[value] {
+			return nil, recipeValueError(field, errors.New("values must be nonempty, trimmed and unique"))
+		}
+		seen[value] = true
+	}
+	return result, nil
 }
 
 func recipeValueError(field string, cause error) error {

@@ -367,10 +367,13 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
 		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
 	}
-	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=output", "Reusing NICo DPU image for input digest", "build --no-cache -t nico-local/dpu-os", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
+	for _, requiredContract := range []string{"configure-vm-cache.py", "materialize_cached_dpu_pxe_input", "image export --flatten nico-local/dpu-os", "materialize-disk.py", "build -t nico-local/dpu-os"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset is missing content-scoped DPU image cache contract %q", requiredContract)
+			t.Errorf("deploy asset is missing verified VM image cache contract %q", requiredContract)
 		}
+	}
+	if strings.Contains(contents["examples/nico-local/run.sh"], "--no-cache") {
+		t.Error("deploy bypasses the complete vmctl input cache")
 	}
 	if strings.Contains(contents["examples/nico-local/run.sh"], "packer-manifest.json") {
 		t.Error("deploy asset still depends on the retired Packer manifest sidecar")
@@ -409,10 +412,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, requiredContract := range []string{"stack_images_exist", "stack_build_outputs_exist", "NICO_VM_ASSET_SHA256", "stack-images-input.sha256", "Reusing NICo VM stack images for input digest"} {
-		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset is missing content-scoped stack image cache contract %q", requiredContract)
-		}
+	if !strings.Contains(contents["examples/nico-local/run.sh"], `"$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$VM_MANIFEST"`) {
+		t.Error("stack images must resolve their current vmctl input keys")
 	}
 	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
 	if strings.Contains(pxeBuild, "nico-local-disk-imaging.service") {
@@ -1778,8 +1779,10 @@ func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
 vm_binary=%s
 runtime_uid=1000
 profile_path=/fixture/compatibility-profile
+DOCKER_CONFIG=/fixture/docker-auth
 sudo_cmd() {
   printf '%%s\n' "$*"
+  if [ "$1" = env ]; then shift 2; fi
   if [ "$1" = "$vm_binary" ]; then return %d; fi
 }
 `, shellQuote(vm), tc.status)
@@ -1789,7 +1792,7 @@ sudo_cmd() {
 			}
 			want := ""
 			if tc.supported {
-				want = vm + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
+				want = "env DOCKER_CONFIG=/fixture/docker-auth " + vm + " --state-dir " + filepath.Join(filepath.Dir(root), "state") + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
 				if tc.status == 0 {
 					want += "apparmor_parser -R /fixture/compatibility-profile\nrm -- /fixture/compatibility-profile\n"
 				}

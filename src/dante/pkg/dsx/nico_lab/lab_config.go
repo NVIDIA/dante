@@ -547,10 +547,12 @@ if [ -e "${output}" ]; then
   }
   git -C "${source}" worktree remove --force "${output}"
 fi
-git -C "${source}" worktree add --detach "${output}" HEAD
+# Public source must remain readable when copied into the guest filesystem.
+# Scope the mask to Git; subsequent configuration retains the caller's mask.
+(umask 022; git -C "${source}" worktree add --detach "${output}" HEAD)
 cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
-git -C "${output}" submodule update --init --recursive
+(umask 022; git -C "${output}" submodule update --init --recursive)
 %sremote_arch="$(uname -m)"
 python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path

@@ -41,6 +41,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	req := vmaas.TenantControlPlaneRequest{
+		Images:    t.conf.Images,
 		Namespace: t.conf.TenantNamespace, Name: t.conf.Name, DataStore: t.conf.DataStore,
 		TenantAPIIP: t.conf.TenantAPIIP, KubernetesVersion: t.conf.KubernetesVersion, Replicas: t.conf.Replicas,
 		ServiceCIDR: t.conf.ServiceCIDR, PodCIDR: t.conf.PodCIDR, KonnectivityVersion: t.conf.KonnectivityVersion,

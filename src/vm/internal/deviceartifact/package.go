@@ -59,6 +59,7 @@ type Library struct {
 
 type Metadata struct {
 	Schema             string                  `json:"schema"`
+	BuildInputHash     string                  `json:"build_input_hash,omitempty"`
 	Name               string                  `json:"name"`
 	Version            string                  `json:"version"`
 	Platform           Platform                `json:"platform"`
@@ -108,6 +109,9 @@ func Invalid(summary string, cause error) error {
 func (m Metadata) Validate() error {
 	if m.Schema != Schema {
 		return Invalid("device package schema is unsupported", nil)
+	}
+	if m.BuildInputHash != "" && !ValidDigest(m.BuildInputHash) {
+		return Invalid("device package build input hash is invalid", nil)
 	}
 	if !ValidName(m.Name) || !version.MatchString(m.Version) || m.Device.Name != m.Name {
 		return Invalid("device package requires a device name and release version", nil)

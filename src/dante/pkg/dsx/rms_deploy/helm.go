@@ -420,6 +420,22 @@ func (c Client) deployHelm(ctx context.Context, req Request) (Result, error) {
 	if err = validateManifest(rendered, req); err != nil {
 		return Result{}, err
 	}
+	lifecycle, normalizeLabels, err := chartLabelKustomization(rendered, lifecycle)
+	if err != nil {
+		return Result{}, err
+	}
+	if normalizeLabels {
+		rendered, err = c.Kube.HelmWithKustomize(ctx, overrides, lifecycle, args...)
+		if err != nil {
+			return Result{}, fmt.Errorf("render RMS chart with Kubernetes-compatible labels: %w", err)
+		}
+		if err = validateManifest(rendered, req); err != nil {
+			return Result{}, err
+		}
+		if _, pending, err := chartLabelKustomization(rendered, lifecycle); err != nil || pending {
+			return Result{}, fmt.Errorf("RMS post-renderer did not normalize chart version labels")
+		}
+	}
 	if err = validateLifecycle(rendered); err != nil {
 		return Result{}, err
 	}

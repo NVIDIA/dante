@@ -7,6 +7,7 @@ package provision_vmaas_vm
 type Config struct {
 	Skip             *bool  `yaml:"skip" default:"false" helptext:"If true, skip provision-vmaas-vm"`
 	InstanceType     string `yaml:"instance_type" default:"vm-lab" helptext:"LaunchLayer instance type with compute-form vm; its vm-profile selects the VM shape and golden image"`
+	VMNodeType       string `yaml:"vm_node_type" default:"gpu" helptext:"Required tenant worker nodeType label, cpu or gpu; must match the instance type's shard-allocation node-types"`
 	VMProfile        string `yaml:"vm_profile" helptext:"Optional settings vm_profiles entry (name or name:version) overriding the instance type's vm-profile"`
 	OrgID            string `yaml:"org_id" default:"ncx" helptext:"Owner org (tenant) of the VM"`
 	UserID           string `yaml:"user_id" default:"dante" helptext:"Owner user id"`

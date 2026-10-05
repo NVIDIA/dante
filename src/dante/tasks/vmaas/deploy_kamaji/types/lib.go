@@ -7,6 +7,7 @@ import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 
 // Config controls deploy-kamaji.
 type Config struct {
+	ValuesFiles      []string          `yaml:"values_files" helptext:"Absolute values-file paths already on the target host, applied after bundled Kamaji values"`
 	ChartRegistry    charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
 	Skip             *bool             `yaml:"skip" default:"false" helptext:"If true, skip deploy-kamaji"`
 	Namespace        string            `yaml:"namespace" default:"dpf-operator-system" helptext:"Namespace for the Kamaji operator release (dsx-sbom shares it with DPF)"`

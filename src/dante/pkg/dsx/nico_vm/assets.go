@@ -76,6 +76,18 @@ func managedHostArchive() ([]byte, string, error) {
 		_ = gzipWriter.Close()
 		return nil, "", err
 	}
+	for _, name := range []string{"configure-vm-cache.py", "helper-cache.sh", "materialize-disk.py"} {
+		content, err := adapterAssets.ReadFile("assets/adapter/" + name)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := tarWriter.WriteHeader(&tar.Header{Name: "dante/" + name, Mode: 0o755, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+			return nil, "", err
+		}
+		if _, err := tarWriter.Write(content); err != nil {
+			return nil, "", err
+		}
+	}
 	if err := tarWriter.Close(); err != nil {
 		return nil, "", err
 	}

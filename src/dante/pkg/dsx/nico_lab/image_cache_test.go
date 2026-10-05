@@ -153,7 +153,7 @@ func TestCompilerInventorySeparatesNativeAndTargetPlatforms(t *testing.T) {
 }
 
 func TestDPFInventoryIncludesScoutArtifactAndDistinctVariants(t *testing.T) {
-	specs, err := ImageInventory(BuildImagesRequest{Target: "images", Tag: "abcdef", DPFEnabled: true, ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}})
+	specs, err := ImageInventory(BuildImagesRequest{Target: "images", Tag: "abcdef", DPFEnabled: true, SourceRevision: strings.Repeat("a", 40), ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,12 +258,12 @@ elif [[ $1 == copy && $* == *docker-daemon:* ]]; then
  esac
 fi
 `
-			for name, body := range map[string]string{"docker": docker, "skopeo": skopeo, "helm": "#!/bin/bash\nexit 0\n", "python3": "#!/bin/bash\nexit 0\n"} {
+			for name, body := range map[string]string{"git": "#!/bin/bash\nif [[ $3 == rev-parse ]]; then printf '%s\\n' " + strings.Repeat("a", 40) + "; fi\n", "docker": docker, "skopeo": skopeo, "helm": "#!/bin/bash\nexit 0\n", "python3": "#!/bin/bash\nexit 0\n"} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			req := BuildImagesRequest{SourcePath: root, Registry: "192.0.2.10:5000/nico", Tag: "source-sha", Target: "images-all", RegistryInsecure: true, DPFEnabled: true, DPFChartVersion: "0.1.0", BuilderName: "test-builder", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+			req := BuildImagesRequest{SourcePath: root, Registry: "192.0.2.10:5000/nico", Tag: "source-sha", Target: "images-all", RegistryInsecure: true, DPFEnabled: true, SourceRevision: strings.Repeat("a", 40), DPFChartVersion: "0.1.0", BuilderName: "test-builder", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
 			build := `printf 'BUILD\n' >>"$CACHE_TEST_LOG"
 touch "$CACHE_TEST_BUILT"
 mkdir -p "$CACHE_TEST_RELEASE"
@@ -405,5 +405,164 @@ func TestGeneratedStagingPushKeepsRegistryAndCredentialBoundary(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestDPFServiceIdentityIncludesActualAdapterInputs(t *testing.T) {
+	req := BuildImagesRequest{SourceRevision: strings.Repeat("a", 40), Tag: "runtime-alias", DPFBuildVersion: "v0.0.1"}
+	identity := func(request BuildImagesRequest, service, platform, dockerfile, flint string) string {
+		t.Helper()
+		value, err := dpfServiceIdentity(request, service, platform, dockerfile, flint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(value) != 64 {
+			t.Fatalf("not full SHA256: %s", value)
+		}
+		return value
+	}
+	baseline := identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one")
+	relocated := req
+	relocated.SourcePath = "/another/checkout"
+	relocated.Registry = "another:5000/staging"
+	if baseline != identity(relocated, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one") {
+		t.Fatal("workspace/staging relocation changed key")
+	}
+	changedSource := req
+	changedSource.SourceRevision = strings.Repeat("b", 40)
+	changedVersion := req
+	changedVersion.DPFBuildVersion = "v0.0.2"
+	for _, got := range []string{
+		identity(changedSource, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one"),
+		identity(changedVersion, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one"),
+		identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile two", "flint one"),
+		identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint two"),
+		identity(req, "forge-dpu-agent", "linux/amd64", "Dockerfile one", "flint one"),
+	} {
+		if got == baseline {
+			t.Fatal("changed build input retained key")
+		}
+	}
+	if identity(req, "forge-dhcp-server", "linux/arm64", "Dockerfile one", "flint one") != identity(req, "forge-dhcp-server", "linux/arm64", "Dockerfile one", "flint two") {
+		t.Fatal("unused flint changed DHCP-only target")
+	}
+	for _, revision := range []string{"", "main", "abcdef", strings.Repeat("A", 40)} {
+		invalid := req
+		invalid.SourceRevision = revision
+		if _, err := dpfServiceRevision(invalid); err == nil {
+			t.Fatalf("noncanonical source accepted: %q", revision)
+		}
+	}
+	fallback := req
+	fallback.SourceRevision = ""
+	fallback.Tag = strings.Repeat("a", 40)
+	if revision, err := dpfServiceRevision(fallback); err != nil || revision != req.SourceRevision {
+		t.Fatalf("canonical tag fallback: %s %v", revision, err)
+	}
+}
+
+func TestDPFServiceInventoryKeepsRuntimeAliasAndRecipeKey(t *testing.T) {
+	req := BuildImagesRequest{SourceRevision: strings.Repeat("a", 40), Registry: "local:5000/nico", Tag: "runtime-alias", DPFEnabled: true, ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team", Tag: "common", Images: map[string]cachetypes.Reference{"nico-dpf-forge-dpu-agent": {Tag: "explicit"}}}}
+	inventory, err := ImageInventory(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range inventory {
+		if !isAdaptedDPFService(spec.Name) {
+			continue
+		}
+		prefix := "common-dpf-"
+		if spec.Name == "forge-dpu-agent" {
+			prefix = "explicit-dpf-"
+		}
+		if !strings.HasPrefix(spec.Tag, prefix) || len(spec.Tag) != len(prefix)+64 {
+			t.Fatalf("lost recipe suffix: %+v", spec)
+		}
+		if spec.Reference != "nvcr.io/org/team/"+spec.Name+":"+spec.Tag {
+			t.Fatalf("wrong immutable ref: %+v", spec)
+		}
+		if localImageReference(req, spec) != "local:5000/nico/"+spec.Name+":runtime-alias" {
+			t.Fatalf("runtime alias changed: %+v", spec)
+		}
+	}
+}
+
+func TestDPFServiceCacheRejectsWrongCheckoutBeforeRegistryLookup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\nprintf '%s\\n' "+strings.Repeat("b", 40)+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "registry-was-called")
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\ntouch "+shellQuote(marker)+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	req := BuildImagesRequest{SourcePath: dir, SourceRevision: strings.Repeat("a", 40), Tag: "runtime", DPFEnabled: true, ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+	script, err := renderCachedBuild(req, "arm64", "exit 88\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "checkout does not match") {
+		t.Fatalf("wrong source accepted: %v %s", err, output)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("wrong source reached registry")
+	}
+}
+
+func TestDPFServiceCacheValidatesUntrackedSourceBeforeRegistryLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		changedSource, untrackedSource bool
+	}{
+		{name: "validated generated ARM64 output"},
+		{name: "untracked Rust source", untrackedSource: true},
+		{name: "tracked source modification", changedSource: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			outputGuardGit(t, root, "init", "-q")
+			writeTestFile(t, filepath.Join(root, "source.rs"), "original\n", 0644)
+			outputGuardGit(t, root, "add", "source.rs")
+			outputGuardGit(t, root, "commit", "-qm", "source fixture")
+			revision := strings.TrimSpace(outputGuardGit(t, root, "rev-parse", "HEAD"))
+			release := filepath.Join(root, "target-arm64-local/aarch64-unknown-linux-gnu/release")
+			if err := os.MkdirAll(release, 0755); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(release, "forge-dpu-agent"), "generated binary\n", 0755)
+			if tc.untrackedSource {
+				writeTestFile(t, filepath.Join(root, "local.rs"), "untracked source\n", 0644)
+			}
+			if tc.changedSource {
+				writeTestFile(t, filepath.Join(root, "source.rs"), "modified source\n", 0644)
+			}
+			toolsDir := t.TempDir()
+			marker := filepath.Join(toolsDir, "registry-called")
+			writeTestFile(t, filepath.Join(toolsDir, "docker"), "#!/bin/sh\ntouch "+shellQuote(marker)+"\necho 'fixture registry failure' >&2\nexit 79\n", 0755)
+			writeTestFile(t, filepath.Join(toolsDir, "skopeo"), "#!/bin/sh\nexit 79\n", 0755)
+			req := BuildImagesRequest{SourcePath: root, SourceRevision: revision, Tag: "runtime", DPFEnabled: true, ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+			script, err := renderCachedBuild(req, "arm64", "exit 88\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command("bash", "-c", script)
+			command.Env = append(os.Environ(), "PATH="+toolsDir+":"+os.Getenv("PATH"))
+			out, err := command.CombinedOutput()
+			if err == nil {
+				t.Fatal("fixture must stop before builds")
+			}
+			_, statErr := os.Stat(marker)
+			reject := tc.untrackedSource || tc.changedSource
+			if reject {
+				if !os.IsNotExist(statErr) || !strings.Contains(string(out), "uncommitted changes") {
+					t.Fatalf("unsafe source reached registry: %v %s", statErr, out)
+				}
+			} else if statErr != nil {
+				t.Fatalf("generated output blocked registry lookup: %v %s", statErr, out)
+			}
+		})
 	}
 }

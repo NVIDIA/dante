@@ -7,6 +7,7 @@ import (
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	imagebuild_types "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+	networktypes "github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer/types"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 )
 
@@ -15,6 +16,8 @@ import (
 // chart: an explicit chart override, then launch_layer_version, then
 // deploy-launch-layer-dh's result from the same run, then the default.
 type Config struct {
+	HelperPod          nico_types.HelperPodImage      `yaml:"helper_pod" helptext:"Credential-check helper image and optional existing namespace-local image pull Secret"`
+	TenantNetwork      networktypes.TenantNetwork     `yaml:"tenant_network" helptext:"Tenant gateway provider and modeled-DPF admin network settings"`
 	ChartRegistry      charttypes.Config              `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
 	ImageRegistry      cachetypes.Config              `yaml:"image_registry" helptext:"Shared image repository, tag, and per-image overrides; inherits global.image_registry"`
 	BuildImages        *bool                          `yaml:"build_images" default:"false" helptext:"Clone and build application images on the runner, sync to the target, push to the registry, and deploy them"`

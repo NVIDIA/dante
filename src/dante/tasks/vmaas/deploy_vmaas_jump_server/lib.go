@@ -40,7 +40,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	req := vmaas.JumpServerRequest{TenantNamespace: t.conf.TenantNamespace, TenantName: t.conf.Name, TimeoutSeconds: t.conf.TimeoutSeconds}
+	req := vmaas.JumpServerRequest{
+		Image: t.conf.Image, PullSecretName: t.conf.PullSecretName, TenantNamespace: t.conf.TenantNamespace, TenantName: t.conf.Name, TimeoutSeconds: t.conf.TimeoutSeconds}
 	if err := vmaas.DeployJumpServer(client, req); err != nil {
 		return r, err
 	}

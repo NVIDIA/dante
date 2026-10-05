@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 // WorkerRequest controls ProvisionTenantWorker.
@@ -149,6 +150,12 @@ func ProvisionTenantWorker(client nico.Client, req WorkerRequest) ([]WorkerResul
 		output, err := client.RunScriptCapture(workerStatusScript, env)
 		if err != nil {
 			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: report: %w", p.instanceType, err)
+		}
+		if dante_exec.DefaultExecMode == "dry-run" {
+			// Submission, wait and report are recorded, but no live instance
+			// or node identity exists until those commands execute.
+			results = append(results, WorkerResult{InstanceType: p.instanceType})
+			continue
 		}
 		result := WorkerResult{
 			InstanceType: p.instanceType,

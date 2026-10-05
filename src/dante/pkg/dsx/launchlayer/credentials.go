@@ -78,7 +78,14 @@ microk8s kubectl -n nico-rest rollout status deployment/nico-rest-api --timeout=
 echo "== launch-layer NGC creds (fcypcg1knhby/vmaas-dev) =="
 vexec kv put kv/ngc/dsx/api-key/launchlayer-vmaas-dev key="${DANTE_NGC_LAUNCHLAYER_API_KEY}" > /dev/null
 if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
-echo "$DANTE_NGC_LAUNCHLAYER_API_KEY" | docker login nvcr.io -u '$oauthtoken' --password-stdin
+# Validate the private VMaaS credential without replacing the caller's DSX
+# registry login. Kubernetes pulls use the separately seeded Vault secret.
+(
+  registry_config=$(mktemp -d)
+  trap 'rm -rf -- "$registry_config"' EXIT
+  export DOCKER_CONFIG="$registry_config"
+  printf '%s' "$DANTE_NGC_LAUNCHLAYER_API_KEY" | docker login nvcr.io -u '$oauthtoken' --password-stdin
+)
 helm repo add dsx-ngc-ll "https://helm.ngc.nvidia.com/fcypcg1knhby/vmaas-dev/" \
   --username '$oauthtoken' --password "${DANTE_NGC_LAUNCHLAYER_API_KEY}" --force-update
 helm repo update dsx-ngc-ll

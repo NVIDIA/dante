@@ -6,6 +6,7 @@ package nico
 import (
 	"fmt"
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,6 +22,7 @@ import (
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
 type Client struct {
+	helperPodImage nicotypes.HelperPodImage
 	chartRegistry  charttypes.Config
 	kubeconfigPath string
 	sshClient      dante_ssh.Client

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
+source "$DANTE_DPF_SOURCE/dante/helper-cache.sh"
 runtime=$DANTE_DPF_RUNTIME
 source_root=$DANTE_DPF_SOURCE
 example=$source_root/examples/nico-local-dpf
@@ -23,8 +24,7 @@ test -r "$NICO_LOCAL_HOST_FIRMWARE"
 ln -sfn "$NICO_LOCAL_HOST_FIRMWARE" "$example/host/output/host-firmware.fd"
 build_binary() {
   local architecture=$1 name=$2
-  GOOS=linux GOARCH="$architecture" CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-    -o "$runtime/inputs/$name" "$example/src/$name"
+  dante_vm_build_helper "$architecture" "$runtime/inputs/$name" "$example/src/$name"
   export "PKR_VAR_nico_local_${name//-/_}_binary=$runtime/inputs/$name"
 }
 native_image() {
@@ -53,14 +53,21 @@ export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
 for binary in flint firmware-media hardware-init host-link vf-link ovsdb-proxy platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
-"$source_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"
+dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$source_root/library/bmc/output/shims/vm-bmc-virsh" \
+  "$source_root/library/bmc/shims/virsh/cmd/vm-bmc-virsh" '-ldflags=-s -w'
 bmc_build=$source_root/examples/nico-local/bmc
 install -m 0755 "$source_root/library/bmc/output/shims/vm-bmc-virsh" "$bmc_build/dante-vm-bmc-virsh"
 PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
 PKR_VAR_nico_bmc_virsh_binary="$bmc_build/dante-vm-bmc-virsh" \
   native_image -t "nico-local/bmc-$NICO_LOCAL_HOST_ARCH" "$bmc_build"
 arm_image -t library/ubuntu-24.04-arm64:latest "$source_root/library/roots/ubuntu-24.04-arm64/build"
-"$source_root/library/dpu/build-inputs.sh"
+dante_vm_build_helper arm64 "$source_root/library/dpu/output/shims/nico-hardware-shim" \
+  "$source_root/library/dpu/shims/nvue/cmd/nico-hardware-shim" '-ldflags=-s -w'
+dante_vm_build_helper arm64 "$source_root/library/dpu/output/shims/nico-flint" \
+  "$source_root/library/dpu/shims/flint/cmd/nico-flint" '-ldflags=-s -w'
+backend_cc=${DPU_CC:-aarch64-linux-gnu-gcc}
+DANTE_VM_HELPER_CGO=1 CC="$backend_cc" dante_vm_build_helper arm64 \
+  "$source_root/library/dpu/output/shims/mlx5-backend" "$source_root/devices/mlx5/cmd/mlx5-backend"
 for binary in nico-hardware-shim nico-flint mlx5-backend; do
   install -m 0755 "$source_root/library/dpu/output/shims/$binary" "$source_root/library/dpu/build/dante-$binary"
 done
@@ -80,8 +87,8 @@ done
 for binary in firmware-installer host-firmware-installer; do
   install -m 0755 "$runtime/inputs/$binary" "$runtime/boot-artifacts/$binary"
 done
-go build -trimpath -buildvcs=false -o "$runtime/boot-artifacts/nico-local-tftpd" "$lab/cmd/nico-local-tftpd/main.go"
-go build -trimpath -buildvcs=false -o "$runtime/bin/oci-append" "$lab/cmd/nico-local-oci-append/main.go"
+dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$runtime/boot-artifacts/nico-local-tftpd" "$lab/cmd/nico-local-tftpd/main.go"
+dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$runtime/bin/oci-append" "$lab/cmd/nico-local-oci-append/main.go"
 if [[ $NICO_LOCAL_IMAGE_ARCH == amd64 ]]; then
   install -d "$runtime/boot-artifacts/x86_64"
   container=$(docker create "$DANTE_DPF_HOST_PXE_IMAGE")

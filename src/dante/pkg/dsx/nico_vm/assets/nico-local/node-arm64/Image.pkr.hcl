@@ -63,7 +63,7 @@ source "qemu" "node_arm64" {
   ssh_username         = "vm"
   ssh_private_key_file = var.vm_ssh_private_key_file
   ssh_timeout          = "10m"
-  shutdown_command     = "sudo shutdown -P now"
+  shutdown_command     = "sudo sh -c 'rm -f /home/vm/.ssh/authorized_keys; shutdown -P now'"
   cd_label             = "CIDATA"
   cd_content = {
     "meta-data" = "instance-id: vm-nico-local-node-arm64-image\nlocal-hostname: nico-local-node-arm64\n"
@@ -138,4 +138,12 @@ build {
     ]
   }
 
+}
+
+locals {
+  vm_ssh_identity = "instance"
+}
+
+locals {
+  vm_cache_inputs = jsonencode(["../node/first-boot.sh"])
 }

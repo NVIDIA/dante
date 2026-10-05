@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/commandlog"
 	"github.com/nvidia/dante/src/vm/internal/device"
@@ -95,6 +96,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			return Runtime{}, errors.Join(err, closeStore())
 		}
 		deviceService.Packages = devicePackages
+		devicePackages.Cache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish}
 		mediaResourceService := vmmedia.NewService(store)
 		resourceService := newMachineResources(store, dependencies.Disk, dependencies.Backend, networkManager, config, deviceService, dependencies.QEMUVersion, firmwarePackages, mediaResourceService, scope.Emit)
 		var recovery lifecycle.Recovery = resourceService
@@ -129,6 +131,8 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 		imageResourceService.Capturer, _ = dependencies.Backend.(vmimage.DiskCapturer)
 		registryCredentials := ociregistry.NewCredentialService()
 		registryTransfer := ociregistry.NewTransferService(store.Dir(), imageResourceService, config)
+		imageResourceService.ArtifactCache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish}
+		imageResourceService.RegistryCache = ociregistry.NewImageBuildCache(registryTransfer)
 		networkResourceService := network.NewNetworkService(store, networkManager)
 		volumeResourceService := vmvolume.NewService(store)
 		networkExportService := network.NewExportService(store, networkRuntime.Exports)

@@ -120,11 +120,16 @@ func DPFBuildPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) 
 		return nil, err
 	}
 	runtimeDir := path.Join(req.WorkingDirectory, "pxe-build", digest)
+	vmBinary := strings.TrimSpace(os.Getenv("VM_BIN"))
+	if vmBinary == "" {
+		vmBinary = bundledVMBinaryPathForArchitecture(runtime.GOARCH)
+	}
 	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
 	if err != nil {
 		return nil, err
 	}
 	for key, value := range map[string]string{
+		"VM_BIN": vmBinary, "VM_STATE_DIR": path.Join(req.WorkingDirectory, "state"),
 		"DANTE_DPF_SNAPSHOT": snapshot, "DANTE_DPF_RUNTIME": runtimeDir, "DANTE_DPF_SOURCE": path.Join(runtimeDir, "source"),
 		"DANTE_DPF_NICO_SOURCE": req.SourcePath, "DANTE_DPF_SCOUT": req.ScoutBinaryPath, "DANTE_DPF_HOST_PXE_IMAGE": req.HostPXEArtifactImage,
 		"DANTE_DPF_DPU_VMI": req.DPUVMIPath, "DANTE_DPF_HOST_VMI": req.HostVMIPath, "DANTE_DPF_PXE_BUILDER_ONLY": strconv.FormatBool(req.BuilderOnly),

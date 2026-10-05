@@ -514,7 +514,7 @@ func reconcileBMCRootCredentials(ctx context.Context, client nico.Client, hosts 
 			Password:   dpuPassword,
 		})
 	}
-	if err := client.ReconcileBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: credentials}); err != nil {
+	if err := client.EnsureBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: credentials}); err != nil {
 		return fmt.Errorf("reconcile NICo BMC credentials through Forge: %w", err)
 	}
 	return nil

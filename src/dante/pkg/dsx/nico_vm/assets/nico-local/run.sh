@@ -28,6 +28,8 @@ FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-0}
 VM_MANIFEST=${NICO_LOCAL_VM_MANIFEST:-$example_dir/vm.yaml}
 BOOTSTRAP_VM_MANIFEST=${NICO_LOCAL_BOOTSTRAP_VM_MANIFEST:-$VM_MANIFEST}
 DEFERRED_VM_MANIFEST=${NICO_LOCAL_DEFERRED_VM_MANIFEST:-$VM_MANIFEST}
+python3 "$repo_root/dante/configure-vm-cache.py" "$repo_root" "$STATE_DIR" legacy
+cd "$repo_root"
 
 case "$(uname -m)" in
   aarch64|arm64)
@@ -82,92 +84,18 @@ fi
 printf '%s\n' "$MACHINE_COUNT" >"$phase_dir/machine-count"
 printf '%s\n' "$FORCE_INJECT" >"$phase_dir/force-inject-count"
 
-image_exists() {
-  image_name=$1
-  "$VM_BIN" --state-dir "$STATE_DIR" image list | awk -v name="$image_name" '
-    NR > 1 && $2 == name && $NF == "yes" { found = 1 }
-    END { exit(found ? 0 : 1) }
-  '
-}
-
-dpu_image_exists() {
-  image_exists nico-local/dpu-os
-}
-
-stack_images_exist() {
-  for image_name in "$node_image" nico-local/bmc nico-local/dpu-target; do
-    image_exists "$image_name" || return 1
-  done
-}
-
-stack_build_outputs_exist() {
-  for artifact in \
-    "$example_dir/$node_build_directory/output/$node_build_directory/$node_build_directory.qcow2" \
-    "$example_dir/bmc/output/bmc/bmc.qcow2" \
-    "$example_dir/dpu-target/output/dpu-target/dpu-target.qcow2"; do
-    [ -f "$artifact" ] || return 1
-  done
-}
-
-calculate_dpu_input_digest() {
-  {
-    (
-      cd "$example_dir/dpu"
-      find . -type f ! -path './output/*' -print |
-        LC_ALL=C sort |
-        while IFS= read -r input_file; do
-          sha256sum "$input_file" | awk '{ print $1 }'
-        done
-    )
-    for input_file in \
-      "$PKR_VAR_nico_hardware_shim_binary" \
-      "$PKR_VAR_nico_hardware_shim_service" \
-      "$PKR_VAR_nico_flint_binary" \
-      "$PKR_VAR_forge_dpu_agent_binary" \
-      "$PKR_VAR_forge_scout_binary"; do
-      sha256sum "$input_file" | awk '{ print $1 }'
-    done
-    find "$PKR_VAR_nico_dpu_runtime_dir" -type f -print | LC_ALL=C sort |
-      while IFS= read -r input_file; do sha256sum "$input_file" | awk '{ print $1 }'; done
-  } | sha256sum | awk '{ print $1 }'
-}
-
-can_bootstrap_dpu_cache_stamp() {
-  tools_root=$(dirname "$assets_root")/tools
-  staged_tool_count=$(find "$tools_root" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
-  [ "$staged_tool_count" -eq 1 ] || return 1
-
-  for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
-    [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
-    [ -f "$prior_dpu_dir/output/dpu/dpu.qcow2" ] || continue
-    if diff -qr --exclude=output \
-      "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
-      echo "Reusing DANTE-owned DPU image from identical successful inputs: $prior_dpu_dir" >&2
-      return 0
-    fi
-  done
-  return 1
-}
-
 materialize_cached_dpu_pxe_input() {
   current_dpu_image="$example_dir/dpu/output/dpu/dpu.qcow2"
-  [ -f "$current_dpu_image" ] && return 0
-
-  for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
-    [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
-    prior_dpu_image="$prior_dpu_dir/output/dpu/dpu.qcow2"
-    [ -f "$prior_dpu_image" ] || continue
-    if diff -qr --exclude=output \
-      "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
-      echo "Materializing cached DPU qcow2 for PXE artifacts from: $prior_dpu_image" >&2
-      install -d -m 0755 "$(dirname "$current_dpu_image")"
-      cp --reflink=auto "$prior_dpu_image" "$current_dpu_image"
-      return 0
-    fi
-  done
-
-  echo "cached NICo DPU image exists, but its matching DANTE-owned qcow2 could not be found" >&2
-  return 1
+  export_directory=$(mktemp -d "$phase_dir/.dpu-export.XXXXXXXX")
+  if ! "$VM_BIN" --state-dir "$STATE_DIR" image export --flatten nico-local/dpu-os --output "$export_directory/image.vmi"; then
+    rm -rf -- "$export_directory"
+    return 1
+  fi
+  if ! python3 "$repo_root/dante/materialize-disk.py" "$export_directory/image.vmi" "$current_dpu_image"; then
+    rm -rf -- "$export_directory"
+    return 1
+  fi
+  rm -rf -- "$export_directory"
 }
 
 [ "$#" -eq 1 ] || {
@@ -231,56 +159,21 @@ if [ "${NICO_LOCAL_SKIP_SOCKS_BUILD:-false}" != true ]; then
   "$example_dir/build-socks.sh"
 fi
 
-dpu_input_digest=$(calculate_dpu_input_digest)
-dpu_cache_stamp="$phase_dir/dpu-os-input.sha256"
-dpu_cache_hit=false
-if dpu_image_exists; then
-  if [ -f "$dpu_cache_stamp" ] && [ "$(cat "$dpu_cache_stamp")" = "$dpu_input_digest" ]; then
-    dpu_cache_hit=true
-  elif [ ! -e "$dpu_cache_stamp" ] && can_bootstrap_dpu_cache_stamp; then
-    printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
-    dpu_cache_hit=true
+# vmctl hashes the recipe, external input files and inherited Packer arguments,
+# then verifies local or registry content before deciding to run Packer.
+rm -f "$dpu_serial_log"
+if ! "$VM_BIN" --state-dir "$STATE_DIR" build -t nico-local/dpu-os "$example_dir/dpu"; then
+  if [ -s "$dpu_serial_log" ]; then
+    echo "=== DPU Packer guest serial log (last 400 lines) ===" >&2
+    tail -n 400 "$dpu_serial_log" >&2
+  else
+    echo "DPU Packer guest serial log was not created: $dpu_serial_log" >&2
   fi
+  exit 1
 fi
-
-if [ "$dpu_cache_hit" = true ]; then
-  echo "Reusing NICo DPU image for input digest $dpu_input_digest" >&2
-else
-  rm -f "$dpu_serial_log"
-  # DANTE's digest includes external binaries that vmctl's cache does not.
-  if ! "$VM_BIN" --state-dir "$STATE_DIR" build --no-cache -t nico-local/dpu-os \
-    "$example_dir/dpu"; then
-    if [ -s "$dpu_serial_log" ]; then
-      echo "=== DPU Packer guest serial log (last 400 lines) ===" >&2
-      tail -n 400 "$dpu_serial_log" >&2
-    else
-      echo "DPU Packer guest serial log was not created: $dpu_serial_log" >&2
-    fi
-    exit 1
-  fi
-  printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
-fi
+unset PKR_VAR_nico_dpu_serial_log
 materialize_cached_dpu_pxe_input
-
-: "${NICO_VM_ASSET_SHA256:?DANTE must provide the embedded NICo VM asset digest}"
-stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m):$(sha256sum "$VM_MANIFEST" "$initial_vm_manifest" | sha256sum | awk '{ print $1 }')"
-stack_cache_stamp="$phase_dir/stack-images-input.sha256"
-stack_cache_hit=false
-if stack_images_exist; then
-  if [ -f "$stack_cache_stamp" ] && [ "$(cat "$stack_cache_stamp")" = "$stack_input_digest" ]; then
-    stack_cache_hit=true
-  elif [ ! -e "$stack_cache_stamp" ] && stack_build_outputs_exist; then
-    printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
-    stack_cache_hit=true
-  fi
-fi
-
-if [ "$stack_cache_hit" = true ]; then
-  echo "Reusing NICo VM stack images for input digest $stack_input_digest" >&2
-else
-  "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$VM_MANIFEST"
-  printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
-fi
+"$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$VM_MANIFEST"
 "$example_dir/build-pxe-artifacts.sh" "$infra_source"
 if [ "$reset_deferred_vms" = true ]; then
   echo "Removing any incomplete directly injected DPU first boots before NICo attachment"

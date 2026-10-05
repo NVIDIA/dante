@@ -65,6 +65,7 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
+	SourceRevision       string
 	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
 	SourcePath           string

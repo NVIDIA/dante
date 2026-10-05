@@ -4,6 +4,27 @@
 # Each shared runner is an isolated native worker. Images cross jobs through
 # NGC; no inbound connectivity or persistent host registration is required.
 
+prepare_vm_binary() {
+  local source_dir=${1:?Publisher source directory is required}
+  local run_dir=${2:?Run directory is required}
+  local architecture binary
+  case "$(uname -s)/$(uname -m)" in
+    Linux/aarch64|Linux/arm64) architecture=arm64 ;;
+    Linux/x86_64|Linux/amd64) architecture=amd64 ;;
+    *) echo 'The publication helper requires a Linux ARM64 or AMD64 host.' >&2; return 1 ;;
+  esac
+  binary=$run_dir/bin/vm
+  mkdir -p "$run_dir/bin" || return $?
+  # The source-built publisher does not contain Dockerfile.dante's tools bundle.
+  # Build the matching host CLI so optional DPF PXE helpers can reuse artifacts.
+  (
+    cd "$source_dir/src/vm" || exit 1
+    GOWORK=off GOTOOLCHAIN=go1.26.7 CGO_ENABLED=1 GOOS=linux GOARCH="$architecture" \
+      go build -mod=readonly -trimpath -buildvcs=false -o "$binary" ./cmd/vm
+  ) || return $?
+  export VM_BIN="$binary"
+}
+
 prepare_builder() {
   local run_dir=${1:?Run directory is required}
   local builder=${2:?Builder name is required}

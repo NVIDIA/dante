@@ -175,7 +175,7 @@ func markerValue(output, key string) string {
 
 // wireNICoScript runs on the target host. Secrets never reach stdout: the
 // client secret travels in shell variables and a mode-600 temp file only.
-const wireNICoScript = keycloak.ClientSecretShellFunction + `
+var wireNICoScript = keycloak.ClientSecretShellFunction + `
 set -euo pipefail
 K="microk8s kubectl"
 chart="${DANTE_NICO_CHART_PATH}"
@@ -269,24 +269,7 @@ changed=false
 if [ "$current" = "$config" ] && [ "$current_env" = "$config" ]; then
   echo "  release already carries this configuration; no upgrade needed"
 else
-  values_file=$(mktemp)
-  chmod 600 "$values_file"
-  trap 'rm -f "$values_file"' EXIT
-  cat >"$values_file" <<EOF
-nico-api:
-  dsxExchangeEventBusConfig: >-
-    ${config}
-  extraEnv:
-    - name: CARBIDE_CREDENTIALS_ENV_ENABLED
-      value: "true"
-    - name: CARBIDE_STATIC_CREDENTIAL__MQTT_AUTH_BY_CREDENTIAL_TYPE
-      valueFrom:
-        secretKeyRef:
-          name: ${secret_name}
-          key: mqtt_auth_by_credential_type
-EOF
-  echo "  helm upgrade $release $chart -n $ns --reuse-values (only nico-api.dsxExchangeEventBusConfig and nico-api.extraEnv change)"
-  helm upgrade "$release" "$chart" -n "$ns" --reuse-values -f "$values_file" --timeout "${timeout}s" >/dev/null
+` + nicoWireUpgradeScript + `
   changed=true
 fi
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -308,7 +291,7 @@ fi
 # Capture to a file before grepping: with pipefail, grep -q closing the pipe
 # early makes kubectl exit 141 and the loop would never see the match.
 callout_log=$(mktemp)
-trap 'rm -f "$callout_log" ${values_file:-}' EXIT
+trap 'rm -f "$callout_log"; if [ -n "${wire_work:-}" ]; then rm -rf -- "$wire_work"; fi' EXIT
 deadline=$(( $(date +%s) + timeout ))
 while :; do
   $K -n event-bus-csc logs -l app.kubernetes.io/name=auth-callout --tail=-1 --since-time="$since_time" >"$callout_log" 2>/dev/null || true

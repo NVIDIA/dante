@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
 	"github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
@@ -66,18 +68,21 @@ type MachineDestroyer interface {
 }
 
 type ImageService struct {
-	Store    Store
-	Machines MachineDestroyer
-	Builder  Builder
-	Disks    qemuimg.Client
-	Capturer DiskCapturer
+	ArtifactCache artifactcache.Config
+	RegistryCache RegistryCache
+	Store         Store
+	Machines      MachineDestroyer
+	Builder       Builder
+	Disks         qemuimg.Client
+	Capturer      DiskCapturer
 
-	MachineTimeout time.Duration
-	ensureIdentity func(context.Context, string) (identity.Identity, error)
-	newIdentifier  func() (string, error)
-	now            func() time.Time
-	remove         func(string) error
-	removeAll      func(string) error
+	MachineTimeout  time.Duration
+	cacheHTTPClient *http.Client
+	ensureIdentity  func(context.Context, string) (identity.Identity, error)
+	newIdentifier   func() (string, error)
+	now             func() time.Time
+	remove          func(string) error
+	removeAll       func(string) error
 }
 
 func verifyImageChain(ctx context.Context, store Store, chain []domain.Image) error {

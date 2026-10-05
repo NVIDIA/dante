@@ -5,6 +5,19 @@
 set -eu
 
 . /etc/vm/environment
+# A published disk never retains its builder's SSH authorization.
+if [ -n "${VM_SSH_AUTHORIZED_KEY:-}" ]; then
+  case "$VM_SSH_AUTHORIZED_KEY" in
+    ssh-ed25519\ *) ;;
+    *) echo "VM_SSH_AUTHORIZED_KEY must be an Ed25519 SSH public key" >&2; exit 1 ;;
+  esac
+  install -d -o vm -g vm -m 0700 /home/vm/.ssh
+  key_file=$(mktemp /home/vm/.ssh/.authorized_keys.XXXXXX)
+  printf '%s\n' "$VM_SSH_AUTHORIZED_KEY" >"$key_file"
+  chown vm:vm "$key_file"
+  chmod 0600 "$key_file"
+  mv "$key_file" /home/vm/.ssh/authorized_keys
+fi
 : "${ENDPOINT_MAC:?ENDPOINT_MAC is required}"
 : "${ENDPOINT_ADDRESS:?ENDPOINT_ADDRESS is required}"
 ENDPOINT_INTERFACE=${ENDPOINT_INTERFACE:-fabric0}
