@@ -202,12 +202,17 @@ func deployment(req Request, dataset, selection string) map[string]any {
 				"spec": map[string]any{
 					"automountServiceAccountToken": false,
 					"imagePullSecrets":             pullSecrets,
+					// The published runtime is non-root and seeds synthetic traces
+					// at startup. Keep its writable data separate from the image.
+					"securityContext": map[string]any{"fsGroup": 65532},
+					"volumes":         []any{map[string]any{"name": "traces", "emptyDir": map[string]any{}}},
 					"containers": []any{map[string]any{
 						"name": "stratumsim", "image": req.Image, "imagePullPolicy": "IfNotPresent",
-						"args":    []string{"--db-mode", "memory"},
-						"env":     []any{map[string]any{"name": "STRATUMSIM_REDFISH_SERIAL_FORMAT", "value": req.RedfishSerialFormat}},
-						"envFrom": []any{map[string]any{"configMapRef": map[string]any{"name": req.Name + "-config"}}},
-						"ports":   []any{map[string]any{"name": "api", "containerPort": apiPort}},
+						"args":         []string{"--db-mode", "memory"},
+						"env":          []any{map[string]any{"name": "STRATUMSIM_REDFISH_SERIAL_FORMAT", "value": req.RedfishSerialFormat}},
+						"envFrom":      []any{map[string]any{"configMapRef": map[string]any{"name": req.Name + "-config"}}},
+						"volumeMounts": []any{map[string]any{"name": "traces", "mountPath": "/app/traces"}},
+						"ports":        []any{map[string]any{"name": "api", "containerPort": apiPort}},
 						"resources": map[string]any{
 							"requests": map[string]any{"cpu": req.CPURequest, "memory": req.MemoryRequest},
 							"limits":   map[string]any{"cpu": req.CPULimit, "memory": req.MemoryLimit},

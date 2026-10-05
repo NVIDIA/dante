@@ -12,15 +12,23 @@ import (
 // ImageRecipe contains dependency and runtime metadata declared by an image
 // build recipe.
 type ImageRecipe struct {
-	Parent          string
-	Format          string
-	Arch            string
-	CPUModel        string
-	CPUs            int
-	MemoryMiB       int
-	BootOnceNetwork bool
-	SSHUser         string
-	Probes          *ProbeRegistration
+	// SSHIdentity is "instance" only when the recipe removes its build identity
+	// and installs the per-instance authorized key on first boot.
+	SSHIdentity          string
+	CacheInputs          []string
+	CacheRemoteInputs    []string
+	CacheIgnoreVariables []string
+	// DeclaredVariables is nil when an alternate inspector cannot enumerate inputs.
+	DeclaredVariables []string
+	Parent            string
+	Format            string
+	Arch              string
+	CPUModel          string
+	CPUs              int
+	MemoryMiB         int
+	BootOnceNetwork   bool
+	SSHUser           string
+	Probes            *ProbeRegistration
 }
 
 type Image struct {

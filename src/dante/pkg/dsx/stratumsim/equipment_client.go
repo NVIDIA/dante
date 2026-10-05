@@ -257,10 +257,15 @@ func (c *EquipmentClient) waitTCP(ctx context.Context, address string, port int)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		// The SSH transport closes when its dial context expires. Use the
-		// complete probe deadline so an intermediate retry cannot close the
-		// connection needed by all later probes.
-		connection, err := c.kube.DialContext(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(port)))
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("TCP probe failed: %w", err)
+		}
+		// A newly created Service can drop its first connection while routing
+		// converges. Leave time for another attempt; the task-owned SSH client
+		// replaces a transport interrupted by an expired channel-open request.
+		attemptCtx, stopAttempt := context.WithTimeout(ctx, 5*time.Second)
+		connection, err := c.kube.DialContext(attemptCtx, "tcp", net.JoinHostPort(address, strconv.Itoa(port)))
+		stopAttempt()
 		if err == nil {
 			_ = connection.Close()
 			return nil

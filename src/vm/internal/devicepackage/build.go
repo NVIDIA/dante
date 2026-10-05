@@ -43,6 +43,9 @@ func (s *Service) Build(ctx context.Context, request BuildRequest) (_ devicearti
 	if s == nil || s.Compiler == nil {
 		return deviceartifact.Entry{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "native device compiler is unavailable"}
 	}
+	if err := s.Cache.Validate(); err != nil {
+		return deviceartifact.Entry{}, err
+	}
 	info, err := os.Stat(request.Source)
 	if err != nil || !info.IsDir() {
 		return deviceartifact.Entry{}, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "device build source is not a directory",
@@ -60,13 +63,6 @@ func (s *Service) Build(ctx context.Context, request BuildRequest) (_ devicearti
 	if err != nil {
 		return deviceartifact.Entry{}, err
 	}
-	key, err := s.inputHash(ctx, request.Source, root, version, sdkHash)
-	if err != nil {
-		return deviceartifact.Entry{}, err
-	}
-	if entry, found, err := s.cachedBuild(ctx, key, request.Reference); err != nil || found {
-		return entry, err
-	}
 	workspace, err := os.MkdirTemp("", "vm-device-build-")
 	if err != nil {
 		return deviceartifact.Entry{}, localError("device build workspace cannot be created", os.TempDir(), err)
@@ -76,16 +72,25 @@ func (s *Service) Build(ctx context.Context, request BuildRequest) (_ devicearti
 			returnErr = errors.Join(returnErr, localError("device build workspace cannot be removed", workspace, err))
 		}
 	}()
-	// Build a private copy beside the SDK. The copy may be edited, its key
-	// describes exactly what is compiled, and the library records only the
-	// relative SDK path.
+	// Hash the private snapshot, including its normalized file permissions,
+	// before looking up either cache. The compiler's deterministic SDK edits
+	// are identified by sdkHash and builderVersion. Never index a build using
+	// a second hash of a source tree that may have changed during copying.
 	module, err := stageModule(root, request.Source, sdk, workspace)
 	if err != nil {
 		return deviceartifact.Entry{}, err
 	}
-	built, err := s.inputHash(ctx, module.Source, module.Root, version, sdkHash)
+	key, err := s.inputHash(ctx, module.Source, module.Root, version, sdkHash)
 	if err != nil {
 		return deviceartifact.Entry{}, err
+	}
+	if entry, found, err := s.cachedBuild(ctx, key, request.Reference); err != nil {
+		return deviceartifact.Entry{}, err
+	} else if found {
+		return s.publishBuild(ctx, key, entry, request.Reference)
+	}
+	if entry, found, err := s.remoteBuild(ctx, key, request.Reference); err != nil || found {
+		return entry, err
 	}
 	generated, err := s.Compiler.Describe(ctx, module)
 	if err != nil {
@@ -109,7 +114,7 @@ func (s *Service) Build(ctx context.Context, request BuildRequest) (_ devicearti
 		return deviceartifact.Entry{}, err
 	}
 	b, err := deviceregistry.Encode(deviceartifact.Bundle{Library: library, Metadata: deviceartifact.Metadata{
-		Schema: deviceartifact.Schema, Name: descriptor.Name, Version: version, Platform: s.Platform,
+		Schema: deviceartifact.Schema, BuildInputHash: key, Name: descriptor.Name, Version: version, Platform: s.Platform,
 		Runtime:            deviceartifact.Runtime{NativeABI: 2, Frontend: "vmctl-pci-v2", QEMU: []string{native.QEMUVersion}},
 		Libc:               deviceartifact.Libc{Name: "glibc", MinimumVersion: libc},
 		GuestArchitectures: []string{"x86_64", "aarch64"}, GuestMachines: []string{"q35", "virt"},
@@ -119,30 +124,18 @@ func (s *Service) Build(ctx context.Context, request BuildRequest) (_ devicearti
 	if err != nil {
 		return deviceartifact.Entry{}, err
 	}
-	release, err := s.lock(ctx)
+	entry, err := s.recordBuild(ctx, key, b, request.Reference)
 	if err != nil {
 		return deviceartifact.Entry{}, err
 	}
-	defer func() { returnErr = errors.Join(returnErr, release()) }()
-	if err := s.install(ctx, b); err != nil {
-		return deviceartifact.Entry{}, err
-	}
-	builds, err := s.index(buildsFile, buildsSubject)
-	if err != nil {
-		return deviceartifact.Entry{}, err
-	}
-	builds[built] = b.Digest
-	if err := s.saveIndex(buildsFile, buildsSubject, builds); err != nil {
-		return deviceartifact.Entry{}, err
-	}
-	return s.entry(b.Digest, b.Metadata, request.Reference)
+	return s.publishBuild(ctx, key, entry, request.Reference)
 }
 
 const (
 	buildsFile    = "builds.json"
 	buildsSubject = "device build cache entries"
 	// builderVersion changes whenever vmctl derives package metadata differently.
-	builderVersion = "vm.device/build/v1"
+	builderVersion = "vm.device/build/v2"
 )
 
 // cachedBuild returns the package previously built from identical inputs.
@@ -165,6 +158,9 @@ func (s *Service) cachedBuild(ctx context.Context, key string, ref name.Referenc
 		return deviceartifact.Entry{}, false, nil
 	}
 	if err != nil {
+		return deviceartifact.Entry{}, false, err
+	}
+	if _, err := s.validateBuildBundle(b, key); err != nil {
 		return deviceartifact.Entry{}, false, err
 	}
 	entry, err := s.entry(digest, b.Metadata, ref)

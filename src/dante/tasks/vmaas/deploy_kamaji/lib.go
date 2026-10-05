@@ -41,7 +41,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	req := vmaas.KamajiRequest{
-		Namespace: t.conf.Namespace, Version: t.conf.Version,
+		ValuesFiles: t.conf.ValuesFiles,
+		Namespace:   t.conf.Namespace, Version: t.conf.Version,
 		ImageRepository: t.conf.ImageRepository, ImageTag: t.conf.ImageTag,
 		EtcdStorageClass: t.conf.EtcdStorageClass, DataStore: t.conf.DataStore,
 	}

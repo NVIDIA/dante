@@ -124,58 +124,58 @@ func (t Task) deploy(sr *stages.Results) error {
 	if err := c.PrepareNicoLabConfig.ValidateSkippedChartSelection(sr.PrepareNicoLabConfig); err != nil {
 		return err
 	}
-	if _, err := checkout_nico_source.Run(w, c.CheckoutNicoSource, sr); err != nil {
+	if _, err := timedStage("checkout-nico-source", checkout_nico_source.Run, w, c.CheckoutNicoSource, sr); err != nil {
 		return err
 	}
-	if _, err := validate_nico_build_host.Run(w, c.ValidateNicoBuildHost, sr); err != nil {
+	if _, err := timedStage("validate-nico-build-host", validate_nico_build_host.Run, w, c.ValidateNicoBuildHost, sr); err != nil {
 		return err
 	}
-	if _, err := deploy_nico_registry.Run(w, c.DeployNicoRegistry, sr); err != nil {
+	if _, err := timedStage("deploy-nico-registry", deploy_nico_registry.Run, w, c.DeployNicoRegistry, sr); err != nil {
 		return err
 	}
-	if _, err := build_nico_images.Run(w, c.BuildNicoImages, sr); err != nil {
+	if _, err := timedStage("build-nico-images", build_nico_images.Run, w, c.BuildNicoImages, sr); err != nil {
 		return err
 	}
 	if enabled(c.SimulatorSiteLifecycle.Enabled) {
-		if _, err := build_nico_simulator_images.Run(w, c.BuildNicoSimulatorImages, sr); err != nil {
+		if _, err := timedStage("build-nico-simulator-images", build_nico_simulator_images.Run, w, c.BuildNicoSimulatorImages, sr); err != nil {
 			return err
 		}
 	}
-	if _, err := validate_nico_registry.Run(w, c.ValidateNicoRegistry, sr); err != nil {
+	if _, err := timedStage("validate-nico-registry", validate_nico_registry.Run, w, c.ValidateNicoRegistry, sr); err != nil {
 		return err
 	}
 	if err := t.deployCluster(sr); err != nil {
 		return err
 	}
-	if _, err := prepare_nico_lab_config.Run(w, c.PrepareNicoLabConfig, sr); err != nil {
+	if _, err := timedStage("prepare-nico-lab-config", prepare_nico_lab_config.Run, w, c.PrepareNicoLabConfig, sr); err != nil {
 		return err
 	}
-	if _, err := configure_nico.Run(w, c.ConfigureNico, sr); err != nil {
+	if _, err := timedStage("configure-nico", configure_nico.Run, w, c.ConfigureNico, sr); err != nil {
 		return err
 	}
 	if enabled(c.DPFLifecycle.Enabled) {
 		// prepare-nico-dpf consumes the install-nico-vm-prereqs result, so the
 		// DPF lifecycle installs the VM prerequisites ahead of it.
 		if enabled(c.VMLifecycle) {
-			if _, err := install_nico_vm_prereqs.Run(w, c.InstallNicoVmPrereqs, sr); err != nil {
+			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
 				return err
 			}
 		}
-		if _, err := prepare_nico_dpf.Run(w, c.PrepareNicoDpf, sr); err != nil {
+		if _, err := timedStage("prepare-nico-dpf", prepare_nico_dpf.Run, w, c.PrepareNicoDpf, sr); err != nil {
 			return err
 		}
 	}
-	if _, err := deploy_nico_prerequisites.Run(w, c.DeployNicoPrerequisites, sr); err != nil {
+	if _, err := timedStage("deploy-nico-prerequisites", deploy_nico_prerequisites.Run, w, c.DeployNicoPrerequisites, sr); err != nil {
 		return err
 	}
 	if err := t.deployReleases(sr); err != nil {
 		return err
 	}
 	if enabled(c.SimulatorSiteLifecycle.Enabled) {
-		if _, err := register_nico_simulator_site.Run(w, c.RegisterNicoSimulatorSite, sr); err != nil {
+		if _, err := timedStage("register-nico-simulator-site", register_nico_simulator_site.Run, w, c.RegisterNicoSimulatorSite, sr); err != nil {
 			return err
 		}
-		if _, err := import_nico_expected_inventory.Run(w, c.ImportNicoExpectedInventory, sr); err != nil {
+		if _, err := timedStage("import-nico-expected-inventory", import_nico_expected_inventory.Run, w, c.ImportNicoExpectedInventory, sr); err != nil {
 			return err
 		}
 	}
@@ -185,7 +185,7 @@ func (t Task) deploy(sr *stages.Results) error {
 		}
 	}
 	if enabled(c.HardwareValidation) {
-		if _, err := validate_nico_hardware.Run(w, c.ValidateNicoHardware, sr); err != nil {
+		if _, err := timedStage("validate-nico-hardware", validate_nico_hardware.Run, w, c.ValidateNicoHardware, sr); err != nil {
 			return err
 		}
 	}
@@ -195,53 +195,55 @@ func (t Task) deploy(sr *stages.Results) error {
 func (t Task) deployCluster(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
 	if strings.TrimSpace(c.ClusterBackend) == types.ClusterBackendK3s {
-		if _, err := deploy_nico_k3s.Run(w, c.DeployNicoK3s, sr); err != nil {
+		if _, err := timedStage("deploy-nico-k3s", deploy_nico_k3s.Run, w, c.DeployNicoK3s, sr); err != nil {
 			return err
 		}
-		_, err := configure_nico_registry_trust.Run(w, c.ConfigureNicoRegistryTrust, sr)
+		_, err := timedStage("configure-nico-registry-trust", configure_nico_registry_trust.Run, w, c.ConfigureNicoRegistryTrust, sr)
 		return err
 	}
-	if _, err := deploy_nico_microk8s.Run(w, c.DeployNicoMicrok8s, sr); err != nil {
+	if _, err := timedStage("deploy-nico-microk8s", deploy_nico_microk8s.Run, w, c.DeployNicoMicrok8s, sr); err != nil {
 		return err
 	}
-	_, err := export_nico_kubeconfig.Run(w, c.ExportNicoKubeconfig, sr)
+	_, err := timedStage("export-nico-kubeconfig", export_nico_kubeconfig.Run, w, c.ExportNicoKubeconfig, sr)
 	return err
 }
 
 func (t Task) deployReleases(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
-	if _, err := deploy_nico_core.Run(w, c.DeployNicoCore, sr); err != nil {
+	if _, err := timedStage("deploy-nico-core", deploy_nico_core.Run, w, c.DeployNicoCore, sr); err != nil {
 		return err
 	}
-	if _, err := deploy_nico_rest.Run(w, c.DeployNicoRest, sr); err != nil {
+	if _, err := timedStage("deploy-nico-rest", deploy_nico_rest.Run, w, c.DeployNicoRest, sr); err != nil {
 		return err
 	}
-	if _, err := deploy_nico_openapi.Run(w, c.DeployNicoOpenapi, sr); err != nil {
+	if _, err := timedStage("deploy-nico-openapi", deploy_nico_openapi.Run, w, c.DeployNicoOpenapi, sr); err != nil {
 		return err
 	}
-	if _, err := deploy_nico_flow.Run(w, c.DeployNicoFlow, sr); err != nil {
+	if _, err := timedStage("deploy-nico-flow", deploy_nico_flow.Run, w, c.DeployNicoFlow, sr); err != nil {
 		return err
 	}
-	_, err := deploy_nico_site_agent.Run(w, c.DeployNicoSiteAgent, sr)
+	_, err := timedStage("deploy-nico-site-agent", deploy_nico_site_agent.Run, w, c.DeployNicoSiteAgent, sr)
 	return err
 }
 
 func (t Task) deployVMs(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
 	if !enabled(c.DPFLifecycle.Enabled) || sr.InstallNicoVmPrereqs == nil {
-		if _, err := install_nico_vm_prereqs.Run(w, c.InstallNicoVmPrereqs, sr); err != nil {
+		if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
 			return err
 		}
 	}
-	if _, err := deploy_nico_vms.Run(w, c.DeployNicoVms, sr); err != nil {
+	if _, err := timedStage("deploy-nico-vms", deploy_nico_vms.Run, w, c.DeployNicoVms, sr); err != nil {
 		return err
 	}
 	if enabled(c.RecreateHosts) {
-		if _, err := recreate_nico_hosts.Run(w, c.RecreateNicoHosts, c.DeployNicoVms, sr); err != nil {
+		if _, err := timedStageCall("recreate-nico-hosts", func() (any, error) {
+			return recreate_nico_hosts.Run(w, c.RecreateNicoHosts, c.DeployNicoVms, sr)
+		}); err != nil {
 			return err
 		}
 	}
-	_, err := exercise_nico_machine_flow.Run(w, c.ExerciseNicoMachineFlow, sr)
+	_, err := timedStage("exercise-nico-machine-flow", exercise_nico_machine_flow.Run, w, c.ExerciseNicoMachineFlow, sr)
 	return err
 }
 
@@ -250,15 +252,15 @@ func (t Task) deployVMs(sr *stages.Results) error {
 func (t Task) runAlways(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
 	var errs []error
-	if _, err := diagnose_nico.Run(w, c.DiagnoseNico, sr); err != nil {
+	if _, err := timedStage("diagnose-nico", diagnose_nico.Run, w, c.DiagnoseNico, sr); err != nil {
 		log.Error(fmt.Sprintf("%s: diagnose-nico failed: %s", TaskName, err))
 		errs = append(errs, err)
 	}
-	if _, err := validate_nico.Run(w, c.ValidateNico, sr); err != nil {
+	if _, err := timedStage("validate-nico", validate_nico.Run, w, c.ValidateNico, sr); err != nil {
 		log.Error(fmt.Sprintf("%s: validate-nico failed: %s", TaskName, err))
 		errs = append(errs, err)
 	}
-	if _, err := analyze_nico_run.Run(w, c.AnalyzeNicoRun, sr); err != nil {
+	if _, err := timedStage("analyze-nico-run", analyze_nico_run.Run, w, c.AnalyzeNicoRun, sr); err != nil {
 		log.Error(fmt.Sprintf("%s: analyze-nico-run failed: %s", TaskName, err))
 		errs = append(errs, err)
 	}

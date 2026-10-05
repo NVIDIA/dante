@@ -65,10 +65,22 @@ func (p Packer) Inspect(ctx context.Context, directory string, variables map[str
 		probes = registration
 	}
 	return domain.ImageRecipe{
+		DeclaredVariables: recipe.DeclaredVariables,
+		SSHIdentity:       recipe.SSHIdentity, CacheInputs: recipe.CacheInputs, CacheRemoteInputs: recipe.CacheRemoteInputs, CacheIgnoreVariables: recipe.CacheIgnoreVariables,
 		Parent: recipe.Parent, Format: recipe.Format, Arch: recipe.Architecture,
 		CPUModel: recipe.CPUModel, CPUs: recipe.CPUs, MemoryMiB: recipe.MemoryMiB,
 		BootOnceNetwork: recipe.BootOnceNetwork, SSHUser: recipe.SSHUser, Probes: probes,
 	}, nil
+}
+
+// CacheIdentity includes installed tools without starting a Packer build.
+func (p Packer) CacheIdentity(ctx context.Context, arch string) (string, error) {
+	if client, ok := p.client().(interface {
+		CacheIdentity(context.Context, string) (string, error)
+	}); ok {
+		return client.CacheIdentity(ctx, arch)
+	}
+	return "semantic-packer-client/v1", nil
 }
 
 func (p Packer) Build(ctx context.Context, directory string, variables map[string]string, parent *domain.Image, recipe domain.ImageRecipe) (_ domain.Image, returnErr error) {

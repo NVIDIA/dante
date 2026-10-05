@@ -4,7 +4,10 @@
 package nico_lab
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -111,6 +114,20 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 			if err != nil {
 				return nil, err
 			}
+			if isAdaptedDPFService(name) {
+				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile, dpfFlintSource)
+				if err != nil {
+					return nil, err
+				}
+				separator := strings.LastIndex(ref, ":")
+				baseTag := ref[separator+1:]
+				if len(baseTag) > 52 {
+					baseTag = baseTag[:52]
+				}
+				spec.Tag = baseTag + "-dpf-" + identity
+				spec.LocalTag = req.Tag
+				ref = ref[:separator+1] + spec.Tag
+			}
 			spec.Reference = ref
 		}
 		out = append(out, spec)
@@ -191,6 +208,14 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 	}
 	var s strings.Builder
 	s.WriteString("set -euo pipefail\n")
+	if req.DPFEnabled {
+		revision, err := dpfServiceRevision(req)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&s, "[ \"$(git -C %s rev-parse HEAD)\" = %s ] || { echo 'NICo checkout does not match the DPF service source identity' >&2; exit 1; }\n", shellQuote(cleanRemotePath(req.SourcePath)), shellQuote(revision))
+		fmt.Fprintf(&s, "(\nsource_path=%s\ncreated=false\n%s\n)\n", shellQuote(cleanRemotePath(req.SourcePath)), validateSourceCheckoutScript)
+	}
 	s.WriteString(imagecache.ShellHelpers())
 	s.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure))
 	s.WriteString("\ndante_nico_missing=''\ndante_nico_cached=''\n")
@@ -333,4 +358,43 @@ dante_nico_publish_cache() {
  skopeo copy --all --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json"%s "docker://$1" "docker://$2"
 }
 `, destTLS, sourceTLS)
+}
+
+// The two service targets are built by Dante's Dockerfile, independently of
+// the NICo source pin. Their shared cache must include that packaging recipe.
+func isAdaptedDPFService(name string) bool {
+	return name == "forge-dpu-agent" || name == "forge-dhcp-server"
+}
+
+func dpfServiceRevision(req BuildImagesRequest) (string, error) {
+	revision := req.SourceRevision
+	if revision == "" {
+		revision = req.Tag
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revision) {
+		return "", fmt.Errorf("DPF service cache requires source_revision or tag to be the full lowercase 40-character NICo source commit")
+	}
+	return revision, nil
+}
+
+func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile, flint string) (string, error) {
+	revision, err := dpfServiceRevision(req)
+	if err != nil {
+		return "", err
+	}
+	version := req.DPFBuildVersion
+	if version == "" {
+		version = "v0.0.0-dante"
+	}
+	if name != "forge-dpu-agent" {
+		flint = ""
+	}
+	input := struct {
+		Schema, Revision, Service, Platform, BuildVersion, Dockerfile, Flint string
+	}{"dante-dpf-service/v1", revision, name, platform, version, dockerfile, flint}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }

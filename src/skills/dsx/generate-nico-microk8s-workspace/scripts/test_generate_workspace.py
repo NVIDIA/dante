@@ -268,7 +268,9 @@ class GenerateWorkspaceTest(unittest.TestCase):
                     self.assertEqual(images["nico"], {"path": "nico", "tag": GIT_SHA})
                     vm = config["tasks"]["deploy-nico"]["deploy-nico-vms"]
                     self.assertEqual(vm["bmc_source_repository"], "https://github.com/dsx-ai-factory/infra-controller.git")
-                    self.assertEqual(vm["bmc_source_revision"], "f61be75cfaaea41c6bd86806246c7430b7649f65")
+                    canonical_vm = yaml.safe_load(template(name))["tasks"]["deploy-nico"]["deploy-nico-vms"]
+                    self.assertEqual(vm["bmc_source_revision"], canonical_vm["bmc_source_revision"])
+                    self.assertRegex(vm["bmc_source_revision"], r"^[0-9a-f]{40}$")
                     self.assertEqual(config["global"]["image_registry"]["images"]["nico-vm-bmc-mock"]["tag"], vm["bmc_source_revision"][:12])
                 self.assertEqual(texts[name].count("  block_on_exit: always"), 1)
                 self.assertEqual(config["global"]["block_on_exit"], "always")
@@ -671,6 +673,33 @@ class FullStackTemplateTest(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assert_full_stack_bootstrap_order(yaml.safe_load(template(filename)))
 
+    def assert_vmaas_fresh_bootstrap_order(self, config: dict) -> None:
+        steps = step_names(config["workflows"]["deploy-nico-full-stack"])
+        # These are prerequisites of real task waits, rather than a complete
+        # fixed ordering: SDN permits the first worker to become Ready; the
+        # worker permits KubeVirt/CDI to deploy; the image service and golden
+        # image permit an actual VM request to complete on a fresh tenant.
+        for prerequisite, consumer in (
+            ("create-vmaas-tenant-control-plane", "mirror-vmaas-tenant-kubeconfig"),
+            ("mirror-vmaas-tenant-kubeconfig", "apply-vmaas-tenant-resources"),
+            ("apply-vmaas-tenant-resources", "install-vmaas-tenant-sdn"),
+            ("install-vmaas-tenant-sdn", "provision-vmaas-tenant-worker"),
+            ("provision-vmaas-tenant-worker", "install-vmaas-tenant-virtualization"),
+            ("install-vmaas-tenant-virtualization", "enable-vmaas-dh-services"),
+            ("enable-vmaas-dh-services", "create-vmaas-vm-image"),
+            ("create-vmaas-vm-image", "provision-vmaas-vm"),
+            ("provision-vmaas-vm", "validate-vmaas-tenant"),
+        ):
+            with self.subTest(prerequisite=prerequisite, consumer=consumer):
+                self.assertEqual(steps.count(prerequisite), 1)
+                self.assertEqual(steps.count(consumer), 1)
+                self.assertLess(steps.index(prerequisite), steps.index(consumer))
+
+    def test_full_stack_bootstraps_workers_and_vm_services_before_consumers(self) -> None:
+        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+            with self.subTest(filename=filename):
+                self.assert_vmaas_fresh_bootstrap_order(yaml.safe_load(template(filename)))
+
     def test_generate_full_stack_workspace_renders_target_and_block_on_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "ws"
@@ -692,6 +721,7 @@ class FullStackTemplateTest(unittest.TestCase):
         self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/full-stack")
         self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/full-stack-charts")
         self.assert_full_stack_bootstrap_order(config)
+        self.assert_vmaas_fresh_bootstrap_order(config)
         self.assertEqual(config["ssh"]["ip_address"], "station.example.com")
         self.assertEqual(config["ssh"]["port"], 22220)
         self.assertEqual(config["ssh"]["user"], "vm")

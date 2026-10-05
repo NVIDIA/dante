@@ -43,6 +43,24 @@ class ChartCLI(unittest.TestCase):
         pull.assert_called_once_with("oci://nvcr.io/org/team/chart", "1.2.3", self.root / "downloads")
         helm.assert_not_called()
 
+    def test_helmfile_fetch_alias_reads_published_oci_chart_or_preserves_real_miss(self):
+        source = "oci://ghcr.io/nvidia/charts/kamaji"
+        destination = self.root / "helmfile download"
+        command = ["fetch", source, "--version", "1.2.0", "--destination", str(destination)]
+        archive = self.root / "kamaji-1.2.0.tgz"
+        archive.write_bytes(b"verified cached chart supplied by pull_reference")
+        with patch.object(cache, "pull_reference", return_value=archive) as pull, patch.object(cache, "helm") as helm:
+            self.assertIsNone(cache.cached_command(command))
+            self.assertEqual((destination / archive.name).read_bytes(), archive.read_bytes())
+            pull.assert_called_once_with("oci://nvcr.io/org/team/kamaji", "1.2.0", self.root / "downloads")
+            helm.assert_not_called()
+        with patch.object(cache, "pull_reference", return_value=None):
+            self.assertEqual(cache.cached_command(command), command)
+        with patch.object(cache, "pull_reference", side_effect=cache.ChartError("registry access denied")), patch.object(cache, "helm") as helm:
+            with self.assertRaisesRegex(cache.ChartError, "registry access denied"):
+                cache.cached_command(command)
+            helm.assert_not_called()
+
     def test_only_true_miss_refreshes_original_repository(self):
         original = ["--kubeconfig", "/tenant/config", "upgrade", "release", "upstream/chart", "--version=1.2.3",
                     "--repository-config", "/private/repos.yaml", "--repository-cache=/private/indexes"]

@@ -10,9 +10,20 @@ import "strings"
 func StageArchiveCommand(target string) string {
 	script := `set -euo pipefail
 target=` + quote(target) + `
-if [ -f "$target/.complete" ]; then cat >/dev/null; exit 0; fi
+if [ -f "$target/.complete" ]; then
+  cat >/dev/null
+  restrictive="$(find "$target" \( -type d ! -perm -0055 -o -type f ! -perm -0044 \) -print -quit)"
+  if [ -n "$restrictive" ]; then
+    echo "DPF public-source snapshot has restrictive permissions; remove the unused snapshot and stage it again: $target" >&2
+    exit 1
+  fi
+  exit 0
+fi
 temporary="$target.tmp.$$"
 trap 'rm -rf -- "$temporary"' EXIT
+# This archive contains only public source, with normalized 0644/0755 headers.
+# Parent commands may deliberately use 077 for their separate credentials.
+umask 022
 install -d -m 0755 "$temporary"
 tar -xzf - -C "$temporary"
 touch "$temporary/.complete"

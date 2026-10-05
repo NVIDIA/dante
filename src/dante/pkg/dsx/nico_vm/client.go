@@ -273,6 +273,21 @@ printf 'DANTE_NICO_VM_VERSION=%%s\n' "${vm_version}"
 		}, fmt.Errorf("validate vm user runtime daemon support: %w", err)
 	}
 	policyScript := configureHostPolicyRemoteScript(vmBinaryPath, runtimeUID)
+	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
+		return InstallResult{}, err
+	}
+	artifactEnvironment, err := VMArtifactCacheEnvironment(req.ImageRegistry)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	assetDirectory, err := c.stageAssets(workingDirectory)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	configureCache := fmt.Sprintf("python3 - %s %s <<'PY'\nimport runpy, sys\nfrom pathlib import Path\nrunpy.run_path(sys.argv[1])['configure_project'](Path(sys.argv[2]))\nPY\n", shellQuote(path.Join(assetDirectory, "dante", "configure-vm-cache.py")), shellQuote(path.Join(workingDirectory, "state")))
+	if _, err := c.runWithEnv(configureCache, artifactEnvironment); err != nil {
+		return InstallResult{}, fmt.Errorf("configure NICo VM artifact cache: %w", err)
+	}
 	if _, err := c.runWithEnv(policyScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
 		return InstallResult{}, fmt.Errorf("configure NICo VM host policy: %w", err)
 	}
@@ -411,7 +426,10 @@ esac
 # older binaries that do not expose this capability.
 if host_setup_help="$("${vm_binary}" host setup --help 2>/dev/null)" &&
    printf '%%s\n' "${host_setup_help}" | grep -q -- '--native-devices'; then
-  sudo_cmd "${vm_binary}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
+  # Root can read the user's private Docker keychain; pass only its path across
+  # sudo so registry authentication and the selected project cache survive.
+  state_directory="$(dirname "$(dirname "${vm_binary}")")/state"
+  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
   # This profile was installed above for this executable. vm-dev now owns its
   # attachment; remove the competing compatibility profile before daemon setup.
   sudo_cmd apparmor_parser -R "${profile_path}"
@@ -1107,6 +1125,13 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		return DeployResult{}, err
 	}
 	env["DANTE_NICO_IMAGE_CACHE_SCRIPT"] = cacheScript
+	artifactEnvironment, err := VMArtifactCacheEnvironment(req.ImageRegistry)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	for key, value := range artifactEnvironment {
+		env[key] = value
+	}
 	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
 	if _, err := c.runWithEnv(deployScript, env); err != nil {
 		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)

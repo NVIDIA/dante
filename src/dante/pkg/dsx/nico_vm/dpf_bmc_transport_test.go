@@ -49,6 +49,7 @@ case "$1" in
    denied) echo 'unauthorized: authentication required' >&2; exit 1 ;;
   esac ;;
  image)
+  if [[ ${4:-} == *Config.Labels* ]]; then printf '%s %s\n' "$DANTE_DPF_BMC_SOURCE_REVISION" "$DANTE_DPF_BMC_PATCH_SHA256"; exit 0; fi
   if [[ $BMC_TEST_MODE == source-wrong-platform ]]; then echo linux/wrong;
   else printf 'linux/%s\n' "$BMC_TEST_ARCH"; fi ;;
  pull) [[ $* == "pull --platform linux/$BMC_TEST_ARCH $BMC_TEST_REMOTE" ]] ;;

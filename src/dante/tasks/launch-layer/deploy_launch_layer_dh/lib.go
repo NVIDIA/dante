@@ -44,7 +44,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.Chart.Ref != "" {
 		registry = registry.WithoutReferences(t.conf.Chart.Ref)
 	}
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry)
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry).WithHelperPodImage(t.conf.HelperPod)
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
 	imageBuild := t.conf.ImageBuild
 	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
@@ -52,7 +52,18 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := launchlayer.DeployLaunchLayerDH(client, selection); err != nil {
+	network := t.conf.TenantNetwork
+	if network.Provider == "modeled-dpf" && network.RouteImage == "" {
+		network.RouteImage, err = imageBuild.ImageRegistry.Resolve("nico-vm-router", "nico-local-router", "0.0.1")
+		if err != nil {
+			return r, err
+		}
+	}
+	network, err = launchlayer.PrepareTenantNetworkPullSecret(client, network, imageBuild.ImageRegistry.NGCAPIKey)
+	if err != nil {
+		return r, err
+	}
+	if err := launchlayer.DeployLaunchLayerDHWithTenantNetwork(client, network, false, selection); err != nil {
 		return r, err
 	}
 	chartRef, version := launchlayer.ResolveChart(selection)

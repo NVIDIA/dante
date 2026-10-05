@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 )
 
 // ValidateLaunchLayerDH runs the full post-deploy check suite for the
@@ -25,17 +26,45 @@ import (
 // restarted the pod -- a one-shot grep run immediately afterward raced
 // that and failed even though the deploy itself was fine.
 func ValidateLaunchLayerDH(client nico.Client) error {
-	output, err := client.RunScriptCapture(validateLaunchLayerDHScript, nil)
+	return ValidateLaunchLayerDHWithHTTPHelper(client, nicotypes.HelperPodImage{})
+}
+
+// ValidateLaunchLayerDHWithHTTPHelper selects the HTTP helper separately from
+// the client's Postgres helper, preserving the same live validation checks.
+func ValidateLaunchLayerDHWithHTTPHelper(client nico.Client, httpHelper nicotypes.HelperPodImage) error {
+	environment, err := dhValidationHelperEnvironment(client, httpHelper)
+	if err != nil {
+		return err
+	}
+	output, err := client.RunScriptCapture(validateLaunchLayerDHScript, environment)
 	if err != nil {
 		return fmt.Errorf("launch-layer DH validation failed:\n%s\n%w", output, err)
 	}
 	return nil
 }
 
-const validateLaunchLayerDHScript = `
+func dhValidationHelperEnvironment(client nico.Client, httpHelper nicotypes.HelperPodImage) (map[string]string, error) {
+	environment, err := client.HelperPodEnvironment("postgres:16-alpine", nil)
+	if err != nil {
+		return nil, err
+	}
+	httpEnvironment, err := client.WithHelperPodImage(httpHelper).HelperPodEnvironment("curlimages/curl:8.10.1", nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, suffix := range []string{"IMAGE", "PULL_SECRET_NAME", "POD_OVERRIDES"} {
+		environment["DANTE_HTTP_HELPER_"+suffix] = httpEnvironment["DANTE_HELPER_"+suffix]
+	}
+	return environment, nil
+}
+
+const validateLaunchLayerDHScript = nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+export DANTE_HTTP_HELPER_IMAGE DANTE_HTTP_HELPER_POD_OVERRIDES
 KC="microk8s kubectl"
 FAILURES=0
+dante_check_helper_pull_secret launchlayer-dh || exit 1
+DANTE_HELPER_PULL_SECRET_NAME="$DANTE_HTTP_HELPER_PULL_SECRET_NAME" dante_check_helper_pull_secret launchlayer-dh || exit 1
 
 check() {
   local desc="$1"; shift
@@ -57,7 +86,7 @@ check "config-secrets.yaml present in the running pod" bash -c "
   $KC -n launchlayer-dh exec \$POD -c vault-agent -- test -f /vault/secrets/config-secrets.yaml
 "
 check "GET /v1/machines returns real machine data" bash -c "
-  $KC -n launchlayer-dh run inventory-validate --rm -i --restart=Never --image=curlimages/curl:8.10.1 --command -- \
+  $KC -n launchlayer-dh run inventory-validate --rm -i --restart=Never --image=\"\$DANTE_HTTP_HELPER_IMAGE\" --overrides=\"\$DANTE_HTTP_HELPER_POD_OVERRIDES\" --command -- \
     curl -sSf http://inventory.launchlayer-dh.svc.cluster.local:8080/v1/machines | grep -q '\"machines\":\[.*\"id\"'
 "
 
@@ -87,7 +116,7 @@ check "ll_shard_allocation database applied" bash -c "
 "
 check "real psql connection using the mirrored app credential succeeds" bash -c "
   PASS=\$($KC -n launchlayer-dh get secret shard-allocation-db-credentials -o jsonpath='{.data.password}' | base64 -d)
-  $KC -n launchlayer-dh run psql-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
+  $KC -n launchlayer-dh run psql-validate --rm -i --restart=Never --image=\"\$DANTE_HELPER_IMAGE\" --overrides=\"\$DANTE_HELPER_POD_OVERRIDES\" --env=\"PGPASSWORD=\$PASS\" --command -- \
     psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -c 'SELECT 1' | grep -q '1 row'
 "
 
@@ -101,7 +130,7 @@ check "config-secrets.yaml present in the running pod" bash -c "
 "
 check "schema migrations at version 5 or newer, not dirty" bash -c "
   PASS=\$($KC -n launchlayer-dh get secret shard-allocation-db-credentials -o jsonpath='{.data.password}' | base64 -d)
-  $KC -n launchlayer-dh run psql-migrate-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
+  $KC -n launchlayer-dh run psql-migrate-validate --rm -i --restart=Never --image=\"\$DANTE_HELPER_IMAGE\" --overrides=\"\$DANTE_HELPER_POD_OVERRIDES\" --env=\"PGPASSWORD=\$PASS\" --command -- \
     psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -tAc 'SELECT COUNT(*) = 1 AND bool_and(version >= 5 AND NOT dirty) FROM schema_migrations' | grep -q '^t\$'
 "
 check "allocator runtime started logged, no crash" bash -c "

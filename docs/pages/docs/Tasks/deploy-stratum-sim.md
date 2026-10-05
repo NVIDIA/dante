@@ -17,6 +17,8 @@ allocate one Service IP per management interface. It is independently usable alo
 The deployment has one replica, a `Recreate` strategy, resource requests and
 limits, and API startup, readiness, and liveness probes. Runtime environment
 settings and the resulting endpoint inventory are stored in two ConfigMaps.
+An ephemeral volume at `/app/traces`, writable through filesystem group 65532,
+lets the non-root runtime seed its synthetic workload traces during startup.
 Dataset contents, which may include device credentials, are sent through the
 private SSH HTTP connection and are not stored in ConfigMaps or task results.
 
