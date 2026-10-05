@@ -242,7 +242,13 @@ def assert_quiescent(root):
 def start_demo(profile):
     run(['systemctl', '--user', 'start', profile['daemon_service']])
     for manifest in profile['stack_files']:
-        run([profile['vm_client'], 'stack', '-f', manifest, 'up'], timeout=3000)
+        helper = profile.get('stack_start_command')
+        if helper is not None:
+            if not isinstance(helper, list) or not helper or not all(isinstance(x, str) and x for x in helper):
+                raise ValueError('stack_start_command must be a nonempty command list')
+            run([*helper, profile['vm_client'], manifest], timeout=3000)
+        else:
+            run([profile['vm_client'], 'stack', '-f', manifest, 'up'], timeout=3000)
     for command in profile.get('resume_commands', []):
         run(command, timeout=1800)
     for service in profile.get('sidecar_services', []):
