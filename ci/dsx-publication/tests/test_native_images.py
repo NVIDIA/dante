@@ -72,6 +72,16 @@ class NativeSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
             native.select_profile({"planned": True, "failures": {"nico": "failed"}}, {})
 
+    def test_bundle_destination_preserves_upstream_local_build_tags(self):
+        result = inventory_result()
+        for image in result["images"]:
+            image["reference"] += "-release-test"
+        profile = native.select_profile(result, {})
+        for image in profile["images"]:
+            self.assertEqual(image["local_tag"].rsplit(":", 1)[1], REVISION + "-amd64")
+            self.assertIn("-release-test", image["destination"])
+        self.assertEqual(profile["images"][-1]["final"], f"{REPO}/nico:{REVISION}-release-test")
+
     def test_inventory_runs_only_selected_profiles_without_building(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -114,6 +124,21 @@ class NativeSelectionTests(unittest.TestCase):
 
 
 class WrapperTests(unittest.TestCase):
+    def test_bundle_handoff_cannot_be_reused_for_a_different_selection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "native.json"
+            data = dict(metadata(), bundle_tag="release-test")
+            path.write_text(json.dumps(data))
+            cache.load_metadata(path, bundle_tag="release-test")
+            for expected in ("", "other-release"):
+                with self.assertRaisesRegex(ValueError, "wrong bundle_tag"):
+                    cache.load_metadata(path, bundle_tag=expected)
+            with mock.patch.dict(os.environ, {"DSX_BUNDLE_TAG": "other-release"}):
+                with self.assertRaisesRegex(ValueError, "wrong bundle_tag"):
+                    cache.main(["--validate", str(path), "c" * 40, "images-publish-all", REPO])
+            path.write_text(json.dumps(metadata()))
+            cache.load_metadata(path, bundle_tag="")
+
     def test_exact_amd64_push_only(self):
         tag = metadata()["images"][0]["local_tag"]
         good = ["buildx", "build", "--platform", "linux/amd64", "--push", "--tag", tag, "."]

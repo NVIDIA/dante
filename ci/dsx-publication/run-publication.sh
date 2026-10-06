@@ -69,10 +69,10 @@ mkdir -p "$DOCKER_CONFIG" "$BUILDX_CONFIG"
 export DSX_TOOL_CACHE="$run_dir/bin/tool-cache"
 
 source_sha=$(git -C "$source_dir" rev-parse HEAD)
-python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_WORKFLOW" <<'PY'
+python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_WORKFLOW" "${DSX_BUNDLE_TAG:-}" <<'PY'
 import json, sys
 with open(sys.argv[1], "w") as stream:
-    json.dump({"publisher_commit": sys.argv[2], "workflow": sys.argv[3]}, stream, indent=2)
+    json.dump({"publisher_commit": sys.argv[2], "workflow": sys.argv[3], "bundle_tag": sys.argv[4]}, stream, indent=2)
 PY
 printf 'Publisher source: %s\nWorkflow: %s\n' "$source_sha" "$DSX_WORKFLOW"
 
@@ -115,12 +115,16 @@ python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_d
   go build -o "$run_dir/bin/publish" "./scripts/publish_dsx_$command_mode"
 )
 
+if [[ -n ${DSX_BUNDLE_TAG:-} && $command_mode == images ]]; then
+  python3 "$script_dir/bundle-images.py" --prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+fi
+
 if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   [[ -n $registry_key ]] || { echo 'Set the DSX_NVCR_KEY Actions secret before publishing images.' >&2; exit 1; }
   [[ ${DSX_REPOSITORY%%/*} == nvcr.io ]] || {
     echo 'This workflow authenticates to nvcr.io; select an NGC destination.' >&2; exit 1;
   }
-  printf '%s\n' "$registry_key" | docker login nvcr.io --username '$oauthtoken' --password-stdin
+  printf '%s\n' "$registry_key" | docker login nvcr.io --username "\$oauthtoken" --password-stdin
   unset registry_key
   # Buck2 is installed from the selected private source only if a build misses.
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
@@ -146,7 +150,18 @@ elif [[ $mode == charts ]]; then
   NGC_PERSONAL_API_KEY="$registry_key" \
     NGC_LAUNCHLAYER_API_KEY="$launchlayer_key" NGC_EXCHANGE_API_KEY="$exchange_key" \
     "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
+  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+    [[ $DSX_WORKFLOW == charts-inventory && -n $registry_key ]] || {
+      echo 'Bundle charts require charts-inventory and DSX_NVCR_KEY.' >&2; exit 1;
+    }
+    printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
+    unset registry_key launchlayer_key exchange_key
+    python3 "$script_dir/bundle-charts.py" "$run_dir" "${DSX_REPOSITORY#oci://}" "$DSX_BUNDLE_TAG"
+  fi
 else
   unset registry_key launchlayer_key exchange_key
   "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
+  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+    python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
+  fi
 fi

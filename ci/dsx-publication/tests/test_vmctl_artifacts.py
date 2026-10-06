@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Verify vmctl publication coverage, immutable aliases and credential cleanup."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("vmctl_artifacts", ROOT / "vmctl-artifacts.py")
+publisher = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(publisher)
+REPOSITORY = "nvcr.io/org/team"
+MANIFEST = b'{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}'
+DIGEST = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
+
+
+def fixture(root, architecture="arm64"):
+    (root / "reports").mkdir(parents=True)
+    (root / "state/dante-helper-cache").mkdir(parents=True)
+    executables = []
+    for name, arch, content in (("vm", architecture, b"vm binary"), ("vm-library", architecture, b"vm library binary"),
+                                ("linux-arm64/helper", "arm64", b"arm helper"),
+                                ("linux-amd64/helper", "amd64", b"amd helper")):
+        path = root / "bin" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        digest = hashlib.sha256(content).hexdigest()
+        executables.append({"path": "bin/" + name, "architecture": arch, "sha256": digest})
+        if name not in ("vm", "vm-library"):
+            entry = root / "state/dante-helper-cache" / digest
+            entry.mkdir()
+            (entry / "binary").write_bytes(content)
+            (entry / "content.sha256").write_text(digest + "\n")
+    report = {"registry": REPOSITORY, "publication_enabled": True, "host_architecture": architecture, "executables": executables,
+              "devices": [{"digest": DIGEST, "metadata": {"name": name,
+                          "platform": {"architecture": architecture}, "build_input_hash": "sha256:" + key * 64}}
+                          for name, key in (("mlx5", "a"), ("power_reset_controller", "b"))]}
+    (root / "reports/build.json").write_text(json.dumps(report))
+    (root / "reports/cli-key").write_text("c" * 64 + "\n")
+    (root / "reports/native-qemu.json").write_text(json.dumps({"kind": "native-qemu", "input_key": "sha256:" + "d" * 64,
+        "platform": "linux/" + architecture, "verified": True, "install_prefix": "/usr/local/lib/vm/qemu/" + "d" * 64}))
+    if architecture == "amd64":
+        names = ("legacy-blank-host", "legacy-dpu-target", "dpf-dpu-target", "dpf-host-amd64", "dpf-host-arm64")
+        (root / "reports/blank-disks.json").write_text(json.dumps([
+            {"name": name, "input_key": "sha256:" + str(index) * 64, "platform": "linux/" + ("amd64" if name == "dpf-host-amd64" else "arm64")}
+            for index, name in enumerate(names, 1)]))
+    return report
+
+
+class InventoryTests(unittest.TestCase):
+    def test_validates_ngc_namespace_and_bundle_suffix(self):
+        publisher.validate(REPOSITORY, "release-42")
+        for repository, tag in (("docker.io/org/team", "test"), (REPOSITORY + "/nested", "test"),
+                                (REPOSITORY, "x" * 17), (REPOSITORY, "$(touch bad)"), (REPOSITORY, "CAPS")):
+            with self.subTest(repository=repository, tag=tag), self.assertRaises(ValueError):
+                publisher.validate(repository, tag)
+
+    def test_covers_devices_both_helper_architectures_and_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            entries = publisher.inventory(root, REPOSITORY, "test")
+        self.assertEqual([entry["kind"] for entry in entries], ["devices", "devices", "helpers", "helpers", "cli", "native-qemu"])
+        self.assertTrue(all(entry["reference"] == entry["canonical_reference"] + "-test" for entry in entries))
+        self.assertEqual({e["executables"][0]["architecture"] for e in entries if e["kind"] == "helpers"}, {"arm64", "amd64"})
+        self.assertTrue(all(len(entry["input_key"]) == 71 for entry in entries))
+
+    def test_native_amd64_report_contains_amd64_devices_cli_and_qemu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root, "amd64")
+            entries = publisher.inventory(root, REPOSITORY, "test")
+        self.assertEqual({entry["platform"] for entry in entries if entry["kind"] in ("devices", "cli", "native-qemu")}, {"linux/amd64"})
+        self.assertEqual(len([entry for entry in entries if entry["kind"] == "images"]), 5)
+
+    def test_rejects_unverified_or_wrong_architecture_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            (root / "reports/native-qemu.json").write_text(json.dumps({"verified": False, "platform": "linux/arm64"}))
+            with self.assertRaises(ValueError):
+                publisher.inventory(root, REPOSITORY, "test")
+
+    def test_rejects_missing_or_modified_helper(self):
+        for modification in ("missing", "modified"):
+            with self.subTest(modification=modification), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture(root)
+                helper = next((root / "state/dante-helper-cache").iterdir())
+                if modification == "missing":
+                    for path in helper.iterdir():
+                        path.unlink()
+                    helper.rmdir()
+                else:
+                    (helper / "binary").write_bytes(b"tampered")
+                with self.assertRaises(ValueError):
+                    publisher.inventory(root, REPOSITORY, "test")
+
+    def test_rejects_an_incomplete_native_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = fixture(root)
+            report["devices"].pop()
+            (root / "reports/build.json").write_text(json.dumps(report))
+            with self.assertRaises(ValueError):
+                publisher.inventory(root, REPOSITORY, "test")
+
+    def test_rejects_executable_path_escape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = fixture(root)
+            report["executables"][0]["path"] = "../../outside"
+            (root / "reports/build.json").write_text(json.dumps(report))
+            with self.assertRaises(ValueError):
+                publisher.inventory(root, REPOSITORY, "test")
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = publisher.Registry("/private/config.json")
+        self.entry = {"canonical_reference": REPOSITORY + "/vmctl-devices:inputs-" + "a" * 64,
+                      "reference": REPOSITORY + "/vmctl-devices:inputs-" + "a" * 64 + "-test",
+                      "expected_digest": DIGEST}
+
+    def test_hashes_custom_artifact_manifest_without_image_platform_selection(self):
+        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, MANIFEST, b"")) as run:
+            self.assertEqual(self.registry.resolve(self.entry["canonical_reference"]), DIGEST)
+        self.assertEqual(run.call_args.args[0][:3], ["oras", "manifest", "fetch"])
+
+    def test_does_not_treat_authentication_or_network_failures_as_absence(self):
+        for message in (b"401 Unauthorized", b"connection timeout", b"403 Forbidden: manifest unknown"):
+            with self.subTest(message=message), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", message)):
+                with self.assertRaises(RuntimeError):
+                    self.registry.resolve(self.entry["reference"])
+
+    def test_only_confirmed_missing_manifest_allows_copy(self):
+        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"MANIFEST_UNKNOWN: manifest unknown")):
+            self.assertIsNone(self.registry.resolve(self.entry["reference"]))
+
+    def test_recognizes_oras_manifest_404_but_not_other_not_found_errors(self):
+        reference = self.entry["reference"]
+        message = f'Error: failed to fetch the content of "{reference}": {reference}: not found\n'
+        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", message.encode())):
+            self.assertIsNone(self.registry.resolve(reference))
+        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"Error: credential helper: not found")):
+            with self.assertRaises(RuntimeError):
+                self.registry.resolve(reference)
+
+    def test_copies_pinned_digest_and_verifies_alias(self):
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run") as run:
+            entry = self.registry.alias(self.entry)
+        command = run.call_args.args[0]
+        self.assertEqual(command[:2], ["oras", "cp"])
+        self.assertEqual(command[-2:], [REPOSITORY + "/vmctl-devices@" + DIGEST, self.entry["reference"]])
+        self.assertEqual(entry["digest"], DIGEST)
+
+    def test_refuses_existing_alias_with_different_bytes(self):
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, "sha256:" + "b" * 64]), mock.patch.object(publisher.subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                self.registry.alias(self.entry)
+        run.assert_not_called()
+
+    def test_rejects_device_digest_mismatch(self):
+        with mock.patch.object(self.registry, "resolve", return_value="sha256:" + "b" * 64), mock.patch.object(publisher.subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                self.registry.alias(self.entry)
+        run.assert_not_called()
+
+
+class RunnerTests(unittest.TestCase):
+    def test_failure_removes_credentials_and_private_build_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binaries = root / "bin"
+            binaries.mkdir()
+            for name in ("oras", "go"):
+                path = binaries / name
+                path.write_text("#!/bin/sh\nexit 0\n")
+                path.chmod(0o755)
+            docker = binaries / "docker"
+            docker.write_text('#!/bin/sh\ncat > "$DOCKER_CONFIG/config.json"\n')
+            docker.chmod(0o755)
+            git = binaries / "git"
+            git.write_text("#!/bin/sh\nprintf '%s\\n' " + "a" * 40 + "\n")
+            git.chmod(0o755)
+            source = root / "source/ci/vmctl-artifacts"
+            source.mkdir(parents=True)
+            (source / "prepare-sources.py").write_text("# source preparer marker\n")
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("run-vmctl-publication.sh", "vmctl-artifacts.py", "docker-native-cache.py"):
+                (scripts / name).write_bytes((ROOT / name).read_bytes())
+            (scripts / "build-vmctl.sh").write_text('''#!/bin/bash
+[[ -z ${DSX_NVCR_KEY:-} && -z ${NGC_PERSONAL_API_KEY:-} ]] || exit 10
+mkdir -p "$2/reports" "$2/state"
+printf '{}' > "$2/reports/build.json"
+printf secret > "$2/state/private"
+exit 7
+''')
+            environment = {**os.environ, "PATH": str(binaries) + os.pathsep + os.environ["PATH"],
+                           "RUNNER_TEMP": str(root), "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2",
+                           "DSX_REPOSITORY": REPOSITORY, "DSX_BUNDLE_TAG": "test", "DSX_NVCR_KEY": "private-test-key", "DSX_VMCTL_ARCH": "arm64",
+                           "NGC_PERSONAL_API_KEY": "should-not-reach-build"}
+            result = subprocess.run(["bash", str(scripts / "run-vmctl-publication.sh"), str(root / "source")],
+                                    capture_output=True, text=True, env=environment)
+            self.assertEqual(result.returncode, 7, result.stderr)
+            run = root / "dante-vmctl-publication-123-2"
+            self.assertFalse((run / "auth").exists())
+            self.assertFalse((run / "build").exists())
+            self.assertTrue((run / "reports/build.json").is_file())
+            self.assertNotIn("private-test-key", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

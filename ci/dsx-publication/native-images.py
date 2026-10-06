@@ -190,6 +190,7 @@ def main(source_dir, run_dir, repository, workflow):
     source_dir, run_dir = Path(source_dir).resolve(), Path(run_dir).resolve()
     report = run_dir / "reports/native-images.json"
     metadata = {"version": 1, "complete": False, "workflow": workflow, "repository": repository,
+                "bundle_tag": os.environ.get("DSX_BUNDLE_TAG", ""),
                 "publisher_commit": subprocess.check_output(["git", "-C", str(source_dir), "rev-parse", "HEAD"],
                                                             text=True).strip(), "images": []}
     write_json(report, metadata)
@@ -224,7 +225,7 @@ def main(source_dir, run_dir, repository, workflow):
             write_json(report, metadata)
         metadata["complete"] = True
         write_json(report, metadata)
-        CACHE.load_metadata(report, metadata["publisher_commit"], workflow, repository)
+        CACHE.load_metadata(report, metadata["publisher_commit"], workflow, repository, metadata["bundle_tag"])
     except Exception as error:
         metadata["complete"] = False
         metadata["error"] = str(error)
