@@ -203,6 +203,22 @@ class RegistryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 self.registry.manifest(REPOSITORY + "/dsx-bundles@" + DIGEST)
 
+    def test_fresh_ngc_tag_not_found_proceeds_to_verified_reservation(self):
+        reference = REPOSITORY + "/dsx-bundle-inputs:gg-test-1.0.0"
+        content = json.dumps({"schemaVersion": 2, "layers": [self.layer]}).encode()
+        digest = "sha256:" + hashlib.sha256(content).hexdigest()
+        missing = (f'Error response from registry: failed to fetch the content of "{reference}": '
+                   f'{reference}: not found\n').encode()
+        responses = [subprocess.CompletedProcess([], 1, b"", missing),
+                     subprocess.CompletedProcess([], 0, b"", b""),
+                     subprocess.CompletedProcess([], 0, content, b""),
+                     subprocess.CompletedProcess([], 0, content, b"")]
+        with mock.patch.object(bundle.subprocess, "run", side_effect=responses) as run:
+            self.assertEqual(self.registry.publish_json(reference, self.path), digest)
+        self.assertEqual(run.call_args_list[1].args[0][1], "push")
+        self.assertIn(reference, run.call_args_list[1].args[0])
+        self.assertEqual(run.call_count, 4)
+
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
@@ -211,8 +227,8 @@ class CommandTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.output = self.root / "output/bundle.json"
 
-    def invoke(self, command, registry):
-        args = ["bundle.py", command, str(self.root), REPOSITORY, TAG, PUBLISHER, TOOLING,
+    def invoke(self, command, registry, tag=TAG):
+        args = ["bundle.py", command, str(self.root), REPOSITORY, tag, PUBLISHER, TOOLING,
                 str(self.root / "auth.json"), str(self.output)]
         with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
             bundle.main()
@@ -272,6 +288,34 @@ class CommandTests(unittest.TestCase):
                 self.invoke("finalize", registry)
             self.assertFalse(json.loads(self.output.read_text())["complete"])
 
+    def test_original_tag_survives_reservation_finalization_and_fetch(self):
+        for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
+                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+        for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "x" * 128):
+            with self.subTest(tag=tag):
+                registry = mock.Mock()
+                registry.publish_json.return_value = DIGEST
+                registry.resolve.return_value = DIGEST
+                self.invoke("reserve", registry, tag)
+                self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:" + tag)
+                self.assertEqual(json.loads(self.output.read_text())["tag"], tag)
+                reports = component_reports()
+                for name, report in reports.items():
+                    report["tag" if "charts" in name else "bundle_tag"] = tag
+                write_reports(self.root, reports)
+                self.invoke("finalize", registry, tag)
+                self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundles:" + tag)
+                completed = json.loads(self.output.read_text())
+                self.assertEqual(completed["tag"], tag)
+                registry.fetch_bundle.return_value = completed
+                args = ["bundle.py", "fetch", REPOSITORY, tag, str(self.output)]
+                with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
+                    bundle.main()
+                registry.fetch_bundle.assert_called_once_with(REPOSITORY + "/dsx-bundles:" + tag)
+                self.assertEqual(json.loads(self.output.read_text()), completed)
     def test_bad_component_never_creates_public_completion_marker(self):
         reports = component_reports()
         reports["dsx-bundle-charts-1/bundle-charts.json"]["complete"] = False

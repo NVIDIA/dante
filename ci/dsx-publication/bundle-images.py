@@ -18,7 +18,13 @@ import yaml
 _spec = importlib.util.spec_from_file_location("bundle_artifacts", Path(__file__).with_name("vmctl-artifacts.py"))
 artifacts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(artifacts)
-IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
+TAGS = artifacts.TAGS
+IMAGE_TAG = TAGS.IMAGE_TAG
+
+
+def suffixed_reference(reference, bundle_tag):
+    repository, tag = reference.rsplit(":", 1)
+    return repository + ":" + TAGS.image_tag(tag, bundle_tag)
 
 
 def successful(result, planned):
@@ -34,8 +40,6 @@ def inventory(root, workflow, bundle_tag, report_name="image-publication.json", 
     config = yaml.safe_load((root / "dante.yaml").read_text())
     repository = config["global"]["image_registry"]["repository"]
     artifacts.validate(repository, bundle_tag)
-    if not re.fullmatch(r"[a-z][a-z0-9-]{0,15}", bundle_tag):
-        raise ValueError("Bundle tag must be 1-16 lowercase letters, digits or hyphens, starting with a letter")
     report = root / "reports" / report_name
     aggregate = json.loads(report.read_text())
     if aggregate.get("workflow") != workflow or not successful(aggregate, planned):
@@ -67,9 +71,7 @@ def inventory(root, workflow, bundle_tag, report_name="image-publication.json", 
             if (not separator or not prefix.startswith(repository + "/") or
                     not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name) or not IMAGE_TAG.fullmatch(tag)):
                 raise ValueError(f"Bundle inventory image must stay in the selected repository: {key}")
-            suffixed = tag + "-" + bundle_tag if suffix else tag
-            if not IMAGE_TAG.fullmatch(suffixed):
-                raise ValueError(f"Bundle tag makes image tag too long: {key}; use a shorter bundle tag")
+            suffixed = TAGS.image_tag(tag, bundle_tag) if suffix else tag
             candidate = dict(image, source_reference=reference, canonical_reference=reference,
                              reference=prefix + ":" + suffixed)
             images.append(candidate)
@@ -125,16 +127,17 @@ def prepare(root, workflow, bundle_tag):
         overrides = registry.setdefault("images", {})
         for image in profile["images"]:
             prefix, tag = image["source_reference"].rsplit(":", 1)
-            selected_tag = tag + "-" + bundle_tag
+            # The native prerequisite job appends -amd64 to the NICo leaf.
+            selected_tag = TAGS.image_tag(tag, bundle_tag, limit=122 if image["key"] == "nico" else 128)
             adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
             if adapted and image["key"] in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"):
-                selected_tag = adapted[1][:52 - len(bundle_tag) - 1] + "-" + bundle_tag
+                selected_tag = TAGS.image_tag(adapted[1], bundle_tag, limit=52)
                 publication = prefix + ":" + selected_tag + "-dpf-" + adapted[2]
             elif image["key"] == "nico-dpf-ovs-cni" and (cni := re.fullmatch(r"(.+)-inputs([0-9a-f]{64})", tag)):
-                selected_tag = cni[1][:57 - len(bundle_tag) - 1] + "-" + bundle_tag
+                selected_tag = TAGS.image_tag(cni[1], bundle_tag, limit=57)
                 publication = prefix + ":" + selected_tag + "-inputs" + cni[2]
             else:
-                publication = image["reference"]
+                publication = prefix + ":" + selected_tag
             overrides[image["key"]] = {"repository": plan["repository"],
                                         "path": prefix.removeprefix(plan["repository"] + "/"), "tag": selected_tag}
             image.update(original_reference=image["source_reference"], publication_reference=publication,
@@ -184,7 +187,7 @@ def publish(root, workflow, bundle_tag, authfile):
             original = wanted.get((image["key"], image.get("platform", "")))
             if not original or image["reference"] != original["publication_reference"]:
                 raise ValueError("Publisher did not produce the prepared bundle image version")
-            if (original["reference"] != original["original_reference"] + "-" + bundle_tag or
+            if (original["reference"] != suffixed_reference(original["original_reference"], bundle_tag) or
                     not IMAGE_TAG.fullmatch(original["reference"].rsplit(":", 1)[-1])):
                 raise ValueError("Bundle image build plan has an invalid final alias")
             image.update({key: original[key] for key in ("source_reference", "original_reference", "reference",

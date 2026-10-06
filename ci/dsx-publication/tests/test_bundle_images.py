@@ -112,7 +112,7 @@ class BundleImageTests(unittest.TestCase):
     def test_invalid_profile_or_image_fails_before_registry_mutation(self):
         image = self.profiles[1]["images"][0]
         for reference in ("evil.example/team/nico:source", f"{REPOSITORY}/nested/nico:source",
-                          f"{REPOSITORY}/nico:" + "a" * 128):
+                          f"{REPOSITORY}/nico:" + "a" * 129):
             image["reference"] = reference
             self.write_reports()
             with mock.patch.object(bundle.artifacts, "Registry") as registry:
@@ -180,6 +180,62 @@ class BundleImageTests(unittest.TestCase):
         self.assertEqual(profile["images"][2]["publication_reference"], f"{REPOSITORY}/nico-local-ovs-cni:0.0.1-demo-inputs" + "c" * 64)
         selected = yaml.safe_load(self.path.read_text())["workflows"][WORKFLOW][0]["config"]
         self.assertNotIn("inventory_only", selected)
+
+    def test_full_oci_bundle_tags_prepare_and_publish_all_image_kinds(self):
+        originals = {
+            "nico": f"{REPOSITORY}/nico:" + "a" * 40,
+            "ordinary": f"{REPOSITORY}/ordinary:" + "v" * 128,
+            "nico-dpf-forge-dpu-agent": f"{REPOSITORY}/forge-dpu-agent:" + "a" * 40 + "-dpf-" + "b" * 64,
+            "nico-dpf-ovs-cni": f"{REPOSITORY}/nico-local-ovs-cni:0.0.1-inputs" + "c" * 64,
+        }
+        self.config["workflows"][WORKFLOW] = ["publish-dsx-images"]
+
+        def run(arguments, **kwargs):
+            selected = yaml.safe_load((self.root / arguments[arguments.index("--config") + 1]).read_text())
+            registry = selected["workflows"][WORKFLOW][0]["config"].get("image_registry", {})
+            images = []
+            for key, reference in originals.items():
+                if registry:
+                    tag = registry["images"][key]["tag"]
+                    reference = reference.rsplit(":", 1)[0] + ":" + tag
+                    if key == "nico-dpf-forge-dpu-agent":
+                        reference += "-dpf-" + "b" * 64
+                    elif key == "nico-dpf-ovs-cni":
+                        reference += "-inputs" + "c" * 64
+                images.append({"key": key, "reference": reference, "platform": "linux/arm64", "status": "planned"})
+            output = Path(arguments[arguments.index("--report") + 1])
+            output.write_text(json.dumps({"workflow": WORKFLOW, "planned": True, "profiles": [{"id": "one"}], "images": images}))
+
+        for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "foo..01.", "Release_" + "a" * 120):
+            with self.subTest(tag=tag):
+                self.path.write_text(yaml.safe_dump(self.config))
+                (self.report.parent / "source.json").write_text(json.dumps({
+                    "workflow": WORKFLOW, "bundle_tag": tag, "publisher_commit": "a" * 40}))
+                with mock.patch.object(bundle.subprocess, "run", side_effect=run):
+                    prepared = bundle.prepare(self.root, WORKFLOW, tag)
+                profile = prepared["profiles"][0]
+                for image in profile["images"]:
+                    self.assertEqual(image["original_reference"], originals[image["key"]])
+                    self.assertRegex(image["reference"].rsplit(":", 1)[1], bundle.IMAGE_TAG)
+                    publication_tag = image["publication_reference"].rsplit(":", 1)[1]
+                    self.assertRegex(publication_tag, bundle.IMAGE_TAG)
+                    if image["key"] == "nico":
+                        self.assertRegex(publication_tag + "-amd64", bundle.IMAGE_TAG)
+                for key, maximum in (("nico-dpf-forge-dpu-agent", 52), ("nico-dpf-ovs-cni", 57)):
+                    self.assertLessEqual(len(profile["image_registry"]["images"][key]["tag"]), maximum)
+                completed = json.loads((self.report.parent / "bundle-image-prepared.json").read_text())
+                completed.update(complete=True, planned=False)
+                for image in completed["images"]:
+                    image["status"] = "available"
+                self.report.write_text(json.dumps(completed))
+                with mock.patch.object(bundle.artifacts, "Registry") as registry:
+                    registry.return_value.alias.side_effect = self.alias
+                    published = bundle.publish(self.root, WORKFLOW, tag, "auth.json")
+                self.assertTrue(published["complete"])
+                self.assertEqual(published["bundle_tag"], tag)
+                self.assertEqual(len(published["images"]), len(originals))
+                self.assertEqual([image["reference"] for image in published["images"]],
+                                 [image["reference"] for image in prepared["images"]])
 
     def test_prepare_rejects_missing_or_extra_profiles_before_changing_workspace(self):
         original = self.path.read_text()

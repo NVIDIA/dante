@@ -164,7 +164,7 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
 
 | Input | Default | Behavior |
 | --- | --- | --- |
-| `tag` | Required | Shared suffix, 1–16 lowercase letters, digits or hyphens, beginning with a letter. The length limit accommodates existing content-derived image tags. |
+| `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |
 | `source_ref` | `dev` | Source branch, tag or commit; resolved to one commit for all jobs. |
 | `repository` | `nvcr.io/0494871591892252/devtech-core` | NGC organization/team parent for every artifact family. |
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
@@ -209,6 +209,17 @@ runner labels alone do not supply those inputs or guarantee those capabilities.
 These families are explicitly listed as exclusions in the manifest. This
 workflow does not deploy guests or invent firmware inputs. Native QEMU itself
 does not require KVM to compile.
+
+The bundle keeps the exact user tag at `dsx-bundles:<tag>` and in every component
+report. Image and vmctl aliases append that tag when the result fits the OCI
+128-character limit. Longer combinations use a deterministic hash of the
+original component version and the full bundle tag, retaining a readable
+prefix. Chart versions retain the literal suffix when the result is valid
+SemVer; tags with underscores, empty dot-separated parts, or other incompatible
+prerelease syntax use a deterministic version derived from the same inputs.
+The manifest records every resulting reference, so consumers use the original
+bundle tag regardless of these component-specific limits. Spaces, slashes,
+colons and other characters outside OCI tag syntax are not accepted.
 
 Before builds begin, `dsx-bundle-inputs:<tag>` reserves the tag for the exact
 publisher and workflow-tooling commits. Retry the same inputs to resume a

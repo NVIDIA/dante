@@ -59,9 +59,46 @@ class VersionAndArchiveTests(unittest.TestCase):
         for invalid in ("1.2", "vv1.2.3", "01.2.3", "1.2.3-01", "1.2.3+", "1.2.3/../../escape"):
             with self.assertRaises(ValueError):
                 charts.suffixed_version(invalid, "test")
-        for invalid in ("", "1tag", "CAPS", "tag.dot", "a" * 17, "tag\n"):
+        for invalid in ("", "a" * 129, "tag\n", "path/tag", "name:tag", "name+build", "white space"):
             with self.assertRaises(ValueError):
                 charts.suffixed_version("1.2.3", invalid)
+
+    def test_literal_user_tags_are_preserved_when_resulting_semver_is_valid(self):
+        for tag in ("gg-test-1.0.0", "123", "0", "UPPER", "release.1", "a" * 17):
+            with self.subTest(tag=tag):
+                self.assertEqual(charts.suffixed_version("1.2.3", tag), "1.2.3-" + tag)
+                self.assertEqual(charts.suffixed_version(VERSION, tag), "1.2.3-rc.1-" + tag + "+build.7")
+
+    def test_other_oci_tags_have_valid_deterministic_distinct_chart_versions(self):
+        values = ("under_score", "_", "two..dots", "trailing.", "01", "release.01", "a" * 128)
+        results = []
+        for tag in values:
+            with self.subTest(tag=tag):
+                result = charts.suffixed_version("1.2.3", tag)
+                self.assertRegex(result, r"^1\.2\.3-b[0-9a-f]{32}$")
+                self.assertIsNotNone(charts.semver(result))
+                self.assertLessEqual(len(result), 128)
+                self.assertEqual(charts.suffixed_version("1.2.3", tag), result)
+                results.append(result)
+        self.assertEqual(len(set(results)), len(values))
+
+    def test_compact_chart_identity_includes_original_prerelease_and_metadata(self):
+        versions = ("1.2.3-rc.1+build.1", "1.2.3-rc.2+build.1", "1.2.3-rc.1+build.2")
+        results = [charts.suffixed_version(version, "under_score") for version in versions]
+        self.assertEqual(len(set(results)), len(versions))
+        for result in results:
+            self.assertRegex(result, r"^1\.2\.3-b[0-9a-f]{32}$")
+        self.assertRegex(charts.suffixed_version("v1.2.3", "under_score"), r"^v1\.2\.3-b[0-9a-f]{32}$")
+
+    def test_long_original_versions_keep_unique_valid_oci_chart_tags(self):
+        original = "1.2.3+" + "a" * 122
+        self.assertEqual(len(original), 128)
+        result = charts.suffixed_version(original, "demo")
+        self.assertRegex(result, r"^1\.2\.3-b[0-9a-f]{32}$")
+        huge_core = "1" * 124 + ".0.0"
+        fallback = charts.suffixed_version(huge_core, "demo")
+        self.assertRegex(fallback, r"^0\.0\.0-b[0-9a-f]{32}$")
+        self.assertNotEqual(charts.suffixed_version(huge_core, "other"), fallback)
 
     def test_normalized_archive_is_repeatable_and_preserves_every_other_byte(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -164,6 +201,35 @@ class RegistryTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_user_tag_is_preserved_in_report_while_chart_package_uses_valid_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "reports").mkdir()
+            (root / "reports/source.json").write_text(json.dumps({"publisher_commit": "b" * 40}))
+            archive(root / "original.tgz")
+            inventory = {"planned": True, "failures": {}, "charts": [{
+                "name": "example", "version": VERSION, "status": "planned", "archive": "original.tgz",
+                "reference": "oci://" + REPOSITORY + "/example:" + VERSION.replace("+", "_")}]}
+            (root / "reports/chart-publication.json").write_text(json.dumps(inventory))
+            for tag in ("gg-test-1.0.0", "RC_1", "a" * 128):
+                with self.subTest(tag=tag), mock.patch.object(charts, "Registry") as registry:
+                    registry.return_value.publish.return_value = (DIGEST, "published")
+                    report = charts.publish(root, REPOSITORY, tag)
+                    self.assertTrue(report["complete"])
+                    self.assertEqual(report["tag"], tag)
+                    item = report["charts"][0]
+                    package, repository, reference, package_digest = registry.return_value.publish.call_args.args
+                    self.assertEqual(repository, REPOSITORY)
+                    self.assertEqual(reference, REPOSITORY + "/example:" + item["version"].replace("+", "_"))
+                    self.assertEqual(item["reference"], reference)
+                    self.assertEqual(item["original_version"], VERSION)
+                    self.assertRegex(reference.rsplit(":", 1)[1], charts.TAGS.IMAGE_TAG)
+                    self.assertEqual(package_digest, "sha256:" + hashlib.sha256(package.read_bytes()).hexdigest())
+                    with tarfile.open(package) as result:
+                        metadata = yaml.safe_load(result.extractfile("example/Chart.yaml").read())
+                    self.assertEqual(metadata["version"], item["version"])
+                    self.assertIsNotNone(charts.semver(metadata["version"]))
+
     def test_manifest_is_complete_only_after_all_charts_verify(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
