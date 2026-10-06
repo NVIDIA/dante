@@ -30,6 +30,19 @@ func (c *pausedStartClient) Start(ctx context.Context, request toolqemu.StartReq
 	return runtime, c.cause
 }
 
+// Live.Observe reports process liveness; RuntimeState separately checks whether
+// the guest CPUs are executing. A paused process must not pass the start gate.
+func (c *pausedStartClient) Observe(ctx context.Context, target toolqemu.Target) (toolqemu.Observation, error) {
+	observation, err := c.Client.Observe(ctx, target)
+	if err != nil {
+		return observation, err
+	}
+	if observation.State == toolqemu.RuntimePaused {
+		observation.State = toolqemu.RuntimeRunning
+	}
+	return observation, nil
+}
+
 func TestStartFailureDoesNotPromotePausedRuntime(t *testing.T) {
 	cause := errors.New("native device startup gate failed")
 	client := &pausedStartClient{Client: qemudry.New(t.TempDir()), cause: cause}

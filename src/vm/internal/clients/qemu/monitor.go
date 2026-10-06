@@ -87,10 +87,14 @@ func (m qmpMonitor) Status(ctx context.Context, socket string) (RuntimeState, er
 	if err := json.Unmarshal(result, &status); err != nil {
 		return "", fmt.Errorf("decode QMP query-status response: %w", err)
 	}
-	if status.Status == "paused" {
+	switch status.Status {
+	case "running":
+		return RuntimeRunning, nil
+	case "paused", "prelaunch":
 		return RuntimePaused, nil
+	default:
+		return "", fmt.Errorf("QMP guest is not executing: status %q", status.Status)
 	}
-	return RuntimeRunning, nil
 }
 
 func (m qmpMonitor) AttachNIC(ctx context.Context, socket string, nic NIC) (returnErr error) {
