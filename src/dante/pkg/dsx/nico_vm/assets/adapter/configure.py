@@ -491,7 +491,9 @@ def prepare(runtime, snapshot, config):
     verifier = example/"verify.sh"
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
-    replace_checked(example/"verify-dpf.sh",'"/$image:nico-local"','"/$image:$DANTE_DPF_IMAGE_TAG"')
+    replace_checked(example/"verify-dpf.sh", 'image_tag=nico-local', 'image_tag=$DANTE_DPF_IMAGE_TAG')
+    replace_checked(example/"verify-dpf.sh", '${NICO_LOCAL_DPU_AGENT_TAG:-nico-local}',
+                    '${NICO_LOCAL_DPU_AGENT_TAG:-$DANTE_DPF_IMAGE_TAG}')
     configure_external_fmds_verifier(example, source/"dante")
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")
     cache_module = importlib.util.module_from_spec(cache_spec)

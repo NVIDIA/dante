@@ -145,6 +145,33 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             capture_output=True, text=True, timeout=5)
         self.assertNotEqual(old.returncode, 0)
 
+    def test_service_verifier_preserves_configured_tag_and_agent_override(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example = self.runtime/'source/examples/nico-local-dpf'
+        verifier = (example/'verify-dpf.sh').read_text()
+        checks = verifier[verifier.index('expected_images='):verifier.index('\nagent_pods=')]
+        for override in (None, 'agent-release'):
+            with self.subTest(agent_tag=override):
+                items = []
+                for image in ('forge-dpu-agent', 'forge-dhcp-server', 'carbide-fmds', 'otelcol-contrib'):
+                    tag = override if image == 'forge-dpu-agent' and override else 'configured-release'
+                    for number in range(3):
+                        items.append({'metadata': {}, 'spec': {'nodeName': f'node-{number}',
+                            'containers': [{'name': image, 'image': f'registry.invalid/nico/{image}:{tag}'}]},
+                            'status': {'phase': 'Running', 'conditions': [{'type': 'Ready', 'status': 'True'}],
+                                       'containerStatuses': [{'name': image, 'ready': True}]}})
+                fixture = self.runtime/'service-pods.json'
+                fixture.write_text(json.dumps({'items': items}))
+                env = {**os.environ, 'example_dir': str(example), 'FIXTURE': str(fixture),
+                       'NICO_LOCAL_HOST_COUNT': '3', 'wait_seconds': '5',
+                       'DANTE_DPF_IMAGE_TAG': 'configured-release'}
+                env.pop('NICO_LOCAL_DPU_AGENT_TAG', None)
+                if override:
+                    env['NICO_LOCAL_DPU_AGENT_TAG'] = override
+                result = subprocess.run(['sh', '-c', 'set -eu\ndpu_kube() { cat "$FIXTURE"; }\n'+checks],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_native_image_preserves_vendor_driver_and_packet_backend(self):
         original = SNAPSHOT/"library/dpu/provision.sh"
         before = original.read_bytes()
