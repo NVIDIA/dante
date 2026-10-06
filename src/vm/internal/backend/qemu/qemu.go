@@ -208,8 +208,8 @@ func (b *Backend) start(ctx context.Context, machine domain.Machine, attachment 
 			identity = domain.ProcessIdentity{PID: result.PID, StartTime: result.ProcessStartTime, HostBootID: result.HostBootID}
 		}
 		if machine.PendingMediaBoot == nil && result != nil && identity.Complete() {
-			observation, observeErr := client.Observe(ctx, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
-			if observeErr == nil && observation.State == toolqemu.RuntimeRunning {
+			observed, observeErr := observedRuntimeState(ctx, client, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
+			if observeErr == nil && observed == toolqemu.RuntimeRunning {
 				started = true
 				return result, nil
 			}
