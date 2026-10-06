@@ -319,7 +319,7 @@ test('Infrastructure links into the hardware workspace without separate Operatio
   await expect(page.getByRole('complementary', { name: 'NICo navigation' }).getByRole('button', { name: 'Racks & DPUs' })).toHaveCount(0);
   await expect(page.locator('.nav-item[data-view="operations"]')).toHaveCount(0);
   await navigateTo(page, 'machines');
-  await page.getByRole('button', { name: 'Open rack view', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Infrastructure workspace' }).getByRole('link', { name: 'Racks & equipment', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Observed racks', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/#provider\/hardware\/racks\?site=site-a$/);
 });

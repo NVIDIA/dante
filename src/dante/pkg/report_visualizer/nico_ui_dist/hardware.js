@@ -13,7 +13,7 @@
   const table = (headers, rows, label) => `<div class="table-wrap"><table aria-label="${esc(label)}"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${headers.length}">No records returned.</td></tr>`}</tbody></table></div>`;
   const raw = (v, label = "Response fields") => `<details><summary data-hw-focus="${esc(label)}">${esc(label)}</summary><pre class="hardware-json">${json(v)}</pre></details>`;
 
-  function createController({ client, getContext, setBusy = () => {}, onRouteChange = () => {}, pollInterval = 3000, maxPolls = 60 }) {
+  function createController({ client, getContext, setBusy = () => {}, onRouteChange = () => {}, getMachineHref = () => "#machines", pollInterval = 3000, maxPolls = 60 }) {
     let host = null;
     let generation = 0;
     let scope = "";
@@ -310,7 +310,7 @@
       const rmsExpanded = [...host.querySelectorAll("[data-hw-rms][open]")].map((e) => focusKey(e.querySelector("summary")));
       const expanded = [...host.querySelectorAll(".hardware-detail details[open]")].map((e) => e.querySelector("summary")?.textContent);
       restoreBackground();
-      host.innerHTML = `<div class="hardware-workspace"><div class="page-head"><div><h1 class="page-title">Hardware</h1><p class="page-description">Plan inventory, inspect discovered equipment, and manage operations.</p></div></div>${V.navigation(resource)}<div id="hw-panel" role="tabpanel" aria-labelledby="hw-tab-${esc(resource)}">${message ? `<div class="notice ${messageWarning ? "notice-warning" : ""}" role="status">${esc(message)}</div>` : ""}${!canRead() ? `<div class="notice notice-warning">${!client ? "Connect to Nico REST to manage hardware." : isExpected() ? "Select a provider-owned site or a site where this tenant has targeted instance creation access." : "Observed hardware and Flow operations require Provider Admin access to a site with Flow enabled."}</div>` : `${toolbar()}${error ? `<div class="notice notice-warning" role="alert">${esc(error)}</div>` : ""}${V.inventory(resource, records, { canWrite: canWrite(), canSelect: ["racks", "trays"].includes(resource) && canWrite(), selected, loading, complete })}${receiptMarkup()}`}</div></div>${detailMarkup()}${formMarkup()}`;
+      host.innerHTML = `<div class="hardware-workspace">${V.navigation(resource, { machineHref: getMachineHref() })}<div id="hw-panel" role="tabpanel" aria-labelledby="hw-tab-${esc(resource)}">${message ? `<div class="notice ${messageWarning ? "notice-warning" : ""}" role="status">${esc(message)}</div>` : ""}${!canRead() ? `<div class="notice notice-warning">${!client ? "Connect to Nico REST to manage hardware." : isExpected() ? "Select a provider-owned site or a site where this tenant has targeted instance creation access." : "Observed hardware and Flow operations require Provider Admin access to a site with Flow enabled."}</div>` : `${toolbar()}${error ? `<div class="notice notice-warning" role="alert">${esc(error)}</div>` : ""}${V.inventory(resource, records, { canWrite: canWrite(), canSelect: ["racks", "trays"].includes(resource) && canWrite(), selected, loading, complete })}${receiptMarkup()}`}</div></div>${detailMarkup()}${formMarkup()}`;
       host.querySelectorAll("[data-hw-group]").forEach((b) => b.addEventListener("click", () => switchTab({ expected: "expectedRacks", observed: "racks", operations: "tasks" }[b.dataset.hwGroup])));
       host.querySelectorAll("[data-hw-tab]").forEach((b) => {
         b.addEventListener("click", () => switchTab(b.dataset.hwTab));

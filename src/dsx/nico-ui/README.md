@@ -58,13 +58,30 @@ allocated to tenants, machines in use, and the maximum allocatable to one
 tenant.
 
 Task-run summaries contribute to Overview activity. Task management and firmware
-run details are available in the Hardware workspace. The standalone Operations
+run details are available under Infrastructure → Operations. The standalone Operations
 page and its task-run and repair detail routes have been removed.
 
 The NICo REST contract does not expose credential inventory. The Configuration
 page reports that limitation explicitly rather than presenting a successful
 empty collection or a non-functional inventory action. Credential mutation and
 rotation-convergence endpoints are not represented as credential-list data.
+
+### Release an instance for another demo
+
+In Tenant admin view, each eligible Instance row has a red trash-can **Delete** button. Its
+confirmation names the Instance and sends only `DELETE /instance/{id}`, without
+repair-tenant or cascade options, matching the DSX demo's default undo flow.
+Cancel sends no mutation. The existing detail drawer retains advanced termination
+options. Both paths respect tenant ownership and disable deletion while the
+Instance is terminating or a mutation is being tracked.
+
+Deletion preserves the tenant relationship, compute/network Allocations, VPC,
+address space, OS definition, fabric resources, and Machine/type associations.
+It ends the workload and does not guarantee preservation of the guest's disks.
+The UI tracks `Terminating` until canonical detail and inventory confirm removal;
+Instance removal alone does not establish Machine readiness. Before another launch,
+verify that the Machine is Ready/Reset with no Instance or Tenant assignment and
+that the retained onboarding prerequisites are ready.
 
 ### Network and fabric contract
 
@@ -171,8 +188,7 @@ infra-controller's REST getting-started guide and OpenAPI contract. It begins
 with a deployment-registered Site, creates a provider root IP Block and an
 Expected Machine, observes controller-owned Machine discovery, completes the
 provider-to-tenant capacity handoff through a dual-role API identity in one
-organization, and then creates optional tenant fabric
-defaults, VPC address space, the tenant OS, and an Instance. Expected Machine
+organization, and then creates the VPC, address space, tenant OS, and an Instance. Expected Machine
 detail is polled until it links a Ready or Reset Machine. Credentials are
 treated as write-only, and the UI identifies measured-boot approval and
 physical reconciliation as out-of-band controller work rather than simulated
@@ -211,8 +227,7 @@ npm run demo:onboarding
 The walkthrough creates every resource in the reconstructed core flow without
 deleting it: provider IP Block, Expected Machine and discovered Machine, Tenant
 Account, Instance Type and Machine association, compute and network
-Allocations, derived tenant IP Block, InfiniBand and NVLink partitions, FNN and
-Ethernet-virtualizer VPCs, a VPC Prefix and Subnet, raw-iPXE Operating System,
+Allocations, derived tenant IP Block, FNN and Ethernet-virtualizer VPCs, a VPC Prefix and Subnet, raw-iPXE Operating System,
 and a Ready Instance. It writes
 `artifacts/nico-onboarding-walkthrough.webm`, holds each chapter long enough for
 review, and keeps a persistent fixture disclosure visible. The fixture proves
@@ -447,6 +462,54 @@ Open **Explore → Software stack** (or `/nico-ui/#software-stack`) for an inter
 
 The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo and RMS infrastructure control; and simulation infrastructure provided by StratumSim and executable vmctl host VMs. Device-interface emulation is part of StratumSim, not a separate plane. vmctl host stand-ins are distinct from tenant VMs provided by VMaaS. The illustration explains logical responsibilities, independent of live inventory or whether all depicted services are enabled.
 
+## Booth onboarding defaults
+
+Opening a create form from **Guided onboarding** prefills editable demo values.
+Click the step, review the form, and submit; no typing is needed for the default
+path. Switch between Provider and Tenant views at the handoff and wait for
+controller readiness before continuing. The guide stays visible as resources
+converge, then opens the final Instance for inspection. The walkthrough has 13
+required steps; InfiniBand and NVLink partition creation are available on the
+Network page.
+
+**Instances → Launch instance** opens immediately with a loading indicator while
+it refreshes inventory, then displays the same editable defaults. Cancel or Escape
+closes the dialog even while loading. It supplies the next unused worker name, current
+tenant and site, capacity, operating system, and network interface. When the
+allocated instance types have no available capacity, it selects a Ready,
+healthy, unallocated machine if targeted placement is enabled. Missing resources
+still need to be supplied; opening the form does not create an instance.
+
+| Resource | Default |
+| --- | --- |
+| Provider IP Block | Next unused `10.x.0.0/16` beginning at `10.60.0.0/16`, IPv4, DatacenterOnly; skips overlapping returned blocks |
+| Expected Machine | Next unused NICo local VM lab MAC/serial/DPU identity, with the lab's factory BMC credentials |
+| Tenant invitation | Current tenant organization, falling back to the configured organization |
+| Instance Type | Capabilities from a Ready/Reset unassigned Machine at the selected Site |
+| Machine association | One eligible Machine at the Instance Type's Site |
+| Compute Allocation | Ready Instance Type, one machine |
+| Network Allocation | Ready provider root block, a child `/24` (or a smaller child for a narrower parent) |
+| VPC | Site-default virtualization and a Ready NVLink default partition when supported |
+| Address space | Ready VPC, tenant IP Block, child `/28` (adjusted for narrower parents) |
+| Operating System | `#!ipxe` followed by `exit`, returning to the host's installed OS; phone home disabled |
+| Instance | Allocated Instance Type with capacity or an eligible healthy targeted Machine, Ready VPC and OS, Subnet or FNN prefix interface (auto network for FLAT), and InfiniBand when advertised by the selected compute |
+
+Names use `dsx-demo-<resource>-<number>` and skip existing names. Dependency
+selection prefers resources just created in the walkthrough, constrained by the
+existing Site, tenant, readiness, and authorization filters. Ordinary resource
+page forms retain their existing defaults. Optional settings remain optional;
+editing a value overrides the suggestion.
+
+The host defaults match `src/dante/pkg/dsx/nico_vm/assets/nico-local/provision.sh`;
+they do not deploy new host VMs. Matching hosts, Site registration, measured-boot
+approval, and controller discovery remain deployment prerequisites. Change the
+BMC identity and credentials for other hardware. The boot-from-disk default
+matches the local VM lab's connectivity workflow; it does not install an OS or
+produce a phone-home event. Supply an installation script for that use case.
+The UI continues to use its configured live NICo API and never bypasses API
+validation or simulates readiness. Default credentials are submitted through
+the existing write-only path and are cleared before request validation.
+
 ## Included workflows
 
 - Guided provider-to-tenant onboarding in infra-controller dependency order,
@@ -471,7 +534,7 @@ The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo a
   history, related Machine/Allocation navigation, and termination.
 - Raw-iPXE Operating System registration, SSH keys, and an explicit unsupported
   state for credential inventory. Overview summarizes task runs, machine health
-  findings, and recent audit activity; Hardware provides task and firmware run
+  findings, and recent audit activity; Infrastructure provides task and firmware run
   management.
 
 ## Included interaction
@@ -503,9 +566,24 @@ to end.
 
 ## Hardware inventory and lifecycle
 
-The Hardware section covers expected racks, machines, switches and power
-shelves; observed rack/tray inventory and validation; hardware power,
-firmware and bring-up operations; and tasks, firmware runs and operation rules.
+Infrastructure is the single inventory workspace. Its Machines view combines
+expected and discovered machines in the existing searchable table. Discovery is
+reconciled using an explicit machine ID, or a unique serial within the same site
+while the API link catches up. Ambiguous records remain separate. Expected-only
+rows are labeled Expected, with discovery unverified if machine inventory failed.
+Initializing machines contribute to the lifecycle count.
+
+The same workspace contains Racks & equipment, Operations, and Registrations.
+These retain expected racks, machines, switches and power shelves; observed rack
+and tray inventory and validation; power, firmware and bring-up operations; and
+tasks, firmware runs and operation rules. There is no separate Hardware sidebar
+item. Existing `hardware` URLs continue to open these Infrastructure sections.
+
+Provider administrators at Flow-enabled, provider-owned sites also see a rack
+hardware summary and uniquely matched tray power/firmware in the machine table.
+Missing telemetry is labeled Not reported; failed collections remain unavailable
+or partial. A tenant view never supplements machines with provider tray data.
+NICo's selected RMS backend is not inferred from these fields.
 See [Hardware inventory and lifecycle](HARDWARE.md) for API paths, all editable
 parameters, authorization rules, examples, batch semantics and verification.
 
@@ -531,7 +609,7 @@ the 15-second default.
 
 Opening a resource updates the browser URL. Copy the address or use **Link to
 this resource** in a detail drawer to share it. Reload and browser Back/Forward
-restore the resource, operator perspective, and site. Hardware tabs and details
+restore the resource, operator perspective, and site. Infrastructure equipment tabs and details
 also have URLs. Links use the fragment, so they work under DANTE's `/nico-ui/`
 path or a custom proxy path without additional server routes.
 
@@ -571,8 +649,8 @@ malformed links, and missing resources display an explicit message. A missing
 resource link is retained, and background refresh can open the detail when the
 resource becomes available. Existing `#page`, `#machines/<id>`, and collection
 links such as `#instances/<id>` remain supported in the current perspective.
-The former Racks & DPUs page is part of Hardware. Existing `#racks`,
+The former Racks & DPUs and Hardware pages are part of Infrastructure. Existing `#racks`,
 `#racks/<id>`, and `#racks/rack/<id>` links, including perspective-prefixed
-`#provider/racks` and `#provider/racks/rack/<id>` forms, open the Hardware racks
+`#provider/racks` and `#provider/racks/rack/<id>` forms, open the Infrastructure racks
 tab or rack detail while preserving the requested perspective and site.
 Shared rack links use `#<perspective>/hardware/racks/<id>?site=<site-id>`.

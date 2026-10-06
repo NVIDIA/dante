@@ -80,8 +80,6 @@ const onboardingDocumentation = Object.freeze({
   "machine-association": ["assignInstanceTypes", "createMachineAssociation"],
   "compute-allocation": ["computeAllocationGuide", "createAllocation"],
   "network-allocation": ["networkAllocationGuide", "createAllocation"],
-  infiniband: ["infiniBandPartitionGuide", "createInfiniBandPartition"],
-  nvlink: ["nvLinkPartitionGuide", "createNVLinkLogicalPartition"],
   vpc: ["vpcCreationGuide", "createVPC"],
   "address-space": ["addressSpacesGuide", "createVPCPrefix", "createSubnet"],
   "operating-system": ["operatingSystemsWorkflow", "createOperatingSystem"],
@@ -156,6 +154,7 @@ test("links every onboarding step to its exact guide and API references", async 
   await openMockNICo(page, nicoApi, "provider");
   await navigateFromSidebar(page, "onboarding");
 
+  await expect(page.locator("[data-onboarding-step]")).toHaveCount(Object.keys(onboardingDocumentation).length);
   for (const [step, expectedKeys] of Object.entries(onboardingDocumentation)) {
     await expectExactDocumentation(page.locator(`[data-onboarding-step="${step}"]`), expectedKeys);
   }

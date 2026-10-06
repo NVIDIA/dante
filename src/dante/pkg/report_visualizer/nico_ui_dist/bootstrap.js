@@ -81,7 +81,9 @@
         : Promise.resolve(null);
       let rawNICoResources;
       try {
-        rawNICoResources = await nicoClient.loadDashboardResources();
+        rawNICoResources = await nicoClient.loadDashboardResources({
+          canReadHardware: async (resources) => (await resolveAuthorizationRoles(resources)).some((role) => String(role).toUpperCase().endsWith("PROVIDER_ADMIN"))
+        });
       } catch (error) {
         if (!allowNICoFailure) throw error;
         const status = error.status || 0;
