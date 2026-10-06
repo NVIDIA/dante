@@ -95,10 +95,14 @@ printf '%s' "$bfb_json" | jq -e '
 expected_images='forge-dpu-agent forge-dhcp-server carbide-fmds otelcol-contrib'
 service_deadline=$(( $(date +%s) + wait_seconds ))
 for image in $expected_images; do
+  image_tag=nico-local
+  if [ "$image" = forge-dpu-agent ]; then
+    image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-nico-local}
+  fi
   found=false
   while [ "$(date +%s)" -lt "$service_deadline" ]; do
     if dpu_kube get pods -A -o json |
-      jq -e --arg image "/$image:nico-local" --argjson count "$NICO_LOCAL_HOST_COUNT" \
+      jq -e --arg image "/$image:$image_tag" --argjson count "$NICO_LOCAL_HOST_COUNT" \
         -f "$example_dir/dpu/ready-service-nodes.jq" \
         >/dev/null; then
       found=true
@@ -107,7 +111,7 @@ for image in $expected_images; do
     sleep 2
   done
   [ "$found" = true ] || {
-    echo "DPF did not make the NICo service image $image Ready on all $NICO_LOCAL_HOST_COUNT nodes" >&2
+    echo "DPF did not make the NICo service image $image:$image_tag Ready on all $NICO_LOCAL_HOST_COUNT nodes" >&2
     if ! dpu_kube get pods -A -o wide >&2; then
       echo "warning: could not collect DPF tenant pod diagnostics" >&2
     fi
