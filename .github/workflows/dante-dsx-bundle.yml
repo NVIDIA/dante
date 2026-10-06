@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Bundle suffix: 1-16 lowercase letters, digits or hyphens; start with a letter."
+        description: "Bundle tag: 1-128 letters, digits, periods, underscores or hyphens; start with a letter, digit or underscore."
         required: true
         type: string
       source_ref:
