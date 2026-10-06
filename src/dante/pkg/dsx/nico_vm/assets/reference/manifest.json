@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "b2a1cdd945d27fc6801ff7e5ca433ba1eb9499ab834909d4d307f8fae84283f5",
+  "snapshot_sha256": "c8561f297ecdc4d23843e16cd5ee0ef07371894862a6f36907328fc277703d0a",
   "files": [
     {
       "path": "LICENSE",
@@ -1370,7 +1370,7 @@
     {
       "path": "examples/nico-local-dpf/verify-dpf.sh",
       "storage": "examples/nico-local-dpf/verify-dpf.sh",
-      "sha256": "a255547aded5522d6f9041333c37c34bccc9c7106193f890658d655837fe8b25"
+      "sha256": "a554235fcdccbf7c55a1359d9fd5364844c3345b5bc5c453caae4f4ba03dbda7"
     },
     {
       "path": "examples/nico-local-dpf/verify-firmware.sh",
