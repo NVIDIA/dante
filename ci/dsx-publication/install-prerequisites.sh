@@ -173,6 +173,18 @@ install_packaging_binfmt() {
   fi
 }
 
+install_vmctl_tools() {
+  # Cross GCC only recommends the target libc headers; install them explicitly
+  # because install_packages disables recommendations and CGO needs the sysroot.
+  install_packages build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-x86-64-linux-gnu \
+    libc6-dev-arm64-cross libc6-dev-amd64-cross meson ninja-build \
+    pkg-config libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev libslirp-dev ripgrep
+  if [[ "$host_arch" == amd64 ]]; then
+    install_packages unzip qemu-utils qemu-system-x86 qemu-system-arm
+    install_packer
+  fi
+}
+
 main() {
   local mode=${1:-}
   case "$mode" in
@@ -222,12 +234,7 @@ main() {
     install_packaging_binfmt
   fi
   if [[ "$mode" == vmctl ]]; then
-    install_packages build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-x86-64-linux-gnu meson ninja-build \
-      pkg-config libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev libslirp-dev ripgrep
-    if [[ "$host_arch" == amd64 ]]; then
-      install_packages unzip qemu-utils qemu-system-x86 qemu-system-arm
-      install_packer
-    fi
+    install_vmctl_tools
   fi
   echo "Publication ${mode} prerequisites installed."
 }

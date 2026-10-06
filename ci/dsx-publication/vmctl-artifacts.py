@@ -135,8 +135,11 @@ def inventory(root, repository, tag):
         raise ValueError("Both ARM64 and AMD64 helpers are required")
     matched = set()
     for directory in sorted((root / "state/dante-helper-cache").iterdir()):
-        if not HEX.fullmatch(directory.name) or directory.is_symlink() or not directory.is_dir():
+        if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Unexpected helper cache entry")
+        # helper-cache.sh uses the complete `vm artifacts key` output as the
+        # directory name, including its sha256: prefix.
+        key = key_hex(directory.name)
         binary = directory / "binary"
         checksum = directory / "content.sha256"
         if binary.is_symlink() or checksum.is_symlink():
@@ -145,7 +148,7 @@ def inventory(root, repository, tag):
         if checksum.read_text().strip() != digest or digest not in outputs:
             raise ValueError("Helper cache entry does not match a verified executable")
         matched.add(digest)
-        add("helpers", directory.name, executables=outputs[digest])
+        add("helpers", key, executables=outputs[digest])
     if matched != set(outputs):
         raise ValueError("Some helpers have no published cache artifact")
     add("cli", (root / "reports/cli-key").read_text().strip(), name="vm", platform="linux/" + host_arch, executable=cli, executables=cli_outputs)

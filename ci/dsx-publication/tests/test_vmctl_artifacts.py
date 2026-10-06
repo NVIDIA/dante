@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ MANIFEST = b'{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.
 DIGEST = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 
 
-def fixture(root, architecture="arm64"):
+def fixture(root, architecture="arm64", key_prefix="sha256:"):
     (root / "reports").mkdir(parents=True)
     (root / "state/dante-helper-cache").mkdir(parents=True)
     executables = []
@@ -34,7 +35,7 @@ def fixture(root, architecture="arm64"):
         digest = hashlib.sha256(content).hexdigest()
         executables.append({"path": "bin/" + name, "architecture": arch, "sha256": digest})
         if name not in ("vm", "vm-library"):
-            entry = root / "state/dante-helper-cache" / digest
+            entry = root / "state/dante-helper-cache" / (key_prefix + digest)
             entry.mkdir()
             (entry / "binary").write_bytes(content)
             (entry / "content.sha256").write_text(digest + "\n")
@@ -87,6 +88,49 @@ class InventoryTests(unittest.TestCase):
             self.assertLessEqual(len(second["reference"].rsplit(":", 1)[1]), 128)
             self.assertNotEqual(second["reference"], third["reference"])
         self.assertEqual(len({entry["reference"] for entry in long}), len(long))
+
+    def test_accepts_prefixed_and_bare_helper_cache_input_keys(self):
+        inventories = []
+        for prefix in ("sha256:", ""):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture(root, key_prefix=prefix)
+                helpers = [entry for entry in publisher.inventory(root, REPOSITORY, "test") if entry["kind"] == "helpers"]
+                self.assertEqual(len(helpers), 2)
+                inventories.append({entry["canonical_reference"] for entry in helpers})
+        self.assertEqual(inventories[0], inventories[1])
+
+    def test_rejects_malformed_helper_cache_keys(self):
+        for key in ("sha512:" + "a" * 64, "sha256:" + "a" * 63, "sha256:" + "A" * 64, ".build.stage"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture(root)
+                (root / "state/dante-helper-cache" / key).mkdir()
+                with self.assertRaisesRegex(ValueError, "SHA-256 input key"):
+                    publisher.inventory(root, REPOSITORY, "test")
+
+    def test_rejects_helper_cache_symlinks_and_regular_files(self):
+        for kind in ("symlink", "file"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture(root)
+                cache = root / "state/dante-helper-cache"
+                extra = cache / ("sha256:" + "f" * 64)
+                if kind == "symlink":
+                    extra.symlink_to(next(cache.iterdir()), target_is_directory=True)
+                else:
+                    extra.write_bytes(b"not a directory")
+                with self.assertRaisesRegex(ValueError, "Unexpected helper cache entry"):
+                    publisher.inventory(root, REPOSITORY, "test")
+
+    def test_rejects_duplicate_normalized_helper_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            entry = next((root / "state/dante-helper-cache").iterdir())
+            shutil.copytree(entry, entry.with_name(entry.name.removeprefix("sha256:")))
+            with self.assertRaisesRegex(ValueError, "Duplicate vmctl artifact reference"):
+                publisher.inventory(root, REPOSITORY, "test")
 
     def test_native_amd64_report_contains_amd64_devices_cli_and_qemu(self):
         with tempfile.TemporaryDirectory() as directory:

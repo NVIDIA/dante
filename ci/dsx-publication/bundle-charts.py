@@ -97,11 +97,15 @@ def repack(archive, destination, name, original_version, version):
                     or (member.isfile() and len(parts) < 2)):
                 raise ValueError(f"Unsafe chart archive member: {member.name}")
             normalized = "/".join(parts)
-            if normalized in entries:
-                raise ValueError(f"Duplicate chart archive member: {member.name}")
             data = source.extractfile(member).read() if member.isfile() else b""
             mode = 0o755 if member.isdir() or member.mode & 0o111 else 0o644
-            entries[normalized] = (member.isdir(), mode, data)
+            entry = (member.isdir(), mode, data)
+            # Some upstream Helm packages repeat identical vendored files.
+            # Deduplicate their normalized representation without choosing
+            # between conflicting content, file types or executable modes.
+            if normalized in entries and entries[normalized] != entry:
+                raise ValueError(f"Conflicting duplicate chart archive member: {member.name}")
+            entries[normalized] = entry
     metadata = name + "/Chart.yaml"
     if metadata not in entries or entries[metadata][0]:
         raise ValueError("Chart archive is missing root Chart.yaml")
