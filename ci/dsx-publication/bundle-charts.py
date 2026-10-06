@@ -6,6 +6,7 @@
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -18,7 +19,9 @@ import tarfile
 import yaml
 
 
-BUNDLE_TAG = re.compile(r"[a-z][a-z0-9-]{0,15}\Z")
+_tag_spec = importlib.util.spec_from_file_location("bundle_tags", Path(__file__).with_name("bundle-tags.py"))
+TAGS = importlib.util.module_from_spec(_tag_spec)
+_tag_spec.loader.exec_module(TAGS)
 REPOSITORY = re.compile(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\Z")
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -30,18 +33,31 @@ CHART_MEDIA_TYPE = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
 CONFIG_MEDIA_TYPE = "application/vnd.cncf.helm.config.v1+json"
 
 
-def suffixed_version(version, tag):
-    if not isinstance(tag, str) or not BUNDLE_TAG.fullmatch(tag):
-        raise ValueError("Bundle tag must be 1-16 lowercase letters, digits or hyphens, starting with a letter")
+def semver(version):
     match = SEMVER.fullmatch(version) if isinstance(version, str) else None
     if not match or any(part.isdigit() and len(part) > 1 and part.startswith("0")
                         for part in (match[4] or "").split(".")):
+        return None
+    return match
+
+
+def suffixed_version(version, tag):
+    TAGS.validate_tag(tag)
+    match = semver(version)
+    if not match:
         raise ValueError(f"Chart version is not SemVer: {version}")
     base, separator, metadata = version.partition("+")
     result = base + "-" + tag + (separator + metadata if separator else "")
-    if len(result) > 128:
-        raise ValueError("Bundle suffix makes the chart OCI tag longer than 128 characters")
-    return result
+    if semver(result) and len(result) <= 128:
+        return result
+    # OCI permits user tags that cannot be SemVer prerelease identifiers. Keep
+    # the readable version core and bind its complete original identity in the
+    # digest, including prerelease and build metadata discarded by this fallback.
+    core = ("v" if version.startswith("v") else "") + ".".join(match.group(1, 2, 3))
+    suffix = "-b" + TAGS.component_digest(version, tag)
+    if len(core) + len(suffix) > 128:
+        core = "0.0.0"
+    return core + suffix
 
 
 def rewrite_metadata(content, name, original_version, version):

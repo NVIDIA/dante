@@ -18,14 +18,15 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _spec = importlib.util.spec_from_file_location("native_cache", Path(__file__).with_name("docker-native-cache.py"))
 _cache = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_cache)
+_tag_spec = importlib.util.spec_from_file_location("bundle_tags", Path(__file__).with_name("bundle-tags.py"))
+TAGS = importlib.util.module_from_spec(_tag_spec)
+_tag_spec.loader.exec_module(TAGS)
 
 
 def validate(repository, tag):
     if not re.fullmatch(r"nvcr\.io/[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)?", repository):
         raise ValueError("Select an NGC organization or organization/team repository")
-    # inputs-<64 hex>-<suffix> must fit the OCI tag length limit.
-    if not re.fullmatch(r"[a-z][a-z0-9-]{0,15}", tag):
-        raise ValueError("Bundle tag must contain 1-16 lowercase letters, digits or hyphens, starting with a letter")
+    TAGS.validate_tag(tag)
 
 
 def key_hex(value):
@@ -89,9 +90,12 @@ def inventory(root, repository, tag):
     result = []
 
     def add(kind, key, **fields):
-        canonical = f"{repository}/vmctl-{kind}:inputs-{key_hex(key)}"
+        name = f"{repository}/vmctl-{kind}"
+        original_tag = "inputs-" + key_hex(key)
+        canonical = name + ":" + original_tag
         result.append({"kind": kind, "input_key": "sha256:" + key_hex(key),
-                       "canonical_reference": canonical, "reference": canonical + "-" + tag, **fields})
+                       "canonical_reference": canonical,
+                       "reference": name + ":" + TAGS.image_tag(original_tag, tag), **fields})
 
     devices = build.get("devices", [])
     if len(devices) != 2:
@@ -182,7 +186,8 @@ class Registry:
             # Match that exact reference and operation; a generic "not found"
             # could instead be a missing credential helper or another failure.
             missing = f'failed to fetch the content of "{reference}": {reference}: not found'
-            if message.strip().removeprefix("Error: ") == missing or _cache.confirmed_missing(message):
+            missing_messages = {prefix + missing for prefix in ("", "Error: ", "Error response from registry: ")}
+            if message.strip() in missing_messages or _cache.confirmed_missing(message):
                 return None
             raise RuntimeError(f"Cannot inspect vmctl artifact {reference}: {message.strip()}")
         if json.loads(result.stdout).get("schemaVersion") != 2:

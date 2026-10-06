@@ -56,9 +56,10 @@ def fixture(root, architecture="arm64"):
 
 class InventoryTests(unittest.TestCase):
     def test_validates_ngc_namespace_and_bundle_suffix(self):
-        publisher.validate(REPOSITORY, "release-42")
+        for tag in ("release-42", "gg-test-1.0.0", "1.0.0", "CAPS", "Release_1", "_test", "x" * 128):
+            publisher.validate(REPOSITORY, tag)
         for repository, tag in (("docker.io/org/team", "test"), (REPOSITORY + "/nested", "test"),
-                                (REPOSITORY, "x" * 17), (REPOSITORY, "$(touch bad)"), (REPOSITORY, "CAPS")):
+                                (REPOSITORY, "x" * 129), (REPOSITORY, "$(touch bad)"), (REPOSITORY, "a/b")):
             with self.subTest(repository=repository, tag=tag), self.assertRaises(ValueError):
                 publisher.validate(repository, tag)
 
@@ -71,6 +72,21 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(all(entry["reference"] == entry["canonical_reference"] + "-test" for entry in entries))
         self.assertEqual({e["executables"][0]["architecture"] for e in entries if e["kind"] == "helpers"}, {"arm64", "amd64"})
         self.assertTrue(all(len(entry["input_key"]) == 71 for entry in entries))
+
+    def test_dotted_and_long_bundle_tags_preserve_native_cache_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            dotted = publisher.inventory(root, REPOSITORY, "gg-test-1.0.0")
+            long = publisher.inventory(root, REPOSITORY, "Release_" + "a" * 120)
+            other = publisher.inventory(root, REPOSITORY, "Release_" + "a" * 119 + "b")
+        for first, second, third in zip(dotted, long, other):
+            self.assertEqual(first["canonical_reference"], second["canonical_reference"])
+            self.assertEqual(first["input_key"], second["input_key"])
+            self.assertEqual(first["reference"], first["canonical_reference"] + "-gg-test-1.0.0")
+            self.assertLessEqual(len(second["reference"].rsplit(":", 1)[1]), 128)
+            self.assertNotEqual(second["reference"], third["reference"])
+        self.assertEqual(len({entry["reference"] for entry in long}), len(long))
 
     def test_native_amd64_report_contains_amd64_devices_cli_and_qemu(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -146,12 +162,31 @@ class RegistryTests(unittest.TestCase):
 
     def test_recognizes_oras_manifest_404_but_not_other_not_found_errors(self):
         reference = self.entry["reference"]
-        message = f'Error: failed to fetch the content of "{reference}": {reference}: not found\n'
-        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", message.encode())):
-            self.assertIsNone(self.registry.resolve(reference))
-        with mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"Error: credential helper: not found")):
-            with self.assertRaises(RuntimeError):
-                self.registry.resolve(reference)
+        missing = f'failed to fetch the content of "{reference}": {reference}: not found'
+        for prefix in ("", "Error: ", "Error response from registry: "):
+            message = (prefix + missing + "\n").encode()
+            with self.subTest(prefix=prefix), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", message)):
+                self.assertIsNone(self.registry.resolve(reference))
+
+    def test_registry_error_prefix_does_not_hide_other_lookup_failures(self):
+        reference = self.entry["reference"]
+        other = reference + "-other"
+        failures = (
+            f'failed to fetch the content of "{other}": {reference}: not found',
+            f'failed to fetch the content of "{reference}": {other}: not found',
+            f'failed to fetch the content of "{reference}": {reference}: access denied',
+            f'failed to fetch the content of "{reference}": {reference}: connection timeout',
+            f'failed to fetch the content of "{reference}": {reference}: not found\n401 Unauthorized',
+            'credential helper: not found',
+            'open /private/config.json: no such file or directory',
+            f'failed to fetch the content of "{reference}": /private/config.json: not found',
+        )
+        for prefix in ("", "Error: ", "Error response from registry: "):
+            for failure in failures:
+                message = (prefix + failure).encode()
+                with self.subTest(message=message), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", message)):
+                    with self.assertRaises(RuntimeError):
+                        self.registry.resolve(reference)
 
     def test_copies_pinned_digest_and_verifies_alias(self):
         with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run") as run:
@@ -195,7 +230,7 @@ class RunnerTests(unittest.TestCase):
             (source / "prepare-sources.py").write_text("# source preparer marker\n")
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("run-vmctl-publication.sh", "vmctl-artifacts.py", "docker-native-cache.py"):
+            for name in ("run-vmctl-publication.sh", "vmctl-artifacts.py", "docker-native-cache.py", "bundle-tags.py"):
                 (scripts / name).write_bytes((ROOT / name).read_bytes())
             (scripts / "build-vmctl.sh").write_text('''#!/bin/bash
 [[ -z ${DSX_NVCR_KEY:-} && -z ${NGC_PERSONAL_API_KEY:-} ]] || exit 10
