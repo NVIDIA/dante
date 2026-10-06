@@ -9,12 +9,14 @@ on:
       - ci/dsx-publication/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
+      - .github/workflows/dante-dsx-bundle.yml
       - .github/workflows/dante-dsx-publication-checks.yml
   push:
     paths:
       - ci/dsx-publication/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
+      - .github/workflows/dante-dsx-bundle.yml
       - .github/workflows/dante-dsx-publication-checks.yml
   workflow_dispatch:
 
@@ -60,6 +62,7 @@ jobs:
           actionlint -color \
             .github/workflows/dante-dsx-images.yml \
             .github/workflows/dante-dsx-charts.yml \
+            .github/workflows/dante-dsx-bundle.yml \
             .github/workflows/dante-dsx-publication-checks.yml
       - name: Test publication tooling
         run: python3 -m unittest discover -s ci/dsx-publication/tests -p 'test*.py' -v

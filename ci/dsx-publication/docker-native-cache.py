@@ -111,13 +111,15 @@ class Registry:
         return verified
 
 
-def load_metadata(path, publisher=None, workflow=None, repository=None):
+def load_metadata(path, publisher=None, workflow=None, repository=None, bundle_tag=None):
     data = json.loads(Path(path).read_text())
     if data.get("version") != 1 or data.get("complete") is not True:
         raise ValueError("Native image metadata is incomplete or unsupported")
     for field, expected in (("publisher_commit", publisher), ("workflow", workflow), ("repository", repository)):
         if expected is not None and data.get(field) != expected:
             raise ValueError(f"Native image metadata has the wrong {field}")
+    if bundle_tag is not None and data.get("bundle_tag", "") != bundle_tag:
+        raise ValueError("Native image metadata has the wrong bundle_tag")
     repo = data.get("repository", "")
     if not re.fullmatch(r"nvcr\.io/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         raise ValueError("Native metadata must identify an NGC organization/team repository")
@@ -171,14 +173,14 @@ def build_selection(args):
 
 def main(args):
     if args[:1] == ["--validate"]:
-        if len(args) != 5:
-            raise ValueError("Usage: --validate METADATA PUBLISHER_SHA WORKFLOW REPOSITORY")
-        load_metadata(*args[1:])
+        if len(args) not in (5, 6):
+            raise ValueError("Usage: --validate METADATA PUBLISHER_SHA WORKFLOW REPOSITORY [BUNDLE_TAG]")
+        load_metadata(*args[1:5], args[5] if len(args) == 6 else os.environ.get("DSX_BUNDLE_TAG", ""))
         return 0
     real = os.environ["DSX_REAL_DOCKER"]
     selected = build_selection(args)
     if selected is not None:
-        _, mappings = load_metadata(os.environ["DSX_NATIVE_IMAGES"])
+        _, mappings = load_metadata(os.environ["DSX_NATIVE_IMAGES"], bundle_tag=os.environ.get("DSX_BUNDLE_TAG", ""))
         if selected in mappings:
             Registry(os.environ["DSX_NATIVE_AUTHFILE"]).restore(mappings[selected], selected)
             print(f"Using verified native amd64 image {selected}", flush=True)
