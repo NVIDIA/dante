@@ -33,7 +33,8 @@ def archive(path, entries=None, mtime=42, reverse=False):
                    "example/charts/child/Chart.yaml": b"apiVersion: v2\nname: child\nversion: 2.3.4\n",
                    "example/charts/nested-2.0.0.tgz": b"opaque dependency archive", "example/Chart.lock": b"untouched lock"}
     with tarfile.open(path, "w:gz") as result:
-        for name, data in sorted(entries.items(), reverse=reverse):
+        members = entries.items() if isinstance(entries, dict) else entries
+        for name, data in sorted(members, key=lambda item: item[0], reverse=reverse):
             member = tarfile.TarInfo(name)
             member.mtime = mtime
             member.uid = mtime
@@ -120,6 +121,47 @@ class VersionAndArchiveTests(unittest.TestCase):
                         self.assertEqual(yaml.safe_load(content)["appVersion"], "1.0")
                     else:
                         self.assertEqual(content, original[member.name])
+
+    def test_identical_duplicate_chart_members_normalize_to_the_same_package(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            unique = archive(root / "unique.tgz")
+            unique["example/charts/"] = (tarfile.DIRTYPE,)
+            archive(root / "unique.tgz", unique)
+            repeated = list(unique.items()) * 2
+            repeated.append(("example/charts", (tarfile.DIRTYPE,)))
+            archive(root / "repeated.tgz", repeated, mtime=98765, reverse=True)
+            digests = [charts.repack(root / source, root / destination, "example", VERSION, "1.2.3-demo")
+                       for source, destination in (("unique.tgz", "unique-out.tgz"), ("repeated.tgz", "repeated-out.tgz"))]
+            self.assertEqual(digests[0], digests[1])
+            self.assertEqual((root / "unique-out.tgz").read_bytes(), (root / "repeated-out.tgz").read_bytes())
+            with tarfile.open(root / "repeated-out.tgz") as result:
+                names = [member.name.rstrip("/") for member in result]
+            self.assertEqual(len(names), len(set(names)))
+            self.assertEqual(len(names), len(unique))
+
+    def test_conflicting_duplicate_members_and_unsafe_replacements_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            name = "example/charts/child/values.yaml"
+            cases = ((b"changed", 0o644, tarfile.REGTYPE, "Conflicting duplicate"),
+                     (b"original", 0o755, tarfile.REGTYPE, "Conflicting duplicate"),
+                     (b"", 0o755, tarfile.DIRTYPE, "Conflicting duplicate"),
+                     (b"", 0o644, tarfile.SYMTYPE, "Unsafe"),
+                     (b"", 0o644, tarfile.LNKTYPE, "Unsafe"))
+            for data, mode, kind, error in cases:
+                with self.subTest(mode=mode, kind=kind, data=data):
+                    with tarfile.open(root / "input.tgz", "w:gz") as output:
+                        records = ((b"original", 0o644, tarfile.REGTYPE), (data, mode, kind))
+                        for content, permissions, member_type in records:
+                            member = tarfile.TarInfo(name)
+                            member.mode = permissions
+                            member.type = member_type
+                            member.size = len(content) if member.isfile() else 0
+                            output.addfile(member, io.BytesIO(content) if member.isfile() else None)
+                    with self.assertRaisesRegex(ValueError, error):
+                        charts.repack(root / "input.tgz", root / "output.tgz", "example", VERSION, "1.2.3-demo")
+                    self.assertFalse((root / "output.tgz").exists())
 
     def test_rejects_unsafe_members_and_wrong_chart_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
