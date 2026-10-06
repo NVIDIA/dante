@@ -568,6 +568,24 @@ button.resource-card:hover {
   font-size: 11px;
 }
 
+.instance-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ssh-command-dialog {
+  margin: auto;
+  padding: 0;
+  color: var(--text-color-primary);
+}
+
+.ssh-command-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

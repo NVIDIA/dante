@@ -83,6 +83,63 @@ Instance removal alone does not establish Machine readiness. Before another laun
 verify that the Machine is Ready/Reset with no Instance or Tenant assignment and
 that the retained onboarding prerequisites are ready.
 
+### Copy an instance SSH command
+
+Ready instances in Tenant view can display **Copy SSH** beside Delete. Paste the
+copied command into your own terminal. If clipboard access is unavailable, the
+UI opens a selectable command for manual copying. DANTE does not open an SSH
+connection or store guest credentials for this feature.
+
+Configure one connection profile per NICo site in the deployment's workspace
+YAML. Each command is generated from the current instance's machine association
+and that machine's live Expected Machine registration name. There are no stored
+VM names, machine IDs, instance IDs, tenant IDs, or per-instance commands.
+Registration names must match the names accepted by that deployment's `vm shell`
+helper. Guest hostnames and instance display names are not used as VM names.
+Missing or ambiguous registration links disable the action instead of guessing.
+
+```yaml
+global:
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+    nico_ui:
+      enabled: true
+      ssh_access:
+        site-id-from-nico:
+          host: operator@demo-host.example.com
+          vm_command: /opt/demo/vm
+          proxy_jump: operator@bastion.example.com
+```
+
+For a registered machine named `training-node-7`, this profile produces:
+
+```sh
+ssh -t -J operator@bastion.example.com operator@demo-host.example.com '/opt/demo/vm shell training-node-7'
+```
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `nico_ui.ssh_access` | No | Connection profiles keyed by NICo site ID; defaults to none. |
+| `ssh_access.<site-id>.host` | Yes | SSH destination, as `user@host` or an alias in the user's SSH config. |
+| `ssh_access.<site-id>.vm_command` | No | Remote VM helper executable path; defaults to `vm` from PATH. It must support `shell <registered-machine-name>`. |
+| `ssh_access.<site-id>.proxy_jump` | No | SSH jump host or comma-separated chain, passed to `ssh -J`. |
+
+When retargeting the UI, update the deployment's SSH connection profile along
+with its NICo connection. NICo supplies machine associations and registration
+names, but does not expose the hypervisor's SSH login or helper installation
+path. A profile for one site is never reused for another site automatically.
+New or renamed registrations and replacement instances are resolved from the
+refreshed inventory without editing the profile.
+
+Connection profiles are public browser configuration, not an access-control
+mechanism. Use your terminal's SSH configuration or agent for authentication;
+never put passwords, tokens or private keys in a profile. Standalone deployments
+can set the equivalent `sshAccess` map in `config.js`, with `host`, `vmCommand`
+and `proxyJump` fields. Names and paths are shell-quoted for both SSH hops.
+
 ### Network and fabric contract
 
 Tenant administrators can create, inspect, update, and delete VPCs from the

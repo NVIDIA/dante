@@ -195,6 +195,23 @@
 
   if (browserWindow) browserWindow.NICO_V2 = true;
 
+  // Quote both the local SSH invocation and its remote shell command. Inventory
+  // names are arguments, never shell syntax; never fall back to a guest hostname.
+  function buildInstanceSSHCommand(instance, machines, accessBySite) {
+    const access = accessBySite?.[instance?.siteId];
+    if (!access || typeof access.host !== "string" || !access.host || /^-|[\s\0]/.test(access.host)) return "";
+    const machine = machines.find((item) => item.id === instance.machineId && item.siteId === instance.siteId && !item.expectedOnly);
+    const name = machine?.registration?.name;
+    if (typeof name !== "string" || !name.trim() || /^-|[\r\n\0]/.test(name)) return "";
+    if (machines.filter((item) => item.siteId === instance.siteId && item.registration?.name === name).length !== 1) return "";
+    const helper = access.vmCommand || "vm";
+    const jump = access.proxyJump || "";
+    if (typeof helper !== "string" || typeof jump !== "string" || /[\r\n\0]/.test(helper + jump)) return "";
+    const word = (value) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\"'\"'")}'`;
+    const remote = [helper, "shell", name].map(word).join(" ");
+    return ["ssh", "-t", ...(jump ? ["-J", jump] : []), access.host, remote].map(word).join(" ");
+  }
+
   function initializeNICoApplication(data, runtime = {}) {
     if (!data) {
       throw new Error("NICo UI data did not load");
@@ -1459,22 +1476,51 @@
       <div class="action-note"><strong>Required order:</strong> establish the tenant account, discover available site resources, create compute and network allocations, then verify each allocation reaches <span class="mono">Registered</span>.</div>`;
   }
 
+  function instanceSSHCommand(instance) {
+    const context = operatorContext();
+    if (runtime.dataMode !== "live" || !instance || context.activePerspective !== "tenant"
+      || !context.currentTenantId || instance.tenantId !== context.currentTenantId
+      || !hasStatus(instance.status, ["ready"]) || !instance.siteId) return "";
+    return buildInstanceSSHCommand(instance, infrastructureMachines(), runtime.sshAccess);
+  }
+
+  async function copyInstanceSSHCommand(instance, trigger) {
+    const command = instanceSSHCommand(instance);
+    if (!command) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      showToast("SSH command copied", `Paste into your terminal to connect to ${instance.name || instance.id}.`);
+    } catch {
+      if (!trigger.isConnected) return;
+      const dialog = document.createElement("dialog");
+      dialog.className = "modal-card ssh-command-dialog";
+      dialog.setAttribute("aria-labelledby", "ssh-command-title");
+      dialog.innerHTML = `<div class="modal-head"><h2 id="ssh-command-title">SSH · ${escapeHTML(instance.name || instance.id)}</h2></div><div class="modal-body"><p>Copy this command and run it in your terminal.</p><label class="form-field"><span>SSH command</span><textarea class="form-textarea mono" rows="3" readonly>${escapeHTML(command)}</textarea></label></div><div class="modal-actions"><button type="button" class="button">Close</button></div>`;
+      document.body.append(dialog);
+      dialog.querySelector("button").addEventListener("click", () => dialog.close());
+      dialog.addEventListener("close", () => { dialog.remove(); trigger.focus(); });
+      dialog.showModal();
+      dialog.querySelector("textarea").focus();
+      dialog.querySelector("textarea").select();
+    }
+  }
+
   function renderInstances() {
     const machines = new Map(infrastructureMachines().filter((machine) => !machine.expectedOnly).map((machine) => [machine.id, machine]));
     const instances = scoped("instances");
     const instanceCollection = displayState("instances", instances.length);
-    const showDelete = instances.some((instance) => canMutate("instance", "delete", instance));
+    const showActions = instances.some((instance) => canMutate("instance", "delete", instance) || instanceSSHCommand(instance));
     const rows = instances.map((instance) => {
       const machine = machines.get(instance.machineId) || byId("machines", instance.machineId);
       return {
         attrs: detailAttributes("instance", instance.id),
-        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.displayName || machine?.hostname || machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned", machine?.controllerMachineId || instance.machineId), ...(showDelete ? [canMutate("instance", "delete", instance) ? workflowButton(`Delete ${instance.name || instance.id}`, "release-instance", { id: instance.id, icon: "i-trash", iconOnly: true, className: "button button-icon-danger" }) : ""] : [])]
+        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.displayName || machine?.hostname || machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned", machine?.controllerMachineId || instance.machineId), ...(showActions ? [`<div class="instance-row-actions">${instanceSSHCommand(instance) ? `<button class="button button-small" data-instance-ssh-copy="${escapeHTML(instance.id)}" aria-label="${escapeHTML(`Copy SSH command for ${instance.name || instance.id}`)}">${icon("i-terminal")}Copy SSH</button>` : ""}${canMutate("instance", "delete", instance) ? workflowButton(`Delete ${instance.name || instance.id}`, "release-instance", { id: instance.id, icon: "i-trash", iconOnly: true, className: "button button-icon-danger" }) : ""}</div>`] : [])]
       };
     });
     const launchAllowed = canMutate("instance", "create");
     const batchAction = launchAllowed ? workflowButton("Batch launch", "batch-create-instances", { className: "text-link" }) : "";
     return `${pageHeader("Instances", "Provision tenant bare-metal workloads and track OS, network, security, and lifecycle convergence.", launchAllowed ? "Launch instance" : "", "i-plus", launchAllowed ? "create-instance" : "")}
-      ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div class="${showDelete ? "instance-inventory-actions" : ""}" data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP", ...(showDelete ? ["Actions"] : [])], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, batchAction)}`;
+      ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div class="${showActions ? "instance-inventory-actions" : ""}" data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP", ...(showActions ? ["Actions"] : [])], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, batchAction)}`;
   }
 
   function renderNetwork() {
@@ -5152,6 +5198,10 @@
   }
 
   function bindPageEvents() {
+    document.querySelectorAll("[data-instance-ssh-copy]").forEach((button) => button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void copyInstanceSSHCommand(byId("instances", button.dataset.instanceSshCopy), button);
+    }));
     document.querySelectorAll("[data-detail-kind]").forEach((element) => {
       const activate = (event) => {
         if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
@@ -5312,6 +5362,7 @@
   }
 
   const application = Object.freeze({
+    buildInstanceSSHCommand,
     initialize: initializeNICoApplication,
     collectionDisplayState,
     scopeLoadWarnings,
