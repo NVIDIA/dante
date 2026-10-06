@@ -54,6 +54,20 @@ install_packages git curl
         self.assertNotIn(" curl git", result.stdout)
         self.assertNotIn("install --yes --no-upgrade --no-install-recommends git", result.stdout)
 
+    def test_vmctl_cross_compilers_include_both_target_libc_development_packages(self):
+        for architecture in ("amd64", "arm64"):
+            with self.subTest(architecture=architecture):
+                result = self.shell("install-prerequisites.sh", """
+install_packages() { printf '%s\\n' "$@"; }
+install_packer() { printf 'pinned-packer\\n'; }
+install_vmctl_tools
+""", env={"host_arch": architecture})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                packages = set(result.stdout.splitlines())
+                self.assertTrue({"gcc-aarch64-linux-gnu", "gcc-x86-64-linux-gnu",
+                                 "libc6-dev-arm64-cross", "libc6-dev-amd64-cross"} <= packages)
+                self.assertEqual("pinned-packer" in packages, architecture == "amd64")
+
     def test_working_docker_is_not_reinstalled_or_restarted(self):
         result = self.shell("install-prerequisites.sh", """
 runner_user=builder
