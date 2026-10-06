@@ -198,7 +198,7 @@ esac
 		}
 	}
 	script.WriteString("helm " + strings.Join(helmArgs, " ") + "\n")
-	if _, err := c.remoteScript(c.withRemoteKubeconfig(script.String()), env); err != nil {
+	if err := c.runBashWithEnv("", script.String(), env); err != nil {
 		return PhaseResult{}, fmt.Errorf("deploy NICo Helm chart on remote host: %w", err)
 	}
 	return PhaseResult{

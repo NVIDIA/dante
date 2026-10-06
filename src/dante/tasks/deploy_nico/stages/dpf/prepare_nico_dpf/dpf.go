@@ -15,6 +15,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
+	runtimeimagetypes "github.com/nvidia/dante/src/dante/pkg/dsx/runtimeimages/types"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf/types"
@@ -31,6 +32,10 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	}
 	req, err = normalizePrepareConfig(req)
 	if err != nil {
+		return err
+	}
+	req.RuntimeImages = t.workflowConf.Global.RuntimeImages
+	if err := req.RuntimeImages.Validate(); err != nil {
 		return err
 	}
 	ssh, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
@@ -125,21 +130,22 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 }
 
 type prepareConfig struct {
-	BMC                   nico_vm.BMCSourceConfig `json:"bmc"`
-	MFTARM64PackagePath   string                  `json:"mft_arm64_package_path"`
-	MFTHostPackagePath    string                  `json:"mft_host_package_path"`
-	WorkingDirectory      string                  `json:"working_directory"`
-	SourcePath            string                  `json:"source_path"`
-	KubeconfigPath        string                  `json:"kubeconfig_path"`
-	KubectlPath           string                  `json:"kubectl_path"`
-	Registry              string                  `json:"registry"`
-	ImageTag              string                  `json:"image_tag"`
-	ChartVersion          string                  `json:"chart_version"`
-	ScoutBinaryPath       string                  `json:"scout_binary_path"`
-	HostPXEArtifactImage  string                  `json:"host_pxe_artifact_image"`
-	PXEArtifactBaseImage  string                  `json:"pxe_artifact_base_image"`
-	CNIArtifactsDirectory string                  `json:"cni_artifacts_directory"`
-	PodCIDR               string                  `json:"pod_cidr"`
+	RuntimeImages         runtimeimagetypes.Config `json:"runtime_images"`
+	BMC                   nico_vm.BMCSourceConfig  `json:"bmc"`
+	MFTARM64PackagePath   string                   `json:"mft_arm64_package_path"`
+	MFTHostPackagePath    string                   `json:"mft_host_package_path"`
+	WorkingDirectory      string                   `json:"working_directory"`
+	SourcePath            string                   `json:"source_path"`
+	KubeconfigPath        string                   `json:"kubeconfig_path"`
+	KubectlPath           string                   `json:"kubectl_path"`
+	Registry              string                   `json:"registry"`
+	ImageTag              string                   `json:"image_tag"`
+	ChartVersion          string                   `json:"chart_version"`
+	ScoutBinaryPath       string                   `json:"scout_binary_path"`
+	HostPXEArtifactImage  string                   `json:"host_pxe_artifact_image"`
+	PXEArtifactBaseImage  string                   `json:"pxe_artifact_base_image"`
+	CNIArtifactsDirectory string                   `json:"cni_artifacts_directory"`
+	PodCIDR               string                   `json:"pod_cidr"`
 }
 
 var registryPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$`)

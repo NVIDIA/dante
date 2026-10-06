@@ -73,7 +73,7 @@ func (t stage) run(prior *stages.Results) error {
 			closeSSH()
 		}
 	}()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithRuntimeImages(t.workflowConf.Global.RuntimeImages)
 	retainSSH, err = validation.Restore(t.workflowConf, prior.Workflow, sshClient, closeSSH)
 	if err != nil {
 		return err

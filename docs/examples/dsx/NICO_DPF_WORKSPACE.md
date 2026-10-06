@@ -190,8 +190,10 @@ VM images and `/home/username1/nico/vm/dpf/cache`. DPF stores downloaded mkosi
 packages and build artifacts there, so recreating `dpf/runtime` preserves them.
 Changed inputs select a separate artifact directory while retaining package
 downloads. Preparation migrates an older runtime's cache after cleanup.
-Completed CNI packages are republished; the PXE builder and image exports still
-run. The generated DPF teardown skips the `uninstall-nico-vm-prereqs` stage.
+Completed CNI packages are republished. With `image_registry.repository`
+configured, PXE preparation checks matching builder, static and final artifacts
+and builds confirmed misses. Input and export verification still run on cache
+hits. The generated DPF teardown skips the `uninstall-nico-vm-prereqs` stage.
 To remove these caches after DPF teardown, run `destroy-nico` again with
 `uninstall-nico-vm-prereqs.skip: false` and
 `uninstall-nico-vm-prereqs.remove_vm_dir: true`, for example through a
@@ -210,3 +212,10 @@ For local dry-run validation, use a copy of each generated YAML with
 `global.visualizer.enabled: true`, and `tofu.iac_directory` set to the absolute
 path of this checkout's `iac` directory. Dry-run checks stage/result flow; live
 DPF readiness requires deployment on the selected target.
+
+When measuring deployment time, record retained native QEMU/compiler, Docker,
+containerd and OS caches. A run on a prepared host measures that warm-host
+configuration; it does not measure initial host provisioning. Report preparation
+and repairs separately from an uninterrupted deployment. A whole-deployment
+speedup requires a successful source-build baseline with comparable scope and
+host state; cache availability alone does not establish that speedup.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+	runtimeimagetypes "github.com/nvidia/dante/src/dante/pkg/dsx/runtimeimages/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,6 +23,7 @@ import (
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
 type Client struct {
+	runtimeImages  runtimeimagetypes.Config
 	helperPodImage nicotypes.HelperPodImage
 	chartRegistry  charttypes.Config
 	kubeconfigPath string
@@ -183,6 +185,9 @@ func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, erro
 // DeployChart performs an idempotent Helm install-or-upgrade.
 func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 	if c.remote {
+		return c.deployChartRemote(req)
+	}
+	if c.runtimeImages.Enabled() {
 		return c.deployChartRemote(req)
 	}
 	chartPath, err := filepath.Abs(strings.TrimSpace(req.ChartPath))

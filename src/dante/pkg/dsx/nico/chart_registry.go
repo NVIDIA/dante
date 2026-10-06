@@ -23,7 +23,8 @@ func (c Client) WithoutChartRegistry() Client {
 
 func (c Client) wrapChartScript(script string, env map[string]string) (string, map[string]string, error) {
 	if strings.Contains(script, "DANTE_CHART_HELPER_PY") {
-		return script, env, nil
+		wrapped, err := c.wrapRuntimeImages(script)
+		return wrapped, env, err
 	}
 	wrapped, extra, err := chartcache.WrapScript(script, c.chartRegistry)
 	if err != nil {
@@ -43,5 +44,6 @@ func (c Client) wrapChartScript(script string, env map[string]string) (string, m
 			}
 		}
 	}
-	return wrapped, merged, nil
+	wrapped, err = c.wrapRuntimeImages(wrapped)
+	return wrapped, merged, err
 }

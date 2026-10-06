@@ -19,7 +19,14 @@ export DANTE_DPF_RUNTIME=$runtime
 test -f "$runtime/deployed"
 export NICO_LOCAL_OVS_CNI_IMAGE
 NICO_LOCAL_OVS_CNI_IMAGE=$(<"$runtime/cni/cni-cluster.ref")
-bash "$adapter/wait.sh"
-"$example/verify-dpf.sh"
-"$example/verify.sh"
-touch "$runtime/provisioned"
+case ${DANTE_DPF_OBSERVATION_PHASE:?} in
+  wait)
+    bash "$adapter/wait.sh"
+    ;;
+  verify)
+    "$example/verify-dpf.sh"
+    "$example/verify.sh"
+    touch "$runtime/provisioned"
+    ;;
+  *) echo 'invalid DPF observation phase' >&2; exit 1 ;;
+esac

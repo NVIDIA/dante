@@ -53,7 +53,7 @@ func (t stage) run(prior *stages.Results) error {
 			}
 		}
 	}
-	result, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).CollectDiagnostics(nico.DiagnosticsRequest{
+	result, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithRuntimeImages(t.workflowConf.Global.RuntimeImages).CollectDiagnostics(nico.DiagnosticsRequest{
 		Namespaces:    t.conf.Namespaces,
 		TailLines:     t.conf.TailLines,
 		FollowSeconds: t.conf.FollowSeconds,

@@ -36,3 +36,32 @@ func TestUpstreamForbiddenIsTypedAndDistinctFromCacheMiss(t *testing.T) {
 		t.Fatalf("expected typed upstream refusal, got %v", err)
 	}
 }
+
+func TestWrapperPreservesCallerPermissionsAndProtectsCredentials(t *testing.T) {
+	directory := t.TempDir()
+	script, _, err := wrapScript("printf '%s' \"$DANTE_CHART_WORK\" > work-path\nprintf payload > caller-output\nmkdir caller-directory\ncp -p \"$DANTE_CHART_HELPER\" helper-copy\n", types.Config{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("bash", "-c", "umask 022\nhelm() { :; };\n"+script)
+	command.Dir = directory
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("chart wrapper: %v\n%s", err, output)
+	}
+	for name, permissions := range map[string]os.FileMode{"caller-output": 0644, "caller-directory": 0755, "helper-copy": 0600} {
+		info, err := os.Stat(filepath.Join(directory, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != permissions {
+			t.Errorf("%s permissions = %o, want %o", name, info.Mode().Perm(), permissions)
+		}
+	}
+	work, err := os.ReadFile(filepath.Join(directory, "work-path"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(string(work)); !os.IsNotExist(err) {
+		t.Fatalf("temporary chart helper directory was not removed: %v", err)
+	}
+}

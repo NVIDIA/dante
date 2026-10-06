@@ -86,6 +86,7 @@ func wrapScript(script string, config types.Config, force bool) (string, map[str
 	}
 	wrapped := `set +x
 set -eu
+dante_chart_original_umask=$(umask)
 umask 077
 dante_chart_work=$(mktemp -d "${TMPDIR:-/tmp}/dante-charts.XXXXXXXX")
 trap 'rm -rf -- "$dante_chart_work"' EXIT
@@ -115,6 +116,7 @@ fi
 unset DANTE_CHART_NGC_KEY DANTE_CHART_SOURCE_KEYS
 export PATH="$dante_chart_work/bin:$PATH"
 export HELMFILE_HELM_BINARY="$dante_chart_work/bin/helm"
+umask "$dante_chart_original_umask"
 (
 ` + script + `
 )

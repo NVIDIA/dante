@@ -44,7 +44,8 @@ fi
 # The VM runtime rejects per-machine removal of stack-owned guests. Remove
 # the prepared stack before withdrawing its externally owned network exports.
 if [[ -f $runtime/stack-owned ]]; then
-  sudo -n "$VM_BIN" --state-dir "$VM_STATE_DIR" stack down --force -f "$example/vm.yaml"
+  # QEMU's runtime belongs to this user and needs the existing user session.
+  "$VM_BIN" --state-dir "$VM_STATE_DIR" stack down --force -f "$example/vm.yaml"
 fi
 bash "$adapter/networks.sh" destroy
 sudo -n python3 "$adapter/bootstrap_auth.py" "$runtime" destroy

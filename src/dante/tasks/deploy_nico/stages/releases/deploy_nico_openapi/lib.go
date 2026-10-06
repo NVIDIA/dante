@@ -50,7 +50,7 @@ func (t stage) run(prior *stages.Results) error {
 	if err != nil {
 		return err
 	}
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithRuntimeImages(t.workflowConf.Global.RuntimeImages)
 	nico.StopRetainedEndpointTunnelCleanup("nico-openapi")
 	deployed, err := client.DeployOpenAPI(nico.OpenAPIRequest{
 		SourcePath: t.conf.SourcePath, SpecPath: t.conf.SpecPath,

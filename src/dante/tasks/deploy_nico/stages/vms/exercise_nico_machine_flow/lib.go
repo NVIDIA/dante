@@ -78,7 +78,7 @@ func (t stage) run(prior *stages.Results) error {
 		return t.finish(prior, newResult(resolved), err)
 	}
 	defer closeSSH()
-	remoteNICo := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	remoteNICo := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithRuntimeImages(t.workflowConf.Global.RuntimeImages)
 	if len(resolved.topology) == 0 {
 		result := newResult(resolved)
 		if err := enableSiteExplorerMachineCreation(context.Background(), remoteNICo); err != nil {
@@ -125,8 +125,13 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	vmClient := nico_vm.NewClient(sshClient)
 	result, err = t.runMachineFlow(
-		context.Background(), result, session, vmClient, func(workingDirectory string) error {
-			return observeDPF(sshClient, workingDirectory)
+		context.Background(), result, session, vmClient, &dpfObservationCallbacks{
+			wait: func(workingDirectory string) error {
+				return observeDPF(sshClient, workingDirectory, "wait")
+			},
+			verify: func(workingDirectory string) error {
+				return observeDPF(sshClient, workingDirectory, "verify")
+			},
 		}, resolved.topology,
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
@@ -189,6 +194,12 @@ func (t stage) resolveInputs(prior *stages.Results) (resolvedInputs, error) {
 			if host.ForceInjected {
 				continue
 			}
+			if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+				// Match deployDPF when resuming without replaying VM setup.
+				host.HostName = strings.Replace(host.HostName, "nico-local-", "nico-local-dpf-", 1)
+				host.DPUName = strings.Replace(host.DPUName, "nico-local-", "nico-local-dpf-", 1)
+				host.HostBMCName = strings.Replace(host.HostBMCName, "nico-local-", "nico-local-dpf-", 1)
+			}
 			resolved.topology = append(resolved.topology, host)
 		}
 	}
@@ -223,7 +234,7 @@ func (t stage) runMachineFlow(
 	result *types.Result,
 	api machineFlowSession,
 	vm machineFlowVM,
-	observeDPF func(string) error,
+	observeDPF *dpfObservationCallbacks,
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,

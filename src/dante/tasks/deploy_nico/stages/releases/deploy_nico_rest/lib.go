@@ -64,7 +64,7 @@ func (t stage) run(prior *stages.Results) error {
 			closeSSH()
 		}
 	}()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithRuntimeImages(t.workflowConf.Global.RuntimeImages).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	manage := conf.Manage == nil || *conf.Manage
 	nicoUI := report_visualizer.NormalizeNICoUIConfig(t.workflowConf.Global.Visualizer.NICoUI)
 	developmentAuth := nicoUI.DevelopmentAuth.Enabled != nil && *nicoUI.DevelopmentAuth.Enabled

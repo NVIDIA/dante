@@ -86,6 +86,32 @@ def configure_native_device_image(source, stack):
         replace_checked(recipe, f'"../output/shims/{binary}"', f'"dante-{binary}"')
 
 
+def configure_native_stack_validation(source):
+    """Require the adapter's six native ToR wires and reserved admin NIC."""
+    path = source / "examples/nico-local-dpf/dpu/native-stack.jq"
+    original_sha = "11e8e3fd51cc653695fb8165cdd0727146b7b6b8b02c44bdf0efead08a2494d1"
+    old = '''    ([.nics[].network_name] | sort) ==
+      ([range(1;$count + 1) | tostring as $n | "", "b" |
+        "nico-local-dpf-uplink-" + $n + .] | sort))'''
+    native = [{"slot": slot, "network_name": f"nico-local-dpf-uplink-{number}{suffix}",
+               "mac": f"52:54:00:30:00:{number + offset:02x}"}
+              for slot, (suffix, offset, number) in enumerate(
+                  (suffix, offset, number) for suffix, offset in [("", 0), ("b", 16)]
+                  for number in range(1, 4))]
+    expected = native + [{"slot": 6, "network_name": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"}]
+    new = ('    ([.nics[] | {slot, network_name, mac}] | sort_by(.slot)) ==\n      ' +
+           json.dumps(expected, separators=(",", ":")) + ')')
+    text = path.read_text()
+    # Idempotent maintenance of an already prepared runtime must refuse any
+    # unrelated checker edits, including weakened DPU or node-count predicates.
+    original = text.replace(new, old) if text.count(new) == 1 else text
+    if hashlib.sha256(original.encode()).hexdigest() != original_sha or original.count(old) != 1:
+        raise ValueError("DPF native stack validation contract changed")
+    if text != original:
+        return
+    path.write_text(text.replace(old, new))
+
+
 def configure_device_modules(source):
     """Match device imports to the SDK embedded in DANTE's vm executable."""
     for path in source.rglob("*"):
@@ -302,6 +328,7 @@ def prepare(runtime, snapshot, config):
     # ARM virt cannot hotplug managed NICs; keep all six native DPU wires intact.
     stack["vms"]["nico-local-dpf-tor"]["nics"].append({
         "network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"})
+    configure_native_stack_validation(source)
     # DANTE's DPF enrollment profile does not deploy nested VMaaS guests.
     # Keep ordinary host KVM and the workflow-owned firmware, rather than
     # importing the standalone example's optional EL2/VMaaS prerequisites.
@@ -360,6 +387,7 @@ def prepare(runtime, snapshot, config):
         pxe_repository = pxe_repository.rsplit(":", 1)[0]
     bmc = config.get("bmc", {})
     environment.update({
+        "DANTE_RUNTIME_IMAGES_JSON":json.dumps(config.get("runtime_images", {}), sort_keys=True),
         "NICO_BMC_SOURCE_PATH":bmc.get("source_path", ""),
         "NICO_BMC_SOURCE_REPOSITORY":bmc.get("repository", ""),
         "NICO_BMC_SOURCE_REVISION":bmc.get("revision", ""),
@@ -388,6 +416,7 @@ def prepare(runtime, snapshot, config):
         "NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE":pxe_repository+":"+config["image_tag"]+"-dpf-pxe-static",
         "NICO_LOCAL_PXE_ARTIFACT_IMAGE":pxe_repository+":"+config["image_tag"]+"-dpf-pxe",
         "NICO_LOCAL_OCI_APPEND":str(runtime/"bin/oci-append"),
+        "NICO_LOCAL_INSTALLER_MEDIA":str(runtime/"bin/installer-media"),
         "NICO_LOCAL_DPU_IMAGE_AS_BFB":"true",
         "NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT":str(runtime/"install-images"),
         "NICO_LOCAL_DPU_IMAGE_METADATA_DIR":str(runtime/"install-images/dpu"),

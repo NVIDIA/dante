@@ -25,8 +25,12 @@ class PXEPermissions(unittest.TestCase):
         self.source = self.root / "source"
         self.usr = self.source / "pxe/mkosi.profiles/qcow-imager-aarch64/mkosi.skeleton/usr"
         self.usr.mkdir(parents=True)
+        # The caller may use umask 002, which would already produce 0775.
+        # Give the permission-change assertion a deterministic starting mode.
+        self.usr.chmod(0o755)
         self.file = self.usr / "fixture"
         self.file.write_text("public source\n")
+        self.file.chmod(0o644)
         self.assets = self.root / "assets"
         self.assets.mkdir()
         self.scout = self.root / "scout"

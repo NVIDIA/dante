@@ -26,6 +26,60 @@ immediately. The installer and earlier releases are not replayed. Both local
 and remote execution use the same wrapper; dry-run records it through the
 command/SSH clients without execution.
 
+## Runtime image mirrors
+
+NICo deployment stages consume optional `global.runtime_images` selections.
+An empty mapping preserves the upstream image references and installation path.
+Configured mappings replace exact image references, including Docker Hub short
+names, before Helm or kubectl applies the desired resources. Ordinary Pods,
+init containers, Temporal dependencies, embedded local-path helper Pods, and
+NICo bootstrap manifests use the same mapping. Helm hooks are transformed in a
+private temporary chart copy because Helm excludes hooks from post-rendering.
+An existing post-renderer still runs before runtime image selection. Original
+source checkouts and cached charts are unchanged.
+
+| Parameter | Required when configured | Description |
+| --- | --- | --- |
+| `global.runtime_images.images` | Yes | Map of source image references to destination references with explicit tags or digests. Unlisted images retain their original references. |
+| `global.runtime_images.architecture` | Yes | Target Kubernetes node architecture, `arm64` or `amd64`. Image publication must provide this architecture. |
+| `global.runtime_images.pull_secret_name` | Yes | Existing registry pull Secret in every affected namespace, including namespaces containing install hooks. |
+
+```yaml
+global:
+  runtime_images:
+    architecture: arm64
+    pull_secret_name: runtime-registry
+    images:
+      docker.io/library/adminer:4.8.1: nvcr.io/your-org/your-team/adminer:4.8.1-arm64
+      docker.io/library/busybox:latest: nvcr.io/your-org/your-team/busybox:pinned-arm64
+```
+
+Create namespaces and the named pull Secret before deployment starts; the
+mapping does not contain credentials or create Secrets.
+Secrets should scope registry authentication to the destination namespace
+(for example, `nvcr.io/your-org/your-team`), so those credentials do not shadow
+unrelated public or separately authenticated images on the same registry.
+The client checks the target cluster architecture and secret availability, merges pull credentials
+without removing existing entries, and constrains rendered Pods to the selected
+architecture. Unsupported hook layouts stop before Helm applies the release.
+
+For the pinned DPF v26.4.0 integration, configured NVIPAM, kube-state-metrics,
+and Kamaji controller defaults become maintained `DPFOperatorConfig` fields.
+The derived DPF system image must also contain the selected control-plane and
+init-container defaults; mirroring an unchanged DPF system image alone does
+not change those embedded defaults. DANTE creates the dedicated
+`dante-dpf-control-plane` ServiceAccount before the operator configuration and
+refuses to replace an unmanaged account with that name. It preserves additional
+pull Secrets on an account previously managed by DANTE.
+
+The local DPF adapter persists these selections for its DNS Deployment and
+renders the installed MicroK8s Multus addon into an owned desired manifest on
+every prepare. It validates the known Multus manifest identity and images,
+without changing installed snap addon files. These selections do not configure
+NKE worker images or arbitrary workloads outside the NICo deployment stages.
+
+## Lifecycle API operations
+
 Lifecycle API requests validate their routes against the OpenAPI document and
 Git revision loaded from the deployed NICo checkout, then use the private NICo
 REST and Keycloak forwards. Client secrets and bearer tokens are held only for

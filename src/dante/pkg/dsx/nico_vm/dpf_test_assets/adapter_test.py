@@ -4,6 +4,7 @@
 import copy
 import importlib.util
 import http.server
+import io
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import re
 import subprocess
 import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import tomllib
@@ -231,6 +233,73 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             with self.assertRaises(ValueError):
                 module("configure").configure_native_device_image(source, broken)
 
+    def test_native_stack_validation_requires_exact_reserved_admin_attachment(self):
+        original = SNAPSHOT/"examples/nico-local-dpf/dpu/native-stack.jq"
+        before = original.read_bytes()
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/"source"
+        example = source/"examples/nico-local-dpf"
+        stack = yaml.safe_load((example/"vm.yaml").read_text())
+        machines = {"machines": [{"name": name, "nics": [
+            {"slot": slot, "network_name": nic["network"], "mac": nic["mac"]}
+            for slot, nic in enumerate(vm["nics"])]} for name, vm in stack["vms"].items()]}
+        tor = next(i for i, vm in enumerate(machines["machines"]) if vm["name"] == "nico-local-dpf-tor")
+        dpu = next(i for i, vm in enumerate(machines["machines"]) if vm["name"] == "nico-local-dpf-dpu-2")
+
+        def check(path, value):
+            return subprocess.run(["jq", "-e", "--argjson", "allow_empty", "false", "--argjson", "count", "3", "-f", str(path)],
+                                  input=json.dumps(value), capture_output=True, text=True, timeout=5)
+
+        # Reproduce the old rejection with the actual rendered seven-NIC ToR.
+        self.assertEqual(check(original, machines).returncode, 1)
+        checker = example/"dpu/native-stack.jq"
+        result = check(checker, machines)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(original.read_bytes(), before)
+        before_reapply = checker.read_bytes(), checker.stat().st_mtime_ns
+        module("configure").configure_native_stack_validation(source)
+        self.assertEqual((checker.read_bytes(), checker.stat().st_mtime_ns), before_reapply)
+        shuffled = copy.deepcopy(machines)
+        shuffled["machines"][tor]["nics"].reverse()
+        self.assertEqual(check(checker, shuffled).returncode, 0)
+
+        for label, mutate in [
+                ("missing-admin", lambda v: v[tor]["nics"].pop()),
+                ("duplicate-admin", lambda v: v[tor]["nics"].append(copy.deepcopy(v[tor]["nics"][-1]))),
+                ("wrong-admin-mac", lambda v: v[tor]["nics"][-1].update(mac="52:54:00:30:00:ff")),
+                ("wrong-admin-network", lambda v: v[tor]["nics"][-1].update(network_name="foreign-admin")),
+                ("wrong-admin-slot", lambda v: v[tor]["nics"][-1].update(slot=7)),
+                ("missing-uplink", lambda v: v[tor]["nics"].pop(0)),
+                ("duplicate-uplink", lambda v: v[tor]["nics"].append(copy.deepcopy(v[tor]["nics"][0]))),
+                ("wrong-uplink-mac", lambda v: v[tor]["nics"][0].update(mac="52:54:00:30:00:ff")),
+                ("swapped-tor-wires", lambda v: (v[tor]["nics"][0].update(network_name="nico-local-dpf-uplink-2"), v[tor]["nics"][1].update(network_name="nico-local-dpf-uplink-1"))),
+                ("foreign-extra", lambda v: v[tor]["nics"].append({"slot":7,"network_name":"foreign","mac":"52:54:00:30:00:ff"})),
+                ("missing-dpu-wire", lambda v: v[dpu]["nics"].pop(1)),
+                ("swapped-dpu-wires", lambda v: (v[dpu]["nics"][1].update(network_name="nico-local-dpf-uplink-2b"), v[dpu]["nics"][2].update(network_name="nico-local-dpf-uplink-2"))),
+                ("missing-dpu", lambda v: v.pop(dpu)),
+                ("duplicate-dpu", lambda v: v.append(copy.deepcopy(v[dpu]))),
+        ]:
+            with self.subTest(label=label):
+                broken = copy.deepcopy(machines)
+                mutate(broken["machines"])
+                self.assertEqual(check(checker, broken).returncode, 1)
+
+    def test_native_stack_validation_refuses_changed_contract(self):
+        source = self.runtime/"source"
+        checker = source/"examples/nico-local-dpf/dpu/native-stack.jq"
+        checker.parent.mkdir(parents=True)
+        original = (SNAPSHOT/"examples/nico-local-dpf/dpu/native-stack.jq").read_text()
+        configure = module("configure")
+        for patched in [False, True]:
+            checker.write_text(original)
+            if patched:
+                configure.configure_native_stack_validation(source)
+            changed = checker.read_text().replace('$count + 1', '$count + 2', 1)
+            checker.write_text(changed)
+            with self.subTest(patched=patched), self.assertRaisesRegex(ValueError, 'native stack validation contract changed'):
+                configure.configure_native_stack_validation(source)
+            self.assertEqual(checker.read_text(), changed)
+
     def test_factory_identity_is_restored_after_runtime_directory_loss(self):
         tool = shutil.which("systemd-tmpfiles")
         if not tool:
@@ -371,7 +440,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
 
     def test_scout_uses_direct_api_port_and_restores_previous_url(self):
         state = module("k8s_state")
-        with mock.patch.dict(sys.modules, {"k8s_state": state}):
+        with mock.patch.dict(sys.modules, {"k8s_state": state, "runtime_images": module("runtime_images")}):
             dns = module("dns")
         for previous in [None, "https://previous.example:443"]:
             before = {"metadata": {"uid": "pxe-config"}, "data": {
@@ -380,14 +449,46 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             if previous is not None:
                 before["data"]["CARBIDE_API_URL"] = previous
             current = copy.deepcopy(before)
+            deployment_before = {"metadata": {"uid": "pxe-deployment"}, "spec": {
+                "strategy": {"type": "Recreate"}, "template": {"spec": {"containers": [
+                    {"name": "nico-pxe", "image": "registry/pxe:unchanged",
+                     "envFrom": [{"configMapRef": {"name": "nico-pxe-env-config"}}],
+                     "env": [{"name": "UNRELATED", "value": "preserved"}]},
+                    {"name": "sidecar", "image": "registry/sidecar:unchanged"}]}}}}
+            if previous is not None:
+                deployment_before["spec"]["template"]["spec"]["containers"][0]["env"].append({
+                    "name": "CARBIDE_API_URL", "valueFrom": {"configMapKeyRef": {
+                        "name": "nico-pxe-env-config", "key": "CARBIDE_API_URL"}}})
+            deployment = copy.deepcopy(deployment_before)
+            # Reproduce an existing envFrom Pod with the old startup value.
+            process_url = previous
             def kube(*args):
-                self.assertEqual(args[:7], ('patch', 'configmap', 'nico-pxe-env-config',
-                                           '-n', 'nico-system', '--type=merge', '-p'))
-                current["data"].update(json.loads(args[7])["data"])
+                nonlocal process_url
+                if args[:2] == ('patch', 'configmap'):
+                    self.assertEqual(args[:7], ('patch', 'configmap', 'nico-pxe-env-config',
+                                               '-n', 'nico-system', '--type=merge', '-p'))
+                    current["data"].update(json.loads(args[7])["data"])
+                elif args[:2] == ('patch', 'deployment'):
+                    self.assertEqual(args[:7], ('patch', 'deployment', 'nico-pxe',
+                                               '-n', 'nico-system', '--type=strategic', '-p'))
+                    patch = json.loads(args[7])
+                    self.assertEqual(patch, {'spec': {'template': {'spec': {'containers': [{
+                        'name': 'nico-pxe', 'env': [{'name': 'CARBIDE_API_URL',
+                        'value': 'https://carbide-api.forge:1079', 'valueFrom': None}]}]}}}})
+                    env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+                    env[:] = [entry for entry in env if entry['name'] != 'CARBIDE_API_URL'] + [{
+                        'name': 'CARBIDE_API_URL', 'value': 'https://carbide-api.forge:1079'}]
+                else:
+                    self.assertEqual(args, ('rollout', 'status', 'deployment/nico-pxe',
+                                           '-n', 'nico-system', '--timeout=5m'))
+                    process_url = deployment["spec"]["template"]["spec"]["containers"][0]["env"][-1]['value']
             with mock.patch.object(dns, "kube", side_effect=kube) as client:
                 dns.configure_scout_api()
+                first_deployment = copy.deepcopy(deployment)
                 dns.configure_scout_api()
-            self.assertEqual(client.call_count, 2)
+            self.assertEqual(process_url, "https://carbide-api.forge:1079")
+            self.assertEqual(client.call_count, 6)
+            self.assertEqual(deployment, first_deployment)
             self.assertEqual(current["data"], {**before["data"],
                              "CARBIDE_API_URL": "https://carbide-api.forge:1079"})
             current["metadata"]["resourceVersion"] = "2"
@@ -396,6 +497,19 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             self.assertEqual(restore[1]["op"], "remove" if previous is None else "replace")
             if previous is not None:
                 self.assertEqual(restore[1]["value"], previous)
+            deployment["metadata"]["resourceVersion"] = "2"
+            restore = state.restore(deployment_before, deployment, deployment)
+            self.assertEqual(restore[1]["path"], "/spec/template/spec/containers")
+            self.assertEqual(restore[1]["value"], deployment_before["spec"]["template"]["spec"]["containers"])
+            self.assertEqual(deployment['spec']['strategy'], deployment_before['spec']['strategy'])
+
+        for failed_call in range(3):
+            failure = subprocess.CalledProcessError(1, "kubectl", stderr="PXE update or rollout failed")
+            with self.subTest(failed_call=failed_call), mock.patch.object(
+                    dns, "kube", side_effect=[""] * failed_call + [failure]) as client:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    dns.configure_scout_api()
+                self.assertEqual(client.call_count, failed_call + 1)
 
     def test_agent_networking_waits_for_its_native_hbn_service(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -558,8 +672,18 @@ else: sys.exit(99)
                 for name in ["verify-dpf.sh","verify.sh"]:
                     path=example/name
                     path.write_text(f'#!/bin/sh\ntouch "{runtime}/{name}.called"\n');path.chmod(0o755)
-                result=subprocess.run(["bash",str(TASKS/"vms/exercise_nico_machine_flow/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
+                command=["bash",str(TASKS/"vms/exercise_nico_machine_flow/scripts/dpf.sh")]
+                environment={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)}
+                result=subprocess.run(command,env={**environment,"DANTE_DPF_OBSERVATION_PHASE":"wait"},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
+                self.assertFalse((runtime/"provisioned").exists())
+                for name in ["verify-dpf.sh","verify.sh"]:self.assertFalse((runtime/(name+".called")).exists())
+                if outcome==0:
+                    # Host readiness is polled between these private phases.
+                    # Verification must not replay enrollment or setup.
+                    (adapter/"wait.sh").write_text('exit 99\n')
+                    result=subprocess.run(command,env={**environment,"DANTE_DPF_OBSERVATION_PHASE":"verify"},capture_output=True,text=True,timeout=10)
+                    self.assertEqual(result.returncode,0,result.stderr)
                 self.assertEqual((runtime/"provisioned").exists(),outcome==0)
                 for name in ["verify-dpf.sh","verify.sh"]:self.assertEqual((runtime/(name+".called")).exists(),outcome==0)
 
@@ -873,12 +997,19 @@ from pathlib import Path
 tool=Path(sys.argv[0]).name
 args=sys.argv[1:]
 root=Path(os.environ['DANTE_DPF_RUNTIME'])
-if tool=='sudo': os.execvp(args[1],args[1:])
+if tool=='sudo':
+    os.environ['TEST_VIA_SUDO']='true'
+    os.environ.pop('XDG_RUNTIME_DIR',None)
+    os.environ.pop('DBUS_SESSION_BUS_ADDRESS',None)
+    os.execvp(args[1],args[1:])
 elif tool=='kubectl':
     if args[:1]==['--kubeconfig']: args=args[2:]
     if args[:2]==['get','pods']: print('{"items":[]}')
 elif tool=='iptables': sys.exit(1)
 elif tool=='vm':
+    assert 'TEST_VIA_SUDO' not in os.environ, 'stack teardown must retain the owning user'
+    assert os.environ.get('XDG_RUNTIME_DIR')==str(root/'session'), 'lost user runtime directory'
+    assert os.environ.get('DBUS_SESSION_BUS_ADDRESS')=='unix:path='+str(root/'session/bus'), 'lost user bus'
     assert args==['--state-dir',str(root/'state'),'stack','down','--force','-f',str(root/'source/examples/nico-local-dpf/vm.yaml')], args
     if os.environ['TEST_STACK_FAIL']=='true': sys.exit(2)
     (root/'stack-removed').touch()
@@ -895,6 +1026,7 @@ elif tool=='vm':
                 env = {**os.environ, "PATH":str(fake)+":"+os.environ["PATH"], "DANTE_DPF_RUNTIME":str(self.runtime),
                     "DANTE_DPF_SOURCE":str(source), "KUBECTL_BIN":str(fake/"kubectl"), "KUBECONFIG":"fixture",
                     "VM_BIN":str(fake/"vm"), "VM_STATE_DIR":str(self.runtime/"state"),
+                    "XDG_RUNTIME_DIR":str(self.runtime/"session"), "DBUS_SESSION_BUS_ADDRESS":"unix:path="+str(self.runtime/"session/bus"),
                     "DANTE_DPF_REDFISH_CHAIN":"OWNED", "TEST_STACK_FAIL":str(fails).lower()}
                 result = subprocess.run(["bash",str(source/"dante/destroy.sh")],env=env,capture_output=True,text=True)
                 self.assertEqual(result.returncode == 0, not fails, result.stderr)
@@ -911,8 +1043,8 @@ elif tool=='vm':
         (legacy/"destroy.sh").write_text("exit 99\n")
         current = self.runtime/"current/dante"
         current.mkdir(parents=True)
-        (current/"destroy.sh").write_text('test -f "$DANTE_DPF_RUNTIME/.dante-owned"\ntest "$DANTE_DPF_SOURCE" = "$DANTE_DPF_RUNTIME/source"\nprintf "current cleanup, retained ownership\\n"\n')
-        result = subprocess.run(["bash",str(DESTROY_TASKS/"vms/destroy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(current.parent)},capture_output=True,text=True)
+        (current/"destroy.sh").write_text('test -f "$DANTE_DPF_RUNTIME/.dante-owned"\ntest "$DANTE_DPF_SOURCE" = "$DANTE_DPF_RUNTIME/source"\ntest "$XDG_RUNTIME_DIR" = "$DANTE_DPF_RUNTIME/session"\ntest "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$DANTE_DPF_RUNTIME/session/bus"\nprintf "current cleanup, retained ownership\\n"\n')
+        result = subprocess.run(["bash",str(DESTROY_TASKS/"vms/destroy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(current.parent),"XDG_RUNTIME_DIR":str(runtime/"session"),"DBUS_SESSION_BUS_ADDRESS":"unix:path="+str(runtime/"session/bus")},capture_output=True,text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "current cleanup, retained ownership\n")
         self.assertEqual((legacy/"destroy.sh").read_text(), "exit 99\n")
@@ -1071,6 +1203,89 @@ exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
                 self.assertEqual(builds, [
                     {"tag":"nico-local-dpf/host-os", "architecture":architecture},
                     {"tag":"nico-local-dpf/dpu-os", "architecture":"arm64"}])
+
+    def test_final_pxe_cache_miss_uses_full_deployment_helpers(self):
+        for fails in [False, True]:
+            with self.subTest(installer_failure=fails):
+                runtime = self.runtime/str(fails)
+                runtime.mkdir()
+                module("configure").prepare(runtime, SNAPSHOT, self.config)
+                source = runtime/"source"
+                # Keep the real generated publisher and confirmed-miss branch;
+                # replace external cache transport and privileged conversion.
+                (source/"dante/image-cache.sh").write_text("")
+                (source/"dante/pxe-cache.sh").write_text('''dante_dpf_restore_final() {
+  printf '%s\\n' cache-miss >>"$DPF_TEST_RUNTIME/calls"
+  return 3
+}
+dante_dpf_publish_final() {
+  test "$1" = "$NICO_LOCAL_PXE_ARTIFACT_IMAGE"
+  printf '%s\\n' cache-published >>"$DPF_TEST_RUNTIME/calls"
+}
+''')
+                commands = runtime/"commands"
+                commands.mkdir()
+                (commands/"docker").write_text("#!"+sys.executable+'''
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+assert args[:4] == ["run", "--rm", "--network", "none"], args
+assert args[-7:] == ["convert", "-f", "qcow2", "-O", "raw", args[-2], "/work/dpu.raw"], args
+work = next(value[:-6] for value in args if value.endswith(":/work"))
+(Path(work)/"dpu.raw").write_bytes(b"converted raw disk")
+''')
+                (runtime/"bin/installer-media").write_text("#!"+sys.executable+'''
+import json, os, sys
+from pathlib import Path
+runtime = Path(os.environ["DPF_TEST_RUNTIME"])
+assert Path(sys.argv[0]) == runtime/"bin/installer-media"
+assert sys.argv[1] == "bfb" and len(sys.argv) == 5
+assert Path(sys.argv[2]).read_bytes() == b"converted raw disk"
+assert json.loads(Path(sys.argv[3]).read_text())["Members@odata.count"] == 4
+with (runtime/"calls").open("a") as out: out.write("installer-media\\n")
+if os.environ["DPF_TEST_INSTALLER_FAILURE"] == "true": sys.exit(23)
+Path(sys.argv[4]).write_bytes(b"fixture BFB")
+''')
+                (runtime/"bin/oci-append").write_text("#!"+sys.executable+'''
+import os, sys
+from pathlib import Path
+runtime = Path(os.environ["DPF_TEST_RUNTIME"])
+assert Path(sys.argv[0]) == runtime/"bin/oci-append"
+args = sys.argv[1:]
+assert args[args.index("--target-image")+1] == os.environ["NICO_LOCAL_PXE_ARTIFACT_IMAGE"]
+layer = Path(args[args.index("--layer-dir")+1])
+disk = layer/"dpu-image/layers"/("a"*64)
+assert (disk/"disk.bfb").read_bytes() == b"fixture BFB"
+assert not (disk/"disk.qcow2").exists()
+with (runtime/"calls").open("a") as out: out.write("oci-append\\n")
+''')
+                for path in [commands/"docker", runtime/"bin/installer-media", runtime/"bin/oci-append"]:
+                    path.chmod(0o755)
+                archive = runtime/"inputs/dpu-image.vmi"
+                with tarfile.open(archive, "w:gz") as output:
+                    for name, content in [("manifest.json", json.dumps({"topHash":"sha256:"+"a"*64}).encode()),
+                                          ("layers/"+"a"*64+"/disk.qcow2", b"fixture qcow2")]:
+                        entry = tarfile.TarInfo(name)
+                        entry.size, entry.mode = len(content), 0o600
+                        output.addfile(entry, io.BytesIO(content))
+                publisher = source/"library/nico/lab/publish-dpu-image.sh"
+                # Isolate even the publisher's temporary directory under this fixture.
+                publisher.write_text(publisher.read_text().replace("/var/tmp/nico-local-install-images.",
+                    str(runtime/"nico-local-install-images.")))
+                environment = {key:value for key,value in os.environ.items()
+                    if key not in ["NICO_LOCAL_INSTALLER_MEDIA", "NICO_LOCAL_OCI_APPEND"]}
+                script = '''source "$DPF_TEST_RUNTIME/environment"
+export PATH="$DPF_TEST_RUNTIME/commands:$PATH"
+exec bash "$DANTE_DPF_SOURCE/library/nico/lab/publish-dpu-image.sh" "$DPF_TEST_RUNTIME/inputs/dpu-image.vmi"
+'''
+                result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, timeout=15,
+                    env={**environment, "DPF_TEST_RUNTIME":str(runtime),
+                         "DPF_TEST_INSTALLER_FAILURE":str(fails).lower()})
+                self.assertEqual(result.returncode, 23 if fails else 0, result.stdout+result.stderr)
+                self.assertEqual((runtime/"calls").read_text().splitlines(),
+                    ["cache-miss", "installer-media"] if fails else
+                    ["cache-miss", "installer-media", "oci-append", "cache-published"])
+                self.assertEqual(list(runtime.glob("nico-local-install-images.*")), [])
 
     def cache_workspace(self):
         self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"

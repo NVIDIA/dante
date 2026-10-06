@@ -6,6 +6,7 @@ package exercise_nico_machine_flow
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,7 @@ type fakeMachineFlowAPI struct {
 	expectedSpecs   []nico.ExpectedMachineSpec
 	expectedResult  *nico.ExpectedMachine
 	machineResult   *nico.MachineFlowMachine
+	machineResults  map[string]nico.MachineFlowMachine
 	machineError    error
 	machinesResult  []nico.MachineFlowMachine
 	machinesError   error
@@ -82,6 +84,9 @@ func (f *fakeMachineFlowAPI) GetExpectedMachine(_ context.Context, id string) (n
 
 func (f *fakeMachineFlowAPI) GetMachine(_ context.Context, id string) (nico.MachineFlowMachine, nico.LifecycleOperationResult, error) {
 	f.machineCalls++
+	if result, ok := f.machineResults[id]; ok {
+		return result, passedOperation("observe-machine"), nil
+	}
 	if f.machineResult != nil || f.machineError != nil {
 		result := nico.MachineFlowMachine{}
 		if f.machineResult != nil {
@@ -320,7 +325,7 @@ func TestRunMachineFlowPreservesNICoPowerCycles(t *testing.T) {
 }
 
 func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
-	for _, scenario := range []string{"ready", "failed", "register-only", "unassociated", "host-not-ready"} {
+	for _, scenario := range []string{"ready", "failed", "register-only", "unassociated", "host-not-ready", "last-host-not-ready", "verification-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			enabled, registerOnly := true, scenario == "register-only"
 			task := stage{conf: types.Config{DPF: types.DPFConfig{Enabled: &enabled}, RegisterOnly: &registerOnly,
@@ -332,15 +337,20 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 			if scenario == "host-not-ready" {
 				api.machineResult = &nico.MachineFlowMachine{Status: "HostInitializing"}
 			}
+			if scenario == "last-host-not-ready" {
+				api.machineResults = map[string]nico.MachineFlowMachine{
+					"host-machine-3": {ID: "host-machine-3", Status: "HostInitializing"},
+				}
+			}
 			topology := nico_vm.DefaultManagedHostTopology()
-			linked, waits := false, 0
+			linked, waits, verifications := false, 0, 0
 			api.beforeExpected = func() error {
-				if waits != 1 {
-					return fmt.Errorf("host enrollment checked before DPF provisioning")
+				if waits != 1 || verifications != 0 {
+					return fmt.Errorf("host enrollment must follow DPF waiting and precede guest verification")
 				}
 				return nil
 			}
-			observeDPF := func(working string) error {
+			waitForDPF := func(working string) error {
 				waits++
 				if working != "/lab/vm" || !linked || api.ensureCalls != len(topology) {
 					t.Fatalf("DPF observation before enrollment: working=%s linked=%v calls=%d", working, linked, api.ensureCalls)
@@ -350,6 +360,16 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 				}
 				return nil
 			}
+			observeDPF := &dpfObservationCallbacks{wait: waitForDPF, verify: func(working string) error {
+				verifications++
+				if working != "/lab/vm" || waits != 1 || api.expectedCalls != len(topology) || api.machineCalls != len(topology) {
+					t.Fatalf("guest verification ran before every host was associated and Ready: waits=%d associations=%d readiness=%d", waits, api.expectedCalls, api.machineCalls)
+				}
+				if scenario == "verification-failed" {
+					return fmt.Errorf("firmware verification failed")
+				}
+				return nil
+			}}
 			result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{workingDirectory: "/lab/vm"}),
 				api, vm, observeDPF, topology, func(context.Context) error { return nil },
 				func(context.Context, *types.Result) error { linked = true; return nil },
@@ -369,7 +389,7 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 				}
 			}
 			if registerOnly {
-				if err != nil || !result.Passed || waits != 0 || result.DPF != nil || api.expectedCalls != 0 || api.machineCalls != 0 {
+				if err != nil || !result.Passed || waits != 0 || verifications != 0 || result.DPF != nil || api.expectedCalls != 0 || api.machineCalls != 0 {
 					t.Fatalf("register-only result: %+v, %v", result, err)
 				}
 				return
@@ -378,11 +398,11 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 				t.Fatalf("missing DPF observation: waits=%d result=%+v", waits, result)
 			}
 			if scenario == "failed" {
-				if err == nil || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 || api.expectedCalls != 0 {
+				if err == nil || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 || api.expectedCalls != 0 || verifications != 0 {
 					t.Fatalf("failed DPF observation passed: %+v, %v", result, err)
 				}
-			} else if scenario == "unassociated" || scenario == "host-not-ready" {
-				if err == nil || result.Passed || !result.DPF.Verified || api.expectedCalls == 0 {
+			} else if scenario == "unassociated" || scenario == "host-not-ready" || scenario == "last-host-not-ready" {
+				if err == nil || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 || api.expectedCalls == 0 || verifications != 0 {
 					t.Fatalf("DPF readiness hid incomplete host enrollment: %+v, %v", result, err)
 				}
 				if scenario == "unassociated" && api.machineCalls != 0 {
@@ -391,7 +411,17 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 				if scenario == "host-not-ready" && api.machineCalls == 0 {
 					t.Fatal("enrolled host readiness was not checked")
 				}
-			} else if err != nil || !result.Passed || !result.DPF.Verified || result.DPF.ReadyDPUs != 3 {
+				if scenario == "last-host-not-ready" && api.machineCalls < len(topology) {
+					t.Fatal("later host readiness was not checked")
+				}
+			} else if scenario == "verification-failed" {
+				if err == nil || !strings.Contains(err.Error(), "firmware verification failed") || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 || verifications != 1 {
+					t.Fatalf("guest verification failure was hidden: %+v, %v", result, err)
+				}
+				if result.Operations[len(result.Operations)-1].Passed {
+					t.Fatal("failed guest verification was recorded as passing")
+				}
+			} else if err != nil || !result.Passed || !result.DPF.Verified || result.DPF.ReadyDPUs != 3 || verifications != 1 {
 				t.Fatalf("DPF readiness evidence missing: %+v, %v", result, err)
 			} else if api.expectedCalls != len(topology) || api.machineCalls != len(topology) {
 				t.Fatalf("not all hosts were verified: associations=%d readiness=%d", api.expectedCalls, api.machineCalls)
@@ -623,6 +653,78 @@ func TestResolveInputsSelectsOnlyFullLifecyclePopulation(t *testing.T) {
 		if host.Number != index+3 {
 			t.Errorf("lifecycle host %d has number %d, want %d", index, host.Number, index+3)
 		}
+	}
+}
+
+func TestResolveInputsDPFFallbackPreservesDeployedExpectedMachines(t *testing.T) {
+	enabled := true
+	task := stage{conf: types.Config{
+		WorkingDirectory: "/vm", SourcePath: "/src", Machines: 3,
+		DPF: types.DPFConfig{Enabled: &enabled},
+	}}
+	hosts := make([]deploytypes.ManagedHostTopology, 0, 3)
+	for _, host := range nico_vm.DefaultManagedHostTopology() {
+		hosts = append(hosts, deploytypes.ManagedHostTopology{
+			Number:        host.Number,
+			HostName:      fmt.Sprintf("nico-local-dpf-host-%d", host.Number),
+			DPUName:       fmt.Sprintf("nico-local-dpf-dpu-%d", host.Number),
+			HostBMCName:   fmt.Sprintf("nico-local-dpf-host-bmc-%d", host.Number),
+			BMCMACAddress: host.BMCMACAddress, DPUBMCMACAddress: host.DPUBMCMACAddress,
+			DPUFactoryMACAddress: host.DPUFactoryMACAddress,
+			ChassisSerial:        host.ChassisSerial, DPUSerial: host.DPUSerial,
+		})
+	}
+	chained, err := task.resolveInputs(&stages.Results{Result: dntypes.Result{
+		DeployNicoVms: &deploytypes.Result{DPFEnabled: true, WorkingDirectory: "/vm", ManagedHosts: hosts},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := task.resolveInputs(&stages.Results{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fallback, chained) {
+		t.Fatalf("standalone DPF inputs differ from retained deployment: got %+v, want %+v", fallback, chained)
+	}
+	for i, host := range fallback.topology {
+		got, want := expectedMachineSpec(task.conf, "site-1", host), expectedMachineSpec(task.conf, "site-1", chained.topology[i])
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("standalone DPF would change retained ExpectedMachine %d: got %+v, want %+v", host.Number, got, want)
+		}
+	}
+}
+
+func TestResolveInputsFallbackPreservesOrdinaryPopulation(t *testing.T) {
+	for _, test := range []struct {
+		name                  string
+		machines, forceInject int
+		enabled               *bool
+	}{
+		{name: "unset-default-count"},
+		{name: "disabled-five-minus-two", machines: 5, forceInject: 2, enabled: new(bool)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			task := stage{conf: types.Config{WorkingDirectory: "/vm", SourcePath: "/src", Machines: test.machines,
+				ForceInject: test.forceInject, DPF: types.DPFConfig{Enabled: test.enabled}}}
+			resolved, err := task.resolveInputs(&stages.Results{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			count := test.machines
+			if count == 0 {
+				count = 3
+			}
+			var want []nico_vm.ManagedHostTopology
+			for _, host := range nico_vm.ManagedHostTopologyForCount(count, test.forceInject) {
+				if !host.ForceInjected {
+					want = append(want, host)
+				}
+			}
+			if !reflect.DeepEqual(resolved.topology, want) {
+				t.Fatalf("ordinary standalone topology changed: got %+v, want %+v", resolved.topology, want)
+			}
+		})
 	}
 }
 

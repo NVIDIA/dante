@@ -121,6 +121,8 @@ dante_dpf_publish_static() {
   [[ -n ${DANTE_DPF_STATIC_CACHE_REFERENCE:-} ]] || return 0
   dante_dpf_pull_platform_image "$1" "linux/$2" || return 1
   dante_publish_cached_image "$1" "$DANTE_DPF_STATIC_CACHE_REFERENCE" || return 1
+  # Match the restored image's staging representation before final-input hashing.
+  dante_dpf_push_image "$1" || return 1
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-static %s\n' "$DANTE_DPF_STATIC_CACHE_REFERENCE"
 }
 

@@ -11,6 +11,7 @@ import (
 	chartcache "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	imagecache "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	managed_vm "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
+	runtimeimages "github.com/nvidia/dante/src/dante/pkg/dsx/runtimeimages/types"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -333,9 +334,10 @@ type BrokerProxy struct {
 }
 
 type GlobalConfig struct {
-	Logging       LogConfig         `yaml:"logging"`
-	ImageRegistry imagecache.Config `yaml:"image_registry" helptext:"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values"`
-	ChartRegistry chartcache.Config `yaml:"chart_registry" helptext:"Shared DSX/NICo Helm chart repository and per-chart defaults; task chart_registry settings override these values"`
+	RuntimeImages runtimeimages.Config `yaml:"runtime_images" helptext:"Explicit runtime image mirrors and namespace-scoped pull secret for NICo consumers"`
+	Logging       LogConfig            `yaml:"logging"`
+	ImageRegistry imagecache.Config    `yaml:"image_registry" helptext:"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values"`
+	ChartRegistry chartcache.Config    `yaml:"chart_registry" helptext:"Shared DSX/NICo Helm chart repository and per-chart defaults; task chart_registry settings override these values"`
 
 	ExecutionMode          string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
 	ExecutionFile          string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`

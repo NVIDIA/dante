@@ -17,7 +17,7 @@ The client owns lifecycle operations plus one-shot Machine-flow phases:
 | Operation | Behavior |
 | --- | --- |
 | `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`, including a real rootless user/network namespace policy probe. |
-| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, and reuses input-matched VM images or builds missing/stale images. It starts a bootstrap topology, exports `M+2` networks, snapshots and reconciles the test-only NICo site settings, disables Site Explorer Machine creation, attaches NICo, publishes the live `site-root` certificate through NICo PXE, and only then starts the directly injected DPUs and their BMCs from the complete `4M`-VM manifest. |
+| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, resolves artifact inputs, reuses matching VM, device, helper and container artifacts from local caches or the configured registry, and builds confirmed misses. It starts a bootstrap topology, exports `M+2` networks, snapshots and reconciles the test-only NICo site settings, disables Site Explorer Machine creation, attaches NICo, publishes the live `site-root` certificate through NICo PXE, and only then starts the directly injected DPUs and their BMCs from the complete `4M`-VM manifest. |
 | `WaitForDPUDiscovery` | Waits only for selected DPU guests to obtain their DHCP-created NICo Machine-interface IDs, returning no certificate material. |
 | `Verify` | Checks complete VM, network, Multus, BMC, PXE, and NICo readiness after the task has made any required direct Forge discovery calls, including NICo-issued agent certificates for the first `N` groups. |
 | `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and performing any requested workspace removal. The workspace and its VM image cache are retained by default. |
@@ -73,9 +73,12 @@ global:
     artifact_publish: true
 ```
 
-Verified cache hits skip compilation or Packer. A confirmed missing artifact
-allows a build; authentication, transport and verification failures stop the
-operation. DPF helpers use separate content-verified local entries and remote
+Verified cache hits skip compilation or Packer when their complete input keys
+match. Host architecture, toolchain and other build inputs can select different
+artifacts; native QEMU keys also include the installation root and host package
+inventory. Input resolution and validation still run on a cache hit. A confirmed
+missing artifact allows a build; authentication, transport and verification
+failures stop the operation. DPF helpers use separate content-verified local entries and remote
 packages for the selected target architecture and effective toolchain. Linux
 ARM64 hosts use their own native QEMU/device artifacts; AMD64 host artifacts
 require separate builds. ARM64 DPU helpers remain ARM64 when their managed
@@ -100,8 +103,21 @@ needs access to that document on a cache hit. After Packer finishes, vmctl
 rechecks the declared inputs and rejects publication if a source file or
 checksum document changed during the build.
 
+The effective `image_registry.repository` selects the VM artifact namespace.
+A task with an empty repository inherits the global value; an empty effective
+namespace keeps vmctl builds local. With a namespace configured, vmctl looks up
+the matching artifact before building. There is no universal pull-only or
+build-only switch, and `artifact_publish: false` controls vmctl publication,
+not container image publication.
+
+Omitting `NGC_CLI_API_KEY` does not disable registry lookup: existing registry
+authentication may be used. Missing or invalid credentials that cause a registry
+request to fail do not trigger a source build.
+
+Family paths and tags are computed from the artifact type and resolved inputs.
 Published tags use `vmctl-<family>:inputs-<sha256>` and refuse replacement with
-different content. No automatic registry garbage collection runs during a
+different content. Per-container path/tag overrides do not select a VM, device
+or helper artifact version. No automatic registry garbage collection runs during a
 build, destroy or uninstall. Registry retention is managed separately from
 local caches. `vm image prune` removes unreferenced local image versions; it
 does not remove published artifacts. Removing the workspace clears its local
@@ -132,6 +148,12 @@ Each instance installs its own `VM_SSH_AUTHORIZED_KEY` at first boot. Device
 filesystems, firmware configuration, VM identities, keys and deployment state
 remain local. Legacy DPU PXE inputs are materialized from a verified flattened
 vmctl export, so a registry hit does not depend on old Packer output paths.
+PXE cache lookup verifies each flattened `vm.image/v2` QCOW2 export and hashes
+its complete disk contents, manifest and archive metadata. Only the local
+source creation timestamp is excluded because a fresh registry restore assigns
+a new timestamp. Source name and version, build inputs, hardware and disk
+digests remain part of the key; corrupt or unsupported exports fail before
+cache lookup.
 
 The runtime is intentionally single-instance per SSH user and host. The
 workspace-local executable owns `vm-daemon.service`, including the native BMC

@@ -4,6 +4,10 @@
 package nico_vm
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -406,36 +410,52 @@ fi
 	}
 }
 
-func TestDPFPXEFinalDigestTracksInputsIndependentlyOfPaths(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "dante"), 0755); err != nil {
+func TestDPFPXEStaticPublicationPreservesCacheIdentity(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/pxe_publication_test.py", "assets/adapter/pxe-cache.sh")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("PXE publication tests: %v\n%s", err, output)
+	}
+}
+
+func TestDPFPXEFinalDigestTracksVerifiedInputsIndependentlyOfImportTime(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/pxe_vmi_input_test.py")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("VMI PXE input identity: %v\n%s", err, output)
+	}
+}
+
+func TestDPFPXEArchiveContainsInputVerifier(t *testing.T) {
+	payload, _, err := DPFArchive()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "dante-source-manifest.json"), []byte("pinned source"), 0600); err != nil {
+	compressed, err := gzip.NewReader(bytes.NewReader(payload))
+	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(directory, content, base string) string {
-		file := filepath.Join(directory, "input.vmi")
-		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+	defer compressed.Close()
+	archive := tar.NewReader(compressed)
+	for {
+		header, err := archive.Next()
+		if err == io.EOF {
+			t.Fatal("DPF archive omitted VMI verifier")
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("python3", "assets/adapter/pxe-input-digest.py", "final", base, "true", file)
-		cmd.Env = append(os.Environ(), "DANTE_DPF_SOURCE="+root)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("digest: %v %s", err, out)
+		if header.Name == "dante/pxe_vmi_input.py" {
+			got, err := io.ReadAll(archive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile("assets/adapter/pxe_vmi_input.py")
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("embedded VMI verifier differs from maintained source: %v", err)
+			}
+			return
 		}
-		return string(out)
-	}
-	a := run(t.TempDir(), "same disk", "sha256:base")
-	if a != run(t.TempDir(), "same disk", "sha256:base") {
-		t.Fatal("workspace path changed cache key")
-	}
-	if a == run(t.TempDir(), "different disk", "sha256:base") {
-		t.Fatal("different DPU image reused a cache key")
-	}
-	if a == run(t.TempDir(), "same disk", "sha256:different-base") {
-		t.Fatal("different static base reused a cache key")
 	}
 }
 

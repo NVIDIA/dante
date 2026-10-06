@@ -61,8 +61,14 @@ printf '%s\n' "$node_ip" >"$DANTE_DPF_RUNTIME/kubernetes-api-address"
 sudo -n python3 "$DANTE_DPF_SOURCE/dante/certificate_lock.py" "$DANTE_DPF_RUNTIME" prepare "$node_ip"
 sudo -n python3 "$DANTE_DPF_SOURCE/dante/bootstrap_auth.py" "$DANTE_DPF_RUNTIME" prepare
 curl --fail --silent --show-error --noproxy '*' "http://$DANTE_DPF_REGISTRY/v2/" >/dev/null
-if ! "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1; then
-  sudo -n /snap/bin/microk8s enable multus
+if python3 "$(dirname "${BASH_SOURCE[0]}")/runtime_multus.py" selected; then
+  python3 "$(dirname "${BASH_SOURCE[0]}")/runtime_multus.py" apply
+else
+  runtime_multus_status=$?
+  [[ $runtime_multus_status == 3 ]] || exit "$runtime_multus_status"
+  if ! "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1; then
+    sudo -n /snap/bin/microk8s enable multus
+  fi
 fi
 "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" wait --for=condition=Established \
   crd/network-attachment-definitions.k8s.cni.cncf.io --timeout=120s

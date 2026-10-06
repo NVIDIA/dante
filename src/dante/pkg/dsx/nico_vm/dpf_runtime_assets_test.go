@@ -25,6 +25,14 @@ func TestPreflightPreservesInstalledRuntime(t *testing.T) {
 	}
 }
 
+func TestAdapterRuntimeImages(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/runtime_images_test.py", "assets/adapter")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("runtime image adapter tests: %v\n%s", err, output)
+	}
+}
+
 func TestHostAdapterAgainstSnapshot(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is required for adapter tests")
