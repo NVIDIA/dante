@@ -91,10 +91,6 @@
     return Object.freeze({ state: "unavailable", label: "—" });
   }
 
-  function operationNavigationCount(taskRuns, loadWarnings = [], siteId = "") {
-    return collectionDisplayState(loadWarnings, "taskRuns", Array.isArray(taskRuns) ? taskRuns.length : 0, siteId);
-  }
-
   function taskProgress(run = {}) {
     const values = [run.targetCount, run.completedCount, run.failedCount, run.terminatedCount, run.skippedCount];
     if (values.some((value) => value === null || value === undefined || !Number.isFinite(Number(value)))) return null;
@@ -106,17 +102,13 @@
     return Object.freeze({ targetCount, processedCount, completedCount, failedCount, terminatedCount, skippedCount, percent });
   }
 
-  function hasCompleteTaskDetail(run = {}) {
-    return Boolean(run.stats?.currentPhase && run.stats?.cumulativePhase && taskProgress(run));
-  }
-
-  function structuredTaskDetailError(error) {
+  function structuredDetailError(error) {
     const status = Number(error?.status);
     return Object.freeze({
       status: Number.isFinite(status) && status > 0 ? status : 0,
       message: status === 403
         ? "The current API identity is not authorized for this resource scope"
-        : String(error?.body?.message || error?.message || "Task detail request failed")
+        : String(error?.body?.message || error?.message || "Resource detail request failed")
     });
   }
 
@@ -228,9 +220,6 @@
     componentState: "all",
     componentNamespace: "all"
   };
-  let taskDetailState = { key: "", status: "idle", detail: null, error: null, promise: null };
-  let taskDetailRequest = null;
-  let taskDetailGeneration = 0;
   let activeDrawer = null;
   let mutationBusy = false;
   let refreshPromise = null;
@@ -680,7 +669,6 @@
     tenants: [["tenantManagement", "Tenant lifecycle"]],
     instances: [["instanceApi", "Instance API"]],
     network: [["exampleWorkflows", "Network workflows"]],
-    operations: [["taskRunApi", "Task Run API"], ["monitoringAndHealth", "Monitoring guide"]],
     configuration: [["resourceOverview", "Resource reference"]]
   });
   const drawerDocumentation = Object.freeze({
@@ -696,8 +684,6 @@
     vpcPrefix: [["vpcPrefixApi", "VPC Prefix API"]],
     infinibandPartition: [["infiniBandPartitionApi", "InfiniBand Partition API"]],
     nvLinkLogicalPartition: [["nvLinkLogicalPartitionApi", "NVLink Partition API"]],
-    task: [["taskRunApi", "Task Run API"]],
-    repair: [["monitoringAndHealth", "Monitoring guide"]],
     os: [["operatingSystemApi", "Operating System API"]],
     ssh: [["sshKeyGroupApi", "SSH Key Group API"]],
     credential: [["authentication", "Authentication guide"]]
@@ -905,8 +891,6 @@
     const showAggregateScope = aggregateScopeAvailable || sites.length === 0 || state.activeSiteId === allSitesScope;
     const siteMachines = scoped("machines");
     const siteInstances = scoped("instances");
-    const siteRuns = scoped("taskRuns");
-    const warningSiteId = state.activeSiteId === allSitesScope ? "" : state.activeSiteId;
     const kubernetesAttention = data.kubernetesComponents.filter((component) => ["Degraded", "Progressing"].includes(component.state)).length;
     const kubernetesNavigationCount = kubernetesStatus.available ? String(kubernetesAttention) : "—";
     const siteConnection = selectedSite.isOnline === true ? "Online" : selectedSite.isOnline === false ? "Offline" : "connection not returned";
@@ -920,8 +904,7 @@
         ["overview", "i-grid", "Overview", ""],
         ["platform", "i-settings", "Kubernetes", kubernetesNavigationCount],
         ["sites", "i-network", "Sites", displayCount("sites", sites.length, "")],
-        ["instances", "i-terminal", "Instances", displayCount("instances", siteInstances.length)],
-        ["operations", "i-activity", "Operations", operationNavigationCount(siteRuns, data.loadWarnings, warningSiteId).label]
+        ["instances", "i-terminal", "Instances", displayCount("instances", siteInstances.length)]
       ]],
       ["Manage", [
         ["machines", "i-server", "Infrastructure", displayCount("machines", siteMachines.length)],
@@ -1220,7 +1203,7 @@
       </div>
       <div class="overview-grid">
         ${panel("Fleet health", `${machineCollection.label} returned machines · ${rackCollection.label} returned racks`, `<div class="rack-map">${racks}</div><div class="health-legend"><span class="legend-item"><span class="legend-dot"></span>Allocated</span><span class="legend-item"><span class="legend-dot available"></span>Not allocated</span><span class="legend-item"><span class="legend-dot error"></span>Attention</span></div>`, `<button class="text-link" data-view="machines">View machines</button>`)}
-        ${panel("Recent activity", recentActivitySummary, `<ul class="activity-list">${activity}</ul>`, `<button class="text-link" data-view="operations">View operations</button>`)}
+        ${panel("Recent activity", recentActivitySummary, `<ul class="activity-list">${activity}</ul>`)}
       </div>`;
   }
 
@@ -1503,40 +1486,6 @@
       <div class="notice"><strong>Lifecycle tracking:</strong> these NICo mutations do not return Task IDs. The UI polls each canonical resource until <span class="mono">Ready</span>, <span class="mono">Error</span>, or deletion is confirmed by <span class="mono">404</span>.</div>`;
   }
 
-  function renderOperations() {
-    const taskRuns = scoped("taskRuns");
-    const repairs = scoped("repairs");
-    const activity = scoped("activity");
-    const machines = scoped("machines");
-    const taskRunCollection = displayState("taskRuns", taskRuns.length);
-    const activityCollection = displayState("activity", activity.length);
-    const machineCollection = displayState("machines", machines.length);
-    const taskRows = taskRuns.map((run) => {
-      const progress = taskProgress(run);
-      const progressCell = progress === null
-        ? '<span class="empty-value">Open task for detail stats</span>'
-        : `<div class="progress-track" aria-label="${progress.percent}% processed"><div class="progress-fill" style="width:${progress.percent}%"></div></div>`;
-      return { attrs: detailAttributes("task", run.id), cells: [resourceTitle(run.operationCode, run.id), statusBadge(run.status), progress ? `${progress.processedCount} / ${progress.targetCount}` : '<span class="empty-value">Detail required</span>', progressCell, escapeHTML(run.requestedBy || "Not returned"), relativeTime(run.startedAt)] };
-    });
-    const repairRows = repairs.map((repair) => ({ attrs: detailAttributes("repair", repair.id), cells: [resourceTitle(repair.summary || "No alert detail returned", repair.id), resourceTitle(byId("machines", repair.machineId)?.controllerMachineId || repair.machineId, repair.instanceId), statusBadge(repair.healthStatus || repair.status || "Unknown"), escapeHTML(repair.alertCount ?? "Not returned"), relativeTime(repair.observedAt || repair.openedAt)] }));
-    const healthFindingsEmptyMessage = machineCollection.state === "unavailable"
-      ? "Machine health findings are unavailable because machine inventory is unavailable."
-      : machineCollection.state === "partial"
-        ? "No health findings were present among returned machines; machine inventory is partial."
-        : "No health findings were derived from returned machines.";
-    const machineHealthCollectionSummary = machineCollection.state === "unavailable"
-      ? "Machine inventory unavailable"
-      : machineCollection.state === "partial"
-        ? `${machineCollection.label} machine records returned · partial inventory`
-        : `Derived from ${sourceLabel} machine health`;
-    return `${pageHeader("Operations", "Monitor task runs, validations, firmware, credential rotations, repair cases, and operator activity.", "Start operation")}
-      <div class="content-grid equal">
-        ${panel("Task runs", taskRunCollection.state === "unavailable" ? "Collection unavailable" : `${taskRunCollection.label} records returned${taskRunCollection.state === "partial" ? " · partial collection" : ""}`, table(["Operation", "State", "Targets", "Progress", "Requested by", "Started"], taskRows, "Task runs", emptyCollectionMessage("taskRuns", "The API returned no task runs for this site.", "Task-run inventory is unavailable for this site.")), `<button class="text-link" data-view="hardware" data-hardware-tab="taskRuns">Manage task runs</button>`)}
-        ${panel("Machine health findings", machineHealthCollectionSummary, table(["Finding", "Machine / instance", "Health", "Alerts", "Observed"], repairRows, "Machine health findings", healthFindingsEmptyMessage), `<button class="text-link" data-view="machines">View machines</button>`)}
-      </div>
-      ${panel("Audit activity", activityCollection.state === "unavailable" ? "Collection unavailable" : `${activityCollection.label} records returned${activityCollection.state === "partial" ? " · partial collection" : ""}`, `<ul class="activity-list">${activity.length ? activity.map((event) => `<li class="activity-item"><span class="activity-icon ${event.kind === "warning" ? "warning" : ""}">${icon(event.kind === "warning" ? "i-alert" : "i-check")}</span><div><div class="activity-title">${escapeHTML(event.title)}</div><div class="activity-meta">${escapeHTML(event.detail)}</div></div><span class="activity-time">${relativeTime(event.occurredAt)}</span></li>`).join("") : `<li class="empty-state">${activityCollection.state === "unavailable" ? "Audit activity is unavailable for this site." : "The API returned no audit records for this site."}</li>`}</ul>`, `<button class="text-link" data-demo-action="Export audit events">Export</button>`)}`;
-  }
-
   function filteredComponents() {
     const query = state.componentQuery.trim().toLowerCase();
     return data.kubernetesComponents.filter((component) => {
@@ -1650,7 +1599,6 @@
     tenants: renderTenants,
     instances: renderInstances,
     network: renderNetwork,
-    operations: renderOperations,
     configuration: renderConfiguration
   };
 
@@ -1834,81 +1782,6 @@
     document.getElementById("main-content").scrollTop = 0;
   }
 
-  const taskDetailKey = (run) => `${run.siteId || ""}\u0000${run.id}`;
-
-  function cancelTaskDetailRequest() {
-    if (!taskDetailRequest) return;
-    taskDetailGeneration += 1;
-    taskDetailRequest.controller?.abort();
-    taskDetailRequest.cancel();
-    taskDetailRequest = null;
-    if (taskDetailState.status === "loading") taskDetailState = { ...taskDetailState, status: "idle", promise: null };
-  }
-
-  function requestTaskDetail(run) {
-    if (!run || hasCompleteTaskDetail(run) || typeof runtime.loadTaskRunDetail !== "function") return null;
-    const key = taskDetailKey(run);
-    if (!run.siteId) {
-      taskDetailState = {
-        key,
-        status: "error",
-        detail: null,
-        error: { status: 0, message: "Task detail cannot be requested because the task run has no site ID" },
-        promise: null
-      };
-      return null;
-    }
-    if (taskDetailState.key === key && taskDetailState.status !== "idle") return taskDetailState.promise;
-
-    cancelTaskDetailRequest();
-    const generation = ++taskDetailGeneration;
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    const configuredTimeout = Number(runtime.taskDetailTimeoutMs);
-    const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 15000;
-    let timedOut = false;
-    let timeoutId;
-    const timeout = new Promise((unused, reject) => {
-      timeoutId = setTimeout(() => {
-        timedOut = true;
-        controller?.abort();
-        reject(new Error(`Task detail request timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-    });
-    let cancel;
-    const cancellation = new Promise((resolve) => { cancel = resolve; });
-    const request = Promise.resolve().then(() => runtime.loadTaskRunDetail(run.id, run.siteId, { signal: controller?.signal }));
-    const promise = Promise.race([request, timeout, cancellation])
-      .then((detail) => {
-        if (generation !== taskDetailGeneration) return;
-        if (!detail || typeof detail !== "object" || Array.isArray(detail)) {
-          throw new Error("NICo API returned an invalid task detail payload");
-        }
-        if (detail.id !== run.id) throw new Error("NICo API returned task detail for a different task run");
-        if (detail.siteId && detail.siteId !== run.siteId) throw new Error("NICo API returned task detail for a different site");
-        taskDetailState = { key, status: "loaded", detail, error: null, promise: null };
-      })
-      .catch((error) => {
-        if (generation !== taskDetailGeneration) return;
-        taskDetailState = {
-          key,
-          status: "error",
-          detail: null,
-          error: timedOut ? { status: 0, message: `Task detail request timed out after ${timeoutMs}ms` } : structuredTaskDetailError(error),
-          promise: null
-        };
-      })
-      .then(() => {
-        if (generation === taskDetailGeneration && activeDrawer?.kind === "task" && activeDrawer.id === run.id) renderDrawer("task", run.id);
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
-        if (generation === taskDetailGeneration) taskDetailRequest = null;
-      });
-    taskDetailState = { key, status: "loading", detail: null, error: null, promise };
-    taskDetailRequest = { controller, timeoutId, generation, cancel };
-    return promise;
-  }
-
   function requestInstanceHistory(id, options = {}) {
     const existing = instanceHistory.get(id);
     if (!mutationClient?.getInstanceStatusHistory) return null;
@@ -1926,7 +1799,7 @@
       .catch((error) => {
         if (generation !== instanceHistoryGenerations.get(id)) return;
         if (error?.status === 404 && options.requireCanonicalResponse !== true) instanceHistory.set(id, { status: "loaded", items: [], error: null, promise: null });
-        else instanceHistory.set(id, { status: "error", items: stateValue.items, error: structuredTaskDetailError(error), promise: null });
+        else instanceHistory.set(id, { status: "error", items: stateValue.items, error: structuredDetailError(error), promise: null });
       })
       .then(() => {
         if (generation === instanceHistoryGenerations.get(id) && activeDrawer?.kind === "instance" && activeDrawer.id === id) renderDrawer("instance", id);
@@ -1991,7 +1864,7 @@
         relatedMachineDetails.set(machineId, { status: "loaded", item: adaptRelatedMachine(raw, instance), error: null, promise: null });
       })
       .catch((error) => {
-        if (generation === relatedMachineGenerations.get(machineId)) relatedMachineDetails.set(machineId, { status: "error", item: null, error: structuredTaskDetailError(error), promise: null });
+        if (generation === relatedMachineGenerations.get(machineId)) relatedMachineDetails.set(machineId, { status: "error", item: null, error: structuredDetailError(error), promise: null });
       })
       .then(() => {
         if (generation === relatedMachineGenerations.get(machineId) && ((activeDrawer?.kind === "instance" && activeDrawer.id === instance.id) || (activeDrawer?.kind === "machine" && activeDrawer.id === machineId))) {
@@ -2029,7 +1902,7 @@
         instanceTypeAssociations.set(id, { status: "loaded", items: adapted, error: null, promise: null });
       })
       .catch((error) => {
-        if (generation === instanceTypeAssociationGenerations.get(id)) instanceTypeAssociations.set(id, { status: "error", items: stateValue.items, error: structuredTaskDetailError(error), promise: null });
+        if (generation === instanceTypeAssociationGenerations.get(id)) instanceTypeAssociations.set(id, { status: "error", items: stateValue.items, error: structuredDetailError(error), promise: null });
       })
       .then(() => {
         if (generation === instanceTypeAssociationGenerations.get(id) && activeDrawer?.kind === "instanceType" && activeDrawer.id === id) renderDrawer("instanceType", id);
@@ -2184,7 +2057,7 @@
       })
       .catch((error) => {
         if (resourceDetailGenerations.get(key) === generation && resourceDetailStates.get(key)?.generation === generation) {
-          resourceDetailStates.set(key, { status: "error", item: null, error: structuredTaskDetailError(error), promise: null, generation });
+          resourceDetailStates.set(key, { status: "error", item: null, error: structuredDetailError(error), promise: null, generation });
         }
         return null;
       })
@@ -2486,39 +2359,6 @@
         ]
       };
     }
-    if (kind === "task") {
-      const run = byId("taskRuns", id);
-      if (!run) return null;
-      const detailState = hasCompleteTaskDetail(run)
-        ? { status: "loaded", detail: run }
-        : taskDetailState.key === taskDetailKey(run) ? taskDetailState : null;
-      const detailRun = detailState?.detail ? { ...run, ...detailState.detail } : run;
-      if (detailState?.detail) {
-        ["id", "siteId", "operationCode", "operationType", "status", "statusReason", "statusMessage", "totalPhases", "startedAt", "finishedAt", "requestedBy", "stats"].forEach((field) => {
-          if (detailState.detail[field] === undefined || detailState.detail[field] === null || detailState.detail[field] === "") detailRun[field] = run[field];
-        });
-        if (detailState.detail.status === "Unknown" && run.status) detailRun.status = run.status;
-        if (detailState.detail.operationCode === "Operation" && run.operationCode) detailRun.operationCode = run.operationCode;
-      }
-      const progress = taskProgress(detailRun);
-      let statsFields;
-      if (progress) {
-        statsFields = [["Selected targets", progress.targetCount], ["Processed targets", progress.processedCount], ["Completed", progress.completedCount], ["Failed", progress.failedCount], ["Terminated", progress.terminatedCount], ["Skipped", progress.skippedCount], ["Current phase index", detailRun.stats?.currentPhase?.phaseIndex ?? "Not returned"]];
-      } else if (detailState?.status === "loading") {
-        statsFields = [["Detail statistics", "Loading from the task-run detail API"]];
-      } else if (detailState?.status === "error") {
-        statsFields = [["Detail statistics", "Unavailable"], ["Request status", detailState.error.status ? `HTTP ${detailState.error.status}` : "Request failed"], ["Reason", detailState.error.message]];
-      } else if (detailState?.status === "loaded") {
-        statsFields = [["Detail statistics", "The detail response did not include stats"]];
-      } else {
-        statsFields = [["Detail statistics", typeof runtime.loadTaskRunDetail === "function" ? "Open this task to request detail stats" : "Not collected in this data mode"]];
-      }
-      return { eyebrow: "Task run", title: detailRun.operationCode, status: detailRun.status, actions: detailRun.status === "Running" ? ["Pause", "Cancel"] : ["View report", "Retry"], sections: [
-        ["Execution", [["Run ID", detailRun.id], ["Operation type", detailRun.operationType || "Not returned"], ["Total phases", detailRun.totalPhases ?? "Not returned"], ...statsFields]],
-        ["Lifecycle", [["Status reason", detailRun.statusReason || "Not returned"], ["Status message", detailRun.statusMessage || "Not returned"], ["Requested by", detailRun.requestedBy || "Not returned"], ["Started", relativeTime(detailRun.startedAt)], ["Finished", relativeTime(detailRun.finishedAt)]]]
-      ] };
-    }
-
     if (kind === "os") {
       const os = byId("operatingSystems", id);
       if (!os) return null;
@@ -2528,7 +2368,7 @@
       ] };
     }
 
-    const collections = { vpc: "vpcs", subnet: "subnets", repair: "repairs", ssh: "sshKeyGroups", credential: "credentials" };
+    const collections = { vpc: "vpcs", subnet: "subnets", ssh: "sshKeyGroups", credential: "credentials" };
     const item = byId(collections[kind], id);
     if (!item) return null;
     const title = item.name || item.summary || item.kind || item.id;
@@ -2574,12 +2414,10 @@
       writeRoute(route);
       return applyRoute();
     }
-    if (activeDrawer && (activeDrawer.kind !== kind || activeDrawer.id !== id)) cancelTaskDetailRequest();
     activeDrawer = { kind, id };
     const canonicalDetail = canonicalDetailKinds.has(kind)
       ? requestResourceDetail(kind, id) : null;
-    const detailRequest = kind === "task" ? requestTaskDetail(byId("taskRuns", id))
-      : kind === "instance" ? Promise.all([
+    const detailRequest = kind === "instance" ? Promise.all([
         canonicalDetail,
         requestInstanceHistory(id),
         canonicalDetail ? canonicalDetail.then(() => requestInstanceMachine(byId("instances", id))) : requestInstanceMachine(byId("instances", id))
@@ -2591,7 +2429,6 @@
   }
 
   function closeDrawer(options = {}) {
-    cancelTaskDetailRequest();
     activeDrawer = null;
     document.body.classList.remove("drawer-open");
     const drawer = document.getElementById("machine-drawer");
@@ -4311,10 +4148,6 @@
           cache.delete(key);
         });
       }
-      if (taskDetailState.status !== "loading") {
-        cancelTaskDetailRequest();
-        taskDetailState = { key: "", status: "idle", detail: null, error: null, promise: null };
-      }
       if (state.activeSiteId !== allSitesScope && !visibleItems("sites").some((site) => site.id === state.activeSiteId)) state.activeSiteId = visibleItems("sites")[0]?.id || allSitesScope;
       renderCurrentView({ preserveDrawer: true, background: true });
       await Promise.all([
@@ -4344,7 +4177,6 @@
   function stopRefresh() {
     refreshStopped = true;
     clearTimeout(refreshTimer);
-    cancelTaskDetailRequest();
     hardware?.unmount();
   }
 
@@ -5247,11 +5079,9 @@
   const application = Object.freeze({
     initialize: initializeNICoApplication,
     collectionDisplayState,
-    operationNavigationCount,
     scopeLoadWarnings,
     taskProgress,
-    hasCompleteTaskDetail,
-    structuredTaskDetailError,
+    structuredDetailError,
     developmentAuthorizationRoles,
     deriveOperatorContext,
     effectiveTargetedInstanceCreation,

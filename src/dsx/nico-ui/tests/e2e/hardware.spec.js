@@ -313,13 +313,11 @@ test('task cancellation tracks the authoritative terminal state', async ({ page,
   await expect(action(page, 'task-cancel')).toHaveCount(0);
 });
 
-test('Operations and Infrastructure link into the matching hardware workspace without a separate rack page', async ({ page, nicoApi, hardwareApi }) => {
+test('Infrastructure links into the hardware workspace without separate Operations or rack pages', async ({ page, nicoApi, hardwareApi }) => {
   void hardwareApi;
   await open(page, nicoApi);
   await expect(page.getByRole('complementary', { name: 'NICo navigation' }).getByRole('button', { name: 'Racks & DPUs' })).toHaveCount(0);
-  await navigateTo(page, 'operations');
-  await page.getByRole('button', { name: 'Manage task runs', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Task runs', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.nav-item[data-view="operations"]')).toHaveCount(0);
   await navigateTo(page, 'machines');
   await page.getByRole('button', { name: 'Open rack view', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Observed racks', exact: true })).toHaveAttribute('aria-selected', 'true');

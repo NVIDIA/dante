@@ -154,12 +154,7 @@
       ...config,
       nicoClient,
       authorizationRoles,
-      reloadNICoResources: loadResources,
-      loadTaskRunDetail: async (id, siteId, options = {}) => {
-        const detail = await nicoClient.getTaskRunDetail(id, siteId, options);
-        if (!detail || typeof detail !== "object" || Array.isArray(detail)) return detail;
-        return window.NICO_ADAPTERS.adaptTaskRun({ ...detail, siteId: detail?.siteId || siteId });
-      }
+      reloadNICoResources: loadResources
     });
   } catch (error) {
     showFatalError(error);

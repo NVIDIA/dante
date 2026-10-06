@@ -57,11 +57,9 @@ contract's distinction between machines assigned to an instance type, machines
 allocated to tenants, machines in use, and the maximum allocatable to one
 tenant.
 
-Task-run collection responses are treated as summaries. Opening a task issues
-one bounded, site-scoped detail request with `includeStats=true`; cumulative
-progress includes completed, failed, terminated, and skipped targets. A detail
-failure remains local to that drawer and does not turn the successful task-run
-collection into an unavailable collection.
+Task-run summaries contribute to Overview activity. Task management and firmware
+run details are available in the Hardware workspace. The standalone Operations
+page and its task-run and repair detail routes have been removed.
 
 The NICo REST contract does not expose credential inventory. The Configuration
 page reports that limitation explicitly rather than presenting a successful
@@ -471,9 +469,10 @@ The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo a
   NICo.
 - Single and batch Instance launch, full update projections, reboot/status
   history, related Machine/Allocation navigation, and termination.
-- Raw-iPXE Operating System registration, plus Task runs, repair cases, audit
-  activity, SSH keys, and an explicit unsupported state for credential
-  inventory.
+- Raw-iPXE Operating System registration, SSH keys, and an explicit unsupported
+  state for credential inventory. Overview summarizes task runs, machine health
+  findings, and recent audit activity; Hardware provides task and firmware run
+  management.
 
 ## Included interaction
 
@@ -562,7 +561,6 @@ Examples (replace identifiers with records from your deployment):
 | `tenants` | `tenant` (Tenant Account ID), `allocation`, `instanceType` |
 | `instances` | `instance` |
 | `network` | `vpc`, `subnet`, `vpcPrefix`, `infinibandPartition`, `nvLinkLogicalPartition` |
-| `operations` | `task` (Task Run ID), `repair` |
 | `platform` | `component` |
 | `configuration` | `os`, `ssh`, `credential` (when returned) |
 | `hardware` | `expectedRacks`, `expectedMachines`, `expectedSwitches`, `expectedPowerShelves`, `racks`, `trays`, `tasks`, `taskRules`, `taskRuns` |

@@ -64,7 +64,6 @@ const pageDocumentation = Object.freeze({
   platform: ["quickStartPods"],
   sites: ["siteApi"],
   instances: ["instanceApi"],
-  operations: ["taskRunApi", "monitoringAndHealth"],
   machines: ["machineApi", "ingestingHosts"],
   tenants: ["tenantManagement"],
   network: ["exampleWorkflows"],
