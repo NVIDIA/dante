@@ -1,0 +1,218 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Verify deterministic chart suffixing, safe archives and immutable publication."""
+
+import hashlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+
+spec = importlib.util.spec_from_file_location("bundle_charts", Path(__file__).resolve().parents[1] / "bundle-charts.py")
+charts = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(charts)
+REPOSITORY = "nvcr.io/example/team"
+VERSION = "1.2.3-rc.1+build.7"
+REFERENCE = REPOSITORY + "/example:1.2.3-rc.1-dev_build.7"
+DIGEST = "sha256:" + "a" * 64
+
+
+def archive(path, entries=None, mtime=42, reverse=False):
+    if entries is None:
+        metadata = (f"apiVersion: v2\nname: example\nversion: {VERSION} # keep comment\n"
+                    "appVersion: '1.0'\ndependencies:\n- name: child\n  version: 2.3.4\n  repository: file://charts/child\n")
+        entries = {"example/Chart.yaml": metadata.encode(), "example/values.yaml": b"image: example:original\n",
+                   "example/charts/child/Chart.yaml": b"apiVersion: v2\nname: child\nversion: 2.3.4\n",
+                   "example/charts/nested-2.0.0.tgz": b"opaque dependency archive", "example/Chart.lock": b"untouched lock"}
+    with tarfile.open(path, "w:gz") as result:
+        for name, data in sorted(entries.items(), reverse=reverse):
+            member = tarfile.TarInfo(name)
+            member.mtime = mtime
+            member.uid = mtime
+            member.gid = mtime
+            member.uname = str(mtime)
+            member.mode = 0o644
+            if isinstance(data, bytes):
+                member.size = len(data)
+                result.addfile(member, io.BytesIO(data))
+            else:
+                member.type = data[0]
+                member.linkname = "../../escape"
+                result.addfile(member)
+    return entries
+
+
+class VersionAndArchiveTests(unittest.TestCase):
+    def test_semver_prerelease_and_metadata(self):
+        for original, expected in (("1.2.3", "1.2.3-test"), ("1.2.3-rc.1", "1.2.3-rc.1-test"),
+                                   (VERSION, "1.2.3-rc.1-test+build.7"), ("0.0.0+012", "0.0.0-test+012"),
+                                   ("v1.17.1", "v1.17.1-test")):
+            self.assertEqual(charts.suffixed_version(original, "test"), expected)
+        for invalid in ("1.2", "vv1.2.3", "01.2.3", "1.2.3-01", "1.2.3+", "1.2.3/../../escape"):
+            with self.assertRaises(ValueError):
+                charts.suffixed_version(invalid, "test")
+        for invalid in ("", "1tag", "CAPS", "tag.dot", "a" * 17, "tag\n"):
+            with self.assertRaises(ValueError):
+                charts.suffixed_version("1.2.3", invalid)
+
+    def test_normalized_archive_is_repeatable_and_preserves_every_other_byte(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = archive(root / "first.tgz")
+            archive(root / "second.tgz", mtime=98765, reverse=True)
+            version = charts.suffixed_version(VERSION, "dev")
+            digests = [charts.repack(root / source, root / target, "example", VERSION, version)
+                       for source, target in (("first.tgz", "out1.tgz"), ("second.tgz", "out2.tgz"))]
+            self.assertEqual(digests[0], digests[1])
+            self.assertEqual((root / "out1.tgz").read_bytes(), (root / "out2.tgz").read_bytes())
+            with tarfile.open(root / "out1.tgz") as result:
+                for member in result:
+                    self.assertEqual((member.uid, member.gid, member.mtime, member.uname, member.gname), (0, 0, 0, "", ""))
+                    content = result.extractfile(member).read()
+                    if member.name == "example/Chart.yaml":
+                        expected = original[member.name].replace(VERSION.encode(), json.dumps(version).encode(), 1)
+                        self.assertEqual(content, expected)
+                        self.assertEqual(yaml.safe_load(content)["appVersion"], "1.0")
+                    else:
+                        self.assertEqual(content, original[member.name])
+
+    def test_rejects_unsafe_members_and_wrong_chart_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            good = {"example/Chart.yaml": f"name: example\nversion: {VERSION}\n".encode()}
+            for name, value in (("../escape", b"bad"), ("/absolute", b"bad"), ("example/../escape", b"bad"),
+                                ("example//file", b"bad"), ("other/file", b"bad"),
+                                ("example/link", (tarfile.SYMTYPE,)), ("example/hardlink", (tarfile.LNKTYPE,)),
+                                ("example/device", (tarfile.CHRTYPE,))):
+                archive(root / "input.tgz", dict(good, **{name: value}))
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unsafe"):
+                    charts.repack(root / "input.tgz", root / "out.tgz", "example", VERSION, "1.2.3-dev")
+            for content in (b"name: other\nversion: 1.2.3\n", b"name: example\nversion: 9.9.9\n",
+                            b"name: example\nversion: 1.2.3\nversion: 1.2.3\n",
+                            f"name: example\nappVersion: &same {VERSION}\nversion: *same\n".encode(),
+                            f"name: example\nversion: &same {VERSION}\nappVersion: *same\n".encode()):
+                archive(root / "input.tgz", {"example/Chart.yaml": content})
+                with self.assertRaises(ValueError):
+                    charts.repack(root / "input.tgz", root / "out.tgz", "example", VERSION, "1.2.3-dev")
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.auth = self.root / "auth.json"
+        self.auth.write_text("{}")
+        self.registry = charts.Registry(self.auth)
+        self.package = self.root / "chart.tgz"
+        self.package.write_bytes(b"package")
+        self.package_digest = "sha256:" + hashlib.sha256(b"package").hexdigest()
+
+    def test_only_confirmed_missing_allows_upload(self):
+        for message in ("manifest unknown", "HTTP/1.1 404: manifest_unknown", f"Error: {REFERENCE}: not found"):
+            self.assertTrue(charts.confirmed_missing(message, REFERENCE), message)
+        for message in ("unauthorized: manifest unknown", "HTTP/1.1 403: manifest unknown",
+                        "status code: 503; manifest unknown", "connection reset: manifest unknown", "404 Not Found",
+                        "unexpected EOF: manifest unknown", f"access denied: {REFERENCE}: not found"):
+            self.assertFalse(charts.confirmed_missing(message, REFERENCE), message)
+        with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "unauthorized")):
+            with self.assertRaisesRegex(RuntimeError, "Cannot resolve"):
+                self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
+
+    def test_inspect_resolves_then_fetches_immutable_manifest_and_checks_digest(self):
+        raw = json.dumps({"schemaVersion": 2, "config": {"mediaType": charts.CONFIG_MEDIA_TYPE}, "layers": [
+            {"mediaType": charts.CHART_MEDIA_TYPE, "digest": self.package_digest, "size": 7}]}).encode()
+        digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+        replies = [subprocess.CompletedProcess([], 0, digest + "\n", ""), subprocess.CompletedProcess([], 0, raw, b"")]
+        with mock.patch.object(charts.subprocess, "run", side_effect=replies) as run:
+            self.assertEqual(self.registry.inspect(REFERENCE), {"digest": digest, "package_digest": self.package_digest, "size": 7})
+            self.assertEqual(run.call_args.args[0][-1], REPOSITORY + "/example@" + digest)
+            self.assertIn(str(self.auth.resolve()), run.call_args.args[0])
+        replies[1] = subprocess.CompletedProcess([], 0, raw + b"corrupt", b"")
+        with mock.patch.object(charts.subprocess, "run", side_effect=replies):
+            with self.assertRaisesRegex(RuntimeError, "digest verification"):
+                self.registry.inspect(REFERENCE)
+
+    def test_identical_existing_package_skips_upload_different_package_fails(self):
+        hit = {"digest": DIGEST, "package_digest": self.package_digest, "size": 7}
+        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run") as run:
+            self.assertEqual(self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest), (DIGEST, "existing"))
+            run.assert_not_called()
+        hit["package_digest"] = DIGEST
+        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "collision"):
+                self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
+            run.assert_not_called()
+
+    def test_missing_package_uploads_to_parent_and_verifies_result(self):
+        hit = {"digest": DIGEST, "package_digest": self.package_digest, "size": 7}
+        with mock.patch.object(self.registry, "inspect", side_effect=[None, hit]), mock.patch.object(charts.subprocess, "run") as run:
+            self.assertEqual(self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest), (DIGEST, "published"))
+            self.assertEqual(run.call_args.args[0], ["helm", "push", str(self.package), "oci://" + REPOSITORY,
+                                                   "--registry-config", str(self.auth.resolve())])
+        with mock.patch.object(self.registry, "inspect", side_effect=[None, None]), mock.patch.object(charts.subprocess, "run"):
+            with self.assertRaisesRegex(RuntimeError, "verification"):
+                self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
+
+
+class PublicationTests(unittest.TestCase):
+    def test_manifest_is_complete_only_after_all_charts_verify(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "reports").mkdir()
+            (root / "reports/source.json").write_text(json.dumps({"publisher_commit": "b" * 40}))
+            archive(root / "original.tgz")
+            chart = {"name": "example", "version": VERSION, "reference": "oci://" + REPOSITORY + "/example:" + VERSION.replace("+", "_"),
+                     "archive": "original.tgz", "origins": ["source/chart"], "groups": ["nico"], "status": "planned"}
+            inventory = {"planned": True, "failures": {}, "charts": [chart]}
+            (root / "reports/chart-publication.json").write_text(json.dumps(inventory))
+            with mock.patch.object(charts, "Registry") as registry:
+                registry.return_value.publish.return_value = (DIGEST, "published")
+                report = charts.publish(root, REPOSITORY, "dev")
+            self.assertTrue(report["complete"])
+            self.assertEqual(report["publisher_commit"], "b" * 40)
+            self.assertEqual(report["charts"][0]["reference"], REFERENCE)
+            self.assertEqual(report["charts"][0]["origins"], chart["origins"])
+            self.assertEqual(report["charts"][0]["original_version"], VERSION)
+            self.assertIs(report["charts"][0]["dependency"], False)
+            with mock.patch.object(charts, "Registry") as registry:
+                registry.return_value.publish.side_effect = RuntimeError("registry denied")
+                with self.assertRaisesRegex(RuntimeError, "denied"):
+                    charts.publish(root, REPOSITORY, "dev")
+            failed = json.loads((root / "reports/bundle-charts.json").read_text())
+            self.assertFalse(failed["complete"])
+            self.assertFalse(failed["charts"])
+            self.assertEqual(failed["failures"], {REFERENCE: "registry denied"})
+            second_version = "2.0.0"
+            second_chart = dict(chart, version=second_version, archive="second.tgz",
+                                reference="oci://" + REPOSITORY + "/example:" + second_version)
+            archive(root / "second.tgz", {"example/Chart.yaml": b"name: example\nversion: 2.0.0\n"})
+            inventory["charts"].append(second_chart)
+            (root / "reports/chart-publication.json").write_text(json.dumps(inventory))
+            with mock.patch.object(charts, "Registry") as registry:
+                registry.return_value.publish.side_effect = [(DIGEST, "existing"), RuntimeError("second failed")]
+                with self.assertRaisesRegex(RuntimeError, "second failed"):
+                    charts.publish(root, REPOSITORY, "dev")
+            failed = json.loads((root / "reports/bundle-charts.json").read_text())
+            self.assertFalse(failed["complete"])
+            self.assertEqual(len(failed["charts"]), 1)
+            self.assertEqual(failed["charts"][0]["digest"], DIGEST)
+            inventory["charts"].append(dict(chart, reference="oci://nvcr.io/other/team/example:1.2.3"))
+            (root / "reports/chart-publication.json").write_text(json.dumps(inventory))
+            with mock.patch.object(charts, "Registry") as registry:
+                with self.assertRaisesRegex(ValueError, "selected repository"):
+                    charts.publish(root, REPOSITORY, "dev")
+                registry.assert_not_called()
+            self.assertFalse(json.loads((root / "reports/bundle-charts.json").read_text())["complete"])
+
+
+if __name__ == "__main__":
+    unittest.main()

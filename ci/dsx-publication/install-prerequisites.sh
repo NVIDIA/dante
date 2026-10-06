@@ -6,11 +6,12 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: install-prerequisites.sh charts|images|worker [--runner-user USER]
+Usage: install-prerequisites.sh charts|images|vmctl|worker [--runner-user USER]
 
 Install missing publication tools on Ubuntu 24.04 (amd64 or arm64).
 charts: Git, Python and pinned Helm 3.
 images: charts tools, Docker/Buildx, native build tools and packaging binfmt.
+vmctl: Docker, native device/QEMU build tools, both cross compilers and Packer.
 worker: Docker/Buildx and common tools for a native remote Buildx worker.
 
 Run as the runner account with passwordless sudo, or as root with
@@ -54,6 +55,23 @@ install_helm() {
   printf '%s  %s\n' "$checksum" "${download_dir}/${archive}" | sha256sum --check --strict
   tar -xzf "${download_dir}/${archive}" -C "$download_dir" "linux-${host_arch}/helm"
   as_root install -m 0755 "${download_dir}/linux-${host_arch}/helm" /usr/local/bin/helm
+}
+
+install_packer() {
+  local version=1.14.1 checksum archive
+  if command -v packer >/dev/null && [[ "$(packer version | head -1)" == "Packer v${version}" ]]; then
+    return
+  fi
+  # Official release checksums from releases.hashicorp.com/packer/1.14.1/.
+  case "$host_arch" in
+    amd64) checksum=b9c39b150fd856c6a6ab1639acc01a181d85033f4e0dc6c9ef87bbb692a59c31 ;;
+    arm64) checksum=b640f5db43ab4c4ad5060cf9144fb3a9461ef56e7fd3368fc39c66eab5a2247e ;;
+  esac
+  archive="packer_${version}_linux_${host_arch}.zip"
+  download "https://releases.hashicorp.com/packer/${version}/${archive}" -o "${download_dir}/${archive}"
+  printf '%s  %s\n' "$checksum" "${download_dir}/${archive}" | sha256sum --check --strict
+  unzip -o "${download_dir}/${archive}" packer -d "$download_dir"
+  as_root install -m 0755 "$download_dir/packer" /usr/local/bin/packer
 }
 
 install_buildx() {
@@ -159,7 +177,7 @@ main() {
   local mode=${1:-}
   case "$mode" in
     -h|--help) usage; return ;;
-    charts|images|worker) shift ;;
+    charts|images|vmctl|worker) shift ;;
     *) usage >&2; return 2 ;;
   esac
   runner_user=${SUDO_USER:-$(id -un)}
@@ -202,6 +220,14 @@ main() {
     install_packages skopeo make binutils build-essential mold ripgrep pkg-config unzip rsync
     install_bazelisk
     install_packaging_binfmt
+  fi
+  if [[ "$mode" == vmctl ]]; then
+    install_packages build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-x86-64-linux-gnu meson ninja-build \
+      pkg-config libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev libslirp-dev ripgrep
+    if [[ "$host_arch" == amd64 ]]; then
+      install_packages unzip qemu-utils qemu-system-x86 qemu-system-arm
+      install_packer
+    fi
   fi
   echo "Publication ${mode} prerequisites installed."
 }

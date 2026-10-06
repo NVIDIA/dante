@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Publish immutable bundle aliases for every completed DSX image profile."""
+
+import argparse
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import yaml
+
+
+_spec = importlib.util.spec_from_file_location("bundle_artifacts", Path(__file__).with_name("vmctl-artifacts.py"))
+artifacts = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(artifacts)
+IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
+
+
+def successful(result, planned):
+    if result.get("failures"):
+        return False
+    if planned:
+        return result.get("planned") is True
+    return result.get("complete") is True and result.get("planned") is False
+
+
+def inventory(root, workflow, bundle_tag, report_name="image-publication.json", planned=False, suffix=True):
+    root = Path(root).resolve()
+    config = yaml.safe_load((root / "dante.yaml").read_text())
+    repository = config["global"]["image_registry"]["repository"]
+    artifacts.validate(repository, bundle_tag)
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,15}", bundle_tag):
+        raise ValueError("Bundle tag must be 1-16 lowercase letters, digits or hyphens, starting with a letter")
+    report = root / "reports" / report_name
+    aggregate = json.loads(report.read_text())
+    if aggregate.get("workflow") != workflow or not successful(aggregate, planned):
+        raise ValueError("Bundle requires a successful, complete image publication report")
+    profiles = aggregate.get("profiles", [])
+    if not profiles:
+        raise ValueError("Bundle image publication profiles are missing")
+    source = json.loads((root / "reports/source.json").read_text())
+    if source.get("workflow") != workflow or source.get("bundle_tag") != bundle_tag:
+        raise ValueError("Bundle image source report has the wrong workflow or bundle tag")
+    commit = source.get("publisher_commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Bundle image source report must identify an immutable publisher commit")
+    plan = {"version": 1, "complete": False, "publisher_commit": commit, "repository": repository,
+            "bundle_tag": bundle_tag, "workflow": workflow, "profiles": [], "images": []}
+    unique = {}
+    for index, profile in enumerate(profiles, 1):
+        profile_report = report if len(profiles) == 1 else report.with_name(f"{report.stem}-{index:02}{report.suffix}")
+        result = json.loads(profile_report.read_text())
+        if not successful(result, planned) or not result.get("images"):
+            raise ValueError(f"Bundle image publication profile {index} is incomplete")
+        images = []
+        for image in result["images"]:
+            if not planned and image.get("status") != "available":
+                raise ValueError(f"Bundle image was not verified available: {image.get('key')}")
+            key, reference = image["key"], image["reference"]
+            prefix, separator, tag = reference.rpartition(":")
+            name = prefix.removeprefix(repository + "/")
+            if (not separator or not prefix.startswith(repository + "/") or
+                    not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name) or not IMAGE_TAG.fullmatch(tag)):
+                raise ValueError(f"Bundle inventory image must stay in the selected repository: {key}")
+            suffixed = tag + "-" + bundle_tag if suffix else tag
+            if not IMAGE_TAG.fullmatch(suffixed):
+                raise ValueError(f"Bundle tag makes image tag too long: {key}; use a shorter bundle tag")
+            candidate = dict(image, source_reference=reference, canonical_reference=reference,
+                             reference=prefix + ":" + suffixed)
+            images.append(candidate)
+            unique.setdefault(reference, copy.deepcopy(candidate))
+        # Build-directory paths contain run IDs and must not become part of an
+        # immutable bundle's identity when the same inputs are retried.
+        metadata = {key: copy.deepcopy(profile[key]) for key in ("groups", "source_revisions") if key in profile}
+        metadata.update(id=f"publication-{index:02}", images=images)
+        plan["profiles"].append(metadata)
+    plan["images"] = list(unique.values())
+    return plan
+
+
+def validate(root, workflow, bundle_tag):
+    root = Path(root).resolve()
+    config = yaml.safe_load((root / "dante.yaml").read_text())
+    steps = config.get("workflows", {}).get(workflow)
+    if not workflow.startswith("images-publish") or not steps:
+        raise ValueError("Select a nonempty images-publish workflow")
+    selected = []
+    for entry in steps:
+        step = {"name": entry} if isinstance(entry, str) else copy.deepcopy(entry)
+        if step.get("name") != "publish-dsx-images":
+            raise ValueError("Bundle image workflow may contain only publish-dsx-images tasks")
+        step.setdefault("config", {})["inventory_only"] = True
+        selected.append(step)
+    config["workflows"][workflow] = selected
+    config["tasks"]["publish-dsx-images"]["inventory_only"] = True
+    path = root / "bundle-image-inventory.yaml"
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+    report = root / "reports/bundle-image-inventory.json"
+    subprocess.run([str(root / "bin/publish"), "--workspace", str(root), "--config", path.name,
+                    "--workflow", workflow, "--report", str(report)], check=True)
+    inventory(root, workflow, bundle_tag, report.name, planned=True)
+
+
+def prepare(root, workflow, bundle_tag):
+    root = Path(root).resolve()
+    # Resolve the untouched catalog before selecting new destinations. This also
+    # proves every final bundle alias fits the OCI tag limit before any builds.
+    validate(root, workflow, bundle_tag)
+    plan = inventory(root, workflow, bundle_tag, "bundle-image-inventory.json", planned=True)
+    original = yaml.safe_load((root / "dante.yaml").read_text())
+    selected = original["workflows"][workflow]
+    if len(selected) != len(plan["profiles"]):
+        raise ValueError("Publisher inventory profile count differs from the selected workflow")
+    steps = []
+    for entry, profile in zip(selected, plan["profiles"]):
+        step = {"name": entry} if isinstance(entry, str) else copy.deepcopy(entry)
+        work_dir = step.get("config", {}).get("work_dir", original["tasks"]["publish-dsx-images"].get("work_dir", ""))
+        profile["name"] = Path(work_dir).name if work_dir else profile["id"]
+        registry = step.setdefault("config", {}).setdefault("image_registry", {})
+        overrides = registry.setdefault("images", {})
+        for image in profile["images"]:
+            prefix, tag = image["source_reference"].rsplit(":", 1)
+            selected_tag = tag + "-" + bundle_tag
+            adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
+            if adapted and image["key"] in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"):
+                selected_tag = adapted[1][:52 - len(bundle_tag) - 1] + "-" + bundle_tag
+                publication = prefix + ":" + selected_tag + "-dpf-" + adapted[2]
+            elif image["key"] == "nico-dpf-ovs-cni" and (cni := re.fullmatch(r"(.+)-inputs([0-9a-f]{64})", tag)):
+                selected_tag = cni[1][:57 - len(bundle_tag) - 1] + "-" + bundle_tag
+                publication = prefix + ":" + selected_tag + "-inputs" + cni[2]
+            else:
+                publication = image["reference"]
+            overrides[image["key"]] = {"repository": plan["repository"],
+                                        "path": prefix.removeprefix(plan["repository"] + "/"), "tag": selected_tag}
+            image.update(original_reference=image["source_reference"], publication_reference=publication,
+                         canonical_reference=publication)
+        # Export the exact raw selections used by Dante, including adapted
+        # service tags whose content identity is appended by the resolver.
+        profile["image_registry"] = {"repository": plan["repository"], "images": copy.deepcopy(overrides)}
+        steps.append(step)
+    original["workflows"][workflow] = steps
+    verification = copy.deepcopy(original)
+    verification["tasks"]["publish-dsx-images"]["inventory_only"] = True
+    for step in verification["workflows"][workflow]:
+        step["config"]["inventory_only"] = True
+    path = root / "bundle-image-prepared.yaml"
+    path.write_text(yaml.safe_dump(verification, sort_keys=False))
+    report = root / "reports/bundle-image-prepared.json"
+    subprocess.run([str(root / "bin/publish"), "--workspace", str(root), "--config", path.name,
+                    "--workflow", workflow, "--report", str(report)], check=True)
+    resolved = inventory(root, workflow, bundle_tag, report.name, planned=True, suffix=False)
+    if len(resolved["profiles"]) != len(plan["profiles"]):
+        raise ValueError("Prepared bundle inventory changed the selected profiles")
+    for expected, actual in zip(plan["profiles"], resolved["profiles"]):
+        wanted = {(image["key"], image.get("platform", ""), image["publication_reference"]) for image in expected["images"]}
+        found = {(image["key"], image.get("platform", ""), image["reference"]) for image in actual["images"]}
+        if wanted != found:
+            raise ValueError("Publisher resolved unexpected bundle image versions; update bundle preparation for this source")
+    plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
+    (root / "reports/bundle-image-build-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (root / "dante.yaml").write_text(yaml.safe_dump(original, sort_keys=False))
+    return plan
+
+
+def publish(root, workflow, bundle_tag, authfile):
+    root = Path(root).resolve()
+    plan = inventory(root, workflow, bundle_tag, suffix=False)
+    prepared = json.loads((root / "reports/bundle-image-build-plan.json").read_text())
+    for field in ("publisher_commit", "repository", "bundle_tag", "workflow"):
+        if prepared.get(field) != plan[field]:
+            raise ValueError("Bundle image build plan belongs to different inputs")
+    if len(prepared["profiles"]) != len(plan["profiles"]):
+        raise ValueError("Bundle publication profile count changed after preparation")
+    for actual, expected in zip(plan["profiles"], prepared["profiles"]):
+        wanted = {(image["key"], image.get("platform", "")): image for image in expected["images"]}
+        if len(actual["images"]) != len(wanted):
+            raise ValueError("Bundle publication image count changed after preparation")
+        for image in actual["images"]:
+            original = wanted.get((image["key"], image.get("platform", "")))
+            if not original or image["reference"] != original["publication_reference"]:
+                raise ValueError("Publisher did not produce the prepared bundle image version")
+            if (original["reference"] != original["original_reference"] + "-" + bundle_tag or
+                    not IMAGE_TAG.fullmatch(original["reference"].rsplit(":", 1)[-1])):
+                raise ValueError("Bundle image build plan has an invalid final alias")
+            image.update({key: original[key] for key in ("source_reference", "original_reference", "reference",
+                                                        "publication_reference", "canonical_reference")})
+        actual["image_registry"] = expected["image_registry"]
+        actual["name"] = expected["name"]
+    plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
+    report = root / "reports/bundle-images.json"
+    report.write_text(json.dumps(plan, indent=2) + "\n")
+    registry = artifacts.Registry(authfile)
+    verified = {}
+    for image in plan["images"]:
+        source = image["canonical_reference"]
+        result = registry.alias({"canonical_reference": source, "reference": image["reference"]})
+        verified[source] = {"digest": result["digest"], "registry_source": result["source"]}
+        image.update(verified[source])
+    for profile in plan["profiles"]:
+        for image in profile["images"]:
+            image.update(verified[image["canonical_reference"]])
+    plan["complete"] = True
+    report.write_text(json.dumps(plan, indent=2) + "\n")
+    return plan
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("root")
+    parser.add_argument("workflow")
+    parser.add_argument("bundle_tag")
+    parser.add_argument("authfile", nargs="?")
+    arguments = parser.parse_args()
+    if arguments.prepare:
+        prepare(arguments.root, arguments.workflow, arguments.bundle_tag)
+    elif arguments.validate:
+        validate(arguments.root, arguments.workflow, arguments.bundle_tag)
+    elif not arguments.authfile:
+        parser.error("authfile is required to publish bundle aliases")
+    else:
+        try:
+            publish(arguments.root, arguments.workflow, arguments.bundle_tag, arguments.authfile)
+        except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:
+            print(f"Bundle image publication: {error}", file=sys.stderr)
+            sys.exit(1)
