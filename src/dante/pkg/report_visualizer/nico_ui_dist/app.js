@@ -914,6 +914,7 @@
       ? `last seen ${relativeTime(selectedSite.lastSeenAt)}`
       : selectedSite.updatedAt ? `record updated ${relativeTime(selectedSite.updatedAt)}` : "observation not returned";
     const nav = [
+      ["Explore", [["software-stack", "i-grid", "Software stack", ""]]],
       ["Operate", [
         ["onboarding", "i-activity", "Guided onboarding", ""],
         ["overview", "i-grid", "Overview", ""],
@@ -1639,6 +1640,7 @@
   }
 
   const renderers = {
+    "software-stack": () => `${pageHeader("Software stack", "Explore compute services, infrastructure control, and the simulation behind the demo.")}<div id="software-stack-content">${window.NICO_SOFTWARE_STACK.render()}</div>`,
     onboarding: renderOnboarding,
     hardware: () => '<div id="hardware-content"></div>',
     overview: renderOverview,
@@ -1783,18 +1785,25 @@
       });
       return;
     }
+    if (!problem && options.background && state.view === "software-stack" && document.getElementById("software-stack-content")) {
+      renderNavigation();
+      bindNavigationEvents();
+      return;
+    }
     const focused = document.activeElement;
     const focusState = options.background && focused?.id
       ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
     const scrollTop = main.scrollTop;
     hardware?.unmount();
+    window.NICO_SOFTWARE_STACK?.unmount();
     const preservedDrawer = options.preserveDrawer ? activeDrawer : null;
     renderNavigation();
     const renderer = renderers[state.view] || renderOverview;
     const notice = problem ? `<div class="notice notice-warning" role="status" data-testid="route-unavailable">${escapeHTML(problem)}</div>` : "";
     // A scoped link must never silently fall back to broader inventory.
-    main.innerHTML = `<section class="page active">${notice}${problem ? "" : renderLoadWarning() + renderer()}</section>`;
+    main.innerHTML = `<section class="page active">${notice}${problem ? "" : (state.view === "software-stack" ? "" : renderLoadWarning()) + renderer()}</section>`;
     bindPageEvents();
+    if (!problem && state.view === "software-stack") window.NICO_SOFTWARE_STACK.mount(document.getElementById("software-stack-content"));
     if (!problem && state.view === "hardware") {
       hardware?.mount(document.getElementById("hardware-content"));
       if (route.hardwareResource) void hardware?.navigateRoute({ resource: route.hardwareResource, id: route.id });

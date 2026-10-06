@@ -443,6 +443,12 @@ the official REST API, and a `403` removes the rejected action for the session.
 
 The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's report visualizer and includes local fallback styles. Deterministic, OpenAPI-aligned demo records live in `mock-data.js`; `app.js` adapts those records into the UI.
 
+## Software stack introduction
+
+Open **Explore → Software stack** (or `/nico-ui/#software-stack`) for an interactive introduction to the demo architecture. The diagram renders as SVG so text and edges stay sharp as it scales. Drag the stack or focus it and use arrow keys to rotate. Scroll over the diagram to zoom toward the pointer (60%–300%), or use **+** / **−** while focused. Browser Ctrl/Cmd-scroll zoom is preserved. Hover or focus a layer card to isolate it; select a card to pin that layer. **Reset view** restores the full stack, rotation, and zoom. The view follows the application theme and works with touch and keyboard input.
+
+The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo and RMS infrastructure control; and simulation infrastructure provided by StratumSim and executable vmctl host VMs. Device-interface emulation is part of StratumSim, not a separate plane. vmctl host stand-ins are distinct from tenant VMs provided by VMaaS. The illustration explains logical responsibilities, independent of live inventory or whether all depicted services are enabled.
+
 ## Included workflows
 
 - Guided provider-to-tenant onboarding in infra-controller dependency order,
