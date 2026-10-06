@@ -962,6 +962,104 @@
       <div class="sidebar-footer">NICo REST API<br/>${runtime.dataMode === "mock" ? "Explicit mock-data mode" : mutationClient ? "Live authorized workflows" : "Live read-only inventory"}</div>`;
   }
 
+  let bulkRunning = false;
+  const bulkJournals = new Map();
+  function bulkKey() {
+    const context = operatorContext();
+    return `nico-onboarding-bulk-v1:${JSON.stringify([mutationClient?.basePath, mutationClient?.organization, context.currentProviderId, context.currentTenantId, selectedSiteId()])}`;
+  }
+  function bulkJournal() {
+    const key = bulkKey();
+    if (!bulkJournals.has(key)) {
+      const saved = browserWindow.localStorage.getItem(key);
+      const journal = saved ? JSON.parse(saved) : { steps: {} };
+      if (!journal.steps || typeof journal.steps !== "object" || Array.isArray(journal.steps)) throw new Error("Saved setup progress could not be read. Review existing resources before clearing browser storage.");
+      bulkJournals.set(key, journal);
+    }
+    return bulkJournals.get(key);
+  }
+  function bulkBlocker() {
+    if (!mutationClient || runtime.dataMode === "mock") return "Connect to a live NICo API to prepare resources.";
+    if (mutationBusy || hardware?.isBusy() || providerPollGenerations.size || instancePollGenerations.size || associationPollGenerations.size) return "Wait for the current NICo operation to finish.";
+    try {
+      bulkJournal();
+      globalThis.NICO_ONBOARDING_BULK.preflight(data, operatorContext(), selectedSiteId());
+      return "";
+    } catch (error) { return error.message; }
+  }
+  function renderBulkOnboarding() {
+    const blocker = bulkBlocker();
+    let journal;
+    try { journal = bulkJournal(); } catch { journal = { steps: {} }; }
+    const steps = Object.values(journal.steps).filter((step) => step.label);
+    const paused = !bulkRunning && !journal.complete && !journal.error && steps.length > 0;
+    const stepState = (step) => paused && ["Waiting", "Checking earlier request", "Creating", "Associating", "Accepting invitation", "Pending"].includes(step.state)
+      ? "Paused" : step.state || "Pending";
+    return `<section class="onboarding-bulk" aria-labelledby="bulk-onboarding-title">
+      <div class="onboarding-bulk-heading"><div><h2 id="bulk-onboarding-title">Prepare instance resources</h2>
+        <p>Create missing prerequisites for one instance at this site and reuse compatible resources for <strong>${escapeHTML(operatorContext().currentTenantOrg || "the current tenant")}</strong>.</p></div>
+        <button class="button button-primary" data-bulk-onboarding ${blocker ? "disabled" : ""}>${bulkRunning ? "Preparing resources…" : journal.error ? "Retry setup" : journal.complete ? "Check prerequisites" : paused ? "Resume setup" : "Create prerequisites"}</button></div>
+      <p>Includes the tenant relationship, Instance Type, machine association, compute and network allocations, IP Blocks, VPC, address space, and Operating System. New resources use the demo defaults below; the default OS boots the host’s installed disk. The final instance launch remains a separate step.</p>
+      ${blocker && !bulkRunning ? `<p class="form-note">${escapeHTML(blocker)}</p>` : ""}
+      ${paused ? `<p class="form-note" data-bulk-paused>Setup is paused. Resume setup will check saved progress and continue; no requests are running.</p>` : ""}
+      ${steps.length ? `<ol class="onboarding-bulk-progress" aria-label="Resource setup progress">${steps.map((step) => `<li><span>${escapeHTML(step.label)}${step.name ? `<small>${escapeHTML(step.name)}</small>` : ""}</span><strong>${escapeHTML(stepState(step))}</strong></li>`).join("")}</ol>` : ""}
+      ${journal.unresolvedRequests?.length ? `<p class="form-note" data-bulk-recovery-note>Using existing ready resources. The outcome of the earlier request (${journal.unresolvedRequests.map((request) => escapeHTML(request.name)).join(", ")}) remains unconfirmed; it has not been submitted again.</p>` : ""}
+      <div aria-live="polite">${journal.error ? `<p class="form-error" role="alert">${escapeHTML(journal.error)} Accepted resources are preserved.</p>` : ""}
+      ${journal.complete && !bulkRunning ? `<p>Prerequisites prepared. Launch an instance with these resources; every field is still editable.</p><button class="button button-primary" data-bulk-launch ${blocker ? "disabled" : ""}>Launch prepared instance</button>` : ""}</div>
+    </section>`;
+  }
+  async function runBulkOnboarding() {
+    const blocker = bulkBlocker();
+    if (blocker) { showToast("Setup unavailable", blocker); return; }
+    const key = bulkKey();
+    const journal = bulkJournal();
+    const context = operatorContext();
+    const siteId = selectedSiteId();
+    const execute = async (lock) => {
+      if (lock === null) { showToast("Setup already running", "Another tab is preparing these resources."); return; }
+      // Reload the journal after acquiring the cross-tab lock.
+      bulkJournals.delete(key);
+      Object.assign(journal, bulkJournal());
+      bulkJournals.set(key, journal);
+      bulkRunning = true;
+      mutationBusy = true;
+      renderCurrentView({ preserveDrawer: true });
+      try {
+        await globalThis.NICO_ONBOARDING_BULK.run({
+          client: mutationClient, data, context, siteId, journal,
+          describeError: mutationErrorMessage,
+          refresh: () => refreshResources({ fresh: true }),
+          save: (value) => browserWindow.localStorage.setItem(key, JSON.stringify(value)),
+          onProgress: () => { if (state.view === "onboarding") renderCurrentView({ preserveDrawer: true }); },
+          intervalMs: runtime.instancePollIntervalMs || 1500,
+          maxAttempts: runtime.instancePollMaxAttempts || 80
+        });
+      } catch (error) {
+        journal.error ||= error.message;
+        showToast("Setup needs attention", journal.error);
+      } finally {
+        bulkRunning = false;
+        mutationBusy = false;
+        renderCurrentView({ preserveDrawer: true });
+      }
+    };
+    try {
+      if (browserWindow.navigator?.locks) await browserWindow.navigator.locks.request(key, { ifAvailable: true }, execute);
+      else await execute(undefined);
+    } catch (error) { showToast("Setup unavailable", error.message); }
+  }
+  async function launchBulkInstance() {
+    if (bulkBlocker()) return;
+    const journal = bulkJournal();
+    if (!journal.complete || !journal.selection) return;
+    onboardingCreated.clear();
+    Object.entries(journal.selection).forEach(([collection, id]) => onboardingCreated.set(collection, id));
+    state.operatorPerspective = "tenant";
+    writeRoute(pageRoute());
+    applyRoute();
+    await openWorkflowDialog("create-instance");
+  }
+
   function renderOnboarding() {
     const context = operatorContext();
     const site = activeSite();
@@ -984,20 +1082,23 @@
     const siteInstanceTypes = providerSiteItems("instanceTypes").filter((type) => hasStatus(type.status, ["ready"]));
     const associationType = [...siteInstanceTypes].reverse().find((type) => canMutate("machineAssociation", "create", type));
     const associatedMachines = siteMachines.filter((machine) => machine.instanceTypeId);
-    const tenantAllocations = scoped("allocations").filter((allocation) => !tenantId || allocation.tenantId === tenantId);
+    const tenantSiteItems = (collection) => (context.tenantAdmin ? (data[collection] || []) : scoped(collection))
+      .filter((item) => item.tenantId === tenantId && (!siteId || itemSiteIds(item).includes(siteId)));
+    const tenantAllocations = tenantSiteItems("allocations");
     const registeredAllocations = tenantAllocations.filter((allocation) => hasStatus(allocation.status, ["registered"]));
     const computeAllocations = registeredAllocations.filter((allocation) => (allocation.allocationConstraints || [])
       .some((constraint) => constraint.resourceType === "InstanceType"));
     const networkAllocations = registeredAllocations.filter((allocation) => (allocation.allocationConstraints || [])
       .some((constraint) => constraint.resourceType === "IPBlock"));
-    const tenantIPBlocks = scoped("ipBlocks").filter((block) => block.tenantId === tenantId && hasStatus(block.status, ["ready"]));
-    const operatingSystems = visibleItems("operatingSystems").filter((os) => !os.tenantId || os.tenantId === tenantId);
-    const vpcs = scoped("vpcs").filter((vpc) => !tenantId || vpc.tenantId === tenantId);
+    const tenantIPBlocks = tenantSiteItems("ipBlocks").filter((block) => hasStatus(block.status, ["ready"]));
+    const operatingSystems = (context.tenantAdmin ? data.operatingSystems : visibleItems("operatingSystems")).filter((os) => os.tenantId === tenantId
+      && (!os.siteIds?.length || os.siteIds.includes(siteId)));
+    const vpcs = tenantSiteItems("vpcs");
     const addressSpaces = [
-      ...scoped("subnets").map((item) => ({ ...item, onboardingKind: "Subnet" })),
-      ...scoped("vpcPrefixes").map((item) => ({ ...item, onboardingKind: "VPC Prefix" }))
+      ...tenantSiteItems("subnets").map((item) => ({ ...item, onboardingKind: "Subnet" })),
+      ...tenantSiteItems("vpcPrefixes").map((item) => ({ ...item, onboardingKind: "VPC Prefix" }))
     ];
-    const instances = scoped("instances").filter((instance) => !tenantId || instance.tenantId === tenantId);
+    const instances = tenantSiteItems("instances");
     const linkedExpectedMachines = expectedMachines.filter((expected) => expected.machineId);
     const readyLinkedMachineIds = new Set(siteMachines
       .filter((machine) => hasStatus(machine.status, ["ready", "reset"]))
@@ -1054,6 +1155,7 @@
           <div class="progress-track" aria-label="${percentage}% complete"><div class="progress-fill" style="width:${percentage}%"></div></div>
         </div>
       </section>
+      ${renderBulkOnboarding()}
       <div class="onboarding-role-legend">
         <span>${statusBadge(context.activePerspective === "provider" ? "Provider admin" : "Tenant admin")}</span>
         <span>Site and Machine are controller-owned lifecycle objects: select the registered Site, then declare expected hardware and wait for discovery.</span>
@@ -1874,7 +1976,7 @@
   }
 
   function navigate(view) {
-    if (hardware?.isBusy()) return;
+    if (bulkRunning || hardware?.isBusy()) return;
     if (!Object.prototype.hasOwnProperty.call(renderers, view)) return;
     writeRoute(pageRoute(view));
     applyRoute();
@@ -5198,6 +5300,8 @@
   }
 
   function bindPageEvents() {
+    document.querySelector("[data-bulk-onboarding]")?.addEventListener("click", () => { void runBulkOnboarding(); });
+    document.querySelector("[data-bulk-launch]")?.addEventListener("click", () => { void launchBulkInstance(); });
     document.querySelectorAll("[data-instance-ssh-copy]").forEach((button) => button.addEventListener("click", (event) => {
       event.stopPropagation();
       void copyInstanceSSHCommand(byId("instances", button.dataset.instanceSshCopy), button);
@@ -5249,7 +5353,7 @@
 
     const siteSelect = document.querySelector(".site-select");
     if (siteSelect) siteSelect.addEventListener("change", (event) => {
-      if (hardware?.isBusy()) {
+      if (mutationBusy || hardware?.isBusy()) {
         event.target.value = state.activeSiteId;
         return;
       }

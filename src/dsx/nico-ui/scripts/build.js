@@ -11,6 +11,7 @@ const files = [
   "index.html",
   "app.js",
   "onboarding-defaults.js",
+  "onboarding-bulk.js",
   "software-stack.js",
   "software-stack.css",
   "routes.js",

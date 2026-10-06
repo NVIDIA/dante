@@ -519,6 +519,52 @@ Open **Explore → Software stack** (or `/nico-ui/#software-stack`) for an inter
 
 The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo and RMS infrastructure control; and simulation infrastructure provided by StratumSim and executable vmctl host VMs. Device-interface emulation is part of StratumSim, not a separate plane. vmctl host stand-ins are distinct from tenant VMs provided by VMaaS. The illustration explains logical responsibilities, independent of live inventory or whether all depicted services are enabled.
 
+## Bulk prerequisite setup
+
+In **Guided onboarding**, **Create prerequisites** prepares one complete instance
+launch path at the selected site for the current tenant. It reuses compatible
+resources and creates missing provider IP space, the tenant invitation (and
+acceptance), Instance Type, machine association, compute allocation, network
+allocation and derived tenant IP Block, VPC, address space, and Operating System.
+It waits for each dependency to become ready. **Launch prepared instance** then
+opens the normal, editable launch form with the resulting resources selected.
+Bulk setup never launches an instance itself.
+
+A Registered, online site and a free, healthy Ready/Reset machine must already
+exist. Site registration, Expected Machine ingestion, credentials, and measured
+boot remain deployment prerequisites. Bulk setup requires both Provider admin
+and Tenant admin permissions under the current API organization; changing the
+operator view does not grant permissions. Incomplete required inventory blocks
+setup before any creation.
+
+New resources use the existing booth defaults: one compute unit, an IPv4 `/24`
+tenant allocation (or the parent size for narrower blocks), a `/28` address space
+(or the tenant block size when narrower),
+and an iPXE definition that exits to the host's installed OS with phone home off.
+Existing complete network chains and usable OS definitions are preferred.
+Existing IPv4 allocations down to `/31` for FNN or `/30` for Ethernet can be reused;
+the demo prefix size is a default, not a minimum required allocation. FNN sites use VPC Prefixes;
+Ethernet virtualizer sites use Subnets. Optional InfiniBand and NVLink resources
+are not part of this action. Use the individual forms below to customize these
+settings before running bulk setup.
+
+The browser stores resource IDs, names, and progress in local storage, scoped by
+API endpoint, organization, provider, tenant, and site. It does not store boot
+scripts or credentials. An error preserves accepted resources; **Retry setup**
+rechecks their identity and readiness. An uncertain create request is reconciled
+without repeating it. A definitive HTTP conflict is recorded as rejected, so a
+retry can reuse compatible resources instead of waiting for a creation that never
+happened. If an old request has no confirmed result but a complete ready network
+already exists, setup can reuse that network without resubmitting the old request.
+Its unknown outcome remains in the journal and is shown separately in the UI.
+An existing Pending allocation is still tracked instead of bypassed. The UI
+preserves the server explanation in its progress error.
+Reopening the page does not resume writes automatically. Interrupted progress is
+shown as **Paused**, with a **Resume setup** button, rather than displaying an
+old Waiting label as if a request were still running.
+Keep this browser storage to retain that recovery record. Browsers with Web Locks
+also prevent concurrent bulk setup for the same scope in multiple tabs.
+
 ## Booth onboarding defaults
 
 Opening a create form from **Guided onboarding** prefills editable demo values.
