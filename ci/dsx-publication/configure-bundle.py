@@ -5,10 +5,12 @@
 
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import yaml
 
@@ -89,13 +91,21 @@ def validate_known_source_pins(config, revisions):
     walk(config)
 
 
-def chart_selections(manifest, config, requested):
+def chart_matches_profile(chart, revisions):
+    """Use source origins to distinguish same-name charts from different profiles."""
+    commits = {match.group(1) for origin in chart.get("origins", [])
+               if (match := re.search(r"@([0-9a-f]{40})/", origin))}
+    expected = {revisions[group] for group in chart.get("groups", []) if group in revisions}
+    return not commits or not expected or bool(commits & expected)
+
+
+def chart_selections(manifest, config, requested, revisions=None):
     versions = {}
     supplied = set()
     for value in requested:
         name, separator, version = value.partition("=")
-        if not separator or not NAME.fullmatch(name) or not version or name in supplied:
-            raise ValueError("Chart choices must be unique NAME=ORIGINAL_VERSION selections")
+        if not NAME.fullmatch(name) or (separator and not version) or name in supplied:
+            raise ValueError("Chart choices must be unique NAME or NAME=ORIGINAL_VERSION selections")
         supplied.add(name)
         versions[name] = version
     existing = config.get("global", {}).get("chart_registry", {}).get("charts", {})
@@ -106,12 +116,13 @@ def chart_selections(manifest, config, requested):
             raise ValueError(f"Existing chart selection needs an exact version: {name}")
         versions[name] = selection["version"]
     if not versions:
-        raise ValueError("Select top-level deployment charts with --chart NAME=ORIGINAL_VERSION")
+        raise ValueError("Select top-level deployment charts with --chart NAME or NAME=ORIGINAL_VERSION")
     selected = {}
     for name, original in versions.items():
         matches = [chart for chart in manifest.get("charts", [])
                    if chart.get("name") == name and chart.get("dependency", False) is False
-                   and (chart.get("original_version") == original or
+                   and chart_matches_profile(chart, revisions or {})
+                   and (not original or chart.get("original_version") == original or
                         (name not in supplied and chart.get("version") == original))]
         if len(matches) != 1:
             raise ValueError(f"Chart choice is unknown, ambiguous or only a dependency: {name}={original}")
@@ -126,6 +137,17 @@ def chart_selections(manifest, config, requested):
     return {"enabled": True, "repository": "", "version": "", "charts": selected}
 
 
+def artifact_selection(source, tag):
+    """Older published runtimes only know the original input-addressed cache."""
+    config = Path(source) / "src/dante/pkg/dsx/imagecache/types/config.go"
+    if config.is_file() and 'yaml:"artifact_tag' in config.read_text():
+        return {"artifact_tag": tag}
+    print("Selected publisher predates vmctl bundle-tag support: vmctl will use the "
+          "bundle repository's canonical input-addressed cache and build cache misses. "
+          "Images and charts use the exact bundle references.", file=sys.stderr)
+    return {}
+
+
 def replace_registries(value, images, charts):
     if isinstance(value, dict):
         for key in list(value):
@@ -138,7 +160,52 @@ def replace_registries(value, images, charts):
             replace_registries(item, images, charts)
 
 
-def configure(bundle, config, output, source, profile="base", chart=()):
+def vmctl_selection(manifest, directory):
+    root = Path(directory).resolve()
+    receipt = json.loads((root / "selection.json").read_text())
+    if receipt.get("schema_version") != 1 or any(receipt.get(key) != manifest.get(key)
+                                                for key in ("repository", "tag", "publisher_commit")):
+        raise ValueError("vmctl selection belongs to a different bundle")
+    matches = [entry for entry in manifest["vmctl"] if entry.get("kind") == "cli"
+               and all(entry.get(key) == receipt.get(key) for key in ("reference", "digest", "platform", "executables"))]
+    if len(matches) != 1 or not DIGEST.fullmatch(receipt.get("digest", "")):
+        raise ValueError("vmctl selection has no unique verified bundle artifact")
+    executables = receipt.get("executables", [])
+    if {entry.get("path") for entry in executables} != {"bin/vm", "bin/vm-library"} or len(executables) != 2:
+        raise ValueError("vmctl selection must contain both published executables")
+    for entry in executables:
+        path = root / Path(entry["path"]).name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("vmctl selection requires regular executable files")
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != entry.get("sha256"):
+            raise ValueError("Downloaded vmctl executable no longer matches the bundle")
+    vm = next(entry for entry in executables if entry["path"] == "bin/vm")
+    return {"local_vm_binary_path": str(root / "vm"), "vm_binary_sha256": vm["sha256"],
+            "remote_vm_binary_path": "", "remote_vm_source_path": ""}
+
+
+def replace_vmctl(value, selection):
+    def task(name, config):
+        if not isinstance(config, dict):
+            return
+        if name == "deploy-nico":
+            config.setdefault("install-nico-vm-prereqs", {}).update(selection)
+        elif name == "install-nico-vm-prereqs":
+            config.update(selection)
+
+    if isinstance(value, dict):
+        task(value.get("name"), value.get("config"))
+        for key, child in list(value.items()):
+            task(key, child)
+            replace_vmctl(child, selection)
+    elif isinstance(value, list):
+        for item in value:
+            replace_vmctl(item, selection)
+
+
+def configure(bundle, config, output, source, profile="base", chart=(), vmctl_directory=None):
     manifest = json.loads(Path(bundle).read_text())
     if (manifest.get("schema_version") != 1 or manifest.get("complete") is not True
             or not re.fullmatch(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*", manifest.get("repository", ""))
@@ -162,10 +229,15 @@ def configure(bundle, config, output, source, profile="base", chart=()):
         revisions.update(profile_metadata(manifest, profile).get("source_revisions", {}))
     validate_known_source_pins(selected, revisions)
     images["artifact_publish"] = False
-    charts = chart_selections(manifest, selected, chart)
+    if not TAG.fullmatch(manifest.get("tag", "")):
+        raise ValueError("Bundle tag must be a valid OCI tag")
+    images.update(artifact_selection(source, manifest["tag"]))
+    charts = chart_selections(manifest, selected, chart, revisions)
     replace_registries(selected, images, charts)
     selected.setdefault("global", {})["image_registry"] = images
     selected["global"]["chart_registry"] = charts
+    if vmctl_directory:
+        replace_vmctl(selected, vmctl_selection(manifest, vmctl_directory))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(yaml.safe_dump(selected, sort_keys=False))
     return selected
@@ -181,5 +253,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True)
     parser.add_argument("--source", required=True, help="Clean checkout at the bundle publisher commit")
     parser.add_argument("--profile", choices=PROFILES, default="base")
-    parser.add_argument("--chart", action="append", default=[], help="Top-level NAME=ORIGINAL_VERSION selection")
+    parser.add_argument("--chart", action="append", default=[], help=(
+        "Top-level NAME (unique for the profile) or NAME=ORIGINAL_VERSION selection"))
+    parser.add_argument("--vmctl-directory", help=(
+        "Verified fetch-vmctl.py output for this workspace's target host architecture; "
+        "must be readable at the same path by the Dante controller"))
     configure(**vars(parser.parse_args()))

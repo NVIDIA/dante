@@ -17,6 +17,7 @@ import (
 type Config struct {
 	ArtifactPublish          *bool                `yaml:"artifact_publish,omitempty" default:"" helptext:"Publish newly built vmctl artifacts; unset inherits the workflow, whose default is false"`
 	ArtifactPublishInherited *bool                `yaml:"-" json:"-" envconfig:"-" ignored:"true" default:"false"`
+	ArtifactTag              string               `yaml:"artifact_tag,omitempty" helptext:"Optional published bundle tag for read-only vmctl artifact lookup; empty inherits the workflow and then uses canonical input-addressed artifacts"`
 	Repository               string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
 	Tag                      string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
 	Images                   map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
@@ -89,6 +90,9 @@ var (
 // WithDefaults returns an independent merged configuration. Explicit task and
 // per-image fields take precedence over workflow defaults.
 func (c Config) WithDefaults(global Config) Config {
+	if c.ArtifactTag == "" {
+		c.ArtifactTag = global.ArtifactTag
+	}
 	if (c.ArtifactPublish == nil || (c.ArtifactPublishInherited != nil && *c.ArtifactPublishInherited)) && global.ArtifactPublish != nil {
 		publish := *global.ArtifactPublish
 		c.ArtifactPublish = &publish

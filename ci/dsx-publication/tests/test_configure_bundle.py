@@ -3,7 +3,9 @@
 """Validate consumer selection without overriding bundled chart dependencies."""
 
 import copy
+import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -45,6 +47,9 @@ class ConfigurationTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.source = self.root / "source"
         self.source.mkdir()
+        schema = self.source / "src/dante/pkg/dsx/imagecache/types/config.go"
+        schema.parent.mkdir(parents=True)
+        schema.write_text('ArtifactTag string `yaml:"artifact_tag,omitempty"`\n')
         self.manifest = self.root / "bundle.json"
         self.manifest.write_text(json.dumps(manifest()))
         self.config = self.root / "dante.yaml"
@@ -70,6 +75,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(registry["images"]["nico"]["tag"], "ci-test")
         self.assertEqual(registry["images"]["exchange"]["tag"], "v2-test")
         self.assertFalse(registry["artifact_publish"])
+        self.assertEqual(registry["artifact_tag"], "test")
         self.assertEqual(result["tasks"]["deploy-nico"]["image_registry"], registry)
         self.assertEqual(result["workflows"]["deploy"][0]["config"]["image_registry"], registry)
         charts = result["global"]["chart_registry"]
@@ -86,6 +92,72 @@ class ConfigurationTests(unittest.TestCase):
         self.configuration["global"]["chart_registry"]["charts"] = {"parent": {"version": "1.0.0+source.abc"}}
         self.config.write_text(yaml.safe_dump(self.configuration))
         self.assertEqual(self.configure(chart=[])["global"]["chart_registry"]["charts"]["parent"]["version"], "1.0.0-test+source.abc")
+
+    def test_chart_name_selects_profile_source_without_guessing_decorated_tag(self):
+        data = manifest()
+        data["tag"] = "bundle-1.0.3"
+        for profile, commit in zip(data["profiles"], ("d" * 40, "e" * 40, "f" * 40)):
+            profile["source_revisions"] = {"nico": commit}
+        base = data["charts"][0]
+        base.update(groups=["nico"], origins=["https://example.invalid/nico.git@" + "d" * 40 + "/charts/parent"])
+        alternate = copy.deepcopy(base)
+        alternate.update(original_version="1.0.0+source.def", version="1.0.0-bundle-1.0.3+source.def",
+                         reference=REPOSITORY + "/parent:1.0.0-bundle-1.0.3_source.def",
+                         origins=["https://example.invalid/nico.git@" + "e" * 40 + "/charts/parent"])
+        data["charts"].append(alternate)
+        self.manifest.write_text(json.dumps(data))
+        result = self.configure(profile="ci-nico", chart=["parent"])
+        self.assertEqual(result["global"]["chart_registry"]["charts"]["parent"]["version"], alternate["version"])
+        self.assertEqual(result["global"]["image_registry"]["artifact_tag"], "bundle-1.0.3")
+        with self.assertRaisesRegex(ValueError, "unknown, ambiguous"):
+            self.configure(profile="ci-nico", chart=["parent=1.0.0+source.abc"])
+
+    def test_chart_name_does_not_choose_between_versions_without_source_provenance(self):
+        data = manifest()
+        alternate = copy.deepcopy(data["charts"][0])
+        alternate["original_version"] = "2.0.0"
+        data["charts"].append(alternate)
+        self.manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            self.configure(chart=["parent"])
+        self.assertFalse(self.output.exists())
+
+    def test_legacy_publisher_uses_canonical_vmctl_cache_with_explicit_notice(self):
+        (self.source / "src/dante/pkg/dsx/imagecache/types/config.go").unlink()
+        with mock.patch.object(consumer.sys, "stderr", new_callable=io.StringIO) as warning:
+            result = self.configure()
+        self.assertNotIn("artifact_tag", result["global"]["image_registry"])
+        self.assertIn("canonical input-addressed cache", warning.getvalue())
+
+    def test_downloaded_vmctl_is_bound_to_bundle_and_projected_to_install_stage(self):
+        directory = self.root / "downloaded-vmctl"
+        directory.mkdir()
+        executables = []
+        for name in ("vm", "vm-library"):
+            content = ("verified " + name).encode()
+            (directory / name).write_bytes(content)
+            executables.append({"path": "bin/" + name, "architecture": "arm64",
+                                "sha256": hashlib.sha256(content).hexdigest()})
+        data = manifest()
+        entry = {"kind": "cli", "reference": REPOSITORY + "/vmctl-cli:inputs-test",
+                 "digest": DIGEST, "platform": "linux/arm64", "executables": executables}
+        data["vmctl"] = [entry]
+        self.manifest.write_text(json.dumps(data))
+        receipt = {**entry, "schema_version": 1,
+                   **{key: data[key] for key in ("repository", "tag", "publisher_commit")}}
+        (directory / "selection.json").write_text(json.dumps(receipt))
+        result = self.configure(vmctl_directory=directory)
+        settings = result["tasks"]["deploy-nico"]["install-nico-vm-prereqs"]
+        self.assertEqual(settings["local_vm_binary_path"], str(directory.resolve() / "vm"))
+        self.assertEqual(settings["vm_binary_sha256"], executables[0]["sha256"])
+        self.assertEqual(result["workflows"]["deploy"][0]["config"]["install-nico-vm-prereqs"], settings)
+        (directory / "vm").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "no longer matches"):
+            self.configure(vmctl_directory=directory)
+        receipt["tag"] = "another-bundle"
+        (directory / "selection.json").write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, "different bundle"):
+            self.configure(vmctl_directory=directory)
 
     def test_missing_unknown_ambiguous_or_dependency_chart_choices_fail(self):
         for selections in ([], ["missing=1.0.0"], ["parent=unknown"], ["child=2.0.0"],

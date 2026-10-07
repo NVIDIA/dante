@@ -150,7 +150,7 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 		PairEndpointCheck: pairing.HostEndpointAvailabilityChecker{},
 		Host: func(scope Scope) HostService {
 			setup := host.NewSetupManager(scope.Stdout, scope.Stderr)
-			setup.ArtifactCache = artifactcache.Config{Repository: scope.VMDConfig.ArtifactRegistry, Publish: scope.VMDConfig.ArtifactPublish}
+			setup.ArtifactCache = artifactcache.Config{Repository: scope.VMDConfig.ArtifactRegistry, Publish: scope.VMDConfig.ArtifactPublish, Tag: scope.VMDConfig.ArtifactTag}
 			setup.ArtifactKeychain = ociregistry.RequestKeychain{}
 			readiness := host.NewReadinessService()
 			return NewHostService(HostServiceConfig{

@@ -18,9 +18,10 @@ command_mode=$mode
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
 source_dir=$(cd -- "$source_dir" && pwd)
-# Full publication includes native VM disk builds. Fail before publishing any
-# containers if this runner cannot execute the required build tasks.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+# The individual image workflow includes provisioned VM disks in publish-all.
+# Tagged bundles build their shared-runner vmctl catalog in separate matrix jobs.
+# Fail before publishing containers if the standalone builder lacks its devices.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
   [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
     echo 'Full bundle publication requires an ARM64 KVM runner with vhost-vsock access.' >&2; exit 1;
   }
@@ -144,8 +145,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   }
   printf '%s\n' "$registry_key" | docker login nvcr.io --username "\$oauthtoken" --password-stdin
   if [[ $mode == images ]]; then
-    # NICo source builds also pull private cached charts. Keep Helm authenticated
-    # independently when public base-image builds use anonymous Docker auth.
+    # NICo source builds and standalone DPF tasks pull private cached charts.
+    # Keep Helm authenticated when public bases use anonymous Docker auth.
     printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
   fi
   unset registry_key
@@ -192,9 +193,9 @@ else
   fi
 fi
 
-# These standalone DANTE tasks run only for the complete publication bundle.
-# Inventory and targeted service publications never start VM builds.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+# Preserve the individual image workflow's standalone DPF/VM build sequence.
+# Tagged bundles, inventory and targeted publications do not provision VM disks.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
   python3 "$script_dir/prepare-bundle.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" > "$run_dir/bundle-source.txt"
   mapfile -t bundle_source < "$run_dir/bundle-source.txt"
   bundle_checkout="$run_dir/build/bundle/source"

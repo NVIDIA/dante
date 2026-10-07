@@ -29,6 +29,25 @@ func TestVMImageBuildDryRunDoesNotCreateWorkspace(t *testing.T) {
 		t.Fatal("dry-run created workspace")
 	}
 }
+
+func TestVMImageBuildKeepsBundleContainerInputsWhileDisablingArtifactReuse(t *testing.T) {
+	config := cachetypes.Config{Repository: "nvcr.io/test/team", ArtifactTag: "bundle-1.0.3",
+		Images: map[string]cachetypes.Reference{"nico-dpf-pxe-builder": {Path: "custom-builder", Tag: "published-bundle-1.0.3"}}}
+	env, err := vmImageBuildEnvironment(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["DANTE_VM_ARTIFACT_REGISTRY"] != "" || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" || env["DANTE_VM_ARTIFACT_TAG"] != "" {
+		t.Fatalf("standalone disk build retained partial artifact configuration: %v", env)
+	}
+	if env["DANTE_DPF_PXE_BUILDER_CACHE_IMAGE"] != "nvcr.io/test/team/custom-builder:published-bundle-1.0.3" {
+		t.Fatal("standalone disk build lost the selected bundle's container input")
+	}
+	if config.ArtifactTag != "bundle-1.0.3" {
+		t.Fatal("standalone disk build changed the caller's bundle selection")
+	}
+}
+
 func TestVMImageBuildRejectsBMCContainerFallback(t *testing.T) {
 	dir := t.TempDir()
 	adapter := filepath.Join(dir, "dante")

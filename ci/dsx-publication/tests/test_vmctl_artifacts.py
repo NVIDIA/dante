@@ -22,7 +22,7 @@ MANIFEST = b'{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.
 DIGEST = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 
 
-def fixture(root, architecture="arm64", key_prefix="sha256:"):
+def fixture(root, architecture="arm64", key_prefix="sha256:", modern=False):
     (root / "reports").mkdir(parents=True)
     (root / "state/dante-helper-cache").mkdir(parents=True)
     executables = []
@@ -39,10 +39,28 @@ def fixture(root, architecture="arm64", key_prefix="sha256:"):
             entry.mkdir()
             (entry / "binary").write_bytes(content)
             (entry / "content.sha256").write_text(digest + "\n")
+    devices = [("mlx5", "a", "devices/mlx5/cmd/mlx5-device"),
+               ("power_reset_controller", "b", "devices/power_reset_controller")]
+    if modern:
+        devices += [("mlx5-direct", "e", "devices/mlx5/cmd/mlx5-direct"),
+                    ("mlx5-uefi", "f", "devices/mlx5/cmd/mlx5-device-uefi")]
+        directory = root / "firmware/mlx5-arm64-option-rom"
+        directory.mkdir(parents=True)
+        (directory / "15b3a2dc.efirom").write_bytes(b"rom fixture")
+        (directory / "COPYING.ipxe").write_text("license fixture")
+        provenance = {"rom_sha256": hashlib.sha256(b"rom fixture").hexdigest(), "target": "bin-arm64-efi/15b3a2dc.efirom"}
+        (directory / "SOURCE.json").write_text(json.dumps(provenance))
+        (root / "reports/firmware.json").write_text(json.dumps([{
+            "name": directory.name, "input_key": "sha256:" + "e" * 64, "platform": "uefi/arm64",
+            "sha256": provenance["rom_sha256"], "provenance": provenance}]))
+    for _, _, package in devices:
+        source = root / "source" / package
+        source.mkdir(parents=True)
+        (source / "main.go").write_text("package main\n")
     report = {"registry": REPOSITORY, "publication_enabled": True, "host_architecture": architecture, "executables": executables,
               "devices": [{"digest": DIGEST, "metadata": {"name": name,
                           "platform": {"architecture": architecture}, "build_input_hash": "sha256:" + key * 64}}
-                          for name, key in (("mlx5", "a"), ("power_reset_controller", "b"))]}
+                          for name, key, _ in devices]}
     (root / "reports/build.json").write_text(json.dumps(report))
     (root / "reports/cli-key").write_text("c" * 64 + "\n")
     (root / "reports/native-qemu.json").write_text(json.dumps({"kind": "native-qemu", "input_key": "sha256:" + "d" * 64,
@@ -56,6 +74,22 @@ def fixture(root, architecture="arm64", key_prefix="sha256:"):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_current_source_includes_direct_uefi_and_standalone_firmware(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root, modern=True)
+            entries = publisher.inventory(root, REPOSITORY, "release")
+            self.assertEqual({entry["name"] for entry in entries if entry["kind"] == "devices"},
+                             {"mlx5", "power_reset_controller", "mlx5-direct", "mlx5-uefi"})
+            firmware = [entry for entry in entries if entry["kind"] == "firmware"]
+            self.assertEqual(len(firmware), 1)
+            self.assertEqual(firmware[0]["platform"], "uefi/arm64")
+            self.assertIn("/vmctl-firmware:inputs-", firmware[0]["reference"])
+            self.assertEqual(firmware[0]["sha256"], firmware[0]["provenance"]["rom_sha256"])
+            (root / "reports/firmware.json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "option-ROM catalog"):
+                publisher.inventory(root, REPOSITORY, "release")
+
     def test_validates_ngc_namespace_and_bundle_suffix(self):
         for tag in ("release-42", "gg-test-1.0.0", "1.0.0", "CAPS", "Release_1", "_test", "x" * 128):
             publisher.validate(REPOSITORY, tag)

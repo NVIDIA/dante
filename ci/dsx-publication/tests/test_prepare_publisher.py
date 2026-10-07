@@ -168,6 +168,25 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertIn(b'renderPublicationScriptFile(fmt.Sprintf("timeout %ds bash", timeout), buildCommands)', replacement)
         self.assertIn(b'renderPublicationScriptFile("dante_nico_with_public_nvcr_auth \\"${registry_endpoint}\\" bash", sourceBuild)', replacement)
 
+    def test_repository_publisher_sources_remain_compatible_with_the_ci_overlay(self):
+        # dev carries the publisher itself. Test its real execution boundaries
+        # as well as fixtures, so source refactors cannot strand publication CI.
+        repository = ROOT.parents[1]
+        paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE)
+        if not all((repository / relative).is_file() for relative in paths):
+            self.skipTest("This workflow checkout does not contain the DSX publisher sources")
+        originals = {relative: (repository / relative).read_bytes() for relative in paths}
+        overlay = json.loads(publisher.prepare(repository, self.run).read_text())
+        self.assertEqual(set(overlay["Replace"]), {str(repository / relative) for relative in paths})
+        for relative, original in originals.items():
+            with self.subTest(source=str(relative)):
+                self.assertEqual((repository / relative).read_bytes(), original)
+                compiled = Path(overlay["Replace"][str(repository / relative)]).read_bytes()
+                self.assertNotEqual(compiled, original)
+        report = json.loads((self.run / "reports/publisher-adapter.json").read_text())
+        self.assertEqual({item["path"]: item["source_sha256"] for item in report["files"]},
+                         {path.as_posix(): hashlib.sha256(value).hexdigest() for path, value in originals.items()})
+
     def test_unknown_or_ambiguous_source_shapes_fail_before_producing_build_inputs(self):
         original = self.client.read_text()
         for old, _ in publisher.REPLACEMENTS:

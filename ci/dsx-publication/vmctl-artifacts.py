@@ -44,6 +44,42 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def device_catalog(root):
+    source = root / "source"
+    catalog = {"mlx5": "devices/mlx5/cmd/mlx5-device", "power_reset_controller": "devices/power_reset_controller"}
+    for name, package in catalog.items():
+        if not (source / package / "main.go").is_file():
+            raise ValueError("Required native device source is missing: " + name)
+    for name, package in (("mlx5-direct", "devices/mlx5/cmd/mlx5-direct"),
+                          ("mlx5-uefi", "devices/mlx5/cmd/mlx5-device-uefi")):
+        if (source / package / "main.go").is_file():
+            catalog[name] = package
+    return catalog
+
+
+def firmware_inventory(root, catalog):
+    path = root / "reports/firmware.json"
+    firmware = json.loads(path.read_text()) if path.is_file() else []
+    expected = {"mlx5-arm64-option-rom"} if {"mlx5-direct", "mlx5-uefi"}.intersection(catalog) else set()
+    if {entry.get("name") for entry in firmware} != expected or len(firmware) != len(expected):
+        raise ValueError("The complete source-supported option-ROM catalog is required")
+    for entry in firmware:
+        directory = root / "firmware" / entry["name"]
+        rom = directory / "15b3a2dc.efirom"
+        source = directory / "SOURCE.json"
+        license_file = directory / "COPYING.ipxe"
+        if any(path.is_symlink() or not path.is_file() for path in (rom, source, license_file)):
+            raise ValueError("Option-ROM package is missing firmware, license or source provenance")
+        provenance = json.loads(source.read_text())
+        digest = file_digest(rom)
+        if (entry.get("platform") != "uefi/arm64" or entry.get("sha256") != digest
+                or entry.get("provenance") != provenance or provenance.get("rom_sha256") != digest
+                or provenance.get("target") != "bin-arm64-efi/15b3a2dc.efirom"):
+            raise ValueError("Option-ROM package differs from its verified build report")
+        key_hex(entry.get("input_key", ""))
+    return firmware
+
+
 def verify_build(root, repository, architecture):
     if architecture not in ("amd64", "arm64"):
         raise ValueError("A native Linux build architecture is required")
@@ -58,10 +94,11 @@ def verify_build(root, repository, architecture):
         if path.is_symlink() or len(header) < 20 or header[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", header, 18)[0] != expected:
             raise ValueError("Unexpected executable architecture: " + str(path))
         outputs.append({"path": str(path.relative_to(root)), "architecture": target, "sha256": file_digest(path)})
-    digests = {(root / f"reports/{name}.digest").read_text().strip() for name in ("mlx5", "power_reset_controller")}
+    catalog = device_catalog(root)
+    digests = {(root / f"reports/{name}.digest").read_text().strip() for name in catalog}
     devices = [entry for entry in json.loads((root / "reports/devices.json").read_text()) if entry["digest"] in digests]
-    if len(devices) != 2:
-        raise ValueError("Both native device packages must be built")
+    if len(devices) != len(catalog) or {entry["metadata"]["name"] for entry in devices} != set(catalog):
+        raise ValueError("All source-supported native device packages must be built")
     for entry in devices:
         metadata = entry["metadata"]
         key_hex(metadata["build_input_hash"])
@@ -74,6 +111,7 @@ def verify_build(root, repository, architecture):
                 or len(header) < 20 or header[:6] != b"\x7fELF\x02\x01"
                 or struct.unpack_from("<H", header, 18)[0] != {"amd64": 62, "arm64": 183}[architecture]):
             raise ValueError("Native device digest or architecture is invalid")
+    firmware_inventory(root, catalog)
     report = {"registry": repository, "publication_enabled": True, "host_architecture": architecture,
               "devices": devices, "executables": outputs}
     (root / "reports/build.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -97,9 +135,10 @@ def inventory(root, repository, tag):
                        "canonical_reference": canonical,
                        "reference": name + ":" + TAGS.image_tag(original_tag, tag), **fields})
 
+    catalog = device_catalog(root)
     devices = build.get("devices", [])
-    if len(devices) != 2:
-        raise ValueError("Both native device packages are required")
+    if len(devices) != len(catalog):
+        raise ValueError("All source-supported native device packages are required")
     names = set()
     for device in devices:
         metadata = device["metadata"]
@@ -108,8 +147,13 @@ def inventory(root, repository, tag):
         names.add(metadata["name"])
         add("devices", metadata["build_input_hash"], name=metadata["name"],
             platform="linux/" + host_arch, expected_digest=device["digest"])
-    if len(names) != 2:
-        raise ValueError("Native device packages must be distinct")
+    if names != set(catalog):
+        raise ValueError("Native device packages must match the source-supported catalog")
+
+    for firmware in firmware_inventory(root, catalog):
+        fields = dict(firmware)
+        key = fields.pop("input_key")
+        add("firmware", key, **fields)
 
     outputs = {}
     cli = None
@@ -245,7 +289,7 @@ def main():
               "repository": args.repository, "bundle_tag": args.tag, "artifacts": artifacts,
               "scope": "shared-runner-vmctl", "architecture": json.loads((Path(args.root) / "reports/build.json").read_text())["host_architecture"],
               "excluded": [{"kind": "provisioned-vm-disks", "reason": "Blank disks are included. Provisioned OS/scenario recipes require parent images, deployment inputs and guest execution; their KVM/vsock capabilities and TCG runtime are not guaranteed on shared runners"},
-                           {"kind": "boot-firmware", "reason": "vmctl supports importing prebuilt firmware; this source provides no standalone firmware source/build catalog. Native QEMU includes its upstream runtime firmware files"}]}
+                           {"kind": "external-boot-firmware", "reason": "System and board firmware require external inputs. Source-supported mlx5 ARM64 option ROMs are included as firmware artifacts; native QEMU includes its upstream runtime firmware files"}]}
     Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
 
 

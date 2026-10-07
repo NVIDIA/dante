@@ -247,7 +247,9 @@ class PublicationTests(unittest.TestCase):
             scripts.mkdir()
             for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
-            (scripts / "prepare-builder.sh").write_text('prepare_builder() { builder "$@"; builder_created=true; }\n')
+            (scripts / "prepare-builder.sh").write_text(
+                'prepare_vm_binary() { :; }\n'
+                'prepare_builder() { builder "$@"; builder_created=true; }\n')
             native = self.root / "native-images.json"
             native.write_text(json.dumps({"version": 1, "complete": True, "publisher_commit": "a" * 40,
                                           "workflow": workflow, "repository": env["DSX_REPOSITORY"], "images": []}))
