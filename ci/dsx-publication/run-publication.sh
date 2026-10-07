@@ -133,6 +133,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   }
   printf '%s\n' "$registry_key" | docker login nvcr.io --username '$oauthtoken' --password-stdin
   if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+    # NVCR requires the literal username $oauthtoken.
+    # shellcheck disable=SC2016
     printf '%s\n' "$registry_key" | helm registry login nvcr.io --username '$oauthtoken' --password-stdin
   fi
   unset registry_key
