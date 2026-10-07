@@ -36,14 +36,7 @@ if dante_dpf_restore_cni "$output"; then
 else
   status=$?
   [[ $status == 3 ]] || exit "$status"
-  cni_base=nvcr.io/nvidia/doca/ovs-cni-plugin@sha256:162caeb599709a48bd847beadd9ea158b657158b64a7313ef9d9ea8862ead41e
-  input=$(mktemp -d)
-  dante_dpf_pull_public_cni "$cni_base"
-  container=$(docker create --platform linux/arm64 "$cni_base" /bin/true)
-  docker cp "$container:/source-code.tar.gz" "$input/cni-source.tar.gz"
-  docker rm "$container" >/dev/null
-  "$example/cni-image/build-linked.sh" "$input/cni-source.tar.gz" "$output"
-  "$example/cni-image/build-image.sh" "$output"
+  dante_dpf_export_stock_cni "$output"
   dante_dpf_publish_cni "$output"
 fi
 printf 'Validated DPF CNI artifacts: %s\n' "$output"

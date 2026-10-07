@@ -4,13 +4,11 @@
 package nico_lab
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"regexp"
 	"runtime"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
@@ -115,7 +113,7 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 				return nil, err
 			}
 			if isAdaptedDPFService(name) {
-				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile, dpfFlintSource)
+				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile)
 				if err != nil {
 					return nil, err
 				}
@@ -360,41 +358,10 @@ dante_nico_publish_cache() {
 `, destTLS, sourceTLS)
 }
 
-// The two service targets are built by Dante's Dockerfile, independently of
-// the NICo source pin. Their shared cache must include that packaging recipe.
-func isAdaptedDPFService(name string) bool {
-	return name == "forge-dpu-agent" || name == "forge-dhcp-server"
-}
-
+func isAdaptedDPFService(name string) bool { return dpf.IsAdaptedService(name) }
 func dpfServiceRevision(req BuildImagesRequest) (string, error) {
-	revision := req.SourceRevision
-	if revision == "" {
-		revision = req.Tag
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revision) {
-		return "", fmt.Errorf("DPF service cache requires source_revision or tag to be the full lowercase 40-character NICo source commit")
-	}
-	return revision, nil
+	return dpf.ServiceRevision(dpfBuildRequest(req))
 }
-
-func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile, flint string) (string, error) {
-	revision, err := dpfServiceRevision(req)
-	if err != nil {
-		return "", err
-	}
-	version := req.DPFBuildVersion
-	if version == "" {
-		version = "v0.0.0-dante"
-	}
-	if name != "forge-dpu-agent" {
-		flint = ""
-	}
-	input := struct {
-		Schema, Revision, Service, Platform, BuildVersion, Dockerfile, Flint string
-	}{"dante-dpf-service/v1", revision, name, platform, version, dockerfile, flint}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
+func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile string) (string, error) {
+	return dpf.ServiceIdentity(dpfBuildRequest(req), name, platform, dockerfile)
 }

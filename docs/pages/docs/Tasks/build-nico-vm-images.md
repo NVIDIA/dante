@@ -1,0 +1,66 @@
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# build-nico-vm-images
+
+Build the embedded native ARM64 NICo DPF VM disks on the DANTE runner. This task
+uses the imported and adapted VM recipes, compiles their helper binaries, builds
+the pinned mlx5 UEFI option ROM and native device packages, and exports flattened DPU and host `.vmi` files.
+It does not start the lab, install MicroK8s, or build service containers.
+The BMC container must already be published; a cache miss fails without a build.
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `working_directory` | required | Dedicated local build workspace and VM state. |
+| `source_path` | required | Prepared NICo checkout matching the selected image revision. |
+| `vm_binary_path` | required | DANTE-built vm executable for the native runner. |
+| `scout_binary_path` | required | ARM64 Scout extracted from the matching published build-artifacts container. |
+| `registry` | required | Existing local HTTP registry/repository prefix for pulled BMC staging. |
+| `image_tag` | required | Pinned NICo image revision. |
+| `image_registry` | global registry | Published BMC container source (NVCR by default). |
+| `setup_daemon` | `false` | Install/restart the user VM daemon with the selected DANTE binary and configure ARM KVM affinity. Use on a prepared build host with no running workloads. |
+| `rebuild` | `true` | Force rebuilding VM disks rather than reusing matching recipe cache entries. |
+
+```yaml
+global:
+  block_on_exit: always
+  visualizer: {enabled: true, host: 127.0.0.1, port: 8888}
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+tasks:
+  build-nico-vm-images:
+    working_directory: /var/tmp/dante-native-vm-images
+    source_path: /home/ubuntu/nico/infra-controller
+    vm_binary_path: /home/ubuntu/dante/src/nico-vm-tools/linux-arm64/vm
+    scout_binary_path: /var/tmp/dante-image-inputs/scout/forge-scout
+    registry: 127.0.0.1:5000/nico
+    image_tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+    rebuild: true
+workflows:
+  build-vm-images: [build-nico-vm-images]
+```
+
+Save the workspace configuration as `/var/tmp/dante-image-workspace/dante.yaml`
+and run:
+
+```bash
+dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --workflow build-vm-images
+```
+
+Prepare a Linux ARM64 runner with non-root KVM and vhost-vsock access, a matching DANTE vm
+daemon (or `setup_daemon: true`), QEMU and ARM firmware, Packer, Go, an ARM64 C compiler, Python/PyYAML,
+Docker, Skopeo, and the VM recipe prerequisites. Run `pull-dsx-images` first to
+extract Scout and mirror its published BMC input. These are independent tasks;
+wire matching paths through their own YAML configurations.
+
+The client owns dry-run: it validates configuration and records the plan without
+creating directories or running tools. Results contain the VM state directory,
+rendered stack path, exported DPU/host paths, and completion status. The task
+does not publish VM artifacts; use `publish-nico-vm-images` as a separate task. Containerized PXE/firmware
+packaging and deployment are separate operations.
+
+The build also writes `deploy-vm.yaml` beside the recipe stack. It pins each native
+device to its prepared package digest and removes VM image recipes, so
+`deploy-nico-vms` cannot compile devices implicitly during `vm stack up`.
+The `deployment_stack_path` result identifies this file. Deployment checks that
+it still matches the original stack before activating the lab. Older workspaces
+without this file need another explicit artifact build before deployment.

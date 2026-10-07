@@ -4,6 +4,7 @@
 package install_nico_vm_prereqs
 
 import (
+	"fmt"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -37,6 +38,9 @@ func (t stage) run(prior *stages.Results) error {
 		log.Notice(stageName + " skipped")
 		return nil
 	}
+	if t.conf.Mode != "" && t.conf.Mode != "install" && t.conf.Mode != "existing" {
+		return fmt.Errorf("install-nico-vm-prereqs.mode must be install or existing")
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 	if err != nil {
 		return err
@@ -46,12 +50,22 @@ func (t stage) run(prior *stages.Results) error {
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
-	result, err := nico_vm.NewClient(sshClient).Install(nico_vm.InstallRequest{
+	req := nico_vm.InstallRequest{
 		ImageRegistry:    t.workflowConf.ImageRegistryDefaults(),
 		WorkingDirectory: t.conf.WorkingDirectory, LocalVMBinaryPath: t.conf.LocalVMBinaryPath,
 		RemoteVMBinaryPath: t.conf.RemoteVMBinaryPath, RemoteVMSourcePath: t.conf.RemoteVMSourcePath,
 		VMBinarySHA256: t.conf.VMBinarySHA256, RuntimeUserID: t.conf.RuntimeUserID, SudoPassword: sudoPassword,
-	})
+	}
+	client := nico_vm.NewClient(sshClient)
+	var result nico_vm.InstallResult
+	if t.conf.Mode == "existing" {
+		if t.conf.LocalVMBinaryPath != "" || t.conf.RemoteVMBinaryPath != "" || t.conf.RemoteVMSourcePath != "" {
+			return fmt.Errorf("existing mode uses working_directory/bin/vm and does not accept binary/source overrides")
+		}
+		result, err = client.ConfigureExistingRuntime(req)
+	} else {
+		result, err = client.Install(req)
+	}
 	if err != nil {
 		return err
 	}

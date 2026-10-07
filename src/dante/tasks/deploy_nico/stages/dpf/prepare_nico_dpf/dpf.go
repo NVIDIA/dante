@@ -65,17 +65,11 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 		"DANTE_DPF_ASSET_DIRECTORY":   assets,
 		"DANTE_DPF_CONFIG":            string(config),
 		"GOFLAGS":                     "-buildvcs=false",
+		"DANTE_DPF_BRIDGE_POLICY":     t.conf.DPF.BridgePolicy,
 	} {
 		env[key] = value
 	}
-	script, chartEnv, err := nico_vm.DPFPrepareChartCacheScript(prepareScript, req.WorkingDirectory, t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
-	if err != nil {
-		return err
-	}
-	for key, value := range chartEnv {
-		env[key] = value
-	}
-	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, script, env); err != nil {
+	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, prepareScript, env); err != nil {
 		return fmt.Errorf("prepare NICo DPF on existing MicroK8s: %w", err)
 	}
 	prior.PrepareNicoDpf = &types.Result{WorkingDirectory: req.WorkingDirectory, AssetDirectory: assets, AssetSHA256: digest,
@@ -85,9 +79,12 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 }
 
 func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, error) {
+	if conf.DPF.BridgePolicy != "" && conf.DPF.BridgePolicy != "reject" && conf.DPF.BridgePolicy != "adopt-empty" {
+		return prepareConfig{}, fmt.Errorf("dpf.bridge_policy must be reject or adopt-empty")
+	}
 	dpf := conf.DPF
-	req := prepareConfig{BMC: conf.BMC, MFTARM64PackagePath: dpf.MFTARM64PackagePath, MFTHostPackagePath: dpf.MFTHostPackagePath, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
-		Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
+	req := prepareConfig{BMC: conf.BMC, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
+		ServiceImageTag: dpf.ServiceImageTag, Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
 	if install := prior.InstallNicoVmPrereqs; install != nil {
 		if req.WorkingDirectory == "" {
@@ -125,9 +122,8 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 }
 
 type prepareConfig struct {
+	ServiceImageTag       string                  `json:"service_image_tag"`
 	BMC                   nico_vm.BMCSourceConfig `json:"bmc"`
-	MFTARM64PackagePath   string                  `json:"mft_arm64_package_path"`
-	MFTHostPackagePath    string                  `json:"mft_host_package_path"`
 	WorkingDirectory      string                  `json:"working_directory"`
 	SourcePath            string                  `json:"source_path"`
 	KubeconfigPath        string                  `json:"kubeconfig_path"`
@@ -172,12 +168,15 @@ func normalizePrepareConfig(req prepareConfig) (prepareConfig, error) {
 			return prepareConfig{}, err
 		}
 	}
-	for name, value := range map[string]string{"dpf.mft_arm64_package_path": req.MFTARM64PackagePath, "dpf.mft_host_package_path": req.MFTHostPackagePath, "dpf.scout_binary_path": req.ScoutBinaryPath, "dpf.cni_artifacts_directory": req.CNIArtifactsDirectory} {
+	for name, value := range map[string]string{"dpf.scout_binary_path": req.ScoutBinaryPath, "dpf.cni_artifacts_directory": req.CNIArtifactsDirectory} {
 		if value != "" {
 			if err := nico_vm.ValidatePath(name, value); err != nil {
 				return prepareConfig{}, err
 			}
 		}
+	}
+	if req.ServiceImageTag != "" && !imageTag.MatchString(req.ServiceImageTag) {
+		return prepareConfig{}, fmt.Errorf("dpf.service_image_tag must be a valid container tag")
 	}
 	if !registryPath.MatchString(req.Registry) || !imageTag.MatchString(req.ImageTag) || req.ChartVersion == "" {
 		return prepareConfig{}, fmt.Errorf("prepare-nico-dpf requires a registry/repository prefix, image tag (at most 100 characters), and DPF chart version; build DPF images first or configure these explicitly")

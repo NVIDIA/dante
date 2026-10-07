@@ -19,7 +19,21 @@ export DANTE_DPF_RUNTIME=$runtime
 test -f "$runtime/deployed"
 export NICO_LOCAL_OVS_CNI_IMAGE
 NICO_LOCAL_OVS_CNI_IMAGE=$(<"$runtime/cni/cni-cluster.ref")
-bash "$adapter/wait.sh"
-"$example/verify-dpf.sh"
-"$example/verify.sh"
+bash "$adapter/wait.sh" </dev/null
+service_tag=$(python3 - "$runtime" <<'PY'
+import json,sys
+from pathlib import Path
+runtime=Path(sys.argv[1])
+config=runtime/'deployment-config.json'
+if not config.exists(): config=runtime/'config.json'
+values=json.loads(config.read_text())
+print(values.get('service_image_tag') or values['image_tag'])
+PY
+)
+# The imported verifier uses the old combined image tag. Scope its compatibility
+# environment to the service verification; artifact identity remains unchanged.
+DANTE_DPF_IMAGE_TAG="$service_tag" NICO_LOCAL_DPU_AGENT_TAG="$service_tag" \
+  "$example/verify-dpf.sh" </dev/null
+python3 "$adapter/routed-services.py" admin </dev/null
+"$example/verify.sh" </dev/null
 touch "$runtime/provisioned"

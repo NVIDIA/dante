@@ -11,15 +11,10 @@ exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9 || { echo 'another DPF lifecycle operation is running' >&2; exit 1; }
 snapshot=${DANTE_DPF_ASSET_DIRECTORY:?}
 [[ ! -e $runtime || -f $runtime/.dante-owned ]] || { echo 'refusing an unowned DPF runtime directory' >&2; exit 1; }
-if [[ -f $runtime/destroyed ]]; then
-  [[ $(<"$runtime/.dante-owned") == "$runtime" ]] || exit 1
-  python3 "$snapshot/dante/configure.py" preserve-cache "$runtime"
-  sudo -n rm -rf -- "$runtime"
-fi
-install -d -m 0700 "$runtime"
-printf '%s\n' "$runtime" >"$runtime/.dante-owned"
-python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot"
-[[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'DPF runtime ownership mismatch' >&2; exit 1; }
+[[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'build-nico-vm-images must prepare this workspace first' >&2; exit 1; }
+[[ ! -e $runtime/destroyed ]] || { echo 'rebuild the destroyed VM workspace before deployment' >&2; exit 1; }
+python3 "$snapshot/dante/runtime_artifacts.py" check "$runtime"
+python3 "$snapshot/dante/bind_deployment.py" "$runtime"
 source "$runtime/environment"
 [[ ! -f $runtime/destroyed ]] || { echo 'prepare-nico-dpf must run again after destruction' >&2; exit 1; }
 adapter=$runtime/source/dante
@@ -29,9 +24,8 @@ export DANTE_DPF_RUNTIME=$runtime
 # The media publisher runs on this host and consumes the workspace binary.
 # Guest images retain their separate /usr/local/libexec installation paths.
 export NICO_LOCAL_INSTALLER_MEDIA="$runtime/bin/installer-media"
-bash "$adapter/preflight.sh"
-python3 "$adapter/core_values.py" "$runtime" check
-bash "$adapter/networks.sh" prepare
-bash "$adapter/build.sh"
-python3 "$adapter/core_values.py" "$runtime"
+bash "$snapshot/dante/preflight.sh"
+python3 "$snapshot/dante/core_values.py" "$runtime" check
+bash "$snapshot/dante/networks.sh" prepare
+python3 "$snapshot/dante/core_values.py" "$runtime"
 touch "$runtime/prepared"

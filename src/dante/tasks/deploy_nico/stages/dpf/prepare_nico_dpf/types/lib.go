@@ -22,8 +22,8 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	MFTARM64PackagePath   string `yaml:"mft_arm64_package_path" path:"true" helptext:"Remote official MFT ARM64 package required by mlx5 DPU images; downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted"`
-	MFTHostPackagePath    string `yaml:"mft_host_package_path" path:"true" helptext:"Remote official MFT AMD64 package on x86 hosts; ARM64 hosts reuse mft_arm64_package_path. Downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted"`
+	BridgePolicy          string `yaml:"bridge_policy" default:"reject" helptext:"Existing lab bridge policy: reject, or adopt-empty for unowned bridges with no ports or global addresses"`
+	ServiceImageTag       string `yaml:"service_image_tag" helptext:"DPF service container tag; defaults to image_tag; independent of the NICo/PXE base image revision"`
 	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`
@@ -31,7 +31,7 @@ type DPFConfig struct {
 	ScoutBinaryPath       string `yaml:"scout_binary_path" path:"true" helptext:"Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output"`
 	PXEArtifactBaseImage  string `yaml:"pxe_artifact_base_image" helptext:"Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag"`
 	HostPXEArtifactImage  string `yaml:"host_pxe_artifact_image" helptext:"Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag"`
-	CNIArtifactsDirectory string `yaml:"cni_artifacts_directory" path:"true" helptext:"Optional remote validated OVS CNI package directory; builds the pinned CNI sources when omitted"`
+	CNIArtifactsDirectory string `yaml:"cni_artifacts_directory" path:"true" helptext:"Optional remote validated OVS CNI package directory; exports the unchanged pinned vendor CNI image when omitted"`
 	PodCIDR               string `yaml:"pod_cidr" default:"10.1.0.0/16" helptext:"MicroK8s IPv4 pod network used by the scoped modeled-BMC Redfish routing rule"`
 }
 

@@ -43,10 +43,9 @@ def source_files(root, relative):
         if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
             continue
         if item.name.endswith("_test.go"):
-            # Keep the CNI and boot-network regression suites alongside their
-            # embedded sources. Disposable OVS reproductions are not shipped.
+            # Keep the boot-network regression suite alongside its embedded
+            # source. Upstream device suites are tested in the runtime module.
             if str(name.parent) not in {
-                "examples/nico-local-dpf/src/ovs-cni",
                 "examples/nico-local-dpf/src/dhcp-relay",
             } or item.name.endswith("_repro_test.go"):
                 continue
@@ -106,7 +105,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--revision", help="Full source commit of the committed archive being imported")
     args = parser.parse_args()
+    if args.revision and not re.fullmatch(r"[0-9a-f]{40}", args.revision):
+        parser.error("--revision must be a full lowercase commit hash")
     destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_vm/assets/reference"
     files = collect(args.source.resolve())
     entries = [dict(path=name, storage=storage_name(name), sha256=hashlib.sha256(content).hexdigest())
@@ -117,6 +119,8 @@ def main():
         "snapshot_sha256": hashlib.sha256(inventory).hexdigest(),
         "files": entries,
     }
+    if args.revision:
+        manifest["source_revision"] = args.revision
     payloads = {storage_name(name): content for name, content in files.items()}
     payloads["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
     previous = destination / "manifest.json"

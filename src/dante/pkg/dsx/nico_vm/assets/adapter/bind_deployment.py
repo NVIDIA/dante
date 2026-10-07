@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Bind prepared simulation artifacts to the selected Kubernetes control plane."""
+import json
+import os
+from pathlib import Path
+import shlex
+import sys
+
+
+def bind(runtime, requested):
+    recorded = json.loads((runtime / 'config.json').read_text())
+    for key in ('working_directory', 'registry', 'image_tag', 'chart_version',
+                'scout_binary_path', 'pxe_artifact_base_image', 'pod_cidr'):
+        if recorded[key] != requested[key]:
+            raise ValueError(f'{key} differs from the VM artifact build; prepare matching artifacts first')
+    # The original build can have no cluster at all. These values configure
+    # deployment only and do not alter the artifact identity or source snapshot.
+    settings = {
+        'KUBECONFIG': requested['kubeconfig_path'],
+        'NICO_LOCAL_KUBECONFIG': requested['kubeconfig_path'],
+        'KUBECTL_BIN': requested['kubectl_path'],
+        'NICO_LOCAL_KUBECTL_BIN': requested['kubectl_path'],
+    }
+    environment = runtime / 'environment'
+    marker = '\n# DANTE deployment binding\n'
+    original = environment.read_text().split(marker)[0]
+    environment.write_text(original + marker + ''.join(f'export {key}={shlex.quote(value)}\n' for key, value in settings.items()))
+    (runtime / 'deployment-config.json').write_text(json.dumps(requested, sort_keys=True))
+
+
+if __name__ == '__main__':
+    bind(Path(sys.argv[1]), json.loads(os.environ['DANTE_DPF_CONFIG']))
