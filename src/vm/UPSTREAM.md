@@ -5,37 +5,63 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
-The runtime was refreshed from published vmctl `main`, revision
-`e153dd2972a6d07400038cd2943b50d03687458b`. The 665 raw runtime inputs
-are recorded in `source-manifest.sha256` before DANTE adaptations. Its SHA-256 is
-`8fdd076d6d82b69712ebd2e706beb716fdd69270e6cf5e0a6e6ffe0c93f2a24e`.
+The runtime and DPF reference are imported from vmctl's merged `main` commit
+`3e02290b264c34c56db73a82aeca632aeb782750` (PR #232). The import uses the
+committed GitHub archive, not files from a development working tree.
 
-This refresh includes HugeTLB-backed guest memory, native PCI enumeration
-readiness, and state schema 48. Install the matching client, daemon and native
-QEMU frontend together. Updating source does not migrate an active deployment.
+`source-manifest.sha256` records 878 raw runtime inputs before DANTE adaptations.
+Its SHA-256 is
+`194c0b7cb7af73e15ceab96c43a100ba5672dae5db4eff2c5d58dc47157ec8e7`.
+The runtime selection includes production Go packages, SQL migrations, native
+QEMU build inputs, the complete mlx5 device implementation and its tests,
+and the BMC virsh adapter. DANTE regression tests remain alongside that source.
+
+The embedded DPF manifest records 507 unmodified inputs and their storage paths,
+with snapshot SHA-256
+`3ae4810c021f0fcf45aaa9557b62e62dcb39486a893d880d76892f9ac94025fb`.
+Reproduce it from an extracted archive of the commit above:
+
+```sh
+python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
+  --revision 3e02290b264c34c56db73a82aeca632aeb782750
+python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
+  --revision 3e02290b264c34c56db73a82aeca632aeb782750 --check
+```
+
+This refresh includes state schema 50, stack format 0.6, native DPDK/DOCA mlx5
+support, updated ToR/EVPN routing, DPU OS recipes, and durable boot-intent
+recovery. Upstream recovery observes guest execution and resumes paused boots
+through the device gates; it supersedes DANTE's older paused-restart workaround.
+Install the matching VM client, daemon, native QEMU, devices and images together.
 
 DANTE adaptations retained:
 
-- Module path `github.com/nvidia/dante/src/vm`, including its embedded SDK.
-- `machine_type` whitespace validation and recreation policy.
-- Explicit QEMU executable overrides, including native device launches.
-- BMC graceful-shutdown forced-stop fallback, excluding canceled operations.
-- Linux-only TAP descriptor validation is isolated from the portable device SDK;
-  non-Linux descriptor and shared-library builds remain supported, while opening
-  a native TAP there returns an explicit unsupported-platform error.
+- Module path `github.com/nvidia/dante/src/vm`, including the embedded SDK.
+- Machine-type validation/recreation, explicit QEMU executable selection,
+  portable device SDK/TAP validation, and BMC graceful-stop fallback.
+- Input-addressed OCI caching, request-scoped registry credentials, portable
+  image authorization and helper build inputs.
+- The existing MicroK8s control plane and unified BMC image implementation.
+- Owned deployment cleanup, firmware-completion acknowledgments, PXE readiness,
+  and fresh external FMDS observation.
 
-The additional restart correction preserves errors when the replacement is
-still paused. Interrupted restart recovery discards that nonexecuting attempt
-and retries the reserved boot through the normal startup gates. It never
-promotes a paused process to Running or bypasses native device readiness.
-Regression tests cover both false-success paths.
+The DPF adapter selects stock `doca-hbn` chart 3.4.0 and HBN image
+`3.4.0-doca3.4.0`, exports the unchanged pinned vendor OVS CNI, and supplies
+`flavors/doca-on-v1.yaml` to guarded pre-enrollment flavor initialization.
+The internal DPU hardware chart is 1.0.0. Custom HBN/CNI sources, host-link,
+VF-link, OVSDB translation, platform-detect and simulated DPF flint are removed.
+The DPU-agent image installs checksum-pinned official MFT. The shared base
+library and the separate legacy profile retain the helpers they still use.
 
-The embedded DPF reference remains pinned to
-`b62508e73d1c54e98939c0281204104a143f743d`, with snapshot SHA-256
-`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
-Its 445 inputs and the DANTE topology adapter are unchanged. The runtime and
-reference pins are intentionally recorded separately; the existing DPF topology
-continues to use its two-port native devices and virtio wire links.
+Native DPU PFs attach directly to each ToR uplink; virtio boot links remain
+isolated. DANTE adds the provisioning transit and host return routes on its
+owned fabric bridge, and records the MetalLB BGP resources for restoration.
+The host lifecycle never requires a standalone NICo control-plane VM.
+
+Local validation establishes source/build readiness, not a live deployment.
+Use a fresh dedicated ARM64 host with KVM and sufficient memory for the
+13-VM stack. Rebuild images and recreate the owned workspace to adopt this
+snapshot; changing source does not migrate running VMs.
 
 ## Previous imports (historical)
 

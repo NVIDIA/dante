@@ -62,8 +62,6 @@ def modeled_site(site, config, top_digest):
     if not re.fullmatch('[0-9a-f]{64}',top_digest):
         raise ValueError("invalid published DPU image hash")
     _,repository = config["registry"].split("/",1)
-    chart_path = Path(__file__).resolve().parents[1]/"examples/nico-local-dpf/src/hbn-chart/Chart.yaml"
-    hbn_chart = yaml.safe_load(chart_path.read_text())
     tables = {
         "":{"tpm_required":False,"allow_insecure_discovery":False,"dhcp_servers":["192.168.49.200"]},
         "fnn":{"use_vpc_vrf_loopback":True},
@@ -74,8 +72,8 @@ def modeled_site(site, config, top_digest):
             "bfb_url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+top_digest+"/disk.bfb",
             "flavor_name":"carbide-dpu-flavor","deployment_name":"nico-deployment-v2","node_label_key":"carbide.nvidia.com/controlled.node.v2"},
         "dpf.services.doca_hbn":{
-            "helm_repo_url":"oci://192.168.49.250:32443/"+repository,"helm_chart":hbn_chart["name"],"helm_version":hbn_chart["version"],
-            "docker_repo_url":"nvcr.io/nvidia/doca/doca_hbn","docker_image_tag":hbn_chart["appVersion"]},
+            "helm_repo_url":"https://helm.ngc.nvidia.com/nvidia/doca","helm_chart":"doca-hbn","helm_version":"3.4.0",
+            "docker_repo_url":"nvcr.io/nvidia/doca/doca_hbn","docker_image_tag":"3.4.0-doca3.4.0"},
         "dpf.services.doca_hbn.extra_helm_values.resources":{"memory":"6Gi"},
         "dpf.services.doca_hbn.extra_helm_values.configuration.user":{"create":True,"username":"carbide"},
         "dpf.services.doca_hbn.extra_helm_values.configuration.user.password":{"secretName":"hbn-user-password","secretKey":"password"},
@@ -84,12 +82,12 @@ def modeled_site(site, config, top_digest):
         "dpf.services.dpu_agent.extra_helm_values.hbn":{"nvue_credentials_secret_name":"hbn-user-password","nvue_password_key":"password"},
         "dpf.services.fmds.extra_helm_values":{"compatibilityRestAddress":"0.0.0.0:7777"},
         "dpf.services.fmds.extra_helm_values.podSecurityContext":{"runAsUser":0,"runAsGroup":0},
-        "dpf.services.otel.extra_helm_values.transceiverExporter.image":{"repository":"192.168.50.250:32000/"+repository+"/transceiver-exporter","tag":config["image_tag"]},
+        "dpf.services.otel.extra_helm_values.transceiverExporter.image":{"repository":"192.168.50.250:32000/"+repository+"/transceiver-exporter","tag":config.get("service_image_tag") or config["image_tag"]},
     }
     for service,chart,image in [("dpu_agent","nico-dpu-agent","forge-dpu-agent"),("dhcp_server","nico-dhcp-server","forge-dhcp-server"),("fmds","nico-fmds","carbide-fmds"),("otel","nico-otelcol","otelcol-contrib")]:
         tables["dpf.services."+service] = {
             "helm_repo_url":"oci://192.168.49.250:32443/"+repository, "helm_chart":chart,"helm_version":config["chart_version"],
-            "docker_repo_url":"192.168.50.250:32000/"+repository+"/"+image,"docker_image_tag":config["image_tag"]}
+            "docker_repo_url":"192.168.50.250:32000/"+repository+"/"+image,"docker_image_tag":config.get("service_image_tag") or config["image_tag"]}
     for component in ["docaHbn","hbnInit","hbnSidecar"]:
         tables["dpf.services.doca_hbn.extra_helm_values."+component] = {"imagePullPolicy":"IfNotPresent"}
     for vf in [None,*range(14)]:
@@ -115,7 +113,10 @@ def modeled_site(site, config, top_digest):
 
 
 def update(runtime, mode="update"):
-    config = json.loads((runtime/"config.json").read_text())
+    config_path = runtime/"deployment-config.json"
+    if not config_path.exists():
+        config_path = runtime/"config.json"
+    config = json.loads(config_path.read_text())
     path = Path(config["source_path"])/"helm-prereqs/values/nico-core.yaml"
     text = path.read_text()
     lines = text.splitlines(keepends=True)

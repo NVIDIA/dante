@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package types
+
+import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+
+type ImageBuildConfig struct {
+	WorkingDirectory string            `yaml:"working_directory" path:"true" helptext:"Dedicated local VM image workspace"`
+	SourcePath       string            `yaml:"source_path" path:"true" helptext:"Pinned NICo source checkout used by the embedded VM recipes"`
+	VMBinaryPath     string            `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable for the native build host"`
+	ScoutBinaryPath  string            `yaml:"scout_binary_path" path:"true" helptext:"ARM64 forge-scout extracted from the published build-artifacts container"`
+	Registry         string            `yaml:"registry" helptext:"Existing local HTTP registry/repository prefix for staging pulled containers"`
+	ImageTag         string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
+	ImageRegistry    cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
+	SetupDaemon      *bool             `yaml:"setup_daemon" default:"false" helptext:"Install and restart the user VM daemon using the selected DANTE binary before building"`
+	Rebuild          *bool             `yaml:"rebuild" default:"true" helptext:"Rebuild VM disks even when their recipe inputs match"`
+}
+
+type ImageBuildResult struct {
+	WorkingDirectory    string `yaml:"working_directory"`
+	StateDirectory      string `yaml:"state_directory"`
+	StackPath           string `yaml:"stack_path"`
+	DeploymentStackPath string `yaml:"deployment_stack_path"`
+	DPUImagePath        string `yaml:"dpu_image_path"`
+	HostImagePath       string `yaml:"host_image_path"`
+	Complete            bool   `yaml:"complete"`
+}

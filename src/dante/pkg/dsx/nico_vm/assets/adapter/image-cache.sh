@@ -45,3 +45,11 @@ dante_dpf_publish_cni() {
   docker load --input "$output/cni-image.tar.gz"
   dante_publish_cached_image "$image" "$DANTE_DPF_CNI_CACHE_IMAGE"
 }
+
+# Export with isolated anonymous pull credentials; the vendor bytes stay intact.
+dante_dpf_export_stock_cni() (
+  local anonymous_config
+  anonymous_config=$(mktemp -d) || return 1
+  trap 'rm -rf -- "$anonymous_config"' EXIT
+  DOCKER_CONFIG="$anonymous_config" bash "$DANTE_DPF_SOURCE/examples/nico-local-dpf/cni-image/export-stock.sh" "$1"
+)

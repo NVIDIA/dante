@@ -426,25 +426,3 @@ func requestPacket(t *testing.T, macText string) []byte {
 	message = appendOption(message, 53, []byte{1})
 	return message
 }
-
-func TestBootNetworkDoesNotOverrideTenantDefaultRoute(t *testing.T) {
-	cfg := testConfig(t)
-	for _, messageType := range []byte{1, 3} {
-		request := requestPacket(t, "02:00:00:01:00:02")
-		replaceOption(request, 53, []byte{messageType})
-		request = appendOption(request, 55, []byte{1, 3, 6})
-		reply, err := localHostReply(cfg, "admin", request)
-		if err != nil || reply == nil {
-			t.Fatalf("lease: %v", err)
-		}
-		if router := optionValue(reply, 3); router != nil {
-			t.Fatalf("boot network advertised a default router: %v", router)
-		}
-		if dns := optionValue(reply, 6); !bytes.Equal(dns, cfg.adminDNS[:]) {
-			t.Fatalf("boot DNS lost: %v", dns)
-		}
-		if boot := optionValue(reply, 67); !bytes.Equal(boot, cfg.hostBootFile) {
-			t.Fatalf("PXE boot filename lost: %v", boot)
-		}
-	}
-}

@@ -287,8 +287,6 @@ copies:
 | `ssh.ip_address` | The host's public SSH address when running from your workstation. |
 | Registry addresses throughout the file | Keep the host's **private** address generated above, reachable from the host and modeled guests. |
 | `deploy-nico.install-nico-vm-prereqs.remote_vm_source_path` | Absolute host path to `src/vm` from the same reviewed DANTE revision. Stage that source on the host first; DANTE builds the native runtime. Do not also set a binary override. |
-| `deploy-nico.prepare-nico-dpf.dpf.mft_arm64_package_path` | Empty string to use the built-in pinned package download. |
-| `deploy-nico.prepare-nico-dpf.dpf.mft_host_package_path` | Empty string to use automatic host-architecture package selection. |
 | `tofu.iac_directory` | Absolute DANTE `iac` path visible to the DANTE process; `/dante/iac` in the local-run container. |
 
 After staging the reviewed VM source, set `REMOTE_VM_SOURCE_PATH` to its
@@ -311,8 +309,6 @@ for path in run.glob("dante-*.yaml"):
     if deploy:
         deploy["install-nico-vm-prereqs"]["remote_vm_source_path"] = os.environ["REMOTE_VM_SOURCE_PATH"]
         dpf = deploy["prepare-nico-dpf"]["dpf"]
-        dpf["mft_arm64_package_path"] = ""
-        dpf["mft_host_package_path"] = ""
     path.write_text(yaml.safe_dump(config, sort_keys=False))
 PY
 ```

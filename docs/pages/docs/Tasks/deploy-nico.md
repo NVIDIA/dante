@@ -252,7 +252,7 @@ With `dpf.enabled`, the stage also cross-compiles and publishes the five ARM64
 DPF service images (`forge-dpu-agent`, `forge-dhcp-server`, `carbide-fmds`,
 `otelcol-contrib`, `transceiver-exporter`) and four OCI charts (`nico-dpu-agent`,
 `nico-dhcp-server`, `nico-fmds`, `nico-otelcol`). It omits the physical
-BlueField BFB artifacts; `prepare-nico-dpf` builds the modeled DPU firmware
+BlueField BFB artifacts; the explicit VM build tasks produce the modeled DPU firmware
 instead. The builder must support ARM64 container execution, and Helm with OCI
 support and binutils `strings` must be installed. Transient registry failures
 during DPF builds are retried three times within `timeout_seconds`.
@@ -508,35 +508,35 @@ use these paths and the source path when their own fields are empty.
 
 #### `prepare-nico-dpf`
 
-The DPF topology uses virtio NICs without native device attachments. Preparation
+The DPF topology uses native mlx5 devices with direct ToR uplinks. Preparation
 checks the existing VM daemon and `vm doctor`; `install-nico-vm-prereqs` owns
 runtime installation and host policy. Preparation does not install native QEMU,
 change AppArmor profiles, or restart the VM daemon. When reusing an existing
 runtime, its client, daemon, host policy, and KVM access must already be ready.
 
-Runs only with `dpf_lifecycle.enabled`. Prepares DPF images and networking for
-the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host
-BMC, and DPU BMC groups (13 VMs). Each pair shares native mlx5 and board power
-controller devices; the existing MicroK8s control plane is retained. It exports the admin, OOB, and fabric
-networks; builds boot and install images, the pinned OVS CNI, and the patched
-BMC simulator; publishes the images and the HBN and DPU hardware charts; and
-updates the prepared Core values with the modeled BF3 BFB and service settings
-(original values are kept under `dpf/runtime/backups`). DPU images use Ubuntu
-24.04 with the pinned DOCA vendor mlx5 driver and official MFT packages, which
-are downloaded from NVIDIA's public CUDA apt repository when the package paths
-are not set. Native DPU packet transport uses a CGO ARM64 backend and a
-separate software OVS instance. The old virtio-only software-RDMA topology
-requires teardown before adopting this stack.
+Runs only with `dpf_lifecycle.enabled`. Consumes artifacts from
+`build-nico-vm-images` and `build-nico-vm-runtime` for a ToR plus three host,
+DPU, host BMC, and DPU BMC groups (13 VMs). Each pair shares native mlx5 and
+board power devices. Preparation validates the artifact checksum receipt,
+binds the workspace to the selected MicroK8s kubeconfig, exports the admin,
+OOB, and fabric networks, and updates Core values with the modeled BF3 BFB
+and service settings. Original values are retained under `dpf/runtime/backups`.
+It does not build disks, helpers, containers, or charts. Missing artifacts fail
+with an instruction to run the explicit build task.
+
+The native flavor is `nico-local-doca-on-v1`, with stock HBN 3.4.0 and vendor
+CNI. The ToR uses a `10.125.0.0/30` provisioning transit to the MicroK8s host.
+Conflicting host routes are rejected. Artifact inputs must match the image
+build; Kubernetes paths may be bound separately at deployment time.
 
 The stack allocates 32 GiB per worker and 12 GiB per DPU, plus BMC, ToR,
 control-plane and build headroom. Workers use ordinary native KVM and the
 workflow-installed firmware. This DPF enrollment profile does not enable the
 standalone example's nested VMaaS virtualization. Preparation checks required
-firmware paths before image builds.
+firmware paths before host configuration.
 
 Use a dedicated lab site with admin `192.168.49.0/24`, OOB `192.168.50.0/24`,
-and fabric `10.120.0.0/24`. The runtime user needs KVM access, Docker, Helm
-with OCI support, and passwordless sudo; the first build can take hours. The
+and fabric `10.120.0.0/24`. The runtime user needs KVM access and passwordless sudo. The
 stage enables MicroK8s Multus, the control-plane node label, and
 bootstrap-token authentication when missing, and locks MicroK8s certificate
 reissue; cleanup removes only what this runtime added.
@@ -545,16 +545,14 @@ The result records the workspace, asset directory and digest, stack path, PXE
 image, `dpu_interface: nico-vm-oob`, and `dpu_cluster_vip: 192.168.50.232`,
 which `deploy-nico-prerequisites` inherits. Build artifacts are cached under
 `<working_directory>/dpf/cache` and survive DPF cleanup; changed inputs require
-DPF cleanup before preparation can replace the runtime. Dry-run records
+an explicit image build after DPF cleanup to replace the runtime. Dry-run records
 archive staging and commands without building images, creating VMs, or
 contacting Kubernetes.
 
 The shared OVS CNI cache tag appends an input digest after any configured tag.
-The digest covers the linked adapter, pinned upstream build recipe and base,
-diagnostic dependency, toolchain selection, and ARM64 platform. A changed
-recipe selects a new immutable reference and a separate local artifact directory;
-a completed package from an older reference cannot hide the new build. Existing
-plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
+The digest covers the pinned vendor image, export/publish recipes, cache helper,
+and ARM64 platform. Changed inputs select a new immutable reference and a
+separate local artifact directory; older patched CNI caches are not reused.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -567,16 +565,16 @@ plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
-| `dpf.mft_arm64_package_path` | string | — | Remote official MFT ARM64 package required by mlx5 DPU images; downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted |
-| `dpf.mft_host_package_path` | string | — | Remote official MFT AMD64 package on x86 hosts; ARM64 hosts reuse mft_arm64_package_path. Downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted |
 | `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the existing MicroK8s control plane |
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
+| `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
+| `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result |
 | `dpf.scout_binary_path` | string | — | Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output |
 | `dpf.pxe_artifact_base_image` | string | — | Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag |
 | `dpf.host_pxe_artifact_image` | string | — | Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag |
-| `dpf.cni_artifacts_directory` | string | — | Optional remote validated OVS CNI package directory; builds the pinned CNI sources when omitted |
+| `dpf.cni_artifacts_directory` | string | — | Optional remote validated OVS CNI package directory; exports the unchanged pinned vendor CNI image when omitted |
 | `dpf.pod_cidr` | string | `10.1.0.0/16` | MicroK8s IPv4 pod network used by the scoped modeled-BMC Redfish routing rule |
 
 #### `deploy-nico-prerequisites`
@@ -866,6 +864,7 @@ remove only what DANTE added.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo VM prerequisite installation |
+| `mode` | string | `install` | `existing` applies host policy to the installed `working_directory/bin/vm` and validates its running daemon, without package installation or builds. Requires passwordless sudo and rejects binary/source overrides. |
 | `working_directory` | string | — | Absolute remote directory that owns the vm executable, embedded stack assets, build outputs, and runtime state |
 | `local_vm_binary_path` | string | — | Optional controller-local vm executable overriding the DANTE-container-bundled binary; configure only one override source |
 | `remote_vm_binary_path` | string | — | Optional existing remote vm executable overriding the DANTE-container-bundled binary; configure only one override source |
@@ -898,6 +897,12 @@ and waits for the selected BFB to become Ready before enrollment. Set
 `dpf.control_plane_only: true` to reconcile only the DPU-facing API endpoint
 and certificate of an activated deployment.
 
+VM startup uses the build-produced `deploy-vm.yaml`, which pins native device
+packages by digest and contains no image build recipes. The stage rejects a
+missing or stale deployment stack before activating the lab. This removes
+implicit device compilation from VM startup. `prepare-nico-dpf` also consumes
+prepared artifacts without invoking a build.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
@@ -923,6 +928,8 @@ and certificate of an activated deployment.
 | `sudo_password` | string | — | Optional sudo password for Multus and host bridge operations; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
 | `dpf` | object | — | Modeled-DPU deployment through DPF; enabled by default |
 | `dpf.enabled` | boolean | `true` | Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf |
+| `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
+| `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
 | `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
 

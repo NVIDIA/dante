@@ -93,7 +93,7 @@ kube rollout status deployment/dpf-provisioning-controller-manager -n dpf-operat
 python3 "$adapter/dns.py"
 kube rollout status deployment/nico-local-dpf-dns -n nico-system --timeout=3m
 "$lab/configure-dpf-bfb.sh"
-bash "$example/src/hbn-chart/tools/configure-site.sh" "$NICO_DPF_HELM_REPOSITORY"
+bash "$example/hbn/configure-site.sh"
 bash "$example/src/dpu-hardware-chart/tools/configure.sh" "$NICO_DPF_HELM_REPOSITORY"
 # The existing control plane already ran NICo's startup initialization. Before
 # starting modeled hardware, use the guarded initialization path:

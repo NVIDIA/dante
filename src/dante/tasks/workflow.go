@@ -62,8 +62,12 @@ import (
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
+	build_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/build_dpf/types"
+	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_images/types"
+	build_nico_vm_runtime "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_runtime/types"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
+	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
@@ -77,6 +81,8 @@ import (
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
 	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts/types"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images/types"
+	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images/types"
+	pull_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/pull_dsx_images/types"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
@@ -200,8 +206,12 @@ type TasksConfig struct {
 	DestroyStorageApiDiscovery       destroy_storage_api_discovery.Config       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         destroy_storage_api_storage.Config         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
+	BuildDpf                         build_dpf.Config                           `yaml:"build-dpf"`
+	BuildNicoVmImages                build_nico_vm_images.Config                `yaml:"build-nico-vm-images"`
+	BuildNicoVmRuntime               build_nico_vm_runtime.Config               `yaml:"build-nico-vm-runtime"`
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
+	DeployDpf                        deploy_dpf.Config                          `yaml:"deploy-dpf"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
@@ -215,6 +225,8 @@ type TasksConfig struct {
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
 	PublishDsxCharts                 publish_dsx_charts.Config                  `yaml:"publish-dsx-charts"`
 	PublishDsxImages                 publish_dsx_images.Config                  `yaml:"publish-dsx-images"`
+	PublishNicoVmImages              publish_nico_vm_images.Config              `yaml:"publish-nico-vm-images"`
+	PullDsxImages                    pull_dsx_images.Config                     `yaml:"pull-dsx-images"`
 	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
 	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
 	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
@@ -347,8 +359,12 @@ type WorkflowResults struct {
 	DestroyStorageApiDiscovery       *destroy_storage_api_discovery.Result       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         *destroy_storage_api_storage.Result         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
+	BuildDpf                         *build_dpf.Result                           `yaml:"build-dpf"`
+	BuildNicoVmImages                *build_nico_vm_images.Result                `yaml:"build-nico-vm-images"`
+	BuildNicoVmRuntime               *build_nico_vm_runtime.Result               `yaml:"build-nico-vm-runtime"`
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
+	DeployDpf                        *deploy_dpf.Result                          `yaml:"deploy-dpf"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
@@ -362,6 +378,8 @@ type WorkflowResults struct {
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
 	PublishDsxCharts                 *publish_dsx_charts.Result                  `yaml:"publish-dsx-charts"`
 	PublishDsxImages                 *publish_dsx_images.Result                  `yaml:"publish-dsx-images"`
+	PublishNicoVmImages              *publish_nico_vm_images.Result              `yaml:"publish-nico-vm-images"`
+	PullDsxImages                    *pull_dsx_images.Result                     `yaml:"pull-dsx-images"`
 	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
 	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
 	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`

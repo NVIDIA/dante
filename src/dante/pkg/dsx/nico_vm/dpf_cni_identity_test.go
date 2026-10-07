@@ -14,11 +14,11 @@ import (
 
 func cniIdentityFixture() (fstest.MapFS, fstest.MapFS) {
 	source := fstest.MapFS{}
-	for _, name := range []string{"examples/nico-local-dpf/src/ovs-cni/native_linux.go.txt", "examples/nico-local-dpf/cni-image/Containerfile", "examples/nico-local-dpf/cni-image/build-linked.sh", "examples/nico-local-dpf/cni-image/assets.tsv", "internal/diagnostic/error.go.txt", "go.mod.txt", "go.sum.txt"} {
+	for _, name := range []string{"examples/nico-local-dpf/cni-image/export-stock.sh", "examples/nico-local-dpf/cni-image/publish.sh", "examples/nico-local-dpf/cni-image/archive-config-id.sh"} {
 		source[name] = &fstest.MapFile{Data: []byte(name)}
 	}
 	adapter := fstest.MapFS{}
-	for _, name := range []string{"assets/adapter/configure.py", "assets/adapter/configure-helpers.py"} {
+	for _, name := range []string{"assets/adapter/image-cache.sh"} {
 		adapter[name] = &fstest.MapFile{Data: []byte(name)}
 	}
 	return source, adapter
@@ -51,7 +51,7 @@ func TestDPFCNICacheIdentityTracksBuildInputs(t *testing.T) {
 	if err != nil || unchanged != original {
 		t.Fatalf("runtime output changed build identity: %s, %v", unchanged, err)
 	}
-	delete(source, "internal/diagnostic/error.go.txt")
+	delete(adapter, "assets/adapter/image-cache.sh")
 	if _, err := dpfCNIInputDigest(source, adapter); err == nil {
 		t.Fatal("missing dependency accepted")
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/state"
 )
 
-func TestRestartRecoveryRetriesPausedReplacementBeforeClaimingRunning(t *testing.T) {
+func TestRestartRecoveryResumesPausedReplacementBeforeClaimingRunning(t *testing.T) {
 	store := state.MustNew(t.TempDir())
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
@@ -23,7 +23,7 @@ func TestRestartRecoveryRetriesPausedReplacementBeforeClaimingRunning(t *testing
 	})
 	client := qemudry.New(t.TempDir())
 	runtimeBackend := qemubackend.NewWithClient(client)
-	machine := domain.Machine{ID: "node-id", Name: "node", Arch: "aarch64", CPUs: 1, MemoryMiB: 512}
+	machine := domain.Machine{ID: "node-id", Name: "node", Arch: "aarch64", CPUs: 1, MemoryMiB: 512, BootIntent: &domain.BootIntent{ID: "accepted-boot", Lifetime: domain.BootOnce, Option: domain.BootOption{Source: domain.BootNetwork}, Force: true}}
 	prepared, err := runtimeBackend.PrepareStart(t.Context(), machine, domain.NetworkAttachment{}, backend.StartOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,6 @@ func TestRestartRecoveryRetriesPausedReplacementBeforeClaimingRunning(t *testing
 	machine.Runtime = runtime
 	machine.Runtime.Phase = domain.RuntimeLaunching
 	machine.State = domain.MachineStopped
-	machine.Restart = &domain.MachineRestart{Force: true, BootOnceNetwork: true}
 	if err := store.Add(t.Context(), machine); err != nil {
 		t.Fatal(err)
 	}
@@ -48,11 +47,11 @@ func TestRestartRecoveryRetriesPausedReplacementBeforeClaimingRunning(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovered.State != domain.MachineRunning || recovered.Restart != nil || recovered.Runtime == nil {
+	if recovered.State != domain.MachineRunning || recovered.BootIntent != nil || recovered.Runtime == nil {
 		t.Fatalf("restart did not finish: %#v", recovered)
 	}
-	if recovered.Runtime.Generation == runtime.Generation {
-		t.Fatal("paused replacement was promoted instead of retrying normal startup")
+	if recovered.Runtime.Generation != runtime.Generation {
+		t.Fatal("paused replacement was replaced instead of resuming the accepted boot")
 	}
 	if got := client.Machines()[machine.ID]; got.State != toolqemu.RuntimeRunning || !got.Request.BootOnceNetwork {
 		t.Fatalf("retry did not run with the reserved network boot: %#v", got)

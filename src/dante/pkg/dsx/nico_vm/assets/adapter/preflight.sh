@@ -2,22 +2,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
-for command in docker go jq python3 packer helm curl ip iptables openssl rg flock sudo skopeo aarch64-linux-gnu-gcc; do
-  command -v "$command" >/dev/null || { echo "required DPF build command missing: $command; run install-nico-vm-prereqs" >&2; exit 1; }
+for command in jq python3 curl ip iptables openssl rg flock sudo; do
+  command -v "$command" >/dev/null || { echo "required DPF runtime command missing: $command; run install-nico-vm-prereqs" >&2; exit 1; }
 done
 [[ $(uname -s) == Linux && $(id -u) != 0 && -r /dev/kvm && -w /dev/kvm ]] || {
   echo 'DPF modeled hardware requires a non-root Linux runtime user with KVM access' >&2; exit 1;
 }
 sudo -n true || { echo 'DPF network and proxy setup requires passwordless sudo for this lab host' >&2; exit 1; }
-docker info >/dev/null
 test -x "$VM_BIN"
-source "$(dirname "${BASH_SOURCE[0]}")/resolve-mft.sh"
-NICO_LOCAL_MFT_ARM64_DEB=$(resolve_mft_package arm64 "${NICO_LOCAL_MFT_ARM64_DEB:-}")
-case "$(uname -m)" in
-  x86_64) NICO_LOCAL_MFT_HOST_DEB=$(resolve_mft_package amd64 "${NICO_LOCAL_MFT_HOST_DEB:-}") ;;
-esac
 test -s "$DANTE_DPF_SCOUT"
-test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
 python3 -c 'import yaml, tomllib'
 # Native ARM hosts retain the upstream EL2-capable firmware selection. Check
 # absolute firmware inputs before image builds or any cluster changes.
