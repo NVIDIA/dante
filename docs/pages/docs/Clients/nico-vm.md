@@ -63,13 +63,14 @@ for the topology and migration requirements.
 The workflow's `image_registry.repository` also selects the namespace for
 vmctl images, native device packages, native QEMU and DPF helper
 executables. DANTE writes
-the corresponding `artifact-registry` and `artifact-publish` settings into
+the corresponding `artifact-registry`, `artifact-publish`, and `artifact-tag` settings into
 `<working_directory>/state/.vm.cfg`, preserving other project settings.
 
 | Parameter | Default | Behavior |
 | --- | --- | --- |
 | `image_registry.repository` | Empty | Shared registry namespace for immutable VM artifacts; an empty base namespace keeps builds local. Per-container image overrides do not select a VM artifact namespace. |
 | `image_registry.artifact_publish` | `false` | Enables publishing missing VM artifacts after successful builds and publishing verified local entries. The global value is inherited unless a task explicitly overrides it, including `false`. Without publication, builds can consume the shared cache and build missing artifacts locally. |
+| `image_registry.artifact_tag` | Empty | Bundle tag appended to each VM artifact's exact build-input tag. Inherits the global value; supports periods and the publisher's long-tag encoding. Requires a repository and `artifact_publish: false`. Empty selects the canonical input-addressed cache. |
 
 For example, enable publication to the selected NGC team:
 
@@ -87,6 +88,17 @@ packages for the selected target architecture and effective toolchain. Linux
 ARM64 hosts use their own native QEMU/device artifacts; AMD64 host artifacts
 require separate builds. ARM64 DPU helpers remain ARM64 when their managed
 hosts use AMD64, and pure Go helpers can be cross-compiled.
+
+For a published bundle, follow the shared `use-ngc-bundle` skill. Its manifest
+resolves the full image tags and chart versions, and the configurator sets
+`artifact_tag` for compatible runtimes. For example, `bundle-1.0.3` selects VM
+cache aliases ending in `-bundle-1.0.3` while retaining the required input hash.
+The CLI downloader can also select the published `vm` executable through
+`local_vm_binary_path` and `vm_binary_sha256`. Choose the target Linux host's
+architecture and make that path available to the Dante controller.
+Older bundle runtimes use their canonical VM cache with an explicit notice.
+Host package/toolchain differences still cause cache misses, particularly for
+native QEMU; deployment-specific provisioned disks and PXE media remain builds.
 
 DPF installation completion is tied to the current accepted media request.
 The BMC retains verified installed-disk boot completion across proxy restarts
