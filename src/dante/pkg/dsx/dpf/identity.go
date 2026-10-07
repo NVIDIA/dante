@@ -10,8 +10,8 @@ import (
 	"regexp"
 )
 
-// The two service targets are built by Dante's Dockerfile, independently of
-// the NICo source pin. Their shared cache must include that packaging recipe.
+// IsAdaptedService reports whether the service is built by Dante's Dockerfile,
+// independently of the NICo source pin. Its cache must include that packaging recipe.
 func IsAdaptedService(name string) bool {
 	return name == "forge-dpu-agent" || name == "forge-dhcp-server"
 }
