@@ -11,11 +11,6 @@ done
 sudo -n true || { echo 'DPF network and proxy setup requires passwordless sudo for this lab host' >&2; exit 1; }
 docker info >/dev/null
 test -x "$VM_BIN"
-source "$(dirname "${BASH_SOURCE[0]}")/resolve-mft.sh"
-NICO_LOCAL_MFT_ARM64_DEB=$(resolve_mft_package arm64 "${NICO_LOCAL_MFT_ARM64_DEB:-}")
-case "$(uname -m)" in
-  x86_64) NICO_LOCAL_MFT_HOST_DEB=$(resolve_mft_package amd64 "${NICO_LOCAL_MFT_HOST_DEB:-}") ;;
-esac
 test -s "$DANTE_DPF_SCOUT"
 test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
 python3 -c 'import yaml, tomllib'

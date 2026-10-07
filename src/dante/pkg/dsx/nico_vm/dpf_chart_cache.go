@@ -17,11 +17,10 @@ import (
 )
 
 var pristineChartRoots = []string{
-	"examples/nico-local-dpf/src/hbn-chart",
 	"examples/nico-local-dpf/src/dpu-hardware-chart",
 }
 
-// DPFPristineChartArchive exports only the embedded HBN and hardware chart trees,
+// DPFPristineChartArchive exports only the embedded hardware chart tree,
 // including bundled subcharts, using their original relative snapshot paths.
 // It never reads a runtime workspace or generated site values.
 func DPFPristineChartArchive() ([]byte, error) {

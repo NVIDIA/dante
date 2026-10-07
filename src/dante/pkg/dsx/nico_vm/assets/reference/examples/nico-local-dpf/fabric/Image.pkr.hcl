@@ -77,6 +77,10 @@ source "qemu" "fabric" {
 build {
   sources = ["source.qemu.fabric"]
   provisioner "file" {
+    source      = "nat.py"
+    destination = "/tmp/nico-cluster-nat.py"
+  }
+  provisioner "file" {
     source      = "first-boot.sh"
     destination = "/tmp/nico-fabric-first-boot"
   }
@@ -96,16 +100,46 @@ build {
     source      = "05-nico-fabric.network"
     destination = "/tmp/05-nico-fabric.network"
   }
+  provisioner "file" {
+    source      = "05-nico-cp-uplink.network"
+    destination = "/tmp/05-nico-cp-uplink.network"
+  }
+  provisioner "file" {
+    source      = "service-bgp.py"
+    destination = "/tmp/nico-service-bgp.py"
+  }
+  # The builder has only its SSH NIC. Validate FRR here; required topology
+  provisioner "file" {
+    source      = "evpn-gateway.py"
+    destination = "/tmp/nico-evpn-gateway.py"
+  }
+  provisioner "file" {
+    source      = "nico-local-evpn-gateway.service"
+    destination = "/tmp/nico-local-evpn-gateway.service"
+  }
+  provisioner "file" {
+    source      = "nico-local-evpn-gateway.timer"
+    destination = "/tmp/nico-local-evpn-gateway.timer"
+  }
+  # discovery runs at deployed boot before the readiness marker is created.
   provisioner "shell" {
     inline = [
       "sudo cloud-init status --wait",
+      "sudo apt-get update",
+      "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables python3",
+      "sudo install -m 0755 /tmp/nico-cluster-nat.py /usr/local/libexec/nico-local-cluster-nat",
       "sudo dpkg-query -W frr",
+      "sudo install -m 0755 /tmp/nico-evpn-gateway.py /usr/local/libexec/nico-local-evpn-gateway",
+      "sudo install -m 0644 /tmp/nico-local-evpn-gateway.service /tmp/nico-local-evpn-gateway.timer /etc/systemd/system/",
+      "sudo systemctl enable nico-local-evpn-gateway.timer",
+      "sudo install -m 0755 /tmp/nico-service-bgp.py /usr/local/libexec/nico-local-service-bgp",
       "sudo install -m 0755 /tmp/nico-fabric-first-boot /usr/local/libexec/nico-local-fabric",
       "sudo install -m 0644 /tmp/nico-fabric-peers.awk /usr/local/libexec/nico-local-fabric-peers.awk",
       "sudo install -m 0644 /tmp/nico-local-fabric.service /etc/systemd/system/nico-local-fabric.service",
       "sudo install -o frr -g frr -m 0640 /tmp/nico-fabric-frr.conf /etc/frr/frr.conf",
       "sudo vtysh -C -f /etc/frr/frr.conf",
       "sudo install -m 0644 /tmp/05-nico-fabric.network /etc/systemd/network/05-nico-fabric.network",
+      "sudo install -m 0644 /tmp/05-nico-cp-uplink.network /etc/systemd/network/05-nico-cp-uplink.network",
       "sudo systemctl enable frr.service nico-local-fabric.service",
       "sudo cloud-init clean --logs",
       "sudo rm -f /var/lib/dbus/machine-id",

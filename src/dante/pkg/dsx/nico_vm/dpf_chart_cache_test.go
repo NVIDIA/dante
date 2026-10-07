@@ -64,7 +64,7 @@ func TestPristineChartArchiveContainsOnlyOriginalChartInputs(t *testing.T) {
 	actual := readChartArchive(t, payload)
 	count := 0
 	for name, data := range actual {
-		if !strings.HasPrefix(name, pristineChartRoots[0]+"/") && !strings.HasPrefix(name, pristineChartRoots[1]+"/") {
+		if !strings.HasPrefix(name, pristineChartRoots[0]+"/") {
 			t.Fatalf("non-chart input exported: %s", name)
 		}
 		if !bytes.Equal(data, expected[name]) {
@@ -74,11 +74,11 @@ func TestPristineChartArchiveContainsOnlyOriginalChartInputs(t *testing.T) {
 			count++
 		}
 	}
-	if count != 4 {
-		t.Fatalf("expected two top-level charts and two bundled subcharts, got %d", count)
+	if count != 3 {
+		t.Fatalf("expected one top-level chart and two bundled subcharts, got %d", count)
 	}
 	for name := range expected {
-		if strings.HasPrefix(name, pristineChartRoots[0]+"/") || strings.HasPrefix(name, pristineChartRoots[1]+"/") {
+		if strings.HasPrefix(name, pristineChartRoots[0]+"/") {
 			if _, ok := actual[name]; !ok {
 				t.Fatalf("chart input omitted: %s", name)
 			}

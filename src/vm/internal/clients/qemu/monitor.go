@@ -88,12 +88,12 @@ func (m qmpMonitor) Status(ctx context.Context, socket string) (RuntimeState, er
 		return "", fmt.Errorf("decode QMP query-status response: %w", err)
 	}
 	switch status.Status {
-	case "running":
-		return RuntimeRunning, nil
 	case "paused", "prelaunch":
 		return RuntimePaused, nil
+	case "running":
+		return RuntimeRunning, nil
 	default:
-		return "", fmt.Errorf("QMP guest is not executing: status %q", status.Status)
+		return "", fmt.Errorf("QEMU execution is obstructed by run state %q", status.Status)
 	}
 }
 

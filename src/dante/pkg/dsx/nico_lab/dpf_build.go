@@ -12,14 +12,10 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	"golang.org/x/mod/semver"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 )
 
 //go:embed assets/dpf/services.Dockerfile
 var dpfServicesDockerfile string
-
-var dpfFlintSource = nico_vm.DPFFlintSource()
 
 //go:embed assets/dpf/configure-agent-chart.py
 var dpfAgentChartAdapter string
@@ -113,10 +109,8 @@ install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/aarch64-u
 docker run --rm --user "$(id -u):$(id -g)" --volume "${dpf_work}/cross-libs:/dpf-libs" \
   "${dpf_cross_image}" sh -ec 'cp -L /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1.7.5 /dpf-libs/'
 printf '%%s' %s | base64 -d >"${dpf_work}/Dockerfile"
-printf '%%s' %s | base64 -d >"${dpf_work}/flint.go"
 `, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote("linux/"+architecture),
-		shellQuote("VERSION="+req.DPFBuildVersion), shellQuote(req.DPFBuildVersion), shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfServicesDockerfile))),
-		shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfFlintSource))))
+		shellQuote("VERSION="+req.DPFBuildVersion), shellQuote(req.DPFBuildVersion), shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfServicesDockerfile))))
 	for index, target := range []string{"dpu-agent", "dhcp-server"} {
 		image := shellQuote(req.Registry + "/" + dpfServiceImages[index] + ":" + req.Tag)
 		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --target %s --tag %s \"${dpf_work}\"\n",

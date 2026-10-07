@@ -51,6 +51,13 @@ the recipe, declared external scripts and firmware, Packer arguments and
 binary contents, and any parent image identity. Destroy and uninstall preserve
 this directory unless `remove_vm_dir` is explicitly enabled.
 
+The DPF profile imports committed vmctl revision
+`3e02290b264c34c56db73a82aeca632aeb782750` with native direct uplinks,
+stock HBN 3.4.0, the v1 DOCA flavor and unchanged vendor OVS CNI. Its DPU-agent
+container uses official MFT. The legacy non-DPF profile retains its bundled
+hardware helpers. See [DPF preparation](../Tasks/deploy-nico.md#prepare-nico-dpf)
+for the topology and migration requirements.
+
 ### Reusable VM artifacts
 
 The workflow's `image_registry.repository` also selects the namespace for
@@ -246,7 +253,7 @@ the older affinity implementation.
 
 ## Dry-run behavior
 
-Every operation flows through the SSH client in dry-run mode. Scripts and
+Remote lifecycle operations flow through the SSH client in dry-run mode. Scripts and
 archives are represented by byte counts and SHA-256 digests in the action log;
 binary or secret content is not recorded. A nil SSH client is valid only in
 dry-run mode.
@@ -257,3 +264,19 @@ Working directories must be absolute, narrow remote paths with at least three
 components. This protects the recursive uninstall and content-addressed asset
 replacement operations from broad targets. The `vm` executable is always
 scoped to `<working_directory>/bin/vm`.
+
+## Local image tasks
+
+`BuildVMImages` runs the embedded ARM64 VM recipes on the DANTE runner using
+published BMC and Scout inputs. It owns the build workspace and uses the
+configured vm executable without deploying Kubernetes or starting the lab.
+`PublishVMImages` independently publishes existing disks to explicit OCI
+references and refuses to replace different content at an existing tag.
+Both operations validate their configuration and record planned actions before
+any filesystem or process access in dry-run mode.
+
+See [build-nico-vm-images](../Tasks/build-nico-vm-images.md) and
+[publish-nico-vm-images](../Tasks/publish-nico-vm-images.md) for all parameters
+and executable workspace examples. Use
+[pull-dsx-images](../Tasks/pull-dsx-images.md) to fetch published containers and
+extract the Scout input before building.

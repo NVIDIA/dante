@@ -16,12 +16,11 @@ through the stack environment.
 The shared source manifest is `../nico_vm/assets/reference/manifest.json`.
 It validates imported file hashes before archiving. Generated images, caches,
 upstream test trees and documentation, obsolete BMC recipes, and NICo service
-image recipes are excluded, except the five CNI unit tests required by its
-linked-image builder. DANTE builds NICo services with `build-nico-images`,
-using the same vendored native-DPU firmware query adapter from `nico_vm`
-for the DPU-agent container and DPU image. The DPU image persists factory
-identity on disk and restores the agent-visible `/run` copy at each boot,
-including DPF and NICo power cycles.
+image recipes are excluded, apart from the retained boot-network and flavor
+regressions. DANTE builds NICo services with `build-nico-images`; the DPU-agent
+image installs official checksum-pinned MFT instead of a simulated flint helper.
+Stock HBN chart 3.4.0, HBN image `3.4.0-doca3.4.0`, the unchanged vendor OVS CNI,
+and the `nico-local-doca-on-v1` flavor provide the native DPDK/DOCA path.
 Go build inputs use `.txt` on disk and regain their original names in archives.
 
 The lifecycle tasks own execution in their `dpf.go` and `scripts/dpf.sh`
@@ -31,15 +30,18 @@ select the shared simulator source; see the [NICo VM client documentation](../..
 Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
 and three groups of host, DPU, host BMC, and DPU BMC. The stack uses native mlx5 devices and one shared board power controller per
 host/DPU pair. Each DPU has two PCI functions (`0000:03:00.0` and
-`0000:03:00.1`), a packet-server attachment, and virtio transport links for
-OOB, both ToR uplinks, and the host wire. The host observes board power; the
-DPU chip attachment ensures it is on. The BMCs retain their explicit machine
-power targets through the matching vm daemon.
-Preparation installs the matching QEMU frontend and uses official MFT
-packages, configurable through `dpf.mft_arm64_package_path` (and
-`dpf.mft_host_package_path` on x86). When left unset, DANTE downloads the
-pinned MFT build from NVIDIA's public CUDA apt repository and caches it under
-the DPF artifact directory on the remote host.
+`0000:03:00.1`) attached directly to the two ToR uplink networks. Virtio boot
+links are isolated from those uplinks. The host observes board power; the DPU
+chip attachment ensures it is on. Both BMCs retain their explicit power targets.
+The recipes install pinned vendor driver, DOCA and MFT packages. The retired
+`mft_arm64_package_path` and `mft_host_package_path` settings must be removed
+from older workspaces.
+
+The ToR fabric link reaches the existing MicroK8s host through the owned
+`nico-vm-fabric` bridge on `10.125.0.0/30`. Setup configures MetalLB BGP to the
+ToR; after DPU provisioning, observed admin host routes select that gateway.
+Conflicting host routes are rejected, and teardown removes owned routes with
+the fabric bridge and restores the recorded Kubernetes resources.
 
 Use `prepare-nico-dpf` before deploying DPF prerequisites and Core,
 `deploy-nico-vms` with `dpf.enabled: true` for VM and DPF lab setup, then
@@ -68,14 +70,14 @@ so the adapter replaces that check only in the runtime copy. The reference
 snapshot and its manifest remain unchanged.
 
 The active reference is imported from vmctl `main` revision
-`b62508e73d1c54e98939c0281204104a143f743d` on 2026-10-01. Its stack
-format is 0.5. Runtime
+`3e02290b264c34c56db73a82aeca632aeb782750`. Its stack
+format is 0.6. Runtime
 provenance and retained DANTE adaptations are documented in `src/vm/UPSTREAM.md`.
 The redundant historical `assets/native_reference` copy has been removed.
 
 The adapter rewrites Go module paths only in the staged runtime source so both
 native device modules compile against DANTE's embedded SDK. The vendor driver,
-DMA kernel helper, packet backend, software OVS, renderer, firmware and image
+DMA kernel helper, native DOCA/OVS runtime, renderer, firmware and image
 recipes come from the same captured source. The former virtio-only HWE/RXE
 adaptation is removed. The DPU provisioner and compiled helper inputs are staged
 inside the base image recipe directory so their contents participate in caching.
@@ -138,8 +140,8 @@ development host's daemon to test this branch.
 Acceptance must establish all of the following on a fresh deployment:
 
 1. Thirteen VMs with no standalone NICo VM; each pair uses its own power and mlx5 devices.
-2. Native `p0` and `p1` discovery and switchdev; independent transport over
-   `p0virt` and `p1virt` to the ToR, with the packet backend healthy.
+2. Native `p0` and `p1` discovery and switchdev; direct native uplinks to
+   the ToR, stock HBN with DOCA/DPDK, and routed PXE/service BGP.
 3. All three DPUs provision through the existing NICo/DPF services and show
    fresh external FMDS activity; all three workers discover and initialize.
 4. BMC firmware/media checks and DPU Redfish restart recovery. Repeat for each

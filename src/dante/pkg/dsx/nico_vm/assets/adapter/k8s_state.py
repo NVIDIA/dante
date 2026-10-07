@@ -16,14 +16,14 @@ RESOURCES = [
         "service":["nico-pxe-external","nico-pxe-external-80"],
         "network-attachment-definition":["vm-bmc-admin","vm-admin","vm-oob","vm-fabric"],
     }.items() for name in names
-] + [("nico-rest","deployment","nico-rest-api")] + [
+] + [("metallb-system", kind, "dante-nico-tor") for kind in ("bgppeer", "bgpadvertisement")] + [("nico-rest","deployment","nico-rest-api")] + [
     ("dpf-operator-system",kind,name) for kind,name in [
         ("service","nico-local-dpf-bfb-registry"), ("secret","nico-local-site-root"),
         ("secret","nico-local-oci-helm"), ("configmap","nico-local-dpf-registry-ca"),
         ("deployment","dpuservice-controller-manager"), ("dpfoperatorconfig","dpfoperatorconfig"),
     ]
 ]
-CREATED = {"nico-local-dhcp-relay","nico-local-pxe-autoexec","nico-local-dpf-dns","vm-bmc-admin","vm-admin","vm-oob","vm-fabric","nico-local-dpf-bfb-registry","nico-local-site-root","nico-local-oci-helm","nico-local-dpf-registry-ca"}
+CREATED = {"dante-nico-tor","nico-local-dhcp-relay","nico-local-pxe-autoexec","nico-local-dpf-dns","vm-bmc-admin","vm-admin","vm-oob","vm-fabric","nico-local-dpf-bfb-registry","nico-local-site-root","nico-local-oci-helm","nico-local-dpf-registry-ca"}
 
 
 def kube(*args, input=None):

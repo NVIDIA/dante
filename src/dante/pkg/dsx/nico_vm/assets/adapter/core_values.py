@@ -62,8 +62,6 @@ def modeled_site(site, config, top_digest):
     if not re.fullmatch('[0-9a-f]{64}',top_digest):
         raise ValueError("invalid published DPU image hash")
     _,repository = config["registry"].split("/",1)
-    chart_path = Path(__file__).resolve().parents[1]/"examples/nico-local-dpf/src/hbn-chart/Chart.yaml"
-    hbn_chart = yaml.safe_load(chart_path.read_text())
     tables = {
         "":{"tpm_required":False,"allow_insecure_discovery":False,"dhcp_servers":["192.168.49.200"]},
         "fnn":{"use_vpc_vrf_loopback":True},
@@ -74,8 +72,8 @@ def modeled_site(site, config, top_digest):
             "bfb_url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+top_digest+"/disk.bfb",
             "flavor_name":"carbide-dpu-flavor","deployment_name":"nico-deployment-v2","node_label_key":"carbide.nvidia.com/controlled.node.v2"},
         "dpf.services.doca_hbn":{
-            "helm_repo_url":"oci://192.168.49.250:32443/"+repository,"helm_chart":hbn_chart["name"],"helm_version":hbn_chart["version"],
-            "docker_repo_url":"nvcr.io/nvidia/doca/doca_hbn","docker_image_tag":hbn_chart["appVersion"]},
+            "helm_repo_url":"https://helm.ngc.nvidia.com/nvidia/doca","helm_chart":"doca-hbn","helm_version":"3.4.0",
+            "docker_repo_url":"nvcr.io/nvidia/doca/doca_hbn","docker_image_tag":"3.4.0-doca3.4.0"},
         "dpf.services.doca_hbn.extra_helm_values.resources":{"memory":"6Gi"},
         "dpf.services.doca_hbn.extra_helm_values.configuration.user":{"create":True,"username":"carbide"},
         "dpf.services.doca_hbn.extra_helm_values.configuration.user.password":{"secretName":"hbn-user-password","secretKey":"password"},

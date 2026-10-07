@@ -21,5 +21,6 @@ export NICO_LOCAL_OVS_CNI_IMAGE
 NICO_LOCAL_OVS_CNI_IMAGE=$(<"$runtime/cni/cni-cluster.ref")
 bash "$adapter/wait.sh"
 "$example/verify-dpf.sh"
+python3 "$adapter/routed-services.py" admin
 "$example/verify.sh"
 touch "$runtime/provisioned"

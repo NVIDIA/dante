@@ -10,13 +10,6 @@ example=$source_root/examples/nico-local-dpf
 lab=$source_root/library/nico/lab
 source "$example/host-platform.sh"
 nico_local_select_host_platform
-source "$(dirname "${BASH_SOURCE[0]}")/resolve-mft.sh"
-NICO_LOCAL_MFT_ARM64_DEB=$(resolve_mft_package arm64 "${NICO_LOCAL_MFT_ARM64_DEB:-}")
-if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then
-  NICO_LOCAL_MFT_HOST_DEB=$NICO_LOCAL_MFT_ARM64_DEB
-else
-  NICO_LOCAL_MFT_HOST_DEB=$(resolve_mft_package amd64 "${NICO_LOCAL_MFT_HOST_DEB:-}")
-fi
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
 install -d "$example/host/output"
@@ -28,7 +21,9 @@ build_binary() {
   export "PKR_VAR_nico_local_${name//-/_}_binary=$runtime/inputs/$name"
 }
 native_image() {
-  PKR_VAR_vm_accelerator=kvm PKR_VAR_vm_cpu_model=host "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "$@"
+  local -a rebuild=()
+  [[ ${DANTE_VM_IMAGE_REBUILD:-false} != true ]] || rebuild=(--no-cache)
+  PKR_VAR_vm_accelerator=kvm PKR_VAR_vm_cpu_model=host "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
 }
 arm_image() {
   if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_image "$@"
@@ -36,21 +31,19 @@ arm_image() {
 }
 "$source_root/scripts/require-library-kvm.sh"
 bash "$source_root/dante/build-bmc.sh"
-for chart in hbn-chart dpu-hardware-chart; do
-  CHART_DIRECTORY="$example/src/$chart" bash "$example/src/hbn-chart/tools/publish.sh" \
+if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} != true ]]; then
+  bash "$example/src/dpu-hardware-chart/tools/publish.sh" \
     "oci://$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY" --plain-http
-done
+fi
 native_image -t "library/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/roots/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH/build"
 native_image -t "library/tor-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/network/tor/$NICO_LOCAL_IMAGE_ARCH/build"
 PKR_VAR_nico_fabric_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/fabric:latest "$example/fabric"
 build_binary "$NICO_LOCAL_IMAGE_ARCH" tenant-bgp
-build_binary "$NICO_LOCAL_IMAGE_ARCH" vf-link
-export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_HOST_DEB
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/host-os "$example/host-os"
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
 # DPUs are ARM64 even when the managed hosts use x86 images. Rebuild shared
 # helpers after host-os has consumed the native binaries.
-for binary in flint firmware-media hardware-init host-link vf-link ovsdb-proxy platform-detect firmware-installer host-firmware-installer; do
+for binary in firmware-media hardware-init firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
 dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$source_root/library/bmc/output/shims/vm-bmc-virsh" \
@@ -72,7 +65,6 @@ for binary in nico-hardware-shim nico-flint mlx5-backend; do
   install -m 0755 "$source_root/library/dpu/output/shims/$binary" "$source_root/library/dpu/build/dante-$binary"
 done
 arm_image -t library/dpu:latest "$source_root/library/dpu/build"
-export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_ARM64_DEB
 arm_image -t nico-local-dpf/dpu-os "$example/dpu"
 arm_image -t nico-local-dpf/dpu-target "$example/dpu-target"
 for name in dpu host; do
@@ -80,6 +72,11 @@ for name in dpu host; do
   rm -f -- "$output"
   "$VM_BIN" --state-dir "$VM_STATE_DIR" image export --flatten "nico-local-dpf/$name-os" --output "$output"
 done
+if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
+  PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
+    "$VM_BIN" --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
+  exit 0
+fi
 for binary in bmc-proxy dhcp-relay registry-proxy installer-media; do
   build_binary "$NICO_LOCAL_IMAGE_ARCH" "$binary"
   install -m 0755 "$runtime/inputs/$binary" "$runtime/bin/$binary"
@@ -102,7 +99,7 @@ fi
 "$lab/build-pxe-artifacts.sh"
 "$lab/publish-dpu-image.sh" "$runtime/inputs/dpu-image.vmi" "$runtime/inputs/host-image.vmi"
 
-# Reuse a supplied validated CNI package, or build the pinned CNI source.
+# Reuse a supplied validated CNI package, or export the unchanged vendor image.
 cni_cache=$DANTE_DPF_ARTIFACTS/cni
 if [[ ! -f $runtime/cni/.complete ]]; then
   cni_output=$(mktemp -d "$DANTE_DPF_ARTIFACTS/cni-build.XXXXXXXX")
@@ -116,15 +113,7 @@ if [[ ! -f $runtime/cni/.complete ]]; then
   else
     cache_status=$?
     [[ $cache_status == 3 ]] || exit "$cache_status"
-    cni_base=nvcr.io/nvidia/doca/ovs-cni-plugin@sha256:162caeb599709a48bd847beadd9ea158b657158b64a7313ef9d9ea8862ead41e
-    dante_dpf_pull_public_cni "$cni_base"
-    container=$(docker create --platform linux/arm64 "$cni_base" /bin/true)
-    trap 'docker rm "$container" >/dev/null' EXIT
-    docker cp "$container:/source-code.tar.gz" "$runtime/inputs/cni-source.tar.gz"
-    docker rm "$container" >/dev/null
-    trap - EXIT
-    "$example/cni-image/build-linked.sh" "$runtime/inputs/cni-source.tar.gz" "$cni_output"
-    "$example/cni-image/build-image.sh" "$cni_output"
+    dante_dpf_export_stock_cni "$cni_output"
     dante_dpf_publish_cni "$cni_output"
   fi
   "$example/cni-image/publish.sh" "$cni_output"
