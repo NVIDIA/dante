@@ -72,7 +72,7 @@ adding or reordering workflow steps:
 
 Non-NICo tasks such as `populate-mock-aifactory-data` and
 `destroy-mock-aifactory-data`, and the standalone RMS tasks `deploy-rms`
-and `destroy-rms`, remain separate workflow steps around the
+and `destroy-rms`, and `deploy-dpf` in the DPF profile, remain separate workflow steps around the
 orchestrators. Named workflows that vary a stage for one run, such as the
 cached deploy or warm destroy, use a workflow step's `config:` override on the
 orchestrator instead of a different task list.
@@ -432,9 +432,12 @@ lack `images-machine-validation-arm`.
 
 The DPF workspace is derived from `dante-nico-dpf.yaml`, whose `deploy-nico` and
 `destroy-nico` blocks select `dpf_lifecycle.enabled: true` and carry each
-stage's own `dpf.enabled` settings. The generator places the `deploy-nico`
-block in the deploy file, the `destroy-nico` block in the destroy file, and
-both in the combined file, and changes only:
+stage's own `dpf.enabled` settings. The generator places `deploy-dpf` before `deploy-nico` in the deploy file,
+`destroy-nico` in the destroy file, and all three in the combined file.
+NICo prerequisites preserve `NICO_SKIP_DPF: "true"`, because the standalone
+task owns DPF deployment. Prepare the operator values and cluster manifest
+paths declared by that task and the DPF prerequisite controllers before running.
+The generator changes only:
 
 - `checkout-nico-source`, which the template skips, is replaced by the normal
   template's block so `--repository` and `--revision` take effect;

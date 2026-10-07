@@ -58,3 +58,7 @@ Save as `dante.yaml` in your workspace, then run
 Results include full image and chart references, source revision, Scout binary
 path, and `complete`. Dry-run validates configuration and records the operation
 without executing tools or publishing artifacts; `complete` remains false.
+
+The DSX image publication action includes this task in `images-publish-all`.
+See the [full build bundle](../../../../ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
+for runner prerequisites, task order, and publication scope.

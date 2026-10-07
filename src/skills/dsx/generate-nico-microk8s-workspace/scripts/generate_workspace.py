@@ -690,10 +690,9 @@ def validate_dpf_template(source: str) -> None:
     # and VM runtime, so destroy-nico must leave all of them in place.
     for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
         expect((DESTROY_TASK, stage, "skip"), "true")
-    if has_block(source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites") and "NICO_SKIP_DPF" in block_text(
-        source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"
-    ):
-        problems.append("deploy-nico-prerequisites must not opt out of DPF")
+    expect((DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF"), "true")
+    if not has_block(source, "tasks", "deploy-dpf"):
+        problems.append("standalone deploy-dpf task is required")
     if problems:
         raise ValueError("DPF template has unexpected settings: " + ", ".join(problems))
 
@@ -824,15 +823,17 @@ def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     analysis = block_text(source, "tasks", DEPLOY_TASK, "analyze-nico-run")
     deferred_analysis = "    analyze-nico-run:\n      skip: true\n"
 
-    blocks = {DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
+    blocks = {"deploy-dpf": task_block_with_comments(source, "deploy-dpf"), DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
+    selected = {name: (("deploy-dpf",) + tasks if DEPLOY_TASK in tasks else tasks)
+                for name, tasks in FILE_TASKS.items()}
     workflows = {
         "dante-deploy-nico-microk8s.yaml": "deploy-nico-microk8s",
         "dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
         "dante-nico-microk8s.yaml": "deploy-and-destroy-nico-microk8s",
     }
     outputs = {
-        name: header + "tasks:\n" + "".join(blocks[task] for task in FILE_TASKS[name])
-        + f"workflows:\n  {workflow}:\n" + "".join(f"    - {task}\n" for task in FILE_TASKS[name])
+        name: header + "tasks:\n" + "".join(blocks[task] for task in selected[name])
+        + f"workflows:\n  {workflow}:\n" + "".join(f"    - {task}\n" for task in selected[name])
         for name, workflow in workflows.items()
     }
     for name, text in outputs.items():

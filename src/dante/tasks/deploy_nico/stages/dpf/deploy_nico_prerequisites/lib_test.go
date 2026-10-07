@@ -35,3 +35,12 @@ func TestPrerequisitesEnvironmentAddsDPFNetworkValues(t *testing.T) {
 	assert.Equal(t, environment["NICO_DPF_DPU_INTERFACE"], "eno1")
 	assert.Equal(t, environment["NICO_DPF_DPU_CLUSTER_VIP"], "192.0.2.10")
 }
+
+func TestPrerequisitesPreserveStandaloneDPFOwnership(t *testing.T) {
+	enabled := true
+	conf := types.Config{DPF: types.DPFConfig{Enabled: &enabled, DPUInterface: "oob"}, Environment: map[string]string{"NICO_SKIP_DPF": "true"}}
+	environment := prerequisitesEnvironment(conf)
+	assert.Equal(t, environment["NICO_SKIP_DPF"], "true")
+	assert.Equal(t, environment["NICO_DPF_DPU_INTERFACE"], "oob")
+	assert.Equal(t, len(conf.Environment), 1)
+}
