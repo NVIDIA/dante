@@ -15,6 +15,8 @@ import unittest
 
 import yaml
 
+from test_prepare_publisher import CACHE_SOURCE, CATALOG_SOURCE, SUPPORTED_SOURCE
+
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("prepare_workspace", SCRIPTS / "prepare-workspace.py")
@@ -72,6 +74,14 @@ class PublicationTests(unittest.TestCase):
             command = self.source / "src/dante/scripts" / f"publish_dsx_{mode}" / "main.go"
             command.parent.mkdir(parents=True)
             command.write_text("package main\n")
+        # Exercise the real publisher overlay rather than bypassing the
+        # source-version checks in the job lifecycle tests.
+        for relative, content in (("nico_lab/client.go", SUPPORTED_SOURCE),
+                                  ("imagecatalog/client.go", CATALOG_SOURCE),
+                                  ("imagecache/local.go", CACHE_SOURCE)):
+            client = self.source / "src/dante/pkg/dsx" / relative
+            client.parent.mkdir(parents=True)
+            client.write_text(content)
 
     def test_all_image_profile_directories_and_pins_survive_relocation(self):
         before = yaml.safe_load(template("images"))
@@ -219,6 +229,12 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(any(publisher["credentials"].values()))
         self.assertEqual(json.loads((root / "reports/profile-01.json").read_text()), {"result": "report"})
         self.assertEqual(json.loads((root / "reports/source.json").read_text())["publisher_commit"], "a" * 40)
+        build = next(event for event in events if event["tool"] == "go")
+        overlay = Path(build["args"][build["args"].index("-overlay") + 1])
+        self.assertTrue(json.loads(overlay.read_text())["Replace"])
+        adapter = json.loads((root / "reports/publisher-adapter.json").read_text())
+        self.assertEqual(adapter["publisher_commit"], "a" * 40)
+        self.assertTrue(adapter["complete"])
 
     def test_chart_keys_are_scoped_and_cleanup_preserves_failure_status(self):
         result, events, root = self.run_job("charts", "charts-publish", DSX_TEST_PUBLISH_EXIT="19")

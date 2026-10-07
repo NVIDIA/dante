@@ -39,7 +39,7 @@ class BundleImageTests(unittest.TestCase):
                           "profiles": [{"source_revisions": {"nico": "first"}, "work_dir": "/tmp/build-run-123/base"},
                                        {"source_revisions": {"nico": "second"}}]}
         self.profiles = [{"complete": True, "planned": False, "images": [{
-            "key": "nico", "reference": f"{REPOSITORY}/nico:{revision}-demo", "group": "nico",
+            "key": "nico", "reference": f"{REPOSITORY}/nico:{revision}", "group": "nico",
             "platform": "linux/amd64,linux/arm64", "source": {"Revision": revision}, "status": "available",
         }]} for revision in ("source-one", "source-two")]
         self.write_reports()
@@ -54,9 +54,9 @@ class BundleImageTests(unittest.TestCase):
             images = []
             for image in profile["images"]:
                 reference = image["reference"]
-                original = reference.removesuffix("-demo")
-                images.append(dict(image, publication_reference=reference, canonical_reference=reference,
-                                   source_reference=original, original_reference=original, reference=original + "-demo"))
+                alias = reference + "-demo"
+                images.append(dict(image, publication_reference=alias, canonical_reference=reference,
+                                   source_reference=reference, original_reference=reference, reference=alias))
             prepared["profiles"].append({"name": "base", "images": images, "image_registry": {"repository": REPOSITORY}})
         (self.report.parent / "bundle-image-build-plan.json").write_text(json.dumps(prepared))
 
@@ -79,6 +79,7 @@ class BundleImageTests(unittest.TestCase):
             image = plan["profiles"][index]["images"][0]
             self.assertEqual(image["reference"], f"{REPOSITORY}/nico:{version}-demo")
             self.assertEqual(image["source_reference"], f"{REPOSITORY}/nico:{version}")
+            self.assertEqual(image["canonical_reference"], f"{REPOSITORY}/nico:{version}")
             self.assertEqual(image["source"], {"Revision": version})
             self.assertEqual(image["digest"], DIGEST)
 
@@ -147,12 +148,13 @@ class BundleImageTests(unittest.TestCase):
             registry.assert_not_called()
         self.assertEqual(original, self.path.read_text())
 
-    def test_prepare_builds_at_bundle_versions_and_keeps_derived_tags_resolvable(self):
+    def test_prepare_preserves_canonical_builds_and_plans_resolvable_bundle_aliases(self):
         ordinary = f"{REPOSITORY}/nico:source"
         derived = f"{REPOSITORY}/forge-dpu-agent:" + "a" * 40 + "-dpf-" + "b" * 64
         cni = f"{REPOSITORY}/nico-local-ovs-cni:0.0.1-inputs" + "c" * 64
         self.config["workflows"][WORKFLOW] = ["publish-dsx-images"]
         self.path.write_text(yaml.safe_dump(self.config))
+        original_config = self.path.read_bytes()
         def run(arguments, **kwargs):
             selected = yaml.safe_load((self.root / arguments[arguments.index("--config") + 1]).read_text())
             registry = selected["workflows"][WORKFLOW][0]["config"].get("image_registry", {})
@@ -178,8 +180,8 @@ class BundleImageTests(unittest.TestCase):
         self.assertEqual(profile["image_registry"]["images"]["nico-dpf-forge-dpu-agent"]["tag"], "a" * 40 + "-demo")
         self.assertEqual(profile["image_registry"]["images"]["nico-dpf-ovs-cni"]["tag"], "0.0.1-demo")
         self.assertEqual(profile["images"][2]["publication_reference"], f"{REPOSITORY}/nico-local-ovs-cni:0.0.1-demo-inputs" + "c" * 64)
-        selected = yaml.safe_load(self.path.read_text())["workflows"][WORKFLOW][0]["config"]
-        self.assertNotIn("inventory_only", selected)
+        self.assertEqual(self.path.read_bytes(), original_config)
+        self.assertEqual([image["canonical_reference"] for image in profile["images"]], [ordinary, derived, cni])
 
     def test_full_oci_bundle_tags_prepare_and_publish_all_image_kinds(self):
         originals = {
@@ -213,29 +215,65 @@ class BundleImageTests(unittest.TestCase):
                     "workflow": WORKFLOW, "bundle_tag": tag, "publisher_commit": "a" * 40}))
                 with mock.patch.object(bundle.subprocess, "run", side_effect=run):
                     prepared = bundle.prepare(self.root, WORKFLOW, tag)
+                self.assertEqual(yaml.safe_load(self.path.read_text()), self.config)
                 profile = prepared["profiles"][0]
                 for image in profile["images"]:
                     self.assertEqual(image["original_reference"], originals[image["key"]])
+                    self.assertEqual(image["canonical_reference"], originals[image["key"]])
                     self.assertRegex(image["reference"].rsplit(":", 1)[1], bundle.IMAGE_TAG)
                     publication_tag = image["publication_reference"].rsplit(":", 1)[1]
                     self.assertRegex(publication_tag, bundle.IMAGE_TAG)
                     if image["key"] == "nico":
-                        self.assertRegex(publication_tag + "-amd64", bundle.IMAGE_TAG)
+                        self.assertRegex(image["canonical_reference"].rsplit(":", 1)[1] + "-amd64", bundle.IMAGE_TAG)
                 for key, maximum in (("nico-dpf-forge-dpu-agent", 52), ("nico-dpf-ovs-cni", 57)):
                     self.assertLessEqual(len(profile["image_registry"]["images"][key]["tag"]), maximum)
                 completed = json.loads((self.report.parent / "bundle-image-prepared.json").read_text())
                 completed.update(complete=True, planned=False)
                 for image in completed["images"]:
                     image["status"] = "available"
+                    image["reference"] = originals[image["key"]]
                 self.report.write_text(json.dumps(completed))
                 with mock.patch.object(bundle.artifacts, "Registry") as registry:
                     registry.return_value.alias.side_effect = self.alias
                     published = bundle.publish(self.root, WORKFLOW, tag, "auth.json")
+                    aliases = [call.args[0] for call in registry.return_value.alias.call_args_list]
+                    self.assertEqual(len(aliases), 6)
+                    self.assertEqual({entry["canonical_reference"] for entry in aliases}, set(originals.values()))
+                    self.assertEqual({entry["reference"] for entry in aliases},
+                                     {image[field] for image in profile["images"] for field in ("reference", "publication_reference")})
+                    self.assertTrue(all(entry["expected_digest"] == DIGEST for entry in aliases if "expected_digest" in entry))
                 self.assertTrue(published["complete"])
                 self.assertEqual(published["bundle_tag"], tag)
                 self.assertEqual(len(published["images"]), len(originals))
                 self.assertEqual([image["reference"] for image in published["images"]],
                                  [image["reference"] for image in prepared["images"]])
+
+    def test_changed_canonical_or_incomplete_profile_never_creates_aliases(self):
+        for change in ({"reference": f"{REPOSITORY}/nico:unexpected"}, {"status": "planned"}):
+            self.write_reports()
+            changed = dict(self.profiles[0])
+            changed["images"] = [dict(changed["images"][0], **change)]
+            self.report.with_name("image-publication-01.json").write_text(json.dumps(changed))
+            with self.subTest(change=change), mock.patch.object(bundle.artifacts, "Registry") as registry:
+                with self.assertRaises(ValueError):
+                    bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+                registry.assert_not_called()
+
+    def test_runtime_alias_must_match_the_exact_bundle_digest(self):
+        path = self.report.parent / "bundle-image-build-plan.json"
+        prepared = json.loads(path.read_text())
+        prepared["profiles"][0]["images"][0]["publication_reference"] = f"{REPOSITORY}/nico:runtime-demo"
+        path.write_text(json.dumps(prepared))
+        def alias(entry):
+            if entry["reference"].endswith("runtime-demo"):
+                self.assertEqual(entry["expected_digest"], DIGEST)
+                return dict(self.alias(entry), digest="sha256:" + "b" * 64)
+            return self.alias(entry)
+        with mock.patch.object(bundle.artifacts, "Registry") as registry:
+            registry.return_value.alias.side_effect = alias
+            with self.assertRaisesRegex(ValueError, "runtime alias differs"):
+                bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+        self.assertFalse(json.loads((self.report.parent / "bundle-images.json").read_text())["complete"])
 
     def test_prepare_rejects_missing_or_extra_profiles_before_changing_workspace(self):
         original = self.path.read_text()
