@@ -86,6 +86,25 @@ ssh:
   ssh_key_path: ''
   password: ''
 tasks:
+  # Existing MicroK8s and DPF prerequisite controllers are required.
+  deploy-dpf:
+    local: false
+    kubeconfig_path: /home/username1/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+    timeout_seconds: 900
+    chart_registry:
+      enabled: false
+    releases:
+      - name: dpf-operator
+        namespace: dpf-operator-system
+        chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+        version: v26.4.0
+        values_files: [/home/username1/nico/dpf/operator-values.yaml]
+    service_credentials:
+      - name: hbn-user-password
+        namespace: dpf-operator-system
+        key: password
+    manifests: [/home/username1/nico/dpf/cluster.yaml]
   # deploy-nico runs its stages in a fixed internal order. With dpf_lifecycle
   # enabled, install-nico-vm-prereqs runs before prepare-nico-dpf, which runs
   # before deploy-nico-prerequisites. The existing checkout is used as-is, so
@@ -183,6 +202,7 @@ tasks:
       source_path: /home/username1/nico/infra-controller-fork-dante-lab
       manage: true
       environment:
+        NICO_SKIP_DPF: "true"
         NICO_SKIP_RMS: 'true'
         VAULT_STATUS_RETRIES: '120'
         VAULT_STATUS_SLEEP_SECONDS: '5'
@@ -331,6 +351,7 @@ tasks:
       skip: true
 workflows:
   deploy-nico-dpf:
+  - deploy-dpf
   - deploy-nico
   destroy-nico-dpf:
   - destroy-nico
