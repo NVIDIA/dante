@@ -8,6 +8,17 @@ description: Generate or refresh a DANTE NICo MicroK8s workspace, choosing the V
 Use this skill when asked to create, refresh, or normalize a DANTE workspace
 for NICo on a host with MicroK8s, including when DANTE runs on that same host.
 
+## Workspaces using a published NGC bundle
+
+When the user names an NGC bundle tag, first follow
+[use-ngc-bundle](../use-ngc-bundle/SKILL.md) to verify its manifest and select
+compatible source inputs. Generate from the selected source's templates, then
+apply the supported bundle configurator to every requested workflow file.
+Preserve the requested tag exactly; it is not an infra-controller Git revision
+or a replacement for every component's image tag or chart version. Keep the
+canonical workspace filenames, credentials, and unrelated configuration intact.
+An image/chart repository override alone does not select a published bundle.
+
 ## Running DANTE on Spark itself
 
 For colocated execution, read the checkout's

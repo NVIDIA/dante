@@ -18,9 +18,10 @@ command_mode=$mode
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
 source_dir=$(cd -- "$source_dir" && pwd)
-# Full publication includes native VM disk builds. Fail before publishing any
-# containers if this runner cannot execute the required build tasks.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+# The individual image workflow includes provisioned VM disks in publish-all.
+# Tagged bundles build their shared-runner vmctl catalog in separate matrix jobs.
+# Fail before publishing containers if the standalone builder lacks its devices.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
   [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
     echo 'Full bundle publication requires an ARM64 KVM runner with vhost-vsock access.' >&2; exit 1;
   }
@@ -80,10 +81,10 @@ mkdir -p "$DOCKER_CONFIG" "$BUILDX_CONFIG"
 export DSX_TOOL_CACHE="$run_dir/bin/tool-cache"
 
 source_sha=$(git -C "$source_dir" rev-parse HEAD)
-python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_WORKFLOW" <<'PY'
+python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_WORKFLOW" "${DSX_BUNDLE_TAG:-}" <<'PY'
 import json, sys
 with open(sys.argv[1], "w") as stream:
-    json.dump({"publisher_commit": sys.argv[2], "workflow": sys.argv[3]}, stream, indent=2)
+    json.dump({"publisher_commit": sys.argv[2], "workflow": sys.argv[3], "bundle_tag": sys.argv[4]}, stream, indent=2)
 PY
 printf 'Publisher source: %s\nWorkflow: %s\n' "$source_sha" "$DSX_WORKFLOW"
 
@@ -121,21 +122,32 @@ export GIT_SSH_COMMAND
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
   "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder"
 
+publisher_build_flags=(-o "$run_dir/bin/publish")
+if [[ $command_mode == images ]]; then
+  # Keep the selected checkout intact while applying publication-tooling fixes
+  # to the publisher binary, including support for large generated scripts.
+  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir"
+  publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
+fi
 (
   cd "$source_dir/src/dante"
-  go build -o "$run_dir/bin/publish" "./scripts/publish_dsx_$command_mode"
+  go build "${publisher_build_flags[@]}" "./scripts/publish_dsx_$command_mode"
 )
+
+if [[ -n ${DSX_BUNDLE_TAG:-} && $command_mode == images ]]; then
+  python3 "$script_dir/bundle-images.py" --prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+fi
 
 if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   [[ -n $registry_key ]] || { echo 'Set the DSX_NVCR_KEY Actions secret before publishing images.' >&2; exit 1; }
   [[ ${DSX_REPOSITORY%%/*} == nvcr.io ]] || {
     echo 'This workflow authenticates to nvcr.io; select an NGC destination.' >&2; exit 1;
   }
-  printf '%s\n' "$registry_key" | docker login nvcr.io --username '$oauthtoken' --password-stdin
-  if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
-    # NVCR requires the literal username $oauthtoken.
-    # shellcheck disable=SC2016
-    printf '%s\n' "$registry_key" | helm registry login nvcr.io --username '$oauthtoken' --password-stdin
+  printf '%s\n' "$registry_key" | docker login nvcr.io --username "\$oauthtoken" --password-stdin
+  if [[ $mode == images ]]; then
+    # NICo source builds and standalone DPF tasks pull private cached charts.
+    # Keep Helm authenticated when public bases use anonymous Docker auth.
+    printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
   fi
   unset registry_key
   # Buck2 is installed from the selected private source only if a build misses.
@@ -165,14 +177,25 @@ elif [[ $mode == charts ]]; then
   NGC_PERSONAL_API_KEY="$registry_key" \
     NGC_LAUNCHLAYER_API_KEY="$launchlayer_key" NGC_EXCHANGE_API_KEY="$exchange_key" \
     "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
+  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+    [[ $DSX_WORKFLOW == charts-inventory && -n $registry_key ]] || {
+      echo 'Bundle charts require charts-inventory and DSX_NVCR_KEY.' >&2; exit 1;
+    }
+    printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
+    unset registry_key launchlayer_key exchange_key
+    python3 "$script_dir/bundle-charts.py" "$run_dir" "${DSX_REPOSITORY#oci://}" "$DSX_BUNDLE_TAG"
+  fi
 else
   unset registry_key launchlayer_key exchange_key
   "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
+  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+    python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
+  fi
 fi
 
-# These standalone DANTE tasks run only for the complete publication bundle.
-# Inventory and targeted service publications never start VM builds.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+# Preserve the individual image workflow's standalone DPF/VM build sequence.
+# Tagged bundles, inventory and targeted publications do not provision VM disks.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
   python3 "$script_dir/prepare-bundle.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" > "$run_dir/bundle-source.txt"
   mapfile -t bundle_source < "$run_dir/bundle-source.txt"
   bundle_checkout="$run_dir/build/bundle/source"

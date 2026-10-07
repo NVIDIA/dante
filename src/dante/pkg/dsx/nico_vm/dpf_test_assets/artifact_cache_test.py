@@ -44,15 +44,47 @@ class ArtifactCacheTest(unittest.TestCase):
         state = self.root / "state"
         state.mkdir()
         (state / ".vm.cfg").write_text("log-level: debug\ntimeouts:\n  image-build: 2h\n")
-        with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="nvcr.io/org/team", DANTE_VM_ARTIFACT_PUBLISH="true"):
+        with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="nvcr.io/org/team", DANTE_VM_ARTIFACT_PUBLISH="true", DANTE_VM_ARTIFACT_TAG=""):
             module("configure-vm-cache").configure_project(state)
         config = yaml.safe_load((state / ".vm.cfg").read_text())
         self.assertEqual(config, {"log-level": "debug", "timeouts": {"image-build": "2h"},
                                   "artifact-registry": "nvcr.io/org/team", "artifact-publish": True})
         self.assertEqual((state / ".vm.cfg").stat().st_mode & 0o777, 0o600)
-        with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="", DANTE_VM_ARTIFACT_PUBLISH="false"):
+        with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="", DANTE_VM_ARTIFACT_PUBLISH="false", DANTE_VM_ARTIFACT_TAG=""):
             module("configure-vm-cache").configure_project(state)
         self.assertFalse(yaml.safe_load((state / ".vm.cfg").read_text())["artifact-publish"])
+
+    def test_bundle_tag_is_preserved_and_cleared_without_overwriting_project_policy(self):
+        state = self.root / "state"
+        state.mkdir()
+        path = state / ".vm.cfg"
+        path.write_text("log-level: debug\n")
+        for tag in ("bundle-1.0.3", "_UPPER..01.", "a" * 128, ""):
+            with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="nvcr.io/org/team",
+                                 DANTE_VM_ARTIFACT_PUBLISH="false", DANTE_VM_ARTIFACT_TAG=tag):
+                module("configure-vm-cache").configure_project(state)
+            config = yaml.safe_load(path.read_text())
+            self.assertEqual(config.get("artifact-tag", ""), tag)
+            self.assertEqual(config["log-level"], "debug")
+            self.assertFalse(config["artifact-publish"])
+        self.assertNotIn("artifact-tag", config)
+
+    def test_invalid_or_writable_bundle_leaves_existing_project_untouched(self):
+        state = self.root / "state"
+        state.mkdir()
+        path = state / ".vm.cfg"
+        original = "log-level: debug\n"
+        path.write_text(original)
+        for tag, repository, publish in (("bundle-1.0.3", "nvcr.io/org/team", "true"),
+                                        ("bundle-1.0.3", "", "false"),
+                                        ("invalid/tag", "nvcr.io/org/team", "false"),
+                                        ("tag\n", "nvcr.io/org/team", "false"),
+                                        ("a" * 129, "nvcr.io/org/team", "false")):
+            with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY=repository,
+                                 DANTE_VM_ARTIFACT_PUBLISH=publish, DANTE_VM_ARTIFACT_TAG=tag):
+                with self.assertRaises(ValueError):
+                    module("configure-vm-cache").configure_project(state)
+            self.assertEqual(path.read_text(), original)
 
     def test_instance_key_replaces_builder_authorization_for_every_legacy_root(self):
         for name in ("node", "bmc", "dpu"):

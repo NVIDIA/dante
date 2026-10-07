@@ -39,6 +39,7 @@ type fileConfig struct {
 	DefaultRegistry  *string           `yaml:"default-registry,omitempty"`
 	ArtifactRegistry *string           `yaml:"artifact-registry,omitempty"`
 	ArtifactPublish  *bool             `yaml:"artifact-publish,omitempty"`
+	ArtifactTag      *string           `yaml:"artifact-tag,omitempty"`
 	Output           *fileOutputConfig `yaml:"output,omitempty"`
 	Timeouts         map[string]string `yaml:"timeouts,omitempty"`
 }
@@ -119,6 +120,9 @@ func Load(path string) (_ Config, returnErr error) {
 	}
 	if raw.ArtifactPublish != nil {
 		config.VMDConfig.ArtifactPublish = *raw.ArtifactPublish
+	}
+	if raw.ArtifactTag != nil {
+		config.VMDConfig.ArtifactTag = *raw.ArtifactTag
 	}
 	if raw.LogLevel != nil {
 		level, err := logging.ParseLevel(*raw.LogLevel)

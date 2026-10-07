@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
@@ -67,13 +68,11 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	if err != nil {
 		return result, err
 	}
-	env, err := DPFImageCacheEnvironment(req.ImageRegistry, "")
+	env, err := vmImageBuildEnvironment(req.ImageRegistry)
 	if err != nil {
 		return result, err
 	}
 	env["DANTE_DPF_CONFIG"] = string(encoded)
-	env["DANTE_VM_ARTIFACT_REGISTRY"] = ""
-	env["DANTE_VM_ARTIFACT_PUBLISH"] = "false"
 	env["DANTE_DPF_VM_IMAGES_ONLY"] = "true"
 	env["DANTE_VM_IMAGE_REBUILD"] = strconv.FormatBool(req.Rebuild == nil || *req.Rebuild)
 	daemonSetup := ""
@@ -121,4 +120,17 @@ bash "$runtime/source/dante/build.sh"
 	}
 	result.Complete = true
 	return result, nil
+}
+
+func vmImageBuildEnvironment(config cachetypes.Config) (map[string]string, error) {
+	env, err := DPFImageCacheEnvironment(config, "")
+	if err != nil {
+		return nil, err
+	}
+	// Explicit native disk builds bypass portable artifact reuse while still
+	// selecting their published container inputs from the requested bundle.
+	env["DANTE_VM_ARTIFACT_REGISTRY"] = ""
+	env["DANTE_VM_ARTIFACT_PUBLISH"] = "false"
+	env["DANTE_VM_ARTIFACT_TAG"] = ""
+	return env, nil
 }

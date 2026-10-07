@@ -92,6 +92,41 @@ func TestNativeCacheMissPublishesAndCleanHostRestores(t *testing.T) {
 	}
 }
 
+func TestNativeBundleMissBuildsTheRequestedInputsWithoutPublication(t *testing.T) {
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("read-only bundle attempted %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == "/v2/" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		requests <- r.URL.Path
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	config := artifactcache.Config{Repository: strings.TrimPrefix(server.URL, "http://") + "/cache", Tag: "bundle-1.0.3"}
+	for _, key := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64)} {
+		builder := &fixtureBuilder{}
+		installer := fixtureInstaller(t, config, builder)
+		installer.inputKey = func(context.Context, string) (string, error) { return key, nil }
+		if err := installer.Install(t.Context()); err != nil || builder.builds != 1 || builder.verifies != 1 {
+			t.Fatalf("bundle miss did not build and verify the requested inputs: builds=%d verifies=%d error=%v", builder.builds, builder.verifies, err)
+		}
+		select {
+		case path := <-requests:
+			if want := "/v2/cache/vmctl-native-qemu/manifests/inputs-" + key + "-bundle-1.0.3"; path != want {
+				t.Fatalf("bundle lookup=%s, want %s", path, want)
+			}
+		default:
+			t.Fatal("native QEMU build skipped the selected bundle lookup")
+		}
+	}
+}
+
 func TestNativeCacheLocalHitCanPublishLater(t *testing.T) {
 	server := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
 	defer server.Close()

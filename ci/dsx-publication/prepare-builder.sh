@@ -57,8 +57,11 @@ PY
   http = true
   insecure = true
 TOML
+  # Source recipes also use plain `docker build` followed by `docker tag`,
+  # `docker run` or `docker push`. Keep those outputs in the daemon; an explicit
+  # registry/local exporter on a build still takes precedence over this default.
   docker buildx create --name "$builder" --node "${builder}-${architecture}" \
-    --driver docker-container --driver-opt network=host \
+    --driver docker-container --driver-opt network=host --driver-opt default-load=true \
     --buildkitd-config "$run_dir/auth/buildkitd.toml" \
     unix:///var/run/docker.sock
   # shellcheck disable=SC2034

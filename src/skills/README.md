@@ -8,6 +8,11 @@ This is the canonical location for bundled Dante skills.
 - `dsx/` contains DSX and NICo workspace skills.
 - `nvcf/` contains local NVCF and Qwen lifecycle skills.
 
+Use [use-ngc-bundle](dsx/use-ngc-bundle/SKILL.md) when a workspace should use
+images, charts, and artifacts from a named published NGC bundle. It resolves the
+exact bundle manifest before selecting component versions and compatible source
+inputs, including requests such as "use artifacts from NGC tag bundle-1.0.3".
+
 Use [manage-qwen-nvcf](nvcf/manage-qwen-nvcf/SKILL.md) to run the six NVCF/Qwen lifecycle tasks on an existing MicroK8s host. Its [combined workflow example](nvcf/manage-qwen-nvcf/assets/dante-qwen-nvcf.yaml) is bundled with the skill for export.
 
 The development-only
