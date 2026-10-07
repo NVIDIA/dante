@@ -132,6 +132,11 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
     echo 'This workflow authenticates to nvcr.io; select an NGC destination.' >&2; exit 1;
   }
   printf '%s\n' "$registry_key" | docker login nvcr.io --username "\$oauthtoken" --password-stdin
+  if [[ $mode == images ]]; then
+    # NICo source builds also pull private cached charts. Keep Helm authenticated
+    # independently when public base-image builds use anonymous Docker auth.
+    printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
+  fi
   unset registry_key
   # Buck2 is installed from the selected private source only if a build misses.
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
