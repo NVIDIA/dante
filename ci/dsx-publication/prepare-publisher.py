@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Overlay selected publishers with cache-first groups and bounded script execution."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+
+
+SOURCE_FILE = Path("src/dante/pkg/dsx/nico_lab/client.go")
+CATALOG_FILE = Path("src/dante/pkg/dsx/imagecatalog/client.go")
+CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
+ADAPTER = "cache-first-publisher-v1"
+# The individual image workflow pins 5a2c377e, whose outer executor already uses
+# files. Preserve that exact reviewed function; its nested wrappers still need
+# the adapter. A different upstream implementation requires a fresh review.
+FILE_EXECUTOR_SHA256 = "b6bc51c6eb2300eddc845e08c2591c6550cbc8fefdd5dee792985568bd0cf858"
+
+# Keep the dry-run command and action-recording path unchanged. Real commands
+# read a private file, rather than consuming stdin or exceeding Linux argv limits.
+LOCAL_COMMAND = '''\tcommand := dante_exec.Command("bash", "-c", remoteShellPrefix()+script)
+\tif dante_exec.DefaultExecMode != "dry-run" && dante_exec.DefaultExecMode != "record" {
+\t\tscriptFile, err := os.CreateTemp("", "dante-nico-script-*.sh")
+\t\tif err != nil {
+\t\t\treturn "", fmt.Errorf("create NICo script: %w", err)
+\t\t}
+\t\tdefer os.Remove(scriptFile.Name())
+\t\tif _, err := scriptFile.WriteString(remoteShellPrefix() + script); err != nil {
+\t\t\tscriptFile.Close()
+\t\t\treturn "", fmt.Errorf("write NICo script: %w", err)
+\t\t}
+\t\tif err := scriptFile.Close(); err != nil {
+\t\t\treturn "", fmt.Errorf("close NICo script: %w", err)
+\t\t}
+\t\tcommand = dante_exec.Command("bash", "--", scriptFile.Name())
+\t}'''
+
+# printf is a shell builtin, so the encoded script never becomes an executable
+# argument. Each wrapper owns its file and trap without replacing caller traps.
+SCRIPT_HELPER = '''
+// renderPublicationScriptFile avoids oversized argv at nested timeout/auth boundaries.
+func renderPublicationScriptFile(command, script string) string {
+\treturn fmt.Sprintf(`(
+set -euo pipefail
+dante_script_file=$(mktemp)
+trap 'rm -f -- "${dante_script_file}"' EXIT
+printf '%%s' %s | base64 -d >"${dante_script_file}"
+%s -- "${dante_script_file}"
+)
+`, shellQuote(base64.StdEncoding.EncodeToString([]byte(script))), command)
+}
+'''
+
+REPLACEMENTS = (
+    ('\tcommand := dante_exec.Command("bash", "-c", remoteShellPrefix()+script)', LOCAL_COMMAND),
+    ('\treturn fmt.Sprintf("timeout %ds bash -c %s\\n", timeout, shellQuote(buildCommands))',
+     '\treturn renderPublicationScriptFile(fmt.Sprintf("timeout %ds bash", timeout), buildCommands)'),
+    ('dante_nico_with_public_nvcr_auth "${registry_endpoint}" bash -c %s\n', '%s\n'),
+    ('publicNVCRBuildAuth, shellQuote(sourceBuild))',
+     'publicNVCRBuildAuth, renderPublicationScriptFile("dante_nico_with_public_nvcr_auth \\"${registry_endpoint}\\" bash", sourceBuild))'),
+)
+
+CATALOG_ANCHOR = '''func publishGroup(ctx context.Context, c types.Config, group string, result *types.Result) error {
+\tsource := c.Sources[group]'''
+CATALOG_REPLACEMENT = '''func publishGroup(ctx context.Context, c types.Config, group string, result *types.Result) error {
+\tcached, err := cachedPublicationGroup(ctx, c, group, result, imagecache.PullContext)
+\tif err != nil || cached {
+\t\treturn err
+\t}
+\tsource := c.Sources[group]'''
+CATALOG_HELPER = '''
+// cachedPublicationGroup avoids source work when every required image is available.
+func cachedPublicationGroup(ctx context.Context, c types.Config, group string, result *types.Result, pull func(context.Context, string, string, string) (bool, error)) (bool, error) {
+\tmatched, complete := false, true
+\t// Optional DPF PXE builds also need NICo's cached artifact extraction on disk.
+\tif group == "nico" && c.IncludeDPFPXE != nil && *c.IncludeDPFPXE {
+\t\tcomplete = false
+\t}
+\tfor _, image := range result.Images {
+\t\tif image.Group != group {
+\t\t\tcontinue
+\t\t}
+\t\tmatched = true
+\t\tif err := ctx.Err(); err != nil {
+\t\t\treturn false, err
+\t\t}
+\t\tif image.Reference == "" {
+\t\t\tif !image.InputDerived {
+\t\t\t\treturn false, fmt.Errorf("image %s has no cache reference", image.Key)
+\t\t\t}
+\t\t\tcomplete = false
+\t\t\tcontinue
+\t\t}
+\t\tplatforms := []string{image.Platform}
+\t\tif image.Platform == "" {
+\t\t\tplatforms = []string{c.Platform}
+\t\t\tif group == "nico" && c.NicoTarget == "images-all" {
+\t\t\t\tplatforms = []string{"linux/amd64", "linux/arm64"}
+\t\t\t}
+\t\t}
+\t\tfor _, platform := range platforms {
+\t\t\tif platform != "linux/amd64" && platform != "linux/arm64" {
+\t\t\t\treturn false, fmt.Errorf("image %s has unsupported cache platform %q", image.Key, platform)
+\t\t\t}
+\t\t\tif err := ctx.Err(); err != nil {
+\t\t\t\treturn false, err
+\t\t\t}
+\t\t\tfound, err := pull(ctx, image.Reference, platform, "")
+\t\t\tif err != nil {
+\t\t\t\treturn false, fmt.Errorf("reuse published image %s: %w", image.Key, err)
+\t\t\t}
+\t\t\tcomplete = complete && found
+\t\t}
+\t}
+\treturn matched && complete, ctx.Err()
+}
+'''
+
+CACHE_ANCHOR = '''func Pull(reference, platform, localReference string) (bool, error) {
+\tif danteexec.DefaultExecMode == "dry-run" {'''
+CACHE_REPLACEMENT = '''func Pull(reference, platform, localReference string) (bool, error) {
+\treturn PullContext(context.Background(), reference, platform, localReference)
+}
+
+// PullContext preserves registry miss handling while honoring publication deadlines.
+func PullContext(ctx context.Context, reference, platform, localReference string) (bool, error) {
+\tif err := ctx.Err(); err != nil {
+\t\treturn false, err
+\t}
+\tif danteexec.DefaultExecMode == "dry-run" {'''
+
+
+def replace_exact(content, original, replacement, subject):
+    if content.count(original) != 1:
+        raise ValueError(f"Unsupported {subject}; review the selected source revision")
+    return content.replace(original, replacement, 1)
+
+
+def format_go(content):
+    return subprocess.run(["gofmt"], input=content.encode(), capture_output=True, check=True).stdout
+
+
+def transform_catalog(content):
+    if "func cachedPublicationGroup(" in content:
+        raise ValueError("Publisher source already defines the cache-first adapter; review this source revision")
+    return format_go(replace_exact(content, CATALOG_ANCHOR, CATALOG_REPLACEMENT,
+                                   "image group publisher") + CATALOG_HELPER)
+
+
+def transform_cache(content):
+    if "func PullContext(" in content:
+        raise ValueError("Publisher source already defines PullContext; review this source revision")
+    for original, replacement in (
+        ('\t"errors"', '\t"context"\n\t"errors"'),
+        (CACHE_ANCHOR, CACHE_REPLACEMENT),
+        ('command := danteexec.Command("bash", "-c", ShellHelpers()+"\\ndante_pull_cached_image ',
+         'command := danteexec.CommandContext(ctx, "bash", "-c", ShellHelpers()+"\\ndante_pull_cached_image '),
+        ('\terr := command.Run()\n\tvar exit *exec.ExitError',
+         '\terr := command.Run()\n\tif contextErr := ctx.Err(); contextErr != nil {\n\t\treturn false, contextErr\n\t}\n\tvar exit *exec.ExitError'),
+    ):
+        content = replace_exact(content, original, replacement, "image cache pull")
+    return format_go(content)
+
+
+def transform(content):
+    """Refuse unknown execution shapes instead of silently leaving an argv limit."""
+    if "func renderPublicationScriptFile(" in content:
+        raise ValueError("Publisher source already defines the NICo script adapter; review this source revision")
+    replacements = REPLACEMENTS
+    if REPLACEMENTS[0][0] not in content:
+        marker = "func runLocalScript("
+        if content.count(marker) != 1 or hashlib.sha256(content[content.index(marker):].strip().encode()).hexdigest() != FILE_EXECUTOR_SHA256:
+            raise ValueError("Unsupported NICo publisher script execution; review the selected source revision")
+        replacements = REPLACEMENTS[1:]
+    for original, replacement in replacements:
+        if content.count(original) != 1:
+            raise ValueError("Unsupported NICo publisher script execution; review the selected source revision")
+        content = content.replace(original, replacement, 1)
+    return format_go(content + SCRIPT_HELPER)
+
+
+def prepare(source, run_dir):
+    source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
+    if run_dir.is_relative_to(source):
+        raise ValueError("Publisher adapter output must be outside the selected source checkout")
+    transforms = ((SOURCE_FILE, transform), (CATALOG_FILE, transform_catalog), (CACHE_FILE, transform_cache))
+    for relative, _ in transforms:
+        target = source / relative
+        if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(source):
+            raise ValueError(f"Selected publisher source is missing a regular file: {relative}")
+    source_report = json.loads((run_dir / "reports/source.json").read_text())
+    commit = source_report.get("publisher_commit", "")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Publisher adapter requires an immutable publisher_commit in reports/source.json")
+    prepared = []
+    # Validate every transformation before writing any build inputs or report.
+    for relative, transform_file in transforms:
+        original = (source / relative).read_bytes()
+        prepared.append((relative, original, transform_file(original.decode())))
+    replacements, files = {}, []
+    for relative, original, replacement in prepared:
+        output = run_dir / "publisher-adapter" / relative
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(replacement)
+        replacements[str(source / relative)] = str(output)
+        files.append({"path": relative.as_posix(), "source_sha256": hashlib.sha256(original).hexdigest(),
+                      "compiled_sha256": hashlib.sha256(replacement).hexdigest()})
+    overlay = run_dir / "publisher-overlay.json"
+    overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
+    report = {"schema_version": 1, "complete": True, "publisher_commit": commit,
+              "adapter": ADAPTER, "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              "files": files}
+    (run_dir / "reports/publisher-adapter.json").write_text(json.dumps(report, indent=2) + "\n")
+    return overlay
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source")
+    parser.add_argument("run_dir")
+    arguments = parser.parse_args()
+    print(prepare(arguments.source, arguments.run_dir))
