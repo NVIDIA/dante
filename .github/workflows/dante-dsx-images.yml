@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       workflow:
-        description: "Inventory lists images; publish builds and uploads missing images."
+        description: "Inventory lists containers; publish-all also builds DPF services and VM images."
         type: choice
         default: images-inventory-all
         options: [images-inventory-all, images-publish-all, images-inventory, images-publish, images-inventory-ci-nico, images-publish-ci-nico, images-inventory-rms-release, images-publish-rms-release]
       source_ref:
         description: "Dante publisher revision (independent of the workflow branch)."
         type: string
-        default: 5a2c377e92e2640dba4f1160e5addc67a7f493c0
+        default: dev
       runner:
-        description: "Native ARM64 publication runner. Inventory uses ubuntu-24.04."
+        description: "Native ARM64 runner; publish-all requires prepared KVM/vhost-vsock and VM build tools. Inventory uses ubuntu-24.04."
         type: string
         default: linux-arm64-cpu32
       amd64_runner:

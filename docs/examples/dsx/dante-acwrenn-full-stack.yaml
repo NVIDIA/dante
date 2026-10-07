@@ -73,6 +73,25 @@ ssh:
   password: ""
 
 tasks:
+  # Existing MicroK8s and DPF prerequisite controllers are required.
+  deploy-dpf:
+    local: false
+    kubeconfig_path: /home/vm/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+    timeout_seconds: 900
+    chart_registry:
+      enabled: false
+    releases:
+      - name: dpf-operator
+        namespace: dpf-operator-system
+        chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+        version: v26.4.0
+        values_files: [/home/vm/nico/dpf/operator-values.yaml]
+    service_credentials:
+      - name: hbn-user-password
+        namespace: dpf-operator-system
+        key: password
+    manifests: [/home/vm/nico/dpf/cluster.yaml]
   deploy-nico:
     cluster_backend: microk8s
     vm_lifecycle: false
@@ -122,7 +141,7 @@ tasks:
       timeout_seconds: 28800
 
     deploy-nico-microk8s:
-      install_if_missing: true
+      install_if_missing: false
       channel: 1.32/stable
       restart_existing: false
       bridge_netfilter: true
@@ -161,6 +180,7 @@ tasks:
       source_path: /home/vm/nico/infra-controller-dante-lab
       manage: true
       environment:
+        NICO_SKIP_DPF: "true"
         NICO_SKIP_RMS: "true"
         VAULT_STATUS_RETRIES: "120"
         VAULT_STATUS_SLEEP_SECONDS: "5"
@@ -432,6 +452,7 @@ tasks:
 
 workflows:
   deploy-nico-full-stack:
+    - deploy-dpf
     - deploy-nico
     - deploy-rms
     - deploy-stratum-sim

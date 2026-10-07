@@ -36,9 +36,9 @@ class DPFWorkspaceTest(unittest.TestCase):
 
     def test_dpf_selects_the_dpf_lifecycle_for_both_architectures(self):
         expected_tasks = {
-            "dante-deploy-nico-microk8s.yaml": ("deploy-nico-microk8s", ["deploy-nico"]),
+            "dante-deploy-nico-microk8s.yaml": ("deploy-nico-microk8s", ["deploy-dpf", "deploy-nico"]),
             "dante-destroy-nico-microk8s.yaml": ("destroy-nico-microk8s", ["destroy-nico"]),
-            "dante-nico-microk8s.yaml": ("deploy-and-destroy-nico-microk8s", ["deploy-nico", "destroy-nico"]),
+            "dante-nico-microk8s.yaml": ("deploy-and-destroy-nico-microk8s", ["deploy-dpf", "deploy-nico", "destroy-nico"]),
         }
         for architecture, target in (("arm64", "images"), ("amd64", "images-all")):
             with self.subTest(architecture=architecture):
@@ -55,6 +55,10 @@ class DPFWorkspaceTest(unittest.TestCase):
                     self.assertEqual(config["workflows"], {workflow: tasks})
                     self.assertEqual(list(config["tasks"]), tasks)
                     for task, settings in config["tasks"].items():
+                        if task == "deploy-dpf":
+                            self.assertEqual(settings["kubeconfig_path"], "/home/tester/.kube/config")
+                            self.assertFalse(settings["local"])
+                            continue
                         self.assertTrue(settings["dpf_lifecycle"]["enabled"])
                         self.assertTrue(settings["vm_lifecycle"])
                         self.assertNotIn("rms_lifecycle", settings)
@@ -68,7 +72,7 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertFalse(dn["deploy-nico-microk8s"]["install_if_missing"])
                         self.assertEqual(dn["deploy-nico-vms"]["machines"], 3)
                         self.assertFalse(dn["exercise-nico-machine-flow"]["register_only"])
-                        self.assertNotIn("NICO_SKIP_DPF", dn["deploy-nico-prerequisites"]["environment"])
+                        self.assertEqual(str(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"]).lower(), "true")
                         self.assertEqual(dn["prepare-nico-dpf"]["dpf"]["registry"], "nico-test.invalid:5000/nico")
                         self.assertEqual(dn["prepare-nico-dpf"]["working_directory"], "/home/tester/nico/vm")
                         for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
@@ -82,7 +86,7 @@ class DPFWorkspaceTest(unittest.TestCase):
                         for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
                             self.assertTrue(dd[stage]["skip"], stage)
                     # Analysis runs once, in whichever orchestrator runs last.
-                    analyses = [settings["analyze-nico-run"] for settings in config["tasks"].values()]
+                    analyses = [settings["analyze-nico-run"] for task, settings in config["tasks"].items() if task != "deploy-dpf"]
                     self.assertEqual([not a.get("skip", False) for a in analyses], [False] * (len(analyses) - 1) + [True])
                     self.assertTrue(analyses[-1]["include_metrics"])
 

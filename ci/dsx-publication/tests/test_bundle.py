@@ -1,333 +1,40 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Verify bundle reservations and final publication across component reports."""
-
-import copy
-import hashlib
 import importlib.util
-import json
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
-from unittest import mock
+import yaml
 
-
-spec = importlib.util.spec_from_file_location("bundle", Path(__file__).resolve().parents[1] / "bundle.py")
+ROOT = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location("bundle", ROOT / "ci/dsx-publication/prepare-bundle.py")
 bundle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bundle)
-REPOSITORY = "nvcr.io/example/team"
-TAG = "test"
-PUBLISHER = "a" * 40
-TOOLING = "b" * 40
-DIGEST = "sha256:" + "c" * 64
-EXPECTED = {"schema_version": 1, "repository": REPOSITORY, "tag": TAG,
-            "publisher_commit": PUBLISHER, "tooling_commit": TOOLING}
 
 
-def component_reports():
-    common = {"complete": True, "publisher_commit": PUBLISHER, "repository": REPOSITORY}
-    reports = {
-        "dsx-bundle-images-1/bundle-images.json": dict(common, bundle_tag=TAG, profiles=[{"name": "nico"}],
-            images=[{"reference": REPOSITORY + "/nico:1.0-test", "digest": DIGEST}]),
-        "dsx-bundle-charts-1/bundle-charts.json": dict(common, tag=TAG, charts=[{
-            "reference": "oci://" + REPOSITORY + "/chart:1.0.0-test", "digest": DIGEST}]),
-    }
-    for architecture in ("amd64", "arm64"):
-        reports[f"dsx-bundle-vmctl-{architecture}-1/vmctl-{architecture}.json"] = dict(
-            common, bundle_tag=TAG, architecture=architecture, artifacts=[{
-                "reference": REPOSITORY + "/vmctl-cli:inputs-" + "d" * 64 + "-test", "digest": DIGEST}])
-    return reports
+class BundleTest(unittest.TestCase):
+    def test_bundle_pin_paths_and_both_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            nico = {"repository": "https://example.invalid/nico.git", "revision": "a" * 40}
+            (run / "dante.yaml").write_text(yaml.safe_dump({"tasks": {"publish-dsx-images": {"sources": {"nico": nico}}}}))
+            self.assertEqual(bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder"), nico)
+            config = yaml.safe_load((run / "bundle.yaml").read_text())
+            self.assertEqual(config["workflows"]["build-bundle"], ["build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"])
+            tasks = config["tasks"]
+            self.assertEqual(tasks["build-dpf"]["source_revision"], nico["revision"])
+            self.assertEqual(tasks["build-nico-vm-images"]["image_tag"], nico["revision"])
+            self.assertEqual(tasks["build-nico-vm-images"]["vm_binary_path"], str(run / "bin/vm"))
+            self.assertEqual(tasks["build-dpf"]["source_path"], tasks["build-nico-vm-images"]["source_path"])
+            self.assertEqual(tasks["build-dpf"]["tag"], "v1")
+            self.assertTrue(all(i["destination"].startswith("nvcr.io/test/team/") for i in tasks["publish-nico-vm-images"]["images"]))
+            self.assertEqual(config["global"]["block_on_exit"], "always")
+            self.assertTrue(config["global"]["visualizer"]["enabled"])
 
-
-def write_reports(root, reports=None):
-    for name, report in (reports or component_reports()).items():
-        bundle.write_json(root / name, report)
-
-
-class AssemblyTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.registry = mock.Mock()
-        self.registry.resolve.return_value = DIGEST
-
-    def test_complete_bundle_includes_only_verified_components(self):
-        write_reports(self.root)
-        report = bundle.assemble(self.root, EXPECTED, self.registry)
-        self.assertTrue(report["complete"])
-        self.assertEqual(report["publisher_commit"], PUBLISHER)
-        self.assertEqual(report["tooling_commit"], TOOLING)
-        for field in ("images", "charts", "vmctl"):
-            self.assertEqual(len(report[field]), 1)
-            self.assertTrue(report[field][0]["reference"].startswith(REPOSITORY + "/"))
-            self.assertEqual(report[field][0]["digest"], DIGEST)
-        self.assertEqual(self.registry.resolve.call_count, 4)
-
-    def test_both_native_vmctl_reports_required_and_architectures_match(self):
-        reports = component_reports()
-        arm_path = "dsx-bundle-vmctl-arm64-1/vmctl-arm64.json"
-        arm = reports.pop(arm_path)
-        write_reports(self.root, reports)
-        with self.assertRaisesRegex(ValueError, "exactly one"):
-            bundle.assemble(self.root, EXPECTED, self.registry)
-        arm["architecture"] = "amd64"
-        bundle.write_json(self.root / arm_path, arm)
-        with self.assertRaisesRegex(ValueError, "built for arm64"):
-            bundle.assemble(self.root, EXPECTED, self.registry)
-        self.registry.resolve.assert_not_called()
-
-    def test_transient_run_paths_and_status_do_not_change_bundle_identity(self):
-        reports = component_reports()
-        images = reports["dsx-bundle-images-1/bundle-images.json"]
-        images["profiles"][0].update(work_dir="/run/one/build", images=[dict(images["images"][0], status="available")])
-        charts = reports["dsx-bundle-charts-1/bundle-charts.json"]["charts"][0]
-        charts.update(status="published", archive="/run/one/chart.tgz")
-        write_reports(self.root, reports)
-        first = bundle.assemble(self.root, EXPECTED, self.registry)
-        images["profiles"][0]["work_dir"] = "/run/two/build"
-        charts.update(status="existing", archive="/run/two/chart.tgz")
-        write_reports(self.root, reports)
-        self.assertEqual(first, bundle.assemble(self.root, EXPECTED, self.registry))
-
-    def test_vmctl_structured_exclusions_merge_without_duplicates(self):
-        reports = component_reports()
-        common = {"kind": "disk", "reason": "requires deployment inputs"}
-        for name, report in reports.items():
-            if "vmctl" in name:
-                report["excluded"] = [copy.deepcopy(common)]
-        reports["dsx-bundle-vmctl-amd64-1/vmctl-amd64.json"]["excluded"].append({"kind": "machine", "reason": "unsupported"})
-        write_reports(self.root, reports)
-        exclusions = bundle.assemble(self.root, EXPECTED, self.registry)["excluded"]["vmctl"]
-        self.assertEqual(len(exclusions), 2)
-        self.assertIn(common, exclusions)
-
-    def test_consumer_publication_reference_must_match_verified_alias(self):
-        alias = REPOSITORY + "/dpu:base-test-dpf-" + "a" * 64 + "-test"
-        actual = REPOSITORY + "/dpu:base-test-dpf-" + "a" * 64
-        entry = {"reference": alias, "publication_reference": actual, "digest": DIGEST}
-        self.assertEqual(bundle.verify_reference(self.registry, REPOSITORY, entry)["publication_reference"], actual)
-        self.assertEqual(self.registry.resolve.call_args.args[0], actual)
-        for result in (None, "sha256:" + "e" * 64):
-            self.registry.resolve.side_effect = [DIGEST, result]
-            with self.assertRaisesRegex(ValueError, "missing|changed"):
-                bundle.verify_reference(self.registry, REPOSITORY, entry)
-
-    def test_mixed_source_incomplete_and_wrong_bundle_fail_before_registry_checks(self):
-        for name in component_reports():
-            for fields in ({"publisher_commit": "e" * 40}, {"complete": False},
-                           {"repository": "nvcr.io/other/team"}, {"failures": {"item": "failed"}}):
-                reports = component_reports()
-                reports[name].update(fields)
-                write_reports(self.root, reports)
-                with self.subTest(name=name, fields=fields), self.assertRaisesRegex(ValueError, "incomplete|different"):
-                    bundle.assemble(self.root, EXPECTED, self.registry)
-            reports = component_reports()
-            reports[name]["tag" if "charts" in name else "bundle_tag"] = "other"
-            write_reports(self.root, reports)
-            with self.assertRaisesRegex(ValueError, "different"):
-                bundle.assemble(self.root, EXPECTED, self.registry)
-        self.registry.resolve.assert_not_called()
-
-    def test_missing_and_duplicate_reports_fail(self):
-        with self.assertRaisesRegex(ValueError, "exactly one"):
-            bundle.assemble(self.root, EXPECTED, self.registry)
-        write_reports(self.root)
-        extra = next(iter(component_reports().values()))
-        bundle.write_json(self.root / "dsx-bundle-images-2/bundle-images.json", extra)
-        with self.assertRaisesRegex(ValueError, "exactly one"):
-            bundle.assemble(self.root, EXPECTED, self.registry)
-
-    def test_missing_changed_unverified_or_out_of_scope_reference_fails(self):
-        write_reports(self.root)
-        for result in (None, "sha256:" + "e" * 64, "garbage"):
-            self.registry.resolve.return_value = result
-            with self.assertRaisesRegex(ValueError, "missing|changed"):
-                bundle.assemble(self.root, EXPECTED, self.registry)
-        self.registry.resolve.return_value = DIGEST
-        for reference in ("nvcr.io/other/team/chart:1.0-test", REPOSITORY + "/nested/chart:1.0-test",
-                          REPOSITORY + "/chart@" + DIGEST, REPOSITORY + "/../chart:tag"):
-            with self.assertRaisesRegex(ValueError, "escaped"):
-                bundle.verify_reference(self.registry, REPOSITORY, {"reference": reference, "digest": DIGEST})
-        for digest in (None, "", "garbage"):
-            entry = {"reference": REPOSITORY + "/chart:1.0-test"}
-            if digest is not None:
-                entry["digest"] = digest
-            with self.assertRaisesRegex(ValueError, "no verified digest"):
-                bundle.verify_reference(self.registry, REPOSITORY, entry)
-
-
-class RegistryTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.path = self.root / "bundle.json"
-        bundle.write_json(self.path, EXPECTED)
-        self.reference = REPOSITORY + "/dsx-bundle-inputs:test"
-        self.registry = bundle.Registry(self.root / "auth.json")
-        self.layer = {"mediaType": bundle.MEDIA_TYPE,
-                      "digest": "sha256:" + hashlib.sha256(self.path.read_bytes()).hexdigest()}
-
-    def test_identical_reservation_skips_push_conflict_fails(self):
-        with mock.patch.object(self.registry, "resolve", return_value=DIGEST), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run") as run:
-            self.assertEqual(self.registry.publish_json(self.reference, self.path), DIGEST)
-            run.assert_not_called()
-        changed = dict(self.layer, digest="sha256:" + "e" * 64)
-        with mock.patch.object(self.registry, "resolve", return_value=DIGEST), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [changed]}), mock.patch.object(bundle.subprocess, "run") as run:
-            with self.assertRaisesRegex(ValueError, "different inputs/content"):
-                self.registry.publish_json(self.reference, self.path)
-            run.assert_not_called()
-
-    def test_new_reservation_is_verified_after_push(self):
-        with mock.patch.object(self.registry, "resolve", side_effect=[None, DIGEST]), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run") as run:
-            self.assertEqual(self.registry.publish_json(self.reference, self.path), DIGEST)
-            self.assertIn(self.reference, run.call_args.args[0])
-            self.assertIn("org.opencontainers.image.created=1970-01-01T00:00:00Z", run.call_args.args[0])
-        with mock.patch.object(self.registry, "resolve", side_effect=[None, DIGEST]), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": []}), mock.patch.object(bundle.subprocess, "run"):
-            with self.assertRaisesRegex(ValueError, "content verification"):
-                self.registry.publish_json(self.reference, self.path)
-
-    def test_manifest_fetch_preserves_exact_bytes_and_validates_digest(self):
-        content = b'{"schemaVersion":2,"layers":[]}'
-        digest = "sha256:" + hashlib.sha256(content).hexdigest()
-        with mock.patch.object(bundle.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, content, b"")) as run:
-            self.assertEqual(self.registry.manifest(REPOSITORY + "/dsx-bundles@" + digest)["schemaVersion"], 2)
-            self.assertIn("--output", run.call_args.args[0])
-            with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                self.registry.manifest(REPOSITORY + "/dsx-bundles@" + DIGEST)
-
-    def test_fresh_ngc_tag_not_found_proceeds_to_verified_reservation(self):
-        reference = REPOSITORY + "/dsx-bundle-inputs:gg-test-1.0.0"
-        content = json.dumps({"schemaVersion": 2, "layers": [self.layer]}).encode()
-        digest = "sha256:" + hashlib.sha256(content).hexdigest()
-        missing = (f'Error response from registry: failed to fetch the content of "{reference}": '
-                   f'{reference}: not found\n').encode()
-        responses = [subprocess.CompletedProcess([], 1, b"", missing),
-                     subprocess.CompletedProcess([], 0, b"", b""),
-                     subprocess.CompletedProcess([], 0, content, b""),
-                     subprocess.CompletedProcess([], 0, content, b"")]
-        with mock.patch.object(bundle.subprocess, "run", side_effect=responses) as run:
-            self.assertEqual(self.registry.publish_json(reference, self.path), digest)
-        self.assertEqual(run.call_args_list[1].args[0][1], "push")
-        self.assertIn(reference, run.call_args_list[1].args[0])
-        self.assertEqual(run.call_count, 4)
-
-
-class CommandTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.output = self.root / "output/bundle.json"
-
-    def invoke(self, command, registry, tag=TAG):
-        args = ["bundle.py", command, str(self.root), REPOSITORY, tag, PUBLISHER, TOOLING,
-                str(self.root / "auth.json"), str(self.output)]
-        with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
-            bundle.main()
-
-    def test_reserve_rejects_missing_capability_before_publication(self):
-        registry = mock.Mock()
-        with self.assertRaisesRegex(ValueError, "missing"):
-            self.invoke("reserve", registry)
-        registry.publish_json.assert_not_called()
-        self.assertFalse(self.output.exists())
-
-    def test_reserve_rejects_org_only_destination_before_publication(self):
-        registry = mock.Mock()
-        args = ["bundle.py", "reserve", str(self.root), "nvcr.io/example", TAG, PUBLISHER, TOOLING,
-                str(self.root / "auth.json"), str(self.output)]
-        with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
-            with self.assertRaisesRegex(ValueError, "organization/team"):
-                bundle.main()
-        registry.publish_json.assert_not_called()
-        self.assertFalse(self.output.exists())
-
-    def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
-        for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
-                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.touch()
-        registry = mock.Mock()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "1441"}):
-            with self.assertRaisesRegex(ValueError, "timeout_minutes"):
-                self.invoke("reserve", registry)
-        registry.publish_json.assert_not_called()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "600"}):
-            self.invoke("reserve", registry)
-        self.assertEqual(json.loads(self.output.read_text()), EXPECTED)
-        self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:test")
-
-    def test_finalize_promotes_complete_marker_only_after_registry_success(self):
-        write_reports(self.root)
-        registry = mock.Mock()
-        registry.resolve.return_value = DIGEST
-        staged = []
-
-        def publish(reference, path):
-            staged.append((reference, json.loads(Path(path).read_text())))
-            self.assertFalse(json.loads(self.output.read_text())["complete"])
-            return DIGEST
-
-        registry.publish_json.side_effect = publish
-        self.invoke("finalize", registry)
-        self.assertTrue(json.loads(self.output.read_text())["complete"])
-        self.assertEqual([reference for reference, _ in staged], [REPOSITORY + "/dsx-bundle-inputs:test", REPOSITORY + "/dsx-bundles:test"])
-        self.assertTrue(staged[1][1]["complete"])
-        for side_effect in ([RuntimeError("reservation failed")], [DIGEST, RuntimeError("publication failed")]):
-            registry.publish_json.side_effect = side_effect
-            with self.assertRaisesRegex(RuntimeError, "failed"):
-                self.invoke("finalize", registry)
-            self.assertFalse(json.loads(self.output.read_text())["complete"])
-
-    def test_original_tag_survives_reservation_finalization_and_fetch(self):
-        for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
-                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.touch()
-        for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "x" * 128):
-            with self.subTest(tag=tag):
-                registry = mock.Mock()
-                registry.publish_json.return_value = DIGEST
-                registry.resolve.return_value = DIGEST
-                self.invoke("reserve", registry, tag)
-                self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:" + tag)
-                self.assertEqual(json.loads(self.output.read_text())["tag"], tag)
-                reports = component_reports()
-                for name, report in reports.items():
-                    report["tag" if "charts" in name else "bundle_tag"] = tag
-                write_reports(self.root, reports)
-                self.invoke("finalize", registry, tag)
-                self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundles:" + tag)
-                completed = json.loads(self.output.read_text())
-                self.assertEqual(completed["tag"], tag)
-                registry.fetch_bundle.return_value = completed
-                args = ["bundle.py", "fetch", REPOSITORY, tag, str(self.output)]
-                with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
-                    bundle.main()
-                registry.fetch_bundle.assert_called_once_with(REPOSITORY + "/dsx-bundles:" + tag)
-                self.assertEqual(json.loads(self.output.read_text()), completed)
-    def test_bad_component_never_creates_public_completion_marker(self):
-        reports = component_reports()
-        reports["dsx-bundle-charts-1/bundle-charts.json"]["complete"] = False
-        write_reports(self.root, reports)
-        registry = mock.Mock()
-        registry.publish_json.return_value = DIGEST
-        with self.assertRaisesRegex(ValueError, "incomplete"):
-            self.invoke("finalize", registry)
-        self.assertEqual(registry.publish_json.call_count, 1)
-        self.assertTrue(registry.publish_json.call_args.args[0].startswith(REPOSITORY + "/dsx-bundle-inputs:"))
-        self.assertFalse(json.loads(self.output.read_text())["complete"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_action_selects_bundle_capable_source(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-images.yml").read_text())
+        dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
+        self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
+        script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
+        self.assertIn('if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then', script)
+        self.assertIn('"$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml"', script)

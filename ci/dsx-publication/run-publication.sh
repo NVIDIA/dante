@@ -18,6 +18,17 @@ command_mode=$mode
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
 source_dir=$(cd -- "$source_dir" && pwd)
+# Full publication includes native VM disk builds. Fail before publishing any
+# containers if this runner cannot execute the required build tasks.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
+    echo 'Full bundle publication requires an ARM64 KVM runner with vhost-vsock access.' >&2; exit 1;
+  }
+  for tool in packer qemu-system-aarch64 aarch64-linux-gnu-gcc; do command -v "$tool" >/dev/null; done
+  [[ -f $source_dir/src/dante/scripts/build_dsx_bundle/main.go ]] || {
+    echo 'Selected source_ref does not support the standalone DPF/VM bundle tasks.' >&2; exit 1;
+  }
+fi
 run_dir="$RUNNER_TEMP/dante-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 # Source files must retain normal build permissions. Restrict authentication
 # separately so container build users can still read copied source inputs.
@@ -179,4 +190,23 @@ else
   if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
     python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
   fi
+fi
+
+# These standalone DANTE tasks run only for the complete publication bundle.
+# Inventory and targeted service publications never start VM builds.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  python3 "$script_dir/prepare-bundle.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" > "$run_dir/bundle-source.txt"
+  mapfile -t bundle_source < "$run_dir/bundle-source.txt"
+  bundle_checkout="$run_dir/build/bundle/source"
+  mkdir -p "$bundle_checkout"
+  git -C "$bundle_checkout" init
+  git -C "$bundle_checkout" remote add origin "${bundle_source[0]}"
+  git -C "$bundle_checkout" fetch --depth 1 origin "${bundle_source[1]}"
+  git -C "$bundle_checkout" checkout --detach FETCH_HEAD
+  git -C "$bundle_checkout" submodule update --init --recursive
+  (
+    cd "$source_dir/src/dante"
+    go build -o "$run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
+  )
+  "$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml" --report "$run_dir/reports/build-bundle.json"
 fi
