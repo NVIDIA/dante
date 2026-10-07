@@ -76,6 +76,26 @@ func deployScript(conf types.DeployConfig) (string, types.DeployResult, error) {
 	if !operator {
 		return "", result, fmt.Errorf("deploy-dpf releases must include dpf-operator")
 	}
+	for _, credential := range conf.ServiceCredentials {
+		if !namePattern.MatchString(credential.Name) || !namePattern.MatchString(credential.Namespace) || !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(credential.Key) || len(credential.Name) > 253 || len(credential.Namespace) > 63 || len(credential.Key) > 253 {
+			return "", result, fmt.Errorf("deploy-dpf service credential requires valid secret name, namespace, and data key")
+		}
+		fmt.Fprintln(&preflight, "command -v python3 >/dev/null")
+		fmt.Fprintf(&install, `credential_name=%s
+credential_namespace=%s
+credential_key=%s
+existing=$(%s get secret "$credential_name" -n "$credential_namespace" --ignore-not-found -o name)
+if [[ -z $existing ]]; then
+  (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32), end="")' >"$dpf_work/credential")
+  %s create secret generic "$credential_name" -n "$credential_namespace" --from-file="$credential_key=$dpf_work/credential"
+  rm -f "$dpf_work/credential"
+else
+  %s get secret "$credential_name" -n "$credential_namespace" -o json |
+    python3 -c 'import json,sys; value=json.load(sys.stdin).get("data",{}).get(sys.argv[1]); sys.exit(0 if value else "existing DPF service credential is missing its data key")' "$credential_key"
+fi
+%s label secret "$credential_name" -n "$credential_namespace" dpu.nvidia.com/image-pull-secret= --overwrite
+`, shellQuote(credential.Name), shellQuote(credential.Namespace), shellQuote(credential.Key), shellQuote(conf.KubectlPath), shellQuote(conf.KubectlPath), shellQuote(conf.KubectlPath), shellQuote(conf.KubectlPath))
+	}
 	for _, file := range conf.Manifests {
 		if !path.IsAbs(file) {
 			return "", result, fmt.Errorf("deploy-dpf manifests must be absolute paths")
