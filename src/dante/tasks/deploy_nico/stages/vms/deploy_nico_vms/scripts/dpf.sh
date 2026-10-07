@@ -26,6 +26,10 @@ if [[ ${DANTE_DPF_CONTROL_PLANE_ONLY:-false} == true ]]; then
   reconcile_api
   exit 0
 fi
+python3 "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/runtime_artifacts.py" check "$runtime"
+[[ -s $example/deploy-vm.yaml ]] || { echo 'prepared deployment stack missing; run the VM artifact build before deploying' >&2; exit 1; }
+python3 "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/deployment_stack.py" check "$example/vm.yaml" "$example/deploy-vm.yaml"
+python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/deployment_stack.py" launch "$example/deploy-vm.yaml" "$runtime/launch-vm.yaml" "${DANTE_DPF_HOST_MEMORY_MIB:-0}"
 bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/networks.sh" verify
 if [[ ! -f $runtime/stack-owned ]]; then
   existing=$("$VM_BIN" --state-dir "$VM_STATE_DIR" ps --format json)
@@ -48,6 +52,10 @@ if [[ ! -f $runtime/activated ]]; then
   touch "$runtime/activated"
 fi
 reconcile_api
+python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/dns.py" </dev/null
+if [[ ${DANTE_DPF_DISCOVERY_RETRY_SECONDS:-0} != 0 ]]; then
+  python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/discovery_retry.py" "$runtime" "$DANTE_DPF_DISCOVERY_RETRY_SECONDS" </dev/null
+fi
 # Reconcile the topology count for existing transient units as well as fresh
 # deployments. systemd-run does not inherit the caller's exported environment.
 unit=$DANTE_DPF_UNIT_PREFIX-compatibility.service
@@ -62,9 +70,19 @@ if ! sudo -n test -f "$dropin" || ! sudo -n grep -qx 'Environment=NICO_LOCAL_HOS
   sudo -n systemctl daemon-reload
   sudo -n systemctl restart "$unit"
 fi
-"$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$example/vm.yaml"
-"$example/start-power-controller.sh"
-# Use current lifecycle validation with the recorded image/configuration inputs.
-bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh"
-"$example/verify.sh"
+enrolled=$("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get dpus -n dpf-operator-system -o json </dev/null)
+if [[ $(jq '.items | length' <<<"$enrolled") -gt 0 ]]; then
+  # Installation changes disks and boot state. Never restore the blank stack
+  # or restart guests after provisioning ownership has passed to NICo/DPF.
+  jq -e 'all(.items[]; .spec.dpuDeviceName | test("^device-02-00-00-0[123]-00-01$"))' <<<"$enrolled" >/dev/null || {
+    echo 'refusing to resume a stack with unrelated enrolled DPUs' >&2; exit 1;
+  }
+  echo 'Enrolled DPUs detected; preserving controller-owned guest disks, boot state, and power'
+else
+  "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
+  "$example/start-power-controller.sh" </dev/null
+  # Use current lifecycle validation with the recorded image/configuration inputs.
+  bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh" </dev/null
+fi
+"$example/verify.sh" </dev/null
 touch "$runtime/deployed"

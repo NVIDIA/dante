@@ -22,6 +22,8 @@ type Config struct {
 }
 
 type DPFConfig struct {
+	BridgePolicy          string `yaml:"bridge_policy" default:"reject" helptext:"Existing lab bridge policy: reject, or adopt-empty for unowned bridges with no ports or global addresses"`
+	ServiceImageTag       string `yaml:"service_image_tag" helptext:"DPF service container tag; defaults to image_tag; independent of the NICo/PXE base image revision"`
 	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`

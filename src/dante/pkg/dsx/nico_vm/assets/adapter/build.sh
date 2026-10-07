@@ -31,10 +31,6 @@ arm_image() {
 }
 "$source_root/scripts/require-library-kvm.sh"
 bash "$source_root/dante/build-bmc.sh"
-if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} != true ]]; then
-  bash "$example/src/dpu-hardware-chart/tools/publish.sh" \
-    "oci://$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY" --plain-http
-fi
 native_image -t "library/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/roots/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH/build"
 native_image -t "library/tor-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/network/tor/$NICO_LOCAL_IMAGE_ARCH/build"
 PKR_VAR_nico_fabric_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/fabric:latest "$example/fabric"
@@ -75,53 +71,10 @@ done
 if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
   PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
     "$VM_BIN" --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
+  python3 "$source_root/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml"
   exit 0
 fi
-for binary in bmc-proxy dhcp-relay registry-proxy installer-media; do
-  build_binary "$NICO_LOCAL_IMAGE_ARCH" "$binary"
-  install -m 0755 "$runtime/inputs/$binary" "$runtime/bin/$binary"
-done
-for binary in firmware-installer host-firmware-installer; do
-  install -m 0755 "$runtime/inputs/$binary" "$runtime/boot-artifacts/$binary"
-done
-dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$runtime/boot-artifacts/nico-local-tftpd" "$lab/cmd/nico-local-tftpd/main.go"
-dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$runtime/bin/oci-append" "$lab/cmd/nico-local-oci-append/main.go"
-if [[ $NICO_LOCAL_IMAGE_ARCH == amd64 ]]; then
-  install -d "$runtime/boot-artifacts/x86_64"
-  container=$(docker create "$DANTE_DPF_HOST_PXE_IMAGE")
-  trap 'docker rm "$container" >/dev/null' EXIT
-  for artifact in ipxe.efi scout.efi scout.squashfs; do
-    docker cp "$container:/x86_64/$artifact" "$runtime/boot-artifacts/x86_64/$artifact"
-  done
-  docker rm "$container" >/dev/null
-  trap - EXIT
-fi
-"$lab/build-pxe-artifacts.sh"
-"$lab/publish-dpu-image.sh" "$runtime/inputs/dpu-image.vmi" "$runtime/inputs/host-image.vmi"
-
-# Reuse a supplied validated CNI package, or export the unchanged vendor image.
-cni_cache=$DANTE_DPF_ARTIFACTS/cni
-if [[ ! -f $runtime/cni/.complete ]]; then
-  cni_output=$(mktemp -d "$DANTE_DPF_ARTIFACTS/cni-build.XXXXXXXX")
-  if [[ -n $DANTE_DPF_CNI_INPUT ]]; then
-    for file in cni-image.id cni-image.ref cni-image.tar.gz; do
-      test -s "$DANTE_DPF_CNI_INPUT/$file"
-      cp "$DANTE_DPF_CNI_INPUT/$file" "$cni_output/$file"
-    done
-  elif dante_dpf_restore_cni "$cni_output"; then
-    :
-  else
-    cache_status=$?
-    [[ $cache_status == 3 ]] || exit "$cache_status"
-    dante_dpf_export_stock_cni "$cni_output"
-    dante_dpf_publish_cni "$cni_output"
-  fi
-  "$example/cni-image/publish.sh" "$cni_output"
-  touch "$cni_output/.complete"
-  test ! -e "$cni_cache" || { echo 'incomplete CNI package exists; retain it for inspection' >&2; exit 1; }
-  mv "$cni_output" "$cni_cache"
-else
-  "$example/cni-image/publish.sh" "$runtime/cni"
-fi
+bash "$source_root/dante/build-runtime.sh"
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
   "$VM_BIN" --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
+python3 "$source_root/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml"

@@ -40,7 +40,7 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 		return result, fmt.Errorf("registry/repository prefix and image_tag are required")
 	}
 	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
-	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
+	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DeploymentStackPath: filepath.Join(dir, "source/examples/nico-local-dpf/deploy-vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
 	if danteexec.DefaultExecMode == "dry-run" {
 		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild})
 	}
@@ -90,6 +90,7 @@ mkdir -p "$working/dpf" "$working/bin"
 exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9
 [[ ! -e "$runtime" || ( -f "$runtime/.dante-owned" && ! -L "$runtime/.dante-owned" && $(cat "$runtime/.dante-owned") == "$runtime" ) ]] || { echo 'refusing unowned VM build workspace' >&2; exit 1; }
+bash "$snapshot/dante/reset-runtime.sh" "$runtime" "$snapshot"
 mkdir -p "$runtime"
 printf '%%s\n' "$runtime" >"$runtime/.dante-owned"
 vm_source=%s

@@ -4,6 +4,12 @@
 set -euo pipefail
 phase=${1:?}
 owner=dante-nico-dpf:$DANTE_DPF_RUNTIME
+adopt_empty_bridge() {
+  [[ ${DANTE_DPF_BRIDGE_POLICY:-reject} == adopt-empty ]] || return 1
+  ip -d -j link show dev "$bridge" | jq -e 'length == 1 and .[0].linkinfo.info_kind == "bridge" and .[0].mtu == 1500 and ((.[0].ifalias // "") == "")' >/dev/null || return 1
+  ip -j link show master "$bridge" | jq -e 'length == 0' >/dev/null || return 1
+  ip -j address show dev "$bridge" | jq -e 'all(.[].addr_info[]; .scope == "link" and .family == "inet6")' >/dev/null || return 1
+}
 allow_bridge_forwarding() {
   # Docker can set FORWARD to DROP while bridge netfilter is enabled.
   # Permit only traffic entering and leaving this verified, owned lab bridge.
@@ -19,9 +25,14 @@ for mapping in admin:nico-vm-admin oob-underlay:nico-vm-oob fabric:nico-vm-fabri
   bridge=${mapping#*:}
   record=$DANTE_DPF_RUNTIME/networks/$network.json
   if [[ $phase == prepare ]]; then
+    adopt=false
     if [[ ! -f $record ]]; then
-      if ip link show dev "$bridge" >/dev/null 2>&1 || "$VM_BIN" --state-dir "$VM_STATE_DIR" network inspect "$network" >/dev/null 2>&1; then
+      if "$VM_BIN" --state-dir "$VM_STATE_DIR" network inspect "$network" >/dev/null 2>&1; then
         echo "refusing pre-existing unowned DPF network/bridge: $network / $bridge" >&2; exit 1
+      fi
+      if ip link show dev "$bridge" >/dev/null 2>&1; then
+        adopt_empty_bridge || { echo "refusing pre-existing non-adoptable DPF bridge: $bridge" >&2; exit 1; }
+        adopt=true
       fi
       "$VM_BIN" --state-dir "$VM_STATE_DIR" network create --mtu 1500 "$network"
       "$VM_BIN" --state-dir "$VM_STATE_DIR" network inspect --format json "$network" >"$record"
@@ -31,6 +42,10 @@ for mapping in admin:nico-vm-admin oob-underlay:nico-vm-oob fabric:nico-vm-fabri
     current_id=$(jq -er "$network_id" <<<"$current")
     [[ $recorded_id == "$current_id" ]] || { echo "DPF network identity changed: $network" >&2; exit 1; }
     if ip link show dev "$bridge" >/dev/null 2>&1; then
+      if [[ $adopt == true ]]; then
+        adopt_empty_bridge || { echo "DPF bridge changed before adoption: $bridge" >&2; exit 1; }
+        sudo -n ip link set dev "$bridge" alias "$owner"
+      fi
       ip -j link show dev "$bridge" | jq -e --arg owner "$owner" '.[0].ifalias == $owner' >/dev/null || { echo "DPF bridge ownership changed: $bridge" >&2; exit 1; }
     else
       sudo -n ip link add name "$bridge" type bridge

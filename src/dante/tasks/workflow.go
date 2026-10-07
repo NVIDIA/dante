@@ -64,6 +64,7 @@ import (
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	build_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/build_dpf/types"
 	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_images/types"
+	build_nico_vm_runtime "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_runtime/types"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf/types"
@@ -207,6 +208,7 @@ type TasksConfig struct {
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
 	BuildDpf                         build_dpf.Config                           `yaml:"build-dpf"`
 	BuildNicoVmImages                build_nico_vm_images.Config                `yaml:"build-nico-vm-images"`
+	BuildNicoVmRuntime               build_nico_vm_runtime.Config               `yaml:"build-nico-vm-runtime"`
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        deploy_dpf.Config                          `yaml:"deploy-dpf"`
@@ -359,6 +361,7 @@ type WorkflowResults struct {
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
 	BuildDpf                         *build_dpf.Result                           `yaml:"build-dpf"`
 	BuildNicoVmImages                *build_nico_vm_images.Result                `yaml:"build-nico-vm-images"`
+	BuildNicoVmRuntime               *build_nico_vm_runtime.Result               `yaml:"build-nico-vm-runtime"`
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        *deploy_dpf.Result                          `yaml:"deploy-dpf"`
