@@ -12,8 +12,8 @@ RESOURCES = [
     ("nico-system",kind,name)
     for kind,names in {
         "deployment":["nico-api","nico-pxe","nico-dhcp","nico-bmc-proxy","nico-local-dhcp-relay","nico-local-dpf-dns"],
-        "configmap":["nico-api-site-config-files","nico-pxe-env-config","nico-dhcp-config","nico-local-dhcp-relay","nico-local-pxe-autoexec","nico-local-dpf-dns"],
-        "service":["nico-pxe-external","nico-pxe-external-80"],
+        "configmap":["nico-api-config-files","nico-api-site-config-files","nico-pxe-env-config","nico-dhcp-config","nico-local-dhcp-relay","nico-local-pxe-autoexec","nico-local-dpf-dns"],
+        "service":["nico-pxe-external","nico-pxe-external-80","nico-local-dpf-dns"],
         "network-attachment-definition":["vm-bmc-admin","vm-admin","vm-oob","vm-fabric"],
     }.items() for name in names
 ] + [("metallb-system", kind, "dante-nico-tor") for kind in ("bgppeer", "bgpadvertisement")] + [("nico-rest","deployment","nico-rest-api")] + [

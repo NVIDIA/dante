@@ -280,3 +280,45 @@ See [build-nico-vm-images](../Tasks/build-nico-vm-images.md) and
 and executable workspace examples. Use
 [pull-dsx-images](../Tasks/pull-dsx-images.md) to fetch published containers and
 extract the Scout input before building.
+
+### Prepared VM runtime artifacts
+
+`BuildVMRuntime` consumes the owned workspace from `BuildVMImages`. It builds
+host proxies and installer media without rebuilding disks or changing Kubernetes.
+Its client implements dry-run before authentication, staging, or tool execution.
+It requires a published PXE builder and keeps cache publication disabled.
+
+The runtime receipt covers the native deployment stack, helpers, boot media,
+CNI references, and image metadata. `prepare-nico-dpf` checks that receipt and
+binds deployment kubeconfig paths without changing the recorded build inputs.
+
+`ConfigureExistingRuntime` applies VM host policy to an existing workspace
+executable and checks its running daemon. Unlike `Install`, it does not install
+packages, replace binaries, build native QEMU, or restart machines. It requires
+`KillMode=process` and restarts the daemon so the new AppArmor executable
+attachment takes effect while detached VM processes remain running. The
+`install-nico-vm-prereqs` stage selects it with `mode: existing`; it requires
+passwordless sudo and the daemon to be running under the SSH user.
+
+When modeled DPUs are already enrolled, VM deployment verifies the existing
+stack without reapplying the original blank disks or boot state. NICo and DPF
+retain ownership of installation and power transitions. Resume only after
+their power cycle has completed; the final VM health check requires running
+guests.
+
+VM deployment also reconciles PXE DNS against the routed HTTP service VIP.
+Scout uses the routed API service on port 443 through a certificate-covered
+hostname; DPU agents retain their OOB API endpoint.
+When these records change, it rolls the modeled DPU agent DaemonSets to refresh
+their startup DNS cache. Repeating the same configuration does not roll them
+again. NICo retains responsibility for retrying host discovery.
+
+For development labs, `deploy-nico-vms.dpf.discovery_retry_seconds` can shorten
+NICo’s controller retry interval (for example, `900` for 15 minutes). The default
+`0` preserves the existing interval. DANTE records the original configuration
+for restoration and rolls the API when the selected configuration changes.
+
+The modeled DNS service also receives a routed MetalLB VIP for tenant hosts.
+DANTE configures NICo DHCP to advertise that routed resolver, renews existing
+DPU OOB leases and their active per-link resolver, and refreshes agent startup DNS. This keeps tenant DNS off the
+OOB-only addresses without rebuilding the DPU OS.

@@ -18,10 +18,11 @@ type ImageBuildConfig struct {
 }
 
 type ImageBuildResult struct {
-	WorkingDirectory string `yaml:"working_directory"`
-	StateDirectory   string `yaml:"state_directory"`
-	StackPath        string `yaml:"stack_path"`
-	DPUImagePath     string `yaml:"dpu_image_path"`
-	HostImagePath    string `yaml:"host_image_path"`
-	Complete         bool   `yaml:"complete"`
+	WorkingDirectory    string `yaml:"working_directory"`
+	StateDirectory      string `yaml:"state_directory"`
+	StackPath           string `yaml:"stack_path"`
+	DeploymentStackPath string `yaml:"deployment_stack_path"`
+	DPUImagePath        string `yaml:"dpu_image_path"`
+	HostImagePath       string `yaml:"host_image_path"`
+	Complete            bool   `yaml:"complete"`
 }
