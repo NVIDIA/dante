@@ -90,19 +90,28 @@ def select_profile(result, task):
     if task.get("staging_registry", CACHE.STAGING) != CACHE.STAGING:
         raise ValueError("Native publication requires the default loopback staging registry")
     selected = []
-    for key, name in (("nico-buildcontainer-amd64", "nico-buildcontainer"),
-                      ("nico-runtime-container-amd64", "nico-runtime-container"), ("nico", "nico")):
+    selections = [("nico-buildcontainer-amd64", "nico-buildcontainer", "amd64", False),
+                  ("nico-runtime-container-amd64", "nico-runtime-container", "amd64", False),
+                  ("nico", "nico", "amd64", True),
+                  ("machine-validation-runner", "machine-validation-runner", "amd64", False),
+                  ("machine-validation", "machine-validation", "amd64", True),
+                  ("boot-artifacts-x86_64", "boot-artifacts-x86_64", "amd64", True),
+                  ("boot-artifacts-x86_64", "boot-artifacts-x86_64", "arm64", True)]
+    for key, name, architecture, multi in selections:
         image = images.get(key)
         if not image or image.get("source") != source:
             raise ValueError(f"Native profile lacks matching inventory entry {key}")
-        if key != "nico" and image.get("platform") != "linux/amd64":
+        if not multi and image.get("platform") != "linux/amd64":
             raise ValueError("Base image inventory selected an unexpected architecture")
         reference = image["reference"]
-        destination = reference + "-amd64" if key == "nico" else reference
+        destination = reference + "-" + architecture if multi else reference
         if not CACHE.TAG.fullmatch(destination.rsplit(":", 1)[1]):
             raise ValueError("Native destination tag is too long or invalid")
-        selected.append({"key": key, "local_tag": f"{CACHE.STAGING}/{name}:{tag}-amd64",
-                         "destination": destination, "final": reference if key == "nico" else ""})
+        local = f"{CACHE.STAGING}/{name}:{tag}-{architecture}"
+        if key == "machine-validation-runner":
+            local = name + ":" + tag
+        selected.append({"key": key, "local_tag": local, "architecture": architecture,
+                         "destination": destination, "final": reference if multi else ""})
     return {"repository": source_repository, "revision": revision, "tag": tag, "images": selected}
 
 
@@ -110,10 +119,10 @@ def resolve_existing(registry, image):
     # The final tag is usable only if both architectures are already present.
     # A single-platform final tag is a collision, never permission to overwrite.
     if image["final"]:
-        final = registry.pin(image["final"], multi=True)
+        final = registry.pin(image["final"], multi=True, architecture=image["architecture"])
         if final:
             return final
-    return registry.pin(image["destination"])
+    return registry.pin(image["destination"], architecture=image["architecture"])
 
 
 def validate_destinations(profiles, repository):
@@ -151,16 +160,60 @@ def build_profile(source_dir, run_dir, profile, known, metadata, registry, real_
                        DSX_NATIVE_AUTHFILE=registry.authfile,
                        PATH=str(wrapper_dir) + os.pathsep + os.environ["PATH"])
     have = {item["local_tag"] for item in known}
-    core = next(item for item in profile["images"] if item["key"] == "nico")
-    target = "images-base" if core["local_tag"] in have else "images-core"
-    subprocess.run(["bash", "-c", 'source "$1"; shift; dante_nico_with_public_nvcr_auth 127.0.0.1:5000 "$@"',
-                    "native-build", str(auth_helper), "make", target, "NICO_ARCHES=amd64",
-                    "IMAGE_ARCHES=amd64", "IMAGE_REGISTRY=" + CACHE.STAGING,
-                    "IMAGE_TAG=" + profile["tag"]], cwd=checkout, env=environment, check=True)
+    missing = {image["key"] for image in profile["images"] if image["local_tag"] not in have}
+
+    def public(*args):
+        subprocess.run(["bash", "-c", 'source "$1"; shift; dante_nico_with_public_nvcr_auth 127.0.0.1:5000 "$@"',
+                        "native-build", str(auth_helper), *args], cwd=checkout, env=environment, check=True)
+
+    targets = []
+    if "nico" in missing:
+        targets.append("images-core")
+    elif missing.intersection({"nico-buildcontainer-amd64", "nico-runtime-container-amd64"}):
+        targets.append("images-base")
+    if missing.intersection({"machine-validation-runner", "machine-validation"}):
+        targets.append("images-machine-validation")
+    if "boot-artifacts-x86_64" in missing:
+        validate_boot_recipe(checkout)
+        cargo_wrapper = source_dir / "src/dante/pkg/dsx/nico_lab/assets/pxe/cargo-wrapper.sh"
+        # Keep the exact pinned source execution contract; its dependencies and
+        # privileged mkosi execution run in a native AMD64 container.
+        if CACHE.PXE_COMMAND not in cargo_wrapper.read_text():
+            raise ValueError("Publisher source changed the x86 PXE execution contract")
+        shutil.copyfile(cargo_wrapper, wrapper_dir / "cargo")
+        (wrapper_dir / "cargo").chmod(0o700)
+        builder = f"{CACHE.STAGING}/nico-pxe-builder:{profile['tag']}-amd64"
+        public("docker", "buildx", "build", "--platform", "linux/amd64", "--load", "--file",
+               str(checkout / "dev/docker/Dockerfile.pxe-build-container"), "--tag", builder,
+               str(checkout / "dev/docker"))
+        environment.update(DANTE_NICO_PXE_SOURCE=str(checkout), DANTE_NICO_PXE_BUILDER=builder,
+                           DANTE_NICO_HOST_CARGO=shutil.which("cargo") or "")
+        targets.append("images-boot-artifacts")
+    if targets:
+        public("make", *targets, "NICO_ARCHES=amd64", "IMAGE_ARCHES=amd64",
+               "BOOT_ARTIFACTS_ARCHES=amd64 arm64", "IMAGE_REGISTRY=" + CACHE.STAGING,
+               "IMAGE_TAG=" + profile["tag"])
+    runner = next(image for image in profile["images"] if image["key"] == "machine-validation-runner")
+    if runner["key"] in missing:
+        staging = f"{CACHE.STAGING}/machine-validation-runner:{profile['tag']}"
+        subprocess.run([real_docker, "tag", runner["local_tag"], staging], check=True)
+        subprocess.run([real_docker, "push", staging], check=True)
+
+
+def validate_boot_recipe(checkout):
+    """The second boot-image platform only packages native-built x86 data."""
+    recipe = checkout / "dev/docker/Dockerfile.release-artifacts-x86_64"
+    instructions = [line.strip() for line in recipe.read_text().splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")]
+    expected = ["ARG CONTAINER_RUNTIME_X86_64", "FROM $CONTAINER_RUNTIME_X86_64", "WORKDIR /",
+                "COPY pxe/static/blobs/internal/ /",
+                'CMD exec /bin/sh -c "trap : TERM INT; sleep 9999999999d & wait"']
+    if instructions != expected:
+        raise ValueError("The x86 boot packaging recipe changed; review native cross-platform packaging")
 
 
 def mapping(image, source, revision):
-    return {"local_tag": image["local_tag"], "source": source, "platform": "linux/amd64",
+    return {"local_tag": image["local_tag"], "source": source, "platform": "linux/" + image["architecture"],
             "key": image["key"], "source_revision": revision}
 
 
@@ -219,7 +272,10 @@ def main(source_dir, run_dir, repository, workflow):
                     # A completed final manifest may appear while this native
                     # build runs; retain it instead of adding an auxiliary tag.
                     existing = resolve_existing(registry, image)
-                    source = existing or registry.publish_missing(image["local_tag"], image["destination"])
+                    local = image["local_tag"]
+                    if image["key"] == "machine-validation-runner":
+                        local = CACHE.STAGING + "/" + local
+                    source = existing or registry.publish_missing(local, image["destination"], architecture=image["architecture"])
                     known.append(mapping(image, source, profile["revision"]))
             metadata["images"].extend(known)
             write_json(report, metadata)

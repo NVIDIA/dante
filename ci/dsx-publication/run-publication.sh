@@ -110,9 +110,16 @@ export GIT_SSH_COMMAND
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
   "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder"
 
+publisher_build_flags=(-o "$run_dir/bin/publish")
+if [[ $command_mode == images ]]; then
+  # Keep the selected checkout intact while applying publication-tooling fixes
+  # to the publisher binary, including support for large generated scripts.
+  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir"
+  publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
+fi
 (
   cd "$source_dir/src/dante"
-  go build -o "$run_dir/bin/publish" "./scripts/publish_dsx_$command_mode"
+  go build "${publisher_build_flags[@]}" "./scripts/publish_dsx_$command_mode"
 )
 
 if [[ -n ${DSX_BUNDLE_TAG:-} && $command_mode == images ]]; then

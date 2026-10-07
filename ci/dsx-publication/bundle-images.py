@@ -110,8 +110,8 @@ def validate(root, workflow, bundle_tag):
 
 def prepare(root, workflow, bundle_tag):
     root = Path(root).resolve()
-    # Resolve the untouched catalog before selecting new destinations. This also
-    # proves every final bundle alias fits the OCI tag limit before any builds.
+    # Keep canonical destinations intact so the publisher can pull existing
+    # artifacts before building misses. Only the deployment plan selects aliases.
     validate(root, workflow, bundle_tag)
     plan = inventory(root, workflow, bundle_tag, "bundle-image-inventory.json", planned=True)
     original = yaml.safe_load((root / "dante.yaml").read_text())
@@ -127,8 +127,7 @@ def prepare(root, workflow, bundle_tag):
         overrides = registry.setdefault("images", {})
         for image in profile["images"]:
             prefix, tag = image["source_reference"].rsplit(":", 1)
-            # The native prerequisite job appends -amd64 to the NICo leaf.
-            selected_tag = TAGS.image_tag(tag, bundle_tag, limit=122 if image["key"] == "nico" else 128)
+            selected_tag = TAGS.image_tag(tag, bundle_tag)
             adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
             if adapted and image["key"] in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"):
                 selected_tag = TAGS.image_tag(adapted[1], bundle_tag, limit=52)
@@ -141,13 +140,13 @@ def prepare(root, workflow, bundle_tag):
             overrides[image["key"]] = {"repository": plan["repository"],
                                         "path": prefix.removeprefix(plan["repository"] + "/"), "tag": selected_tag}
             image.update(original_reference=image["source_reference"], publication_reference=publication,
-                         canonical_reference=publication)
-        # Export the exact raw selections used by Dante, including adapted
+                         canonical_reference=image["source_reference"])
+        # Export the exact raw alias selections used by Dante, including adapted
         # service tags whose content identity is appended by the resolver.
         profile["image_registry"] = {"repository": plan["repository"], "images": copy.deepcopy(overrides)}
         steps.append(step)
-    original["workflows"][workflow] = steps
     verification = copy.deepcopy(original)
+    verification["workflows"][workflow] = steps
     verification["tasks"]["publish-dsx-images"]["inventory_only"] = True
     for step in verification["workflows"][workflow]:
         step["config"]["inventory_only"] = True
@@ -166,7 +165,6 @@ def prepare(root, workflow, bundle_tag):
             raise ValueError("Publisher resolved unexpected bundle image versions; update bundle preparation for this source")
     plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
     (root / "reports/bundle-image-build-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
-    (root / "dante.yaml").write_text(yaml.safe_dump(original, sort_keys=False))
     return plan
 
 
@@ -185,8 +183,10 @@ def publish(root, workflow, bundle_tag, authfile):
             raise ValueError("Bundle publication image count changed after preparation")
         for image in actual["images"]:
             original = wanted.get((image["key"], image.get("platform", "")))
-            if not original or image["reference"] != original["publication_reference"]:
-                raise ValueError("Publisher did not produce the prepared bundle image version")
+            if not original or image["reference"] != original["canonical_reference"]:
+                raise ValueError("Publisher did not produce the prepared canonical image version")
+            if original["canonical_reference"] != original["original_reference"] or original["source_reference"] != original["original_reference"]:
+                raise ValueError("Bundle image build plan changed a canonical image version")
             if (original["reference"] != suffixed_reference(original["original_reference"], bundle_tag) or
                     not IMAGE_TAG.fullmatch(original["reference"].rsplit(":", 1)[-1])):
                 raise ValueError("Bundle image build plan has an invalid final alias")
@@ -202,6 +202,14 @@ def publish(root, workflow, bundle_tag, authfile):
     for image in plan["images"]:
         source = image["canonical_reference"]
         result = registry.alias({"canonical_reference": source, "reference": image["reference"]})
+        # Adapted DPF/CNI resolvers append their input hash to a raw selected tag.
+        # Publish that runtime-compatible alias too, after canonical publication,
+        # and require it to retain the exact same digest as the bundle alias.
+        if image["publication_reference"] != image["reference"]:
+            runtime = registry.alias({"canonical_reference": source, "reference": image["publication_reference"],
+                                      "expected_digest": result["digest"]})
+            if runtime["digest"] != result["digest"]:
+                raise ValueError("Bundle runtime alias differs from the verified canonical image")
         verified[source] = {"digest": result["digest"], "registry_source": result["source"]}
         image.update(verified[source])
     for profile in plan["profiles"]:

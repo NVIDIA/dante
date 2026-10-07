@@ -33,12 +33,15 @@ digests to the second through a workflow artifact. The RMS-release-only profile
 skips the amd64 prerequisite job. No new runner registration, VM provisioning,
 or SSH connection between runners is required.
 
-The amd64 job checks the selected profiles' NICo compiler, runtime, and core
-images in NGC before building. It reuses the amd64 leaf of an existing complete
-NICo manifest, or publishes a missing core leaf under `<final-tag>-amd64`.
-The ARM64 job verifies the handoff's publisher commit, workflow, and repository,
-then restores these images by digest when the upstream build requests their
-exact amd64 tags. The final NICo tag is assembled with both architectures.
+The amd64 job checks the selected profiles' NICo compiler, runtime, core,
+machine-validation and x86 boot-artifact images in NGC before building. It
+reuses the appropriate leaf of an existing complete manifest, or publishes
+missing leaves for the later ARM64 job. Missing x86 boot artifacts are built
+natively on amd64; their ARM64 container variant only packages the resulting
+files. The ARM64 job verifies the handoff's publisher commit, workflow,
+repository and source revision, then restores the exact required images by
+digest. It skips x86 boot generation only when both verified packaging variants
+are available. Final multi-platform tags are assembled with both architectures.
 Registry authentication, network, digest, and architecture errors fail the run.
 
 Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
@@ -46,14 +49,16 @@ Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
 amd64 image targets; the primary publication platform is ARM64.
 
 The workflows install Go and Python and the required publication tools.
-Image builds need Docker/Buildx, Skopeo, Helm 3, Bazelisk, mold, native compiler
-and common build tools. The selected runner account must be able to install
-missing packages and use Docker without an interactive sudo prompt.
+Image builds need Docker with Buildx 0.14 or later, Skopeo, Helm 3, Bazelisk,
+mold, a native compiler and common build tools. The selected runner account
+must be able to install missing packages and use Docker without an interactive
+sudo prompt.
 
 The runners need space for source checkouts, Docker layers, Bazel caches, Rust
 build outputs, and boot artifacts. The preflight requires at least 150 GiB
-free on the workspace and Docker filesystems. They must reach the pinned source
-repositories, container registries, and language/package mirrors. Private
+free on the workspace and Docker filesystems. Builds of missing components must
+reach the pinned source repositories and language/package mirrors. Cache hits
+reuse NGC images without checking out those private sources. Private
 NVIDIA GitLab sources use SSH port 12051 and require network access and an
 authorized source identity. These access rights are separate from the NGC key.
 
@@ -148,10 +153,12 @@ and
 
 ## Consolidated bundle publication
 
-**Dante DSX bundle publication** (`dante-dsx-bundle.yml`) builds and publishes
-all configured DSX image profiles, the complete chart catalog, and the native
-vmctl catalog for both shared runner architectures. The existing individual
-image and chart workflows remain available.
+**Dante DSX bundle publication** (`dante-dsx-bundle.yml`) gathers all configured
+DSX image profiles, the complete chart catalog, and the native vmctl catalog
+for both shared runner architectures into NGC. It reuses existing component
+versions, builds missing artifacts, then publishes verified aliases under the
+requested bundle tag. The existing individual image and chart workflows remain
+available.
 
 The workflow definition and CI tooling belong on `main`. `source_ref` defaults
 to `dev` and is resolved once before any build; every job checks out that exact
@@ -182,10 +189,14 @@ The bundle contains:
 
 - Every concrete image in `images-publish-all`: base, CI NICo and RMS release.
   Each version retains its identity and gains the suffix, for example
-  `v2.9.0-demo-20261006`. Bundle-specific build tags prevent an older canonical
-  tag such as `0.0.1` from suppressing a new bundle's build. Content-derived DPF
-  images also retain the publisher's build-input hash; the manifest records
-  both the build reference and the suffixed alias.
+  `v2.9.0-demo-20261006`. Builds and cache lookups use the original catalog
+  versions, so choosing a new bundle tag does not force source rebuilds.
+  Fully cached image groups skip source checkout and compilation. A group with
+  missing images uses its existing cache-aware source build. After publication
+  succeeds, the workflow copies each verified image by digest to its bundle
+  alias. Content-derived DPF images also retain the
+  publisher's build-input hash; the manifest records both the canonical build
+  reference and the aliases Dante needs to resolve the selected bundle.
 - Every chart from `charts-inventory`, including the dependency closure and
   source variants. Chart names and `appVersion` remain unchanged. The suffix
   is part of the chart's semantic version, before build metadata:
