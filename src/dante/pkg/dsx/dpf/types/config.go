@@ -39,13 +39,20 @@ type Release struct {
 }
 
 type DeployConfig struct {
-	Local          *bool             `yaml:"local" default:"false" helptext:"Run on the DANTE runner instead of the workspace SSH host"`
-	KubeconfigPath string            `yaml:"kubeconfig_path" helptext:"Absolute kubeconfig path on the deployment host"`
-	KubectlPath    string            `yaml:"kubectl_path" default:"kubectl" helptext:"Kubectl executable on the deployment host"`
-	Releases       []Release         `yaml:"releases" helptext:"Ordered prebuilt prerequisite and DPF operator releases; must include dpf-operator"`
-	Manifests      []string          `yaml:"manifests" helptext:"Ordered absolute paths to prepared DPF configuration manifests"`
-	TimeoutSeconds int               `yaml:"timeout_seconds" default:"600" helptext:"Helm readiness timeout per release"`
-	ChartRegistry  charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache; inherits global chart_registry"`
+	Local              *bool               `yaml:"local" default:"false" helptext:"Run on the DANTE runner instead of the workspace SSH host"`
+	KubeconfigPath     string              `yaml:"kubeconfig_path" helptext:"Absolute kubeconfig path on the deployment host"`
+	KubectlPath        string              `yaml:"kubectl_path" default:"kubectl" helptext:"Kubectl executable on the deployment host"`
+	Releases           []Release           `yaml:"releases" helptext:"Ordered prebuilt prerequisite and DPF operator releases; must include dpf-operator"`
+	Manifests          []string            `yaml:"manifests" helptext:"Ordered absolute paths to prepared DPF configuration manifests"`
+	ServiceCredentials []ServiceCredential `yaml:"service_credentials" helptext:"Random service credentials created only when absent and replicated by DPF to tenant clusters"`
+	TimeoutSeconds     int                 `yaml:"timeout_seconds" default:"600" helptext:"Helm readiness timeout per release"`
+	ChartRegistry      charttypes.Config   `yaml:"chart_registry" helptext:"Helm chart cache; inherits global chart_registry"`
+}
+
+type ServiceCredential struct {
+	Name      string `yaml:"name" helptext:"Kubernetes Secret name"`
+	Namespace string `yaml:"namespace" default:"dpf-operator-system" helptext:"DPF operator namespace"`
+	Key       string `yaml:"key" default:"password" helptext:"Secret data key containing the generated credential"`
 }
 
 type DeployResult struct {

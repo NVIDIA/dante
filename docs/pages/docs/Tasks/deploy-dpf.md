@@ -32,6 +32,7 @@ adding this task does not turn that legacy workflow into a build-free workflow.
 | `kubeconfig_path` | required | Absolute kubeconfig path on the execution host. |
 | `kubectl_path` | `kubectl` | Executable name or path on that host. |
 | `releases` | required | Ordered prebuilt releases; must include one named `dpf-operator`. |
+| `service_credentials` | `[]` | Explicit random credentials, created only when absent and replicated to DPU clusters. |
 | `manifests` | `[]` | Ordered absolute paths to prepared Kubernetes manifests. |
 | `timeout_seconds` | `600` | Readiness timeout per Helm release. |
 | `chart_registry` | global defaults | Shared chart-cache configuration. |
@@ -45,6 +46,18 @@ Each `releases` entry accepts:
 | `chart` | required | Published `oci://` chart reference, HTTPS `.tgz` URL, or absolute packaged `.tgz` path. Source chart directories are rejected. |
 | `version` | required | Pinned complete SemVer (optional upstream `v` prefix), also checked exactly against the package metadata. |
 | `values_files` | `[]` | Absolute paths to values files on the execution host. |
+
+Each `service_credentials` entry accepts:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `name` | required | Secret name, such as `hbn-user-password`. |
+| `namespace` | `dpf-operator-system` | Existing operator namespace. |
+| `key` | `password` | Data key containing a random 64-character hexadecimal value. |
+
+Existing values are preserved and validated for the requested key. DPF's
+`dpu.nvidia.com/image-pull-secret` label replicates these secrets to tenant
+clusters. Credential generation requires Python 3 and does not print values.
 
 ## Example
 
@@ -65,6 +78,10 @@ tasks:
         chart: /srv/dpf/charts/dpf-operator-1.0.0.tgz
         version: 1.0.0
         values_files: [/srv/dpf/operator-values.yaml]
+    service_credentials:
+      - name: hbn-user-password
+        namespace: dpf-operator-system
+        key: password
     manifests: [/srv/dpf/cluster.yaml]
 workflows:
   deploy: [deploy-dpf]

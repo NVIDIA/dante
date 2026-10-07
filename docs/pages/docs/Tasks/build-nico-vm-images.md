@@ -57,3 +57,10 @@ creating directories or running tools. Results contain the VM state directory,
 rendered stack path, exported DPU/host paths, and completion status. The task
 does not publish VM artifacts; use `publish-nico-vm-images` as a separate task. Containerized PXE/firmware
 packaging and deployment are separate operations.
+
+The build also writes `deploy-vm.yaml` beside the recipe stack. It pins each native
+device to its prepared package digest and removes VM image recipes, so
+`deploy-nico-vms` cannot compile devices implicitly during `vm stack up`.
+The `deployment_stack_path` result identifies this file. Deployment checks that
+it still matches the original stack before activating the lab. Older workspaces
+without this file need another explicit artifact build before deployment.

@@ -4,6 +4,7 @@
 package install_nico_vm_prereqs
 
 type Config struct {
+	Mode               string `yaml:"mode" default:"install" helptext:"install provisions runtime dependencies; existing applies host policy to working_directory/bin/vm and validates the running daemon without installing or building"`
 	Skip               *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo VM prerequisite installation"`
 	WorkingDirectory   string `yaml:"working_directory" path:"true" helptext:"Absolute remote directory that owns the vm executable, embedded stack assets, build outputs, and runtime state"`
 	LocalVMBinaryPath  string `yaml:"local_vm_binary_path" path:"true" helptext:"Optional controller-local vm executable overriding the DANTE-container-bundled binary; configure only one override source"`

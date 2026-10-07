@@ -22,3 +22,7 @@ not import NICo task configurations, parent results, or VM simulation packages.
 
 Complete configuration and examples are documented in
 [`build-dpf`](../Tasks/build-dpf.md) and [`deploy-dpf`](../Tasks/deploy-dpf.md).
+
+Explicit `service_credentials` generate random values only for absent secrets,
+preserve existing data, and use DPF secret replication for tenant clusters.
+Credential values are never included in command output.
