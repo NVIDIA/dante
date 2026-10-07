@@ -47,7 +47,7 @@ elif resource=='configmap':
  elif name=='nico-dhcp-config':print(json.dumps({'data':{'kea_config.json':json.dumps({'Dhcp4':{}})}}))
 elif resource=='deployment':print('example.invalid/nico:test')
 elif resource=='pods':print(json.dumps({'items':[{'metadata':{'name':'ready-pod'},'status':{'phase':'Running','conditions':[{'type':'Ready','status':'True'}]}}]}))
-elif resource=='pod':print(json.dumps([{'interface':'bmcadmin','ips':['192.168.49.230','192.168.50.230']},{'interface':'fabric','ips':['192.168.51.230']}]))
+elif resource=='pod':print(json.dumps([{'interface':'admin','ips':['192.168.49.230']},{'interface':'oob','ips':['192.168.50.230']},{'interface':'fabric','ips':['192.168.51.230']}]))
 else:print('{}')
 '''
 
@@ -84,6 +84,7 @@ class PXEReadinessTest(unittest.TestCase):
             "NICO_LOCAL_DPU_IMAGE_METADATA_DIR":str(self.root),
             "NICO_LOCAL_PXE_READY_TIMEOUT_SECONDS":"1", "NICO_LOCAL_HOST_ARCH":"aarch64",
             "NICO_LOCAL_PXE_ADMIN_ORIGIN":"http://192.168.49.201:8080",
+            "NICO_OOB_MAC":"02:00:00:00:00:03",
             "NICO_SITE_BMC_PREFIX":"192.168.50.0/24", "NICO_SITE_PXE_VIP":"192.168.50.201",
             "NICO_SITE_UNBOUND_VIP":"192.168.49.202", "NICO_LOCAL_HOST_LEASES":"unused",
             "NICO_LOCAL_PXE_BMC_TFTP_IP":"192.168.50.201",

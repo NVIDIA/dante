@@ -63,6 +63,7 @@ import (
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
+	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_images"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
@@ -78,6 +79,8 @@ import (
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
 	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
+	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images"
+	pull_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/pull_dsx_images"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
@@ -251,6 +254,8 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
+		// build_nico_vm_images.InitTask located at tasks/dsx/build_nico_vm_images/lib.go:16:1,
+		"build-nico-vm-images": build_nico_vm_images.InitTask,
 		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:31:1,
 		"build-rms-tests": build_rms_tests.InitTask,
 		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
@@ -281,6 +286,10 @@ var (
 		"publish-dsx-charts": publish_dsx_charts.InitTask,
 		// publish_dsx_images.InitTask located at tasks/dsx/publish_dsx_images/lib.go:18:1,
 		"publish-dsx-images": publish_dsx_images.InitTask,
+		// publish_nico_vm_images.InitTask located at tasks/dsx/publish_nico_vm_images/lib.go:17:1,
+		"publish-nico-vm-images": publish_nico_vm_images.InitTask,
+		// pull_dsx_images.InitTask located at tasks/dsx/pull_dsx_images/lib.go:16:1,
+		"pull-dsx-images": pull_dsx_images.InitTask,
 		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,
 		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
 		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,

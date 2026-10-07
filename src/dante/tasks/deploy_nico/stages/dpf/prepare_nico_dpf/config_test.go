@@ -18,8 +18,6 @@ func TestPrepareRejectsInvalidInputs(t *testing.T) {
 		change func(*prepareConfig)
 		want   string
 	}{
-		{"relative MFT ARM64", func(r *prepareConfig) { r.MFTARM64PackagePath = "relative.deb" }, "absolute"},
-		{"relative MFT host", func(r *prepareConfig) { r.MFTHostPackagePath = "relative.deb" }, "absolute"},
 		{"relative", func(r *prepareConfig) { r.WorkingDirectory = "relative" }, "absolute"},
 		{"broad", func(r *prepareConfig) { r.WorkingDirectory = "/home/test" }, "too broad"},
 		{"system", func(r *prepareConfig) { r.WorkingDirectory = "/etc/dante/vm" }, "protected"},

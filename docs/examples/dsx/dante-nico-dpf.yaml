@@ -175,8 +175,6 @@ tasks:
         registry: nico-host-1:5000/nico
         image_tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
         chart_version: 0.1.0
-        mft_arm64_package_path: /home/username1/nico/inputs/mft_4.34.1-25_arm64.deb
-        # On x86 also set mft_host_package_path to the official AMD64 package.
         pod_cidr: 10.1.0.0/16
       working_directory: /home/username1/nico/vm
       source_path: /home/username1/nico/infra-controller-fork-dante-lab

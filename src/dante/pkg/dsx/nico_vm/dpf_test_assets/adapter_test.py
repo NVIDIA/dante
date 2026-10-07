@@ -31,6 +31,53 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_routed_services_preserve_foreign_routes(self):
+        routing = module("routed-services")
+        for existing, succeeds in [([], True),
+                ([{"dev":"nico-vm-fabric", "gateway":"10.125.0.1"}], True),
+                ([{"dev":"eth0", "gateway":"10.125.0.1"}], False),
+                ([{"dev":"nico-vm-fabric", "gateway":"10.125.0.3"}], False)]:
+            with self.subTest(existing=existing), mock.patch.object(routing, "run", return_value=json.dumps(existing)) as run:
+                if succeeds:
+                    routing.route("192.168.49.5/32", "10.125.0.1")
+                else:
+                    with self.assertRaisesRegex(ValueError, "existing route conflicts"):
+                        routing.route("192.168.49.5/32", "10.125.0.1")
+                writes = [call for call in run.call_args_list if call.args[0] == "sudo"]
+                self.assertEqual(len(writes), int(not existing))
+
+    def test_routed_services_validate_before_host_mutation(self):
+        routing = module("routed-services")
+        environment = {"DANTE_DPF_SOURCE":str(SNAPSHOT), "DANTE_DPF_RUNTIME":"/owned/runtime",
+                       "VM_BIN":"vm-fixture", "KUBECTL_BIN":"kube-fixture", "KUBECONFIG":"config"}
+        for invalid in ("bridge", "dry-run", "transit", None):
+            calls = []
+            def run(*args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:4] == ("ip", "-j", "link", "show"):
+                    return json.dumps([{"ifalias":"foreign" if invalid == "bridge" else "dante-nico-dpf:/owned/runtime"}])
+                if args[:3] == ("ip", "-j", "route"):
+                    return json.dumps([{"dev":"eth0"}] if invalid == "transit" else [])
+                if "nodes" in args:
+                    return json.dumps({"items":[{"metadata":{"labels":{"kubernetes.io/hostname":"arm-host"}}}]})
+                if "ipaddresspools" in args:
+                    return json.dumps({"items":[{"metadata":{"name":name},"spec":{"addresses":["192.168.49.201/32"]}} for name in ("vip-pool-internal","vip-pool-external")]})
+                if "--dry-run=server" in args and invalid == "dry-run":
+                    raise subprocess.CalledProcessError(1, args)
+                return ""
+            with self.subTest(invalid=invalid), mock.patch.dict(os.environ, environment), mock.patch.object(routing, "run", side_effect=run):
+                if invalid:
+                    with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                        routing.main("setup")
+                    self.assertFalse(any(args[0] in ("sudo", "vm-fixture") for args, _ in calls))
+                else:
+                    routing.main("setup")
+                    guests = [args[2] for args, _ in calls if args[0] == "vm-fixture"]
+                    self.assertEqual(guests, ["nico-local-dpf-tor", "nico-local-dpf-tor"])
+                    manifest = next(json.loads(kwargs["input"]) for args, kwargs in calls if args[0] == "kube-fixture" and "apply" in args and "--dry-run=server" not in args)
+                    self.assertEqual(manifest["items"][0]["spec"]["sourceAddress"], "10.125.0.2")
+                    self.assertEqual(manifest["items"][1]["spec"]["peers"], ["dante-nico-tor"])
+
     def test_external_fmds_counter_contract(self):
         counter = module("external_fmds").success_counter
         metric = 'carbide_dpu_agent_report_total'
@@ -192,14 +239,15 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         source = self.runtime/"source"
         stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
-        self.assertEqual(stack["version"], "0.5")
+        self.assertEqual(stack["version"], "0.6")
         self.assertEqual(len(stack["devices"]), 6)
         tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
         self.assertEqual(tor_nics, [
             {"network": f"nico-local-dpf-uplink-{number}{suffix}",
              "mac": f"52:54:00:30:00:{number + offset:02x}"}
             for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 4)
-        ] + [{"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"}])
+        ] + [{"network": "nico-local-dpf-fabric", "mac": "52:54:00:30:00:fe"},
+             {"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"}])
         for definition in stack["devices"].values():
             build = Path(definition["build"])
             self.assertTrue(build.is_dir())
@@ -220,8 +268,8 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             self.assertEqual({dpu["devices"][name]["pci_address"] for name in ("nic-client", "nic-fabric-b")},
                              {"0000:03:00.0", "0000:03:00.1"})
             self.assertEqual([nic["network"] for nic in dpu["nics"]],
-                             [f"nico-local-dpf-oob-underlay", f"nico-local-dpf-uplink-{number}",
-                              f"nico-local-dpf-uplink-{number}b", f"nico-local-dpf-host-link-{number}"])
+                             [f"nico-local-dpf-oob-underlay", f"nico-local-dpf-boot-isolated-{number}",
+                              f"nico-local-dpf-boot-isolated-{number}b", f"nico-local-dpf-host-link-{number}"])
         # Reject a stale topology or cross-wired board before touching image recipes.
         for mutate in (lambda x: x.update(version="0.1"),
                        lambda x: x["vms"]["nico-local-dpf-dpu-2"]["devices"]["board_power"].update(source="board-power-1"),
@@ -231,55 +279,21 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             with self.assertRaises(ValueError):
                 module("configure").configure_native_device_image(source, broken)
 
-    def test_factory_identity_is_restored_after_runtime_directory_loss(self):
-        tool = shutil.which("systemd-tmpfiles")
-        if not tool:
-            self.skipTest("systemd-tmpfiles is required")
+    def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        dpu = self.runtime / "source/examples/nico-local-dpf/dpu"
-        recipe = (dpu / "Image.pkr.hcl").read_text()
-        self.assertIn("install -m 0644 /run/udev/nico-local/factory-mac /var/lib/nico-local/factory-mac", recipe)
-        guest = self.runtime / "guest"
-        persistent = guest / "var/lib/nico-local/factory-mac"
-        persistent.parent.mkdir(parents=True)
-        identity = "02:00:00:01:00:03\n"
-        # Run without root privileges; preserve the production paths and copy
-        # rule while assigning fixture ownership to the test process.
-        config = self.runtime / "identity-test.conf"
-        config.write_text((dpu / "nico-local-dpf.tmpfiles.conf").read_text().replace(
-            "0644 root root", f"0644 {os.getuid()} {os.getgid()}"))
-        # Before first-boot provisioning has published identity, tmpfiles must
-        # not fail the boot or invent an identity.
-        subprocess.run([tool, "--root=" + str(guest), "--create", str(config)],
-                       check=True, capture_output=True, text=True)
-        self.assertFalse((guest / "run/udev/nico-local/factory-mac").exists())
-        persistent.write_text(identity)
-        for _ in range(2):
-            subprocess.run([tool, "--root=" + str(guest), "--create",
-                            str(config)], check=True,
-                           capture_output=True, text=True)
-            self.assertEqual((guest / "run/udev/nico-local/factory-mac").read_text(), identity)
-            shutil.rmtree(guest / "run")
-
-    def test_cni_gopath_build_resolves_rehomed_internal_imports(self):
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        source = self.runtime/"source"
-        script = (source/"examples/nico-local-dpf/cni-image/build-linked.sh").read_text()
-        assignments = [line for line in script.splitlines()
-                       if line.startswith(("checkout=", "package="))]
-        self.assertEqual(len(assignments), 2)
-        work = self.runtime/"cni-gopath-test"
-        command = 'work=$1\n' + '\n'.join(assignments) + '\nprintf "%s\\n" "$checkout" "$package"\n'
-        checkout, package = subprocess.check_output(["bash", "-c", command, "bash", str(work)], text=True).splitlines()
-        for name in ["examples/nico-local-dpf/src/ovs-cni", "internal/diagnostic"]:
-            shutil.copytree(source/name, Path(checkout)/name)
-        # The unlinked entrypoint has the same internal imports and needs no
-        # network/vendor downloads. Target the Linux DPU even on a macOS test host.
-        # The live build checks the linked variant.
-        result = subprocess.run(["go", "build", "-buildvcs=false", "-o", str(work/"ovs"), package],
-            env={**os.environ, "GOPATH":str(work/"gopath"), "GO111MODULE":"off", "GOWORK":"off", "GOPROXY":"off", "GOOS":"linux", "GOARCH":"arm64", "CGO_ENABLED":"0"},
-            text=True, capture_output=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        example = self.runtime/"source/examples/nico-local-dpf"
+        stack = yaml.safe_load((example/"vm.yaml").read_text())
+        for number in range(1, 4):
+            self.assertEqual(stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"],
+                             f"02:00:00:{number:02x}:00:02")
+            for name, suffix in [("nic-client", ""), ("nic-fabric-b", "b")]:
+                self.assertEqual(stack["vms"][f"nico-local-dpf-dpu-{number}"]["devices"][name]["network"],
+                                 f"nico-local-dpf-uplink-{number}{suffix}")
+        for retired in ("src/flint", "src/host-link", "src/vf-link", "src/ovsdb-proxy", "src/hbn-chart", "src/ovs-cni", "cni-image/build-linked.sh"):
+            self.assertFalse((example/retired).exists(), retired)
+        self.assertTrue((example/"cni-image/export-stock.sh").is_file())
+        native = json.loads((self.runtime/"native-doca-spec.json").read_text())
+        self.assertEqual(native, yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"])
 
     def test_devices_compile_against_dante_embedded_sdk(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -326,7 +340,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
                     (net/name/"address").write_text(nic["mac"] + "\n")
                     discovery.append(f'00:{slot:02x}.0) echo {name};;')
                 secondary = next(nic["mac"] for nic in vm["nics"]
-                                 if nic["network"] == f"nico-local-dpf-uplink-{number}b")
+                                 if nic["network"] == f"nico-local-dpf-boot-isolated-{number}b")
                 (work/"serial").write_text(vm["smbios"]["serial"] + "\n")
                 environment = work/"environment"
                 runner = work/"setup.sh"
@@ -521,8 +535,10 @@ else: sys.exit(99)
                 for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
                 vm=runtime/"vm"
                 vm.write_text("#!/bin/sh\nexit 0\n");vm.chmod(0o755)
-                (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
+                (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport DANTE_DPF_RUNTIME="{runtime}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
                 (adapter/"networks.sh").write_text("exit 0\n")
+                for name in ("routed-services.py", "k8s_state.py"):
+                    (adapter/name).write_text("pass\n")
                 shutil.copyfile(SNAPSHOT/"dante/setup.sh",adapter/"setup.sh")
                 (adapter/"setup-functions.sh").write_text(f'example_dir="{example}"\ncluster=cluster\nnamespace=dpf\n'+
                     ''.join(name+'() { :; }\n' for name in ["host_kube","verify_runtime_cluster_artifacts","ensure_multus_crd","configure_flannel_interface"]))
@@ -555,12 +571,16 @@ else: sys.exit(99)
                 (runtime/"cni/cni-cluster.ref").write_text("registry/cni:immutable\n")
                 (adapter/"setup.sh").write_text("exit 99\n")
                 (adapter/"wait.sh").write_text(f'exit {outcome}\n')
+                (adapter/"routed-services.py").write_text(
+                    f'from pathlib import Path\nassert Path("{runtime}/verify-dpf.sh.called").exists()\n'
+                    f'Path("{runtime}/admin-routes.called").touch()\n')
                 for name in ["verify-dpf.sh","verify.sh"]:
                     path=example/name
                     path.write_text(f'#!/bin/sh\ntouch "{runtime}/{name}.called"\n');path.chmod(0o755)
                 result=subprocess.run(["bash",str(TASKS/"vms/exercise_nico_machine_flow/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"provisioned").exists(),outcome==0)
+                self.assertEqual((runtime/"admin-routes.called").exists(),outcome==0)
                 for name in ["verify-dpf.sh","verify.sh"]:self.assertEqual((runtime/(name+".called")).exists(),outcome==0)
 
     def test_dpu_cloud_init_routes_preserve_identity_validation(self):
@@ -995,7 +1015,7 @@ elif tool=='vm':
                     .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
                     .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
                 for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
-                             "examples/nico-local-dpf/src/hbn-chart/tools/publish.sh",
+                             "examples/nico-local-dpf/src/dpu-hardware-chart/tools/publish.sh",
                              "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
                     (source/name).write_text("#!/bin/sh\nexit 0\n")
                 # This test observes architecture routing; cache transport has a
@@ -1231,9 +1251,8 @@ preserved = "yes"
         core = module("core_values")
         rendered = core.modeled_site(self.site(), self.config, "a"*64)
         result = tomllib.loads(rendered)
-        chart=yaml.safe_load((SNAPSHOT/"examples/nico-local-dpf/src/hbn-chart/Chart.yaml").read_text())
-        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_chart"],chart["name"])
-        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_version"],chart["version"])
+        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_chart"],"doca-hbn")
+        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_version"],"3.4.0")
         self.assertEqual(result["dpf"]["services"]["fmds"]["extra_helm_values"]["podSecurityContext"],{"runAsUser":0,"runAsGroup":0})
         self.assertEqual(result["unrelated"]["preserved"],"yes")
         self.assertEqual(result["pools"]["lo-ip"]["ranges"][0]["start"],"10.120.0.240")

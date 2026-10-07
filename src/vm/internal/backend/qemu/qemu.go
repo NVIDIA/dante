@@ -177,8 +177,8 @@ func (b *Backend) StartWithBootGate(ctx context.Context, machine domain.Machine,
 }
 
 func (b *Backend) start(ctx context.Context, machine domain.Machine, attachment domain.NetworkAttachment, options backend.StartOptions, commit func(context.Context) error) (_ *domain.Runtime, returnErr error) {
-	if machine.PendingMediaBoot != nil {
-		if err := bootselection.ValidateMedia(machine, *machine.PendingMediaBoot); err != nil {
+	if bootOption(machine).Media != nil {
+		if err := bootselection.ValidateMedia(machine, *bootOption(machine).Media); err != nil {
 			return nil, err
 		}
 		if commit == nil {
@@ -207,15 +207,22 @@ func (b *Backend) start(ctx context.Context, machine domain.Machine, attachment 
 		if result != nil {
 			identity = domain.ProcessIdentity{PID: result.PID, StartTime: result.ProcessStartTime, HostBootID: result.HostBootID}
 		}
-		if machine.PendingMediaBoot == nil && result != nil && identity.Complete() {
-			observed, observeErr := observedRuntimeState(ctx, client, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
-			if observeErr == nil && observed == toolqemu.RuntimeRunning {
+		if bootOption(machine).Media == nil && result != nil && identity.Complete() {
+			state, observeErr := observedRuntimeState(ctx, client, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
+			if observeErr == nil && state == toolqemu.RuntimeRunning {
 				started = true
 				return result, nil
 			}
 			err = errors.Join(err, observeErr)
 		}
 		return nil, startDiagnostic(machine, err)
+	}
+	state, observeErr := observedRuntimeState(ctx, client, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
+	if observeErr != nil {
+		return nil, startDiagnostic(machine, observeErr)
+	}
+	if state != toolqemu.RuntimeRunning {
+		return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine launch has not begun executing", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "observed execution state", Value: string(state)}}}
 	}
 	started = true
 	return result, nil
@@ -262,13 +269,13 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 		CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, HugetlbBacked: machine.HugetlbBacked, MaxNICSlots: machine.MaxNICSlots, DiskPath: diskPath, ConfigDrivePath: machine.ConfigDrivePath,
 		// Lifecycle selects the request for this launch, including a reserved
 		// restart. The image default was already seeded at machine creation.
-		BootOnceNetwork: machine.PendingBootOnceNetwork, VsockCID: machine.VsockCID,
+		BootOnceNetwork: bootOption(machine).Source == domain.BootNetwork, BootPersistent: machine.BootIntent != nil && machine.BootIntent.Lifetime == domain.BootPersistent, VsockCID: machine.VsockCID,
 		GuestAgent: registeredProvider(machine, "guest-agent"), WaitForCloudInit: options.WaitForCloudInit,
 		Accelerator: options.Accelerator,
 		AllowEgress: attachment.AllowEgress,
 	}
-	if machine.PendingMediaBoot != nil {
-		request.BootOnceVolumeID = machine.PendingMediaBoot.MediaID
+	if bootOption(machine).Media != nil {
+		request.BootOnceVolumeID = bootOption(machine).Media.MediaID
 		request.BootOnceNetwork = false
 	}
 	if machine.Runtime != nil {
@@ -349,7 +356,7 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 				networkRequired = true
 			}
 		}
-		request.Devices = append(request.Devices, toolqemu.NativeDevice{NetworkFile: uplink, NetworkRequired: networkRequired, PCIAddress: attached.PCIAddress, Daemon: daemon, Filesystem: attached.Descriptor.Filesystem, FilesystemDirectory: options.DeviceFilesystems[attached.DeviceID], Library: attached.Library, Interface: attached.Descriptor.Ports[attached.Port], Configuration: configuration})
+		request.Devices = append(request.Devices, toolqemu.NativeDevice{Parameters: attached.Parameters, NetworkFile: uplink, NetworkRequired: networkRequired, PCIAddress: attached.PCIAddress, Daemon: daemon, Filesystem: attached.Descriptor.Filesystem, FilesystemDirectory: options.DeviceFilesystems[attached.DeviceID], Library: attached.Library, Interface: attached.Descriptor.Ports[attached.Port], Configuration: configuration})
 	}
 	for _, attached := range machine.Volumes {
 		serial := domain.VolumeSerial(attached.VolumeID)
@@ -543,18 +550,6 @@ func (b *Backend) Alive(ctx context.Context, machine domain.Machine) (bool, erro
 		return false, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine process cannot be inspected", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: err}
 	}
 	return observation.State != toolqemu.RuntimeStopped, nil
-}
-
-func (b *Backend) RuntimeExecuting(ctx context.Context, machine domain.Machine) (bool, error) {
-	target, err := runtimeTarget(machine)
-	if err != nil {
-		return false, err
-	}
-	observed, err := observedRuntimeState(ctx, b.tool(), target)
-	if err != nil {
-		return false, controlDiagnostic(machine, err, ctx)
-	}
-	return observed == toolqemu.RuntimeRunning, nil
 }
 
 func (b *Backend) RuntimeIdentity(ctx context.Context, machine domain.Machine) (domain.ProcessIdentity, bool, error) {
@@ -840,4 +835,85 @@ func registeredProvider(machine domain.Machine, provider string) bool {
 	}
 	return machine.Probes.Readiness != nil && machine.Probes.Readiness.Provider == provider ||
 		machine.Probes.Health != nil && machine.Probes.Health.Provider == provider
+}
+
+func (b *Backend) ObserveBoot(ctx context.Context, machine domain.Machine) (backend.BootObservation, error) {
+	identity, alive, err := b.RuntimeIdentity(ctx, machine)
+	if err != nil {
+		return backend.BootObservation{}, err
+	}
+	if !alive {
+		present, err := b.RuntimeLaunchPresent(ctx, machine)
+		if err != nil {
+			return backend.BootObservation{}, err
+		}
+		if present {
+			return backend.BootObservation{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine launch has not published its process identity", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}}
+		}
+		return backend.BootObservation{State: backend.BootAbsent}, nil
+	}
+	if !identity.Complete() {
+		return backend.BootObservation{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "boot runtime process identity is incomplete"}
+	}
+	exact := machine
+	exact.Runtime = cloneBootRuntime(machine.Runtime, identity)
+	target, err := runtimeTarget(exact)
+	if err != nil {
+		return backend.BootObservation{}, err
+	}
+	observer, ok := b.tool().(toolqemu.RuntimeStateObserver)
+	if !ok {
+		return backend.BootObservation{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "boot runtime execution cannot be observed"}
+	}
+	state, err := observer.RuntimeState(ctx, target)
+	if err != nil {
+		return backend.BootObservation{}, controlDiagnostic(machine, err, ctx)
+	}
+	switch state {
+	case toolqemu.RuntimeRunning:
+		return backend.BootObservation{State: backend.BootExecuting, Identity: identity}, nil
+	case toolqemu.RuntimePaused:
+		return backend.BootObservation{State: backend.BootPaused, Identity: identity}, nil
+	default:
+		return backend.BootObservation{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "boot runtime changed during observation"}
+	}
+}
+
+func cloneBootRuntime(runtime *domain.Runtime, identity domain.ProcessIdentity) *domain.Runtime {
+	result := *runtime
+	result.PID, result.ProcessStartTime, result.HostBootID = identity.PID, identity.StartTime, identity.HostBootID
+	return &result
+}
+
+func (b *Backend) ResumeBoot(ctx context.Context, machine domain.Machine, options backend.StartOptions, gate func(context.Context) error) error {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return err
+	}
+	finisher, ok := b.tool().(interface {
+		FinishStart(context.Context, toolqemu.StartRequest, toolqemu.Runtime) error
+	})
+	if !ok {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "paused boot setup cannot be resumed"}
+	}
+	attachment := domain.NetworkAttachment{NamespacePID: machine.Runtime.NamespacePID, AllowEgress: machine.AllowEgress}
+	for _, nic := range machine.Runtime.NICs {
+		attachment.NICs = append(attachment.NICs, domain.NICAttachment{AttachmentID: nic.AttachmentID, Slot: nic.Slot, NetworkID: nic.NetworkID, Tap: nic.Tap, NamespacePID: nic.NamespacePID})
+	}
+	request := startRequest(machine, attachment, options)
+	request.BeforeGuestStart = gate
+	if err := finisher.FinishStart(ctx, request, target.Runtime); err != nil {
+		return controlDiagnostic(machine, err, ctx)
+	}
+	return nil
+}
+
+func bootOption(machine domain.Machine) domain.BootOption {
+	if machine.BootIntent != nil {
+		return machine.BootIntent.Option
+	}
+	if machine.BootSetting != nil {
+		return machine.BootSetting.Option
+	}
+	return domain.BootOption{Source: domain.BootDisk}
 }

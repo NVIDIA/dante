@@ -86,7 +86,7 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 
 func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, error) {
 	dpf := conf.DPF
-	req := prepareConfig{BMC: conf.BMC, MFTARM64PackagePath: dpf.MFTARM64PackagePath, MFTHostPackagePath: dpf.MFTHostPackagePath, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
+	req := prepareConfig{BMC: conf.BMC, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
 		Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
 	if install := prior.InstallNicoVmPrereqs; install != nil {
@@ -126,8 +126,6 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 
 type prepareConfig struct {
 	BMC                   nico_vm.BMCSourceConfig `json:"bmc"`
-	MFTARM64PackagePath   string                  `json:"mft_arm64_package_path"`
-	MFTHostPackagePath    string                  `json:"mft_host_package_path"`
 	WorkingDirectory      string                  `json:"working_directory"`
 	SourcePath            string                  `json:"source_path"`
 	KubeconfigPath        string                  `json:"kubeconfig_path"`
@@ -172,7 +170,7 @@ func normalizePrepareConfig(req prepareConfig) (prepareConfig, error) {
 			return prepareConfig{}, err
 		}
 	}
-	for name, value := range map[string]string{"dpf.mft_arm64_package_path": req.MFTARM64PackagePath, "dpf.mft_host_package_path": req.MFTHostPackagePath, "dpf.scout_binary_path": req.ScoutBinaryPath, "dpf.cni_artifacts_directory": req.CNIArtifactsDirectory} {
+	for name, value := range map[string]string{"dpf.scout_binary_path": req.ScoutBinaryPath, "dpf.cni_artifacts_directory": req.CNIArtifactsDirectory} {
 		if value != "" {
 			if err := nico_vm.ValidatePath(name, value); err != nil {
 				return prepareConfig{}, err

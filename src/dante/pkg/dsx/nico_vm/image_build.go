@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico_vm
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
+	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
+	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
+)
+
+// BuildVMImages builds the embedded native DPF disks without creating a lab or
+// compiling container images. Published BMC inputs are mandatory.
+func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, error) {
+	result := vmtypes.ImageBuildResult{}
+	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
+		return result, err
+	}
+	for name, value := range map[string]string{"source_path": req.SourcePath, "vm_binary_path": req.VMBinaryPath, "scout_binary_path": req.ScoutBinaryPath} {
+		if value == "" {
+			return result, fmt.Errorf("%s is required", name)
+		}
+		if err := ValidatePath(name, value); err != nil {
+			return result, err
+		}
+	}
+	if !req.ImageRegistry.Enabled() {
+		return result, fmt.Errorf("image_registry is required; containers must be pulled")
+	}
+	if !strings.Contains(req.Registry, "/") || strings.Contains(req.Registry, "://") || req.ImageTag == "" {
+		return result, fmt.Errorf("registry/repository prefix and image_tag are required")
+	}
+	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
+	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
+	if danteexec.DefaultExecMode == "dry-run" {
+		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild})
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
+		return result, fmt.Errorf("native DPF image build requires a Linux ARM64 runner")
+	}
+	if err := imagecache.AuthenticateLocal(req.ImageRegistry); err != nil {
+		return result, err
+	}
+	archive, digest, err := DPFArchive()
+	if err != nil {
+		return result, err
+	}
+	snapshot := filepath.Join(req.WorkingDirectory, "dpf/snapshots", digest)
+	stage := danteexec.Command("bash", "-c", StageArchiveCommand(snapshot))
+	stage.Stdin = bytes.NewReader(archive)
+	stage.Stdout = os.Stdout
+	stage.Stderr = os.Stderr
+	if err = stage.Run(); err != nil {
+		return result, err
+	}
+	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": "1.0.0", "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": "", "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
+	encoded, err := json.Marshal(config)
+	if err != nil {
+		return result, err
+	}
+	env, err := DPFImageCacheEnvironment(req.ImageRegistry, "")
+	if err != nil {
+		return result, err
+	}
+	env["DANTE_DPF_CONFIG"] = string(encoded)
+	env["DANTE_VM_ARTIFACT_REGISTRY"] = ""
+	env["DANTE_VM_ARTIFACT_PUBLISH"] = "false"
+	env["DANTE_DPF_VM_IMAGES_ONLY"] = "true"
+	env["DANTE_VM_IMAGE_REBUILD"] = strconv.FormatBool(req.Rebuild == nil || *req.Rebuild)
+	daemonSetup := ""
+	if req.SetupDaemon != nil && *req.SetupDaemon {
+		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))
+	}
+	script := fmt.Sprintf(`set -euo pipefail
+export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
+working=%s
+runtime="$working/dpf/runtime"
+snapshot=%s
+[[ ! -L "$working/dpf" && ! -L "$runtime" ]] || exit 1
+mkdir -p "$working/dpf" "$working/bin"
+exec 9>"$working/dpf/lifecycle.lock"
+flock -n 9
+[[ ! -e "$runtime" || ( -f "$runtime/.dante-owned" && ! -L "$runtime/.dante-owned" && $(cat "$runtime/.dante-owned") == "$runtime" ) ]] || { echo 'refusing unowned VM build workspace' >&2; exit 1; }
+mkdir -p "$runtime"
+printf '%%s\n' "$runtime" >"$runtime/.dante-owned"
+vm_source=%s
+if ! cmp -s "$vm_source" "$working/bin/vm"; then
+  staged_vm=$(mktemp "$working/bin/.vm.XXXXXXXX")
+  trap 'rm -f -- "$staged_vm"' EXIT
+  install -m 0755 "$vm_source" "$staged_vm"
+  mv -f -- "$staged_vm" "$working/bin/vm"
+  trap - EXIT
+fi
+test -x %s
+%s
+python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot"
+source "$runtime/environment"
+export DANTE_DPF_RUNTIME="$runtime"
+bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
+bash "$runtime/source/dante/build.sh"
+`, shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
+	cmd := danteexec.Command("bash", "-c", script)
+	cmd.Env = os.Environ()
+	for key, value := range env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err = cmd.Run(); err != nil {
+		return result, err
+	}
+	result.Complete = true
+	return result, nil
+}

@@ -10,12 +10,11 @@ import (
 	"strings"
 )
 
-// The linked CNI compiles the pinned upstream archive, example adapter and
-// diagnostic package. Its build recipe also fixes the toolchain and ARM64 base.
+// The stock CNI identity includes its pinned vendor image and export recipe.
 // Keep unrelated VM outputs and mutable runtime state out of this identity.
 func dpfCNIInputDigest(source, adapter fs.FS) (string, error) {
 	h := sha256.New()
-	_, _ = fmt.Fprint(h, "dante-linked-ovs-cni-v1\x00linux/arm64\x00")
+	_, _ = fmt.Fprint(h, "dante-stock-ovs-cni-v1\x00linux/arm64\x00")
 	add := func(root fs.FS, name string) error {
 		content, err := fs.ReadFile(root, name)
 		if err != nil {
@@ -25,7 +24,7 @@ func dpfCNIInputDigest(source, adapter fs.FS) (string, error) {
 		_, _ = h.Write(content)
 		return nil
 	}
-	for _, directory := range []string{"examples/nico-local-dpf/src/ovs-cni", "examples/nico-local-dpf/cni-image", "internal/diagnostic"} {
+	for _, directory := range []string{"examples/nico-local-dpf/cni-image"} {
 		files := 0
 		err := fs.WalkDir(source, directory, func(name string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -47,16 +46,8 @@ func dpfCNIInputDigest(source, adapter fs.FS) (string, error) {
 			return "", fmt.Errorf("DPF CNI build input directory is empty: %s", directory)
 		}
 	}
-	for _, name := range []string{"go.mod.txt", "go.sum.txt"} {
-		if err := add(source, name); err != nil {
-			return "", err
-		}
-	}
-	// These transformations produce the copied build workspace from the snapshot.
-	for _, name := range []string{"assets/adapter/configure.py", "assets/adapter/configure-helpers.py"} {
-		if err := add(adapter, name); err != nil {
-			return "", err
-		}
+	if err := add(adapter, "assets/adapter/image-cache.sh"); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
