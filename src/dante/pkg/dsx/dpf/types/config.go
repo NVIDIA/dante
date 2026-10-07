@@ -33,8 +33,8 @@ type BuildResult struct {
 type Release struct {
 	Name        string   `yaml:"name" helptext:"Helm release name"`
 	Namespace   string   `yaml:"namespace" default:"dpf-operator-system" helptext:"Target namespace"`
-	Chart       string   `yaml:"chart" helptext:"Published OCI chart reference or absolute packaged tgz path"`
-	Version     string   `yaml:"version" helptext:"Required pinned chart version"`
+	Chart       string   `yaml:"chart" helptext:"Published OCI reference, HTTPS tgz URL, or absolute packaged tgz path"`
+	Version     string   `yaml:"version" helptext:"Required pinned chart version; accepts an upstream v prefix"`
 	ValuesFiles []string `yaml:"values_files" helptext:"Absolute values file paths on the deployment host"`
 }
 

@@ -42,8 +42,8 @@ Each `releases` entry accepts:
 | --- | --- | --- |
 | `name` | required | Unique release name within its namespace. |
 | `namespace` | `dpf-operator-system` | Namespace, created by Helm when needed. |
-| `chart` | required | Published `oci://` chart reference or absolute packaged `.tgz` path. Source chart directories are rejected. |
-| `version` | required | Pinned complete SemVer, also checked against the package metadata. |
+| `chart` | required | Published `oci://` chart reference, HTTPS `.tgz` URL, or absolute packaged `.tgz` path. Source chart directories are rejected. |
+| `version` | required | Pinned complete SemVer (optional upstream `v` prefix), also checked exactly against the package metadata. |
 | `values_files` | `[]` | Absolute paths to values files on the execution host. |
 
 ## Example
@@ -78,3 +78,26 @@ Results list releases and manifests. `complete` means the Helm releases passed
 their waits and the manifests were applied; it does not assert that DPU hardware
 provisioning has finished. Dry-run records actions without accessing the host
 or cluster and leaves `complete` false.
+
+## Published NVIDIA operator chart
+
+The published operator chart can be consumed directly, preserving its upstream
+version spelling:
+
+```yaml
+releases:
+  - name: dpf-operator
+    namespace: dpf-operator-system
+    chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+    version: v26.4.0
+```
+
+Install its prerequisite releases earlier in the list. On a fresh Kamaji
+installation, avoid the default datastore/webhook bootstrap cycle by initially
+setting `defaultDatastoreName: ""` and `kamaji-etcd.datastore.enabled: false` in
+Kamaji's values. Include the prepared default DataStore resource in `manifests`
+so DANTE applies it after Kamaji is ready. A subsequent deployment can set
+`defaultDatastoreName: default`, keeping the DataStore managed through the
+manifest. This requires no temporary relaxation of webhook failure policies.
+Use the actual cluster storage class and scheduling configuration in the
+prerequisite values files.
