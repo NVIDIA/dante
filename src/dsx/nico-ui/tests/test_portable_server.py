@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import threading
@@ -189,6 +190,32 @@ class PortableServerTests(unittest.TestCase):
         settings = portable.Settings({**self.env, "NICO_CLIENT_SECRET": "", "NICO_CLIENT_SECRET_FILE": str(path)}, self.bundle)
         self.assertEqual(settings.secret, "file-secret")
 
+    def test_simple_vm_settings_and_multisite_override(self):
+        settings = {**self.env, "NICO_SITE_ID": "site-a", "NICO_VM_COMMAND": "/opt/demo/vm",
+                    "NICO_VM_MODE": "ssh", "NICO_VM_HOST": "operator@vm-host", "NICO_VM_PROXY_JUMP": "hop1,hop2"}
+        remote = portable.Settings(settings, self.bundle)
+        self.assertEqual(remote.ssh_access, {"site-a": {"mode": "ssh", "host": "operator@vm-host", "vmCommand": "/opt/demo/vm", "proxyJump": "hop1,hop2"}})
+        local = portable.Settings({**settings, "NICO_VM_MODE": "local"}, self.bundle)
+        self.assertEqual(local.ssh_access, {"site-a": {"mode": "local", "vmCommand": "/opt/demo/vm"}})
+        self.assertTrue(local.terminal_enabled)
+        disabled = portable.Settings({**settings, "NICO_VM_MODE": "off"}, self.bundle)
+        self.assertFalse(disabled.ssh_access)
+        self.assertFalse(disabled.terminal_enabled)
+        mapping = {"other-site": {"mode": "local", "vmCommand": "/other/vm"}}
+        override = portable.Settings({**settings, "NICO_SSH_ACCESS_JSON": json.dumps(mapping)}, self.bundle)
+        self.assertEqual(override.ssh_access, mapping)
+        for change in ({"NICO_SITE_ID": ""}, {"NICO_VM_MODE": "auto"}, {"NICO_VM_HOST": ""}):
+            with self.subTest(change=change), self.assertRaises(portable.ConfigurationError):
+                portable.Settings({**settings, **change}, self.bundle)
+
+    def test_example_lists_every_supported_environment_setting(self):
+        source = "\n".join((ROOT / "portable" / name).read_text() for name in ("server.py", "install-codex-plugin.py"))
+        names = set(re.findall(r'(?:env.get|required)\("((?:NICO_|DSX_|CODEX_)[A-Z_]+)"', source)) | {"NICO_PYTHON"}
+        example = (ROOT / "portable/demo.env.example").read_text()
+        assignments = set(re.findall(r"^([A-Z_]+)=", example, re.MULTILINE))
+        self.assertEqual(names - assignments, set(), "Add every new option to demo.env.example")
+        subprocess.run(["bash", "-n", str(ROOT / "portable/demo.env.example")], check=True, capture_output=True)
+
     def test_packaged_zip_runs_outside_repository_and_rebuild_is_reproducible(self):
         # Freshly regenerate assets twice, with no npm packages or DANTE executable.
         output = self.bundle / "demo.zip"
@@ -200,6 +227,8 @@ class PortableServerTests(unittest.TestCase):
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
             self.assertIn("dsx-demo/web/onboarding-bulk.js", names)
+            self.assertEqual(archive.read("dsx-demo/demo.env"), (ROOT / "portable/demo.env.example").read_bytes())
+            self.assertEqual(archive.getinfo("dsx-demo/demo.env").external_attr >> 16 & 0o777, 0o600)
             self.assertNotIn("dsx-demo/.env", names)
             self.assertNotIn("dsx-demo/dante", names)
             self.assertTrue(archive.getinfo("dsx-demo/run.sh").external_attr >> 16 & 0o111)
@@ -226,6 +255,22 @@ class PortableServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("token acquisition OK", result.stdout)
         self.assertNotIn(self.env["NICO_CLIENT_SECRET"], result.stdout + result.stderr)
+        # No-argument launch discovers demo.env beside the script, regardless of
+        # cwd or stale exports. Relative secret paths follow the config file.
+        (extracted / "client-secret").write_text(self.env["NICO_CLIENT_SECRET"])
+        file_env = {**self.env, "NICO_CLIENT_SECRET": "", "NICO_CLIENT_SECRET_FILE": "./client-secret"}
+        (extracted / "demo.env").write_text("\n".join(f"{name}={shlex.quote(value)}" for name, value in file_env.items()) + "\n")
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), "--check"], cwd=self.bundle,
+                                env={"PATH": str(tools), "NICO_TOKEN_URL": "http://invalid.invalid/token",
+                                     "NICO_VM_MODE": "local", "NICO_PYTHON": "/missing/python"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.backend.token_requests[-1]["client_secret"], [self.env["NICO_CLIENT_SECRET"]])
+        (extracted / "demo.env").unlink()
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), "--check"], cwd=self.bundle,
+                                env={"PATH": str(tools), **self.env}, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing configuration", result.stderr)
 
 
 if __name__ == "__main__":

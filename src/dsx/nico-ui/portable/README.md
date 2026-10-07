@@ -6,24 +6,33 @@ SPDX-License-Identifier: Apache-2.0
 # DSX demo
 
 Extract the zip and open a terminal in `dsx-demo/`. Requires **Bash and Python
-3.9+** on Linux or macOS (Windows: WSL). No DANTE, Docker, Node or pip install.
+3.10+** on Linux or macOS (Windows: WSL). No DANTE, Docker, Node or pip install.
 
 ## Run the web app
 
+Edit **`demo.env`** in the extracted directory. It contains every supported
+setting, with comments and defaults:
+
+- Set the NICo REST URL, token URL, organization, client ID, and one secret source.
+- For instance terminals, set `NICO_SITE_ID` and the VM helper path.
+  Set `NICO_VM_MODE=local` when running on the VM host, or `ssh` with
+  `NICO_VM_HOST=user@host` when running elsewhere. Leave `off` to skip terminals.
+
 ```bash
-cp demo.env.example ../demo.env
+bash run.sh --check
+bash run.sh
 ```
 
-Edit `../demo.env`: set the NICo REST URL, token URL, organization, client ID,
-and path to a file containing your service-account secret. The demo computer
-must be able to reach both endpoints; start your SSH tunnel if needed.
+Open **http://127.0.0.1:8080/nico-ui/** (or your configured port). Stop with Ctrl+C.
+For a shell, open **Tenant → Instances → Terminal**. VM names come from NICo.
+Remote mode uses OpenSSH; connect once from a normal terminal to trust the host
+key. The demo computer must already be able to reach the API and token URLs.
+The server handles tokens. The zip contains no deployment credentials.
 
-```bash
-bash run.sh ../demo.env
-```
-
-Open **http://127.0.0.1:8080/nico-ui/**. Stop with Ctrl+C.
-The server handles tokens. Credentials are not included in the zip.
+No shell exports or JavaScript edits are needed. `demo.env.example` is a clean
+copy of the template. To keep your configuration outside the bundle, pass its
+path: `bash run.sh /path/to/demo.env`. Relative local paths resolve beside that
+file. On upgrades, extract to a fresh directory and reuse your existing env file.
 
 ## Install the Codex plugin
 
@@ -32,6 +41,10 @@ With a recent **Codex CLI** installed and `codex` on PATH:
 ```bash
 bash install-codex-plugin.sh
 ```
+
+The installer reads the same **`demo.env`**, including `CODEX_HOME`,
+`DSX_CODEX_BIN`, and `NICO_PYTHON`. For an external config, run
+`bash install-codex-plugin.sh /path/to/demo.env`.
 
 Start a **new Codex task**, use `$nico-connect` to set up your deployment, then
 `$dsx-demo` to open the demo picker. The installer keeps the plugin under

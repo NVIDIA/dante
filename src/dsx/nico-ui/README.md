@@ -456,15 +456,19 @@ Build a standalone zip from the current web client, runtime and DSX Codex plugin
 ```
 
 This rebuilds `dist/` each time and writes `src/dsx/artifacts/dsx-demo-installer.zip` plus
-a SHA-256 checksum. Extract it on the demo computer, configure the endpoint,
-organization and existing service-account credentials in a private environment
-file, then run `bash run.sh /absolute/path/to/demo.env` inside the extracted
-`dsx-demo` directory. Open the printed localhost URL. The demo computer needs only
-Bash and Python 3.9+: no DANTE, Go, Node, Docker or repository checkout.
+a SHA-256 checksum. Extract it on the demo computer, edit the included
+`demo.env` (all endpoint, identity, terminal and installer settings), then run
+`bash run.sh` inside the extracted `dsx-demo` directory. Both launchers read the
+same file automatically; pass `/absolute/path/to/demo.env` to use an external copy. Open the printed localhost URL. The demo computer needs only
+Bash and Python 3.10+: no DANTE, Go, Node, Docker or repository checkout.
 
-The Python standard-library server supplies the static site, a same-origin NICo
+The Python server supplies the static site, a same-origin NICo
 REST proxy, and server-side token acquisition/renewal. Credentials are excluded
 from the zip and browser config. Per-site Copy SSH profiles remain dynamic.
+The portable server also supports browser terminals using a local VM helper or
+system SSH to a remote VM host, with no DANTE dependency. See the
+[terminal configuration](portable/CONFIGURATION.md#browser-terminal-remote-or-local-vm-host)
+for both modes and environment variables.
 Kubernetes workload status is disabled. Run `bash install-codex-plugin.sh` to
 install the bundled plugin using an existing Codex CLI. Its persistent source
 lives under `CODEX_HOME`; Codex handles marketplace registration and the cache.

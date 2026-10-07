@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -62,6 +63,10 @@ class CodexInstallerTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive) as archive:
             archive.extractall(self.root / "extracted")
         self.bundle = self.root / "extracted/dsx-demo"
+        # The installer now reads the shared config, not ambient app settings.
+        # Keep every real CLI operation isolated to this test's Codex profile.
+        (self.bundle / "demo.env").write_text(
+            "CODEX_HOME=" + shlex.quote(str(self.profile)) + "\nDSX_CODEX_BIN=" + shlex.quote(CODEX) + "\n")
 
     def tearDown(self):
         self.tmp.cleanup()

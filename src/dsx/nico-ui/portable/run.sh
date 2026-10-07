@@ -6,17 +6,16 @@ set +x
 
 bundle_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${1:-}" == "--help" ]]; then
-  printf '%s\n' 'Usage: bash run.sh [trusted-environment-file] [--check]' \
-    'Required: NICO_REST_URL, NICO_ORGANIZATION, NICO_TOKEN_URL, NICO_CLIENT_ID,' \
-    '          NICO_CLIENT_SECRET or NICO_CLIENT_SECRET_FILE.' \
-    'See README.md and demo.env.example. Runtime: Bash and Python 3.9+ only.'
+  printf '%s\n' 'Usage: bash run.sh [path/to/demo.env] [--check]' \
+    'Defaults to demo.env beside run.sh. Configure all settings in that file.' \
+    'See README.md and demo.env.example. Runtime: Bash and Python 3.10+.'
   exit 0
 fi
+config_file="$bundle_dir/demo.env"
 if [[ $# -gt 0 && "$1" != --* ]]; then
-  # This is an explicitly selected, trusted shell file, not downloaded config.
-  set -a
-  source "$1"
-  set +a
+  config_file="$1"
   shift
 fi
+source "$bundle_dir/demo-env.sh"
+load_demo_env "$config_file"
 exec "${NICO_PYTHON:-python3}" -B "$bundle_dir/server.py" "$@"

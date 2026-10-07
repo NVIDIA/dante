@@ -199,7 +199,8 @@
   // names are arguments, never shell syntax; never fall back to a guest hostname.
   function buildInstanceSSHCommand(instance, machines, accessBySite) {
     const access = accessBySite?.[instance?.siteId];
-    if (!access || typeof access.host !== "string" || !access.host || /^-|[\s\0]/.test(access.host)) return "";
+    if (!access || ![undefined, "ssh", "local"].includes(access.mode)) return "";
+    if (access.mode !== "local" && (typeof access.host !== "string" || !access.host || /^-|[\s\0]/.test(access.host))) return "";
     const machine = machines.find((item) => item.id === instance.machineId && item.siteId === instance.siteId && !item.expectedOnly);
     const name = machine?.registration?.name;
     if (typeof name !== "string" || !name.trim() || /^-|[\r\n\0]/.test(name)) return "";
@@ -209,6 +210,7 @@
     if (typeof helper !== "string" || typeof jump !== "string" || /[\r\n\0]/.test(helper + jump)) return "";
     const word = (value) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\"'\"'")}'`;
     const remote = [helper, "shell", name].map(word).join(" ");
+    if (access.mode === "local") return remote;
     return ["ssh", "-t", ...(jump ? ["-J", jump] : []), access.host, remote].map(word).join(" ");
   }
 
@@ -1586,18 +1588,28 @@
     return buildInstanceSSHCommand(instance, infrastructureMachines(), runtime.sshAccess);
   }
 
+  function instanceTerminalAvailable(instance) {
+    return runtime.terminalEnabled === true && runtime.serverAuthEnabled === true
+      && Boolean(window.NICO_TERMINAL) && Boolean(instanceSSHCommand(instance));
+  }
+
+  function instanceShellLabel(instance) {
+    return runtime.sshAccess?.[instance.siteId]?.mode === "local" ? "shell" : "SSH";
+  }
+
   async function copyInstanceSSHCommand(instance, trigger) {
     const command = instanceSSHCommand(instance);
+    const label = instanceShellLabel(instance);
     if (!command) return;
     try {
       await navigator.clipboard.writeText(command);
-      showToast("SSH command copied", `Paste into your terminal to connect to ${instance.name || instance.id}.`);
+      showToast(`${label === "shell" ? "Shell" : label} command copied`, `Paste into your terminal to connect to ${instance.name || instance.id}.`);
     } catch {
       if (!trigger.isConnected) return;
       const dialog = document.createElement("dialog");
       dialog.className = "modal-card ssh-command-dialog";
       dialog.setAttribute("aria-labelledby", "ssh-command-title");
-      dialog.innerHTML = `<div class="modal-head"><h2 id="ssh-command-title">SSH · ${escapeHTML(instance.name || instance.id)}</h2></div><div class="modal-body"><p>Copy this command and run it in your terminal.</p><label class="form-field"><span>SSH command</span><textarea class="form-textarea mono" rows="3" readonly>${escapeHTML(command)}</textarea></label></div><div class="modal-actions"><button type="button" class="button">Close</button></div>`;
+      dialog.innerHTML = `<div class="modal-head"><h2 id="ssh-command-title">${label === "shell" ? "Shell" : label} · ${escapeHTML(instance.name || instance.id)}</h2></div><div class="modal-body"><p>Copy this command and run it in your terminal.</p><label class="form-field"><span>${label === "shell" ? "Shell" : label} command</span><textarea class="form-textarea mono" rows="3" readonly>${escapeHTML(command)}</textarea></label></div><div class="modal-actions"><button type="button" class="button">Close</button></div>`;
       document.body.append(dialog);
       dialog.querySelector("button").addEventListener("click", () => dialog.close());
       dialog.addEventListener("close", () => { dialog.remove(); trigger.focus(); });
@@ -1616,7 +1628,7 @@
       const machine = machines.get(instance.machineId) || byId("machines", instance.machineId);
       return {
         attrs: detailAttributes("instance", instance.id),
-        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.displayName || machine?.hostname || machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned", machine?.controllerMachineId || instance.machineId), ...(showActions ? [`<div class="instance-row-actions">${instanceSSHCommand(instance) ? `<button class="button button-small" data-instance-ssh-copy="${escapeHTML(instance.id)}" aria-label="${escapeHTML(`Copy SSH command for ${instance.name || instance.id}`)}">${icon("i-terminal")}Copy SSH</button>` : ""}${canMutate("instance", "delete", instance) ? workflowButton(`Delete ${instance.name || instance.id}`, "release-instance", { id: instance.id, icon: "i-trash", iconOnly: true, className: "button button-icon-danger" }) : ""}</div>`] : [])]
+        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.displayName || machine?.hostname || machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned", machine?.controllerMachineId || instance.machineId), ...(showActions ? [`<div class="instance-row-actions">${instanceTerminalAvailable(instance) ? `<button class="button button-small" data-instance-terminal="${escapeHTML(instance.id)}" aria-label="${escapeHTML(`Open terminal for ${instance.name || instance.id}`)}">${icon("i-terminal")}Terminal</button>` : ""}${instanceSSHCommand(instance) ? `<button class="button button-small" data-instance-ssh-copy="${escapeHTML(instance.id)}" aria-label="${escapeHTML(`Copy ${instanceShellLabel(instance)} command for ${instance.name || instance.id}`)}">${icon("i-terminal")}Copy ${instanceShellLabel(instance)}</button>` : ""}${canMutate("instance", "delete", instance) ? workflowButton(`Delete ${instance.name || instance.id}`, "release-instance", { id: instance.id, icon: "i-trash", iconOnly: true, className: "button button-icon-danger" }) : ""}</div>`] : [])]
       };
     });
     const launchAllowed = canMutate("instance", "create");
@@ -5300,6 +5312,11 @@
   }
 
   function bindPageEvents() {
+    document.querySelectorAll("[data-instance-terminal]").forEach((button) => button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const instance = byId("instances", button.dataset.instanceTerminal);
+      if (instanceTerminalAvailable(instance)) window.NICO_TERMINAL.open(instance, runtime);
+    }));
     document.querySelector("[data-bulk-onboarding]")?.addEventListener("click", () => { void runBulkOnboarding(); });
     document.querySelector("[data-bulk-launch]")?.addEventListener("click", () => { void launchBulkInstance(); });
     document.querySelectorAll("[data-instance-ssh-copy]").forEach((button) => button.addEventListener("click", (event) => {

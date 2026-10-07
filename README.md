@@ -191,6 +191,15 @@ DANTE is licensed under the [Apache License 2.0](LICENSE). Third-party
 components and separately licensed files are documented in
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).
 
+The browser terminal bundles MIT-licensed xterm.js and its fit addon. Their licenses
+are in [the UI vendor directory](src/dsx/nico-ui/vendor/xterm-LICENSE) and
+[addon-fit-LICENSE](src/dsx/nico-ui/vendor/addon-fit-LICENSE), with identical
+[xterm.js](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/xterm-LICENSE) and
+[fit addon](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/addon-fit-LICENSE)
+licenses beside the embedded copies. The portable server also bundles
+MIT-licensed [wsproto](src/dsx/nico-ui/portable/vendor/wsproto/LICENSE) and
+[h11](src/dsx/nico-ui/portable/vendor/h11/LICENSE).
+
 The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
 [Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside
 this repository.

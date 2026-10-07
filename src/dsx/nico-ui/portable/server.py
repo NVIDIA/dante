@@ -4,7 +4,7 @@
 
 """Local NICo demo server: static assets, fixed REST proxy and renewable auth.
 
-Uses only the Python standard library. No repository or DANTE imports.
+Uses the standard library and bundled WebSocket libraries. No DANTE imports.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import mimetypes
 import os
 from pathlib import Path
 import socket
+import signal
 import ssl
 import sys
 import threading
@@ -23,6 +24,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
+
+if sys.version_info < (3, 10):
+    sys.exit("NICo UI requires Python 3.10 or newer.")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import terminal
 
 
 PROXY_PATH = "/proxy/nico-rest/"
@@ -85,19 +91,30 @@ class Settings:
         except ValueError:
             raise ConfigurationError("NICO_UI_PORT must be 1–65535; NICO_REQUEST_TIMEOUT must be 0–300 seconds") from None
         try:
-            self.ssh_access = json.loads(env.get("NICO_SSH_ACCESS_JSON", "{}"))
-            if not isinstance(self.ssh_access, dict):
-                raise ValueError()
-            for site, access in self.ssh_access.items():
-                if not site.strip() or not isinstance(access, dict) or set(access) - {"host", "vmCommand", "proxyJump"}:
-                    raise ValueError()
-                if not all(isinstance(value, str) and not any(c in value for c in "\r\n\0") for value in access.values()):
-                    raise ValueError()
-                host = access.get("host", "")
-                if not host or host.startswith("-") or any(c.isspace() for c in host):
-                    raise ValueError()
+            self.ssh_access = terminal.profiles(env.get("NICO_SSH_ACCESS_JSON", "{}"))
         except (ValueError, TypeError):
-            raise ConfigurationError("NICO_SSH_ACCESS_JSON must map site IDs to host, optional vmCommand and proxyJump strings") from None
+            raise ConfigurationError("NICO_SSH_ACCESS_JSON requires per-site SSH profiles (host, optional vmCommand/proxyJump) or local profiles (mode: local, optional vmCommand)") from None
+        # Flat fields cover the usual single-site booth setup. Keep the existing
+        # JSON map as an explicit advanced override for multiple sites.
+        if not self.ssh_access:
+            mode = env.get("NICO_VM_MODE", "off")
+            if mode not in ("off", "local", "ssh"):
+                raise ConfigurationError("Set NICO_VM_MODE to off, local or ssh in demo.env")
+            if mode != "off":
+                site = required("NICO_SITE_ID")
+                profile = {"mode": mode, "vmCommand": env.get("NICO_VM_COMMAND", "vm")}
+                if mode == "ssh":
+                    profile["host"] = required("NICO_VM_HOST")
+                    if env.get("NICO_VM_PROXY_JUMP"):
+                        profile["proxyJump"] = env["NICO_VM_PROXY_JUMP"]
+                try:
+                    self.ssh_access = terminal.profiles(json.dumps({site: profile}))
+                except ValueError:
+                    raise ConfigurationError("Check NICO_VM_COMMAND, NICO_VM_HOST and NICO_VM_PROXY_JUMP in demo.env") from None
+        enabled = env.get("NICO_TERMINAL_ENABLED", "true").lower()
+        if enabled not in ("true", "false"):
+            raise ConfigurationError("NICO_TERMINAL_ENABLED must be true or false")
+        self.terminal_enabled = enabled == "true" and bool(self.ssh_access)
         try:
             self.tls = ssl.create_default_context(cafile=env.get("NICO_CA_FILE") or None)
         except (OSError, ssl.SSLError):
@@ -106,7 +123,8 @@ class Settings:
     def public_config(self):
         return {"dataMode": "live", "organization": self.organization,
                 "nicoApiBasePath": PROXY_PATH, "kubernetesStatusEnabled": False,
-                "serverAuthEnabled": True, "sshAccess": self.ssh_access}
+                "serverAuthEnabled": True, "sshAccess": self.ssh_access,
+                "terminalEnabled": self.terminal_enabled, "terminalPath": "/terminal"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -170,10 +188,38 @@ class DemoServer(ThreadingHTTPServer):
         self.settings = settings
         self.tokens = TokenProvider(settings)
         self.http = opener(settings)
+        self.terminals = terminal.Sessions()
         super().__init__(address or ("127.0.0.1", settings.port), Handler)
+
+    def server_close(self):
+        self.terminals.close()
+        super().server_close()
+
+    def nico_get(self, relative):
+        """Read authoritative inventory using the same renewable server identity."""
+        url = self.settings.rest_url + "v2/org/" + quote(self.settings.organization, safe="") + "/nico/" + relative
+        for attempt in range(2):
+            try:
+                token = self.tokens.get()
+                request = Request(url, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+                with self.http.open(request, timeout=self.settings.timeout) as response:
+                    data = response.read(8 * 1024 * 1024 + 1)
+                    if len(data) > 8 * 1024 * 1024:
+                        raise ValueError()
+                    return json.loads(data), response.headers
+            except HTTPError as error:
+                error.close()
+                if error.code == 401 and attempt == 0:
+                    self.tokens.invalidate(token)
+                    continue
+                raise terminal.TerminalError(f"NICo inventory returned HTTP {error.code}. Refresh the UI and check the configured account's access.") from None
+            except (UpstreamError, URLError, OSError, ValueError, http.client.HTTPException):
+                raise terminal.TerminalError("Cannot verify the instance in NICo. Check API connectivity and credentials.") from None
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Do not prefetch bytes after the HTTP headers: they belong to the WebSocket.
+    rbufsize = 0
     server_version = "NICoDemo"
     sys_version = ""
 
@@ -241,6 +287,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(400, "Invalid request path.")
             elif parsed.path.startswith(PROXY_PATH):
                 self.proxy(parsed)
+            elif parsed.path == "/terminal":
+                terminal.serve(self)
             elif self.command not in ("GET", "HEAD"):
                 self.error(405, "This route is read-only.")
             elif parsed.path in ("/config.js", "/nico-ui/config.js"):
@@ -334,6 +382,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    def stop(signum, frame):
+        raise KeyboardInterrupt()
+
+    signal.signal(signal.SIGTERM, stop)
     parser = argparse.ArgumentParser(description="Serve the standalone NICo demo on localhost. Configure with environment variables; see README.md.")
     parser.add_argument("--check", action="store_true", help="validate configuration and acquire a token without starting the server")
     args = parser.parse_args()
@@ -359,6 +411,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.version_info < (3, 9):
-        sys.exit("NICo UI requires Python 3.9 or newer.")
     sys.exit(main())
