@@ -20,7 +20,10 @@ func prerequisitesEnvironment(config types.Config) map[string]string {
 		environment[key] = value
 	}
 	if config.DPF.Enabled != nil && *config.DPF.Enabled {
-		environment["NICO_SKIP_DPF"] = "false"
+		// Standalone deploy-dpf may already own the operator and tenant cluster.
+		if environment["NICO_SKIP_DPF"] == "" {
+			environment["NICO_SKIP_DPF"] = "false"
+		}
 		if config.DPF.DPUInterface != "" {
 			environment["NICO_DPF_DPU_INTERFACE"] = config.DPF.DPUInterface
 		}

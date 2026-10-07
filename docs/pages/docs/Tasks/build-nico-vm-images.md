@@ -64,3 +64,7 @@ device to its prepared package digest and removes VM image recipes, so
 The `deployment_stack_path` result identifies this file. Deployment checks that
 it still matches the original stack before activating the lab. Older workspaces
 without this file need another explicit artifact build before deployment.
+
+The DSX image publication action includes this task in `images-publish-all`.
+See the [full build bundle](../../../../ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
+for runner prerequisites, task order, and publication scope.

@@ -145,7 +145,7 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	assert.Equal(t, deploy.InstallNicoVmPrereqs.RemoteVMBinaryPath, "")
 	assert.Equal(t, deploy.InstallNicoVmPrereqs.RemoteVMSourcePath, "")
 
-	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["deploy-nico-dpf"]), []string{"deploy-nico"})
+	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["deploy-nico-dpf"]), []string{"deploy-dpf", "deploy-nico"})
 	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["destroy-nico-dpf"]), []string{"destroy-nico"})
 	// With the DPF and VM lifecycles selected, deploy-nico runs
 	// install-nico-vm-prereqs and prepare-nico-dpf before

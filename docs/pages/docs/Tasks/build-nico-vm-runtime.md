@@ -48,3 +48,7 @@ Results include `working_directory`, `deployment_stack_path`, `receipt_path`, an
 Preparation checks it before configuring the host. A missing or changed artifact
 fails without rebuilding. Dry-run validates configuration and records the action
 without creating directories or running tools.
+
+The DSX image publication action includes this task in `images-publish-all`.
+See the [full build bundle](../../../../ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
+for runner prerequisites, task order, and publication scope.

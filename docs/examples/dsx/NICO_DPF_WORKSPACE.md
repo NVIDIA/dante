@@ -210,3 +210,23 @@ For local dry-run validation, use a copy of each generated YAML with
 `global.visualizer.enabled: true`, and `tofu.iac_directory` set to the absolute
 path of this checkout's `iac` directory. Dry-run checks stage/result flow; live
 DPF readiness requires deployment on the selected target.
+
+
+### Standalone DPF deployment
+
+The DPF profile runs `deploy-dpf` before `deploy-nico`, including in the
+combined deploy/destroy workflow. Normal non-DPF profiles are unchanged.
+`deploy-dpf` uses the existing MicroK8s kubeconfig and the pinned published
+DPF operator chart. Before deployment, install DPF's prerequisite controllers
+(cert-manager, Kamaji, Argo CD, maintenance-operator, and NFD) and prepare
+`/home/<remote-user>/nico/dpf/operator-values.yaml` and
+`/home/<remote-user>/nico/dpf/cluster.yaml` on the target. The latter contains
+the site's DPFOperatorConfig and DPUCluster resources. These are site inputs;
+the template does not infer network interfaces or cluster VIPs. The task's
+`releases` list can also install the prerequisite charts in order; see
+[deploy-dpf](../../pages/docs/Tasks/deploy-dpf.md).
+
+NICo prerequisites set `NICO_SKIP_DPF: "true"` to retain the standalone task's
+operator and cluster configuration. Simulation-specific DPU OS and RShim
+adaptations remain in the VM deployment layer. The full-stack templates also
+require MicroK8s and these DPF inputs before their first deployment task.

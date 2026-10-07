@@ -145,3 +145,35 @@ see the pinned
 [image publication guide](https://github.com/NVIDIA/dante/blob/5a2c377e92e2640dba4f1160e5addc67a7f493c0/docs/pages/docs/Tasks/publish-dsx-images.md)
 and
 [chart publication guide](https://github.com/NVIDIA/dante/blob/28fab190e66a9f0614bfe0c2443de660d5f1c465/docs/pages/docs/Tasks/publish-dsx-charts.md).
+
+
+## Full DPF and VM build bundle
+
+`images-publish-all` runs the normal container publication profiles, then the
+standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
+
+1. `build-dpf` builds and publishes DPF service containers/charts and Scout.
+2. `build-nico-vm-images` consumes that Scout output and published BMC inputs.
+3. `build-nico-vm-runtime` prepares installer media and runtime artifacts.
+4. `publish-nico-vm-images` publishes the resulting VM images.
+
+The runner must be native ARM64 with usable KVM and vhost-vsock, passwordless
+sudo, a user systemd session, QEMU/ARM firmware, Packer, and an ARM64 compiler.
+Use a dedicated prepared runner without running VM workloads: the image build
+configures its user VM daemon. Full publication fails its preflight before
+container publication when required devices/tools are absent. The generic CPU
+runner selection is not a guarantee of virtualization support; select a runner
+with these capabilities. No build is dispatched by editing this workflow.
+
+Inventory and targeted container-only publication workflows remain unchanged.
+The default publisher source is `dev`, which includes the standalone tasks;
+set `source_ref` to a reviewed full commit when a reproducible pin is required.
+Old publisher revisions lacking the bundle command fail explicitly. Internal
+artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
+The NICo source remains pinned to a full commit and is shared by both builds.
+
+`reports/build-bundle.json` records completed tasks and the first failure.
+The batch command invokes the same DANTE task implementations, with their
+configuration overrides and client dry-run behavior. It exits after the
+finite build; interactive workspace Visualizer/block-on-exit defaults remain
+in YAML. The action does not deploy the built VM fleet.
