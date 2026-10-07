@@ -38,6 +38,15 @@ final verdict:
   suppressing raw tool output or ignoring new findings outside these exact
   cases.
 
+## Consume Published NGC Bundles
+
+When a user asks to use images, charts, or artifacts from an NGC bundle tag
+(for example, `bundle-1.0.3`), follow the repository-shared
+[`use-ngc-bundle`](src/skills/dsx/use-ngc-bundle/SKILL.md) skill. Preserve the
+requested tag exactly and resolve the completed bundle manifest before
+configuring a workspace. Use its exact references and compatible source inputs;
+do not guess component tags from suffixes or substring matches.
+
 ## Workflow Runtime Defaults
 
 - Stable runtime behavior MUST be configured in the workspace YAML rather than

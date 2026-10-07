@@ -96,7 +96,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			return Runtime{}, errors.Join(err, closeStore())
 		}
 		deviceService.Packages = devicePackages
-		devicePackages.Cache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish}
+		devicePackages.Cache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish, Tag: config.ArtifactTag}
 		mediaResourceService := vmmedia.NewService(store)
 		resourceService := newMachineResources(store, dependencies.Disk, dependencies.Backend, networkManager, config, deviceService, dependencies.QEMUVersion, firmwarePackages, mediaResourceService, scope.Emit)
 		var recovery lifecycle.Recovery = resourceService
@@ -131,7 +131,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 		imageResourceService.Capturer, _ = dependencies.Backend.(vmimage.DiskCapturer)
 		registryCredentials := ociregistry.NewCredentialService()
 		registryTransfer := ociregistry.NewTransferService(store.Dir(), imageResourceService, config)
-		imageResourceService.ArtifactCache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish}
+		imageResourceService.ArtifactCache = artifactcache.Config{Repository: config.ArtifactRegistry, Publish: config.ArtifactPublish, Tag: config.ArtifactTag}
 		imageResourceService.RegistryCache = ociregistry.NewImageBuildCache(registryTransfer)
 		networkResourceService := network.NewNetworkService(store, networkManager)
 		volumeResourceService := vmvolume.NewService(store)

@@ -26,6 +26,7 @@ type VMDConfig struct {
 	DefaultImageRegistry         string        `json:"default_image_registry,omitempty"`
 	ArtifactRegistry             string        `json:"artifact_registry,omitempty"`
 	ArtifactPublish              bool          `json:"artifact_publish,omitempty"`
+	ArtifactTag                  string        `json:"artifact_tag,omitempty"`
 	RequestTimeout               time.Duration `json:"request_timeout"`
 	ActionTimeout                time.Duration `json:"action_timeout"`
 	ReconciliationTimeout        time.Duration `json:"reconciliation_timeout"`
@@ -86,7 +87,7 @@ func Default() VMDConfig {
 // Validate rejects incomplete snapshots and budgets that escape their owning
 // action or request ceiling.
 func (c VMDConfig) Validate() error {
-	if err := (artifactcache.Config{Repository: c.ArtifactRegistry, Publish: c.ArtifactPublish}).Validate(); err != nil {
+	if err := (artifactcache.Config{Repository: c.ArtifactRegistry, Publish: c.ArtifactPublish, Tag: c.ArtifactTag}).Validate(); err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "artifact cache configuration is invalid", Cause: err}
 	}
 	if !c.LogLevel.Valid() {

@@ -17,7 +17,7 @@ operation is requested.
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `working_directory` | required | Existing, inactive, owned `build-nico-vm-images` workspace on the runner. |
-| `image_registry` | global registry | Published PXE builder source; `nico-dpf-pxe-builder` selects its override. Includes shared registry fields `repository`, `tag`, `images`, and `artifact_publish`; publication is disabled for this task. |
+| `image_registry` | global registry | Published PXE builder source; `nico-dpf-pxe-builder` selects its override. Includes shared registry fields `repository`, `tag`, `images`, `artifact_tag`, and `artifact_publish`; publication is disabled for this task. |
 
 ```yaml
 global:
@@ -50,5 +50,5 @@ fails without rebuilding. Dry-run validates configuration and records the action
 without creating directories or running tools.
 
 The DSX image publication action includes this task in `images-publish-all`.
-See the [full build bundle](../../../../ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
+See the [full build bundle](https://github.com/NVIDIA/dante/blob/dev/ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
 for runner prerequisites, task order, and publication scope.

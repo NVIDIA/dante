@@ -14,9 +14,8 @@ dispatching a run. The workflow branch supplies the Actions configuration and
 runner setup scripts.
 
 The publication implementation is checked out separately at `source_ref`. The
-image workflow defaults to `5a2c377e92e2640dba4f1160e5addc67a7f493c0`, which
-runs large NICo build scripts from private temporary files to avoid the OS
-command-argument size limit. The chart workflow defaults to
+image workflow on `dev` defaults to `dev`, including its standalone VM build
+tasks. The chart workflow defaults to
 `28fab190e66a9f0614bfe0c2443de660d5f1c465`. These revisions supply the Go commands,
 catalogs, source pins, and example workspaces. Keeping that checkout separate
 allows the same workflow definitions to run from both `main` and `dev` without
@@ -151,6 +150,41 @@ see the pinned
 and
 [chart publication guide](https://github.com/NVIDIA/dante/blob/28fab190e66a9f0614bfe0c2443de660d5f1c465/docs/pages/docs/Tasks/publish-dsx-charts.md).
 
+## Full DPF and VM build bundle
+
+The individual image workflow's `images-publish-all` runs the normal container publication profiles, then the
+standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
+
+1. `build-dpf` builds and publishes DPF service containers/charts and Scout.
+2. `build-nico-vm-images` consumes that Scout output and published BMC inputs.
+3. `build-nico-vm-runtime` prepares installer media and runtime artifacts.
+4. `publish-nico-vm-images` publishes the resulting VM images.
+
+The runner must be native ARM64 with usable KVM and vhost-vsock, passwordless
+sudo, a user systemd session, QEMU/ARM firmware, Packer, and an ARM64 compiler.
+Use a dedicated prepared runner without running VM workloads: the image build
+configures its user VM daemon. Full publication fails its preflight before
+container publication when required devices/tools are absent. The generic CPU
+runner selection is not a guarantee of virtualization support; select a runner
+with these capabilities. No build is dispatched by editing this workflow.
+
+Inventory and targeted container-only publication workflows remain unchanged.
+The default publisher source is `dev`, which includes the standalone tasks;
+set `source_ref` to a reviewed full commit when a reproducible pin is required.
+Old publisher revisions lacking the bundle command fail explicitly. Internal
+artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
+The NICo source remains pinned to a full commit and is shared by both builds.
+
+`reports/build-bundle.json` records completed tasks and the first failure.
+The batch command invokes the same DANTE task implementations, with their
+configuration overrides and client dry-run behavior. It exits after the
+finite build; interactive workspace Visualizer/block-on-exit defaults remain
+in YAML. The action does not deploy the built VM fleet.
+
+The consolidated workflow below uses its own portable vmctl jobs on shared
+CPU runners. Its image job skips this separate full VM build and its KVM
+preflight; provisioned scenario disks remain excluded from that tagged bundle.
+
 ## Consolidated bundle publication
 
 **Dante DSX bundle publication** (`dante-dsx-bundle.yml`) gathers all configured
@@ -160,14 +194,30 @@ versions, builds missing artifacts, then publishes verified aliases under the
 requested bundle tag. The existing individual image and chart workflows remain
 available.
 
-The workflow definition and CI tooling belong on `main`. `source_ref` defaults
-to `dev` and is resolved once before any build; every job checks out that exact
-commit. This does not merge the application changes from `dev` into `main`.
+The workflow is registered on `main`, but the selected workflow branch supplies
+its CI tooling. Use `dev` after this integration merges so its current helper,
+device and firmware handling is included. `source_ref` independently selects
+the source to build; it defaults to `dev` and is resolved to one exact commit
+for every job. Running the workflow from `main` still uses `main`'s tooling,
+even when `source_ref` is `dev`.
 
 ```bash
-gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=dev -f tag=demo-20261006
 ```
+
+Before merging, select `ggallagher/publication-workflow-integration` for both
+the workflow branch and `source_ref` to test this branch's tooling and source.
+Use a new bundle tag when changing either input.
+
+If an older run fails with `examples/nico-local-dpf/src/flint: No such file or
+directory`, its workflow tooling still requires a helper removed from newer
+publisher sources. The current builder discovers helpers from the verified
+source catalog and builds the shared `nico-flint` shim. Start a new **Run
+workflow** from the branch containing this fix; **Re-run failed jobs** retains
+the original workflow commit. Use a fresh tag because the previous reservation
+belongs to the old source/tooling pair. Existing canonical build artifacts can
+still be reused by the new run.
 
 | Input | Default | Behavior |
 | --- | --- | --- |
@@ -177,7 +227,7 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
-| `timeout_minutes` | `120` | Timeout for each build job, 1–1440 minutes. |
+| `timeout_minutes` | `600` | Timeout for each build job, 1–1440 minutes. |
 
 Use the same secrets and source access described above. Each runner must have
 passwordless sudo and enough disk space for its builds. Registry credentials
@@ -203,17 +253,24 @@ The bundle contains:
   `1.2.3-demo-20261006+source.abc`. Vendored dependencies inside parent packages
   retain their original versions and constraints. Charts are repackaged
   deterministically and a conflicting existing name/version fails the run.
-- Native vmctl device packages for amd64 and ARM64; all cataloged Go helpers,
-  including `mlx5-control` and `mlx5-backend`, for both guest architectures;
-  the matching native `vm` and `vm-library` executables; and native QEMU
-  runtimes including the firmware shipped in the QEMU installation. These use
-  vmctl's original content-addressed cache keys plus suffixed OCI aliases.
+- Native vmctl device packages for amd64 and ARM64: legacy `mlx5` and
+  `power_reset_controller`, plus `mlx5-direct` and `mlx5-uefi` when present in
+  the selected source. These newer mlx5 variants embed the source's pinned
+  iPXE ARM64 option ROM, which is also published separately with its license
+  and source/checksum provenance. This ROM supports ARM64 guests; building its
+  device package on amd64 does not add x86 EFI support.
+- The selected source's DPF Go helpers and shared vmctl helpers, including
+  `mlx5-control` and `mlx5-backend`, for both guest architectures; the matching
+  native `vm` and `vm-library` executables; and native QEMU runtimes including
+  the firmware shipped in the QEMU installation. These and the device/ROM
+  packages use vmctl's original content-addressed cache keys plus suffixed OCI
+  aliases.
 - The five standalone blank-disk recipes: the legacy 128 GiB host and 12 GiB
   DPU disks, the 16 GiB DPF DPU disk, and the 20 GiB DPF host disks for both
   guest architectures. The amd64 job builds these with pinned Packer and QEMU
   disk tools; they do not boot guests or require KVM.
 
-Bootstrapped/scenario guest images, imported boot firmware packages, and
+Bootstrapped/scenario guest images, externally supplied system/board firmware, and
 generated PXE/DPF PXE containers need deployment-specific configuration and
 disk/firmware inputs; some recipes also require KVM/vsock access. The shared
 runner labels alone do not supply those inputs or guarantee those capabilities.
@@ -253,77 +310,89 @@ completed manifest are also uploaded as Actions artifacts.
 
 ### Select a bundle for Dante
 
-Dante's existing registry settings are used to consume the bundle; there is no
-new application-level `bundle_tag` field. Install Python with PyYAML and ORAS,
-and authenticate ORAS/Docker to NGC using your normal credential mechanism.
-Fetch a completed bundle and verify every component tag against its recorded
-digest:
+Dante's registry settings consume the exact references in the completed bundle
+manifest. Keep the requested bundle tag unchanged; individual component tags
+can include versions and build-input hashes. Install Python with PyYAML and
+ORAS, and authenticate ORAS/Docker to NGC using your normal credential
+mechanism. Run the current publication tools from a checkout containing this
+directory, even when the bundle was published from an older source commit.
+Fetch the completed bundle and verify its component digests:
 
 ```bash
-python3 ci/dsx-publication/bundle.py fetch \
-  nvcr.io/0494871591892252/devtech-core demo-20261006 bundle.json
+DANTE_TOOLS="$PWD"
+BUNDLE_REPOSITORY='nvcr.io/0494871591892252/devtech-core'
+BUNDLE_TAG='bundle-1.0.3'
+BUNDLE_MANIFEST='/absolute/path/workspace/bundle.json'
+python3 "$DANTE_TOOLS/ci/dsx-publication/bundle.py" fetch \
+  "$BUNDLE_REPOSITORY" "$BUNDLE_TAG" "$BUNDLE_MANIFEST"
 ```
 
-Use a clean Dante source checkout at `publisher_commit` from `bundle.json`.
-The workspace configurator selects the image profile and explicit top-level
-charts used by that deployment. Chart selections use original catalog versions
-from the manifest, including source build metadata where present. Multiple
-versions of the same chart can exist in a bundle; selecting a version avoids
-substituting the wrong source profile or dependency into a deployment.
-The deployment's upstream source revisions must also match the selected
-profile's `source_revisions` in the manifest. The configurator does not rewrite
-task-specific source pins; different NICo inputs produce different DPF content
-hashes even when the Dante checkout matches.
+Use a separate clean Dante worktree at the manifest's `publisher_commit`,
+preserving your current checkout. Fetch that exact commit first if it is not
+available locally:
 
 ```bash
-python3 ci/dsx-publication/configure-bundle.py bundle.json /path/to/dante.yaml \
-  --source /path/to/pinned-dante --profile ci-nico \
-  --chart vault=0.25.0 --output /path/to/dante-bundle.yaml
+PUBLISHER_COMMIT=$(python3 -c \
+  'import json, sys; print(json.load(open(sys.argv[1]))["publisher_commit"])' \
+  "$BUNDLE_MANIFEST")
+BUNDLE_SOURCE='/absolute/path/pinned-dante'
+git -C "$DANTE_TOOLS" worktree add --detach "$BUNDLE_SOURCE" "$PUBLISHER_COMMIT"
 ```
 
-Select every top-level chart your deployment needs with another `--chart`
-argument (the example selects Vault only), or provide its exact version in the
-input workspace's `global.chart_registry.charts`. This is a selection of the
-deployment's charts, not a new release tag per component. The configurator
-preserves the rest of the workspace, applies the selected image profile's exact
-registry settings and suffixed chart versions, and leaves nested dependencies
-inside their parent packages. It rejects ambiguous/missing selections and a
-source checkout that differs from the bundle. Run your usual Dante workflow
-with the resulting workspace.
+Generate the workspace from that source's templates and run a Dante binary or
+container built from the compatible source. A clean source path does not make
+an unrelated `latest` runtime image compatible. The deployment's upstream
+source revisions must also match the selected profile's `source_revisions`.
+The configurator checks known explicit source pins and does not rewrite them;
+different NICo inputs can produce different DPF content hashes.
 
-The vmctl cache continues resolving artifacts by exact build-input keys in the
-bundle's repository. Host-specific QEMU keys include the host toolchain and
-package inputs: a different deployment host may require a local rebuild.
-Existing Dante registry fallback behavior is unchanged; selection of a bundle
-is not an offline/no-build guarantee.
+For a VM lifecycle, prefer the bundle's published vmctl executable over Dante's
+default bundled executable. Verify the target host is Linux and determine its
+architecture (`x86_64` is `amd64`; `aarch64` is `arm64`). The controller's
+architecture may differ. This example requires a verified ARM64 target:
 
-## Full DPF and VM build bundle
+```bash
+VMCTL_DIRECTORY='/absolute/path/bundle-vmctl'
+python3 "$DANTE_TOOLS/ci/dsx-publication/fetch-vmctl.py" "$BUNDLE_MANIFEST" \
+  --source "$BUNDLE_SOURCE" --architecture arm64 --output "$VMCTL_DIRECTORY"
+```
 
-`images-publish-all` runs the normal container publication profiles, then the
-standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
+The output must be a new directory outside the source checkout. It contains
+`vm`, `vm-library`, and `selection.json`. The fetcher verifies the pinned OCI
+manifest, config, compressed and uncompressed layer hashes, input key,
+executable hashes, and ELF architecture without executing the downloaded files.
 
-1. `build-dpf` builds and publishes DPF service containers/charts and Scout.
-2. `build-nico-vm-images` consumes that Scout output and published BMC inputs.
-3. `build-nico-vm-runtime` prepares installer media and runtime artifacts.
-4. `publish-nico-vm-images` publishes the resulting VM images.
+Select the image profile and top-level charts used by the deployment. A chart
+name alone selects a unique variant compatible with that profile's source
+inputs. Use `NAME=ORIGINAL_VERSION` for an explicit choice, preserving any
+source build metadata. Multiple variants can exist; ambiguous choices fail.
 
-The runner must be native ARM64 with usable KVM and vhost-vsock, passwordless
-sudo, a user systemd session, QEMU/ARM firmware, Packer, and an ARM64 compiler.
-Use a dedicated prepared runner without running VM workloads: the image build
-configures its user VM daemon. Full publication fails its preflight before
-container publication when required devices/tools are absent. The generic CPU
-runner selection is not a guarantee of virtualization support; select a runner
-with these capabilities. No build is dispatched by editing this workflow.
+```bash
+python3 "$DANTE_TOOLS/ci/dsx-publication/configure-bundle.py" \
+  "$BUNDLE_MANIFEST" /absolute/path/workspace/dante.yaml \
+  --source "$BUNDLE_SOURCE" --profile ci-nico \
+  --chart vault --vmctl-directory "$VMCTL_DIRECTORY" \
+  --output /absolute/path/workspace/dante-bundle.yaml
+```
 
-Inventory and targeted container-only publication workflows remain unchanged.
-The default publisher source is `dev`, which includes the standalone tasks;
-set `source_ref` to a reviewed full commit when a reproducible pin is required.
-Old publisher revisions lacking the bundle command fail explicitly. Internal
-artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
-The NICo source remains pinned to a full commit and is shared by both builds.
+The example selects Vault only. Repeat `--chart` for every required top-level
+chart, or use existing explicit versions in
+`global.chart_registry.charts`. Unselected descendants remain vendored in their
+parent chart packages. Keep output beside the input to preserve relative paths;
+for generated multi-file workspaces, apply the selection to every requested
+workflow configuration and retain their canonical names after validation.
 
-`reports/build-bundle.json` records completed tasks and the first failure.
-The batch command invokes the same DANTE task implementations, with their
-configuration overrides and client dry-run behavior. It exits after the
-finite build; interactive workspace Visualizer/block-on-exit defaults remain
-in YAML. The action does not deploy the built VM fleet.
+`--vmctl-directory` is optional. When supplied, the configurator rechecks its
+receipt and file hashes before setting the VM prerequisite task's local binary
+path and expected checksum. If Dante runs in Docker, mount that directory
+read-only at the same absolute path inside the controller container, such as
+`--mount "type=bind,src=$VMCTL_DIRECTORY,dst=$VMCTL_DIRECTORY,readonly"`.
+
+For compatible publisher sources, the configurator also sets
+`image_registry.artifact_tag`, selecting vmctl artifact aliases by their exact
+build-input keys. Older sources that lack this field retain canonical vmctl
+cache lookup, with an explicit warning. Host-specific QEMU keys include host
+toolchain and package inputs, so a different host may still require a build.
+Bundle selection is not an offline or no-build guarantee. The shared
+[`use-ngc-bundle` skill](../../src/skills/dsx/use-ngc-bundle/SKILL.md) guides
+agents through this flow for natural requests naming a bundle tag.
