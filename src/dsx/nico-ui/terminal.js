@@ -5,17 +5,10 @@
   "use strict";
   let active = null;
 
-  function open(instance, config) {
-    active?.close();
-    const previousFocus = document.activeElement;
-    const dialog = document.createElement("dialog");
-    dialog.className = "instance-terminal-dialog";
-    dialog.setAttribute("aria-labelledby", "instance-terminal-title");
-    dialog.innerHTML = `<header class="instance-terminal-header"><div><h2 id="instance-terminal-title"></h2><p role="status" aria-live="polite">Connecting…</p></div><div class="instance-terminal-actions"><button type="button" class="button" data-terminal-reconnect>Reconnect</button><button type="button" class="button" data-terminal-close>Close terminal</button></div></header><div class="instance-terminal-screen"></div><footer>Interactive VM shell · Closing this window disconnects the shell.</footer>`;
-    dialog.querySelector("h2").textContent = `Terminal · ${instance.name || instance.id}`;
-    const status = dialog.querySelector('[role="status"]');
-    const container = dialog.querySelector(".instance-terminal-screen");
-    const reconnect = dialog.querySelector("[data-terminal-reconnect]");
+  function createSession(pane, instance, config, onClose) {
+    const status = pane.querySelector('[role="status"]');
+    const container = pane.querySelector(".instance-terminal-screen");
+    const reconnect = pane.querySelector("[data-terminal-reconnect]");
     let ws = null;
     let term = null;
     let observer = null;
@@ -35,23 +28,17 @@
       term = null;
     }
 
-    function close() {
+    function dispose() {
       if (closed) return;
       closed = true;
       disconnect();
-      dialog.close();
-      dialog.remove();
-      window.removeEventListener("pagehide", close);
-      window.removeEventListener("hashchange", close);
-      if (previousFocus?.isConnected) previousFocus.focus();
-      if (active?.close === close) active = null;
     }
 
     function connect() {
       disconnect();
       const current = generation;
       status.textContent = "Connecting…";
-      dialog.dataset.connection = "connecting";
+      pane.dataset.connection = "connecting";
       reconnect.disabled = true;
       term = new window.Terminal({
         cursorBlink: true, fontSize: 14, fontFamily: 'ui-monospace, "SFMono-Regular", Consolas, monospace',
@@ -64,10 +51,18 @@
       terminal.open(container);
       fit.fit();
       terminal.options.disableStdin = true;
-      const endpoint = new URL(config.terminalPath || "./terminal", window.location.href);
-      if (endpoint.origin !== window.location.origin) throw new Error("Terminal endpoint must be same-origin");
-      endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-      const socket = new WebSocket(endpoint);
+      let socket;
+      try {
+        const endpoint = new URL(config.terminalPath || "./terminal", window.location.href);
+        if (endpoint.origin !== window.location.origin) throw new Error("Terminal endpoint must be same-origin");
+        endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+        socket = new WebSocket(endpoint);
+      } catch {
+        pane.dataset.connection = "error";
+        status.textContent = "Could not connect to the terminal service.";
+        reconnect.disabled = false;
+        return;
+      }
       socket.binaryType = "arraybuffer";
       ws = socket;
       const send = (message) => {
@@ -91,11 +86,10 @@
         try { message = JSON.parse(event.data); } catch { return; }
         status.textContent = message.message || "";
         if (message.type === "ready") {
-          dialog.dataset.connection = "connected";
+          pane.dataset.connection = "connected";
           terminal.options.disableStdin = false;
-          terminal.focus();
         } else if (message.type === "error" || message.type === "exit") {
-          dialog.dataset.connection = message.type === "error" ? "error" : "disconnected";
+          pane.dataset.connection = message.type === "error" ? "error" : "disconnected";
           terminal.options.disableStdin = true;
           reconnect.disabled = false;
         }
@@ -104,32 +98,99 @@
         if (closed || generation !== current) return;
         terminal.options.disableStdin = true;
         reconnect.disabled = false;
-        if (!["error", "disconnected"].includes(dialog.dataset.connection)) {
-          dialog.dataset.connection = "disconnected";
+        if (!["error", "disconnected"].includes(pane.dataset.connection)) {
+          pane.dataset.connection = "disconnected";
           status.textContent = "Disconnected. Reconnect to open a new shell.";
         }
       });
       socket.addEventListener("error", () => {
         if (closed || generation !== current) return;
-        dialog.dataset.connection = "error";
+        pane.dataset.connection = "error";
         status.textContent = "Could not connect to the terminal service.";
         reconnect.disabled = false;
       });
       terminal.onData((data) => {
-        if (dialog.dataset.connection !== "connected") return;
+        if (pane.dataset.connection !== "connected") return;
         // Bound paste frames to the server's message limit, including JSON escaping.
         const points = Array.from(data);
         for (let offset = 0; offset < points.length; offset += 4096) send({ type: "input", data: points.slice(offset, offset + 4096).join("") });
       });
       terminal.onResize(({ cols, rows }) => {
-        if (dialog.dataset.connection === "connected") send({ type: "resize", cols, rows });
+        if (pane.dataset.connection === "connected") send({ type: "resize", cols, rows });
       });
       observer = new ResizeObserver(() => { if (!closed && generation === current) fit.fit(); });
       observer.observe(container);
     }
 
-    dialog.querySelector("[data-terminal-close]").addEventListener("click", close);
-    reconnect.addEventListener("click", connect);
+    pane.querySelector("[data-terminal-close]").addEventListener("click", onClose);
+    reconnect.addEventListener("click", () => { connect(); term?.focus(); });
+    return { connect, dispose, focus: () => term?.focus() };
+  }
+
+  function sessionMarkup(titleId, grid) {
+    const heading = grid ? "h3" : "h2";
+    return `<header class="instance-terminal-header"><div><${heading} id="${titleId}"></${heading}><p role="status" aria-live="polite">Connecting…</p></div><div class="instance-terminal-actions"><button type="button" class="button" data-terminal-reconnect>Reconnect</button><button type="button" class="button" data-terminal-close>Close terminal</button></div></header><div class="instance-terminal-screen"></div>`;
+  }
+
+  function openSessions(instances, config, grid) {
+    const unique = [...new Map(instances.filter((instance) => instance?.id).map((instance) => [instance.id, instance])).values()];
+    if (!unique.length) return;
+    active?.close();
+    const previousFocus = document.activeElement;
+    const dialog = document.createElement("dialog");
+    dialog.className = `instance-terminal-dialog${grid ? " instance-terminal-grid-dialog" : ""}`;
+    dialog.setAttribute("aria-labelledby", "instance-terminal-title");
+    dialog.innerHTML = grid
+      ? `<header class="instance-terminal-header"><div><h2 id="instance-terminal-title">Instance terminals</h2><p data-terminal-count></p></div><div class="instance-terminal-actions"><button type="button" class="button" data-terminal-close-all>Close all terminals</button></div></header><div class="instance-terminal-grid"></div>`
+      : sessionMarkup("instance-terminal-title", false);
+    const footer = document.createElement("footer");
+    footer.textContent = grid ? "Each terminal runs independently · Closing this window disconnects all shells." : "Interactive VM shell · Closing this window disconnects the shell.";
+    dialog.append(footer);
+    const sessions = new Map();
+    let closed = false;
+
+    function close() {
+      if (closed) return;
+      closed = true;
+      sessions.forEach((session) => session.dispose());
+      sessions.clear();
+      dialog.close();
+      dialog.remove();
+      window.removeEventListener("pagehide", close);
+      window.removeEventListener("hashchange", close);
+      if (previousFocus?.isConnected) previousFocus.focus();
+      if (active?.close === close) active = null;
+    }
+
+    function updateCount() {
+      if (!grid) return;
+      dialog.querySelector("[data-terminal-count]").textContent = `${sessions.size} ${sessions.size === 1 ? "terminal" : "terminals"} · Click a terminal to type`;
+      dialog.querySelector(".instance-terminal-grid").classList.toggle("instance-terminal-grid-single", sessions.size === 1);
+    }
+
+    unique.forEach((instance, index) => {
+      const pane = grid ? document.createElement("section") : dialog;
+      const titleId = grid ? `instance-terminal-title-${index}` : "instance-terminal-title";
+      if (grid) {
+        pane.className = "instance-terminal-pane";
+        pane.dataset.instanceId = instance.id;
+        pane.setAttribute("aria-labelledby", titleId);
+        pane.innerHTML = sessionMarkup(titleId, true);
+        dialog.querySelector(".instance-terminal-grid").append(pane);
+      }
+      pane.querySelector(`#${titleId}`).textContent = grid ? instance.name || instance.id : `Terminal · ${instance.name || instance.id}`;
+      const session = createSession(pane, instance, config, () => {
+        if (!grid || sessions.size === 1) return close();
+        session.dispose();
+        sessions.delete(pane);
+        pane.remove();
+        updateCount();
+        sessions.values().next().value.focus();
+      });
+      sessions.set(pane, session);
+    });
+    updateCount();
+    dialog.querySelector("[data-terminal-close-all]")?.addEventListener("click", close);
     // Escape belongs to interactive programs (vim, shells); the explicit close
     // button remains keyboard-accessible through Tab.
     dialog.addEventListener("cancel", (event) => event.preventDefault());
@@ -138,8 +199,14 @@
     document.body.append(dialog);
     dialog.showModal();
     active = { close };
-    connect();
+    sessions.forEach((session) => session.connect());
+    // Focus once. Later connections must not steal input from another pane.
+    sessions.values().next().value.focus();
   }
 
-  window.NICO_TERMINAL = Object.freeze({ open, close: () => active?.close() });
+  window.NICO_TERMINAL = Object.freeze({
+    open: (instance, config) => openSessions([instance], config, false),
+    openAll: (instances, config) => openSessions(instances, config, true),
+    close: () => active?.close()
+  });
 })();

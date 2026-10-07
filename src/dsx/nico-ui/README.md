@@ -469,6 +469,10 @@ The portable server also supports browser terminals using a local VM helper or
 system SSH to a remote VM host, with no DANTE dependency. See the
 [terminal configuration](portable/CONFIGURATION.md#browser-terminal-remote-or-local-vm-host)
 for both modes and environment variables.
+**Open all terminals** in the tenant Instances view opens a responsive grid for
+eligible instances at the selected site, with independent input, reconnect and
+close controls. `NICO_TERMINAL_MAX_SESSIONS` in `demo.env` controls the server's
+session limit (default 16, maximum 64).
 Kubernetes workload status is disabled. Run `bash install-codex-plugin.sh` to
 install the bundled plugin using an existing Codex CLI. Its persistent source
 lives under `CODEX_HOME`; Codex handles marketplace registration and the cache.

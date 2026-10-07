@@ -116,6 +116,12 @@ class Settings:
             raise ConfigurationError("NICO_TERMINAL_ENABLED must be true or false")
         self.terminal_enabled = enabled == "true" and bool(self.ssh_access)
         try:
+            self.terminal_max_sessions = int(env.get("NICO_TERMINAL_MAX_SESSIONS", "16"))
+            if not 1 <= self.terminal_max_sessions <= 64:
+                raise ValueError()
+        except ValueError:
+            raise ConfigurationError("NICO_TERMINAL_MAX_SESSIONS must be an integer from 1 to 64") from None
+        try:
             self.tls = ssl.create_default_context(cafile=env.get("NICO_CA_FILE") or None)
         except (OSError, ssl.SSLError):
             raise ConfigurationError("Cannot load NICO_CA_FILE") from None
@@ -188,7 +194,7 @@ class DemoServer(ThreadingHTTPServer):
         self.settings = settings
         self.tokens = TokenProvider(settings)
         self.http = opener(settings)
-        self.terminals = terminal.Sessions()
+        self.terminals = terminal.Sessions(settings.terminal_max_sessions)
         super().__init__(address or ("127.0.0.1", settings.port), Handler)
 
     def server_close(self):

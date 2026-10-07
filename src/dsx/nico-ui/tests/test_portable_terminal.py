@@ -109,6 +109,7 @@ for line in sys.stdin:
         self.helper.chmod(0o700)
         self.env = {"NICO_REST_URL": "http://127.0.0.1:1/", "NICO_TOKEN_URL": "http://127.0.0.1:1/token",
                     "NICO_ORGANIZATION": "test-org", "NICO_CLIENT_ID": "test-client", "NICO_CLIENT_SECRET": "private",
+                    "NICO_TERMINAL_MAX_SESSIONS": "8",
                     "NICO_SSH_ACCESS_JSON": json.dumps({"site-a": {"mode": "local", "vmCommand": str(self.helper)}})}
         self.server = portable.DemoServer(portable.Settings(self.env, self.root), ("127.0.0.1", 0))
         self.inventory = Inventory()
@@ -250,16 +251,33 @@ for line in sys.stdin:
         self.assertFalse(self.inventory.calls)
 
     def test_session_limit_includes_waiting_connections(self):
-        for _ in range(4):
+        for _ in range(8):
             self.clients.append(Client(self.server))
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port)
-        host = f"127.0.0.1:{self.server.server_port}"
-        conn.request("GET", "/terminal", headers={"Origin": "http://" + host, "Connection": "Upgrade", "Upgrade": "websocket",
-                                                  "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="})
-        response = conn.getresponse()
-        self.assertEqual(response.status, 429)
-        response.read()
-        conn.close()
+        rejected = Client(self.server)
+        self.clients.append(rejected)
+        rejected.until(lambda: any(m["type"] == "error" for m in rejected.messages))
+        error = next(m["message"] for m in rejected.messages if m["type"] == "error")
+        self.assertIn("Terminal limit (8)", error)
+        self.assertIn("NICO_TERMINAL_MAX_SESSIONS in demo.env", error)
+        self.assertFalse(self.inventory.calls)
+        # Closing a pane frees a slot without disturbing the remaining shells.
+        self.clients[0].send(type="disconnect")
+        self.clients[0].until(lambda: any(m["type"] == "close" for m in self.clients[0].messages))
+        replacement = self.client()
+        replacement.until(lambda: any(m["type"] == "ready" for m in replacement.messages))
+        for client in self.clients[1:8]:
+            client.send(type="connect", instanceId="instance-a", cols=80, rows=24)
+            client.until(lambda: b"SECRET:False" in client.output)
+        self.assertEqual(len(self.server.terminals.active), 8)
+
+    def test_session_limit_configuration(self):
+        env = {k: v for k, v in self.env.items() if k != "NICO_TERMINAL_MAX_SESSIONS"}
+        self.assertEqual(portable.Settings(env, self.root).terminal_max_sessions, 16)
+        for value in ("1", "64"):
+            self.assertEqual(portable.Settings({**env, "NICO_TERMINAL_MAX_SESSIONS": value}, self.root).terminal_max_sessions, int(value))
+        for value in ("0", "-1", "65", "1.5", "nan", "", "true"):
+            with self.subTest(value=value), self.assertRaisesRegex(portable.ConfigurationError, "NICO_TERMINAL_MAX_SESSIONS"):
+                portable.Settings({**env, "NICO_TERMINAL_MAX_SESSIONS": value}, self.root)
 
     def test_slow_browser_bounds_output_and_can_resume(self):
         client = self.client()

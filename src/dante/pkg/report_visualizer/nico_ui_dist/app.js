@@ -1633,8 +1633,10 @@
     });
     const launchAllowed = canMutate("instance", "create");
     const batchAction = launchAllowed ? workflowButton("Batch launch", "batch-create-instances", { className: "text-link" }) : "";
+    const terminalAction = instances.some(instanceTerminalAvailable) ? `<button class="button button-small" data-instance-terminals-all>${icon("i-terminal")}Open all terminals</button>` : "";
+    const inventoryActions = `<div class="page-actions">${terminalAction}${batchAction}</div>`;
     return `${pageHeader("Instances", "Provision tenant bare-metal workloads and track OS, network, security, and lifecycle convergence.", launchAllowed ? "Launch instance" : "", "i-plus", launchAllowed ? "create-instance" : "")}
-      ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div class="${showActions ? "instance-inventory-actions" : ""}" data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP", ...(showActions ? ["Actions"] : [])], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, batchAction)}`;
+      ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div class="${showActions ? "instance-inventory-actions" : ""}" data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP", ...(showActions ? ["Actions"] : [])], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, inventoryActions)}`;
   }
 
   function renderNetwork() {
@@ -1953,7 +1955,7 @@
     }
     const focused = document.activeElement;
     const focusState = options.background && focused?.id
-      ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
+      ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd, direction: focused.selectionDirection } : null;
     const scrollTop = main.scrollTop;
     hardware?.unmount();
     window.NICO_SOFTWARE_STACK?.unmount();
@@ -1982,7 +1984,7 @@
       main.scrollTop = scrollTop;
       const replacement = focusState && document.getElementById(focusState.id);
       replacement?.focus({ preventScroll: true });
-      if (typeof focusState?.start === "number") replacement?.setSelectionRange?.(focusState.start, focusState.end);
+      if (typeof focusState?.start === "number") replacement?.setSelectionRange?.(focusState.start, focusState.end, focusState.direction);
     }
     return detailRequest;
   }
@@ -5312,6 +5314,9 @@
   }
 
   function bindPageEvents() {
+    document.querySelector("[data-instance-terminals-all]")?.addEventListener("click", () => {
+      window.NICO_TERMINAL.openAll(scoped("instances").filter(instanceTerminalAvailable), runtime);
+    });
     document.querySelectorAll("[data-instance-terminal]").forEach((button) => button.addEventListener("click", (event) => {
       event.stopPropagation();
       const instance = byId("instances", button.dataset.instanceTerminal);
@@ -5387,7 +5392,9 @@
     const machineSearch = document.getElementById("machine-search-v2");
     const machineStatus = document.getElementById("machine-status-v2");
     const machinePageSize = document.getElementById("machine-page-size");
-    if (machineSearch) machineSearch.addEventListener("input", (event) => { state.machineQuery = event.target.value; state.machinePage = 1; renderCurrentView(); document.getElementById("machine-search-v2")?.focus(); });
+    // Filtering replaces the field; preserve its caret and selection just as
+    // an inventory refresh does, so subsequent input stays at the edit position.
+    if (machineSearch) machineSearch.addEventListener("input", (event) => { state.machineQuery = event.target.value; state.machinePage = 1; renderCurrentView({ background: true }); });
     if (machineStatus) machineStatus.addEventListener("change", (event) => { state.machineStatus = event.target.value; state.machinePage = 1; renderCurrentView(); });
     if (machinePageSize) machinePageSize.addEventListener("change", (event) => { state.machinePageSize = Number(event.target.value); state.machinePage = 1; renderCurrentView(); });
     document.querySelectorAll("[data-machine-page]").forEach((button) => button.addEventListener("click", () => {
@@ -5405,7 +5412,7 @@
     const componentSearch = document.getElementById("component-search");
     const componentState = document.getElementById("component-state");
     const componentNamespace = document.getElementById("component-namespace");
-    if (componentSearch) componentSearch.addEventListener("input", (event) => { state.componentQuery = event.target.value; renderCurrentView(); document.getElementById("component-search")?.focus(); });
+    if (componentSearch) componentSearch.addEventListener("input", (event) => { state.componentQuery = event.target.value; renderCurrentView({ background: true }); });
     if (componentState) componentState.addEventListener("change", (event) => { state.componentState = event.target.value; renderCurrentView(); });
     if (componentNamespace) componentNamespace.addEventListener("change", (event) => { state.componentNamespace = event.target.value; renderCurrentView(); });
   }

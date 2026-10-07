@@ -184,14 +184,15 @@ class Process:
 
 
 class Sessions:
-    def __init__(self):
+    def __init__(self, limit):
+        self.limit = limit
         self.lock = threading.Lock()
         self.active = {}
         self.stopping = False
 
     def add(self, connection):
         with self.lock:
-            if self.stopping or len(self.active) >= 4:
+            if self.stopping or len(self.active) >= self.limit:
                 return False
             self.active[connection] = None
             return True
@@ -239,7 +240,15 @@ def serve(handler):
         handler.error(400, "Invalid WebSocket upgrade.")
         return
     if not server.terminals.add(connection):
-        handler.error(429, "Four terminals are already open. Close one and retry.")
+        # Complete the upgrade so the browser can display the reason; the
+        # WebSocket API hides HTTP error bodies when an upgrade is rejected.
+        handler.close_connection = True
+        try:
+            connection.sendall(handshake + ws.send(TextMessage(data=json.dumps({
+                "type": "error", "message": f"Terminal limit ({server.terminals.limit}) reached. Close a terminal and reconnect, or raise NICO_TERMINAL_MAX_SESSIONS in demo.env and restart the server."
+            }))) + ws.send(CloseConnection(code=1008)))
+        except OSError:
+            pass
         return
     handler.close_connection = True
     process = None

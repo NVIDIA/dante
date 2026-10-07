@@ -10,6 +10,44 @@ async function tick(page) {
   await page.clock.fastForward(15001);
 }
 
+for (const [view, selector] of [["machines", "#machine-search-v2"], ["platform", "#component-search"]]) {
+  test(`${view} filter preserves typing order and caret when editing the query`, async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "provider");
+    await navigateTo(page, view);
+    const search = page.locator(selector);
+    await search.click();
+    // Send real keystrokes: fill() bypasses the per-character rerenders.
+    await page.keyboard.type("hello");
+    await expect(search).toHaveValue("hello");
+    await expect(search).toBeFocused();
+    expect(await search.evaluate((element) => element.selectionStart)).toBe(5);
+
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("XYZ");
+    await expect(search).toHaveValue("heXYZllo");
+    expect(await search.evaluate((element) => element.selectionStart)).toBe(5);
+
+    await search.evaluate((element) => element.setSelectionRange(2, 5, "backward"));
+    await page.keyboard.insertText("QQ");
+    await expect(search).toHaveValue("heQQllo");
+    await page.keyboard.press("Backspace");
+    await expect(search).toHaveValue("heQllo");
+    await page.keyboard.press("Delete");
+    await expect(search).toHaveValue("heQlo");
+    expect(await search.evaluate((element) => [element.selectionStart, element.selectionEnd])).toEqual([3, 3]);
+
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(search).toHaveValue("");
+    await page.keyboard.type("machine");
+    await expect(search).toHaveValue("machine");
+    if (view === "machines") await expect(resource(page, "machine", "machine-a")).toBeVisible();
+    expect(nicoApi.requests.filter((request) => request.method !== "GET")).toHaveLength(0);
+  });
+}
+
 test("background refresh reconciles external creates, updates and deletes and an open drawer", async ({ page, nicoApi }) => {
   await page.clock.install();
   await openMockNICo(page, nicoApi, "tenant");
@@ -36,13 +74,13 @@ test("background refresh preserves an open workflow and machine filters with inp
   await page.locator('.nav-item[data-view="machines"]').click();
   const search = page.locator("#machine-search-v2");
   await search.fill("machine");
-  await search.evaluate((element) => element.setSelectionRange(2, 4));
+  await search.evaluate((element) => element.setSelectionRange(2, 4, "backward"));
   nicoApi.state.machines.find((item) => item.id === "machine-a").status = "Maintenance";
   await tick(page);
   await expect(resource(page, "machine", "machine-a")).toContainText("Maintenance");
   await expect(search).toHaveValue("machine");
   await expect(search).toBeFocused();
-  expect(await search.evaluate((element) => [element.selectionStart, element.selectionEnd])).toEqual([2, 4]);
+  expect(await search.evaluate((element) => [element.selectionStart, element.selectionEnd, element.selectionDirection])).toEqual([2, 4, "backward"]);
   await navigateTo(page, "tenants");
   await workflowAction(page, "create-instance-type").click();
   const dialog = workflowDialog(page, "Create instance type");

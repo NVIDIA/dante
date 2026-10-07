@@ -81,6 +81,7 @@ supported by this server-managed demo identity mode.
 | `NICO_VM_PROXY_JUMP` | Empty | Optional SSH jump host or comma-separated chain. Ignored in `local` mode. |
 | `NICO_SSH_ACCESS_JSON` | `{}` | Advanced multi-site map. A nonempty map overrides the simple site/mode/VM fields above. |
 | `NICO_TERMINAL_ENABLED` | `true` | Enable browser terminals for configured sites; `false` keeps only command copying. |
+| `NICO_TERMINAL_MAX_SESSIONS` | `16` | Maximum simultaneous terminals across all browser tabs (1–64). Increase for larger demos; restart the server after changing. |
 | `NICO_CA_FILE` | System trust | Optional PEM CA bundle for HTTPS NICo and identity endpoints. Certificate verification remains enabled. |
 | `NICO_REQUEST_TIMEOUT` | `30` | Network timeout in seconds; greater than zero and at most 300. |
 | `NICO_PYTHON` | `python3` | Python executable used by the Bash launcher. |
@@ -124,6 +125,13 @@ Switching to `local` ignores the remote host and jump fields; you do not need to
 clear them. Use `NICO_VM_MODE=off` to hide both VM access buttons. Set
 `NICO_TERMINAL_ENABLED=false` to keep command copying but hide browser terminals.
 
+On **Tenant → Instances**, **Open all terminals** opens every eligible Ready
+instance at the selected site in a grid. Each shell has independent input,
+reconnect and close controls. Narrow windows use one column; larger windows use
+two. Closing the grid or navigating away disconnects all its shells. If the
+server limit is reached, the affected tile explains how to free a slot or change
+`NICO_TERMINAL_MAX_SESSIONS` in `demo.env`.
+
 For multiple sites, set `NICO_SSH_ACCESS_JSON` in the same `demo.env`:
 
 ```bash
@@ -158,7 +166,7 @@ and unique Expected Machine registration before each connection. Hosts and
 helper paths come only from the environment profile; VM names come from NICo.
 The browser cannot supply a command or connection destination. Terminal access
 uses the local demo server's identity and OS permissions. It is for the local
-operator, not a multi-user remote shell service. Up to four sessions can be open;
+operator, not a multi-user remote shell service. By default, 16 sessions can be open;
 they close after 30 minutes without input or eight hours total.
 
 The zip contains xterm.js, its fit addon, wsproto and h11, including their licenses

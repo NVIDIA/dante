@@ -25,6 +25,10 @@ bash run.sh
 
 Open **http://127.0.0.1:8080/nico-ui/** (or your configured port). Stop with Ctrl+C.
 For a shell, open **Tenant → Instances → Terminal**. VM names come from NICo.
+**Open all terminals** opens a grid for the site's eligible instances. Each shell
+has its own reconnect and close buttons; **Close all terminals** disconnects all.
+For more than 16 simultaneous shells, raise `NICO_TERMINAL_MAX_SESSIONS` in
+`demo.env` and restart the server.
 Remote mode uses OpenSSH; connect once from a normal terminal to trust the host
 key. The demo computer must already be able to reach the API and token URLs.
 The server handles tokens. The zip contains no deployment credentials.
