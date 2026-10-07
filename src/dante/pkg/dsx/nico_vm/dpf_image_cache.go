@@ -100,7 +100,7 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 	return environment, nil
 }
 
-// DPFBuildSupportImages builds the pinned patched BMC and source-linked OVS CNI.
+// DPFBuildSupportImages builds the pinned patched BMC and unchanged vendor OVS CNI.
 // It runs on the current Linux build host and never provisions or boots VMs.
 func DPFBuildSupportImages(req DPFBuildSupportImagesRequest) ([]string, error) {
 	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {

@@ -508,7 +508,7 @@ use these paths and the source path when their own fields are empty.
 
 #### `prepare-nico-dpf`
 
-The DPF topology uses virtio NICs without native device attachments. Preparation
+The DPF topology uses native mlx5 devices with direct ToR uplinks. Preparation
 checks the existing VM daemon and `vm doctor`; `install-nico-vm-prereqs` owns
 runtime installation and host policy. Preparation does not install native QEMU,
 change AppArmor profiles, or restart the VM daemon. When reusing an existing
@@ -519,14 +519,15 @@ the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host
 BMC, and DPU BMC groups (13 VMs). Each pair shares native mlx5 and board power
 controller devices; the existing MicroK8s control plane is retained. It exports the admin, OOB, and fabric
 networks; builds boot and install images, the pinned OVS CNI, and the patched
-BMC simulator; publishes the images and the HBN and DPU hardware charts; and
+BMC simulator; publishes the images and the DPU hardware chart, selects stock HBN 3.4.0; and
 updates the prepared Core values with the modeled BF3 BFB and service settings
 (original values are kept under `dpf/runtime/backups`). DPU images use Ubuntu
-24.04 with the pinned DOCA vendor mlx5 driver and official MFT packages, which
-are downloaded from NVIDIA's public CUDA apt repository when the package paths
-are not set. Native DPU packet transport uses a CGO ARM64 backend and a
-separate software OVS instance. The old virtio-only software-RDMA topology
-requires teardown before adopting this stack.
+24.04 with pinned vendor mlx5, DOCA and MFT packages. The retired MFT
+package-path settings are no longer used. The native flavor is
+`nico-local-doca-on-v1`; no custom HBN chart, OVSDB translation, or patched
+CNI is built. The ToR uses a `10.125.0.0/30` provisioning transit to the existing
+MicroK8s host, with MetalLB BGP and observed admin return routes. Conflicting
+host routes are rejected. Recreate the owned workspace to adopt this stack.
 
 The stack allocates 32 GiB per worker and 12 GiB per DPU, plus BMC, ToR,
 control-plane and build headroom. Workers use ordinary native KVM and the
@@ -550,11 +551,9 @@ archive staging and commands without building images, creating VMs, or
 contacting Kubernetes.
 
 The shared OVS CNI cache tag appends an input digest after any configured tag.
-The digest covers the linked adapter, pinned upstream build recipe and base,
-diagnostic dependency, toolchain selection, and ARM64 platform. A changed
-recipe selects a new immutable reference and a separate local artifact directory;
-a completed package from an older reference cannot hide the new build. Existing
-plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
+The digest covers the pinned vendor image, export/publish recipes, cache helper,
+and ARM64 platform. Changed inputs select a new immutable reference and a
+separate local artifact directory; older patched CNI caches are not reused.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -567,8 +566,6 @@ plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
-| `dpf.mft_arm64_package_path` | string | — | Remote official MFT ARM64 package required by mlx5 DPU images; downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted |
-| `dpf.mft_host_package_path` | string | — | Remote official MFT AMD64 package on x86 hosts; ARM64 hosts reuse mft_arm64_package_path. Downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted |
 | `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the existing MicroK8s control plane |
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
@@ -576,7 +573,7 @@ plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
 | `dpf.scout_binary_path` | string | — | Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output |
 | `dpf.pxe_artifact_base_image` | string | — | Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag |
 | `dpf.host_pxe_artifact_image` | string | — | Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag |
-| `dpf.cni_artifacts_directory` | string | — | Optional remote validated OVS CNI package directory; builds the pinned CNI sources when omitted |
+| `dpf.cni_artifacts_directory` | string | — | Optional remote validated OVS CNI package directory; exports the unchanged pinned vendor CNI image when omitted |
 | `dpf.pod_cidr` | string | `10.1.0.0/16` | MicroK8s IPv4 pod network used by the scoped modeled-BMC Redfish routing rule |
 
 #### `deploy-nico-prerequisites`

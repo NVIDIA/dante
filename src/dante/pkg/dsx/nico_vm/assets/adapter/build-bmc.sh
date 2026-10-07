@@ -19,6 +19,10 @@ if [[ $use_cache == true ]]; then
     [[ $status == 3 ]] || exit "$status"
   fi
 fi
+if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
+  echo 'VM image builds require the published BMC container; container build fallback is disabled' >&2
+  exit 1
+fi
 NICO_LOCAL_REGISTRY="$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY" \
 NICO_BMC_PLATFORM="$platform" NICO_BMC_OUTPUT=load \
   "$DANTE_DPF_SOURCE/examples/nico-local/build-bmc-mock.sh"

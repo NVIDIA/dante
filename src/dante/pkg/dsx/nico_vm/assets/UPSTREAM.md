@@ -40,7 +40,7 @@ The former separate firmware/boot-order/event-log patches and DPF simulator
 copy have been removed. Both x86_64 and aarch64 guest images use the native
 `vm-bmc-virsh` adapter and daemon power protocol.
 
-DPF source inputs from vmctl `b62508e73d1c54e98939c0281204104a143f743d`
+DPF source inputs from vmctl `3e02290b264c34c56db73a82aeca632aeb782750`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
 records each raw input and its storage path. DANTE's existing BMC recipe

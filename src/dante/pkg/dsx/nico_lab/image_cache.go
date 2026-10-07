@@ -115,7 +115,7 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 				return nil, err
 			}
 			if isAdaptedDPFService(name) {
-				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile, dpfFlintSource)
+				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile)
 				if err != nil {
 					return nil, err
 				}
@@ -377,7 +377,7 @@ func dpfServiceRevision(req BuildImagesRequest) (string, error) {
 	return revision, nil
 }
 
-func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile, flint string) (string, error) {
+func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile string) (string, error) {
 	revision, err := dpfServiceRevision(req)
 	if err != nil {
 		return "", err
@@ -386,12 +386,9 @@ func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile, flin
 	if version == "" {
 		version = "v0.0.0-dante"
 	}
-	if name != "forge-dpu-agent" {
-		flint = ""
-	}
 	input := struct {
-		Schema, Revision, Service, Platform, BuildVersion, Dockerfile, Flint string
-	}{"dante-dpf-service/v1", revision, name, platform, version, dockerfile, flint}
+		Schema, Revision, Service, Platform, BuildVersion, Dockerfile string
+	}{"dante-dpf-service/v1", revision, name, platform, version, dockerfile}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return "", err
