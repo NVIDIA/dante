@@ -23,6 +23,8 @@ SPDX-License-Identifier: Apache-2.0
     />
     <link rel="stylesheet" href="./v2.css" />
     <link rel="stylesheet" href="./software-stack.css" />
+    <link rel="stylesheet" href="./vendor/xterm.css" />
+    <link rel="stylesheet" href="./terminal.css" />
     <title>NVIDIA DSX</title>
     <style>
       :root {
@@ -308,6 +310,7 @@ SPDX-License-Identifier: Apache-2.0
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9M7.1 5.8a8 8 0 1 0 9.8 0"/></symbol>
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
@@ -367,10 +370,16 @@ SPDX-License-Identifier: Apache-2.0
     <script src="./api/kubernetes-status-client.js"></script>
     <script src="./adapters/view-models.js"></script>
     <script src="./adapters/hardware-models.js"></script>
+    <script src="./adapters/infrastructure-models.js"></script>
     <script src="./hardware-view.js"></script>
     <script src="./hardware.js"></script>
     <script src="./routes.js"></script>
     <script src="./software-stack.js"></script>
+    <script src="./onboarding-defaults.js"></script>
+    <script src="./onboarding-bulk.js"></script>
+    <script src="./vendor/xterm.js"></script>
+    <script src="./vendor/addon-fit.js"></script>
+    <script src="./terminal.js"></script>
     <script src="./app.js"></script>
     <script src="./bootstrap.js"></script>
   </body>

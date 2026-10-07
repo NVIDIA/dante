@@ -11,8 +11,8 @@
   const present = (value) => value !== undefined && value !== null && value !== "";
   const humanize = (value) => String(value).replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
   const groups = Object.freeze({
-    expected: { label: "Expected inventory", resources: { expectedRacks: "Racks", expectedMachines: "Machines", expectedSwitches: "Switches", expectedPowerShelves: "Power shelves" } },
-    observed: { label: "Observed hardware", resources: { racks: "Racks", trays: "Trays" } },
+    expected: { label: "Registrations", resources: { expectedRacks: "Racks", expectedMachines: "Machines", expectedSwitches: "Switches", expectedPowerShelves: "Power shelves" } },
+    observed: { label: "Racks & equipment", resources: { racks: "Racks", trays: "Trays" } },
     operations: { label: "Operations", resources: { tasks: "Tasks", taskRuns: "Firmware runs", taskRules: "Rules" } }
   });
   const rmsDocs = Object.freeze({
@@ -36,9 +36,13 @@
     if (!content) return "";
     return `<details class="hardware-rms-context" data-hw-rms="${esc(topic)}"><summary data-hw-focus="rms-${esc(topic)}"><span class="hardware-rms-icon" aria-hidden="true">i</span>RMS integration</summary><div class="hardware-rms-help"><p>${esc(content.help)} NICo REST does not report the selected backend.</p><div class="hardware-docs-links" aria-label="RMS documentation">${content.links.map((key) => docsLink(key, topic)).join("")}</div></div></details>`;
   }
-  function navigation(resource) {
+  function navigation(resource, { machineHref = "#machines", resourceHref = null } = {}) {
     const selectedGroup = Object.keys(groups).find((key) => resource in groups[key].resources) || "expected";
-    return `<nav class="hardware-navigation" aria-label="Hardware workspace"><div class="hardware-groups" aria-label="Hardware sections">${Object.entries(groups).map(([key, group]) => `<button type="button" data-hw-group="${key}" aria-pressed="${key === selectedGroup}">${esc(group.label)}</button>`).join("")}</div><div class="hardware-tabs" role="tablist" aria-label="${esc(groups[selectedGroup].label)}">${Object.entries(groups[selectedGroup].resources).map(([key, label]) => `<button type="button" role="tab" id="hw-tab-${key}" aria-controls="hw-panel" aria-label="${esc(M.labels[key])}" aria-selected="${key === resource}" tabindex="${key === resource ? "0" : "-1"}" data-hw-tab="${key}">${esc(label)}</button>`).join("")}</div></nav>`;
+    const sections = [["observed", groups.observed], ["operations", groups.operations], ["expected", groups.expected]];
+    const sectionLinks = sections.map(([key, group]) => resourceHref
+      ? `<a href="${esc(resourceHref(Object.keys(group.resources)[0]))}">${esc(group.label)}</a>`
+      : `<button type="button" data-hw-group="${key}" aria-pressed="${Boolean(resource && key === selectedGroup)}">${esc(group.label)}</button>`).join("");
+    return `<nav class="hardware-navigation" aria-label="Infrastructure workspace"><div class="hardware-groups" aria-label="Infrastructure sections"><a href="${esc(machineHref)}"${resource ? "" : ' aria-current="page"'}>Machines</a>${sectionLinks}</div>${resource ? `<div class="hardware-tabs" role="tablist" aria-label="${esc(groups[selectedGroup].label)}">${Object.entries(groups[selectedGroup].resources).map(([key, label]) => `<button type="button" role="tab" id="hw-tab-${key}" aria-controls="hw-panel" aria-label="${esc(M.labels[key])}" aria-selected="${key === resource}" tabindex="${key === resource ? "0" : "-1"}" data-hw-tab="${key}">${esc(label)}</button>`).join("")}</div>` : ""}</nav>`;
   }
   function status(value) {
     if (!present(value)) return '<span class="hardware-muted">—</span>';
