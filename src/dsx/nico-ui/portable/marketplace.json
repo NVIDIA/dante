@@ -1,0 +1,20 @@
+{
+  "name": "dsx-demo",
+  "interface": {
+    "displayName": "Dsx Demo"
+  },
+  "plugins": [
+    {
+      "name": "dsx-codex-plugin",
+      "source": {
+        "source": "local",
+        "path": "./plugins/dsx-codex-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

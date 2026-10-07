@@ -83,8 +83,6 @@ site query only as described above. Case and singular/plural names matter.
 | SSH key group | `#tenant/configuration/ssh` | SSH key group ID |
 | Credential record | `#provider/configuration/credential` | Nonsecret credential record ID |
 | Rack overview | `#provider/racks/rack` | Rack record ID |
-| Task run overview | `#provider/operations/task` | Task Run ID |
-| Repair | `#provider/operations/repair` | Repair record ID |
 | Kubernetes component | `#provider/platform/component` | UI component record ID |
 | Expected Machine | `#provider/hardware/expectedMachines` | Expected Machine record ID; Step 3 |
 | Expected rack | `#provider/hardware/expectedRacks` | Expected rack record ID |
@@ -102,8 +100,9 @@ use the expected record's `id`, not the discovered `machineId`; link both when
 explaining discovery. Expected racks have a record `id` distinct from `rackId`.
 OS records may carry `siteIds` or `siteAssociations`; use the relevant member site.
 Observed hardware requires provider access; tenant access to expected equipment
-depends on site permissions. Hardware `tasks` uses Task IDs; `operations/task`
-and hardware `taskRuns` use Task Run IDs. Choose from the actual API resource.
+depends on site permissions. Hardware `tasks` uses Task IDs; hardware `taskRuns`
+uses Task Run IDs. Choose from the actual API resource. Machine health findings
+have no separate repair detail route; link the related Machine.
 
 ## Unsupported or not-yet-created objects
 
@@ -117,7 +116,7 @@ For other unsupported kinds or objects without a returned ID, link a relevant
 scoped page, clearly labeled as a page: `#<perspective>/<page>?site=<site-id>`.
 Use the encoded site ID. Supported pages are `overview`, `onboarding`, `hardware`,
 `platform`, `sites`, `machines`, `racks`, `tenants`, `instances`, `network`,
-`operations`, and `configuration`. A hardware collection link can retain its
+and `configuration`. A hardware collection link can retain its
 collection segment while omitting the object ID. These are navigation fallbacks,
 not object detail links. Replace them with object links once IDs become known.
 Local saved connections and credential-source references are not

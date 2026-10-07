@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+dsx_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "${1:-}" == "--help" ]]; then
+  printf '%s\n' 'Usage: make-dsx-demo-installer [--output /path/to/dsx-demo-installer.zip]' \
+    'Builds the current web client and bundles the DSX Codex plugin.' \
+    'Build requirements: Node.js and Python 3.9+. No npm install needed.'
+  exit 0
+fi
+node "$dsx_dir/nico-ui/scripts/build.js"
+exec "${NICO_PYTHON:-python3}" -B "$dsx_dir/scripts/package-demo.py" "$@"

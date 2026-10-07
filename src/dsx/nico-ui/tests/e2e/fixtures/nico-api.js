@@ -851,6 +851,9 @@ class NicoMockApi {
     this.statusHistoryFailureStatuses = new Map();
     this.authorizationRoles = null;
     this.developmentAuthEnabled = true;
+    this.sshAccess = {};
+    this.terminalEnabled = false;
+    this.serverAuthEnabled = false;
     this.organization = "test-org";
     this.serviceAccountMode = false;
     this.nextId = 1;
@@ -928,6 +931,10 @@ class NicoMockApi {
           kubernetesApiBasePath: "/proxy/nico-k8s/",
           kubernetesStatusEnabled: false,
           developmentAuthEnabled: this.developmentAuthEnabled,
+          sshAccess: this.sshAccess,
+          terminalEnabled: this.terminalEnabled,
+          serverAuthEnabled: this.serverAuthEnabled,
+          terminalPath: "/terminal",
           bearerTokenStorageKey: "nico.jwt",
           ...(Array.isArray(this.authorizationRoles) ? { authorizationRoles: this.authorizationRoles } : {}),
           instancePollIntervalMs: 50,

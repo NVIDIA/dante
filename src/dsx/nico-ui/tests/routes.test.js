@@ -58,7 +58,7 @@ test("legacy pages, machine links, collection links, and explicit kinds retain u
       perspective: "", view, kind: "", id: "", siteId: "", hardwareResource: "", valid: true, legacy: true
     });
   }
-  for (const [fragment, kind] of [["machines", "machine"], ["instances", "instance"], ["vpcs", "vpc"], ["tenants", "tenant"], ["taskRuns", "task"]]) {
+  for (const [fragment, kind] of [["machines", "machine"], ["instances", "instance"], ["vpcs", "vpc"], ["tenants", "tenant"]]) {
     assert.deepEqual(parseHash(`#${fragment}/an%2Fid?site=a%2Fb`), {
       perspective: "", view: resourceDefinitions[kind].view, kind, id: "an/id", siteId: "a/b", hardwareResource: "", valid: true, legacy: true
     });
@@ -90,6 +90,8 @@ test("retired racks pages and resource links resolve to canonical Hardware route
 
 test("invalid fragments cannot produce a resource target or unintended perspective", () => {
   const invalid = [
+    "#operations", "#provider/operations", "#provider/operations/task/run-a",
+    "#operations/repair/finding-a", "#taskRuns/run-a", "#repairs/finding-a",
     "#?site=site-a", "#unknown", "#admin/instances/instance/a", "#provider", "#provider/unknown",
     "#provider/instances/instance", "#provider/instances/instance/", "#provider/instances/instance/a/extra",
     "#provider/instances/vpc/a", "#provider/network/toString/a", "#provider/network/__proto__/a",
@@ -112,6 +114,9 @@ test("invalid fragments cannot produce a resource target or unintended perspecti
 
 test("formatter rejects invalid field combinations and malformed Unicode safely", () => {
   const invalid = [
+    { perspective: "provider", view: "operations" },
+    { perspective: "provider", kind: "task", id: "run-a" },
+    { perspective: "provider", kind: "repair", id: "finding-a" },
     {}, { perspective: "admin" }, { perspective: "provider", view: "unknown" },
     { perspective: "provider", view: "network", kind: "instance", id: "a" },
     { perspective: "provider", kind: "instance" }, { perspective: "provider", id: "a" },
@@ -132,7 +137,9 @@ test("route metadata is immutable and describes every detail drawer collection",
   assert.ok(Object.isFrozen(hardwareResources));
   assert.ok(!views.includes("racks"));
   assert.equal(resourceDefinitions.rack, undefined);
-  assert.equal(resourceDefinitions.task.collection, "taskRuns");
+  assert.equal(resourceDefinitions.task, undefined);
+  assert.equal(resourceDefinitions.repair, undefined);
+  assert.ok(!views.includes("operations"));
   assert.equal(resourceDefinitions.component.collection, "kubernetesComponents");
   assert.equal(resourceDefinitions.tenant.collection, "tenantAccounts");
   for (const definition of Object.values(resourceDefinitions)) {

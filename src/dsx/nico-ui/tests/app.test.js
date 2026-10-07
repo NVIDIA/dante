@@ -6,11 +6,9 @@ const assert = require("node:assert/strict");
 const {
   initialize,
   collectionDisplayState,
-  operationNavigationCount,
   scopeLoadWarnings,
   taskProgress,
-  hasCompleteTaskDetail,
-  structuredTaskDetailError,
+  structuredDetailError,
   developmentAuthorizationRoles,
   deriveOperatorContext,
   effectiveTargetedInstanceCreation,
@@ -19,7 +17,7 @@ const {
   officialNICoDocumentation,
   officialNICoDocumentationURL
 } = require("../app.js");
-const { adaptTaskRun } = require("../adapters/view-models.js");
+require("../adapters/view-models.js");
 
 function classList() {
   return {
@@ -404,17 +402,6 @@ test("a later-page collection failure displays the returned count as partial", (
   });
 });
 
-test("operations navigation counts all returned runs regardless of lifecycle state", () => {
-  const completedRuns = Array.from({ length: 250 }, (_, index) => ({
-    id: `run-${index + 1}`,
-    status: "Completed"
-  }));
-  assert.deepEqual(operationNavigationCount(completedRuns), {
-    state: "complete",
-    label: "250"
-  });
-});
-
 test("two rack and task failures per site remain globally and locally explicit", () => {
   const warnings = ["site-a", "site-b"].flatMap((siteId) => [
     { resource: "racks", siteId, status: 500 },
@@ -439,7 +426,8 @@ test("overview render does not replace unavailable NICo collections with zero", 
   assert.equal(navigationBadge(rendered.sidebar, "Kubernetes"), "0");
   assert.equal(navigationBadge(rendered.sidebar, "Infrastructure"), "—");
   assert.doesNotMatch(rendered.sidebar, /Racks & DPUs|data-view="racks"/);
-  assert.equal(navigationBadge(rendered.sidebar, "Operations"), "—");
+  assert.doesNotMatch(rendered.sidebar, /data-view="operations"/);
+  assert.doesNotMatch(rendered.main, /data-view="operations"/);
   assert.match(rendered.main, /Tenant count unavailable/);
   assert.match(rendered.main, /Activity sources partial or unavailable/);
   assert.match(rendered.main, /Machine health finding count unavailable/);
@@ -459,22 +447,6 @@ test("Kubernetes navigation renders unavailable when status collection failed", 
   }));
 
   assert.equal(navigationBadge(rendered.sidebar, "Kubernetes"), "—");
-});
-
-test("operations render distinguishes partial machine inventory from no findings", () => {
-  const rendered = renderApplication(baseData({
-    machines: [{ id: "machine-a", siteId: "site-a" }],
-    loadWarnings: [{
-      resource: "machines",
-      status: 503,
-      message: "Page two failed",
-      partialCount: 1,
-      failedPage: 2
-    }]
-  }), "#operations");
-
-  assert.match(rendered.main, /1\+ machine records returned · partial inventory/);
-  assert.match(rendered.main, /No health findings were present among returned machines; machine inventory is partial\./);
 });
 
 test("warning render separates failed requests from skipped dependent collections", () => {
@@ -552,6 +524,14 @@ test("live resource presence without authoritative roles remains read-only", () 
   } finally {
     mounted.restore();
   }
+});
+
+test("portable server identity requires successful canonical admin contexts", () => {
+  const config = { serverAuthEnabled: true, organization: "portable-org" };
+  assert.deepEqual(developmentAuthorizationRoles(config, {}), []);
+  assert.deepEqual(developmentAuthorizationRoles(config, { currentTenant: { id: "tenant" } }), ["portable-org:NICO_TENANT_ADMIN"]);
+  assert.deepEqual(developmentAuthorizationRoles(config, { currentProvider: { id: "provider" }, currentTenant: { id: "tenant" } }),
+    ["portable-org:NICO_PROVIDER_ADMIN", "portable-org:NICO_TENANT_ADMIN"]);
 });
 
 test("targeted instance creation resolves the selected site override before the account default", () => {
@@ -749,22 +729,6 @@ test("task progress counts every canonical terminal outcome", () => {
     percent: 100
   });
   assert.equal(taskProgress({ targetCount: 10, completedCount: 6, failedCount: 1 }), null);
-  assert.equal(hasCompleteTaskDetail({
-    stats: { currentPhase: {}, cumulativePhase: {} },
-    targetCount: 0,
-    completedCount: 0,
-    failedCount: 0,
-    terminatedCount: 0,
-    skippedCount: 0
-  }), true);
-  assert.equal(hasCompleteTaskDetail({
-    stats: { currentPhase: {} },
-    targetCount: 0,
-    completedCount: 0,
-    failedCount: 0,
-    terminatedCount: 0,
-    skippedCount: 0
-  }), false);
 });
 
 test("overview preserves paused task status and reports all outcome categories", () => {
@@ -877,268 +841,9 @@ test("configuration explicitly reports that credential inventory is unsupported"
   assert.doesNotMatch(rendered, /Rotate credential/);
 });
 
-test("task detail is loaded once on demand without mutating list data", async () => {
-  const summary = {
-    id: "run-a",
-    siteId: "site-a",
-    operationCode: "firmware_update",
-    operationType: "FirmwareControl",
-    status: "Running",
-    statusReason: "None",
-    statusMessage: "Running phase 2",
-    totalPhases: 3,
-    targetCount: null,
-    completedCount: null,
-    failedCount: null,
-    terminatedCount: null,
-    skippedCount: null,
-    startedAt: "2026-08-20T11:00:00Z",
-    finishedAt: null,
-    requestedBy: "operator@nvidia.com",
-    stats: null
-  };
-  const data = baseData({ taskRuns: [summary] });
-  const originalSummary = structuredClone(summary);
-  const calls = [];
-  let resolveDetail;
-  const detailResponse = new Promise((resolve) => { resolveDetail = resolve; });
-  const mounted = mountApplication(data, "#operations", {
-    dataMode: "live",
-    loadTaskRunDetail(id, siteId, options) {
-      calls.push({ id, siteId, signal: options.signal });
-      return detailResponse;
-    }
-  });
-
-  try {
-    const mainBefore = mounted.main.innerHTML;
-    const firstRequest = mounted.controller.openDrawer("task", "run-a");
-    const duplicateRequest = mounted.controller.openDrawer("task", "run-a");
-    assert.equal(firstRequest, duplicateRequest);
-    assert.match(mounted.drawer.innerHTML, /Loading from the task-run detail API/);
-    await Promise.resolve();
-    assert.equal(calls.length, 1);
-    assert.deepEqual({ id: calls[0].id, siteId: calls[0].siteId }, { id: "run-a", siteId: "site-a" });
-    assert.equal(calls[0].signal instanceof AbortSignal, true);
-
-    resolveDetail(adaptTaskRun({
-      id: "run-a",
-      siteId: "site-a",
-      operationCode: "firmware_update",
-      operationType: "FirmwareControl",
-      status: "CompletedWithFailures",
-      statusReason: "PhaseGate",
-      statusMessage: "One target failed",
-      totalPhases: 3,
-      started: "2026-08-20T11:00:00Z",
-      finished: "2026-08-20T11:30:00Z",
-      stats: {
-        currentPhase: { phaseIndex: 2, selectedTargets: 4, outcomeCounts: { completed: 1, failed: 1, terminated: 1, skipped: 1 } },
-        cumulativePhase: { phaseIndex: 2, selectedTargets: 10, outcomeCounts: { completed: 6, failed: 1, terminated: 1, skipped: 2 } }
-      }
-    }));
-    await firstRequest;
-
-    assert.match(mounted.drawer.innerHTML, /CompletedWithFailures/);
-    assert.match(mounted.drawer.innerHTML, /Processed targets<\/dt><dd[^>]*>10/);
-    assert.match(mounted.drawer.innerHTML, /Terminated<\/dt><dd[^>]*>1/);
-    assert.match(mounted.drawer.innerHTML, /Skipped<\/dt><dd[^>]*>2/);
-    assert.match(mounted.drawer.innerHTML, /operator@nvidia\.com/);
-    assert.deepEqual(data.taskRuns[0], originalSummary);
-    assert.deepEqual(data.loadWarnings, []);
-    assert.equal(mounted.main.innerHTML, mainBefore);
-  } finally {
-    mounted.restore();
-  }
-});
-
-test("task detail failures remain structured, escaped, local, and bounded", async () => {
-  const summary = {
-    id: "run-a",
-    siteId: "site-a",
-    operationCode: "power_cycle",
-    status: "Running",
-    targetCount: null,
-    completedCount: null,
-    failedCount: null,
-    terminatedCount: null,
-    skippedCount: null,
-    stats: null
-  };
-  const data = baseData({ taskRuns: [summary] });
-  let calls = 0;
-  const mounted = mountApplication(data, "#operations", {
-    dataMode: "live",
-    async loadTaskRunDetail() {
-      calls += 1;
-      const error = new Error("request failed");
-      error.status = 503;
-      error.body = { message: "Flow <unavailable>" };
-      throw error;
-    }
-  });
-
-  try {
-    await mounted.controller.openDrawer("task", "run-a");
-    assert.equal(calls, 1);
-    assert.match(mounted.drawer.innerHTML, /Detail statistics<\/dt><dd[^>]*>Unavailable/);
-    assert.match(mounted.drawer.innerHTML, /HTTP 503/);
-    assert.match(mounted.drawer.innerHTML, /Flow &lt;unavailable&gt;/);
-    assert.doesNotMatch(mounted.drawer.innerHTML, /Flow <unavailable>/);
-    assert.deepEqual(data.loadWarnings, []);
-    assert.equal(data.taskRuns[0], summary);
-
-    mounted.controller.openDrawer("task", "run-a");
-    await Promise.resolve();
-    assert.equal(calls, 1);
-  } finally {
-    mounted.restore();
-  }
-});
-
-test("partial list stats still trigger a canonical detail request", async () => {
-  const partial = adaptTaskRun({
-    id: "run-partial",
-    siteId: "site-a",
-    operationCode: "power_cycle",
-    status: "Running",
-    stats: {
-      currentPhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 1, failed: 0 } }
-    }
-  });
-  let calls = 0;
-  const mounted = mountApplication(baseData({ taskRuns: [partial] }), "#operations", {
-    dataMode: "live",
-    async loadTaskRunDetail() {
-      calls += 1;
-      return adaptTaskRun({
-        id: "run-partial",
-        siteId: "site-a",
-        operationCode: "power_cycle",
-        status: "Completed",
-        stats: {
-          currentPhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 2, failed: 0, terminated: 0, skipped: 0 } },
-          cumulativePhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 2, failed: 0, terminated: 0, skipped: 0 } }
-        }
-      });
-    }
-  });
-
-  try {
-    await mounted.controller.openDrawer("task", "run-partial");
-    assert.equal(calls, 1);
-    assert.match(mounted.drawer.innerHTML, /Processed targets<\/dt><dd[^>]*>2/);
-  } finally {
-    mounted.restore();
-  }
-});
-
-test("mismatched task detail identity is rejected only in the drawer", async () => {
-  const summary = { id: "run-a", siteId: "site-a", operationCode: "power_cycle", status: "Running", stats: null };
-  const data = baseData({ taskRuns: [summary] });
-  const mounted = mountApplication(data, "#operations", {
-    dataMode: "live",
-    async loadTaskRunDetail() {
-      return adaptTaskRun({ id: "run-b", siteId: "site-a", operationCode: "power_cycle", status: "Completed" });
-    }
-  });
-
-  try {
-    await mounted.controller.openDrawer("task", "run-a");
-    assert.match(mounted.drawer.innerHTML, /task detail for a different task run/);
-    assert.equal(data.taskRuns[0], summary);
-    assert.deepEqual(data.loadWarnings, []);
-  } finally {
-    mounted.restore();
-  }
-});
-
-test("switching tasks cancels stale detail rendering", async () => {
-  const summaries = [
-    { id: "run-a", siteId: "site-a", operationCode: "operation-a", status: "Running", stats: null },
-    { id: "run-b", siteId: "site-a", operationCode: "operation-b", status: "Running", stats: null }
-  ];
-  const pending = new Map();
-  const signals = new Map();
-  const mounted = mountApplication(baseData({ taskRuns: summaries }), "#operations", {
-    dataMode: "live",
-    loadTaskRunDetail(id, siteId, options) {
-      signals.set(id, options.signal);
-      return new Promise((resolve) => pending.set(id, resolve));
-    }
-  });
-
-  const detail = (id, operationCode) => adaptTaskRun({
-    id,
-    siteId: "site-a",
-    name: operationCode,
-    operationCode,
-    operationType: "FirmwareControl",
-    status: "Completed",
-    statusReason: "None",
-    totalPhases: 1,
-    created: "2026-08-20T00:00:00Z",
-    updated: "2026-08-20T00:01:00Z",
-    stats: {
-      currentPhase: { phaseIndex: 0, selectedTargets: 1, outcomeCounts: { completed: 1, failed: 0, terminated: 0, skipped: 0 } },
-      cumulativePhase: { phaseIndex: 0, selectedTargets: 1, outcomeCounts: { completed: 1, failed: 0, terminated: 0, skipped: 0 } }
-    }
-  });
-
-  try {
-    const firstRequest = mounted.controller.openDrawer("task", "run-a");
-    await Promise.resolve();
-    const secondRequest = mounted.controller.openDrawer("task", "run-b");
-    await firstRequest;
-    await Promise.resolve();
-    assert.equal(signals.get("run-a").aborted, true);
-    assert.match(mounted.drawer.innerHTML, /operation-b/);
-
-    pending.get("run-a")(detail("run-a", "stale-operation-a"));
-    await Promise.resolve();
-    assert.doesNotMatch(mounted.drawer.innerHTML, /stale-operation-a/);
-
-    pending.get("run-b")(detail("run-b", "current-operation-b"));
-    await secondRequest;
-    assert.match(mounted.drawer.innerHTML, /current-operation-b/);
-    assert.doesNotMatch(mounted.drawer.innerHTML, /stale-operation-a/);
-  } finally {
-    mounted.restore();
-  }
-});
-
-test("task detail timeout and missing site scope make no false progress", async () => {
-  const missingSite = { id: "run-unscoped", operationCode: "power_cycle", status: "Pending", stats: null };
-  let calls = 0;
-  const unscoped = mountApplication(baseData({ taskRuns: [missingSite] }), "#operations", {
-    dataMode: "live",
-    async loadTaskRunDetail() { calls += 1; return {}; }
-  });
-  try {
-    assert.equal(unscoped.controller.openDrawer("task", "run-unscoped"), null);
-    assert.equal(calls, 0);
-    assert.match(unscoped.drawer.innerHTML, /has no site ID/);
-  } finally {
-    unscoped.restore();
-  }
-
-  const timed = mountApplication(baseData({ taskRuns: [{ ...missingSite, id: "run-timed", siteId: "site-a" }] }), "#operations", {
-    dataMode: "live",
-    taskDetailTimeoutMs: 5,
-    loadTaskRunDetail() { return new Promise(() => {}); }
-  });
-  try {
-    await timed.controller.openDrawer("task", "run-timed");
-    assert.match(timed.drawer.innerHTML, /timed out after 5ms/);
-    assert.doesNotMatch(timed.drawer.innerHTML, /0 \/ 0/);
-  } finally {
-    timed.restore();
-  }
-});
-
-test("task detail errors retain safe structured fields", () => {
+test("resource detail errors retain safe structured fields", () => {
   const error = new Error("fallback");
   error.status = 500;
   error.body = { message: "task flow failed" };
-  assert.deepEqual(structuredTaskDetailError(error), { status: 500, message: "task flow failed" });
+  assert.deepEqual(structuredDetailError(error), { status: 500, message: "task flow failed" });
 });

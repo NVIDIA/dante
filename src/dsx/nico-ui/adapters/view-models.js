@@ -1012,6 +1012,7 @@
       return {
         id,
         controllerMachineId,
+        hostname: machine.hostname || "",
         controllerMachineType: machine.controllerMachineType ?? null,
         hwSkuDeviceType: machine.hwSkuDeviceType ?? null,
         siteId: machineSiteId,
@@ -1037,7 +1038,8 @@
         metadata: {
           serialNumber: machine.serialNumber || machine.metadata?.serialNumber || "—",
           bmcIp: machine.bmcIp || machine.bmc?.ipAddress || machine.metadata?.bmcIp || machine.metadata?.bmcInfo?.ip || "—",
-          powerState: machine.powerStatus || machine.metadata?.powerState || "Unknown"
+          powerState: machine.powerState || machine.powerStatus || machine.metadata?.powerState || "Unknown",
+          firmwareVersion: machine.firmwareVersion || machine.metadata?.firmwareVersion || null
         },
         associatedDpuMachineIds: asArray(machine.dpuMachineIds || machine.associatedDpuMachineIds),
         lastSeenAt: machine.health?.observedAt || machine.health?.observed_at || machine.lastSeenAt || null,
@@ -1099,6 +1101,9 @@
         status: statusName(rack.status, "Unknown"),
         nodeCount: rackMachines.length,
         componentCount: asArray(rack.components).length,
+        powerState: rack.powerState || null,
+        operationStatus: rack.operationStatus || null,
+        firmwareVersion: rack.firmwareVersion || null,
         utilization: rackMachines.length ? Math.round((allocated / rackMachines.length) * 100) : 0,
         attention: rackMachines.filter((machine) => machine.health.status === "Degraded").length,
         unknownHealth: rackMachines.filter((machine) => machine.health.status === "Unknown").length
@@ -1174,6 +1179,13 @@
       },
       sites: adaptedSites,
       racks: adaptedRacks,
+      trays: asArray(raw.trays).map((tray) => ({
+        id: identifier(tray), siteId: tray.siteId || identifier(tray.site),
+        name: tray.name || identifier(tray), rackId: tray.rackId || tray.position?.rackId || "",
+        machineId: tray.machineId || null, serialNumber: tray.serialNumber || "",
+        type: tray.type || "", firmwareVersion: tray.firmwareVersion || null,
+        powerState: tray.powerState || null, operationStatus: tray.operationStatus || tray.status || null
+      })),
       instanceTypes,
       expectedMachines: asArray(raw.expectedMachines).map(adaptExpectedMachine),
       machines: adaptedMachines,

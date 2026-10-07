@@ -386,6 +386,19 @@ button.resource-card:hover {
   color: var(--text-color-primary);
 }
 
+/* Keep deletion reachable when long resource identifiers overflow the table. */
+.instance-inventory-actions :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--background-color-surface-raised);
+  box-shadow: -1px 0 var(--border-color-subtle);
+}
+
+.instance-inventory-actions th:last-child {
+  background: var(--background-color-surface-sunken);
+}
+
 .empty-value {
   color: var(--text-color-secondary);
 }
@@ -531,10 +544,46 @@ button.resource-card:hover {
   background: color-mix(in srgb, var(--nico-red) 15%, var(--background-color-surface-base));
 }
 
+.button.button-icon-danger {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color-feedback-danger);
+}
+
+.button.button-icon-danger:hover {
+  background: var(--background-color-feedback-danger);
+}
+
+.button.button-icon-danger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .button-small {
   height: 28px;
   padding-inline: 9px;
   font-size: 11px;
+}
+
+.instance-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ssh-command-dialog {
+  margin: auto;
+  padding: 0;
+  color: var(--text-color-primary);
+}
+
+.ssh-command-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
 }
 
 .modal-backdrop {
@@ -581,6 +630,42 @@ button.resource-card:hover {
 
 .modal-body {
   padding: 20px;
+}
+
+.workflow-loading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 52px 24px;
+  text-align: center;
+}
+
+.workflow-loading p {
+  margin: 0;
+  color: var(--text-color-secondary);
+  font-size: 13px;
+}
+
+.workflow-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border-color-base);
+  border-top-color: var(--nico-green);
+  border-radius: 50%;
+  animation: workflow-spin .8s linear infinite;
+}
+
+.modal-card[aria-busy="true"] .button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+@keyframes workflow-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-spinner { animation: none; }
 }
 
 .modal-actions {
@@ -1170,3 +1255,43 @@ button.resource-card:hover {
   .hardware-inventory th, .hardware-inventory td { padding: 12px; }
   .hardware-overlay-head h2 { font-size: 17px; }
 }
+/* Infrastructure is the shared home for machines and rack hardware. */
+.hardware-groups > a {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 16px;
+  color: var(--text-color-secondary);
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+  border-radius: 5px;
+}
+.hardware-groups > a[aria-current="page"] {
+  color: var(--text-color-primary);
+  background: var(--nico-green-soft);
+  box-shadow: inset 0 -2px var(--nico-green);
+}
+.hardware-groups > a:hover { background: var(--background-color-surface-sunken); }
+.infrastructure-registration { display: block; margin-top: 4px; }
+.infrastructure-hardware { margin-top: 20px; }
+.infrastructure-hardware-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.infrastructure-hardware-stat { display: flex; flex-direction: column; gap: 9px; padding: 20px; border-right: 1px solid var(--border-color-subtle); }
+.infrastructure-hardware-stat:last-child { border-right: 0; }
+.infrastructure-hardware-stat > span, .infrastructure-hardware-stat > small { color: var(--text-color-secondary); }
+.infrastructure-hardware-stat > strong { font-size: 19px; }
+.infrastructure-hardware-stat > a { margin-top: auto; }
+@media (max-width: 1100px) { .infrastructure-hardware-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 650px) { .infrastructure-hardware-grid { grid-template-columns: 1fr; } .hardware-groups { flex-wrap: wrap; } }
+
+.onboarding-bulk { margin: 20px 0; padding: 24px; border: 1px solid var(--border-color-base); border-radius: 8px; background: var(--background-color-surface-base); }
+.onboarding-bulk-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.onboarding-bulk-heading h2 { margin: 0 0 8px; font-size: 18px; }
+.onboarding-bulk p { color: var(--text-color-secondary); line-height: 1.6; }
+.onboarding-bulk-heading button { flex-shrink: 0; }
+.onboarding-bulk-progress { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+.onboarding-bulk-progress li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color-base); }
+.onboarding-bulk-progress small { display: block; color: var(--text-color-secondary); overflow-wrap: anywhere; }
+.onboarding-bulk-progress strong { font-size: 12px; white-space: nowrap; }
+@media (max-width: 800px) { .onboarding-bulk-heading { align-items: flex-start; flex-direction: column; } .onboarding-bulk-progress { grid-template-columns: 1fr; } }
+
+.onboarding-bulk .form-error { color: var(--text-color-feedback-danger); }
