@@ -210,6 +210,15 @@ Before merging, select `ggallagher/publication-workflow-integration` for both
 the workflow branch and `source_ref` to test this branch's tooling and source.
 Use a new bundle tag when changing either input.
 
+If an older run fails with `examples/nico-local-dpf/src/flint: No such file or
+directory`, its workflow tooling still requires a helper removed from newer
+publisher sources. The current builder discovers helpers from the verified
+source catalog and builds the shared `nico-flint` shim. Start a new **Run
+workflow** from the branch containing this fix; **Re-run failed jobs** retains
+the original workflow commit. Use a fresh tag because the previous reservation
+belongs to the old source/tooling pair. Existing canonical build artifacts can
+still be reused by the new run.
+
 | Input | Default | Behavior |
 | --- | --- | --- |
 | `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |

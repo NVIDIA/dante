@@ -90,17 +90,51 @@ class HelperCatalogTests(unittest.TestCase):
             (directory / "main.go").write_text("package main\n")
         # An adjacent chart or documentation directory is not a Go helper.
         (source / "examples/nico-local-dpf/src/dpu-hardware-chart").mkdir()
+        return self.record_catalog(root, source)
+
+    def record_catalog(self, root, source, require_sources=False):
         script = '''source "$1"
 dante_vm_build_helper() {
+  if [[ $DSX_TEST_REQUIRE_SOURCE == 1 && ! -f $3 && ! -f $3/main.go ]]; then
+    printf 'Missing helper source: %s\\n' "$3" >&2
+    return 1
+  fi
   printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$1" "${2##*/}" "$3" "${DANTE_VM_HELPER_CGO:-0}" "${CC:-}" "${4:-}"
 }
 build_vmctl_helpers "$2" "$3" aarch64-linux-gnu-gcc x86_64-linux-gnu-gcc
 '''
         env = {key: value for key, value in os.environ.items() if key not in ("CC", "DANTE_VM_HELPER_CGO")}
+        env["DSX_TEST_REQUIRE_SOURCE"] = "1" if require_sources else "0"
         result = subprocess.run(["bash", "-c", script, "catalog-test", str(ROOT / "build-vmctl.sh"),
-                                 str(source), str(root / "bin")], capture_output=True, text=True, env=env)
+                                 str(source), str(root / "bin")], capture_output=True, text=True, env=env, timeout=30)
         records = [line.split("\t") for line in result.stdout.splitlines()]
         return result, records
+
+    def test_verified_repository_snapshot_has_every_selected_helper_for_both_architectures(self):
+        repository = ROOT.parents[1]
+        manifest_path = repository / "src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source, report = root / "source", root / "source-preparation.json"
+            prepared = subprocess.run([
+                sys.executable, str(repository / "ci/vmctl-artifacts/prepare-sources.py"),
+                "--repository", str(repository), "--output", str(source), "--report", str(report),
+            ], capture_output=True, text=True, timeout=30)
+            self.assertEqual(prepared.returncode, 0, prepared.stderr)
+            verification = json.loads(report.read_text())
+            self.assertEqual(verification["verified_files"], len(manifest["files"]))
+            self.assertEqual(verification["manifest_sha256"], hashlib.sha256(manifest_path.read_bytes()).hexdigest())
+            result, records = self.record_catalog(root, source, require_sources=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for architecture in ("arm64", "amd64"):
+                entries = [entry for entry in records if entry[0] == architecture]
+                self.assertEqual({entry[1] for entry in entries}, self.common | self.shared)
+                self.assertEqual(len(entries), len(self.common | self.shared))
+                self.assertFalse(self.legacy.intersection(entry[1] for entry in entries))
+                flint = next(entry for entry in entries if entry[1] == "nico-flint")
+                self.assertEqual(flint[2], str(source / "library/dpu/shims/flint/cmd/nico-flint"))
+            self.assertFalse((source / "examples/nico-local-dpf/src/flint").exists())
 
     def test_current_and_pinned_legacy_catalogs_build_each_available_helper_for_both_architectures(self):
         for extra in (set(), self.legacy):
