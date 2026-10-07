@@ -63,9 +63,11 @@ import (
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
+	build_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/build_dpf"
 	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_images"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
+	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
@@ -254,12 +256,16 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
+		// build_dpf.InitTask located at tasks/dsx/build_dpf/lib.go:20:1,
+		"build-dpf": build_dpf.InitTask,
 		// build_nico_vm_images.InitTask located at tasks/dsx/build_nico_vm_images/lib.go:16:1,
 		"build-nico-vm-images": build_nico_vm_images.InitTask,
 		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:31:1,
 		"build-rms-tests": build_rms_tests.InitTask,
 		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
 		"connect-nico-simulator-fleet": connect_nico_simulator_fleet.InitTask,
+		// deploy_dpf.InitTask located at tasks/dsx/deploy_dpf/lib.go:20:1,
+		"deploy-dpf": deploy_dpf.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:28:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,

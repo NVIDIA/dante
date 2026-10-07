@@ -3,7 +3,6 @@
 
 package nico_lab
 
-import _ "embed"
+import "github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 
-//go:embed assets/pxe/public-nvcr-auth.sh
-var publicNVCRBuildAuth string
+var publicNVCRBuildAuth = buildhost.PublicNVCRAuth
