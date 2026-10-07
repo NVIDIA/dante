@@ -446,6 +446,34 @@ its Go binary.
 
 For local fixture development, serve `dist/` from an HTTP server after building. In a DANTE workflow, enable `global.visualizer.nico_ui`; the Visualizer injects live runtime configuration, serves the UI at `/nico-ui/`, and publishes `NICo UI` in the **Links** section. No UI assets or web container are copied to Spark. The existing NICo REST lifecycle owns the API and read-only Kubernetes backend tunnels.
 
+### Portable Bash/Python demo bundle
+
+Build a standalone zip from the current web client, runtime and DSX Codex plugin
+(from the repository root):
+
+```bash
+./src/dsx/make-dsx-demo-installer
+```
+
+This rebuilds `dist/` each time and writes `src/dsx/artifacts/dsx-demo-installer.zip` plus
+a SHA-256 checksum. Extract it on the demo computer, configure the endpoint,
+organization and existing service-account credentials in a private environment
+file, then run `bash run.sh /absolute/path/to/demo.env` inside the extracted
+`dsx-demo` directory. Open the printed localhost URL. The demo computer needs only
+Bash and Python 3.9+: no DANTE, Go, Node, Docker or repository checkout.
+
+The Python standard-library server supplies the static site, a same-origin NICo
+REST proxy, and server-side token acquisition/renewal. Credentials are excluded
+from the zip and browser config. Per-site Copy SSH profiles remain dynamic.
+Kubernetes workload status is disabled. Run `bash install-codex-plugin.sh` to
+install the bundled plugin using an existing Codex CLI. Its persistent source
+lives under `CODEX_HOME`; Codex handles marketplace registration and the cache.
+Start a new Codex task after installing or updating. The bundle's short
+[README](portable/README.md) covers both commands; all variables, SSH tunnel
+examples and upgrade instructions are in [CONFIGURATION.md](portable/CONFIGURATION.md).
+`npm run package:portable` remains an alias for the builder. Run
+`npm run test:portable` for the server, installer and packaging regression tests.
+
 ### Standalone Docker service
 
 Build using this directory as the entire Docker build context; neither DANTE

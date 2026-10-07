@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+
+DSX = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("package_demo", DSX / "scripts/package-demo.py")
+packager = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(packager)
+CODEX = shutil.which("codex")
+
+
+class PackagePluginTests(unittest.TestCase):
+    def test_plugin_edits_change_packaged_version_without_editing_source_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary) / "dsx-codex-plugin"
+            shutil.copytree(DSX / "dsx-codex-plugin", plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            manifest_path = plugin / ".codex-plugin/plugin.json"
+            original_manifest = manifest_path.read_bytes()
+            first = packager.plugin_files(plugin)
+            (plugin / "scripts/nico_read.py").write_bytes(first["scripts/nico_read.py"] + b"\n# New demo version\n")
+            second = packager.plugin_files(plugin)
+            self.assertNotEqual(json.loads(first[".codex-plugin/plugin.json"])["version"],
+                                json.loads(second[".codex-plugin/plugin.json"])["version"])
+            self.assertEqual(original_manifest, manifest_path.read_bytes())
+            self.assertEqual(second, packager.plugin_files(plugin))
+            (plugin / "scripts/accidental.env").write_text("must-not-package-this")
+            with self.assertRaisesRegex(SystemExit, "Unexpected plugin file"):
+                packager.plugin_files(plugin)
+
+
+@unittest.skipUnless(CODEX, "Install Codex CLI to run real plugin installer integration tests")
+class CodexInstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build_tmp = tempfile.TemporaryDirectory(prefix="dsx demo build ")
+        cls.archive = Path(cls.build_tmp.name) / "demo.zip"
+        subprocess.run(["bash", str(DSX / "make-dsx-demo-installer"), "--output", str(cls.archive)],
+                       check=True, capture_output=True, timeout=30)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.build_tmp.cleanup()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="dsx demo install ")
+        self.root = Path(self.tmp.name)
+        self.profile = self.root / "codex profile"
+        self.profile.mkdir()
+        self.config = self.profile / "config.toml"
+        self.config.write_text('model = "demo-preserve-this-setting"\n')
+        self.env = {**os.environ, "CODEX_HOME": str(self.profile), "DSX_CODEX_BIN": CODEX}
+        with zipfile.ZipFile(self.archive) as archive:
+            archive.extractall(self.root / "extracted")
+        self.bundle = self.root / "extracted/dsx-demo"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def codex(self, *arguments):
+        result = subprocess.run([CODEX, "plugin", *arguments, "--json"], env=self.env,
+                                capture_output=True, text=True, timeout=30, check=True)
+        return json.loads(result.stdout)
+
+    def install(self, expected=0):
+        result = subprocess.run(["bash", str(self.bundle / "install-codex-plugin.sh")],
+                                cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def test_real_cli_installs_reinstalls_updates_and_survives_bundle_removal(self):
+        self.install()
+        first = self.codex("list", "--marketplace", "dsx-demo")["installed"][0]
+        self.assertTrue(first["enabled"])
+        self.install()
+        self.assertEqual(first, self.codex("list", "--marketplace", "dsx-demo")["installed"][0])
+        source = self.bundle / "codex-marketplace/plugins/dsx-codex-plugin"
+        # Simulate the changed contents/version produced by the builder.
+        readme = source / "README.md"
+        readme.write_text(readme.read_text() + "\nUpdated demo bundle.\n")
+        changed = packager.plugin_files(source)
+        (source / ".codex-plugin/plugin.json").write_bytes(changed[".codex-plugin/plugin.json"])
+        self.install()
+        updated = self.codex("list", "--marketplace", "dsx-demo")["installed"][0]
+        self.assertNotEqual(first["version"], updated["version"])
+        cache = self.profile / "plugins/cache/dsx-demo/dsx-codex-plugin" / updated["version"]
+        self.assertEqual((cache / "README.md").read_bytes(), readme.read_bytes())
+        self.assertEqual(len(list((cache / "skills").glob("*/SKILL.md"))), 9)
+        # The copied source and Codex cache must be independent of the zip.
+        shutil.rmtree(self.bundle)
+        self.assertEqual(updated, self.codex("list", "--marketplace", "dsx-demo")["installed"][0])
+        self.assertTrue(Path(updated["source"]["path"]).is_dir())
+        self.assertIn('model = "demo-preserve-this-setting"', self.config.read_text())
+        subprocess.run(["python3", str(cache / "scripts/nico_read.py"), "--help"],
+                       check=True, capture_output=True, timeout=10)
+
+    def test_conflicting_marketplace_stops_before_touching_existing_files(self):
+        source = self.bundle / "codex-marketplace"
+        self.codex("marketplace", "add", str(source))
+        original = self.config.read_bytes()
+        result = self.install(expected=1)
+        self.assertIn("different 'dsx-demo' marketplace", result.stderr)
+        self.assertFalse((self.profile / "dsx-demo").exists())
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_existing_plugin_from_another_marketplace_is_preserved(self):
+        source = self.root / "existing marketplace"
+        shutil.copytree(self.bundle / "codex-marketplace", source)
+        manifest_path = source / ".agents/plugins/marketplace.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["name"] = "existing-demo"
+        manifest_path.write_text(json.dumps(manifest))
+        self.codex("marketplace", "add", str(source))
+        self.codex("add", "dsx-codex-plugin@existing-demo")
+        result = self.install(expected=1)
+        self.assertIn("already enabled from 'existing-demo'", result.stderr)
+        self.assertFalse((self.profile / "dsx-demo").exists())
+        self.assertTrue(self.codex("list")["installed"][0]["enabled"])
+
+    def test_unmanaged_install_directory_is_not_overwritten(self):
+        destination = self.profile / "dsx-demo/marketplace"
+        destination.mkdir(parents=True)
+        existing = destination / "keep.txt"
+        existing.write_text("Unrelated data")
+        result = self.install(expected=1)
+        self.assertIn("not managed by this installer", result.stderr)
+        self.assertEqual(existing.read_text(), "Unrelated data")
+
+
+if __name__ == "__main__":
+    unittest.main()

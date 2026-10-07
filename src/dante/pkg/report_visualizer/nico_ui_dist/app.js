@@ -141,7 +141,7 @@
   }
 
   function developmentAuthorizationRoles(runtime = {}, resources = {}) {
-    if (runtime.developmentAuthEnabled !== true) return [];
+    if (runtime.developmentAuthEnabled !== true && runtime.serverAuthEnabled !== true) return [];
     const prefix = String(runtime.organization || "").trim();
     const canonicalContextReturned = (value) => Boolean(value && typeof value === "object"
       && !Array.isArray(value) && String(value.id || "").trim());
@@ -5396,8 +5396,8 @@
   function initializeShell() {
     const environment = document.querySelector(".environment-pill");
     const isMock = runtime.dataMode === "mock";
-	const usesDevelopmentAuth = !isMock && runtime.developmentAuthEnabled === true;
-	const environmentLabel = isMock ? "Mock data" : usesDevelopmentAuth ? "NICo API · DANTE dev identity" : "NICo API · Live";
+    const usesDevelopmentAuth = !isMock && runtime.developmentAuthEnabled === true;
+    const environmentLabel = isMock ? "Mock data" : runtime.serverAuthEnabled === true ? "NICo API · Demo identity" : usesDevelopmentAuth ? "NICo API · DANTE dev identity" : "NICo API · Live";
     environment.innerHTML = `<span class="live-dot"></span><span>${environmentLabel}</span>`;
     if (isMock) environment.classList.add("mock-banner");
 

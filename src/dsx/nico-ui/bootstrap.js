@@ -55,7 +55,7 @@
       return;
     }
 
-    const tokenProvider = () => config.developmentAuthEnabled
+    const tokenProvider = () => config.developmentAuthEnabled || config.serverAuthEnabled
       ? ""
       : sessionStorage.getItem(config.bearerTokenStorageKey || "nico.jwt") || "";
     const nicoClient = new window.NICO_API.NicoApiClient({
@@ -65,7 +65,7 @@
     });
     const resolveAuthorizationRoles = async (resources) => {
       const roles = jwtRoles(await tokenProvider());
-      if (!roles.length && config.developmentAuthEnabled === true) {
+      if (!roles.length && (config.developmentAuthEnabled === true || config.serverAuthEnabled === true)) {
         roles.push(...window.NICO_APP.developmentAuthorizationRoles(config, resources));
       }
       return roles;

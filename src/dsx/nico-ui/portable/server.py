@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Local NICo demo server: static assets, fixed REST proxy and renewable auth.
+
+Uses only the Python standard library. No repository or DANTE imports.
+"""
+
+import argparse
+import http.client
+import json
+import math
+import mimetypes
+import os
+from pathlib import Path
+import socket
+import ssl
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
+
+
+PROXY_PATH = "/proxy/nico-rest/"
+MAX_BODY = 16 * 1024 * 1024
+MAX_RESPONSE = 64 * 1024 * 1024
+
+
+class ConfigurationError(ValueError):
+    pass
+
+
+class UpstreamError(Exception):
+    pass
+
+
+def endpoint(value, name):
+    try:
+        parsed = urlsplit(value)
+        valid = (parsed.scheme in ("http", "https") and parsed.hostname and parsed.port != 0
+                 and not parsed.username and not parsed.password and not parsed.query
+                 and not parsed.fragment and not any(c.isspace() for c in value))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ConfigurationError(f"{name} must be an http(s) URL without credentials, query or fragment")
+    return value
+
+
+class Settings:
+    def __init__(self, env, bundle_dir):
+        def required(name):
+            value = env.get(name, "").strip()
+            if not value:
+                raise ConfigurationError(f"Set {name}; see demo.env.example")
+            return value
+
+        self.web = (Path(bundle_dir) / "web").resolve()
+        if not (self.web / "index.html").is_file():
+            raise ConfigurationError("Missing web/index.html. Extract the complete portable zip first.")
+        self.rest_url = endpoint(required("NICO_REST_URL"), "NICO_REST_URL").rstrip("/") + "/"
+        self.token_url = endpoint(required("NICO_TOKEN_URL"), "NICO_TOKEN_URL")
+        self.organization = required("NICO_ORGANIZATION")
+        self.client_id = required("NICO_CLIENT_ID")
+        if env.get("NICO_CLIENT_SECRET") and env.get("NICO_CLIENT_SECRET_FILE"):
+            raise ConfigurationError("Set only one of NICO_CLIENT_SECRET and NICO_CLIENT_SECRET_FILE")
+        if env.get("NICO_CLIENT_SECRET_FILE"):
+            try:
+                self.secret = Path(env["NICO_CLIENT_SECRET_FILE"]).expanduser().read_text().strip()
+            except (OSError, UnicodeError):
+                raise ConfigurationError("Cannot read NICO_CLIENT_SECRET_FILE") from None
+        else:
+            self.secret = env.get("NICO_CLIENT_SECRET", "").strip()
+        if not self.secret:
+            raise ConfigurationError("Set NICO_CLIENT_SECRET or NICO_CLIENT_SECRET_FILE")
+        try:
+            self.port = int(env.get("NICO_UI_PORT", "8080"))
+            self.timeout = float(env.get("NICO_REQUEST_TIMEOUT", "30"))
+            if not 1 <= self.port <= 65535 or not math.isfinite(self.timeout) or not 0 < self.timeout <= 300:
+                raise ValueError()
+        except ValueError:
+            raise ConfigurationError("NICO_UI_PORT must be 1–65535; NICO_REQUEST_TIMEOUT must be 0–300 seconds") from None
+        try:
+            self.ssh_access = json.loads(env.get("NICO_SSH_ACCESS_JSON", "{}"))
+            if not isinstance(self.ssh_access, dict):
+                raise ValueError()
+            for site, access in self.ssh_access.items():
+                if not site.strip() or not isinstance(access, dict) or set(access) - {"host", "vmCommand", "proxyJump"}:
+                    raise ValueError()
+                if not all(isinstance(value, str) and not any(c in value for c in "\r\n\0") for value in access.values()):
+                    raise ValueError()
+                host = access.get("host", "")
+                if not host or host.startswith("-") or any(c.isspace() for c in host):
+                    raise ValueError()
+        except (ValueError, TypeError):
+            raise ConfigurationError("NICO_SSH_ACCESS_JSON must map site IDs to host, optional vmCommand and proxyJump strings") from None
+        try:
+            self.tls = ssl.create_default_context(cafile=env.get("NICO_CA_FILE") or None)
+        except (OSError, ssl.SSLError):
+            raise ConfigurationError("Cannot load NICO_CA_FILE") from None
+
+    def public_config(self):
+        return {"dataMode": "live", "organization": self.organization,
+                "nicoApiBasePath": PROXY_PATH, "kubernetesStatusEnabled": False,
+                "serverAuthEnabled": True, "sshAccess": self.ssh_access}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    # Never forward a service token or client credentials to a redirect target.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def opener(settings):
+    return build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=settings.tls))
+
+
+class TokenProvider:
+    def __init__(self, settings):
+        self.settings = settings
+        self.lock = threading.Lock()
+        self.token = ""
+        self.expires_at = 0
+        self.http = opener(settings)
+
+    def invalidate(self, token):
+        with self.lock:
+            if self.token == token:
+                self.expires_at = 0
+
+    def get(self):
+        with self.lock:
+            if self.token and time.monotonic() < self.expires_at:
+                return self.token
+            body = urlencode({"grant_type": "client_credentials", "client_id": self.settings.client_id,
+                              "client_secret": self.settings.secret}).encode()
+            request = Request(self.settings.token_url, data=body,
+                              headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+            try:
+                with self.http.open(request, timeout=self.settings.timeout) as response:
+                    raw = response.read(1024 * 1024 + 1)
+                    if len(raw) > 1024 * 1024:
+                        raise ValueError()
+                    payload = json.loads(raw)
+                token = payload["access_token"]
+                lifetime = float(payload["expires_in"])
+                if (not isinstance(token, str) or not token or any(c.isspace() or ord(c) < 32 for c in token)
+                        or not math.isfinite(lifetime) or lifetime <= 0):
+                    raise ValueError()
+            except HTTPError as error:
+                error.close()
+                raise UpstreamError(f"Token endpoint returned HTTP {error.code}; check the client credentials and service-account configuration.") from None
+            except (URLError, OSError, http.client.HTTPException):
+                raise UpstreamError("Token endpoint is unreachable; check the URL, tunnel and TLS trust.") from None
+            except (ValueError, KeyError, TypeError):
+                raise UpstreamError("Token endpoint returned an invalid access_token or expires_in.") from None
+            self.token = token
+            self.expires_at = time.monotonic() + max(lifetime * 0.5, lifetime - 30)
+            return token
+
+
+class DemoServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, settings, address=None):
+        self.settings = settings
+        self.tokens = TokenProvider(settings)
+        self.http = opener(settings)
+        super().__init__(address or ("127.0.0.1", settings.port), Handler)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "NICoDemo"
+    sys_version = ""
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(self.server.settings.timeout)
+
+    def log_message(self, format, *args):
+        # No request paths, query strings, bodies, credentials or backend errors.
+        pass
+
+    def send_bytes(self, status, body=b"", content_type="application/json", extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def error(self, status, message):
+        self.send_bytes(status, json.dumps({"message": message}).encode())
+
+    def trusted_request(self):
+        port = self.server.server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        # Host checks also prevent browser DNS rebinding against the local proxy.
+        if self.headers.get("Host", "") not in hosts:
+            self.error(403, "Open this server through its localhost URL.")
+            return False
+        if self.headers.get("Origin") not in (None, "http://" + self.headers["Host"]):
+            self.error(403, "Cross-origin requests are not allowed.")
+            return False
+        if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+            self.error(403, "Cross-origin requests are not allowed.")
+            return False
+        if self.command not in ("GET", "HEAD"):
+            if self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                self.error(403, "Mutations require the local UI origin.")
+                return False
+            if (self.command != "DELETE" or self.headers.get("Content-Length", "0") != "0") and self.headers.get_content_type() != "application/json":
+                self.error(415, "Mutations require application/json.")
+                return False
+        return True
+
+    def handle_request(self):
+        try:
+            if not self.trusted_request():
+                return
+            parsed = urlsplit(self.path)
+            decoded = unquote(parsed.path)
+            normalized = decoded
+            for _ in range(5):
+                expanded = unquote(normalized)
+                if expanded == normalized:
+                    break
+                normalized = expanded
+            if (parsed.scheme or parsed.netloc or "\\" in normalized
+                    or any(ord(c) < 32 for c in normalized)
+                    or any(part in (".", "..") for part in normalized.split("/"))):
+                self.error(400, "Invalid request path.")
+            elif parsed.path.startswith(PROXY_PATH):
+                self.proxy(parsed)
+            elif self.command not in ("GET", "HEAD"):
+                self.error(405, "This route is read-only.")
+            elif parsed.path in ("/config.js", "/nico-ui/config.js"):
+                config = json.dumps(self.server.settings.public_config(), ensure_ascii=True)
+                self.send_bytes(200, ("window.NICO_UI_CONFIG = Object.freeze(" + config + ");\n").encode(), "text/javascript")
+            elif parsed.path == "/healthz":
+                self.send_bytes(200, b'{"status":"running"}')
+            else:
+                self.static_file(decoded)
+        except UpstreamError as error:
+            self.error(502, str(error))
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        except (ValueError, OSError, http.client.HTTPException):
+            self.error(502, "The request could not be completed. Check backend connectivity.")
+
+    def static_file(self, path):
+        # Only web/ is served; .env, Python, Bash and adjacent secrets stay private.
+        if path == "/nico-ui":
+            self.send_bytes(302, extra={"Location": "/nico-ui/"})
+            return
+        if path.startswith("/nico-ui/"):
+            path = path[len("/nico-ui"):]
+        relative = path.lstrip("/") or "index.html"
+        target = (self.server.settings.web / relative).resolve()
+        if (not target.is_relative_to(self.server.settings.web) or not target.is_file()
+                or any(part.startswith(".") for part in Path(relative).parts)
+                or target.suffix not in (".html", ".js", ".css")):
+            self.error(404, "Not found.")
+            return
+        self.send_bytes(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+
+    def proxy(self, parsed):
+        relative = parsed.path[len(PROXY_PATH):]
+        scope = "v2/org/" + quote(self.server.settings.organization, safe="") + "/nico/"
+        if not relative.startswith(scope):
+            self.error(403, "Only the configured NICo organization is available through this proxy.")
+            return
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            self.error(400, "Unsupported request framing.")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= MAX_BODY:
+                raise ValueError()
+        except ValueError:
+            self.error(413, "Request body must be at most 16 MiB.")
+            return
+        body = self.rfile.read(length) if length else None
+        if body is not None and len(body) != length:
+            self.error(400, "Incomplete request body.")
+            return
+        url = self.server.settings.rest_url + relative + ("?" + parsed.query if parsed.query else "")
+        token = self.server.tokens.get()
+        headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        for attempt in range(2):
+            try:
+                response = self.server.http.open(Request(url, data=body, headers=headers, method=self.command),
+                                                 timeout=self.server.settings.timeout)
+            except HTTPError as error:
+                response = error
+            except (URLError, OSError, http.client.HTTPException):
+                raise UpstreamError("NICo REST is unreachable; check NICO_REST_URL and its network connection.") from None
+            with response:
+                status = response.code
+                if status == 401:
+                    self.server.tokens.invalidate(token)
+                    # Never replay a mutation, including an ambiguous response.
+                    if self.command in ("GET", "HEAD") and attempt == 0:
+                        token = self.server.tokens.get()
+                        headers["Authorization"] = "Bearer " + token
+                        continue
+                if 300 <= status < 400:
+                    raise UpstreamError("NICo REST redirected the request; configure its final API URL.")
+                payload = response.read(MAX_RESPONSE + 1)
+                if len(payload) > MAX_RESPONSE:
+                    raise UpstreamError("NICo REST response exceeded 64 MiB.")
+                # Preserve pagination and error status/body, not upstream cookies or redirects.
+                extra = {key: response.headers[key] for key in ("X-Pagination", "Retry-After") if key in response.headers}
+                self.send_bytes(status, payload, response.headers.get("Content-Type", "application/json"), extra)
+                return
+
+    do_GET = handle_request
+    do_HEAD = handle_request
+    do_POST = handle_request
+    do_PATCH = handle_request
+    do_PUT = handle_request
+    do_DELETE = handle_request
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Serve the standalone NICo demo on localhost. Configure with environment variables; see README.md.")
+    parser.add_argument("--check", action="store_true", help="validate configuration and acquire a token without starting the server")
+    args = parser.parse_args()
+    try:
+        settings = Settings(os.environ, Path(__file__).resolve().parent)
+        if args.check:
+            TokenProvider(settings).get()
+            print("Configuration and token acquisition OK.")
+            return 0
+        with DemoServer(settings) as server:
+            server.tokens.get()  # Fail clearly before claiming the UI is ready.
+            print(f"NICo UI: http://127.0.0.1:{server.server_port}/nico-ui/", flush=True)
+            print("Live API · server-managed authentication · Ctrl+C to stop", flush=True)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    except (ConfigurationError, UpstreamError) as error:
+        print(f"NICo UI: {error}", file=sys.stderr)
+        return 1
+    except OSError:
+        print("NICo UI: Cannot bind the local port. Stop the existing server or set NICO_UI_PORT.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    if sys.version_info < (3, 9):
+        sys.exit("NICo UI requires Python 3.9 or newer.")
+    sys.exit(main())

@@ -526,6 +526,14 @@ test("live resource presence without authoritative roles remains read-only", () 
   }
 });
 
+test("portable server identity requires successful canonical admin contexts", () => {
+  const config = { serverAuthEnabled: true, organization: "portable-org" };
+  assert.deepEqual(developmentAuthorizationRoles(config, {}), []);
+  assert.deepEqual(developmentAuthorizationRoles(config, { currentTenant: { id: "tenant" } }), ["portable-org:NICO_TENANT_ADMIN"]);
+  assert.deepEqual(developmentAuthorizationRoles(config, { currentProvider: { id: "provider" }, currentTenant: { id: "tenant" } }),
+    ["portable-org:NICO_PROVIDER_ADMIN", "portable-org:NICO_TENANT_ADMIN"]);
+});
+
 test("targeted instance creation resolves the selected site override before the account default", () => {
   const account = {
     targetedInstanceCreation: {
