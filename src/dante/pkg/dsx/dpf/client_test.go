@@ -154,3 +154,31 @@ func TestDryRunDoesNotExecute(t *testing.T) {
 		}
 	}
 }
+
+func TestDeployPublishedChartFormats(t *testing.T) {
+	for _, tc := range []struct {
+		chart, version string
+		valid          bool
+	}{
+		{"https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz", "v26.4.0", true},
+		{"oci://registry.example/dpf-operator", "26.4.0", true},
+		{"https://charts.example/dpf-operator.tgz", "1", false},
+		{"https://charts.example/dpf-operator.tgz", "v1.0", false},
+		{"https://charts.example/index.yaml", "1.0.0", false},
+		{"http://charts.example/dpf-operator.tgz", "1.0.0", false},
+		{"https://user:password@charts.example/dpf-operator.tgz", "1.0.0", false},
+		{"oci://", "1.0.0", false},
+	} {
+		conf := testDeployConfig("/fixture")
+		conf.Releases = conf.Releases[1:]
+		conf.Releases[0].Chart = tc.chart
+		conf.Releases[0].Version = tc.version
+		script, _, err := deployScript(conf)
+		if (err == nil) != tc.valid {
+			t.Fatalf("chart %q version %q: %v", tc.chart, tc.version, err)
+		}
+		if tc.valid && !strings.Contains(script, "--version "+shellQuote(tc.version)) {
+			t.Fatal("upstream version spelling was not preserved")
+		}
+	}
+}
