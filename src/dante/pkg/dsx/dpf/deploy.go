@@ -5,6 +5,7 @@ package dpf
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -39,12 +40,15 @@ func deployScript(conf types.DeployConfig) (string, types.DeployResult, error) {
 		if release.Name == "dpf-operator" {
 			operator = true
 		}
-		if !semver.IsValid("v" + release.Version) {
+		if !regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?$`).MatchString(release.Version) || !semver.IsValid("v"+strings.TrimPrefix(release.Version, "v")) {
 			return "", result, fmt.Errorf("deploy-dpf release %s requires a pinned SemVer version", key)
 		}
 		local := path.IsAbs(release.Chart) && strings.HasSuffix(release.Chart, ".tgz")
-		if !local && (!strings.HasPrefix(release.Chart, "oci://") || strings.ContainsAny(release.Chart, " \t\r\n")) {
-			return "", result, fmt.Errorf("deploy-dpf release %s requires a published OCI chart or absolute tgz path", key)
+		ref, parseErr := url.Parse(release.Chart)
+		published := parseErr == nil && ref.Host != "" && ref.User == nil && ref.Fragment == "" &&
+			(ref.Scheme == "oci" || (ref.Scheme == "https" && strings.HasSuffix(ref.Path, ".tgz")))
+		if !local && (!published || strings.ContainsAny(release.Chart, " \t\r\n")) {
+			return "", result, fmt.Errorf("deploy-dpf release %s requires a published OCI chart, HTTPS tgz URL, or absolute tgz path", key)
 		}
 		var values string
 		for _, file := range release.ValuesFiles {
