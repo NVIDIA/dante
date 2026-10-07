@@ -190,6 +190,24 @@ class PortableServerTests(unittest.TestCase):
         settings = portable.Settings({**self.env, "NICO_CLIENT_SECRET": "", "NICO_CLIENT_SECRET_FILE": str(path)}, self.bundle)
         self.assertEqual(settings.secret, "file-secret")
 
+    def test_network_access_requires_configured_public_origin_and_keeps_origin_checks(self):
+        for change in ({"NICO_UI_BIND_ADDRESS": "0.0.0.0"},
+                       {"NICO_UI_PUBLIC_ORIGIN": "https://demo:8080"},
+                       {"NICO_UI_PUBLIC_ORIGIN": "http://demo:9999"},
+                       {"NICO_UI_PUBLIC_ORIGIN": "http://demo:8080/path"},
+                       {"NICO_UI_BIND_ADDRESS": "invalid"}):
+            with self.subTest(change=change), self.assertRaises(portable.ConfigurationError):
+                portable.Settings({**self.env, **change}, self.bundle)
+        settings = portable.Settings({**self.env, "NICO_UI_BIND_ADDRESS": "0.0.0.0",
+                                      "NICO_UI_PUBLIC_ORIGIN": "http://demo.example:8080"}, self.bundle)
+        self.assertEqual(settings.bind_address, "0.0.0.0")
+        self.server.settings.public_origin = settings.public_origin
+        headers = {"Host": "demo.example:8080", "Origin": "http://demo.example:8080"}
+        self.assertEqual(self.request("/config.js", headers=headers)[0], 200)
+        self.assertEqual(self.request(self.api, "POST", b'{}', {**headers, "Content-Type": "application/json"})[0], 200)
+        self.assertEqual(self.request(self.api, headers={**headers, "Origin": "http://other.example:8080"})[0], 403)
+        self.assertEqual(self.request("/config.js", headers={"Host": "other.example:8080"})[0], 403)
+
     def test_simple_vm_settings_and_multisite_override(self):
         settings = {**self.env, "NICO_SITE_ID": "site-a", "NICO_VM_COMMAND": "/opt/demo/vm",
                     "NICO_VM_MODE": "ssh", "NICO_VM_HOST": "operator@vm-host", "NICO_VM_PROXY_JUMP": "hop1,hop2"}
@@ -209,10 +227,10 @@ class PortableServerTests(unittest.TestCase):
                 portable.Settings({**settings, **change}, self.bundle)
 
     def test_example_lists_every_supported_environment_setting(self):
-        source = "\n".join((ROOT / "portable" / name).read_text() for name in ("server.py", "install-codex-plugin.py"))
-        names = set(re.findall(r'(?:env.get|required)\("((?:NICO_|DSX_|CODEX_)[A-Z_]+)"', source)) | {"NICO_PYTHON"}
+        source = "\n".join((ROOT / "portable" / name).read_text() for name in ("server.py", "kubernetes.py", "install-codex-plugin.py"))
+        names = set(re.findall(r'(?:env.get|required)\("((?:NICO_|DSX_|CODEX_)[A-Z0-9_]+)"', source)) | {"NICO_PYTHON"}
         example = (ROOT / "portable/demo.env.example").read_text()
-        assignments = set(re.findall(r"^([A-Z_]+)=", example, re.MULTILINE))
+        assignments = set(re.findall(r"^([A-Z0-9_]+)=", example, re.MULTILINE))
         self.assertEqual(names - assignments, set(), "Add every new option to demo.env.example")
         subprocess.run(["bash", "-n", str(ROOT / "portable/demo.env.example")], check=True, capture_output=True)
 
@@ -227,6 +245,7 @@ class PortableServerTests(unittest.TestCase):
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
             self.assertIn("dsx-demo/web/onboarding-bulk.js", names)
+            self.assertIn("dsx-demo/kubernetes.py", names)
             self.assertEqual(archive.read("dsx-demo/demo.env"), (ROOT / "portable/demo.env.example").read_bytes())
             self.assertEqual(archive.getinfo("dsx-demo/demo.env").external_attr >> 16 & 0o777, 0o600)
             self.assertNotIn("dsx-demo/.env", names)
@@ -255,6 +274,16 @@ class PortableServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("token acquisition OK", result.stdout)
         self.assertNotIn(self.env["NICO_CLIENT_SECRET"], result.stdout + result.stderr)
+        # The packaged Kubernetes collector also works without DANTE or npm.
+        fake_kubectl = self.bundle / "fake kubectl.py"
+        fake_kubectl.write_text("print('{\"items\": []}')\n")
+        kube_env = {**self.env, "NICO_K8S_MODE": "local", "NICO_K8S_KUBECONFIG": "/test/config",
+                    "NICO_K8S_COMMAND": shlex.join([sys.executable, str(fake_kubectl)])}
+        env_file.write_text("\n".join(f"{name}={shlex.quote(value)}" for name, value in kube_env.items()) + "\n")
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), str(env_file), "--check"],
+                                cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("0 records OK"), 5)
         # No-argument launch discovers demo.env beside the script, regardless of
         # cwd or stale exports. Relative secret paths follow the config file.
         (extracted / "client-secret").write_text(self.env["NICO_CLIENT_SECRET"])

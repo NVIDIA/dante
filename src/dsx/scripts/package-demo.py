@@ -55,7 +55,7 @@ def package(output):
             raise SystemExit("Unexpected file in dist; rebuild it before packaging.")
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
-    for name in ("run.sh", "demo-env.sh", "server.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "demo.env.example",
+    for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "demo.env.example",
                  "install-codex-plugin.sh", "install-codex-plugin.py"):
         files[name] = (ui / "portable" / name).read_bytes()
     # Always generate the editable file from the public template, never a local
@@ -90,7 +90,7 @@ def package(output):
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     output.with_suffix(output.suffix + ".sha256").write_text(digest + "  " + output.name + "\n")
     print(f"Packaged {len(files)} files: {output}")
-    print("Web runtime: Bash + Python 3.10+, and OpenSSH for remote VM hosts. Plugin installation also needs the Codex CLI.")
+    print("Web runtime: Bash + Python 3.10+, OpenSSH for remote hosts, and kubectl where Kubernetes collection runs. Plugin installation also needs the Codex CLI.")
     print("No DANTE, deployment credentials or saved connections included.")
 
 

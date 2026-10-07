@@ -17,6 +17,9 @@ setting, with comments and defaults:
 - For instance terminals, set `NICO_SITE_ID` and the VM helper path.
   Set `NICO_VM_MODE=local` when running on the VM host, or `ssh` with
   `NICO_VM_HOST=user@host` when running elsewhere. Leave `off` to skip terminals.
+- For the Kubernetes page, set `NICO_K8S_MODE=local` or `ssh`, the kubectl
+  command, and kubeconfig path. In SSH mode also set `NICO_K8S_HOST`.
+  `demo.env` includes examples for a cluster inside a VM. Leave `off` to skip it.
 
 ```bash
 bash run.sh --check
@@ -32,6 +35,14 @@ For more than 16 simultaneous shells, raise `NICO_TERMINAL_MAX_SESSIONS` in
 Remote mode uses OpenSSH; connect once from a normal terminal to trust the host
 key. The demo computer must already be able to reach the API and token URLs.
 The server handles tokens. The zip contains no deployment credentials.
+To share the running demo with other computers, set `NICO_UI_BIND_ADDRESS=0.0.0.0`
+and `NICO_UI_PUBLIC_ORIGIN=http://your-demo-computer:8080` in `demo.env` (use your
+actual IP/name and configured port), then restart. Share the printed URL.
+Everyone who can reach it uses the demo identity, including resource actions and
+terminals. The default remains localhost only.
+Kubernetes status needs `kubectl` where the command runs (on the demo computer,
+remote host, or inside its VM). Kubeconfig credentials stay there. No DANTE is
+required. `--check` checks all five Kubernetes collections when enabled.
 
 No shell exports or JavaScript edits are needed. `demo.env.example` is a clean
 copy of the template. To keep your configuration outside the bundle, pass its

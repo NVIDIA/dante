@@ -9,6 +9,7 @@ Uses the standard library and bundled WebSocket libraries. No DANTE imports.
 
 import argparse
 import http.client
+import ipaddress
 import json
 import math
 import mimetypes
@@ -29,6 +30,7 @@ if sys.version_info < (3, 10):
     sys.exit("NICo UI requires Python 3.10 or newer.")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import terminal
+import kubernetes
 
 
 PROXY_PATH = "/proxy/nico-rest/"
@@ -90,6 +92,23 @@ class Settings:
                 raise ValueError()
         except ValueError:
             raise ConfigurationError("NICO_UI_PORT must be 1–65535; NICO_REQUEST_TIMEOUT must be 0–300 seconds") from None
+        self.bind_address = env.get("NICO_UI_BIND_ADDRESS", "127.0.0.1")
+        self.public_origin = env.get("NICO_UI_PUBLIC_ORIGIN", "").rstrip("/")
+        try:
+            bind = ipaddress.IPv4Address(self.bind_address)
+            if self.public_origin:
+                public = urlsplit(endpoint(self.public_origin, "NICO_UI_PUBLIC_ORIGIN"))
+                if (public.scheme != "http" or public.path or (public.port or 80) != self.port
+                        or public.hostname == "0.0.0.0"):
+                    raise ValueError()
+            elif not bind.is_loopback:
+                raise ValueError()
+        except ValueError:
+            raise ConfigurationError("Set NICO_UI_BIND_ADDRESS to an IPv4 address; network access requires NICO_UI_PUBLIC_ORIGIN=http://host:NICO_UI_PORT (no path)") from None
+        try:
+            self.kubernetes = kubernetes.Settings(env, self.timeout)
+        except ValueError as error:
+            raise ConfigurationError(str(error)) from None
         try:
             self.ssh_access = terminal.profiles(env.get("NICO_SSH_ACCESS_JSON", "{}"))
         except (ValueError, TypeError):
@@ -128,7 +147,8 @@ class Settings:
 
     def public_config(self):
         return {"dataMode": "live", "organization": self.organization,
-                "nicoApiBasePath": PROXY_PATH, "kubernetesStatusEnabled": False,
+                "nicoApiBasePath": PROXY_PATH, "kubernetesStatusEnabled": self.kubernetes.enabled,
+                "kubernetesApiBasePath": kubernetes.PROXY_PATH,
                 "serverAuthEnabled": True, "sshAccess": self.ssh_access,
                 "terminalEnabled": self.terminal_enabled, "terminalPath": "/terminal"}
 
@@ -195,7 +215,8 @@ class DemoServer(ThreadingHTTPServer):
         self.tokens = TokenProvider(settings)
         self.http = opener(settings)
         self.terminals = terminal.Sessions(settings.terminal_max_sessions)
-        super().__init__(address or ("127.0.0.1", settings.port), Handler)
+        self.kubernetes = kubernetes.Client(settings.kubernetes)
+        super().__init__(address or (settings.bind_address, settings.port), Handler)
 
     def server_close(self):
         self.terminals.close()
@@ -256,9 +277,11 @@ class Handler(BaseHTTPRequestHandler):
     def trusted_request(self):
         port = self.server.server_port
         hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.server.settings.public_origin:
+            hosts.add(urlsplit(self.server.settings.public_origin).netloc)
         # Host checks also prevent browser DNS rebinding against the local proxy.
         if self.headers.get("Host", "") not in hosts:
-            self.error(403, "Open this server through its localhost URL.")
+            self.error(403, "Open this server through its configured public or localhost URL.")
             return False
         if self.headers.get("Origin") not in (None, "http://" + self.headers["Host"]):
             self.error(403, "Cross-origin requests are not allowed.")
@@ -293,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(400, "Invalid request path.")
             elif parsed.path.startswith(PROXY_PATH):
                 self.proxy(parsed)
+            elif parsed.path.startswith(kubernetes.PROXY_PATH):
+                kubernetes.serve(self, parsed)
             elif parsed.path == "/terminal":
                 terminal.serve(self)
             elif self.command not in ("GET", "HEAD"):
@@ -392,23 +417,29 @@ def main():
         raise KeyboardInterrupt()
 
     signal.signal(signal.SIGTERM, stop)
-    parser = argparse.ArgumentParser(description="Serve the standalone NICo demo on localhost. Configure with environment variables; see README.md.")
-    parser.add_argument("--check", action="store_true", help="validate configuration and acquire a token without starting the server")
+    parser = argparse.ArgumentParser(description="Serve the standalone NICo demo. Configure with demo.env; see README.md.")
+    parser.add_argument("--check", action="store_true", help="validate configuration, acquire a token and check enabled Kubernetes collections without starting the server")
     args = parser.parse_args()
     try:
         settings = Settings(os.environ, Path(__file__).resolve().parent)
         if args.check:
             TokenProvider(settings).get()
             print("Configuration and token acquisition OK.")
+            if settings.kubernetes.enabled:
+                client = kubernetes.Client(settings.kubernetes)
+                for path, (_, kind) in kubernetes.COLLECTIONS.items():
+                    count = len(json.loads(client.get(path))["items"])
+                    print(f"Kubernetes {kind}: {count} records OK.")
             return 0
         with DemoServer(settings) as server:
             server.tokens.get()  # Fail clearly before claiming the UI is ready.
-            print(f"NICo UI: http://127.0.0.1:{server.server_port}/nico-ui/", flush=True)
+            origin = settings.public_origin or f"http://127.0.0.1:{server.server_port}"
+            print(f"NICo UI: {origin}/nico-ui/", flush=True)
             print("Live API · server-managed authentication · Ctrl+C to stop", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
-    except (ConfigurationError, UpstreamError) as error:
+    except (ConfigurationError, UpstreamError, kubernetes.KubernetesError) as error:
         print(f"NICo UI: {error}", file=sys.stderr)
         return 1
     except OSError:

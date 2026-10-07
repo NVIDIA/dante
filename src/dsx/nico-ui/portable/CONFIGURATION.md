@@ -54,8 +54,11 @@ expiry. Tokens and the client secret stay in server memory. A rejected GET may
 be retried once with a fresh token; create, update and delete requests are never
 automatically replayed. API errors and pagination headers reach the UI unchanged.
 
-This is a local demo server: it binds only to `127.0.0.1`, rejects other Host and
-Origin values, and exposes only the configured organization's NICo API. Everyone
+This demo server defaults to `127.0.0.1`. For shared access, set
+`NICO_UI_BIND_ADDRESS=0.0.0.0` and `NICO_UI_PUBLIC_ORIGIN=http://your-demo-host:8080`
+in `demo.env`, using the actual IP/name and matching `NICO_UI_PORT`. Restart and
+share the printed URL. The server accepts only the configured public Host or
+localhost and rejects cross-origin requests. It exposes only the configured organization's NICo API. Everyone
 using that local UI acts as the configured service account. The account must
 already have the deployment's organization-scoped roles; this server does not
 create identities or grant roles. Like DANTE demo auth, provider and tenant admin
@@ -73,7 +76,9 @@ supported by this server-managed demo identity mode.
 | `NICO_CLIENT_ID` | Required | Existing service-account client with the client-credentials grant enabled. |
 | `NICO_CLIENT_SECRET_FILE` | One secret source required | Path to a private UTF-8 file containing only the client secret, absolute or relative to demo.env. Trailing whitespace is trimmed. |
 | `NICO_CLIENT_SECRET` | Alternative to the file | Client secret set directly in demo.env. Leave the unused secret source empty. |
-| `NICO_UI_PORT` | `8080` | Local browser port. Server always binds to loopback. |
+| `NICO_UI_PORT` | `8080` | Browser port. |
+| `NICO_UI_BIND_ADDRESS` | `127.0.0.1` | IPv4 listen address; `0.0.0.0` allows other computers to connect. |
+| `NICO_UI_PUBLIC_ORIGIN` | Empty | Required for non-loopback binding: `http://hostname:port` with the same port as NICO_UI_PORT and no path. Use the address visitors open. |
 | `NICO_VM_MODE` | `off` | `off` disables VM access buttons; `local` runs the helper on this server; `ssh` runs it on a remote VM host. |
 | `NICO_SITE_ID` | Required for `local` / `ssh` | NICo site UUID. Copy the `site=` value from the web UI URL. |
 | `NICO_VM_COMMAND` | `vm` | Executable path/name for the VM helper, evaluated on the VM host. Use an absolute path when possible. |
@@ -83,7 +88,7 @@ supported by this server-managed demo identity mode.
 | `NICO_TERMINAL_ENABLED` | `true` | Enable browser terminals for configured sites; `false` keeps only command copying. |
 | `NICO_TERMINAL_MAX_SESSIONS` | `16` | Maximum simultaneous terminals across all browser tabs (1–64). Increase for larger demos; restart the server after changing. |
 | `NICO_CA_FILE` | System trust | Optional PEM CA bundle for HTTPS NICo and identity endpoints. Certificate verification remains enabled. |
-| `NICO_REQUEST_TIMEOUT` | `30` | Network timeout in seconds; greater than zero and at most 300. |
+| `NICO_REQUEST_TIMEOUT` | `30` | Network and Kubernetes command timeout in seconds; greater than zero and at most 300. |
 | `NICO_PYTHON` | `python3` | Python executable used by the Bash launcher. |
 
 Remote VM host settings in `demo.env`:
@@ -165,8 +170,8 @@ A fresh NICo read checks the tenant, Ready instance, current machine allocation,
 and unique Expected Machine registration before each connection. Hosts and
 helper paths come only from the environment profile; VM names come from NICo.
 The browser cannot supply a command or connection destination. Terminal access
-uses the local demo server's identity and OS permissions. It is for the local
-operator, not a multi-user remote shell service. By default, 16 sessions can be open;
+uses the demo server's identity and OS permissions. When network access is enabled,
+all visitors share that identity and access; there are no individual logins. By default, 16 sessions can be open;
 they close after 30 minutes without input or eight hours total.
 
 The zip contains xterm.js, its fit addon, wsproto and h11, including their licenses
@@ -174,13 +179,79 @@ and pinned source versions. No pip/npm install or network download is needed.
 The current bundled wsproto requires Python 3.10+.
 
 NICo inventory, resource creation/deletion, guided onboarding and Copy SSH use the
-same client as the DANTE UI. Kubernetes workload status is disabled in this
-bundle because it requires a separate authenticated Kubernetes status proxy.
+same client as the DANTE UI. Optional Kubernetes status uses this Python server's
+read-only proxy, configured below, with no DANTE dependency.
 The server does not run NICo, start VMs, or create an SSH tunnel. Root-level
 configuration and secret files cannot be fetched as static assets; only files
 inside `web/` are served. Use HTTPS for remote identity/API endpoints, or HTTP
 through a local SSH tunnel. Connections are direct; HTTP proxy environment
 variables are not used.
+
+## Kubernetes workload status
+
+Configure these settings in **demo.env**, then restart `bash run.sh` and reload
+the browser. No JavaScript edits, DANTE process, pip package or separate web
+proxy is needed. `kubectl` must already be installed where the command runs,
+and its kubeconfig identity must have cluster-wide **list** access to
+Deployments, StatefulSets, DaemonSets, Jobs and Pods. Existing RBAC permissions
+are used; the server does not grant access or modify Kubernetes resources.
+
+| Variable | Default / required | Purpose |
+| --- | --- | --- |
+| `NICO_K8S_MODE` | `off` | `off` disables collection; `local` runs the command on the demo computer; `ssh` runs it on the configured host. Independent of VM terminal mode. |
+| `NICO_K8S_COMMAND` | `kubectl` | Executable and optional arguments, split using shell quoting. Supports a VM helper prefix or `microk8s kubectl`. No shell expansion, pipes or redirects. |
+| `NICO_K8S_KUBECONFIG` | Required when enabled | Explicit kubeconfig path **where kubectl executes**; inside the VM if using a helper. Use an absolute path for remote commands. Ambient KUBECONFIG is ignored. |
+| `NICO_K8S_CONTEXT` | Empty | Context within that kubeconfig; empty uses its current context. |
+| `NICO_K8S_HOST` | Required for `ssh` | SSH alias or `user@host`. Ignored in local mode. |
+| `NICO_K8S_PROXY_JUMP` | Empty | Optional SSH jump host or comma-separated chain. Ignored in local mode. |
+| `NICO_K8S_CACHE_SECONDS` | `10` | Successful results are cached separately per collection for this many seconds; 0 disables caching, maximum 300. Refresh may reuse a result within this interval. |
+| `NICO_REQUEST_TIMEOUT` | `30` | Total deadline for each Kubernetes command, including SSH and any VM hop, as well as the existing API timeout. |
+
+For a directly accessible cluster on the demo computer:
+
+```bash
+NICO_K8S_MODE='local'
+NICO_K8S_COMMAND='kubectl'
+NICO_K8S_KUBECONFIG="$HOME/.kube/config"
+NICO_K8S_CONTEXT='your-context'
+```
+
+For a cluster **inside a VM** on a remote host:
+
+```bash
+NICO_K8S_MODE='ssh'
+NICO_K8S_HOST='operator@vm-host'
+NICO_K8S_COMMAND='/opt/demo/vm shell your-control-plane-vm -- /usr/local/bin/kubectl'
+NICO_K8S_KUBECONFIG='/home/vm/.kube/config'
+NICO_K8S_CONTEXT='your-context'
+NICO_K8S_PROXY_JUMP=''
+```
+
+When running **on that VM host**, change only `NICO_K8S_MODE` to `local` to skip
+outer SSH. For Kubernetes installed directly on a remote host, use mode `ssh`
+with `NICO_K8S_COMMAND='kubectl'` and the kubeconfig path on that host. Set
+`NICO_K8S_PROXY_JUMP` if a bastion is required. SSH uses existing keys/config and
+strict host-key checking, without password prompts. Test and trust the host
+from a normal terminal before running the server. The command must emit only
+kubectl JSON on stdout. Quote paths containing spaces within the command value.
+Additional kubectl options such as `--server=https://127.0.0.1:16443` can be
+included in `NICO_K8S_COMMAND` when needed; TLS verification remains enabled.
+
+Run `bash run.sh --check` to check NICo authentication and all five Kubernetes
+collections. Errors identify the failed collection without returning raw command
+output or credentials. To diagnose command failures, run the configured command
+in your terminal with `--kubeconfig=<path>`, optional `--context=<context>`, and
+`get deployments.apps --all-namespaces --output=json`; check cluster reachability,
+certificate trust and list permissions. One unavailable collection does not hide
+the others; the UI reports partial coverage. Healthy empty collections show zero.
+
+One demo server displays one configured cluster across the Kubernetes page;
+select the cluster corresponding to the NICo deployment being demonstrated.
+NICo site selection does not switch kubeconfigs. Only workload metadata,
+readiness and restart counts are returned to the browser. Pod environment,
+annotations, volume configuration and credentials are omitted. Secrets, exec,
+logs, arbitrary API paths, query parameters and mutations are not proxied.
+Kubectl handles collection pagination; a truncated response is rejected.
 
 ## Reaching a remote NICo deployment
 
@@ -224,7 +295,7 @@ Use `--output /path/to/demo.zip` to choose a different output path.
 
 If startup fails, check the named missing setting, the endpoint/tunnel, the
 service-account credentials, or whether the chosen local port is already in use.
-`--check` validates authentication, not NICo resource readiness. An empty or
+`--check` validates authentication and enabled Kubernetes collections, not NICo resource readiness. An empty or
 forbidden resource collection remains an API result, never mock data.
 
 ## Codex plugin installation

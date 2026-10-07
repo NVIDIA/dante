@@ -473,7 +473,11 @@ for both modes and environment variables.
 eligible instances at the selected site, with independent input, reconnect and
 close controls. `NICO_TERMINAL_MAX_SESSIONS` in `demo.env` controls the server's
 session limit (default 16, maximum 64).
-Kubernetes workload status is disabled. Run `bash install-codex-plugin.sh` to
+Kubernetes workload status is available through the portable server's read-only
+proxy. Configure `NICO_K8S_*` in `demo.env` for local kubectl or SSH to the cluster
+host, including a VM helper command if the cluster runs inside a VM. No DANTE is
+required; see [Kubernetes configuration](portable/CONFIGURATION.md#kubernetes-workload-status).
+Run `bash install-codex-plugin.sh` to
 install the bundled plugin using an existing Codex CLI. Its persistent source
 lives under `CODEX_HOME`; Codex handles marketplace registration and the cache.
 Start a new Codex task after installing or updating. The bundle's short
