@@ -410,9 +410,9 @@ func TestGeneratedStagingPushKeepsRegistryAndCredentialBoundary(t *testing.T) {
 
 func TestDPFServiceIdentityIncludesActualAdapterInputs(t *testing.T) {
 	req := BuildImagesRequest{SourceRevision: strings.Repeat("a", 40), Tag: "runtime-alias", DPFBuildVersion: "v0.0.1"}
-	identity := func(request BuildImagesRequest, service, platform, dockerfile, flint string) string {
+	identity := func(request BuildImagesRequest, service, platform, dockerfile string) string {
 		t.Helper()
-		value, err := dpfServiceIdentity(request, service, platform, dockerfile, flint)
+		value, err := dpfServiceIdentity(request, service, platform, dockerfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,11 +421,11 @@ func TestDPFServiceIdentityIncludesActualAdapterInputs(t *testing.T) {
 		}
 		return value
 	}
-	baseline := identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one")
+	baseline := identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile one")
 	relocated := req
 	relocated.SourcePath = "/another/checkout"
 	relocated.Registry = "another:5000/staging"
-	if baseline != identity(relocated, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one") {
+	if baseline != identity(relocated, "forge-dpu-agent", "linux/arm64", "Dockerfile one") {
 		t.Fatal("workspace/staging relocation changed key")
 	}
 	changedSource := req
@@ -433,18 +433,14 @@ func TestDPFServiceIdentityIncludesActualAdapterInputs(t *testing.T) {
 	changedVersion := req
 	changedVersion.DPFBuildVersion = "v0.0.2"
 	for _, got := range []string{
-		identity(changedSource, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one"),
-		identity(changedVersion, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint one"),
-		identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile two", "flint one"),
-		identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile one", "flint two"),
-		identity(req, "forge-dpu-agent", "linux/amd64", "Dockerfile one", "flint one"),
+		identity(changedSource, "forge-dpu-agent", "linux/arm64", "Dockerfile one"),
+		identity(changedVersion, "forge-dpu-agent", "linux/arm64", "Dockerfile one"),
+		identity(req, "forge-dpu-agent", "linux/arm64", "Dockerfile two"),
+		identity(req, "forge-dpu-agent", "linux/amd64", "Dockerfile one"),
 	} {
 		if got == baseline {
 			t.Fatal("changed build input retained key")
 		}
-	}
-	if identity(req, "forge-dhcp-server", "linux/arm64", "Dockerfile one", "flint one") != identity(req, "forge-dhcp-server", "linux/arm64", "Dockerfile one", "flint two") {
-		t.Fatal("unused flint changed DHCP-only target")
 	}
 	for _, revision := range []string{"", "main", "abcdef", strings.Repeat("A", 40)} {
 		invalid := req

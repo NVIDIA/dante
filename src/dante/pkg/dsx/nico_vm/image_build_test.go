@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+package nico_vm
+
+import (
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
+	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestVMImageBuildDryRunDoesNotCreateWorkspace(t *testing.T) {
+	old := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	defer func() { danteexec.DefaultExecMode = old }()
+	dir := filepath.Join(t.TempDir(), "vm-images")
+	result, err := BuildVMImages(vmtypes.ImageBuildConfig{WorkingDirectory: dir, SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Complete {
+		t.Fatal("dry-run claimed completed images")
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("dry-run created workspace")
+	}
+}
+func TestVMImageBuildRejectsBMCContainerFallback(t *testing.T) {
+	dir := t.TempDir()
+	adapter := filepath.Join(dir, "dante")
+	if err := os.MkdirAll(adapter, 0755); err != nil {
+		t.Fatal(err)
+	}
+	script, err := adapterAssets.ReadFile("assets/adapter/build-bmc.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"build-bmc.sh": string(script), "image-cache.sh": "dante_dpf_native_platform() { echo linux/arm64; }; dante_pull_cached_image() { return 3; }\n", "pxe-cache.sh": "", "bmc-cache.sh": "dante_bmc_cache_eligible() { return 0; }\n"}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(adapter, name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", filepath.Join(adapter, "build-bmc.sh"))
+	cmd.Env = append(os.Environ(), "DANTE_DPF_SOURCE="+dir, "DANTE_DPF_REGISTRY=localhost:5000", "DANTE_DPF_REPOSITORY=test", "DANTE_DPF_BMC_CACHE_IMAGE=nvcr.io/test/bmc:v1", "DANTE_DPF_VM_IMAGES_ONLY=true")
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "container build fallback is disabled") {
+		t.Fatalf("fallback was not blocked: %v %s", err, output)
+	}
+}

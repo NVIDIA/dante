@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Connect the existing MicroK8s host to the imported ToR service gateway."""
+import importlib.util
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def run(*args, input=None):
+    return subprocess.run(args, input=input, text=True, capture_output=True, check=True).stdout
+
+
+def load(example, name):
+    spec = importlib.util.spec_from_file_location(name, example/(name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def route(prefix, gateway):
+    # All routes are tied to the owned fabric bridge and disappear with it.
+    # Refuse an independently configured route instead of replacing it.
+    prefix = str(ipaddress.IPv4Network(prefix))
+    gateway = str(ipaddress.IPv4Address(gateway))
+    current = json.loads(run('ip', '-j', 'route', 'show', 'exact', prefix))
+    if current:
+        if len(current) != 1 or current[0].get('dev') != 'nico-vm-fabric' or current[0].get('gateway') != gateway:
+            raise ValueError('existing route conflicts with DPF provisioning: ' + prefix)
+        return
+    run('sudo', '-n', 'ip', 'route', 'add', prefix, 'via', gateway, 'dev', 'nico-vm-fabric')
+
+
+def main(phase):
+    example = Path(os.environ['DANTE_DPF_SOURCE'])/'examples/nico-local-dpf'
+    vm = os.environ['VM_BIN']
+    kube = [os.environ['KUBECTL_BIN'], '--kubeconfig', os.environ['KUBECONFIG'], '--request-timeout=30s']
+    transit = os.environ.get('NICO_LOCAL_PROVISIONING_TRANSIT_CIDR', '10.125.0.0/30')
+    uplink = load(example, 'configure-service-uplink')
+    configurations = uplink.configuration(os.environ)
+    tor, control = map(str, ipaddress.IPv4Network(transit).hosts())
+    bridge = json.loads(run('ip', '-j', 'link', 'show', 'dev', 'nico-vm-fabric'))
+    if len(bridge) != 1 or bridge[0].get('ifalias') != 'dante-nico-dpf:' + os.environ['DANTE_DPF_RUNTIME']:
+        raise ValueError('DPF fabric bridge ownership changed')
+    if phase == 'setup':
+        if Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() != '1':
+            raise ValueError('MicroK8s host must enable IPv4 forwarding')
+        nodes = json.loads(run(*kube, 'get', 'nodes', '-o', 'json'))['items']
+        if len(nodes) != 1:
+            raise ValueError('DPF service BGP requires a single-node MicroK8s cluster')
+        bgp = load(example, 'configure-service-bgp')
+        manifest = bgp.resources(transit, nodes[0]['metadata']['labels']['kubernetes.io/hostname'])
+        # A dedicated name keeps this workspace separate from upstream lab use.
+        for resource in manifest['items']:
+            resource['metadata']['name'] = 'dante-nico-tor'
+        manifest['items'][1]['spec']['peers'] = ['dante-nico-tor']
+        payload = json.dumps(manifest)
+        run(*kube, 'apply', '--dry-run=server', '-f', '-', input=payload)
+        pools = json.loads(run(*kube, 'get', 'ipaddresspools', '-n', 'metallb-system', '-o', 'json'))
+        names = {p['metadata']['name'] for p in pools['items']}
+        if not {'vip-pool-internal', 'vip-pool-external'} <= names:
+            raise ValueError('NICo internal and external MetalLB pools must exist')
+        pools = {'items': [{'metadata': {'name': p['metadata']['name']}, 'spec': {'addresses': p['spec']['addresses']}} for p in pools['items']]}
+        current = json.loads(run('ip', '-j', 'route', 'show', 'exact', transit))
+        if any(item.get('dev') != 'nico-vm-fabric' for item in current):
+            raise ValueError('provisioning transit overlaps an existing host route')
+        run('sudo', '-n', 'ip', 'address', 'replace', control + '/30', 'dev', 'nico-vm-fabric')
+        tenant = str(ipaddress.IPv4Network(os.environ.get('NICO_LOCAL_TENANT_IP_PREFIX', '10.123.0.0') + '/' + os.environ.get('NICO_LOCAL_VPC_PREFIX_LENGTH', '29')))
+        route(tenant, tor)
+        run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', 'sh', '-ec', uplink.guest_script(*configurations['tor']))
+        run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', '/usr/local/libexec/nico-local-service-bgp', control, json.dumps(pools))
+        run(*kube, 'apply', '-f', '-', input=payload)
+        run(sys.executable, str(example/'configure-routed-pxe.py'))
+    elif phase == 'admin':
+        admin = load(example, 'configure-admin-gateway')
+        dpu = [str(example/'guest-dpu-kubectl.sh'), '--request-timeout=30s', '-n', os.environ.get('NICO_LOCAL_DPF_NAMESPACE', 'dpf-operator-system')]
+        pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
+        names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
+        configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
+        settings = admin.combine(configs, int(os.environ['NICO_LOCAL_HOST_COUNT']))
+        run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', 'systemctl', 'start', 'nico-local-evpn-gateway.service')
+        for prefix in settings['prefixes']:
+            route(prefix, tor)
+    else:
+        raise ValueError('expected setup or admin phase')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])

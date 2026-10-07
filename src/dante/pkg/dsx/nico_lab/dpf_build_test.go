@@ -116,39 +116,15 @@ func TestDPFBuildVersions(t *testing.T) {
 	assert.ErrorContains(t, normalizeDPFBuild(&req), "dpf.build_version")
 }
 
-func TestDPFLabFlintFirmwareQuery(t *testing.T) {
-	directory := t.TempDir()
-	assert.NilError(t, os.WriteFile(filepath.Join(directory, "flint.go"), []byte(dpfFlintSource), 0o644))
-	fixture := `package main
-import (
- "bytes"
- "errors"
- "strings"
- "testing"
-)
-func TestQuery(t *testing.T) {
- args := []string{"-d", "/dev/mst/mt41686_pciconf0", "q", "full"}
- var output bytes.Buffer
- read := func(path string) ([]byte, error) {
-  if path != "/run/udev/nico-local/factory-mac" { t.Fatalf("unexpected firmware path %q", path) }
-  return []byte("02:00:00:01:00:03\n"), nil
- }
- if err := run(args, &output, read); err != nil { t.Fatal(err) }
- if !strings.Contains(output.String(), "Base MAC: 020000010003 1\n") || !strings.Contains(output.String(), "FW Version: 32.47.2682\n") {
-  t.Fatalf("unexpected firmware query: %q", output.String())
- }
- if err := run([]string{"burn"}, &output, read); err == nil { t.Fatal("accepted unsupported firmware mutation") }
- if err := run(args, &output, func(string) ([]byte, error) { return []byte("invalid"), nil }); err == nil { t.Fatal("accepted invalid MAC") }
- missing := errors.New("firmware absent")
- if err := run(args, &output, func(string) ([]byte, error) { return nil, missing }); !errors.Is(err, missing) { t.Fatalf("lost firmware read error: %v", err) }
-}
-`
-	assert.NilError(t, os.WriteFile(filepath.Join(directory, "flint_test.go"), []byte(fixture), 0o644))
-	command := exec.Command("go", "test", ".")
-	command.Dir = directory
-	command.Env = append(os.Environ(), "GO111MODULE=off", "GOFLAGS=-buildvcs=false", "GOWORK=off")
-	output, err := command.CombinedOutput()
-	assert.NilError(t, err, string(output))
+func TestDPFAgentUsesPinnedVendorMFT(t *testing.T) {
+	for _, required := range []string{"FROM ubuntu:24.04 AS mft-runtime", "mft_4.34.1-25_arm64.deb", "5a42f6e47957c2c80b4c08b0087da2aa088d958d1a72eda1fb29275d979f8afe", "sha256sum --check --status", "FROM mft-runtime AS dpu-agent"} {
+		if !strings.Contains(dpfServicesDockerfile, required) {
+			t.Fatalf("missing vendor MFT contract: %s", required)
+		}
+	}
+	if strings.Contains(dpfServicesDockerfile, "flint.go") {
+		t.Fatal("DPF must not install simulated flint")
+	}
 }
 
 func TestDPFBuildCommands(t *testing.T) {

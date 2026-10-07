@@ -26,12 +26,6 @@ import (
 //go:embed all:assets/reference
 var referenceAssets embed.FS
 
-//go:embed assets/reference/examples/nico-local-dpf/src/flint/main.go.txt
-var dpfFlintSource string
-
-// DPFFlintSource returns the vendored firmware query adapter used by native DPUs.
-func DPFFlintSource() string { return dpfFlintSource }
-
 // profileAssets composes a manifest from shared VM sources and the DPF profile.
 type profileAssets struct{ shared, dpf fs.FS }
 

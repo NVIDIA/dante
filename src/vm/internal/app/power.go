@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/invocation"
@@ -227,4 +228,16 @@ func gracefulBMCShutdown(ctx context.Context, machines MachineService, target st
 		return response, errors.Join(stopErr, killErr)
 	}
 	return response, nil
+}
+
+func (e powerExecutor) RequestStart(ctx context.Context, directory, target, operationID string, config vmdconfig.VMDConfig) (domain.Machine, error) {
+	return e.withScopedApplication(ctx, directory, config, "BMC power", func(ctx context.Context, runtime Runtime) (domain.Machine, error) {
+		starter, ok := runtime.machinePower.(interface {
+			RequestStart(context.Context, string, string, ...backend.StartOptions) (domain.Machine, error)
+		})
+		if !ok {
+			return domain.Machine{}, unavailableMachineOperation("accept boot")
+		}
+		return starter.RequestStart(ctx, target, operationID)
+	})
 }

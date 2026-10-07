@@ -47,8 +47,8 @@ def configure_external_fmds_verifier(example, adapter):
 
 def configure_native_device_image(source, stack):
     """Require paired native hardware and cache the unchanged DPU provisioner."""
-    if stack.get("version") != "0.5":
-        raise ValueError("DPF native devices require stack version 0.5")
+    if stack.get("version") != "0.6":
+        raise ValueError("DPF native devices require stack version 0.6")
     for number in range(1, 4):
         nic = f"mlx5nic-{number}"
         power = f"board-power-{number}"
@@ -67,10 +67,8 @@ def configure_native_device_image(source, stack):
         dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]["devices"]
         for name, port, address in [("nic-client", "dpu", "0000:03:00.0"),
                                     ("nic-fabric-b", "dpu-b", "0000:03:00.1")]:
-            if dpu.get(name) != dict(source=nic, port=port, pci_address=address):
+            if dpu.get(name) != dict(source=nic, port=port, network=f"nico-local-dpf-uplink-{number}" + ("b" if port == "dpu-b" else ""), pci_address=address):
                 raise ValueError("invalid native DPU PCI attachment: " + name)
-        if dpu.get("nic-server") != dict(source=nic, port="server"):
-            raise ValueError("missing native DPU packet server")
         if stack["vms"][f"nico-local-dpf-host-{number}"]["devices"].get("nic") != dict(source=nic, port="host"):
             raise ValueError("invalid native host NIC attachment")
     library = source / "library/dpu"
@@ -272,23 +270,6 @@ def prepare(runtime, snapshot, config):
     source = runtime / "source"
     shutil.copytree(snapshot, source, dirs_exist_ok=True)
     configure_device_modules(source)
-    # /run is cleared by the DPF power cycle. Preserve factory identity on the
-    # guest disk and recreate the agent-visible file during every boot.
-    dpu_image = source / "examples/nico-local-dpf/dpu"
-    replace_checked(dpu_image / "Image.pkr.hcl",
-                    'install -d -m 0755 /run/udev/nico-local',
-                    'install -d -m 0755 /var/lib/nico-local /run/udev/nico-local')
-    replace_checked(dpu_image / "Image.pkr.hcl",
-                    'chmod 0644 /run/udev/nico-local/factory-mac',
-                    'chmod 0644 /run/udev/nico-local/factory-mac\n'
-                    '      install -m 0644 /run/udev/nico-local/factory-mac /var/lib/nico-local/factory-mac')
-    tmpfiles = dpu_image / "nico-local-dpf.tmpfiles.conf"
-    tmpfiles.write_text(tmpfiles.read_text() +
-        "C /run/udev/nico-local/factory-mac 0644 root root - /var/lib/nico-local/factory-mac\n")
-    # The linked CNI build creates its own GOPATH; keep its checkout and package
-    # names aligned with the rewritten Go imports, including internal packages.
-    replace_checked(source / "examples/nico-local-dpf/cni-image/build-linked.sh",
-                    "github.com/nvidia-dev/vmctl", "github.com/nvidia/dante/src/vm", 2)
     example = source / "examples/nico-local-dpf"
     lab = source / "library/nico/lab"
     configure_pxe_startup(source)
@@ -299,9 +280,9 @@ def prepare(runtime, snapshot, config):
     stack = renderer.render(3)
     configure_native_device_image(source, stack)
     # Reserve an admin attachment for the opt-in LaunchLayer services gateway.
-    # ARM virt cannot hotplug managed NICs; keep all six native DPU wires intact.
+    # The upstream ToR already carries the fabric link; reserve a distinct MAC.
     stack["vms"]["nico-local-dpf-tor"]["nics"].append({
-        "network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"})
+        "network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"})
     # DANTE's DPF enrollment profile does not deploy nested VMaaS guests.
     # Keep ordinary host KVM and the workflow-owned firmware, rather than
     # importing the standalone example's optional EL2/VMaaS prerequisites.
@@ -347,6 +328,8 @@ def prepare(runtime, snapshot, config):
                 "NICO_REDFISH_HOST_MAC": f"02:00:00:{number:02x}:00:02",
             }.items()})
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
+    native_spec = runtime / "native-doca-spec.json"
+    native_spec.write_text(json.dumps(yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"]))
     # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.
     arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]
     registry, repository = config["registry"].split("/", 1)
@@ -372,8 +355,6 @@ def prepare(runtime, snapshot, config):
         "DANTE_DPF_SCOUT":config["scout_binary_path"], "DANTE_DPF_NICO_SOURCE":config["source_path"],
         "DANTE_DPF_HOST_PXE_IMAGE":config["host_pxe_artifact_image"],
         "DANTE_DPF_CNI_INPUT":config["cni_artifacts_directory"],
-        "NICO_LOCAL_MFT_ARM64_DEB":config.get("mft_arm64_package_path", ""),
-        "NICO_LOCAL_MFT_HOST_DEB":config.get("mft_host_package_path", ""),
         "DANTE_DPF_BFB_NODE_PORT":str(bfb_ports[0]),
         "VM_BIN":config["working_directory"]+"/bin/vm", "VM_STATE_DIR":config["working_directory"]+"/state",
         "KUBECTL_BIN":config["kubectl_path"], "KUBECONFIG":config["kubeconfig_path"],
@@ -389,6 +370,7 @@ def prepare(runtime, snapshot, config):
         "NICO_LOCAL_PXE_ARTIFACT_IMAGE":pxe_repository+":"+config["image_tag"]+"-dpf-pxe",
         "NICO_LOCAL_OCI_APPEND":str(runtime/"bin/oci-append"),
         "NICO_LOCAL_DPU_IMAGE_AS_BFB":"true",
+        "NICO_LOCAL_NATIVE_DOCA_SPEC":str(native_spec),
         "NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT":str(runtime/"install-images"),
         "NICO_LOCAL_DPU_IMAGE_METADATA_DIR":str(runtime/"install-images/dpu"),
         "NICO_LOCAL_HOST_IMAGE_METADATA_DIR":str(runtime/"install-images/host"),
@@ -491,9 +473,10 @@ def prepare(runtime, snapshot, config):
     verifier = example/"verify.sh"
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
-    replace_checked(example/"verify-dpf.sh", 'image_tag=nico-local', 'image_tag=$DANTE_DPF_IMAGE_TAG')
-    replace_checked(example/"verify-dpf.sh", '${NICO_LOCAL_DPU_AGENT_TAG:-nico-local}',
-                    '${NICO_LOCAL_DPU_AGENT_TAG:-$DANTE_DPF_IMAGE_TAG}')
+    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
+                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
+                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
+    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
     configure_external_fmds_verifier(example, source/"dante")
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")
     cache_module = importlib.util.module_from_spec(cache_spec)
