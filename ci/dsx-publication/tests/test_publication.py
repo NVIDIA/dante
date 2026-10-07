@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,8 @@ import textwrap
 import unittest
 
 import yaml
+
+from test_prepare_publisher import CACHE_SOURCE, CATALOG_SOURCE, SUPPORTED_SOURCE
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -72,6 +75,14 @@ class PublicationTests(unittest.TestCase):
             command = self.source / "src/dante/scripts" / f"publish_dsx_{mode}" / "main.go"
             command.parent.mkdir(parents=True)
             command.write_text("package main\n")
+        # Exercise the real publisher overlay rather than bypassing the
+        # source-version checks in the job lifecycle tests.
+        for relative, content in (("nico_lab/client.go", SUPPORTED_SOURCE),
+                                  ("imagecatalog/client.go", CATALOG_SOURCE),
+                                  ("imagecache/local.go", CACHE_SOURCE)):
+            client = self.source / "src/dante/pkg/dsx" / relative
+            client.parent.mkdir(parents=True)
+            client.write_text(content)
 
     def test_all_image_profile_directories_and_pins_survive_relocation(self):
         before = yaml.safe_load(template("images"))
@@ -125,12 +136,21 @@ class PublicationTests(unittest.TestCase):
         self.log = self.root / "commands.jsonl"
         publisher = self.root / "mock-publisher.py"
         publisher.write_text(self.python_script("""
-            import json, os, pathlib, stat, sys
+            import json, os, pathlib, stat, subprocess, sys
             keys = ('DSX_NVCR_KEY', 'DSX_BUILD_SSH_KEY', 'NGC_PERSONAL_API_KEY',
                     'NGC_LAUNCHLAYER_API_KEY', 'NGC_EXCHANGE_API_KEY')
             with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
                 stream.write(json.dumps({'tool': 'publish', 'credentials': {k: bool(os.getenv(k)) for k in keys}}) + '\\n')
             root = pathlib.Path(sys.argv[sys.argv.index('--workspace') + 1])
+            if os.environ.get('DSX_TEST_CHECK_HELM') == '1':
+                # Source builds deliberately replace Docker's NVCR credentials
+                # for public bases. Helm must retain its separate private store.
+                anonymous = root / 'auth/anonymous-docker'
+                anonymous.mkdir()
+                (anonymous / 'config.json').write_text('{"auths":{"nvcr.io":{}}}')
+                subprocess.run(['helm', 'pull', 'oci://nvcr.io/test/images/nico-dhcp-server',
+                                '--version', '0.1.0'],
+                               env=dict(os.environ, DOCKER_CONFIG=str(anonymous)), check=True)
             output = root / 'build/profile'
             output.mkdir(parents=True)
             build_input = output / 'source.txt'
@@ -145,12 +165,31 @@ class PublicationTests(unittest.TestCase):
         """))
         publisher.chmod(0o700)
         common = self.python_script("""
-            import json, os, pathlib, shutil, sys
+            import base64, json, os, pathlib, shutil, sys
             tool = pathlib.Path(sys.argv[0]).name
             args = sys.argv[1:]
             keys = ('DSX_NVCR_KEY', 'DSX_BUILD_SSH_KEY', 'DSX_BUILD_KNOWN_HOSTS',
                     'NGC_PERSONAL_API_KEY', 'NGC_LAUNCHLAYER_API_KEY', 'NGC_EXCHANGE_API_KEY')
             event = {'tool': tool, 'args': args, 'credentials': {k: bool(os.getenv(k)) for k in keys}}
+            login = ((tool == 'docker' and args[:1] == ['login']) or
+                     (tool == 'helm' and args[:2] == ['registry', 'login']))
+            if login:
+                key = sys.stdin.read().strip()
+                event['key_received'] = key == 'test-ngc-key'
+                if '--password-stdin' not in args or not event['key_received']:
+                    sys.exit('Registry login did not receive its key through stdin')
+                if tool != 'helm' or not os.environ.get('DSX_TEST_HELM_LOGIN_EXIT'):
+                    target = (pathlib.Path(os.environ['DOCKER_CONFIG']) / 'config.json' if tool == 'docker'
+                              else pathlib.Path(os.environ['HELM_REGISTRY_CONFIG']))
+                    target.write_text(json.dumps({'auths': {'nvcr.io': {
+                        'auth': base64.b64encode(('$oauthtoken:' + key).encode()).decode()}}}))
+                    target.chmod(0o600)
+            if tool == 'helm' and args[:1] == ['pull']:
+                helm = pathlib.Path(os.environ['HELM_REGISTRY_CONFIG'])
+                auth = json.loads(helm.read_text()).get('auths', {}).get('nvcr.io', {}) if helm.is_file() else {}
+                event['helm_authenticated'] = base64.b64decode(auth.get('auth', '')).decode() == '$oauthtoken:test-ngc-key'
+                docker = pathlib.Path(os.environ['DOCKER_CONFIG']) / 'config.json'
+                event['docker_anonymous'] = json.loads(docker.read_text())['auths']['nvcr.io'] == {}
             if tool == 'ssh-add':
                 event['key_received'] = bool(sys.stdin.read().strip())
             with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
@@ -162,10 +201,15 @@ class PublicationTests(unittest.TestCase):
                 pathlib.Path(args[args.index('-o') + 1]).chmod(0o700)
             elif tool == 'ssh-agent' and args == ['-s']:
                 print('SSH_AUTH_SOCK=/tmp/mock-dante-agent; export SSH_AUTH_SOCK; SSH_AGENT_PID=12345; export SSH_AGENT_PID;')
-            elif tool == 'docker':
+            elif tool == 'helm' and login:
+                sys.exit(int(os.environ.get('DSX_TEST_HELM_LOGIN_EXIT', '0')))
+            elif tool == 'helm' and args[:1] == ['pull']:
+                if not event['helm_authenticated'] or not event['docker_anonymous']:
+                    sys.exit('Private Helm authentication did not survive anonymous Docker configuration')
+            elif tool == 'docker' and not login and args[:2] != ['buildx', 'rm']:
                 sys.exit('Unexpected Docker operation in inventory/chart test')
         """)
-        for command in ("git", "go", "docker", "ssh", "ssh-agent", "ssh-add"):
+        for command in ("git", "go", "docker", "helm", "builder", "ssh", "ssh-agent", "ssh-add"):
             path = self.mock_bin / command
             path.write_text(common)
             path.chmod(0o700)
@@ -194,13 +238,27 @@ class PublicationTests(unittest.TestCase):
     def python_script(body):
         return f"#!{sys.executable}\n" + textwrap.dedent(body).lstrip()
 
-    def run_job(self, mode, workflow, **overrides):
+    def run_job(self, mode, workflow, stub_builder=False, **overrides):
         env = self.make_mocks()
         env.update(DSX_WORKFLOW=workflow, **overrides)
-        result = subprocess.run(["bash", str(SCRIPTS / "run-publication.sh"), mode, str(self.source)],
+        scripts = SCRIPTS
+        if stub_builder:
+            scripts = self.root / "job-scripts"
+            scripts.mkdir()
+            for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py"):
+                shutil.copyfile(SCRIPTS / name, scripts / name)
+            (scripts / "prepare-builder.sh").write_text(
+                'prepare_vm_binary() { :; }\n'
+                'prepare_builder() { builder "$@"; builder_created=true; }\n')
+            native = self.root / "native-images.json"
+            native.write_text(json.dumps({"version": 1, "complete": True, "publisher_commit": "a" * 40,
+                                          "workflow": workflow, "repository": env["DSX_REPOSITORY"], "images": []}))
+            env["DSX_NATIVE_IMAGES"] = str(native)
+        result = subprocess.run(["bash", str(scripts / "run-publication.sh"), mode, str(self.source)],
                                 env=env, text=True, capture_output=True, timeout=30, umask=0o022)
         for value in ("test-ngc-key", "test-source-key", "test-launchlayer-key", "test-exchange-key"):
             self.assertNotIn(value, result.stdout + result.stderr)
+            self.assertNotIn(value, self.log.read_text())
         events = [json.loads(line) for line in self.log.read_text().splitlines()]
         root = Path(env["RUNNER_TEMP"]) / "dante-publication-123-2"
         self.assertFalse((root / "auth").exists(), result.stderr)
@@ -215,10 +273,17 @@ class PublicationTests(unittest.TestCase):
         result, events, root = self.run_job("images", "images-inventory-all", DSX_NVCR_KEY="")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("docker", [event["tool"] for event in events])
+        self.assertNotIn("helm", [event["tool"] for event in events])
         publisher = next(event for event in events if event["tool"] == "publish")
         self.assertFalse(any(publisher["credentials"].values()))
         self.assertEqual(json.loads((root / "reports/profile-01.json").read_text()), {"result": "report"})
         self.assertEqual(json.loads((root / "reports/source.json").read_text())["publisher_commit"], "a" * 40)
+        build = next(event for event in events if event["tool"] == "go")
+        overlay = Path(build["args"][build["args"].index("-overlay") + 1])
+        self.assertTrue(json.loads(overlay.read_text())["Replace"])
+        adapter = json.loads((root / "reports/publisher-adapter.json").read_text())
+        self.assertEqual(adapter["publisher_commit"], "a" * 40)
+        self.assertTrue(adapter["complete"])
 
     def test_chart_keys_are_scoped_and_cleanup_preserves_failure_status(self):
         result, events, root = self.run_job("charts", "charts-publish", DSX_TEST_PUBLISH_EXIT="19")
@@ -245,6 +310,29 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("DSX_NVCR_KEY", result.stderr)
         self.assertNotIn("docker", [event["tool"] for event in events])
         self.assertNotIn("publish", [event["tool"] for event in events])
+
+    def test_image_publication_keeps_helm_authenticated_during_anonymous_docker_builds(self):
+        result, events, _ = self.run_job("images", "images-publish", stub_builder=True, DSX_TEST_CHECK_HELM="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        logins = [event for event in events if event["tool"] in ("docker", "helm") and "login" in event["args"]]
+        self.assertEqual([(event["tool"], event["args"], event["key_received"]) for event in logins], [
+            ("docker", ["login", "nvcr.io", "--username", "$oauthtoken", "--password-stdin"], True),
+            ("helm", ["registry", "login", "nvcr.io", "--username", "$oauthtoken", "--password-stdin"], True),
+        ])
+        self.assertLess(events.index(logins[1]), next(index for index, event in enumerate(events) if event["tool"] == "builder"))
+        publisher = next(event for event in events if event["tool"] == "publish")
+        self.assertFalse(any(publisher["credentials"].values()))
+        pull = next(event for event in events if event["tool"] == "helm" and event["args"][0] == "pull")
+        self.assertTrue(pull["helm_authenticated"])
+        self.assertTrue(pull["docker_anonymous"])
+
+    def test_failed_helm_login_aborts_before_builder_or_image_publication(self):
+        result, events, _ = self.run_job("images", "images-publish", stub_builder=True, DSX_TEST_HELM_LOGIN_EXIT="17")
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertNotIn("builder", [event["tool"] for event in events])
+        self.assertNotIn("publish", [event["tool"] for event in events])
+        helm = next(event for event in events if event["tool"] == "helm")
+        self.assertTrue(helm["key_received"])
 
 if __name__ == "__main__":
     unittest.main()

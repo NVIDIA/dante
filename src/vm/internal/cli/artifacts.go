@@ -79,7 +79,7 @@ func (c *CLI) artifactDirectory(ctx context.Context, cmd *urfavecli.Command, pus
 	if _, err := c.selectedStateDirectory(); err != nil {
 		return c.fail(err)
 	}
-	config := artifactcache.Config{Repository: c.VMDConfig.ArtifactRegistry, Publish: c.VMDConfig.ArtifactPublish}
+	config := artifactcache.Config{Repository: c.VMDConfig.ArtifactRegistry, Publish: c.VMDConfig.ArtifactPublish, Tag: c.VMDConfig.ArtifactTag}
 	if err := config.Validate(); err != nil {
 		return c.fail(err)
 	}

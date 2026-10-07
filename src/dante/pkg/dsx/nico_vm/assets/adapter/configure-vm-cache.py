@@ -24,6 +24,15 @@ def configure_project(state):
     if publish not in ("true", "false"):
         raise ValueError("artifact publication must be true or false")
     config["artifact-publish"] = publish == "true"
+    tag = os.environ.get("DANTE_VM_ARTIFACT_TAG", "")
+    if tag and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag) or not config["artifact-registry"]):
+        raise ValueError("artifact tag requires a valid OCI tag and artifact registry")
+    if tag and config["artifact-publish"]:
+        raise ValueError("published artifact bundles are read-only")
+    if tag:
+        config["artifact-tag"] = tag
+    else:
+        config.pop("artifact-tag", None)
     with tempfile.NamedTemporaryFile(mode="w", dir=state, prefix=".vm.cfg-", delete=False) as output:
         temporary = Path(output.name)
         yaml.safe_dump(config, output, sort_keys=False)

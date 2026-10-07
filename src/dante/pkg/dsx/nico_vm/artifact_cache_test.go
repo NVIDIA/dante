@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"testing"
 
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
@@ -19,7 +20,7 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if env["DANTE_VM_ARTIFACT_REGISTRY"] != config.Repository || (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != publish || len(env) != 2 {
+		if env["DANTE_VM_ARTIFACT_REGISTRY"] != config.Repository || (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != publish || env["DANTE_VM_ARTIFACT_TAG"] != "" || len(env) != 3 {
 			t.Fatalf("unexpected artifact environment: %v", env)
 		}
 	}
@@ -29,6 +30,28 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 	env, err := VMArtifactCacheEnvironment(cachetypes.Config{})
 	if err != nil || env["DANTE_VM_ARTIFACT_REGISTRY"] != "" || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" {
 		t.Fatalf("default cache must be disabled: %v, %v", env, err)
+	}
+}
+
+func TestVMArtifactBundleEnvironment(t *testing.T) {
+	for _, tag := range []string{"bundle-1.0.3", "_UPPER..01.", strings.Repeat("a", 128)} {
+		config := cachetypes.Config{Repository: "nvcr.io/org/team", ArtifactTag: tag}
+		env, err := VMArtifactCacheEnvironment(config)
+		if err != nil || env["DANTE_VM_ARTIFACT_TAG"] != tag || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" {
+			t.Fatalf("bundle tag %q: environment=%v error=%v", tag, env, err)
+		}
+	}
+	publish := true
+	for _, config := range []cachetypes.Config{
+		{Repository: "nvcr.io/org/team", ArtifactTag: "bundle-1.0.3", ArtifactPublish: &publish},
+		{ArtifactTag: "bundle-1.0.3"},
+		{Repository: "nvcr.io/org/team", ArtifactTag: "invalid/tag"},
+		{Repository: "nvcr.io/org/team", ArtifactTag: "tag\n"},
+		{Repository: "nvcr.io/org/team", ArtifactTag: strings.Repeat("a", 129)},
+	} {
+		if _, err := VMArtifactCacheEnvironment(config); err == nil {
+			t.Fatalf("invalid bundle selection accepted: %+v", config)
+		}
 	}
 }
 
