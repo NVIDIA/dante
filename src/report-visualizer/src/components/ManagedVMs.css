@@ -328,3 +328,7 @@
 .managed-inventory-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-color-secondary); }
 .managed-inventory-table small { display: block; color: var(--text-color-secondary); font-size: 11px; margin-top: 4px; }
 .managed-inventory-table td:first-child { min-width: 195px; }
+.managed-vm-actions { display: flex; gap: 6px; flex-wrap: wrap; min-width: 190px; }
+.managed-vm-actions button { font: inherit; padding: 6px 10px; border: 1px solid var(--border-color-base, #bbb); border-radius: 5px; background: var(--background-color-surface-base, #fff); color: var(--text-color-primary, #222); cursor: pointer; }
+.managed-vm-actions button:hover:not(:disabled) { border-color: #76b900; background: var(--background-color-feedback-success, #edf7dc); }
+.managed-vm-actions button:disabled { opacity: .5; cursor: default; }

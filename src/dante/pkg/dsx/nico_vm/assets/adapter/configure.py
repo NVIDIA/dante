@@ -32,6 +32,14 @@ def replace_checked(path, old, new, count=1):
     path.write_text(text.replace(old, new))
 
 
+def configure_service_verifier(example):
+    """Verify the published service tag and the optional DPU agent override."""
+    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
+                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
+                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
+    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
+
+
 def configure_external_fmds_verifier(example, adapter):
     """Adapt only a copied verifier to the NICo external-update metric contract."""
     replace_checked(example/"verify-dpf.sh", '''  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
@@ -513,10 +521,7 @@ def prepare(runtime, snapshot, config):
     verifier = example/"verify.sh"
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
-    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
-                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
-                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
-    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
+    configure_service_verifier(example)
     configure_external_fmds_verifier(example, source/"dante")
     configure_image_build_acceleration(source)
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")

@@ -186,6 +186,9 @@ bundles must be authored by the trusted operator of that installation.
 | `stack_start_command` | No | Nonempty argument array for an operator-supplied startup helper. The driver appends the owned VM client and one stack manifest. It replaces the direct `vmctl stack up` call and must return zero only when that stack is ready. |
 | `payload_paths` | Yes | Unique, non-overlapping paths relative to `root` that form the complete saved state. |
 | `quiesce_commands` | No | Argument arrays that stop application writes before a capture. A failed quiesce blocks capture. |
+| `start_mode` | No | `stack` (default) reconciles manifests; `snapshot` starts only the existing owned VM identities without replaying stack creation. |
+| `start_first` | No | Ordered VM names started before the other captured VMs in snapshot mode. Missing names fail startup. |
+| `shutdown_retry_seconds` | No | Wait 0 to 120 seconds before one graceful stack-stop retry during capture; default 0. This does not authorize force-stop. |
 | `resume_commands` | No | Argument arrays run after VM startup, including application services stopped during capture. |
 | `host_preflight_commands` | No | Argument arrays that verify prepared host prerequisites before replacement. Use `{stage}` for scripts shipped in the verified payload, such as `["python3", "{stage}/kit/check-host.py"]`. |
 | `verify_commands` | Yes | Nonempty list of real application acceptance commands; each must return zero. |
@@ -310,3 +313,22 @@ host-key trust file.
 ```sh
 python3 -m unittest discover -s docs/examples/dsx/demo-recovery -p 'test_*.py'
 ```
+
+For native VM snapshots, use `start_mode: "snapshot"` with the control-plane VM
+in `start_first`. This preserves the restored inventory rather than reconciling
+it against an older stack declaration. `shutdown_retry_seconds: 15` allows a
+guest already shutting down to finish before one graceful retry. Keep application
+resume commands idempotent: wait for an activating service instead of restarting
+it while its boot transaction is still in progress.
+
+A bundle writer that has read back every sparse archive member may record its
+data-byte total as `allocated_bytes`. Restore then reserves that size plus 10 GiB
+for staging; older manifests reserve their logical size plus the same margin.
+This is additional free space alongside the installation retained for rollback.
+The count must cover every archive layer and cannot exceed `logical_bytes`.
+
+Large single-file bundles require a ZIP64-capable launcher. On Python 3.12, use
+a shell entrypoint that opens the archive with `zipfile.ZipFile` and executes its
+verified entrypoint; automatic `python bundle.pyz` zipimport is not sufficient
+for large ZIP64 archives. Keep installation-specific units, host preparation,
+credentials and image payloads in the private recovery bundle.
