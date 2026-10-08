@@ -22,6 +22,9 @@ import yaml
 _tag_spec = importlib.util.spec_from_file_location("bundle_tags", Path(__file__).with_name("bundle-tags.py"))
 TAGS = importlib.util.module_from_spec(_tag_spec)
 _tag_spec.loader.exec_module(TAGS)
+_retry_spec = importlib.util.spec_from_file_location("registry_retry", Path(__file__).with_name("registry-retry.py"))
+RETRY = importlib.util.module_from_spec(_retry_spec)
+_retry_spec.loader.exec_module(RETRY)
 REPOSITORY = re.compile(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\Z")
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -126,6 +129,8 @@ def repack(archive, destination, name, original_version, version):
 
 
 def confirmed_missing(message, reference):
+    if RETRY.transient(message) or RETRY.PERMANENT.search(message):
+        return False
     if re.search(r"unauthorized|authentication|access.*denied|forbidden|too many requests|"
                  r"timeout|timed out|connection|certificate|no such host|TLS|unexpected EOF",
                  message, re.I):
@@ -146,7 +151,7 @@ class Registry:
         self.authfile = str(Path(authfile).resolve())
 
     def inspect(self, reference):
-        result = subprocess.run(["oras", "resolve", "--registry-config", self.authfile, reference],
+        result = RETRY.run(["oras", "resolve", "--registry-config", self.authfile, reference],
                                 capture_output=True, text=True, check=False)
         if result.returncode:
             if confirmed_missing(result.stderr, reference):
@@ -156,7 +161,7 @@ class Registry:
         if not DIGEST.fullmatch(digest):
             raise RuntimeError(f"Registry returned an invalid digest for {reference}")
         pinned = reference.rsplit(":", 1)[0] + "@" + digest
-        result = subprocess.run(["oras", "manifest", "fetch", "--registry-config", self.authfile,
+        result = RETRY.run(["oras", "manifest", "fetch", "--registry-config", self.authfile,
                                  "--output", "-", pinned], capture_output=True, check=False)
         if result.returncode:
             raise RuntimeError(f"Cannot fetch {pinned}: {result.stderr.decode(errors='replace').strip()}")
@@ -175,7 +180,7 @@ class Registry:
         existing = self.inspect(reference)
         status = "existing"
         if existing is None:
-            subprocess.run(["helm", "push", str(package), "oci://" + repository,
+            RETRY.run(["helm", "push", str(package), "oci://" + repository,
                             "--registry-config", self.authfile], check=True)
             existing = self.inspect(reference)
             status = "published"

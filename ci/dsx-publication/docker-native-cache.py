@@ -4,12 +4,18 @@
 """Restore verified native image leaves for exact upstream Docker build tags."""
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+
+_retry_spec = importlib.util.spec_from_file_location("registry_retry", Path(__file__).with_name("registry-retry.py"))
+RETRY = importlib.util.module_from_spec(_retry_spec)
+_retry_spec.loader.exec_module(RETRY)
 
 
 STAGING = "127.0.0.1:5000/dsx-build"
@@ -23,6 +29,8 @@ PXE_COMMAND = ('git config --global --add safe.directory /code && git config --g
 
 def confirmed_missing(message):
     """A denied/network/architecture lookup must never become a build request."""
+    if RETRY.transient(message) or RETRY.PERMANENT.search(message):
+        return False
     if re.search(r"unauthorized|authentication required|access denied|requested access.*denied|"
                  r"forbidden|too many requests|timeout|timed out|connection|certificate|no such host",
                  message, re.I):
@@ -50,7 +58,7 @@ class Registry:
         if local:
             args += ["--tls-verify=false"]
         args += ["docker://" + reference]
-        result = subprocess.run(args, capture_output=True, check=False)
+        result = RETRY.run(args, capture_output=True, check=False)
         if result.returncode:
             message = result.stderr.decode(errors="replace")
             if not config and confirmed_missing(message):
@@ -92,7 +100,7 @@ class Registry:
         if self.pin(source, architecture=architecture) != source:
             raise RuntimeError(f"Native source is not an immutable {architecture} leaf: {source}")
         options = [] if load else ["--preserve-digests", "--dest-tls-verify=false"]
-        subprocess.run(["skopeo", "copy", *options, "--override-os", "linux",
+        RETRY.run(["skopeo", "copy", *options, "--override-os", "linux",
                         "--override-arch", architecture, "--src-authfile", self.authfile,
                         "docker://" + source, ("docker-daemon:" if load else "docker://") + destination], check=True)
         if not load and self.pin(destination, local=True, architecture=architecture).split("@", 1)[1] != source.split("@", 1)[1]:
@@ -105,7 +113,7 @@ class Registry:
         expected = self.pin(source, local=True, architecture=architecture)
         if expected is None:
             raise RuntimeError(f"Native build did not produce {source}")
-        subprocess.run(["skopeo", "copy", "--preserve-digests", "--override-os", "linux",
+        RETRY.run(["skopeo", "copy", "--preserve-digests", "--override-os", "linux",
                         "--override-arch", architecture, "--src-tls-verify=false",
                         "--dest-authfile", self.authfile, "docker://" + source,
                         "docker://" + destination], check=True)
