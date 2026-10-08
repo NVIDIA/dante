@@ -51,7 +51,7 @@ def package(output):
     files = {}
     for path in sorted(dist.rglob("*")):
         relative = path.relative_to(dist)
-        if path.is_symlink() or (path.is_file() and ((path.suffix not in (".js", ".html", ".css", ".txt") and not path.name.endswith("-LICENSE")) or any(part.startswith(".") for part in relative.parts))):
+        if path.is_symlink() or (path.is_file() and ((path.suffix not in (".js", ".html", ".css", ".svg", ".license", ".txt") and not path.name.endswith("-LICENSE")) or any(part.startswith(".") for part in relative.parts))):
             raise SystemExit("Unexpected file in dist; rebuild it before packaging.")
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
