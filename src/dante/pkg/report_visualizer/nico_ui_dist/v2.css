@@ -513,7 +513,10 @@ button.resource-card:hover {
   font-size: 12px;
 }
 
-.operator-perspective {
+.operator-perspective,
+.site-select {
+  appearance: auto;
+  color-scheme: dark;
   width: 100%;
   height: 30px;
   padding: 0 8px;
@@ -521,6 +524,19 @@ button.resource-card:hover {
   border-radius: 4px;
   background: #20242a;
   color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.operator-perspective:focus-visible,
+.site-select:focus-visible {
+  outline: 2px solid var(--nico-green);
+  outline-offset: 2px;
+}
+
+.site-select:disabled {
+  cursor: default;
+  opacity: .65;
 }
 
 .capacity-resource {
