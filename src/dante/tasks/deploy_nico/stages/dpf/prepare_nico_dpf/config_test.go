@@ -6,6 +6,10 @@ package prepare_nico_dpf
 import (
 	"strings"
 	"testing"
+
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
+	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf/types"
 )
 
 func validRequest() prepareConfig {
@@ -57,5 +61,29 @@ func TestPrepareConfigDefaultsAndPXERepository(t *testing.T) {
 		if result.KubectlPath != "/snap/microk8s/current/kubectl" || result.PodCIDR != "10.1.0.0/16" || result.ScoutBinaryPath != req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout" || result.HostPXEArtifactImage != req.Registry+"/boot-artifacts-x86_64:"+req.ImageTag {
 			t.Fatalf("preparation defaults changed: %+v", result)
 		}
+	}
+}
+
+func TestResolveServiceChartVersions(t *testing.T) {
+	conf := types.Config{DPF: types.DPFConfig{ChartVersion: "1.0.0"}, ChartRegistry: charttypes.Config{
+		Repository: "localhost:5000/dsx-build", Charts: map[string]charttypes.Reference{
+			"nico-dhcp-server": {Version: "0.1.0-bundle-2.0.0-source.abc"},
+		}}}
+	req, err := resolveRequest(conf, &stages.Results{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.ServiceChartVersions["nico-dhcp-server"] != "0.1.0-bundle-2.0.0-source.abc" || req.ServiceChartVersions["nico-fmds"] != "1.0.0" {
+		t.Fatalf("lost chart selection: %+v", req.ServiceChartVersions)
+	}
+	conf.ChartRegistry.Charts["nico-dhcp-server"] = charttypes.Reference{Version: "0.1.0+source.abc"}
+	if _, err := resolveRequest(conf, &stages.Results{}); err == nil {
+		t.Fatal("accepted metadata OCI tag")
+	}
+	disabled := false
+	conf.ChartRegistry.Enabled = &disabled
+	req, err = resolveRequest(conf, &stages.Results{})
+	if err != nil || len(req.ServiceChartVersions) != 0 {
+		t.Fatalf("disabled override: %+v, %v", req, err)
 	}
 }

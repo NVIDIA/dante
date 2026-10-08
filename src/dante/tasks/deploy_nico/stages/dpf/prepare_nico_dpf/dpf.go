@@ -128,6 +128,22 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 			}
 		}
 	}
+	for _, name := range []string{"nico-dpu-agent", "nico-dhcp-server", "nico-fmds", "nico-otelcol"} {
+		_, version, err := conf.ChartRegistry.Resolve(name, req.ChartVersion)
+		if err != nil {
+			return prepareConfig{}, err
+		}
+		if version == "" {
+			continue
+		}
+		if !semver.IsValid("v"+version) || strings.ContainsAny(version, "+_") {
+			return prepareConfig{}, fmt.Errorf("DPF service chart %s requires a metadata-free SemVer OCI tag", name)
+		}
+		if req.ServiceChartVersions == nil {
+			req.ServiceChartVersions = make(map[string]string)
+		}
+		req.ServiceChartVersions[name] = version
+	}
 	return req, nil
 }
 
