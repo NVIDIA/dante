@@ -17,13 +17,15 @@ REQUIRED = (
     'boot-artifacts/dpu-installer-template.img',
     'install-images/dpu/top-hash', 'install-images/dpu/layer-sha256',
     'install-images/host/top-hash', 'install-images/host/layer-sha256',
-    'cni/cni-cluster.ref', 'cni/cni-image.id', 'cni/cni-image.ref', 'cni/.complete',
+    'cni/cni-cluster.ref', 'cni/cni-image.id', 'cni/cni-image.ref', 'cni/cni-image.tar.gz', 'cni/.complete',
 )
 
 
 def inventory(runtime):
     result = {}
-    for name in REQUIRED:
+    names = set(REQUIRED)
+    names.update(str(path.relative_to(runtime)) for path in (runtime / "boot-artifacts").rglob("*") if path.is_file())
+    for name in sorted(names):
         path = runtime / name
         if not path.is_file() or (name != 'cni/.complete' and path.stat().st_size == 0):
             raise ValueError(f'missing runtime artifact {name}; run build-nico-vm-runtime')
