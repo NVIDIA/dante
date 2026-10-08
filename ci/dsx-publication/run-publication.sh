@@ -79,6 +79,11 @@ export HELM_REGISTRY_CONFIG="$run_dir/auth/helm-registry.json"
 export BUILDX_CONFIG="$run_dir/auth/buildx"
 mkdir -p "$DOCKER_CONFIG" "$BUILDX_CONFIG"
 export DSX_TOOL_CACHE="$run_dir/bin/tool-cache"
+install -m 700 "$script_dir/registry-retry.py" "$run_dir/bin/registry-retry.py"
+if real_helm=$(command -v helm); then
+  export DSX_REAL_HELM="$real_helm"
+  install -m 700 "$script_dir/helm-ngc-retry.sh" "$run_dir/bin/helm"
+fi
 
 source_sha=$(git -C "$source_dir" rev-parse HEAD)
 python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_WORKFLOW" "${DSX_BUNDLE_TAG:-}" <<'PY'
@@ -143,7 +148,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   [[ ${DSX_REPOSITORY%%/*} == nvcr.io ]] || {
     echo 'This workflow authenticates to nvcr.io; select an NGC destination.' >&2; exit 1;
   }
-  printf '%s\n' "$registry_key" | docker login nvcr.io --username "\$oauthtoken" --password-stdin
+  printf '%s\n' "$registry_key" | python3 "$script_dir/registry-retry.py" --stdin \
+    docker login nvcr.io --username "\$oauthtoken" --password-stdin
   if [[ $mode == images ]]; then
     # NICo source builds and standalone DPF tasks pull private cached charts.
     # Keep Helm authenticated when public bases use anonymous Docker auth.

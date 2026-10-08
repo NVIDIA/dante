@@ -51,7 +51,7 @@ def identity(repository, tag, source_sha, tooling_sha):
 
 class Registry(VMCTL.Registry):
     def manifest(self, reference):
-        raw = subprocess.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile, reference],
+        raw = VMCTL.RETRY.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile, reference],
                              capture_output=True, check=True).stdout
         expected = reference.rpartition("@")[2]
         if not DIGEST.fullmatch(expected) or "sha256:" + hashlib.sha256(raw).hexdigest() != expected:
@@ -68,7 +68,7 @@ class Registry(VMCTL.Registry):
             if [(x.get("mediaType"), x.get("digest")) for x in manifest.get("layers", [])] != [(MEDIA_TYPE, digest)]:
                 raise ValueError(f"Bundle tag is already reserved for different inputs/content: {reference}")
             return existing
-        subprocess.run(["oras", "push", "--registry-config", self.authfile,
+        VMCTL.RETRY.run(["oras", "push", "--registry-config", self.authfile,
                         "--image-spec", "v1.0", "--artifact-type", MEDIA_TYPE,
                         "--annotation", "org.opencontainers.image.created=1970-01-01T00:00:00Z",
                         reference, path.name + ":" + MEDIA_TYPE], cwd=path.parent, check=True)
@@ -89,7 +89,7 @@ class Registry(VMCTL.Registry):
         layers = manifest.get("layers", [])
         if len(layers) != 1 or layers[0].get("mediaType") != MEDIA_TYPE or not DIGEST.fullmatch(layers[0].get("digest", "")):
             raise ValueError("Unsupported bundle manifest")
-        result = subprocess.run(["oras", "blob", "fetch", "--registry-config", self.authfile,
+        result = VMCTL.RETRY.run(["oras", "blob", "fetch", "--registry-config", self.authfile,
                                  "--output", "-", repository + "@" + layers[0]["digest"]],
                                 capture_output=True, check=True)
         if "sha256:" + hashlib.sha256(result.stdout).hexdigest() != layers[0]["digest"]:
