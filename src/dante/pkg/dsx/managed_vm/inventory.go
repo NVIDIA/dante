@@ -50,27 +50,16 @@ var labVMRole = regexp.MustCompile(`^nico-local-(?:dpf-)?(host|dpu|host-bmc|dpu-
 // ReadInventory reads the configured daemon state, including machines with no
 // launcher job. NICo enrichment is independently fallible and never hides VMs.
 func ReadInventory(ctx context.Context, c Config) (Inventory, error) {
-	result := Inventory{Machines: []VirtualMachine{}}
-	if dante_exec.DefaultExecMode == "dry-run" {
-		return result, fmt.Errorf("live VM inventory is unavailable in dry-run mode")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	cmd := dante_exec.CommandContext(ctx, filepath.Join(c.WorkingDirectory, "bin", "vm"), "--state-dir", filepath.Join(c.WorkingDirectory, "state"), "ps", "--format", "json")
-	cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+c.RuntimeDirectory)
-	b, err := cmd.Output()
-	if err != nil {
-		return result, fmt.Errorf("could not read the configured VM runtime; check its daemon and access permissions")
-	}
-	result.Machines, err = decodeVirtualMachines(b)
+	result, err := ReadRuntimeInventory(ctx, c)
 	if err != nil {
 		return result, err
 	}
-	result.ObservedAt = time.Now().UTC().Format(time.RFC3339)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	var profile struct {
 		SiteID string `json:"siteId"`
 	}
-	b, err = os.ReadFile(c.ExpectedMachineFile)
+	b, err := os.ReadFile(c.ExpectedMachineFile)
 	if err != nil || json.Unmarshal(b, &profile) != nil || profile.SiteID == "" {
 		result.NICoError = "NICo association unavailable: the Expected Machine profile has no readable site identity."
 		return result, nil
@@ -95,6 +84,28 @@ func ReadInventory(ctx context.Context, c Config) (Inventory, error) {
 			m.MachineStatus = "Ambiguous identity"
 		}
 	}
+	return result, nil
+}
+
+// ReadRuntimeInventory remains available when NICo is stopped or unreachable.
+func ReadRuntimeInventory(ctx context.Context, c Config) (Inventory, error) {
+	result := Inventory{Machines: []VirtualMachine{}}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return result, fmt.Errorf("live VM inventory is unavailable in dry-run mode")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := dante_exec.CommandContext(ctx, filepath.Join(c.WorkingDirectory, "bin", "vm"), "--state-dir", filepath.Join(c.WorkingDirectory, "state"), "ps", "--format", "json")
+	cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+c.RuntimeDirectory)
+	b, err := cmd.Output()
+	if err != nil {
+		return result, fmt.Errorf("could not read the configured VM runtime; check its daemon and access permissions")
+	}
+	result.Machines, err = decodeVirtualMachines(b)
+	if err != nil {
+		return result, err
+	}
+	result.ObservedAt = time.Now().UTC().Format(time.RFC3339)
 	return result, nil
 }
 

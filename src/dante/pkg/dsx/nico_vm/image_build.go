@@ -9,14 +9,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
@@ -42,41 +40,26 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	if !strings.Contains(req.Registry, "/") || strings.Contains(req.Registry, "://") || req.ImageTag == "" {
 		return result, fmt.Errorf("registry/repository prefix and image_tag are required")
 	}
-	if req.SourceRepository != "" && !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(req.ImageTag) {
-		return result, fmt.Errorf("source_repository requires image_tag to be a full pinned commit")
+	if req.Accelerator == "" {
+		req.Accelerator = "auto"
 	}
+	if req.Accelerator != "auto" && req.Accelerator != "kvm" && req.Accelerator != "tcg" {
+		return result, fmt.Errorf("accelerator must be auto, kvm, or tcg")
+	}
+	if req.Accelerator == "tcg" && req.SetupDaemon != nil && *req.SetupDaemon {
+		return result, fmt.Errorf("setup_daemon requires a KVM host; use a command-only daemon for TCG image builds")
+	}
+	artifactCache := req.ArtifactCache != nil && *req.ArtifactCache
 	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
 	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DeploymentStackPath: filepath.Join(dir, "source/examples/nico-local-dpf/deploy-vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
 	if danteexec.DefaultExecMode == "dry-run" {
-		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "source_repository": req.SourceRepository, "source_revision": req.ImageTag, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild})
+		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "artifact_cache": artifactCache})
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
 		return result, fmt.Errorf("native DPF image build requires a Linux ARM64 runner")
 	}
-	if req.SourceRepository != "" {
-		if _, err := nico_lab.NewLocalClient().CheckoutSource(nico_lab.SourceCheckoutRequest{Repository: req.SourceRepository, Revision: req.ImageTag, SourcePath: req.SourcePath, Update: true, IncludeSubmodules: true}); err != nil {
-			return result, err
-		}
-	}
 	if err := imagecache.AuthenticateLocal(req.ImageRegistry); err != nil {
 		return result, err
-	}
-	base, err := req.ImageRegistry.Resolve("nico", "nico", req.ImageTag)
-	if err != nil {
-		return result, err
-	}
-	// VM media consumes the published base through the scoped local registry.
-	// This is an image copy, not another container build.
-	mirrorArgs := []string{"copy", "--override-os", "linux", "--override-arch", "arm64", "--dest-tls-verify=false",
-		"docker://" + base, "docker://" + req.Registry + "/nico:" + req.ImageTag}
-	dockerConfig := os.Getenv("DOCKER_CONFIG")
-	if dockerConfig != "" {
-		mirrorArgs = append(mirrorArgs, "--authfile", filepath.Join(dockerConfig, "config.json"))
-	}
-	mirror := danteexec.Command("skopeo", mirrorArgs...)
-	mirror.Stdout, mirror.Stderr = os.Stdout, os.Stderr
-	if err = mirror.Run(); err != nil {
-		return result, fmt.Errorf("stage published NICo boot input: %w", err)
 	}
 	archive, digest, err := DPFArchive()
 	if err != nil {
@@ -95,12 +78,13 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	if err != nil {
 		return result, err
 	}
-	env, err := vmImageBuildEnvironment(req.ImageRegistry)
+	env, err := vmImageBuildEnvironment(req.ImageRegistry, artifactCache)
 	if err != nil {
 		return result, err
 	}
 	env["DANTE_DPF_CONFIG"] = string(encoded)
 	env["DANTE_DPF_VM_IMAGES_ONLY"] = "true"
+	env["DANTE_VM_IMAGE_ACCELERATOR"] = req.Accelerator
 	env["DANTE_VM_IMAGE_REBUILD"] = strconv.FormatBool(req.Rebuild == nil || *req.Rebuild)
 	daemonSetup := ""
 	if req.SetupDaemon != nil && *req.SetupDaemon {
@@ -149,10 +133,13 @@ bash "$runtime/source/dante/build.sh"
 	return result, nil
 }
 
-func vmImageBuildEnvironment(config cachetypes.Config) (map[string]string, error) {
+func vmImageBuildEnvironment(config cachetypes.Config, artifactCache bool) (map[string]string, error) {
 	env, err := DPFImageCacheEnvironment(config, "")
 	if err != nil {
 		return nil, err
+	}
+	if artifactCache {
+		return env, nil
 	}
 	// Explicit native disk builds bypass portable artifact reuse while still
 	// selecting their published container inputs from the requested bundle.

@@ -22,15 +22,57 @@ TAG = "test"
 PUBLISHER = "a" * 40
 TOOLING = "b" * 40
 DIGEST = "sha256:" + "c" * 64
-EXPECTED = {"schema_version": 1, "repository": REPOSITORY, "tag": TAG,
+NICO = "f" * 40
+EXPECTED = {"schema_version": 2, "repository": REPOSITORY, "tag": TAG,
             "publisher_commit": PUBLISHER, "tooling_commit": TOOLING}
+
+
+def vm_report(tag=TAG):
+    report = {"complete": True, "publisher_commit": PUBLISHER, "repository": REPOSITORY,
+              "bundle_tag": tag, "nico_source_revision": NICO, "vm_images": [], "vm_runtime": [],
+              "vm_image_cache": [], "runtime_image_registry": {}}
+    for name in sorted(bundle.VM_IMAGE_NAMES):
+        key = hashlib.sha256(name.encode()).hexdigest()
+        cache_ref = REPOSITORY + "/vmctl-images:" + bundle.VMCTL.TAGS.image_tag("inputs-" + key, tag)
+        report["vm_images"].append({"name": name, "architecture": "arm64", "vm_hash": DIGEST,
+            "build_input": {"hash": "sha256:" + key}, "input_key": key, "cache_reference": cache_ref, "cache_digest": DIGEST,
+            "reference": REPOSITORY + "/nico-vm-" + name + ":" + bundle.VMCTL.TAGS.image_tag("v1", tag), "digest": DIGEST})
+        report["vm_image_cache"].append({"input_key": key, "vm_hash": DIGEST, "reference": cache_ref, "digest": DIGEST})
+    for key, length in bundle.RUNTIME_INPUTS.items():
+        raw = bundle.VMCTL.TAGS.image_tag("v1", tag, 128 - 7 - length)
+        selection = {"repository": REPOSITORY, "path": key, "tag": raw}
+        report["runtime_image_registry"][key] = selection
+        report["vm_runtime"].append({"key": key, "kind": "container", "platform": "linux/arm64",
+            "input_key": "e" * length, "reference": REPOSITORY + "/" + key + ":" + raw + "-inputs" + "e" * length, "digest": DIGEST})
+    report["vm_runtime"].append({"key": bundle.RUNTIME_PAYLOAD, "kind": "directory",
+        "reference": REPOSITORY + "/nico-vm-runtime:v1-test", "digest": DIGEST,
+        "files": {path: "c" * 64 for path in bundle.RUNTIME_FILES}})
+    return report
+
+
+def publisher_files(root):
+    for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
+                 "src/dante/scripts/build_dsx_bundle/main.go", "ci/vmctl-artifacts/build-arm64.sh",
+                 "ci/vmctl-artifacts/prepare-sources.py"):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch()
+    bundle.write_json(root / "ci/dsx-publication/publisher-capabilities.json", {
+        "schema_version": 1, "bundle_schema_versions": [2], "vm_image_catalog": sorted(bundle.VM_IMAGE_NAMES),
+        "runtime_cache_publication": True})
+    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache"'),
+                       ("src/dante/pkg/dsx/imagecache/types/config.go", 'yaml:"vm_images,omitempty"')):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
 
 
 def component_reports():
     common = {"complete": True, "publisher_commit": PUBLISHER, "repository": REPOSITORY}
     reports = {
-        "dsx-bundle-images-1/bundle-images.json": dict(common, bundle_tag=TAG, profiles=[{"name": "nico"}],
+        "dsx-bundle-images-1/bundle-images.json": dict(common, bundle_tag=TAG, profiles=[{"name": "base", "source_revisions": {"nico": NICO}}],
             images=[{"reference": REPOSITORY + "/nico:1.0-test", "digest": DIGEST}]),
+        "dsx-bundle-images-1/vm-images.json": vm_report(),
         "dsx-bundle-charts-1/bundle-charts.json": dict(common, tag=TAG, charts=[{
             "reference": "oci://" + REPOSITORY + "/chart:1.0.0-test", "digest": DIGEST}]),
     }
@@ -38,16 +80,6 @@ def component_reports():
         reports[f"dsx-bundle-vmctl-{architecture}-1/vmctl-{architecture}.json"] = dict(
             common, bundle_tag=TAG, architecture=architecture, artifacts=[{
                 "reference": REPOSITORY + "/vmctl-cli:inputs-" + "d" * 64 + "-test", "digest": DIGEST}])
-    required = [
-        ("images", name) for name in ("nico-local-dpf/host", "nico-local-dpf/host-os", "nico-local-dpf/dpu-os",
-                                      "nico-local-dpf/dpu-target", "nico-local-dpf/fabric:latest", "nico-local/bmc-aarch64")]
-    required += [("runtime", "nico-dpf"), ("charts", "nico-local-dpu-hardware"), ("containers", "pxe"), ("containers", "pxe-static"), ("containers", "cni")]
-    required += [("devices", f"{kind}-{n}") for kind in ("mlx5nic", "board-power") for n in (1, 2, 3)]
-    reports["dsx-bundle-images-1/build-bundle.json"] = dict(common, bundle_tag=TAG, planned=False, error="",
-        completed_tasks=["build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"],
-        vm_publication={"complete": True, "artifacts": [
-            {"kind": kind, "name": name, "reference": REPOSITORY + f"/runtime-part-{i}:test", "digest": DIGEST}
-            for i, (kind, name) in enumerate(required)]})
     return reports
 
 
@@ -74,32 +106,11 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(len(report[field]), 1)
             self.assertTrue(report[field][0]["reference"].startswith(REPOSITORY + "/"))
             self.assertEqual(report[field][0]["digest"], DIGEST)
-        self.assertEqual(self.registry.resolve.call_count, 21)
-
-    def test_complete_vm_runtime_report_is_mandatory(self):
-        reports = component_reports()
-        reports.pop("dsx-bundle-images-1/build-bundle.json")
-        write_reports(self.root, reports)
-        with self.assertRaisesRegex(ValueError, "exactly one"):
-            bundle.assemble(self.root, EXPECTED, self.registry)
-        self.registry.resolve.assert_not_called()
-
-    def test_every_runtime_artifact_and_real_build_are_required(self):
-        baseline = component_reports()
-        key = "dsx-bundle-images-1/build-bundle.json"
-        for index in range(len(baseline[key]["vm_publication"]["artifacts"])):
-            reports = copy.deepcopy(baseline)
-            reports[key]["vm_publication"]["artifacts"].pop(index)
-            write_reports(self.root, reports)
-            with self.assertRaisesRegex(ValueError, "incomplete"):
-                bundle.assemble(self.root, EXPECTED, self.registry)
-        for field, value in [("planned", True), ("completed_tasks", []), ("error", "build failed")]:
-            reports = copy.deepcopy(baseline)
-            reports[key][field] = value
-            write_reports(self.root, reports)
-            with self.assertRaisesRegex(ValueError, "must finish"):
-                bundle.assemble(self.root, EXPECTED, self.registry)
-        self.registry.resolve.assert_not_called()
+        self.assertEqual(len(report["vm_images"]), 6)
+        self.assertEqual(len(report["vm_runtime"]), 4)
+        self.assertEqual(self.registry.resolve.call_count, 26)
+        self.assertNotIn("generated-dpf-pxe", report["excluded"]["images"])
+        self.assertIn("generated-pxe", report["excluded"]["images"])
 
     def test_both_native_vmctl_reports_required_and_architectures_match(self):
         reports = component_reports()
@@ -174,6 +185,40 @@ class AssemblyTests(unittest.TestCase):
         bundle.write_json(self.root / "dsx-bundle-images-2/bundle-images.json", extra)
         with self.assertRaisesRegex(ValueError, "exactly one"):
             bundle.assemble(self.root, EXPECTED, self.registry)
+
+    def test_incomplete_vm_catalog_or_provenance_fails_before_registry_checks(self):
+        def remove_image(report): report["vm_images"].pop()
+        def duplicate_image(report): report["vm_images"][1] = copy.deepcopy(report["vm_images"][0])
+        def wrong_arch(report): report["vm_images"][0]["architecture"] = "amd64"
+        def wrong_hash(report): report["vm_images"][0]["build_input"]["hash"] = "invalid"
+        def missing_runtime(report): report["vm_runtime"].pop()
+        def missing_files(report): report["vm_runtime"][-1]["files"].pop("runtime-inputs.json")
+        def unsafe_files(report): report["vm_runtime"][-1]["files"]["boot-artifacts/../secret"] = "a" * 64
+        def wrong_raw_tag(report): report["runtime_image_registry"]["nico-dpf-pxe-static"]["tag"] = "wrong"
+        def wrong_source(report): report["nico_source_revision"] = "e" * 40
+        def missing_cache(report): report["vm_image_cache"] = []
+        def wrong_cache_key(report): report["vm_image_cache"][0]["input_key"] = "e" * 64
+        for change in (remove_image, duplicate_image, wrong_arch, wrong_hash, missing_runtime, missing_files,
+                       unsafe_files, wrong_raw_tag, wrong_source, missing_cache, wrong_cache_key):
+            reports = component_reports()
+            change(reports["dsx-bundle-images-1/vm-images.json"])
+            write_reports(self.root, reports)
+            with self.subTest(change=change.__name__), self.assertRaises(ValueError):
+                bundle.assemble(self.root, EXPECTED, self.registry)
+        self.registry.resolve.assert_not_called()
+
+    def test_missing_vm_report_or_changed_vm_digest_cannot_complete(self):
+        reports = component_reports()
+        del reports["dsx-bundle-images-1/vm-images.json"]
+        write_reports(self.root, reports)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            bundle.assemble(self.root, EXPECTED, self.registry)
+        write_reports(self.root)
+        vm_reference = vm_report()["vm_images"][0]["reference"]
+        for digest in (None, "sha256:" + "e" * 64):
+            self.registry.resolve.side_effect = lambda ref: digest if ref == vm_reference else DIGEST
+            with self.assertRaisesRegex(ValueError, "missing|changed"):
+                bundle.assemble(self.root, EXPECTED, self.registry)
 
     def test_missing_changed_unverified_or_out_of_scope_reference_fails(self):
         write_reports(self.root)
@@ -286,11 +331,7 @@ class CommandTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
-        for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
-                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.touch()
+        publisher_files(self.root)
         registry = mock.Mock()
         with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "1441"}):
             with self.assertRaisesRegex(ValueError, "timeout_minutes"):
@@ -324,11 +365,7 @@ class CommandTests(unittest.TestCase):
             self.assertFalse(json.loads(self.output.read_text())["complete"])
 
     def test_original_tag_survives_reservation_finalization_and_fetch(self):
-        for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
-                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.touch()
+        publisher_files(self.root)
         for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "x" * 128):
             with self.subTest(tag=tag):
                 registry = mock.Mock()
@@ -338,6 +375,7 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:" + tag)
                 self.assertEqual(json.loads(self.output.read_text())["tag"], tag)
                 reports = component_reports()
+                reports["dsx-bundle-images-1/vm-images.json"] = vm_report(tag)
                 for name, report in reports.items():
                     report["tag" if "charts" in name else "bundle_tag"] = tag
                 write_reports(self.root, reports)
@@ -351,6 +389,36 @@ class CommandTests(unittest.TestCase):
                     bundle.main()
                 registry.fetch_bundle.assert_called_once_with(REPOSITORY + "/dsx-bundles:" + tag)
                 self.assertEqual(json.loads(self.output.read_text()), completed)
+
+    def test_legacy_schema_one_fetch_remains_supported_and_schema_two_requires_vm_catalog(self):
+        write_reports(self.root)
+        registry = mock.Mock()
+        registry.resolve.return_value = DIGEST
+        completed = bundle.assemble(self.root, EXPECTED, registry)
+        args = ["bundle.py", "fetch", REPOSITORY, TAG, str(self.output)]
+        for schema, succeeds in ((1, True), (2, False), (3, False)):
+            data = {key: value for key, value in completed.items() if not key.startswith("vm_")}
+            data["schema_version"] = schema
+            registry.fetch_bundle.return_value = data
+            with mock.patch.object(sys, "argv", args), mock.patch.object(bundle, "Registry", return_value=registry):
+                if succeeds:
+                    bundle.main()
+                    self.assertEqual(json.loads(self.output.read_text())["schema_version"], 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        bundle.main()
+
+    def test_reserve_rejects_stale_publisher_capability_before_publication(self):
+        publisher_files(self.root)
+        registry = mock.Mock()
+        for path in ("ci/dsx-publication/publisher-capabilities.json", "src/dante/pkg/dsx/nico_vm/types/image_build.go"):
+            file = self.root / path
+            original = file.read_text()
+            file.write_text("{}")
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "capabilities|schema2"):
+                self.invoke("reserve", registry)
+            file.write_text(original)
+        registry.publish_json.assert_not_called()
     def test_bad_component_never_creates_public_completion_marker(self):
         reports = component_reports()
         reports["dsx-bundle-charts-1/bundle-charts.json"]["complete"] = False

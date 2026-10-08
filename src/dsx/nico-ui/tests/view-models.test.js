@@ -1315,3 +1315,37 @@ test("Kubernetes adapter marks restart counts unavailable when the Pod collectio
 
   assert.equal(components[0].restarts, null);
 });
+
+
+test("native empty health reports are healthy without inventing observations", () => {
+  const report = { source: "aggregate-host-health", successes: [], alerts: [], observedAt: null };
+  const data = adaptNICoResources({
+    racks: [{ id: "rack-a", name: "rack-a", siteId: "site-a" }],
+    machines: [
+      { id: "healthy", siteId: "site-a", status: "Ready", rackId: "rack-a", health: report },
+      { id: "missing", health: null },
+      { id: "incomplete", health: { source: "aggregate-host-health" } },
+      { id: "malformed", health: { ...report, alerts: {} } },
+      { id: "alert", health: { ...report, alerts: [{ id: "SerialNumberMismatch" }] } },
+      { id: "explicit-unknown", health: { ...report, status: "Unknown" } },
+      { id: "explicit-degraded", health: { ...report, status: "Degraded" } }
+    ]
+  });
+  assert.deepEqual(data.machines.map(m => m.health.status),
+    ["Healthy", "Unknown", "Unknown", "Unknown", "Degraded", "Unknown", "Degraded"]);
+  assert.equal(data.machines[0].health.observedAt, null);
+  assert.equal(data.racks[0].nodeCount, 1);
+  assert.equal(data.racks[0].unknownHealth, 0);
+  assert.equal(data.racks[0].attention, 0);
+});
+
+
+test("rack lifecycle uses the returned operation status without assuming readiness", () => {
+  const data = adaptNICoResources({ racks: [
+    { id: "initializing", operationStatus: "Initializing" },
+    { id: "ready", operationStatus: "Ready" },
+    { id: "legacy", status: "Validating" },
+    { id: "missing" }
+  ] });
+  assert.deepEqual(data.racks.map(r => r.status), ["Initializing", "Ready", "Validating", "Unknown"]);
+});

@@ -11,13 +11,14 @@ The BMC container must already be published; a cache miss fails without a build.
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `working_directory` | required | Dedicated local build workspace and VM state. |
-| `source_repository` | empty | Optional repository to check out at `image_tag`, including pinned submodules. Omit to use an existing checkout. |
 | `source_path` | required | Prepared NICo checkout matching the selected image revision. |
 | `vm_binary_path` | required | DANTE-built vm executable for the native runner. |
 | `scout_binary_path` | required | ARM64 Scout extracted from the matching published build-artifacts container. |
 | `registry` | required | Existing local HTTP registry/repository prefix for pulled BMC staging. |
 | `image_tag` | required | Pinned NICo image revision. |
 | `image_registry` | global registry | Published BMC container source (NVCR by default). |
+| `accelerator` | `auto` | Probe KVM by creating an empty VM; fall back to TCG software emulation when unavailable. Set `kvm` to require hardware acceleration or `tcg` to avoid KVM. |
+| `artifact_cache` | `false` | Honor `image_registry` portable artifact cache settings. Use with `rebuild: false` for cache reuse; publication additionally requires `image_registry.artifact_publish: true`. |
 | `setup_daemon` | `false` | Install/restart the user VM daemon with the selected DANTE binary and configure ARM KVM affinity. Use on a prepared build host with no running workloads. |
 | `rebuild` | `true` | Force rebuilding VM disks rather than reusing matching recipe cache entries. |
 
@@ -47,17 +48,33 @@ and run:
 dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --workflow build-vm-images
 ```
 
-Prepare a Linux ARM64 runner with non-root KVM and vhost-vsock access, a matching DANTE vm
-daemon (or `setup_daemon: true`), QEMU and ARM firmware, Packer, Go, an ARM64 C compiler, Python/PyYAML,
+Prepare a Linux ARM64 runner with a matching DANTE vm daemon,
+QEMU and ARM firmware, Packer, Go, an ARM64 C compiler, Python/PyYAML,
 Docker, Skopeo, and the VM recipe prerequisites. Run `pull-dsx-images` first to
 extract Scout and mirror its published BMC input. These are independent tasks;
 wire matching paths through their own YAML configurations.
 
+Packer provisions these disks over forwarded SSH. TCG image builds do not require
+`/dev/kvm` or `/dev/vhost-vsock`; use an isolated `vm daemon --command-only`
+with a private `XDG_RUNTIME_DIR`, as the bundle publication workflow does.
+`setup_daemon: true` still installs the full host service and requires the usual
+KVM/vsock host prerequisites; it cannot be combined with `accelerator: tcg`.
+TCG can take substantially longer than KVM. Adapted recipes allow up to 60 minutes
+for guest SSH readiness and 20 minutes for shutdown under TCG. These settings do
+not relax the KVM requirements for deploying a running NICo lab.
+
+When `image_registry.vm_images` selects all six immutable ARM64 VM references
+from a compatible bundle, the adapter pulls those disks and prepares native
+device/firmware packages without rerunning the disk recipes. It still exports the
+host/DPU `.vmi` files and writes the prepared deployment stack.
+
 The client owns dry-run: it validates configuration and records the plan without
 creating directories or running tools. Results contain the VM state directory,
 rendered stack path, exported DPU/host paths, and completion status. The task
-does not publish VM artifacts; use `publish-nico-vm-images` as a separate task. Containerized PXE/firmware
-packaging and deployment are separate operations.
+publishes input-addressed cache artifacts only when `artifact_cache` and
+`image_registry.artifact_publish` are both enabled. Use
+`publish-nico-vm-images` separately for named disk destinations. Containerized
+PXE/firmware packaging and deployment are separate operations.
 
 The build also writes `deploy-vm.yaml` beside the recipe stack. It pins each native
 device to its prepared package digest and removes VM image recipes, so

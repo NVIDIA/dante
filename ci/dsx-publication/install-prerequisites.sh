@@ -6,12 +6,13 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: install-prerequisites.sh charts|images|vmctl|worker [--runner-user USER]
+Usage: install-prerequisites.sh charts|images|vmctl|vm-images|worker [--runner-user USER]
 
 Install missing publication tools on Ubuntu 24.04 (amd64 or arm64).
 charts: Git, Python and pinned Helm 3.
 images: charts tools, Docker/Buildx, native build tools and packaging binfmt.
 vmctl: Docker, native device/QEMU build tools, both cross compilers and Packer.
+vm-images: images tools plus Packer, QEMU/UEFI and native VM image build tools.
 worker: Docker/Buildx and common tools for a native remote Buildx worker.
 
 Run as the runner account with passwordless sudo, or as root with
@@ -179,7 +180,7 @@ install_vmctl_tools() {
   install_packages build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-x86-64-linux-gnu \
     libc6-dev-arm64-cross libc6-dev-amd64-cross meson ninja-build \
     pkg-config libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev libslirp-dev ripgrep
-  if [[ "$host_arch" == amd64 ]]; then
+  if [[ "$host_arch" == amd64 || ${mode:-} == vm-images ]]; then
     install_packages unzip qemu-utils qemu-system-x86 qemu-system-arm
     install_packer
   fi
@@ -189,7 +190,7 @@ main() {
   local mode=${1:-}
   case "$mode" in
     -h|--help) usage; return ;;
-    charts|images|vmctl|worker) shift ;;
+    charts|images|vmctl|vm-images|worker) shift ;;
     *) usage >&2; return 2 ;;
   esac
   runner_user=${SUDO_USER:-$(id -un)}
@@ -228,13 +229,18 @@ main() {
     install_packages acl
     install_docker
   fi
-  if [[ "$mode" == images ]]; then
+  if [[ "$mode" == images || "$mode" == vm-images ]]; then
     install_packages skopeo make binutils build-essential mold ripgrep pkg-config unzip rsync
     install_bazelisk
     install_packaging_binfmt
   fi
-  if [[ "$mode" == vmctl ]]; then
+  if [[ "$mode" == vmctl || "$mode" == vm-images ]]; then
     install_vmctl_tools
+  fi
+  if [[ "$mode" == vm-images ]]; then
+    # QEMU's virtio NIC defaults reference efi-virtio.rom even for disk boots;
+    # --no-install-recommends otherwise omits the package containing that ROM.
+    install_packages qemu-efi-aarch64 ipxe-qemu ovmf xorriso iproute2 util-linux openssl
   fi
   echo "Publication ${mode} prerequisites installed."
 }

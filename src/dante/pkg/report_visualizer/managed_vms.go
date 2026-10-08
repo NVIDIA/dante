@@ -21,16 +21,18 @@ import (
 )
 
 type managedVMHandler struct {
-	config         managed_vm.Config
-	mu             sync.Mutex
-	active         bool
-	token          string
-	run            func(context.Context, managed_vm.Config, managed_vm.Job)
-	inventoryMu    sync.Mutex
-	inventoryAt    time.Time
-	inventoryCache managed_vm.Inventory
-	inventoryErr   error
-	readInventory  func(context.Context, managed_vm.Config) (managed_vm.Inventory, error)
+	config          managed_vm.Config
+	mu              sync.Mutex
+	active          bool
+	token           string
+	run             func(context.Context, managed_vm.Config, managed_vm.Job)
+	inventoryMu     sync.Mutex
+	inventoryAt     time.Time
+	inventoryCache  managed_vm.Inventory
+	inventoryErr    error
+	readInventory   func(context.Context, managed_vm.Config) (managed_vm.Inventory, error)
+	powerOperations map[string]managedVMPowerOperation
+	runPower        func(context.Context, managed_vm.Config, managed_vm.PowerRequest) error
 }
 
 func registerManagedVMs(m *http.ServeMux, conf Config) error {
@@ -69,6 +71,8 @@ func registerManagedVMs(m *http.ServeMux, conf Config) error {
 	}
 	m.Handle("/api/managed-vms", h)
 	m.HandleFunc("/api/managed-vms/inventory", h.serveInventory)
+	h.loadPowerOperations()
+	m.HandleFunc("/api/managed-vms/actions", h.servePower)
 	return nil
 }
 
@@ -135,8 +139,12 @@ func (h *managedVMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		h.mu.Lock()
 		active := h.active
+		operations := make([]managedVMPowerOperation, 0, len(h.powerOperations))
+		for _, operation := range h.powerOperations {
+			operations = append(operations, operation)
+		}
 		h.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": true, "creationEnabled": !(h.config.InventoryOnly != nil && *h.config.InventoryOnly), "active": active, "csrfToken": h.token, "jobs": h.jobs()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": true, "creationEnabled": !(h.config.InventoryOnly != nil && *h.config.InventoryOnly), "powerEnabled": h.config.PowerEnabled != nil && *h.config.PowerEnabled, "powerOperations": operations, "active": active, "csrfToken": h.token, "jobs": h.jobs()})
 		return
 	}
 	if h.config.InventoryOnly != nil && *h.config.InventoryOnly {
@@ -169,6 +177,12 @@ func (h *managedVMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.active {
 		http.Error(w, "a VM creation job is already running", http.StatusConflict)
 		return
+	}
+	for _, operation := range h.powerOperations {
+		if operation.Status == "running" {
+			http.Error(w, "wait for the current VM power operation before creating a VM", http.StatusConflict)
+			return
+		}
 	}
 	if retryID := r.URL.Query().Get("retry"); retryID != "" {
 		for _, prior := range h.jobs() {

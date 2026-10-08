@@ -12,7 +12,7 @@ import (
 )
 
 func (c *CLI) imageCommand() *urfavecli.Command {
-	listOptions := []urfavecli.Flag{boolOption("quiet", "print only image IDs", "q")}
+	listOptions := []urfavecli.Flag{boolOption("quiet", "print only image IDs", "q"), boolOption("json", "print image metadata as JSON")}
 	return &urfavecli.Command{
 		Name:      "image",
 		Aliases:   []string{"images"},
@@ -23,7 +23,7 @@ func (c *CLI) imageCommand() *urfavecli.Command {
 			if command.Args().Present() {
 				return c.usageFail(unknownSubcommand("image", command.Args().First(), "build, capture, tag, list, layers, rm, export, import, login, logout, push, pull, inspect, or prune"))
 			}
-			return c.imagesList(ctx, command.Args().Slice(), command.Bool("quiet"), command.FullName())
+			return c.imagesList(ctx, command.Args().Slice(), command.Bool("quiet"), command.Bool("json"), command.FullName())
 		}),
 		OnUsageError: frameworkUsageError,
 		Commands: []*urfavecli.Command{
@@ -35,7 +35,7 @@ func (c *CLI) imageCommand() *urfavecli.Command {
 			}, stringOption("t", "", "image tag")),
 			c.imageTagCommand(),
 			commandLeaf("list", "list images", "", func(ctx context.Context, command *urfavecli.Command) int {
-				return c.imagesList(ctx, command.Args().Slice(), command.Bool("quiet"), command.FullName())
+				return c.imagesList(ctx, command.Args().Slice(), command.Bool("quiet"), command.Bool("json"), command.FullName())
 			}, listOptions...),
 			leaf("layers", "list an image's layers from root to top", "<name|hash>", c.imageLayers),
 			c.imageRemoveCommand("rm"),
