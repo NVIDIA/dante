@@ -191,6 +191,14 @@ and one `vmctl-bmc-runtime.patch`. The default repository is
 the NICo control-plane source. Overrides must accept the shared patch exactly
 (forward or already applied); incompatible revisions fail before publishing.
 
+Default BMC container cache tags include a hash of the selected source
+repository and commit, runtime patch, and build recipe. Changing the patch
+selects a new cache entry without overwriting older bundles. Publication and
+VM preparation verify the selected image's source-revision and patch labels
+before reuse. Explicit registry tag overrides keep their exact references and
+must match the selected inputs. Missing canonical images are built from the
+pinned source; mismatched existing images are rejected.
+
 The shared BMC launcher stores rotated Redfish account credentials in
 `/var/lib/vm-bmc-mock/accounts.json` on each BMC guest, outside the disposable
 container. Credentials survive container replacement and guest reboot. The

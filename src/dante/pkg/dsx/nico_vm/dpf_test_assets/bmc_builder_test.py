@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """Exercise source isolation/selection and failure before publishing, without a registry."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,10 +34,15 @@ class BuilderTests(unittest.TestCase):
         self.log = self.root/"calls.jsonl"
         self.env = {k:v for k,v in os.environ.items() if not k.startswith(("NICO_", "BMC_"))}
         self.env.update(PATH=str(self.bin)+os.pathsep+os.environ["PATH"], TEST_LOG=str(self.log), TEST_SOURCE=str(self.source), TEST_COMMIT=COMMIT)
+        patch_digest = hashlib.sha256((self.builder/"bmc-mock/vmctl-bmc-runtime.patch").read_bytes()).hexdigest()
+        self.env["TEST_CACHE_IDENTITY"] = COMMIT+" "+patch_digest
         self.tool("docker", '''import json, os, pathlib, sys
-source=pathlib.Path(sys.argv[-1])
-assert (source/"behavior").read_text()=="shared\\n"
 with open(os.environ["TEST_LOG"],"a") as f: f.write(json.dumps(sys.argv)+"\\n")
+if sys.argv[1:3]==["image","inspect"]:
+ print(os.environ["TEST_CACHE_IDENTITY"])
+elif sys.argv[1]!="push":
+ source=pathlib.Path(sys.argv[-1])
+ assert (source/"behavior").read_text()=="shared\\n"
 ''')
         # Fake Git is a source-provider fixture; no repository operation is run.
         self.tool("git", '''import json, os, pathlib, shutil, sys, tarfile
@@ -103,8 +109,21 @@ elif "archive" in args:
             result, calls = self.run_builder(DANTE_NICO_IMAGE_CACHE_SCRIPT=str(helper),
                                             TEST_CACHE_STATUS=str(status))
             self.assertEqual(result.returncode, 42 if status == 42 else 0, result.stderr)
-            self.assertEqual(bool(calls), status == 3)
+            self.assertEqual(any("buildx" in call for call in calls), status == 3)
+            self.assertEqual(any("push" in call for call in calls), status == 0)
             self.assertEqual("cache-published" in result.stdout, status == 3)
+
+    def test_stale_or_missing_cache_labels_fail_before_push_or_build(self):
+        helper = self.root/"cache.sh"
+        helper.write_text('dante_vm_cache_pull() { return 0; }\n')
+        for identity in (COMMIT+" old-patch", "", "other-source "+self.env["TEST_CACHE_IDENTITY"].split()[1]):
+            self.log.unlink(missing_ok=True)
+            result, calls = self.run_builder(DANTE_NICO_IMAGE_CACHE_SCRIPT=str(helper),
+                                            TEST_CACHE_IDENTITY=identity)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("expected", result.stderr)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][1:3], ["image", "inspect"])
 
     def test_explicit_local_source_bypasses_published_cache(self):
         helper = self.root/"cache.sh"
@@ -115,6 +134,22 @@ elif "archive" in args:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 1)
         self.assertIn("org.opencontainers.image.revision=local-source", calls[0])
+
+    def test_unreadable_patch_or_failed_hash_never_reuses_or_publishes(self):
+        helper = self.root/"cache.sh"
+        helper.write_text('dante_vm_cache_pull() { return 0; }\n')
+        environment = {"DANTE_NICO_IMAGE_CACHE_SCRIPT": str(helper),
+                       "TEST_CACHE_IDENTITY": COMMIT+" "}
+        for script in ("import sys; sys.exit(17)\n", "print('invalid-digest')\n"):
+            self.tool("sha256sum", script)
+            result, calls = self.run_builder(**environment)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls, [])
+        (self.bin/"sha256sum").unlink()
+        (self.builder/"bmc-mock/vmctl-bmc-runtime.patch").unlink()
+        result, calls = self.run_builder(**environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [])
 
     def test_mutable_revision_rejected(self):
         result,calls=self.run_builder(NICO_BMC_SOURCE_REVISION="main")
