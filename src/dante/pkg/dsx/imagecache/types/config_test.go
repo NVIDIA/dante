@@ -42,6 +42,26 @@ func TestReferenceInheritance(t *testing.T) {
 	}
 }
 
+func TestVMImageSelectionInheritanceDoesNotMutateParent(t *testing.T) {
+	global := Config{VMImages: map[string]string{"host-os": "original", "fabric": "inherited"}}
+	task := Config{VMImages: map[string]string{"host-os": "selected"}}
+	merged := task.WithDefaults(global)
+	if merged.VMImages["host-os"] != "selected" || merged.VMImages["fabric"] != "inherited" {
+		t.Fatalf("VM disk selections were not inherited: %v", merged.VMImages)
+	}
+	merged.VMImages["fabric"] = "changed"
+	if global.VMImages["fabric"] != "inherited" || task.VMImages["host-os"] != "selected" {
+		t.Fatal("merge mutated input VM maps")
+	}
+	decoded := global
+	if err := yaml.Unmarshal([]byte("vm_images:\n  host-os: yaml-override\n"), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.VMImages["host-os"] != "yaml-override" || global.VMImages["host-os"] != "original" {
+		t.Fatal("YAML override mutated inherited VM map")
+	}
+}
+
 func TestKnownAndInitialTags(t *testing.T) {
 	for _, tc := range []struct{ common, known, want string }{{"", "", "0.0.1"}, {"", "sha123", "sha123"}, {"override", "sha123", "override"}} {
 		got, err := (Config{Repository: "nvcr.io/org/team", Tag: tc.common}).Resolve("image", "image", tc.known)

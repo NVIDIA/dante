@@ -16,7 +16,7 @@ on:
         type: string
         default: dev
       runner:
-        description: "Native ARM64 runner; publish-all requires prepared KVM/vhost-vsock and VM build tools. Inventory uses ubuntu-24.04."
+        description: "Native ARM64 runner; publish-all builds VM disks with KVM or TCG. Inventory uses ubuntu-24.04."
         type: string
         default: linux-arm64-cpu32
       amd64_runner:
@@ -132,7 +132,7 @@ jobs:
         run: python3 -m pip install PyYAML==6.0.3
       - name: Install publication prerequisites
         if: ${{ startsWith(inputs.workflow, 'images-publish') }}
-        run: bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
+        run: bash workflow-tools/ci/dsx-publication/install-prerequisites.sh ${{ inputs.workflow == 'images-publish-all' && 'vm-images' || 'images' }}
       - name: Retrieve native image digests
         if: ${{ needs.native-amd64.result == 'success' }}
         uses: actions/download-artifact@v4

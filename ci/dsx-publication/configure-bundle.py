@@ -6,6 +6,7 @@
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -19,6 +20,9 @@ PROFILES = {"base": "publication-01", "ci-nico": "publication-02", "rms-release"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*\Z")
 TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
+SPEC = importlib.util.spec_from_file_location("bundle", Path(__file__).with_name("bundle.py"))
+BUNDLE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(BUNDLE)
 
 
 def source_matches(source, publisher):
@@ -205,12 +209,27 @@ def replace_vmctl(value, selection):
             replace_vmctl(item, selection)
 
 
+def vm_selections(manifest, source, revisions):
+    if manifest["schema_version"] == 1:
+        return {}, {}
+    profile = manifest["vm_profile"]
+    if revisions.get("nico") != profile["nico_source_revision"]:
+        print("Selected profile uses a different NICo revision from the published VM/runtime catalog; "
+              "provisioned disk and generated runtime overrides are not selected. Compatible cache misses can build locally.", file=sys.stderr)
+        return {}, {}
+    config = Path(source) / "src/dante/pkg/dsx/imagecache/types/config.go"
+    if not config.is_file() or 'yaml:"vm_images' not in config.read_text():
+        raise ValueError("Matching publisher source cannot consume explicit provisioned VM image selections")
+    disks = {entry["name"]: entry["reference"].rsplit(":", 1)[0] + "@" + entry["digest"]
+             for entry in manifest["vm_images"]}
+    return disks, copy.deepcopy(profile["runtime_image_registry"])
+
+
 def configure(bundle, config, output, source, profile="base", chart=(), vmctl_directory=None):
     manifest = json.loads(Path(bundle).read_text())
-    if (manifest.get("schema_version") != 1 or manifest.get("complete") is not True
-            or not re.fullmatch(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*", manifest.get("repository", ""))
-            or any(not manifest.get(field) for field in ("images", "charts", "vmctl"))):
+    if not re.fullmatch(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*", manifest.get("repository", "")):
         raise ValueError("Use a complete bundle manifest fetched and verified by bundle.py fetch")
+    BUNDLE.manifest_fields(manifest)
     source_matches(source, manifest.get("publisher_commit", ""))
     if profile not in PROFILES:
         raise ValueError("Image profile must be base, ci-nico or rms-release")
@@ -227,11 +246,17 @@ def configure(bundle, config, output, source, profile="base", chart=(), vmctl_di
     if profile != "base":
         images["images"].update(copy.deepcopy(selected_profile(manifest, profile)["images"]))
         revisions.update(profile_metadata(manifest, profile).get("source_revisions", {}))
+    # Provisioned disks are selected only from the schema2 verified VM catalog.
+    images.pop("vm_images", None)
     validate_known_source_pins(selected, revisions)
     images["artifact_publish"] = False
     if not TAG.fullmatch(manifest.get("tag", "")):
         raise ValueError("Bundle tag must be a valid OCI tag")
     images.update(artifact_selection(source, manifest["tag"]))
+    disks, runtime = vm_selections(manifest, source, revisions)
+    if disks:
+        images["vm_images"] = disks
+        images["images"].update(runtime)
     charts = chart_selections(manifest, selected, chart, revisions)
     replace_registries(selected, images, charts)
     selected.setdefault("global", {})["image_registry"] = images

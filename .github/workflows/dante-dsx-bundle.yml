@@ -30,6 +30,11 @@ on:
         description: "Runner with access to the upstream chart sources."
         type: string
         default: linux-amd64-cpu4
+      vm_accelerator:
+        description: "VM image builds: auto uses usable KVM or falls back to slower TCG software emulation."
+        type: choice
+        options: [auto, kvm, tcg]
+        default: auto
       timeout_minutes:
         description: "Per-build timeout, from 1 to 1440 minutes."
         type: string
@@ -159,21 +164,21 @@ jobs:
           version: 1.3.4
       - name: Install publication prerequisites
         run: |
-          bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
-          bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vmctl
+          bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vm-images
           python3 -m pip install PyYAML==6.0.3
       - name: Retrieve native image digests
         uses: actions/download-artifact@v4
         with:
           name: dsx-bundle-native-amd64-${{ github.run_id }}
           path: ${{ runner.temp }}/dsx-native-images
-      - name: Publish images
+      - name: Publish containers, six NICo VM images and their runtime
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
           DSX_WORKFLOW: images-publish-all
           DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
           DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
           DSX_IMAGE_PLATFORM: linux/arm64
+          DSX_VM_ACCELERATOR: ${{ inputs.vm_accelerator }}
           DSX_NATIVE_IMAGES: ${{ runner.temp }}/dsx-native-images/native-images.json
         run: bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
       - name: Upload images reports

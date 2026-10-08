@@ -58,10 +58,9 @@ def check_source(source, commit):
 
 
 def select(manifest, architecture):
-    if (architecture not in ("amd64", "arm64") or manifest.get("schema_version") != 1
-            or manifest.get("complete") is not True or
-            any(not manifest.get(field) for field in ("images", "charts", "vmctl"))):
+    if architecture not in ("amd64", "arm64"):
         raise ValueError("Use a complete verified bundle and a Linux target architecture")
+    BUNDLE.manifest_fields(manifest)
     repository, tag = manifest["repository"], manifest["tag"]
     BUNDLE.VMCTL.validate(repository, tag)
     choices = [item for item in manifest["vmctl"]

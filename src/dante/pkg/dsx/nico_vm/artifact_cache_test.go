@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"runtime"
@@ -20,7 +21,7 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if env["DANTE_VM_ARTIFACT_REGISTRY"] != config.Repository || (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != publish || env["DANTE_VM_ARTIFACT_TAG"] != "" || len(env) != 3 {
+		if env["DANTE_VM_ARTIFACT_REGISTRY"] != config.Repository || (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != publish || env["DANTE_VM_ARTIFACT_TAG"] != "" || env["DANTE_VM_IMAGES_JSON"] != "" || len(env) != 4 {
 			t.Fatalf("unexpected artifact environment: %v", env)
 		}
 	}
@@ -30,6 +31,43 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 	env, err := VMArtifactCacheEnvironment(cachetypes.Config{})
 	if err != nil || env["DANTE_VM_ARTIFACT_REGISTRY"] != "" || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" {
 		t.Fatalf("default cache must be disabled: %v, %v", env, err)
+	}
+}
+
+func TestPublishedVMImageEnvironment(t *testing.T) {
+	images := map[string]string{}
+	for _, name := range []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"} {
+		images[name] = "nvcr.io/org/team/nico-vm-" + name + "@sha256:" + strings.Repeat("a", 64)
+	}
+	config := cachetypes.Config{Repository: "nvcr.io/org/team", VMImages: images}
+	env, err := VMArtifactCacheEnvironment(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected map[string]string
+	if err := json.Unmarshal([]byte(env["DANTE_VM_IMAGES_JSON"]), &selected); err != nil || len(selected) != 6 || selected["host-os"] != images["host-os"] {
+		t.Fatalf("published disks were not retained: %v %v", selected, err)
+	}
+	for _, invalid := range []string{"nvcr.io/other/team/image@sha256:" + strings.Repeat("a", 64), "nvcr.io/org/team/image:mutable", "nvcr.io/org/team/image@sha256:bad", "$(id)"} {
+		images["host-os"] = invalid
+		if _, err := VMArtifactCacheEnvironment(config); err == nil {
+			t.Fatalf("invalid immutable disk accepted: %q", invalid)
+		}
+	}
+	delete(images, "host-os")
+	if _, err := VMArtifactCacheEnvironment(config); err == nil {
+		t.Fatal("partial disk catalog accepted")
+	}
+	images["host-os"] = selected["host-os"]
+	publish := true
+	config.ArtifactPublish = &publish
+	if _, err := VMArtifactCacheEnvironment(config); err == nil {
+		t.Fatal("published disk selection allowed cache publication")
+	}
+	config.ArtifactPublish = nil
+	config.Repository = ""
+	if _, err := VMArtifactCacheEnvironment(config); err == nil {
+		t.Fatal("published disk selection allowed no registry")
 	}
 }
 

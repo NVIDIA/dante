@@ -33,7 +33,7 @@ func TestVMImageBuildDryRunDoesNotCreateWorkspace(t *testing.T) {
 func TestVMImageBuildKeepsBundleContainerInputsWhileDisablingArtifactReuse(t *testing.T) {
 	config := cachetypes.Config{Repository: "nvcr.io/test/team", ArtifactTag: "bundle-1.0.3",
 		Images: map[string]cachetypes.Reference{"nico-dpf-pxe-builder": {Path: "custom-builder", Tag: "published-bundle-1.0.3"}}}
-	env, err := vmImageBuildEnvironment(config)
+	env, err := vmImageBuildEnvironment(config, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +45,42 @@ func TestVMImageBuildKeepsBundleContainerInputsWhileDisablingArtifactReuse(t *te
 	}
 	if config.ArtifactTag != "bundle-1.0.3" {
 		t.Fatal("standalone disk build changed the caller's bundle selection")
+	}
+}
+
+func TestVMImageBuildArtifactCacheIsExplicitAndPreservesPublicationPolicy(t *testing.T) {
+	for _, publish := range []bool{false, true} {
+		env, err := vmImageBuildEnvironment(cachetypes.Config{Repository: "nvcr.io/test/team", ArtifactPublish: &publish}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env["DANTE_VM_ARTIFACT_REGISTRY"] != "nvcr.io/test/team" || (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != publish {
+			t.Fatalf("artifact cache changed publication policy: %v", env)
+		}
+	}
+	publish := true
+	if _, err := vmImageBuildEnvironment(cachetypes.Config{Repository: "nvcr.io/test/team", ArtifactTag: "bundle-1.0.3", ArtifactPublish: &publish}, true); err == nil {
+		t.Fatal("artifact cache accepted writes to an immutable bundle")
+	}
+}
+
+func TestVMImageBuildRejectsInvalidAcceleratorBeforeDryRun(t *testing.T) {
+	old := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	defer func() { danteexec.DefaultExecMode = old }()
+	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
+	request.Accelerator = "hvf"
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("accepted unsupported accelerator")
+	}
+	setup := true
+	request.Accelerator, request.SetupDaemon = "tcg", &setup
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("accepted full KVM daemon setup for a TCG build")
+	}
+	request.SetupDaemon = nil
+	if _, err := BuildVMImages(request); err != nil {
+		t.Fatalf("TCG dry run failed: %v", err)
 	}
 }
 
@@ -69,5 +105,13 @@ func TestVMImageBuildRejectsBMCContainerFallback(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "container build fallback is disabled") {
 		t.Fatalf("fallback was not blocked: %v %s", err, output)
+	}
+}
+
+func TestVMImageBuildAdapters(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/image_build_test.py", "assets/adapter")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("VM image build adapters: %v\n%s", err, output)
 	}
 }

@@ -119,6 +119,7 @@ dante_dpf_restore_static() {
 
 dante_dpf_publish_static() {
   [[ -n ${DANTE_DPF_STATIC_CACHE_REFERENCE:-} ]] || return 0
+  [[ ${DANTE_DPF_RUNTIME_CACHE_PUBLISH:-true} != false ]] || return 0
   dante_dpf_pull_platform_image "$1" "linux/$2" || return 1
   dante_publish_cached_image "$1" "$DANTE_DPF_STATIC_CACHE_REFERENCE" || return 1
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-static %s\n' "$DANTE_DPF_STATIC_CACHE_REFERENCE"
@@ -155,6 +156,7 @@ dante_dpf_restore_final() {
 
 dante_dpf_publish_final() {
   [[ -n ${DANTE_DPF_FINAL_CACHE_REFERENCE:-} ]] || return 0
+  [[ ${DANTE_DPF_RUNTIME_CACHE_PUBLISH:-true} != false ]] || return 0
   dante_dpf_pull_platform_image "$1" "$(dante_dpf_native_platform)" || return 1
   dante_publish_cached_image "$1" "$DANTE_DPF_FINAL_CACHE_REFERENCE" || return 1
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-artifacts %s\n' "$DANTE_DPF_FINAL_CACHE_REFERENCE"

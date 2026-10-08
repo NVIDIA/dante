@@ -29,8 +29,8 @@ The workflows use the repository's existing shared Linux runners. Image
 publication uses `linux-amd64-cpu32` for native amd64 prerequisite images, then
 `linux-arm64-cpu32` for the ARM64 publication job. The first job passes its image
 digests to the second through a workflow artifact. The RMS-release-only profile
-skips the amd64 prerequisite job. No new runner registration, VM provisioning,
-or SSH connection between runners is required.
+skips the amd64 prerequisite job. No new runner registration or SSH connection
+between runners is required.
 
 The amd64 job checks the selected profiles' NICo compiler, runtime, core,
 machine-validation and x86 boot-artifact images in NGC before building. It
@@ -92,7 +92,7 @@ host-key verification.
 
 | Input | Workflow | Default | Behavior |
 | --- | --- | --- | --- |
-| `source_ref` | Images | `5a2c377e92e2640dba4f1160e5addc67a7f493c0` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
+| `source_ref` | Images | `dev` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
 | `source_ref` | Charts | `28fab190e66a9f0614bfe0c2443de660d5f1c465` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
 | `runner` | Images | `linux-arm64-cpu32` | Native ARM64 publication runner. Inventory always uses `ubuntu-24.04`. |
 | `amd64_runner` | Images | `linux-amd64-cpu32` | Native amd64 runner for prerequisite compiler and NICo core images. |
@@ -160,13 +160,21 @@ standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
 3. `build-nico-vm-runtime` prepares installer media and runtime artifacts.
 4. `publish-nico-vm-images` publishes the resulting VM images.
 
-The runner must be native ARM64 with usable KVM and vhost-vsock, passwordless
-sudo, a user systemd session, QEMU/ARM firmware, Packer, and an ARM64 compiler.
-Use a dedicated prepared runner without running VM workloads: the image build
-configures its user VM daemon. Full publication fails its preflight before
-container publication when required devices/tools are absent. The generic CPU
-runner selection is not a guarantee of virtualization support; select a runner
-with these capabilities. No build is dispatched by editing this workflow.
+The runner must be native ARM64 Linux with passwordless sudo, Docker, at least
+300 GiB free on both workspace and Docker filesystems, QEMU/ARM firmware,
+Packer, and an ARM64 compiler. `install-prerequisites.sh vm-images` installs
+the missing tools. The default accelerator policy probes KVM by creating an
+empty KVM VM; it selects KVM when usable and otherwise TCG software emulation.
+The consolidated workflow's `vm_accelerator` input also accepts `tcg` to test
+the emulated build or `kvm` to require acceleration. The individual image
+workflow uses `auto`.
+TCG can take substantially longer; the workflow timeout still applies.
+
+The build uses a private command-only vmctl daemon, Packer SSH provisioning,
+and a temporary Unix socket. It does not need host vsock or a user systemd
+service, and it cleans up its daemon on failure. The deployment fleet retains
+its separate KVM/vsock requirements. Runner labels do not prove KVM access;
+the workflow reports the result of its actual runner probe.
 
 Inventory and targeted container-only publication workflows remain unchanged.
 The default publisher source is `dev`, which includes the standalone tasks;
@@ -181,17 +189,18 @@ configuration overrides and client dry-run behavior. It exits after the
 finite build; interactive workspace Visualizer/block-on-exit defaults remain
 in YAML. The action does not deploy the built VM fleet.
 
-The consolidated workflow also runs the full DPF/VM build and publication
-sequence in its ARM64 image job. That runner must expose writable `/dev/kvm`
-and `/dev/vhost-vsock`; a CPU-only shared runner cannot produce a complete
-NICo runtime bundle. Select a capable runner using `arm64_runner`. The early
-preflight rejects an unsuitable runner before publishing containers.
+The consolidated workflow also runs the three VM tasks after container
+publication. It extracts Scout from the matching verified build-artifacts image
+and stages the pinned NICo base, so it does not rerun `build-dpf` or rebuild
+already published service containers. The separate portable vmctl matrix still
+builds native packages for both runner architectures.
 
 ## Consolidated bundle publication
 
 **Dante DSX bundle publication** (`dante-dsx-bundle.yml`) gathers all configured
 DSX image profiles, the complete chart catalog, and the native vmctl catalog
-for both shared runner architectures into NGC. It reuses existing component
+for both shared runner architectures, plus the six ARM64 NICo VM images and
+their runtime, into NGC. It reuses existing component
 versions, builds missing artifacts, then publishes verified aliases under the
 requested bundle tag. The existing individual image and chart workflows remain
 available.
@@ -208,7 +217,7 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=dev -f tag=demo-20261006
 ```
 
-Before merging, select `ggallagher/publication-workflow-integration` for both
+Before merging, select `ggallagher/bundle-all-artifacts` for both
 the workflow branch and `source_ref` to test this branch's tooling and source.
 Use a new bundle tag when changing either input.
 
@@ -229,6 +238,7 @@ still be reused by the new run.
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
+| `vm_accelerator` | `auto` | Probe KVM, otherwise use TCG; `kvm` and `tcg` explicitly select either mode. |
 | `timeout_minutes` | `600` | Timeout for each build job, 1–1440 minutes. |
 
 Use the same secrets and source access described above. Each runner must have
@@ -272,11 +282,20 @@ The bundle contains:
   guest architectures. The amd64 job builds these with pinned Packer and QEMU
   disk tools; they do not boot guests or require KVM.
 
-The shared-runner vmctl catalog excludes provisioned scenario disks and generated
-PXE containers. The full ARM64 image job supplies those NICo DPF inputs in the
-separate `vm_runtime` component, including the firmware actually selected by the
-built stack. Its runner must support guest execution through KVM and vsock.
-Native QEMU compilation alone does not provide those capabilities.
+- Six ARM64 NICo VM disks: `host-blank`, `host-os`, `dpu-target`, `dpu-os`,
+  `fabric`, and `bmc-arm64`. Their destinations are `nico-vm-<name>` with the
+  bundle suffix. The local BMC recipe name is `nico-local/bmc-aarch64`.
+  Build-input caches are reused first, including parent images, and missing
+  disks are provisioned with the selected accelerator.
+- DPF static PXE, final installation-image containers, the CNI image, and a
+  verified portable runtime payload containing helpers, installer media and
+  installation metadata. Host-bound configuration, credentials and VM state
+  are not part of that payload. Runtime aliases preserve their input hashes.
+
+Externally supplied system/board firmware and the separate legacy generated
+PXE family remain excluded; the modeled DPF PXE runtime is included. The
+workflow provisions build guests but does not deploy the NICo VM fleet.
+Native QEMU itself does not require KVM to compile.
 
 The bundle keeps the exact user tag at `dsx-bundles:<tag>` and in every component
 report. Image and vmctl aliases append that tag when the result fits the OCI
@@ -296,8 +315,10 @@ identical immutable artifacts are reused, and conflicting aliases fail.
 Native amd64 image digests are bound to the source, workflow, repository and
 bundle suffix before the ARM64 job can use them.
 
-The final job requires successful image, chart and both vmctl jobs. It verifies
-all reported registry digests and publishes the completed manifest at:
+New publications use manifest schema 2. The final job requires successful image,
+chart and both vmctl jobs, all six named VM disks, their build-cache aliases,
+and the complete runtime catalog. Missing or failed VM/runtime publication
+prevents bundle completion. It verifies all reported registry digests and publishes the completed manifest at:
 
 ```text
 nvcr.io/0494871591892252/devtech-core/dsx-bundles:<tag>
@@ -397,31 +418,10 @@ Bundle selection is not an offline or no-build guarantee. The shared
 [`use-ngc-bundle` skill](../../src/skills/dsx/use-ngc-bundle/SKILL.md) guides
 agents through this flow for natural requests naming a bundle tag.
 
-### Complete NICo VM runtime
-
-Tagged full-image publication must run all four DANTE tasks in `build-bundle`.
-The image job installs VM build tools and compiles the matching vm executable.
-The batch runner owns a temporary staging registry; final artifacts go to the
-selected NGC namespace under the exact bundle tag. Runtime data is produced
-by `build-nico-vm-runtime` and published by `publish-nico-vm-images`.
-
-Bundle finalization requires `build-bundle.json` from the image job, matching
-its source, repository, and bundle tag. A dry-run report, skipped or failed task,
-missing blank host/OS/BMC/fabric disk, missing native device package, absent
-PXE/CNI container, or missing runtime archive prevents `complete: true`.
-Every reference in the manifest's `vm_runtime` array is resolved and checked
-against its reported digest. Fetch verifies those references too.
-
-The portable vmctl catalog remains a separate component: its exclusions describe
-that catalog, not the full `vm_runtime` component. Previously published bundles,
-including `bundle-2.0.0`, are immutable and are not repaired by this change.
-They lack `vm_runtime`; create a new tag on an ARM64 KVM/vsock-capable builder
-after the publication changes are available. Existing consumers must implement
-runtime import before promising a fresh deployment with no builds.
-
-The batch runner also accepts `pull-dsx-images`, `build-nico-vm-images`,
-`build-nico-vm-runtime`, `publish-nico-vm-images` as its `build-bundle` workflow
-to complete VM artifacts from already published containers. Configure the pull
-task to extract `/release` from the matching `build-artifacts` image and point
-`scout_binary_path` at the extracted `forge-scout`. Set `source_repository` on
-the VM build task to prepare the pinned NICo source and its submodules.
+Schema 1 bundles remain readable, but they do not contain the six provisioned
+VM images. For schema 2, the configurator projects `image_registry.vm_images`
+as six immutable OCI digest references and the exact runtime cache selectors
+when the deployment profile matches the VM build's NICo source revision.
+Different profiles keep their own build path and receive a compatibility
+notice; do not silently substitute disks built from another source. This
+explicit disk selection also avoids a TCG-versus-KVM build-cache key mismatch.

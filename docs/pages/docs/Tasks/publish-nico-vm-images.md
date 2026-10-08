@@ -43,41 +43,17 @@ dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --w
 
 The registry must already be running. Loopback registries use HTTP; other
 registries use the vm client's normal authenticated transport. Results record
-each successfully published reference and overall completion. Dry-run validates
-configuration and records the publication plan without executing commands.
+each successfully published reference and overall completion. Each push is followed
+by inspection of its immutable digest; a missing digest or inconsistent disk
+identity fails the task. Dry-run validates configuration and records the
+publication plan without executing commands.
 
-## Complete runtime publication
-
-The build-bundle example in `docs/examples/dsx/images/bundle.yaml` runs
-`build-dpf`, `build-nico-vm-images`, `build-nico-vm-runtime`, and this task in
-that order. It includes the blank host, DPU target, host OS, DPU OS, fabric/ToR,
-and BMC disks. Copy that example to a build workspace, select an unused tag for
-all destinations, and run:
-
-```bash
-dante execute --workspace /var/tmp/dante-image-workspace --config bundle.yaml --workflow build-bundle
-```
-
-When both runtime parameters are set, this task validates the artifact receipt,
-stack image coverage, device readiness, firmware, and installation media before
-pushing disks. It requires Python with PyYAML, ORAS, and Skopeo. The generated
-PXE and CNI containers must be available in the build workspace's loopback
-registry on port 5000. Registry credentials use the existing tool configuration.
-
-Publication includes the six stack device packages, generated static and final
-PXE containers, stock CNI container, and a deterministic `runtime.tar.gz` OCI
-artifact. Its `runtime.json` records the embedded snapshot digest, NICo source
-revision, disk references, device/container digests, firmware mappings, and
-checksums/modes for the packaged files. The payload includes runtime helpers,
-boot media, CNI archive, and DPU/host installation metadata. It excludes host
-configuration, environment files, credentials, Kubernetes backups, runtime
-state, and generated source trees. Deployment must render configuration from
-its matching embedded source and consume these published inputs.
-
-The `artifacts` result records every published component and verified OCI digest.
-A missing input, authentication error, or conflicting existing destination fails
-the task. No runtime build or deployment is performed by publication itself.
-
-Runtime publication also includes the generated `nico-local-dpu-hardware` OCI
-chart, copied by digest as `nico-dpf-hardware-chart:<tag>`. Its immutable reference
-is recorded in the runtime descriptor alongside the device and container inputs.
+| Result | Description |
+| --- | --- |
+| `references` | Successfully published tagged OCI references. |
+| `images` | Verified descriptors for each published image. |
+| `images[].image`, `images[].reference` | Local image identity and its tagged registry destination. |
+| `images[].digest`, `images[].vm_hash` | Immutable OCI manifest digest and VM content hash. |
+| `images[].architecture` | Normalized guest architecture (`arm64` or `amd64`). |
+| `images[].build_input` | Original build-input metadata when present; required by consolidated bundle publication. Build argument values are represented by hashes. |
+| `complete` | True only after every configured disk is published and inspected successfully. |

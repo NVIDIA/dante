@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# Rendered by ci/dsx-publication/prepare-bundle.py on the ARM64 KVM builder.
+# Rendered by ci/dsx-publication/prepare-bundle.py on the ARM64 image builder.
 global:
   block_on_exit: always
   visualizer: {enabled: true, host: 127.0.0.1, port: 8888}
   image_registry:
     repository: nvcr.io/0494871591892252/devtech-core
-    images:
-      nico-vm-bmc-mock: {tag: 921fe91f7826}
   chart_registry:
     repository: oci://nvcr.io/0494871591892252/devtech-core
 tasks:
@@ -29,7 +27,8 @@ tasks:
     registry: 127.0.0.1:5000/dsx-build
     image_tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
     setup_daemon: true
-    rebuild: true
+    accelerator: auto
+    rebuild: false
   build-nico-vm-runtime:
     working_directory: /var/tmp/dante-dsx-bundle/vms
   publish-nico-vm-images:
@@ -38,11 +37,11 @@ tasks:
     state_directory: /var/tmp/dante-dsx-bundle/vms/state
     vm_binary_path: /var/tmp/dante-dsx-bundle/bin/vm
     images:
-      - {image: nico-local-dpf/host, destination: 'nvcr.io/0494871591892252/devtech-core/host-blank:v1'}
-      - {image: nico-local-dpf/dpu-os, destination: 'nvcr.io/0494871591892252/devtech-core/dpu-os:v1'}
-      - {image: nico-local-dpf/host-os, destination: 'nvcr.io/0494871591892252/devtech-core/host-os:v1'}
-      - {image: nico-local-dpf/dpu-target, destination: 'nvcr.io/0494871591892252/devtech-core/dpu-target:v1'}
-      - {image: nico-local-dpf/fabric:latest, destination: 'nvcr.io/0494871591892252/devtech-core/fabric:v1'}
-      - {image: nico-local/bmc-aarch64, destination: 'nvcr.io/0494871591892252/devtech-core/bmc-arm64:v1'}
+      - {image: nico-local-dpf/host, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-host-blank:v1'}
+      - {image: nico-local-dpf/dpu-os, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-dpu-os:v1'}
+      - {image: nico-local-dpf/host-os, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-host-os:v1'}
+      - {image: nico-local-dpf/dpu-target, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-dpu-target:v1'}
+      - {image: nico-local-dpf/fabric:latest, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-fabric:v1'}
+      - {image: nico-local/bmc-aarch64, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-bmc-arm64:v1'}
 workflows:
   build-bundle: [build-dpf, build-nico-vm-images, build-nico-vm-runtime, publish-nico-vm-images]

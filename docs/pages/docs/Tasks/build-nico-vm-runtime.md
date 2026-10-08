@@ -10,14 +10,19 @@ vendor CNI image, and publishes the hardware chart and media to the workspace's
 local staging registry. It does not rebuild VM disks or deploy Kubernetes resources.
 
 The PXE builder container must already be published. A missing builder fails
-without a container build fallback. Registry cache inputs are read-only; this task
-does not publish to NVCR. Runtime artifacts remain local until an explicit publish
-operation is requested.
+without a container build fallback. By default, runtime outputs remain in the
+local workspace and staging registry. Set `artifact_cache: true` to reuse the
+selected PXE/CNI and vmctl caches. Missing entries can be built locally. Publishing
+missing cache entries also requires `image_registry.artifact_publish: true`;
+`artifact_tag` selects read-only bundle aliases and cannot be combined with
+publication. The consolidated bundle workflow enables cache publication and
+records verified, decorated aliases for deployment.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `working_directory` | required | Existing, inactive, owned `build-nico-vm-images` workspace on the runner. |
-| `image_registry` | global registry | Published PXE builder source; `nico-dpf-pxe-builder` selects its override. Includes shared registry fields `repository`, `tag`, `images`, `artifact_tag`, and `artifact_publish`; publication is disabled for this task. |
+| `image_registry` | global registry | Published PXE builder and cache sources. Includes `repository`, `tag`, `images`, `artifact_tag`, `artifact_publish`, and `vm_images`. The builder must already exist; PXE/CNI overrides retain their input digest suffixes. |
+| `artifact_cache` | `false` | Reuse input-addressed PXE/CNI and vmctl artifacts. Registry writes additionally require `image_registry.artifact_publish: true`. |
 
 ```yaml
 global:
@@ -43,8 +48,10 @@ and the source checkout and Scout binary recorded by the image build. No cluster
 is required. The task refuses an activated or destroyed workspace and takes the
 same lifecycle lock as deployment.
 
-Results include `working_directory`, `deployment_stack_path`, `receipt_path`, and
-`complete`. The receipt records SHA-256 hashes of required runtime artifacts.
+Results include `working_directory`, `deployment_stack_path`, `receipt_path`,
+`cache_images`, and `complete`. A cache publication build records all three resolved
+PXE-static, PXE-final, and CNI references in `cache_images`; ordinary local or
+read-only builds leave that map empty. The receipt records SHA-256 hashes of required runtime artifacts.
 Preparation checks it before configuring the host. A missing or changed artifact
 fails without rebuilding. Dry-run validates configuration and records the action
 without creating directories or running tools.
