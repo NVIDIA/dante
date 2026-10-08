@@ -62,9 +62,15 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 			req.ServiceChartVersions[name] = version
 		}
 	}
+	if t.conf.Bundle.Reference != "" {
+		req.ScoutBinaryPath = path.Join(req.WorkingDirectory, "dpf/runtime/scout")
+	}
 	config, err := json.Marshal(req)
 	if err != nil {
 		return err
+	}
+	if err := nico_vm.NewClient(ssh).RestoreVMBundle(t.conf.Bundle, req.WorkingDirectory, assets, config); err != nil {
+		return fmt.Errorf("restore selected VM bundle: %w", err)
 	}
 	env, err := nico_vm.DPFImageCacheEnvironment(t.conf.ImageRegistry, "")
 	if err != nil {

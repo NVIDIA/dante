@@ -22,6 +22,8 @@ records verified, decorated aliases for deployment.
 | --- | --- | --- |
 | `working_directory` | required | Existing, inactive, owned `build-nico-vm-images` workspace on the runner. |
 | `image_registry` | global registry | Published PXE builder and cache sources. Includes `repository`, `tag`, `images`, `artifact_tag`, `artifact_publish`, and `vm_images`. The builder must already exist; PXE/CNI overrides retain their input digest suffixes. |
+| `bundle.reference` | empty | Publish one complete ARM64 VM bundle to this explicit OCI repository and tag after the build. For example, `nvcr.io/0494871591892252/devtech-core/nico-vm-bundle:v1`. Empty disables bundle publication. |
+| `bundle.plain_http` | `false` | Allow an explicitly trusted local HTTP registry for bundle publication. |
 | `artifact_cache` | `false` | Reuse input-addressed PXE/CNI and vmctl artifacts. Registry writes additionally require `image_registry.artifact_publish: true`. |
 
 ```yaml
@@ -33,6 +35,8 @@ global:
 tasks:
   build-nico-vm-runtime:
     working_directory: /var/tmp/dante-native-vm-images
+    bundle:
+      reference: nvcr.io/0494871591892252/devtech-core/nico-vm-bundle:v1
 workflows:
   build-vm-runtime: [build-nico-vm-runtime]
 ```
@@ -49,7 +53,9 @@ is required. The task refuses an activated or destroyed workspace and takes the
 same lifecycle lock as deployment.
 
 Results include `working_directory`, `deployment_stack_path`, `receipt_path`,
-`cache_images`, and `complete`. A cache publication build records all three resolved
+`cache_images`, `bundle_reference`, and `complete`. `bundle_reference` records the
+immutable digest of the complete published bundle when publication is selected.
+See [VM artifact bundles](vm-artifact-bundles.md) for deployment and scope. A cache publication build records all three resolved
 PXE-static, PXE-final, and CNI references in `cache_images`; ordinary local or
 read-only builds leave that map empty. The receipt records SHA-256 hashes of required runtime artifacts.
 Preparation checks it before configuring the host. A missing or changed artifact

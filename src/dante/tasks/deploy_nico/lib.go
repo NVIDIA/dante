@@ -55,6 +55,12 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
+	if conf.DeployNicoVms.Bundle.Reference != "" {
+		if conf.PrepareNicoDpf.Bundle.Reference != "" && conf.PrepareNicoDpf.Bundle.Reference != conf.DeployNicoVms.Bundle.Reference {
+			return nil, fmt.Errorf("prepare-nico-dpf and deploy-nico-vms must select the same VM bundle")
+		}
+		conf.PrepareNicoDpf.Bundle = conf.DeployNicoVms.Bundle
+	}
 	conf.ChartRegistry = conf.ChartRegistry.WithDefaults(c.ChartRegistryDefaults())
 	conf.BuildNicoImages.ChartRegistry = conf.BuildNicoImages.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.PrepareNicoLabConfig.ChartRegistry = conf.PrepareNicoLabConfig.ChartRegistry.WithDefaults(conf.ChartRegistry)

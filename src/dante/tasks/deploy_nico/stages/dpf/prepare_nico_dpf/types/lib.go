@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	Bundle           vmtypes.BundleConfig    `yaml:"bundle" helptext:"Complete published VM artifact bundle; empty reuses the prepared local workspace"`
 	BMC              vmtypes.BMCSourceConfig `yaml:"bmc" helptext:"Shared BMC simulator source and revision overrides"`
 	ChartRegistry    charttypes.Config       `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry    cachetypes.Config       `yaml:"image_registry" helptext:"Published cache for patched DPF BMC and OVS CNI containers"`
