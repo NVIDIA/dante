@@ -235,6 +235,25 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.assertIn("bash /tmp/install-mlx5-driver.sh", before.decode())
         self.assertIn("dkms build -m mlx5-packet-dma", before.decode())
 
+    def test_image_accelerator_overlay_preserves_verified_sources(self):
+        paths = ["library/network/tor/" + arch + "/build/Image.pkr.hcl" for arch in ("amd64", "arm64")]
+        paths += ["examples/nico-local-dpf/" + name + "/Image.pkr.hcl" for name in ("fabric", "host-os")]
+        originals = {path:(SNAPSHOT / path).read_bytes() for path in paths}
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual((SNAPSHOT / path).read_bytes(), originals[path])
+                recipe = (self.runtime / "source" / path).read_text()
+                self.assertRegex(recipe, r'accelerator\s*=\s*var.vm_accelerator')
+                self.assertRegex(recipe, r'cpu_model\s*=\s*var.vm_cpu_model')
+                self.assertIn('default = "kvm"', recipe)
+                self.assertIn('default = "host"', recipe)
+                self.assertRegex(recipe, r'ssh_timeout\s*=\s*var.vm_accelerator == "tcg" \? "60m"')
+        for path in ("library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"):
+            recipe = (self.runtime / "source" / path / "Image.pkr.hcl").read_text()
+            self.assertIn('? "60m"', recipe)
+            self.assertIn('? "20m" : "5m"', recipe)
+
     def test_native_hardware_wiring_and_build_dependencies(self):
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)

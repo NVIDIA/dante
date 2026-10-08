@@ -4,7 +4,9 @@
 package nico_vm
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -14,8 +16,28 @@ import (
 // VMArtifactCacheEnvironment shares the selected registry namespace with vmctl.
 // Credentials continue to use the existing authenticated Docker keychain.
 func VMArtifactCacheEnvironment(config cachetypes.Config) (map[string]string, error) {
-	env := map[string]string{"DANTE_VM_ARTIFACT_REGISTRY": "", "DANTE_VM_ARTIFACT_PUBLISH": "false", "DANTE_VM_ARTIFACT_TAG": ""}
+	env := map[string]string{"DANTE_VM_ARTIFACT_REGISTRY": "", "DANTE_VM_ARTIFACT_PUBLISH": "false", "DANTE_VM_ARTIFACT_TAG": "", "DANTE_VM_IMAGES_JSON": ""}
 	publish := config.ArtifactPublish != nil && *config.ArtifactPublish
+	if len(config.VMImages) != 0 {
+		if publish || config.Repository == "" {
+			return nil, fmt.Errorf("published VM images require a read-only image_registry.repository")
+		}
+		names := []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
+		if len(config.VMImages) != len(names) {
+			return nil, fmt.Errorf("published VM images require all six catalog entries")
+		}
+		pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(strings.TrimRight(config.Repository, "/")) + `/[a-z0-9][a-z0-9_.-]*@sha256:[0-9a-f]{64}$`)
+		for _, name := range names {
+			if !pattern.MatchString(config.VMImages[name]) {
+				return nil, fmt.Errorf("VM image %q requires a pinned digest in the selected repository", name)
+			}
+		}
+		encoded, err := json.Marshal(config.VMImages)
+		if err != nil {
+			return nil, err
+		}
+		env["DANTE_VM_IMAGES_JSON"] = string(encoded)
+	}
 	if config.ArtifactTag != "" && publish {
 		return nil, fmt.Errorf("published artifact bundles are read-only; artifact_tag cannot be combined with artifact_publish")
 	}

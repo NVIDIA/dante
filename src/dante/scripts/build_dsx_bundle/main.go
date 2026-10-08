@@ -33,9 +33,14 @@ func run(filename, report string) error {
 		return err
 	}
 	steps := conf.Workflows["build-bundle"]
-	expected := []string{"build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"}
+	expected := []string{"build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"}
+	revision := conf.Tasks.BuildNicoVmImages.ImageTag
+	if len(steps) == 4 {
+		expected = append([]string{"build-dpf"}, expected...)
+		revision = conf.Tasks.BuildDpf.SourceRevision
+	}
 	if len(steps) != len(expected) {
-		return fmt.Errorf("build-bundle must run DPF, VM images, VM runtime, then VM publication")
+		return fmt.Errorf("build-bundle must run VM images, VM runtime and VM publication, optionally preceded by DPF")
 	}
 	var pending []tasks.Task
 	for i, step := range steps {
@@ -59,7 +64,7 @@ func run(filename, report string) error {
 	results := tasks.WorkflowResults{}
 	completed := []string{}
 	write := func(failure string) error {
-		data, err := json.MarshalIndent(map[string]any{"completed_tasks": completed, "error": failure, "planned": danteexec.DefaultExecMode == "dry-run", "complete": len(completed) == len(expected) && failure == "" && danteexec.DefaultExecMode != "dry-run"}, "", "  ")
+		data, err := json.MarshalIndent(publicationReport(results, completed, failure, revision, len(expected)), "", "  ")
 		if err != nil {
 			return err
 		}
@@ -84,6 +89,29 @@ func run(filename, report string) error {
 		}
 	}
 	return nil
+}
+
+// publicationReport excludes workflow configuration, credentials and environment.
+// Local paths are consumed by the CI packager and never enter the bundle manifest.
+func publicationReport(results tasks.WorkflowResults, completed []string, failure, revision string, expected int) map[string]any {
+	planned := danteexec.DefaultExecMode == "dry-run"
+	report := map[string]any{"report_version": 2, "completed_tasks": completed, "error": failure,
+		"planned": planned, "complete": len(completed) == expected && failure == "" && !planned &&
+			results.BuildNicoVmImages != nil && results.BuildNicoVmImages.Complete &&
+			results.BuildNicoVmRuntime != nil && results.BuildNicoVmRuntime.Complete &&
+			results.PublishNicoVmImages != nil && results.PublishNicoVmImages.Complete,
+		"nico_source_revision": revision}
+	if result := results.BuildNicoVmImages; result != nil {
+		report["image_state_directory"] = result.StateDirectory
+	}
+	if result := results.PublishNicoVmImages; result != nil {
+		report["vm_images"] = result.Images
+	}
+	if result := results.BuildNicoVmRuntime; result != nil {
+		report["runtime"] = map[string]any{"working_directory": result.WorkingDirectory,
+			"receipt_path": result.ReceiptPath, "cache_images": result.CacheImages, "complete": result.Complete}
+	}
+	return report
 }
 
 func main() {

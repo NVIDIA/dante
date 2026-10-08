@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# The image builder runs Packer guests through SSH. It does not start the
+# deployment fleet, install a systemd service, or require host vsock.
+set -euo pipefail
+
+preflight_nico_vm_images() {
+  local source_dir=$1 policy=${2:-auto} selected
+  [[ $(uname -s) == Linux && $(uname -m) == aarch64 && $(id -u) != 0 ]] || {
+    echo 'The NICo ARM64 VM image profile requires a non-root Linux ARM64 runner.' >&2; return 1;
+  }
+  for tool in packer qemu-system-aarch64 qemu-img aarch64-linux-gnu-gcc xorriso flock; do
+    command -v "$tool" >/dev/null || { echo "Missing VM image build tool: $tool" >&2; return 1; }
+  done
+  [[ -r /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ]] || {
+    echo 'Install qemu-efi-aarch64 before building the VM images.' >&2; return 1;
+  }
+  selected=$(python3 "$source_dir/src/dante/pkg/dsx/nico_vm/assets/adapter/image-build-accelerator.py" "$policy") || return $?
+  printf 'VM image accelerator: %s (requested %s)\n' "$selected" "$policy" >&2
+  printf '%s\n' "$selected"
+}
+
+build_nico_vm_bundle() (
+  local nico_source_dir=$1 nico_run_dir=$2 nico_repository=$3 nico_builder=$4 nico_accelerator=$5 nico_tag=${6:-}
+  local nico_script_dir nico_daemon_pid='' nico_runtime_dir='' nico_result nico_attempt nico_bundle_checkout
+  local -a nico_bundle_source
+  nico_script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  python3 "$nico_script_dir/prepare-bundle.py" "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_builder" \
+    --accelerator "$nico_accelerator" --bundle-tag "$nico_tag" > "$nico_run_dir/bundle-source.txt"
+  mapfile -t nico_bundle_source < "$nico_run_dir/bundle-source.txt"
+  nico_bundle_checkout="$nico_run_dir/build/bundle/source"
+  mkdir -p "$nico_bundle_checkout"
+  git -C "$nico_bundle_checkout" init
+  git -C "$nico_bundle_checkout" remote add origin "${nico_bundle_source[0]}"
+  git -C "$nico_bundle_checkout" fetch --depth 1 origin "${nico_bundle_source[1]}"
+  git -C "$nico_bundle_checkout" checkout --detach FETCH_HEAD
+  git -C "$nico_bundle_checkout" submodule update --init --recursive
+  if [[ -n $nico_tag ]]; then
+    python3 "$nico_script_dir/stage-vm-inputs.py" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"
+  fi
+  (
+    cd "$nico_source_dir/src/dante"
+    go build -o "$nico_run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
+  )
+  # Called by EXIT trap; test_vm_bundle_job.py verifies success/failure cleanup.
+  # shellcheck disable=SC2317,SC2329
+  cleanup_vm_builder() {
+    nico_result=$?
+    trap - EXIT
+    if [[ -n $nico_daemon_pid ]]; then
+      kill -TERM "$nico_daemon_pid" 2>/dev/null || true
+      wait "$nico_daemon_pid" 2>/dev/null || true
+    fi
+    [[ -z $nico_runtime_dir ]] || rm -rf -- "$nico_runtime_dir"
+    exit "$nico_result"
+  }
+  trap cleanup_vm_builder EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # Keep the Unix socket under its 108-byte limit and isolate this job from any
+  # operator-owned daemon. The outer publisher removes the disposable config.
+  nico_runtime_dir=$(mktemp -d "${RUNNER_TEMP:?}/dsvm.XXXXXXXX")
+  export XDG_RUNTIME_DIR="$nico_runtime_dir"
+  export XDG_CONFIG_HOME="$nico_run_dir/build/bundle/config" XDG_STATE_HOME="$nico_run_dir/build/bundle/user-state"
+  mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
+  chmod 700 "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
+  "$nico_run_dir/bin/vm" daemon --command-only > "$nico_run_dir/reports/vm-builder-daemon.log" 2>&1 &
+  nico_daemon_pid=$!
+  for ((nico_attempt=0; nico_attempt<100; nico_attempt++)); do
+    [[ ! -S $XDG_RUNTIME_DIR/vm/daemon.sock ]] || break
+    kill -0 "$nico_daemon_pid" 2>/dev/null || { cat "$nico_run_dir/reports/vm-builder-daemon.log" >&2; exit 1; }
+    sleep 0.1
+  done
+  [[ -S $XDG_RUNTIME_DIR/vm/daemon.sock ]] || { echo 'Private VM build daemon did not start.' >&2; exit 1; }
+  "$nico_run_dir/bin/build-bundle" --config "$nico_run_dir/bundle.yaml" --report "$nico_run_dir/reports/build-bundle.json"
+  if [[ -n $nico_tag ]]; then
+    python3 "$nico_script_dir/publish-vm-runtime.py" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"
+  fi
+)
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  build_nico_vm_bundle "$@"
+fi

@@ -18,14 +18,14 @@ command_mode=$mode
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
 source_dir=$(cd -- "$source_dir" && pwd)
-# The individual image workflow includes provisioned VM disks in publish-all.
-# Tagged bundles build their shared-runner vmctl catalog in separate matrix jobs.
-# Fail before publishing containers if the standalone builder lacks its devices.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
-  [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
-    echo 'Full bundle publication requires an ARM64 KVM runner with vhost-vsock access.' >&2; exit 1;
-  }
-  for tool in packer qemu-system-aarch64 aarch64-linux-gnu-gcc; do command -v "$tool" >/dev/null; done
+# Every full image publication includes provisioned VM disks and their runtime.
+# Probe the selected runner before publishing containers; Packer can use TCG
+# when KVM is unavailable, and does not need the deployment vsock transport.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
+  source "$script_dir/build-nico-vm-bundle.sh"
+  DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}")
+  export DSX_VM_ACCELERATOR DSX_MIN_FREE_GIB=300
   [[ -f $source_dir/src/dante/scripts/build_dsx_bundle/main.go ]] || {
     echo 'Selected source_ref does not support the standalone DPF/VM bundle tasks.' >&2; exit 1;
   }
@@ -193,21 +193,9 @@ else
   fi
 fi
 
-# Preserve the individual image workflow's standalone DPF/VM build sequence.
-# Tagged bundles, inventory and targeted publications do not provision VM disks.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then
-  python3 "$script_dir/prepare-bundle.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" > "$run_dir/bundle-source.txt"
-  mapfile -t bundle_source < "$run_dir/bundle-source.txt"
-  bundle_checkout="$run_dir/build/bundle/source"
-  mkdir -p "$bundle_checkout"
-  git -C "$bundle_checkout" init
-  git -C "$bundle_checkout" remote add origin "${bundle_source[0]}"
-  git -C "$bundle_checkout" fetch --depth 1 origin "${bundle_source[1]}"
-  git -C "$bundle_checkout" checkout --detach FETCH_HEAD
-  git -C "$bundle_checkout" submodule update --init --recursive
-  (
-    cd "$source_dir/src/dante"
-    go build -o "$run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
-  )
-  "$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml" --report "$run_dir/reports/build-bundle.json"
+# The same full build sequence serves both the consolidated tagged bundle and
+# the individual image workflow. Targeted publications remain independent.
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  build_nico_vm_bundle "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" \
+    "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}"
 fi
