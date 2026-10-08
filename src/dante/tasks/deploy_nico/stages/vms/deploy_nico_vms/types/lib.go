@@ -9,6 +9,7 @@ import (
 )
 
 type Config struct {
+	Bundle                vmtypes.BundleConfig    `yaml:"bundle" helptext:"Complete published VM artifact bundle; empty reuses the prepared local workspace"`
 	BMC                   vmtypes.BMCSourceConfig `yaml:"bmc" helptext:"Shared BMC simulator source and revision overrides"`
 	ImageRegistry         cachetypes.Config       `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
 	Skip                  *bool                   `yaml:"skip" default:"false" helptext:"If true, skip NICo managed-host VM deployment"`

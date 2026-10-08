@@ -71,6 +71,9 @@ func (t stage) run(prior *stages.Results) error {
 		}
 		return t.deployDPF(prior, workingDirectory)
 	}
+	if t.conf.Bundle.Reference != "" {
+		return fmt.Errorf("VM bundle selection requires dpf.enabled")
+	}
 	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
 		return fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
 	}
