@@ -62,6 +62,12 @@ class PXEReadinessTest(unittest.TestCase):
         shutil.copytree(ASSETS / "reference/library/nico/lab", self.lab)
         (self.source / "dante").mkdir()
         shutil.copy(ASSETS / "adapter/pxe-ready.sh", self.source / "dante/pxe-ready.sh")
+        (self.source / "dante/pxe_artifacts.py").write_text(
+            "import json,os,pathlib,sys\n"
+            "root=pathlib.Path(os.environ['FIXTURE'])\n"
+            "with (root/'calls').open('a') as f: f.write(json.dumps(['reconcile',[]])+'\\n')\n"
+            "sys.exit(1 if os.environ.get('RECONCILE_FAIL') else 0)\n")
+
         spec = importlib.util.spec_from_file_location("configure", ASSETS / "adapter/configure.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -121,6 +127,8 @@ class PXEReadinessTest(unittest.TestCase):
                          'scale' in args and 'deployment/nico-api' in args and '--replicas=1' in args)
         http = [(i,args) for i,(kind,args) in enumerate(calls) if kind=='curl']
         self.assertEqual(len(http),2)
+        reconcile_index = next(i for i,(kind,_) in enumerate(calls) if kind == "reconcile")
+        self.assertTrue(all(reconcile_index < i for i,_ in http))
         self.assertTrue(all(i < api_index for i,_ in http))
         self.assertEqual(http[0][1][-1], 'http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/'+'a'*64+'/disk.bfb')
         self.assertIn('nico-pxe-external.nico-system.svc.cluster.local:8080:10.152.183.20:8080',http[0][1])
@@ -135,6 +143,12 @@ class PXEReadinessTest(unittest.TestCase):
         self.assertEqual(json.loads((self.root / 'state').read_text())['pxe_uid'],before)
         self.assertFalse(any(kind=='kubectl' and 'delete' in args and
                              'app.kubernetes.io/name=nico-pxe' in args for kind,args in self.calls()))
+
+    def test_failed_mount_reconciliation_prevents_probes_and_api_start(self):
+        result = self.run_attach('--prepare-control-plane',RECONCILE_FAIL='1')
+        self.assertNotEqual(result.returncode,0)
+        self.assert_api_not_started()
+        self.assertFalse(any(kind=='curl' for kind,_ in self.calls()))
 
     def test_listener_ready_but_missing_file_prevents_api_start(self):
         result = self.run_attach('--prepare-control-plane',HTTP_STATUS='404')

@@ -88,10 +88,18 @@ def configure(runtime, kubectl, kubeconfig, address=ENDPOINT):
     previous = applied[RESOURCE]
     if current["metadata"]["uid"] != previous["metadata"]["uid"]:
         raise ValueError("refusing a replaced DPF operator configuration")
+    # deploy-dpf reapplies its generic manifest before this simulation adapter.
+    # Accept the original owned baseline on reruns, but never arbitrary drift.
+    baseline_path = runtime / "backups/kubernetes-before.json"
+    baseline = json.loads(baseline_path.read_text()).get(RESOURCE, {}) if baseline_path.exists() else {}
+    baseline_overrides = baseline.get("spec", {}).get("overrides", {}) if baseline.get("metadata", {}).get("uid") == current["metadata"]["uid"] else {}
     desired = {"kubernetesAPIServerVIP": address, "kubernetesAPIServerPort": 16443}
     for key, value in desired.items():
         observed = current["spec"]["overrides"].get(key)
-        if observed not in (previous["spec"]["overrides"].get(key), value):
+        allowed = [previous["spec"]["overrides"].get(key), value]
+        if key in baseline_overrides:
+            allowed.append(baseline_overrides[key])
+        if observed not in allowed:
             raise ValueError("DPF API endpoint changed outside DANTE: " + key)
     ensure_certificate(runtime, address)
     # Check routing, certificate identity, and the API's actual health before advertising it.

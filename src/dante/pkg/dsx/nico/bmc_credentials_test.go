@@ -192,6 +192,7 @@ func TestVerifyBMCSessionRoundTripAndCleanup(t *testing.T) {
 }
 
 type bmcCredentialConnection struct {
+	wantDeadline                       time.Time
 	t                                  *testing.T
 	statuses                           []bool
 	statusErrorAt, statusCalls, writes int
@@ -199,7 +200,13 @@ type bmcCredentialConnection struct {
 	pendingInterfaces, interfaceCalls  int
 }
 
-func (c *bmcCredentialConnection) Invoke(_ context.Context, method string, args, response any, _ ...grpc.CallOption) error {
+func (c *bmcCredentialConnection) Invoke(ctx context.Context, method string, args, response any, _ ...grpc.CallOption) error {
+	if !c.wantDeadline.IsZero() {
+		deadline, ok := ctx.Deadline()
+		if !ok || !deadline.Equal(c.wantDeadline) {
+			c.t.Fatal("BMC inventory did not preserve the configured discovery deadline")
+		}
+	}
 	switch method {
 	case "/forge.Forge/FindInterfaces":
 		c.interfaceCalls++
@@ -263,4 +270,15 @@ func bmcCredentialService(t *testing.T) protoreflect.ServiceDescriptor {
 		t.Fatal(err)
 	}
 	return descriptor.Services().ByName("Forge")
+}
+
+func TestBMCInventoryHonorsLongDiscoveryDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	connection := &bmcCredentialConnection{t: t, wantDeadline: deadline}
+	addresses, err := waitForBMCInterfaces(ctx, connection, bmcCredentialService(t), []BMCRootCredential{{MACAddress: bmcFixtureMAC}})
+	if err != nil || len(addresses) != 1 || addresses[0] != bmcFixtureAddress {
+		t.Fatalf("inventory lookup failed: addresses=%v error=%v", addresses, err)
+	}
 }

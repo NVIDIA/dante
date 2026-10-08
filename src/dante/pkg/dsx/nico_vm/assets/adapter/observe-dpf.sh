@@ -12,7 +12,7 @@ flock -n 9 || { echo 'another DPF lifecycle operation is running' >&2; exit 1; }
 [[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'DPF runtime ownership mismatch' >&2; exit 1; }
 source "$runtime/environment"
 [[ ! -f $runtime/destroyed ]] || { echo 'prepare-nico-dpf must run again after destruction' >&2; exit 1; }
-adapter=$runtime/source/dante
+adapter=${DANTE_DPF_ASSET_DIRECTORY:?}/dante
 example=$runtime/source/examples/nico-local-dpf
 lab=$runtime/source/library/nico/lab
 export DANTE_DPF_RUNTIME=$runtime
@@ -20,6 +20,10 @@ test -f "$runtime/deployed"
 export NICO_LOCAL_OVS_CNI_IMAGE
 NICO_LOCAL_OVS_CNI_IMAGE=$(<"$runtime/cni/cni-cluster.ref")
 bash "$adapter/wait.sh" </dev/null
+# Freshly provisioned or rebooted guests now have agents whose resolver
+# snapshots can be reconciled before host discovery proceeds.
+python3 "$adapter/pxe_artifacts.py" </dev/null
+python3 "$adapter/dns.py" </dev/null
 service_tag=$(python3 - "$runtime" <<'PY'
 import json,sys
 from pathlib import Path
@@ -32,8 +36,31 @@ PY
 )
 # The imported verifier uses the old combined image tag. Scope its compatibility
 # environment to the service verification; artifact identity remains unchanged.
-DANTE_DPF_IMAGE_TAG="$service_tag" NICO_LOCAL_DPU_AGENT_TAG="$service_tag" \
-  "$example/verify-dpf.sh" </dev/null
+for attempt in 1 2; do
+  verification_log=$(mktemp "$runtime/verify-dpf.XXXXXX")
+  set +e
+  DANTE_DPF_IMAGE_TAG="$service_tag" NICO_LOCAL_DPU_AGENT_TAG="$service_tag" \
+    "$example/verify-dpf.sh" </dev/null 2>&1 | tee "$verification_log"
+  statuses=("${PIPESTATUS[@]}")
+  set -e
+  if [[ ${statuses[1]} != 0 ]]; then
+    rm -f "$verification_log"
+    exit "${statuses[1]}"
+  fi
+  if [[ ${statuses[0]} == 0 ]]; then
+    rm -f "$verification_log"
+    break
+  fi
+  # DPF may replace a Ready agent while its cached pod IP is being scraped.
+  # Rediscover once, retaining the requirement for a fresh counter increase.
+  if [[ $attempt == 2 ]] || ! grep -Fqx \
+    'External FMDS verification failed: could not scrape the DPU agent metrics endpoint' "$verification_log"; then
+    rm -f "$verification_log"
+    exit "${statuses[0]}"
+  fi
+  rm -f "$verification_log"
+  echo 'Agent metrics endpoint changed during verification; waiting for readiness and rediscovering once'
+  bash "$adapter/wait.sh" </dev/null
+done
 python3 "$adapter/routed-services.py" admin </dev/null
-"$example/verify.sh" </dev/null
 touch "$runtime/provisioned"

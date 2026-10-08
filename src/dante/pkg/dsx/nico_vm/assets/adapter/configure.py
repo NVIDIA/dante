@@ -305,8 +305,6 @@ def prepare(runtime, snapshot, config):
     for vm in stack["vms"].values():
         if "depends_on" in vm:
             vm["depends_on"] = [name for name in vm["depends_on"] if name != "nico-local-dpf-nico"]
-        if "NICO_CORE_API" in vm.get("env",{}):
-            vm["env"]["NICO_CORE_API"] = {"value":"https://carbide-api.forge.:1079"}
         if "BMC_MOCK_IMAGE" in vm.get("env", {}):
             vm["env"]["BMC_MOCK_IMAGE"] = {"value": "192.168.50.250:32000/" + repository + "/bmc-mock:" + bmc_tag}
     shared_bmc = source / "examples/nico-local/bmc"
