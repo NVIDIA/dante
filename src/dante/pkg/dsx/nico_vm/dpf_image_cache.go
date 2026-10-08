@@ -5,7 +5,6 @@ package nico_vm
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"io/fs"
@@ -35,12 +34,19 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 	if err != nil {
 		return nil, err
 	}
+	bmcTag, err := dpfBMCCacheTag()
+	if err != nil {
+		return nil, err
+	}
 	specs := []cachetypes.ImageSpec{
-		{Key: "nico-dpf-bmc-mock", Name: "bmc-mock", Path: "bmc-mock", Tag: "nico-local-921fe91f7826-vm"},
+		{Key: "nico-dpf-bmc-mock", Name: "bmc-mock", Path: "bmc-mock", Tag: bmcTag},
 		{Key: "nico-dpf-ovs-cni", Name: "nico-local-ovs-cni", Path: "nico-local-ovs-cni", Tag: "0.0.1", Platform: "linux/arm64"},
 	}
 	for i := range specs {
-		if req.Tag != "" {
+		// PXE callers pass their generic runtime tag here. The pinned BMC has
+		// its own source/patch/recipe identity; explicit registry selections
+		// still take precedence in Resolve below.
+		if req.Tag != "" && specs[i].Key != "nico-dpf-bmc-mock" {
 			specs[i].Tag = req.Tag
 		}
 		if req.ImageRegistry.Enabled() {
@@ -71,14 +77,14 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	patch, err := managedHostAssets.ReadFile("assets/nico-local/bmc-mock/vmctl-bmc-runtime.patch")
+	labels, err := DPFBMCExpectedLabels()
 	if err != nil {
 		return nil, err
 	}
 	environment := map[string]string{
 		"DANTE_DPF_BMC_SOURCE_REPOSITORY": DefaultBMCSourceRepository,
-		"DANTE_DPF_BMC_SOURCE_REVISION":   DefaultBMCSourceRevision,
-		"DANTE_DPF_BMC_PATCH_SHA256":      fmt.Sprintf("%x", sha256.Sum256(patch)),
+		"DANTE_DPF_BMC_SOURCE_REVISION":   labels["org.opencontainers.image.revision"],
+		"DANTE_DPF_BMC_PATCH_SHA256":      labels["io.dante.bmc.runtime-patch.sha256"],
 		"DANTE_DPF_IMAGE_CACHE_HELPERS":   base64.StdEncoding.EncodeToString([]byte(imagecache.ShellHelpers())),
 		"DANTE_DPF_BMC_CACHE_IMAGE":       specs[0].Reference,
 		"DANTE_DPF_CNI_CACHE_IMAGE":       specs[1].Reference,

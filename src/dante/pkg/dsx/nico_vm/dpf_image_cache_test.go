@@ -20,11 +20,11 @@ func TestPatchedBMCCacheDistinguishesMissingFromDenied(t *testing.T) {
 		{"amd64", "x86_64", "linux/arm64"},
 		{"arm64", "aarch64", "linux/amd64"},
 	} {
-		for _, selection := range []string{"implicit", "canonical", "revision-only", "local", "other-repository", "other-revision"} {
-			eligible := selection == "implicit" || selection == "canonical" || selection == "revision-only"
+		for _, selection := range []string{"implicit", "canonical", "revision-only", "explicit-alias", "local", "other-repository", "other-revision"} {
+			eligible := selection == "implicit" || selection == "canonical" || selection == "revision-only" || selection == "explicit-alias"
 			modes := []string{"hit"}
 			if eligible {
-				modes = []string{"hit", "missing", "denied", "wrong-platform", "wrong-identity"}
+				modes = []string{"hit", "missing", "denied", "wrong-platform", "wrong-identity", "corrupt"}
 			}
 			for _, mode := range modes {
 				t.Run(architecture.name+"/"+selection+"/"+mode, func(t *testing.T) {
@@ -56,6 +56,7 @@ if [[ $1 == manifest ]]; then
  denied) echo 'unauthorized: authentication required' >&2; exit 1;;
  esac
 fi
+if [[ $1 == pull && $DPF_CACHE_MODE == corrupt ]]; then echo 'content digest mismatch' >&2; exit 1; fi
 if [[ $1 == image ]]; then
  if [[ ${4:-} == *Config.Labels* && $DPF_CACHE_MODE == wrong-identity ]]; then echo 'different-revision wrong-patch'; exit 0; fi
  if [[ ${4:-} == *Config.Labels* ]]; then printf '%s %s\n' "$DANTE_DPF_BMC_SOURCE_REVISION" "$DANTE_DPF_BMC_PATCH_SHA256"; exit 0; fi
@@ -72,7 +73,11 @@ fi
 							t.Fatal(err)
 						}
 					}
-					env, err := DPFImageCacheEnvironment(cachetypes.Config{Repository: "nvcr.io/org/team"}, "")
+					cache := cachetypes.Config{Repository: "nvcr.io/org/team"}
+					if selection == "explicit-alias" {
+						cache.Images = map[string]cachetypes.Reference{"nico-dpf-bmc-mock": {Tag: "selected-bundle.1"}}
+					}
+					env, err := DPFImageCacheEnvironment(cache, "")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -96,8 +101,12 @@ fi
 						cmd.Env = append(cmd.Env, key+"="+value)
 					}
 					output, err := cmd.CombinedOutput()
-					if (err != nil) != (mode == "denied" || mode == "wrong-platform" || mode == "wrong-identity") {
+					if (err != nil) != (mode == "denied" || mode == "wrong-platform" || mode == "wrong-identity" || mode == "corrupt") {
 						t.Fatalf("unexpected result: %v %s", err, output)
+					}
+					if mode == "wrong-identity" && (!strings.Contains(string(output), "expected "+DefaultBMCSourceRevision) ||
+						!strings.Contains(string(output), "actual different-revision wrong-patch")) {
+						t.Fatalf("identity mismatch omitted expected or actual labels: %s", output)
 					}
 					data, err := os.ReadFile(log)
 					if err != nil {
@@ -115,7 +124,7 @@ fi
 					if mode == "missing" && !strings.Contains(string(data), "image inspect --format {{.Os}}/{{.Architecture}} localhost:5000/nico/bmc-mock:nico-local") {
 						t.Fatalf("source output platform was not checked: %s", data)
 					}
-					if (mode == "denied" || mode == "wrong-platform" || mode == "wrong-identity") && strings.Contains(string(data), "push ") {
+					if (mode == "denied" || mode == "wrong-platform" || mode == "wrong-identity" || mode == "corrupt") && strings.Contains(string(data), "push ") {
 						t.Fatalf("failed cache lookup published an image: %s", data)
 					}
 				})

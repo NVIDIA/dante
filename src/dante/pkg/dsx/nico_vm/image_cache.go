@@ -22,16 +22,27 @@ import (
 const DefaultBMCSourceRepository = "https://github.com/dsx-ai-factory/infra-controller.git"
 const DefaultBMCSourceRevision = "921fe91f7826bb0947e47c9fda74578c26639e32"
 
-func bmcSourceCacheConfig(config cachetypes.Config, revision string) cachetypes.Config {
-	if !config.Enabled() || config.Tag != "" || revision == "" {
-		return config
+func bmcSourceCacheConfig(config cachetypes.Config, repository, revision string) (cachetypes.Config, error) {
+	if !config.Enabled() || config.Tag != "" || config.Images["nico-vm-bmc-mock"].Tag != "" {
+		return config, nil
 	}
-	if len(revision) > 12 {
-		revision = revision[:12]
+	if repository == "" {
+		repository = DefaultBMCSourceRepository
+	}
+	if revision == "" {
+		revision = DefaultBMCSourceRevision
+	}
+	digest, err := BMCBuildInputDigest(repository, revision)
+	if err != nil {
+		return config, err
+	}
+	shortRevision := revision
+	if len(shortRevision) > 12 {
+		shortRevision = shortRevision[:12]
 	}
 	return config.WithDefaults(cachetypes.Config{Images: map[string]cachetypes.Reference{
-		"nico-vm-bmc-mock": {Tag: revision},
-	}})
+		"nico-vm-bmc-mock": {Tag: shortRevision + "-inputs" + digest},
+	}}), nil
 }
 
 // BuildSupportImagesRequest builds container dependencies without starting VMs.
@@ -41,6 +52,8 @@ type BuildSupportImagesRequest struct {
 	WorkingDirectory     string
 	InfraControllerPath  string
 	BMCSourcePath        string
+	BMCSourceRepository  string
+	BMCSourceRevision    string
 	Registry             string
 	Tag                  string
 	HardwareShimBinary   string
@@ -71,6 +84,11 @@ func supportImageRepositoryName(key string) string {
 }
 
 func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase bool) ([]cachetypes.ImageSpec, error) {
+	var err error
+	req.ImageRegistry, err = bmcSourceCacheConfig(req.ImageRegistry, req.BMCSourceRepository, req.BMCSourceRevision)
+	if err != nil {
+		return nil, err
+	}
 	names := []string{"nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-bmc-mock", "nico-vm-forge-dpu-agent", "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib", "nico-vm-hbn-shim", "nico-vm-router", "nico-vm-socks", "nico-vm-pxe-builder"}
 	if req.IncludePXE {
 		names = append(names, "nico-vm-pxe-artifacts")
@@ -218,6 +236,13 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 	if req.Tag == "" {
 		req.Tag = "0.0.1"
 	}
+	if req.BMCSourceRevision == "" {
+		req.BMCSourceRevision = DefaultBMCSourceRevision
+	}
+	req.ImageRegistry, err = bmcSourceCacheConfig(req.ImageRegistry, req.BMCSourceRepository, req.BMCSourceRevision)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
 		return nil, err
 	}
@@ -234,7 +259,7 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		"NICO_VM_ASSET_SHA256":                path.Base(assets),
 		"NICO_HARDWARE_SHIM_BINARY":           req.HardwareShimBinary,
 		"NICO_BMC_SOURCE_REPOSITORY":          "",
-		"NICO_BMC_SOURCE_REVISION":            "",
+		"NICO_BMC_SOURCE_REVISION":            req.BMCSourceRevision,
 		"NICO_LOCAL_REGISTRY":                 req.Registry,
 		"NICO_LOCAL_BMC_TAG":                  req.Tag,
 		"NICO_LOCAL_DPU_AGENT_BUILD_IMAGE":    req.Registry + "/forge-dpu-agent:" + req.Tag,

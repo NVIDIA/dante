@@ -28,12 +28,24 @@ platform=${NICO_BMC_PLATFORM:-linux/amd64}
 case "$platform" in linux/amd64|linux/arm64) ;; *) echo "unsupported BMC platform: $platform" >&2; exit 2;; esac
 output=${NICO_BMC_OUTPUT:-push}
 case "$output" in push|load) ;; *) echo "unsupported BMC output: $output" >&2; exit 2;; esac
+runtime_patch=$script_dir/bmc-mock/vmctl-bmc-runtime.patch
+patch_checksum=$(sha256sum "$runtime_patch")
+patch_digest=${patch_checksum%% *}
+case "$patch_digest" in *[!0-9a-f]*) echo 'Invalid BMC runtime patch digest' >&2; exit 1;; esac
+[ "${#patch_digest}" -eq 64 ] || { echo 'Invalid BMC runtime patch digest' >&2; exit 1; }
 # Explicit local source overrides must not be hidden by a published cache hit.
 use_cache=false
 if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-}" ] && [ "$platform" = linux/amd64 ] && [ "$output" = push ]; then
   . "$DANTE_NICO_IMAGE_CACHE_SCRIPT"
   use_cache=true
-  if dante_vm_cache_pull nico-vm-bmc-mock "$platform" "$image" true; then
+  if dante_vm_cache_pull nico-vm-bmc-mock "$platform" "$image" false; then
+    expected_identity="${revision:-$BMC_SOURCE_REVISION} $patch_digest"
+    identity=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "io.dante.bmc.runtime-patch.sha256"}}' "$image")
+    if [ "$identity" != "$expected_identity" ]; then
+      printf 'BMC image %s has source/patch identity %s; expected %s\n' "$image" "$identity" "$expected_identity" >&2
+      exit 1
+    fi
+    docker push "$image"
     exit 0
   else
     cache_status=$?
@@ -67,7 +79,6 @@ else
   git -C "$patched_source" checkout --quiet --detach "$revision"
 fi
 [ -f "$patched_source/crates/bmc-mock/Dockerfile" ] || { echo "BMC source is missing crates/bmc-mock/Dockerfile" >&2; exit 1; }
-runtime_patch=$script_dir/bmc-mock/vmctl-bmc-runtime.patch
 if patch --dry-run --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch" >/dev/null 2>&1; then
   patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch"
 elif patch --dry-run --reverse --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch" >/dev/null 2>&1; then
@@ -76,7 +87,6 @@ else
   echo "bmc-mock source is incompatible with the shared vmctl runtime patch; port and validate the patch before building this revision" >&2
   exit 1
 fi
-patch_digest=$(sha256sum "$runtime_patch" | awk '{print $1}')
 docker buildx build --platform "$platform" "--$output" \
   --build-arg VERSION=nico-local --build-arg "CI_COMMIT_SHORT_SHA=$revision" \
   --label "org.opencontainers.image.revision=$revision" \
