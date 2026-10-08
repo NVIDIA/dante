@@ -5,6 +5,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { run, preflight } = require("../onboarding-bulk");
+const { adaptNICoResources } = require("../adapters/view-models");
 
 function fixture() {
   const data = {
@@ -56,6 +57,39 @@ test("preflight rejects incomplete inventory, wrong provider and busy hardware",
   data.sites[0].infrastructureProviderId = "provider";
   data.machines[0].status = "InUse";
   assert.throws(() => preflight(data, args.context, "site"), /No free/);
+});
+
+test("prepares resources for canonical Ready, usable hardware with empty health and capabilities", async () => {
+  const f = fixture();
+  f.data.machines = adaptNICoResources({ machines: [{
+    id: "machine", siteId: "site", status: "Ready", instanceId: null, tenantId: null,
+    isUsableByTenant: true, machineCapabilities: [],
+    health: { source: "aggregate-host-health", observedAt: null, successes: [], alerts: [] }
+  }] }).machines;
+  assert.equal(f.data.machines[0].health.status, "Unknown");
+  assert.equal(preflight(f.data, f.args.context, "site").machine.id, "machine");
+  await run(f.args);
+  assert.equal(f.journal.complete, true);
+  assert.deepEqual(f.data.instanceTypes[0].machineCapabilities, []);
+  assert.equal(f.data.allocations.length, 2);
+  assert.equal(f.data.vpcs.length, 1);
+  assert.equal(f.data.operatingSystems.length, 1);
+  assert.equal(f.data.instances.length, 0);
+  assert.equal(f.data.machines[0].health.status, "Unknown");
+});
+
+test("canonical usability does not override assignments, health alerts, or lifecycle state", () => {
+  for (const override of [
+    { isUsableByTenant: false }, { instanceId: "existing-instance" }, { tenantId: "other-tenant" },
+    { allocationStatus: "Allocated" }, { isAssigned: true }, { status: "InUse" },
+    { health: { status: "Degraded" } }, { health: { status: "Unknown", alertCount: 1 } },
+    { isUsableByTenant: null, health: { status: "Unknown" } }
+  ]) {
+    const f = fixture();
+    Object.assign(f.data.machines[0], { isUsableByTenant: true }, override);
+    assert.throws(() => preflight(f.data, f.args.context, "site"), /No free/, JSON.stringify(override));
+    assert.equal(f.writes.length, 0);
+  }
 });
 
 test("reconciles an accepted write with a lost response without repeating POST", async () => {

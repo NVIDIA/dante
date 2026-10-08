@@ -60,8 +60,27 @@ test("bulk explains missing hardware without issuing writes", async ({ page, nic
   await openMockNICo(page, nicoApi);
   await navigateTo(page, "onboarding");
   await expect(panel(page).getByRole("button", { name: "Create prerequisites" })).toBeDisabled();
-  await expect(panel(page)).toContainText("No free, healthy Ready or Reset machine");
+  await expect(panel(page)).toContainText("No free, tenant-usable Ready or Reset machine");
   expect(writes(nicoApi)).toHaveLength(0);
+});
+
+test("bulk prepares Data Hall resources without optional health reports or capability constraints", async ({ page, nicoApi }) => {
+  prepare(nicoApi);
+  Object.assign(nicoApi.state.machines[0], {
+    isUsableByTenant: true, machineCapabilities: [],
+    health: { source: "aggregate-host-health", observedAt: null, successes: [], alerts: [] }
+  });
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  await page.getByLabel("Operator view").selectOption("tenant");
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible({ timeout: 20000 });
+  expect(nicoApi.state.instanceTypes).toHaveLength(1);
+  expect(nicoApi.state.instanceTypes[0].machineCapabilities).toEqual([]);
+  expect(nicoApi.state.allocations).toHaveLength(2);
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+  expect(nicoApi.state.operatingSystems).toHaveLength(1);
+  expect(nicoApi.state.instances).toHaveLength(0);
 });
 
 test("bulk requires both admin roles", async ({ page, nicoApi }) => {
