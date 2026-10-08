@@ -35,7 +35,8 @@ cleanup() {
 trap cleanup EXIT
 export DOCKER_CONFIG="$run_dir/auth/docker"
 mkdir -m 700 "$DOCKER_CONFIG"
-printf '%s\n' "$registry_key" | docker login nvcr.io --username '$oauthtoken' --password-stdin
+printf '%s\n' "$registry_key" | python3 "$script_dir/registry-retry.py" --stdin \
+  docker login nvcr.io --username "\$oauthtoken" --password-stdin
 unset registry_key
 source_sha=$(git -C "$source_dir" rev-parse HEAD)
 python3 - "$run_dir/reports/source.json" "$source_sha" "$DSX_BUNDLE_TAG" <<'PY'

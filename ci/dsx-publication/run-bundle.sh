@@ -18,7 +18,8 @@ mkdir -m 755 "$run_dir/reports"
 mkdir -m 700 "$run_dir/auth"
 trap 'rm -rf -- "$run_dir/auth"' EXIT
 authfile="$run_dir/auth/registry.json"
-printf '%s\n' "$registry_key" | oras login --registry-config "$authfile" nvcr.io --username "\$oauthtoken" --password-stdin
+printf '%s\n' "$registry_key" | python3 "$script_dir/registry-retry.py" --stdin \
+  oras login --registry-config "$authfile" nvcr.io --username "\$oauthtoken" --password-stdin
 unset registry_key
 source_sha=${DSX_SOURCE_SHA:-}
 if [[ $mode == reserve ]]; then source_sha=$(git -C "$source_dir" rev-parse HEAD); fi
