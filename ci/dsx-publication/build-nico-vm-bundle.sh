@@ -43,7 +43,8 @@ build_nico_vm_bundle() (
     cd "$nico_source_dir/src/dante"
     go build -o "$nico_run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
   )
-  # shellcheck disable=SC2329 # Called by EXIT trap.
+  # Called by EXIT trap; test_vm_bundle_job.py verifies success/failure cleanup.
+  # shellcheck disable=SC2317,SC2329
   cleanup_vm_builder() {
     nico_result=$?
     trap - EXIT
