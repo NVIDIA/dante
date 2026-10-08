@@ -41,6 +41,7 @@ dante_dpf_restore_cni() {
 dante_dpf_publish_cni() {
   local output=$1 image
   [[ -n ${DANTE_DPF_CNI_CACHE_IMAGE:-} ]] || return 0
+  [[ ${DANTE_DPF_RUNTIME_CACHE_PUBLISH:-true} != false ]] || return 0
   image=$(<"$output/cni-image.ref")
   docker load --input "$output/cni-image.tar.gz"
   dante_publish_cached_image "$image" "$DANTE_DPF_CNI_CACHE_IMAGE"

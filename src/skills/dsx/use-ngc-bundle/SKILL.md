@@ -99,6 +99,22 @@ canonical vmctl cache lookup; include that limitation in the handoff. Do not
 silence the warning or add an unsupported field manually. Different host
 toolchains or source inputs can still require artifact builds.
 
+Schema 2 bundles also contain six provisioned ARM64 NICo VM disks and their
+DPF runtime artifacts. For a matching NICo source profile, the configurator
+sets `image_registry.vm_images` to the six immutable OCI digest references
+and projects the runtime cache selectors. Preserve those selections: replacing
+them with guessed image tags or only `artifact_tag` can cause disk rebuilds
+because TCG and KVM build recipes can have different cache keys. Validate the
+deployment architecture; these six disks are the ARM64 profile even though
+the portable vmctl catalog contains both architectures.
+
+Schema 1 bundles have no provisioned VM catalog. A profile with a different
+NICo source revision also cannot consume the schema 2 disks. Report the
+configurator's compatibility notice and resulting local build requirement;
+do not promise a complete prebuilt VM runtime in either case. TCG support in
+the publication builder does not remove the deployment host's KVM/vsock
+requirements.
+
 For VM lifecycle deployments, select the bundle's vmctl CLI as well: Dante
 otherwise uses its bundled executable. Workspaces without VM stages, such as
 StratumSIM-only deployments, can omit this fetch and `--vmctl-directory`.

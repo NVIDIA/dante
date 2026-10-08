@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -34,75 +35,111 @@ class BundleTest(unittest.TestCase):
             self.assertTrue(config["global"]["visualizer"]["enabled"])
 
     def test_action_selects_bundle_capable_source(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-images.yml").read_text())
+        workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-bundle.yml").read_text())
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
         self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
-        script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        self.assertIn('if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then', script)
-        self.assertIn('"$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml"', script)
+        self.assertEqual(dispatch["inputs"]["vm_accelerator"]["default"], "auto")
+        installs = [step.get("run", "") for step in workflow["jobs"]["images"]["steps"]]
+        self.assertTrue(any("install-prerequisites.sh vm-images" in command for command in installs))
 
-    def test_tagged_bundle_requires_virtualization_preflight(self):
+    def test_full_publication_probes_vm_builder_before_any_publication(self):
         script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        preflight = script[script.index("# Full publication always includes"):
+        preflight = script[script.index("# Every full image publication"):
                            script.index('run_dir="$RUNNER_TEMP/')]
-        # Execute the actual guard on an explicitly unsupported host, without
-        # depending on this test machine's architecture or device access.
-        command = 'set -euo pipefail\nuname() { echo x86_64; }\n' + preflight + '\necho continued\n'
-        for mode, workflow, tag, allowed in (
-            ("images", "images-publish-all", "bundle-1.0.3", False),
-            ("images", "images-publish-all", "", False),
-            ("images", "images-publish", "", True),
-            ("native", "images-publish-all", "", True),
-        ):
-            with self.subTest(mode=mode, workflow=workflow, tag=tag):
-                result = subprocess.run(["bash", "-c", command], capture_output=True, text=True,
-                                        env=dict(os.environ, mode=mode, DSX_WORKFLOW=workflow,
-                                                 DSX_BUNDLE_TAG=tag), timeout=10)
-                self.assertEqual(result.returncode, 0 if allowed else 1, result.stderr)
-                self.assertEqual("continued" in result.stdout, allowed)
-                if not allowed:
-                    self.assertIn("KVM runner with vhost-vsock", result.stderr)
-
-    def test_full_publications_run_vm_tasks_with_or_without_tag(self):
-        script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        standalone = script[script.index("# Both standalone and tagged full publications") :]
-        standalone = standalone[:standalone.index("  python3 - ")] + "fi\n"
-        # Exercise the real final dispatch; replace its external build/source
-        # operations with recording commands so this test never boots guests.
-        commands = r'''set -euo pipefail
-python3() {
-  printf 'prepare\n' >> "$EVENTS"
-  printf '%s\n' https://example.invalid/nico.git aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-}
-git() { printf 'git\n' >> "$EVENTS"; }
-go() {
-  printf 'compile\n' >> "$EVENTS"
-  printf '%s\n' '#!/usr/bin/env bash' 'printf "build-bundle\n" >> "$EVENTS"' > "$run_dir/bin/build-bundle"
-  chmod +x "$run_dir/bin/build-bundle"
-}
-'''
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "source/src/dante").mkdir(parents=True)
-            (root / "source/src/vm").mkdir(parents=True)
-            (root / "run/bin").mkdir(parents=True)
+            (root / "src/dante/scripts/build_dsx_bundle").mkdir(parents=True)
+            (root / "src/dante/scripts/build_dsx_bundle/main.go").touch()
+            (root / "build-nico-vm-bundle.sh").write_text(
+                'preflight_nico_vm_images() { echo probed >> "$EVENTS"; echo tcg; return "$PROBE_STATUS"; }\n')
             events = root / "events"
-            for mode, workflow, tag, expected in (
-                ("images", "images-publish-all", "", True),
-                ("images", "images-publish-all", "bundle-1.0.3", True),
-                ("images", "images-publish", "", False),
-                ("native", "images-publish-all", "", False),
+            for mode, workflow, tag, probe_status, expected in (
+                ("images", "images-publish-all", "bundle-1.0.3", 0, True),
+                ("images", "images-publish-all", "", 0, True),
+                ("images", "images-publish-all", "bundle-1.0.3", 1, True),
+                ("images", "images-publish", "", 0, False),
+                ("native", "images-publish-all", "", 0, False),
             ):
-                with self.subTest(mode=mode, workflow=workflow, tag=tag):
+                with self.subTest(mode=mode, workflow=workflow, tag=tag, probe_status=probe_status):
                     events.write_text("")
-                    result = subprocess.run(["bash", "-c", commands + standalone], capture_output=True, text=True,
+                    result = subprocess.run(["bash", "-c", 'set -euo pipefail\n' + preflight + '\necho continued'],
+                                            capture_output=True, text=True, timeout=10,
                                             env=dict(os.environ, mode=mode, DSX_WORKFLOW=workflow,
-                                                     DSX_BUNDLE_TAG=tag, EVENTS=str(events),
-                                                     source_dir=str(root / "source"), run_dir=str(root / "run"),
-                                                     script_dir=str(ROOT / "ci/dsx-publication"),
-                                                     DSX_REPOSITORY="nvcr.io/test/team", builder="ci-builder"),
-                                            timeout=10)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(events.read_text().splitlines(),
-                                     ["prepare", "git", "git", "git", "git", "git", "compile", "compile", "build-bundle"]
-                                     if expected else [])
+                                                     DSX_BUNDLE_TAG=tag, source_dir=str(root), script_dir=str(root),
+                                                     EVENTS=str(events), PROBE_STATUS=str(probe_status)))
+                    self.assertEqual(result.returncode, probe_status if expected else 0, result.stderr)
+                    self.assertEqual(events.read_text().splitlines(), ["probed"] if expected else [])
+                    self.assertEqual("continued" in result.stdout, probe_status == 0)
+
+    def test_full_vm_sequence_runs_for_tagged_and_untagged_publications(self):
+        script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
+        standalone = script[script.index("# The same full build sequence") :]
+        command = 'set -euo pipefail\nbuild_nico_vm_bundle() { printf "%s\\n" "$@"; }\n' + standalone
+        for mode, workflow, tag, expected in (
+            ("images", "images-publish-all", "", True),
+            ("images", "images-publish-all", "bundle-1.0.3", True),
+            ("images", "images-publish", "", False),
+            ("native", "images-publish-all", "", False),
+        ):
+            with self.subTest(mode=mode, workflow=workflow, tag=tag):
+                result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=10,
+                                        env=dict(os.environ, mode=mode, DSX_WORKFLOW=workflow, DSX_BUNDLE_TAG=tag,
+                                                 source_dir="/source", run_dir="/run", DSX_REPOSITORY="nvcr.io/test/team",
+                                                 builder="ci-builder", DSX_VM_ACCELERATOR="tcg"))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(),
+                                 ["/source", "/run", "nvcr.io/test/team", "ci-builder", "tcg", tag] if expected else [])
+
+    def test_tagged_vm_build_consumes_matching_published_containers_and_publishes_all_six(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp).resolve()
+            (run / "reports").mkdir()
+            nico = {"repository": "https://example.invalid/nico.git", "revision": "a" * 40}
+            (run / "dante.yaml").write_text(yaml.safe_dump({"tasks": {"publish-dsx-images": {"sources": {"nico": nico}}}}))
+            (run / "reports/source.json").write_text(json.dumps({"publisher_commit": "b" * 40}))
+            selected = {key: {"path": key, "tag": "source-bundle.1"} for key in ("nico-dpf-bmc-mock", "nico-dpf-pxe-builder", "nico-dpf-build-artifacts", "nico")}
+            report = {"complete": True, "publisher_commit": "b" * 40, "repository": "nvcr.io/test/team",
+                      "bundle_tag": "bundle.1", "profiles": [{"name": "base", "source_revisions": {"nico": "a" * 40},
+                      "image_registry": {"repository": "nvcr.io/test/team", "images": selected},
+                      "images": [{"key": key, "digest": "sha256:" + "c" * 64} for key in selected]}]}
+            report_path = run / "reports/bundle-images.json"
+            report_path.write_text(json.dumps(report))
+            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1", "tcg")
+            config = yaml.safe_load((run / "bundle.yaml").read_text())
+            tasks = config["tasks"]
+            build = tasks["build-nico-vm-images"]
+            self.assertEqual(build["accelerator"], "tcg")
+            self.assertTrue(build["artifact_cache"])
+            self.assertFalse(build["setup_daemon"])
+            self.assertFalse(build["rebuild"])
+            self.assertTrue(tasks["build-nico-vm-runtime"]["artifact_cache"])
+            self.assertTrue(config["global"]["image_registry"]["artifact_publish"])
+            self.assertEqual(config["global"]["image_registry"]["images"], selected)
+            images = tasks["publish-nico-vm-images"]["images"]
+            self.assertEqual(len(images), 6)
+            self.assertEqual({item["destination"].rsplit("/", 1)[1] for item in images},
+                             {"nico-vm-" + name + ":v1-bundle.1" for name in
+                              ("host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64")})
+            self.assertIn("nico-local/bmc-aarch64", {item["image"] for item in images})
+            # Reports retain all source pins even for RMS-only profiles; the
+            # first publication profile disambiguates an older nameless report.
+            report["profiles"][0].pop("name")
+            report["profiles"][0]["id"] = "publication-01"
+            report["profiles"].append({"id": "publication-03", "source_revisions": {"nico": "a" * 40}})
+            report_path.write_text(json.dumps(report))
+            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1")
+            # CNI has an input suffix and was already aliased by container
+            # publication. Runtime preparation must recover its raw canonical
+            # selector instead of appending the bundle suffix twice.
+            report["profiles"][0]["image_registry"]["images"]["nico-dpf-ovs-cni"] = {
+                "path": "nico-local-ovs-cni", "tag": "0.0.1-bundle.1"}
+            report["profiles"][0]["images"].append({"key": "nico-dpf-ovs-cni", "digest": "sha256:" + "c" * 64,
+                "canonical_reference": "nvcr.io/test/team/nico-local-ovs-cni:0.0.1-inputs" + "e" * 64})
+            report_path.write_text(json.dumps(report))
+            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1")
+            registry = yaml.safe_load((run / "bundle.yaml").read_text())["global"]["image_registry"]
+            self.assertEqual(registry["images"]["nico-dpf-ovs-cni"]["tag"], "0.0.1")
+            report["profiles"][0]["source_revisions"]["nico"] = "d" * 40
+            report_path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "matching their pinned NICo source"):
+                bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1")

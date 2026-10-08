@@ -18,13 +18,14 @@ command_mode=$mode
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
 source_dir=$(cd -- "$source_dir" && pwd)
-# Full publication always includes provisioned VM disks, including tagged bundles.
-# Fail before publishing containers if the builder lacks its required devices.
+# Every full image publication includes provisioned VM disks and their runtime.
+# Probe the selected runner before publishing containers; Packer can use TCG
+# when KVM is unavailable, and does not need the deployment vsock transport.
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
-  [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
-    echo 'Full bundle publication requires an ARM64 KVM runner with vhost-vsock access.' >&2; exit 1;
-  }
-  for tool in packer qemu-system-aarch64 aarch64-linux-gnu-gcc oras skopeo; do command -v "$tool" >/dev/null; done
+  # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
+  source "$script_dir/build-nico-vm-bundle.sh"
+  DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}")
+  export DSX_VM_ACCELERATOR DSX_MIN_FREE_GIB=300
   [[ -f $source_dir/src/dante/scripts/build_dsx_bundle/main.go ]] || {
     echo 'Selected source_ref does not support the standalone DPF/VM bundle tasks.' >&2; exit 1;
   }
@@ -192,33 +193,9 @@ else
   fi
 fi
 
-# Both standalone and tagged full publications run the DPF/VM build sequence.
-# Inventory and targeted publications do not provision VM disks.
+# The same full build sequence serves both the consolidated tagged bundle and
+# the individual image workflow. Targeted publications remain independent.
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
-  python3 "$script_dir/prepare-bundle.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" > "$run_dir/bundle-source.txt"
-  mapfile -t bundle_source < "$run_dir/bundle-source.txt"
-  bundle_checkout="$run_dir/build/bundle/source"
-  mkdir -p "$bundle_checkout"
-  git -C "$bundle_checkout" init
-  git -C "$bundle_checkout" remote add origin "${bundle_source[0]}"
-  git -C "$bundle_checkout" fetch --depth 1 origin "${bundle_source[1]}"
-  git -C "$bundle_checkout" checkout --detach FETCH_HEAD
-  git -C "$bundle_checkout" submodule update --init --recursive
-  (
-    cd "$source_dir/src/vm"
-    go build -o "$run_dir/bin/vm" ./cmd/vm
-  )
-  (
-    cd "$source_dir/src/dante"
-    go build -o "$run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
-  )
-  "$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml" --report "$run_dir/reports/build-bundle.json"
-  python3 - "$run_dir/reports/build-bundle.json" "$source_sha" "$DSX_REPOSITORY" "${DSX_BUNDLE_TAG:-}" <<'PY_REPORT'
-import json, sys
-from pathlib import Path
-path = Path(sys.argv[1])
-report = json.loads(path.read_text())
-report.update(publisher_commit=sys.argv[2], repository=sys.argv[3], bundle_tag=sys.argv[4])
-path.write_text(json.dumps(report, sort_keys=True) + '\n')
-PY_REPORT
+  build_nico_vm_bundle "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" \
+    "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}"
 fi

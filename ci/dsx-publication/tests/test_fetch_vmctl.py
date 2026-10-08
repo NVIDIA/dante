@@ -16,6 +16,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from test_bundle_manifest import vm_report
+
 
 SPEC = importlib.util.spec_from_file_location("fetch_vmctl", Path(__file__).resolve().parents[1] / "fetch-vmctl.py")
 fetcher = importlib.util.module_from_spec(SPEC)
@@ -97,6 +99,16 @@ class FetchTests(unittest.TestCase):
             result = fetcher.fetch(self.bundle, architecture, self.output, self.source, "auth.json", self.registry)
         source.assert_called_once_with(self.source, COMMIT)
         return result
+
+    def test_full_bundle_accepts_cli_and_requires_its_complete_vm_catalog(self):
+        manifest, _, _, _ = fixture()
+        vm = vm_report(manifest["tag"])
+        manifest.update(schema_version=2, vm_profile={key: vm[key] for key in ("nico_source_revision", "runtime_image_registry")})
+        manifest.update({key: vm[key] for key in ("vm_images", "vm_runtime", "vm_image_cache")})
+        self.assertEqual(fetcher.select(manifest, "arm64"), manifest["vmctl"][0])
+        manifest["vm_images"].pop()
+        with self.assertRaisesRegex(ValueError, "six"):
+            fetcher.select(manifest, "arm64")
 
     def assert_absent(self):
         self.assertFalse(self.output.exists())
