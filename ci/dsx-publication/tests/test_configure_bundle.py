@@ -15,6 +15,8 @@ from unittest import mock
 
 import yaml
 
+from test_bundle_manifest import NICO, vm_report
+
 
 spec = importlib.util.spec_from_file_location("configure_bundle", Path(__file__).resolve().parents[1] / "configure-bundle.py")
 consumer = importlib.util.module_from_spec(spec)
@@ -38,6 +40,15 @@ def manifest():
                "reference": REPOSITORY + "/child:2.0.0-test", "digest": DIGEST, "dependency": True}]
     return {"schema_version": 1, "complete": True, "repository": REPOSITORY, "publisher_commit": PUBLISHER,
             "tag": "test", "profiles": profiles, "charts": charts, "images": [{"digest": DIGEST}], "vmctl": [{"digest": DIGEST}]}
+
+
+def full_manifest():
+    data, vm = manifest(), vm_report()
+    data.update(schema_version=2, vm_profile={key: vm[key] for key in ("nico_source_revision", "runtime_image_registry")})
+    data.update({key: vm[key] for key in ("vm_images", "vm_runtime", "vm_image_cache")})
+    data["profiles"][0]["source_revisions"] = {"nico": NICO}
+    data["profiles"][1]["source_revisions"] = {"nico": "e" * 40}
+    return data
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -128,6 +139,50 @@ class ConfigurationTests(unittest.TestCase):
             result = self.configure()
         self.assertNotIn("artifact_tag", result["global"]["image_registry"])
         self.assertIn("canonical input-addressed cache", warning.getvalue())
+
+    def test_legacy_profile_cannot_inject_unverified_provisioned_disks(self):
+        data = manifest()
+        data["profiles"][0]["image_registry"]["vm_images"] = {"host-os": "nvcr.io/example/team/unverified:tag"}
+        self.manifest.write_text(json.dumps(data))
+        self.assertNotIn("vm_images", self.configure()["global"]["image_registry"])
+
+    def test_full_bundle_selects_pinned_disks_and_raw_runtime_inputs(self):
+        data = full_manifest()
+        self.manifest.write_text(json.dumps(data))
+        schema = self.source / "src/dante/pkg/dsx/imagecache/types/config.go"
+        schema.write_text(schema.read_text() + 'VMImages map[string]string `yaml:"vm_images,omitempty"`\n')
+        result = self.configure()
+        images = result["global"]["image_registry"]
+        self.assertEqual(set(images["vm_images"]), consumer.BUNDLE.VM_IMAGE_NAMES)
+        for entry in data["vm_images"]:
+            self.assertEqual(images["vm_images"][entry["name"]], entry["reference"].rsplit(":", 1)[0] + "@" + entry["digest"])
+        for entry in data["vm_runtime"]:
+            if entry["kind"] != "container":
+                continue
+            raw = images["images"][entry["key"]]
+            self.assertEqual(raw["repository"] + "/" + raw["path"] + ":" + raw["tag"] + "-inputs" + entry["input_key"], entry["reference"])
+        self.assertEqual(result["tasks"]["deploy-nico"]["image_registry"], images)
+
+    def test_other_source_profile_cannot_reuse_incompatible_vm_or_runtime_images(self):
+        self.manifest.write_text(json.dumps(full_manifest()))
+        with mock.patch.object(consumer.sys, "stderr", new_callable=io.StringIO) as warning:
+            images = self.configure(profile="ci-nico")["global"]["image_registry"]
+        self.assertNotIn("vm_images", images)
+        self.assertTrue(set(consumer.BUNDLE.RUNTIME_INPUTS).isdisjoint(images["images"]))
+        self.assertIn("different NICo revision", warning.getvalue())
+
+    def test_full_bundle_requires_vm_catalog_and_consumer_source_capability(self):
+        data = full_manifest()
+        self.manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "cannot consume"):
+            self.configure()
+        for field in ("vm_images", "vm_runtime", "vm_image_cache"):
+            invalid = copy.deepcopy(data)
+            invalid[field] = []
+            self.manifest.write_text(json.dumps(invalid))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.configure()
+        self.assertFalse(self.output.exists())
 
     def test_downloaded_vmctl_is_bound_to_bundle_and_projected_to_install_stage(self):
         directory = self.root / "downloaded-vmctl"

@@ -7,14 +7,32 @@ source "$DANTE_DPF_SOURCE/dante/helper-cache.sh"
 runtime=$DANTE_DPF_RUNTIME
 source_root=$DANTE_DPF_SOURCE
 example=$source_root/examples/nico-local-dpf
-lab=$source_root/library/nico/lab
 source "$example/host-platform.sh"
 nico_local_select_host_platform
+native_accelerator=kvm
+if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
+  native_accelerator=$(python3 "$source_root/dante/image-build-accelerator.py" "${DANTE_VM_IMAGE_ACCELERATOR:-auto}")
+fi
+native_cpu=host
+if [[ $native_accelerator == tcg ]]; then
+  if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_cpu=cortex-a72
+  else native_cpu=qemu64; fi
+fi
+printf 'VM image build accelerator: %s (%s)\n' "$native_accelerator" "$native_cpu"
+if [[ $native_accelerator == kvm ]]; then "$source_root/scripts/require-library-kvm.sh"; fi
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
 install -d "$example/host/output"
 test -r "$NICO_LOCAL_HOST_FIRMWARE"
 ln -sfn "$NICO_LOCAL_HOST_FIRMWARE" "$example/host/output/host-firmware.fd"
+bash "$source_root/dante/build-bmc.sh"
+if [[ -n ${DANTE_VM_IMAGES_JSON:-} && $DANTE_VM_IMAGES_JSON != '{}' ]]; then
+  python3 "$source_root/dante/restore-vm-images.py" "$source_root" "$runtime"
+  if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} != true ]]; then
+    bash "$source_root/dante/build-runtime.sh"
+  fi
+  exit 0
+fi
 build_binary() {
   local architecture=$1 name=$2
   dante_vm_build_helper "$architecture" "$runtime/inputs/$name" "$example/src/$name"
@@ -23,14 +41,14 @@ build_binary() {
 native_image() {
   local -a rebuild=()
   [[ ${DANTE_VM_IMAGE_REBUILD:-false} != true ]] || rebuild=(--no-cache)
-  PKR_VAR_vm_accelerator=kvm PKR_VAR_vm_cpu_model=host "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
+  PKR_VAR_vm_accelerator="$native_accelerator" PKR_VAR_vm_cpu_model="$native_cpu" \
+    PKR_VAR_nico_local_x86_accelerator="$native_accelerator" \
+    "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
 }
 arm_image() {
   if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_image "$@"
   else "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "$@"; fi
 }
-"$source_root/scripts/require-library-kvm.sh"
-bash "$source_root/dante/build-bmc.sh"
 native_image -t "library/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/roots/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH/build"
 native_image -t "library/tor-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/network/tor/$NICO_LOCAL_IMAGE_ARCH/build"
 PKR_VAR_nico_fabric_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/fabric:latest "$example/fabric"

@@ -38,12 +38,15 @@ prepare_builder() {
   # Check real filesystems rather than assuming the configured disk is empty.
   python3 - "$run_dir" "$(docker info --format '{{.DockerRootDir}}')" <<'PY'
 import os, sys
+minimum = int(os.environ.get("DSX_MIN_FREE_GIB", "150"))
+if minimum < 150:
+    raise SystemExit("Publication free-space requirement cannot be less than 150 GiB")
 for path in sys.argv[1:]:
     usage = os.statvfs(path if os.access(path, os.R_OK) else os.path.dirname(path))
     gib = usage.f_bavail * usage.f_frsize // 2**30
     print(f"Free space at {path}: {gib} GiB")
-    if gib < 150:
-        raise SystemExit("Image publication needs at least 150 GiB free on both workspace and Docker filesystems.")
+    if gib < minimum:
+        raise SystemExit(f"Image publication needs at least {minimum} GiB free on both workspace and Docker filesystems.")
 PY
   # Retain the fleet's Docker Hub mirror and other operator BuildKit settings.
   if [[ -r /etc/buildkit/buildkitd.toml ]]; then

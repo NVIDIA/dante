@@ -41,5 +41,17 @@ dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --w
 
 The registry must already be running. Loopback registries use HTTP; other
 registries use the vm client's normal authenticated transport. Results record
-each successfully published reference and overall completion. Dry-run validates
-configuration and records the publication plan without executing commands.
+each successfully published reference and overall completion. Each push is followed
+by inspection of its immutable digest; a missing digest or inconsistent disk
+identity fails the task. Dry-run validates configuration and records the
+publication plan without executing commands.
+
+| Result | Description |
+| --- | --- |
+| `references` | Successfully published tagged OCI references. |
+| `images` | Verified descriptors for each published image. |
+| `images[].image`, `images[].reference` | Local image identity and its tagged registry destination. |
+| `images[].digest`, `images[].vm_hash` | Immutable OCI manifest digest and VM content hash. |
+| `images[].architecture` | Normalized guest architecture (`arm64` or `amd64`). |
+| `images[].build_input` | Original build-input metadata when present; required by consolidated bundle publication. Build argument values are represented by hashes. |
+| `complete` | True only after every configured disk is published and inspected successfully. |

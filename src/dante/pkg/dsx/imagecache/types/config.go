@@ -21,6 +21,7 @@ type Config struct {
 	Repository               string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
 	Tag                      string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
 	Images                   map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
+	VMImages                 map[string]string    `yaml:"vm_images,omitempty" helptext:"Complete six-image ARM64 VM bundle selection: catalog names mapped to immutable OCI repository@sha256 references"`
 	NGCAPIKey                string               `yaml:"-" json:"-" ignored:"true" secret:"true"`
 }
 
@@ -47,6 +48,12 @@ func (c *Config) UnmarshalYAML(node *yaml.Node) error {
 		decoded.Images = make(map[string]Reference, len(c.Images))
 		for key, value := range c.Images {
 			decoded.Images[key] = value
+		}
+	}
+	if c.VMImages != nil {
+		decoded.VMImages = make(map[string]string, len(c.VMImages))
+		for key, value := range c.VMImages {
+			decoded.VMImages[key] = value
 		}
 	}
 	if err := node.Decode(&decoded); err != nil {
@@ -128,10 +135,20 @@ func (c Config) WithDefaults(global Config) Config {
 		merged[k] = v
 	}
 	c.Images = merged
+	vmImages := make(map[string]string, len(global.VMImages)+len(c.VMImages))
+	for key, value := range global.VMImages {
+		vmImages[key] = value
+	}
+	for key, value := range c.VMImages {
+		vmImages[key] = value
+	}
+	c.VMImages = vmImages
 	return c
 }
 
-func (c Config) Enabled() bool { return c.Repository != "" || len(c.Images) != 0 }
+func (c Config) Enabled() bool {
+	return c.Repository != "" || len(c.Images) != 0 || len(c.VMImages) != 0
+}
 
 // UsesNVCR identifies whether the selected repositories can use an NGC key.
 // NGC credentials must never be sent to a different registry hostname.

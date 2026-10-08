@@ -13,6 +13,8 @@ type ImageBuildConfig struct {
 	Registry         string            `yaml:"registry" helptext:"Existing local HTTP registry/repository prefix for staging pulled containers"`
 	ImageTag         string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
 	ImageRegistry    cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
+	Accelerator      string            `yaml:"accelerator" default:"auto" helptext:"Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode"`
+	ArtifactCache    *bool             `yaml:"artifact_cache" default:"false" helptext:"Reuse and optionally publish input-addressed VM artifacts using image_registry settings"`
 	SetupDaemon      *bool             `yaml:"setup_daemon" default:"false" helptext:"Install and restart the user VM daemon using the selected DANTE binary before building"`
 	Rebuild          *bool             `yaml:"rebuild" default:"true" helptext:"Rebuild VM disks even when their recipe inputs match"`
 }
