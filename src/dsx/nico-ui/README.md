@@ -732,6 +732,15 @@ while the API link catches up. Ambiguous records remain separate. Expected-only
 rows are labeled Expected, with discovery unverified if machine inventory failed.
 Initializing machines contribute to the lifecycle count.
 
+Every machine, rack, and tray row has a **View summary** button. It opens grouped
+label/value cards for identity, placement, firmware, power, and observed state.
+Rack summaries include each returned component's firmware version and a link to
+its tray summary; a rack-wide version is never inferred from component versions.
+Missing firmware is shown as Not reported. Expected hardware shows registration
+data, with no implied discovery or telemetry. Machine summaries include returned
+hardware capabilities and retain the existing tenant visibility restrictions.
+Rack and tray details keep the expandable, credential-redacted JSON response.
+
 The same workspace contains Racks & equipment, Operations, and Registrations.
 These retain expected racks, machines, switches and power shelves; observed rack
 and tray inventory and validation; power, firmware and bring-up operations; and
