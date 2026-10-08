@@ -2814,6 +2814,8 @@
     if (options.update) fields.push("cores", "threads", "hardwareRevision");
     return Object.fromEntries(fields
       .filter((field) => Object.prototype.hasOwnProperty.call(capability, field) && capability[field] !== undefined)
+      // Blank discovery values are not valid deviceType enums in create or update requests.
+      .filter((field) => !(field === "deviceType" && typeof capability[field] === "string" && !capability[field].trim()))
       .map((field) => [field, Array.isArray(capability[field]) ? [...capability[field]] : capability[field]]));
   };
   const machineCapabilityRequests = (form, options = {}) => parseJSONField(form, "machineCapabilities", "array", [])

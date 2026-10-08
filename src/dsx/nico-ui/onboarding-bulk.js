@@ -242,7 +242,10 @@
         && allocation.status === "Registered" && constraint(allocation, "InstanceType", item.id)));
       const machineType = template?.instanceTypeId || journal.steps.type?.id
         || (!template?.machineCapabilitiesAvailable && (reservedType?.id || (knownTypes.length === 1 ? knownTypes[0].id : null)));
-      const capabilities = (template?.machineCapabilities || []).map((item) => Object.fromEntries(capabilityFields.filter((key) => item[key] != null).map((key) => [key, item[key]])));
+      // Discovery can return an empty deviceType; writes accept omission, not a blank enum.
+      const capabilities = (template?.machineCapabilities || []).map((item) => Object.fromEntries(capabilityFields
+        .filter((key) => item[key] != null && !(key === "deviceType" && typeof item[key] === "string" && !item[key].trim()))
+        .map((key) => [key, item[key]])));
       if (!machineType && !template?.machineCapabilitiesAvailable) {
         announce("type", "Instance Type", "Needs hardware details");
         return waitForCapacity("Networking and Operating System resources are prepared. Create an Instance Type below or wait for hardware capabilities to be discovered, then check capacity again.");

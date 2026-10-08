@@ -78,6 +78,30 @@ test("prepares resources for canonical Ready, usable hardware with empty health 
   assert.equal(f.data.machines[0].health.status, "Unknown");
 });
 
+test("discovered blank device types are omitted without changing valid capability constraints", async () => {
+  const f = fixture();
+  const discovered = [
+    { type: "Network", name: "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller", vendor: "Mellanox Technologies", count: 1, deviceType: "" },
+    { type: "Network", name: "BlueField", count: 1, deviceType: "DPU" },
+    { type: "GPU", name: "H100", count: 4, deviceType: "NVLink" },
+    { type: "Memory", name: "RAM", capacity: "8192 MB", count: 1, deviceType: "  " },
+    { type: "CPU", name: "Neoverse-V2", vendor: "ARM", count: 1, deviceType: null }
+  ];
+  f.data.machines[0].machineCapabilities = discovered;
+  await run(f.args);
+  assert.deepEqual(f.writes.find((write) => write.collection === "instanceTypes").body.machineCapabilities, [
+    { type: "Network", name: discovered[0].name, vendor: "Mellanox Technologies", count: 1 },
+    discovered[1], discovered[2],
+    { type: "Memory", name: "RAM", capacity: "8192 MB", count: 1 },
+    { type: "CPU", name: "Neoverse-V2", vendor: "ARM", count: 1 }
+  ]);
+  assert.equal(discovered[0].deviceType, "");
+  assert.equal(f.journal.complete, true);
+  const count = f.writes.length;
+  await run(f.args);
+  assert.equal(f.writes.length, count);
+});
+
 test("resource preparation does not associate assigned, unhealthy or unavailable machines", async () => {
   for (const override of [
     { isUsableByTenant: false }, { instanceId: "existing-instance" }, { tenantId: "other-tenant" },
