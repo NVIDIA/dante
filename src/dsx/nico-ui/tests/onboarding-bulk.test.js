@@ -47,7 +47,7 @@ function fixture() {
   return { data, args, journal, writes, client, persisted: () => persisted };
 }
 
-test("preflight rejects incomplete inventory, wrong provider and busy hardware", () => {
+test("preflight rejects incomplete inventory and wrong providers, but permits busy hardware", () => {
   const { data, args } = fixture();
   data.loadWarnings = [{ resource: "allocations", partialCount: 1 }];
   assert.throws(() => preflight(data, args.context, "site"), /complete allocations/);
@@ -56,7 +56,7 @@ test("preflight rejects incomplete inventory, wrong provider and busy hardware",
   assert.throws(() => preflight(data, args.context, "site"), /current provider/);
   data.sites[0].infrastructureProviderId = "provider";
   data.machines[0].status = "InUse";
-  assert.throws(() => preflight(data, args.context, "site"), /No free/);
+  assert.equal(preflight(data, args.context, "site").machine, undefined);
 });
 
 test("prepares resources for canonical Ready, usable hardware with empty health and capabilities", async () => {
@@ -78,7 +78,7 @@ test("prepares resources for canonical Ready, usable hardware with empty health 
   assert.equal(f.data.machines[0].health.status, "Unknown");
 });
 
-test("canonical usability does not override assignments, health alerts, or lifecycle state", () => {
+test("resource preparation does not associate assigned, unhealthy or unavailable machines", async () => {
   for (const override of [
     { isUsableByTenant: false }, { instanceId: "existing-instance" }, { tenantId: "other-tenant" },
     { allocationStatus: "Allocated" }, { isAssigned: true }, { status: "InUse" },
@@ -87,9 +87,65 @@ test("canonical usability does not override assignments, health alerts, or lifec
   ]) {
     const f = fixture();
     Object.assign(f.data.machines[0], { isUsableByTenant: true }, override);
-    assert.throws(() => preflight(f.data, f.args.context, "site"), /No free/, JSON.stringify(override));
-    assert.equal(f.writes.length, 0);
+    assert.equal(preflight(f.data, f.args.context, "site").machine, undefined, JSON.stringify(override));
+    f.client.createInstanceTypeMachineAssociations = async () => assert.fail("Unavailable hardware must not be associated");
+    await run(f.args);
+    assert.equal(f.data.vpcs.length, 1);
+    assert.equal(f.data.operatingSystems.length, 1);
+    assert.equal(f.data.instanceTypes.length, 1);
+    assert.equal(f.journal.complete, false);
+    assert.match(f.journal.waitingForCapacity, /No free/);
   }
+});
+
+test("busy hardware does not block prerequisites and resumption reuses prepared resources", async () => {
+  const f = fixture();
+  f.data.machines[0].status = "InUse";
+  let associations = 0;
+  f.client.createInstanceTypeMachineAssociations = async (id) => {
+    associations += 1;
+    f.data.machines[0].instanceTypeId = id;
+  };
+  await run(f.args);
+  assert.equal(f.journal.complete, false);
+  assert.match(f.journal.waitingForCapacity, /resources are prepared/);
+  assert.equal(f.data.instanceTypes.length, 1);
+  assert.equal(f.data.allocations.length, 1);
+  assert.equal(f.data.vpcs.length, 1);
+  assert.equal(f.data.vpcPrefixes.length, 1);
+  assert.equal(f.data.operatingSystems.length, 1);
+  assert.equal(associations, 0);
+  const writes = f.writes.length;
+  await run(f.args);
+  assert.equal(f.writes.length, writes);
+  f.data.machines[0].status = "Ready";
+  await run(f.args);
+  assert.equal(f.journal.complete, true);
+  assert.equal(f.journal.waitingForCapacity, undefined);
+  assert.equal(f.writes.length, writes + 1); // Only the compute reservation remains.
+  assert.equal(associations, 1);
+  assert.equal(f.data.instances.length, 0);
+});
+
+test("a site without discovered machines can prepare network and OS resources", async () => {
+  const f = fixture();
+  f.data.machines = [];
+  await run(f.args);
+  assert.equal(f.data.ipBlocks.length, 2);
+  assert.equal(f.data.tenantAccounts.length, 1);
+  assert.equal(f.data.vpcs.length, 1);
+  assert.equal(f.data.operatingSystems.length, 1);
+  assert.equal(f.data.instanceTypes.length, 0);
+  assert.equal(f.journal.complete, false);
+  assert.match(f.journal.waitingForCapacity, /hardware capabilities/);
+  const count = f.writes.length;
+  await run(f.args);
+  assert.equal(f.writes.length, count);
+  f.data.instanceTypes.push({ id: "manual-type", siteId: "site", status: "Ready", machineCapabilities: [] });
+  await run(f.args);
+  assert.equal(f.journal.steps.type.id, "manual-type");
+  assert.equal(f.writes.length, count);
+  assert.match(f.journal.waitingForCapacity, /No free/);
 });
 
 test("reconciles an accepted write with a lost response without repeating POST", async () => {
@@ -121,7 +177,7 @@ test("a denied write stops the chain, preserves resources and can be retried", a
   const create = f.client.createVPC;
   f.client.createVPC = async () => { throw Object.assign(new Error("Forbidden"), { status: 403 }); };
   await assert.rejects(run(f.args), /Forbidden/);
-  assert.equal(f.data.allocations.length, 2);
+  assert.equal(f.data.allocations.length, 1);
   assert.equal(f.data.operatingSystems.length, 0);
   assert.equal(f.journal.complete, false);
   f.client.createVPC = create;
@@ -136,7 +192,8 @@ test("a pending resource is polled without creating downstream dependencies", as
   const create = f.client.createInstanceType;
   f.client.createInstanceType = async (body) => Object.assign(await create(body), { status: "Pending" });
   await assert.rejects(run(f.args), /Instance Type has not converged/);
-  assert.equal(f.data.allocations.length, 0);
+  assert.equal(f.data.allocations.length, 1);
+  assert.equal(f.data.operatingSystems.length, 1);
   f.data.instanceTypes[0].status = "Ready";
   await run(f.args);
   assert.equal(f.data.instanceTypes.length, 1);
