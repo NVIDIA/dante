@@ -21,6 +21,9 @@ import (
 var deployDPFScript string
 
 func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
+	if err := nico_vm.ValidateVMBundle(t.conf.Bundle, false); err != nil {
+		return err
+	}
 	if t.conf.DPF.DiscoveryRetrySeconds != 0 && t.conf.DPF.DiscoveryRetrySeconds < 300 {
 		return fmt.Errorf("dpf.discovery_retry_seconds must be zero or at least 300")
 	}
@@ -42,6 +45,9 @@ func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
 	assets := path.Join(workingDirectory, "dpf/snapshots", digest)
 	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF validation: %w", err)
+	}
+	if err := nico_vm.NewClient(sshClient).VerifyVMBundleSelection(t.conf.Bundle, workingDirectory, assets); err != nil {
+		return err
 	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, deployDPFScript, map[string]string{
 		"DANTE_DPF_WORKING_DIRECTORY":       workingDirectory,
