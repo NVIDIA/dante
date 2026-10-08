@@ -155,6 +155,19 @@ Image publication reuses destination tags that already contain the required
 platform. Change the selected source revision/tag when publishing changed
 source; an unchanged tag is not a general source-content comparison. Some
 grouped builds can rebuild local images while publishing only missing ones.
+BMC cache tags include a full hash of their source repository and commit,
+runtime patch, and build recipe. A patch change therefore selects a new image
+even when the upstream commit stays unchanged. Before accepting a cached BMC,
+publication verifies its architecture, source revision, and runtime-patch
+labels. Missing images are built; conflicting or missing labels fail before
+the image is added to a bundle. Explicit image/tag overrides remain exact and
+must pass the same checks.
+
+Image publication requires a `source_ref` containing this BMC cache support;
+use `dev` or a pinned commit containing it. Older source revisions are rejected
+before compiling the publisher. After updating source or tooling, start a new
+run with a fresh bundle tag; rerunning a failed run keeps its original inputs.
+
 Chart publication skips an identical package and rejects different content at
 an existing name/version. Source-built charts use content-derived versions;
 source checkout and packaging can still occur on each run.

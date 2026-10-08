@@ -16,6 +16,7 @@ import (
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -194,6 +195,10 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	indexed := indexImages(images)
+	bmcInput, err := nico_vm.BMCBuildInputDigest(nico_vm.DefaultBMCSourceRepository, nico_vm.DefaultBMCSourceRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for key, suffix := range map[string]string{
 		"nico":                         "nico:b2a72e643609a8c188d06fb31ee2781c638d6bf8",
 		"nico-buildcontainer-amd64":    "nico-buildcontainer:b2a72e643609a8c188d06fb31ee2781c638d6bf8-amd64",
@@ -204,8 +209,8 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 		"nico-dpf-arm64-builder":       "build-artifacts-container-cross-aarch64:b2a72e643609a8c188d06fb31ee2781c638d6bf8",
 		"nico-vm-pxe-builder":          "nico-local-pxe-builder:nico-local-arm64-trixie-v1",
 		"nico-dpf-pxe-builder":         "nico-local-pxe-builder:nico-local",
-		"nico-vm-bmc-mock":             "bmc-mock:921fe91f7826",
-		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-921fe91f7826-vm",
+		"nico-vm-bmc-mock":             "bmc-mock:921fe91f7826-inputs" + bmcInput,
+		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-921fe91f7826-vm-inputs" + bmcInput,
 		"nico-vm-hbn-shim":             "doca_hbn:0.0.1",
 		"rms":                          "rms-api:5db9c6b3c380",
 		"rms-test-runner":              "dante-local-run:0.0.1",
@@ -566,7 +571,11 @@ func TestVMBMCHasIndependentPinnedSourceAndTag(t *testing.T) {
 	if bmc.Source.Repository != "https://github.com/dsx-ai-factory/infra-controller.git" || bmc.Source.Revision != "921fe91f7826bb0947e47c9fda74578c26639e32" {
 		t.Fatalf("wrong BMC source: %+v", bmc.Source)
 	}
-	if !strings.HasSuffix(bmc.Reference, ":921fe91f7826") {
+	digest, err := nico_vm.BMCBuildInputDigest(bmc.Source.Repository, bmc.Source.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(bmc.Reference, ":921fe91f7826-inputs"+digest) {
 		t.Fatalf("BMC uses stale generic tag: %s", bmc.Reference)
 	}
 	if indexed["nico-vm-router"].Source != DefaultSources()["nico"] || !strings.HasSuffix(indexed["nico-vm-router"].Reference, ":0.0.1") {
@@ -577,6 +586,9 @@ func TestVMBMCHasIndependentPinnedSourceAndTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := supportRequest(normalized)
+	if request.BMCSourceRepository != bmc.Source.Repository || request.BMCSourceRevision != bmc.Source.Revision {
+		t.Fatalf("BMC request lost selected source identity: %+v", request)
+	}
 	if request.BMCSourcePath == request.InfraControllerPath || request.BMCSourcePath != sourcePath(normalized, "nico-vm-bmc") {
 		t.Fatalf("BMC checkout not separate: %+v", request)
 	}
@@ -593,8 +605,21 @@ func TestVMBMCSourceVersionAndExplicitCacheOverridesStayAligned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref := indexImages(images)["nico-vm-bmc-mock"].Reference; !strings.HasSuffix(ref, ":aaaaaaaaaaaa") {
+	bmc := indexImages(images)["nico-vm-bmc-mock"]
+	digest, err := nico_vm.BMCBuildInputDigest(bmc.Source.Repository, bmc.Source.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := bmc.Reference; !strings.HasSuffix(ref, ":aaaaaaaaaaaa-inputs"+digest) {
 		t.Fatalf("source override ignored: %s", ref)
+	}
+	config.Sources["nico-vm-bmc"] = types.Source{Repository: "https://github.com/example/infra-controller.git", Revision: bmc.Source.Revision}
+	images, err = Inventory(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed := indexImages(images)["nico-vm-bmc-mock"].Reference; changed == bmc.Reference {
+		t.Fatalf("repository override did not change BMC input identity: %s", changed)
 	}
 	config.ImageRegistry.Tag = "operator-common"
 	images, err = Inventory(config)

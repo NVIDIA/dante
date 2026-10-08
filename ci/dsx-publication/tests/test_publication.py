@@ -79,7 +79,8 @@ class PublicationTests(unittest.TestCase):
         # source-version checks in the job lifecycle tests.
         for relative, content in (("nico_lab/client.go", SUPPORTED_SOURCE),
                                   ("imagecatalog/client.go", CATALOG_SOURCE),
-                                  ("imagecache/local.go", CACHE_SOURCE)):
+                                  ("imagecache/local.go", CACHE_SOURCE),
+                                  ("nico_vm/bmc_image_identity.go", "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             client = self.source / "src/dante/pkg/dsx" / relative
             client.parent.mkdir(parents=True)
             client.write_text(content)
