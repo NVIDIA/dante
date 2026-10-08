@@ -11,6 +11,7 @@ The BMC container must already be published; a cache miss fails without a build.
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `working_directory` | required | Dedicated local build workspace and VM state. |
+| `source_repository` | empty | Optional repository to check out at `image_tag`, including pinned submodules. Omit to use an existing checkout. |
 | `source_path` | required | Prepared NICo checkout matching the selected image revision. |
 | `vm_binary_path` | required | DANTE-built vm executable for the native runner. |
 | `scout_binary_path` | required | ARM64 Scout extracted from the matching published build-artifacts container. |

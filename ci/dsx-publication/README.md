@@ -181,9 +181,11 @@ configuration overrides and client dry-run behavior. It exits after the
 finite build; interactive workspace Visualizer/block-on-exit defaults remain
 in YAML. The action does not deploy the built VM fleet.
 
-The consolidated workflow below uses its own portable vmctl jobs on shared
-CPU runners. Its image job skips this separate full VM build and its KVM
-preflight; provisioned scenario disks remain excluded from that tagged bundle.
+The consolidated workflow also runs the full DPF/VM build and publication
+sequence in its ARM64 image job. That runner must expose writable `/dev/kvm`
+and `/dev/vhost-vsock`; a CPU-only shared runner cannot produce a complete
+NICo runtime bundle. Select a capable runner using `arm64_runner`. The early
+preflight rejects an unsuitable runner before publishing containers.
 
 ## Consolidated bundle publication
 
@@ -270,13 +272,11 @@ The bundle contains:
   guest architectures. The amd64 job builds these with pinned Packer and QEMU
   disk tools; they do not boot guests or require KVM.
 
-Bootstrapped/scenario guest images, externally supplied system/board firmware, and
-generated PXE/DPF PXE containers need deployment-specific configuration and
-disk/firmware inputs; some recipes also require KVM/vsock access. The shared
-runner labels alone do not supply those inputs or guarantee those capabilities.
-These families are explicitly listed as exclusions in the manifest. This
-workflow does not deploy guests or invent firmware inputs. Native QEMU itself
-does not require KVM to compile.
+The shared-runner vmctl catalog excludes provisioned scenario disks and generated
+PXE containers. The full ARM64 image job supplies those NICo DPF inputs in the
+separate `vm_runtime` component, including the firmware actually selected by the
+built stack. Its runner must support guest execution through KVM and vsock.
+Native QEMU compilation alone does not provide those capabilities.
 
 The bundle keeps the exact user tag at `dsx-bundles:<tag>` and in every component
 report. Image and vmctl aliases append that tag when the result fits the OCI
@@ -396,3 +396,32 @@ toolchain and package inputs, so a different host may still require a build.
 Bundle selection is not an offline or no-build guarantee. The shared
 [`use-ngc-bundle` skill](../../src/skills/dsx/use-ngc-bundle/SKILL.md) guides
 agents through this flow for natural requests naming a bundle tag.
+
+### Complete NICo VM runtime
+
+Tagged full-image publication must run all four DANTE tasks in `build-bundle`.
+The image job installs VM build tools and compiles the matching vm executable.
+The batch runner owns a temporary staging registry; final artifacts go to the
+selected NGC namespace under the exact bundle tag. Runtime data is produced
+by `build-nico-vm-runtime` and published by `publish-nico-vm-images`.
+
+Bundle finalization requires `build-bundle.json` from the image job, matching
+its source, repository, and bundle tag. A dry-run report, skipped or failed task,
+missing blank host/OS/BMC/fabric disk, missing native device package, absent
+PXE/CNI container, or missing runtime archive prevents `complete: true`.
+Every reference in the manifest's `vm_runtime` array is resolved and checked
+against its reported digest. Fetch verifies those references too.
+
+The portable vmctl catalog remains a separate component: its exclusions describe
+that catalog, not the full `vm_runtime` component. Previously published bundles,
+including `bundle-2.0.0`, are immutable and are not repaired by this change.
+They lack `vm_runtime`; create a new tag on an ARM64 KVM/vsock-capable builder
+after the publication changes are available. Existing consumers must implement
+runtime import before promising a fresh deployment with no builds.
+
+The batch runner also accepts `pull-dsx-images`, `build-nico-vm-images`,
+`build-nico-vm-runtime`, `publish-nico-vm-images` as its `build-bundle` workflow
+to complete VM artifacts from already published containers. Configure the pull
+task to extract `/release` from the matching `build-artifacts` image and point
+`scout_binary_path` at the extracted `forge-scout`. Set `source_repository` on
+the VM build task to prepare the pinned NICo source and its submodules.

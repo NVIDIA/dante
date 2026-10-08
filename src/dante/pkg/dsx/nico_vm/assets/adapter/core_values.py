@@ -86,7 +86,7 @@ def modeled_site(site, config, top_digest):
     }
     for service,chart,image in [("dpu_agent","nico-dpu-agent","forge-dpu-agent"),("dhcp_server","nico-dhcp-server","forge-dhcp-server"),("fmds","nico-fmds","carbide-fmds"),("otel","nico-otelcol","otelcol-contrib")]:
         tables["dpf.services."+service] = {
-            "helm_repo_url":"oci://192.168.49.250:32443/"+repository, "helm_chart":chart,"helm_version":config["chart_version"],
+            "helm_repo_url":"oci://192.168.49.250:32443/"+repository, "helm_chart":chart,"helm_version":config.get("service_chart_versions", {}).get(chart, config["chart_version"]),
             "docker_repo_url":"192.168.50.250:32000/"+repository+"/"+image,"docker_image_tag":config.get("service_image_tag") or config["image_tag"]}
     for component in ["docaHbn","hbnInit","hbnSidecar"]:
         tables["dpf.services.doca_hbn.extra_helm_values."+component] = {"imagePullPolicy":"IfNotPresent"}

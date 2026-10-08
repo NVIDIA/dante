@@ -36,8 +36,22 @@ func PublishVMImages(req vmtypes.ImagePublishConfig) (vmtypes.ImagePublishResult
 		}
 		seen[image.Destination] = true
 	}
+	if (req.RuntimeDirectory == "") != (req.RuntimeDestination == "") {
+		return result, fmt.Errorf("runtime_directory and runtime_destination must be configured together")
+	}
+	if req.RuntimeDirectory != "" {
+		if err := ValidateWorkingDirectory(req.RuntimeDirectory); err != nil {
+			return result, err
+		}
+		if !tagged.MatchString(req.RuntimeDestination) || seen[req.RuntimeDestination] {
+			return result, fmt.Errorf("runtime_destination must be a distinct tagged OCI reference")
+		}
+	}
 	if danteexec.DefaultExecMode == "dry-run" {
 		return result, danteexec.RecordActionEvent("publish VM images", map[string]any{"state_directory": req.StateDirectory, "images": req.Images})
+	}
+	if req.RuntimeDirectory != "" {
+		return publishVMRuntime(req)
 	}
 	for _, image := range req.Images {
 		cmd := danteexec.Command(req.VMBinaryPath, "--state-dir", req.StateDirectory, "image", "push", image.Image, image.Destination)

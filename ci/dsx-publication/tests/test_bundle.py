@@ -38,18 +38,18 @@ class BundleTest(unittest.TestCase):
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
         self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
         script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        self.assertIn('if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && -z ${DSX_BUNDLE_TAG:-} ]]; then', script)
+        self.assertIn('if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then', script)
         self.assertIn('"$run_dir/bin/build-bundle" --config "$run_dir/bundle.yaml"', script)
 
-    def test_tagged_catalog_skips_standalone_virtualization_preflight(self):
+    def test_tagged_bundle_requires_virtualization_preflight(self):
         script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        preflight = script[script.index("# The individual image workflow"):
+        preflight = script[script.index("# Full publication always includes"):
                            script.index('run_dir="$RUNNER_TEMP/')]
         # Execute the actual guard on an explicitly unsupported host, without
         # depending on this test machine's architecture or device access.
         command = 'set -euo pipefail\nuname() { echo x86_64; }\n' + preflight + '\necho continued\n'
         for mode, workflow, tag, allowed in (
-            ("images", "images-publish-all", "bundle-1.0.3", True),
+            ("images", "images-publish-all", "bundle-1.0.3", False),
             ("images", "images-publish-all", "", False),
             ("images", "images-publish", "", True),
             ("native", "images-publish-all", "", True),
@@ -63,9 +63,10 @@ class BundleTest(unittest.TestCase):
                 if not allowed:
                     self.assertIn("KVM runner with vhost-vsock", result.stderr)
 
-    def test_standalone_tasks_run_only_for_untagged_full_image_publication(self):
+    def test_full_publications_run_vm_tasks_with_or_without_tag(self):
         script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
-        standalone = script[script.index("# Preserve the individual image workflow") :]
+        standalone = script[script.index("# Both standalone and tagged full publications") :]
+        standalone = standalone[:standalone.index("  python3 - ")] + "fi\n"
         # Exercise the real final dispatch; replace its external build/source
         # operations with recording commands so this test never boots guests.
         commands = r'''set -euo pipefail
@@ -83,11 +84,12 @@ go() {
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "source/src/dante").mkdir(parents=True)
+            (root / "source/src/vm").mkdir(parents=True)
             (root / "run/bin").mkdir(parents=True)
             events = root / "events"
             for mode, workflow, tag, expected in (
                 ("images", "images-publish-all", "", True),
-                ("images", "images-publish-all", "bundle-1.0.3", False),
+                ("images", "images-publish-all", "bundle-1.0.3", True),
                 ("images", "images-publish", "", False),
                 ("native", "images-publish-all", "", False),
             ):
@@ -102,5 +104,5 @@ go() {
                                             timeout=10)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(events.read_text().splitlines(),
-                                     ["prepare", "git", "git", "git", "git", "git", "compile", "build-bundle"]
+                                     ["prepare", "git", "git", "git", "git", "git", "compile", "compile", "build-bundle"]
                                      if expected else [])
