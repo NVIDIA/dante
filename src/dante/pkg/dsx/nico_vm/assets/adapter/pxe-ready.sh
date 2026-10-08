@@ -56,6 +56,9 @@ probe() {
     return 1
 }
 
+# Attachment has now created both chart and simulator volumes. Reconcile
+# their shared serving path before probing files or starting NICo discovery.
+python3 "${DANTE_DPF_ASSET_DIRECTORY:-$DANTE_DPF_SOURCE}/dante/pxe_artifacts.py" </dev/null
 kube scale deployment/nico-pxe -n nico-system --replicas=1 >/dev/null
 kube rollout status deployment/nico-pxe -n nico-system --timeout=8m
 probe "$bfb_url" "$connect_to"

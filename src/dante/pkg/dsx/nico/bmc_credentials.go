@@ -46,7 +46,11 @@ func (c Client) EnsureBMCRootCredentials(ctx context.Context, certificate *Clien
 		return nil
 	}
 	target := forgeAdminTarget{namespace: req.Namespace, serviceName: req.ServiceName, servicePort: req.ServicePort, serverName: req.ServerName}
-	return c.withForgeAdmin(ctx, certificate, target, func(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+	timeout := 15 * time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		timeout = time.Until(deadline)
+	}
+	return c.withForgeAdminDeadline(ctx, certificate, target, timeout, func(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
 		return ensureBMCRootCredentials(ctx, connection, service, req.Credentials, c.verifyBMCCredential)
 	})
 }
@@ -88,8 +92,13 @@ func ensureBMCRootCredentials(ctx context.Context, connection grpc.ClientConnInt
 var errBMCInventoryPending = errors.New("BMC interface inventory is not ready")
 
 func waitForBMCInterfaces(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, credentials []BMCRootCredential) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// Honor the caller's discovery budget; retain a bounded default for callers
+	// without a deadline.
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Minute)
+		defer cancel()
+	}
 	for {
 		interfaces, err := invokeDynamicUnaryResponse(ctx, connection, service, forgeFindInterfacesMethod, nil)
 		if err != nil {

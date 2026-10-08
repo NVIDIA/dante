@@ -295,6 +295,8 @@ extract the Scout input before building.
 
 ### Prepared VM runtime artifacts
 
+After a completed modeled-DPU teardown, preparation verifies the retained runtime artifact receipt and clears the previous deployment records before attaching to a fresh cluster. It preserves build artifacts and refuses reactivation if host attachment cleanup is incomplete, artifacts have changed, or deployment-state paths are symlinks. This supports cold provisioning without rebuilding VM images.
+
 `BuildVMRuntime` consumes the owned workspace from `BuildVMImages`. It builds
 host proxies and installer media without rebuilding disks or changing Kubernetes.
 Its client implements dry-run before authentication, staging, or tool execution.
@@ -320,7 +322,15 @@ guests.
 
 VM deployment also reconciles PXE DNS against the routed HTTP service VIP.
 Scout uses the routed API service on port 443 through a certificate-covered
-hostname; DPU agents retain their OOB API endpoint.
+hostname, preserving the vmctl demo's `https://carbide-api.forge.` endpoint.
+The launch manifest corrects the legacy `:1079` override in previously prepared
+bundles without modifying artifact receipts or rebuilding images. Existing
+guests retain their injected configuration until recreated.
+DPU agents retain their OOB API endpoint.
+Guest DNS refresh allows three attempts per DPU, with a 90-second timeout
+per attempt and a 10-second delay between attempts. Each attempt rechecks the
+resolver first; an already-correct resolver requires no change. Exhausted
+retries fail the workflow.
 When these records change, it rolls the modeled DPU agent DaemonSets to refresh
 their startup DNS cache. Repeating the same configuration does not roll them
 again. NICo retains responsibility for retrying host discovery.
@@ -334,3 +344,28 @@ The modeled DNS service also receives a routed MetalLB VIP for tenant hosts.
 DANTE configures NICo DHCP to advertise that routed resolver, renews existing
 DPU OOB leases and their active per-link resolver, and refreshes agent startup DNS. This keeps tenant DNS off the
 OOB-only addresses without rebuilding the DPU OS.
+
+`ObserveDPF` stages the current embedded observer, checks DPU services, and
+reconciles the modeled ToR routes. If the imported ToR reports FRR's stale
+running-datastore lock, it stops the gateway timer, restarts FRR once, retries
+the gateway update, and restores the timer. Other failures are returned.
+`VerifyDPFStack` checks the complete running stack after host onboarding reaches
+Ready, because Core may deliberately power down guests during onboarding.
+Both operations validate runtime ownership and support dry-run without SSH.
+
+The DPF adapter reloads DHCP when its ConfigMap revision changes and refreshes
+DPU agent resolver snapshots after guest reboots. Machine-flow observation repeats
+DNS reconciliation after the DPU nodes become ready, including on fresh deployments.
+
+During first attachment, `deploy-nico-vms` reconciles PXE volumes before
+checking the BFB and bootloader URLs and before starting NICo discovery.
+It refreshes this deployment adapter from the current DANTE assets when reusing
+a prepared workspace; VM images are not rebuilt.
+
+The PXE adapter mounts the chart artifact volume into the VM artifact init
+container and both HTTP servers. Helm-provided validation artifacts and the
+simulator boot files therefore remain visible together after a Helm upgrade.
+
+If DPF replaces an agent pod during the FMDS metrics check, observation waits
+for readiness and rediscovers the endpoints once. Both attempts require a fresh
+success-counter increase; persistent scrape failures still fail the workflow.

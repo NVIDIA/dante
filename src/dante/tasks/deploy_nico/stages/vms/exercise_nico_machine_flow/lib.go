@@ -92,8 +92,17 @@ func (t stage) run(prior *stages.Results) error {
 		return t.finish(prior, result, nil)
 	}
 	conf := normalizedConfig(t.conf)
-	if err := reconcileBMCRootCredentials(context.Background(), remoteNICo, resolved.topology, conf.DefaultBMCPassword, conf.DPUFactoryBMCPassword); err != nil {
+	if err := remoteNICo.ReconcileSiteExplorerCredentials(nico.SiteExplorerCredentialsRequest{
+		SiteRootUsername: "root", SiteRootPassword: conf.SiteRootPassword,
+		UEFIUsername: "admin", DPUUEFIPassword: conf.UEFIPassword, HostUEFIPassword: conf.UEFIPassword,
+	}); err != nil {
 		return t.finish(prior, newResult(resolved), err)
+	}
+	bmcCtx, cancelBMC := context.WithTimeout(context.Background(), time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
+	bmcErr := reconcileBMCRootCredentials(bmcCtx, remoteNICo, resolved.topology, conf.DefaultBMCPassword, conf.DPUFactoryBMCPassword)
+	cancelBMC()
+	if bmcErr != nil {
+		return t.finish(prior, newResult(resolved), bmcErr)
 	}
 	cleanupForwards, err := t.ensureEndpointForwards(sshClient, remoteNICo)
 	if err != nil {
@@ -139,6 +148,16 @@ func (t stage) run(prior *stages.Results) error {
 			return observeCoreMachineStates(ctx, result, remoteNICo)
 		},
 	)
+	if err == nil && result.DPF != nil && result.DPF.Verified && result.Passed {
+		err = verifyDPFStack(sshClient, result.WorkingDirectory)
+		operation := localOperation("verify-final-vm-stack", "VM", result.WorkingDirectory, "Verified")
+		if err != nil {
+			result.Passed = false
+			operation.Passed = false
+			operation.Message = err.Error()
+		}
+		result.Operations = append(result.Operations, operation)
+	}
 	return t.finish(prior, result, err)
 }
 
@@ -457,6 +476,12 @@ func newResult(inputs resolvedInputs) *types.Result {
 }
 
 func normalizedConfig(conf types.Config) types.Config {
+	if conf.SiteRootPassword == "" {
+		conf.SiteRootPassword = "nico-local-rotated"
+	}
+	if conf.UEFIPassword == "" {
+		conf.UEFIPassword = "nico-local-uefi"
+	}
 	if strings.TrimSpace(conf.SiteName) == "" {
 		conf.SiteName = "nico-local-dns-lab"
 	}

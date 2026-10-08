@@ -12,7 +12,7 @@ flock -n 9 || { echo 'another DPF lifecycle operation is running' >&2; exit 1; }
 snapshot=${DANTE_DPF_ASSET_DIRECTORY:?}
 [[ ! -e $runtime || -f $runtime/.dante-owned ]] || { echo 'refusing an unowned DPF runtime directory' >&2; exit 1; }
 [[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'build-nico-vm-images must prepare this workspace first' >&2; exit 1; }
-[[ ! -e $runtime/destroyed ]] || { echo 'rebuild the destroyed VM workspace before deployment' >&2; exit 1; }
+sudo -n python3 "$snapshot/dante/rearm-runtime.py" "$runtime"
 python3 "$snapshot/dante/runtime_artifacts.py" check "$runtime"
 python3 "$snapshot/dante/bind_deployment.py" "$runtime"
 source "$runtime/environment"

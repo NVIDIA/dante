@@ -5,7 +5,6 @@ package exercise_nico_machine_flow
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"time"
@@ -15,17 +14,12 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
 )
 
-//go:embed scripts/dpf.sh
-var observeDPFScript string
-
 func observeDPF(sshClient dante_ssh.Client, workingDirectory string) error {
-	if err := nico_vm.ValidateWorkingDirectory(workingDirectory); err != nil {
-		return err
-	}
-	_, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, observeDPFScript, map[string]string{
-		"DANTE_DPF_WORKING_DIRECTORY": workingDirectory,
-	})
-	return err
+	return nico_vm.NewClient(sshClient).ObserveDPF(workingDirectory)
+}
+
+func verifyDPFStack(sshClient dante_ssh.Client, workingDirectory string) error {
+	return nico_vm.NewClient(sshClient).VerifyDPFStack(workingDirectory)
 }
 
 func (t stage) runDPFObservation(ctx context.Context, result *types.Result, api machineFlowSession, machineCount int, observeDPF func(string) error) (*types.Result, error) {
@@ -33,8 +27,9 @@ func (t stage) runDPFObservation(ctx context.Context, result *types.Result, api 
 	if observeDPF == nil {
 		return result, errors.New("observe DPF provisioning: callback is required")
 	}
-	// Expected Machine registration starts NICo/DPF reconciliation. The VM
-	// deployment already configured the lab; this phase only waits and checks.
+	// Expected Machine registration starts NICo/DPF reconciliation. Once
+	// guests are ready, reconcile their simulator DNS and routing before
+	// verifying provisioning and host discovery.
 	err := observeDPF(result.WorkingDirectory)
 	operation := localOperation("observe-dpf-provisioning", "DPF", "dpf://"+result.WorkingDirectory, "OperationalReady")
 	if err != nil {
