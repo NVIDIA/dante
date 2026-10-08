@@ -116,6 +116,18 @@ class PortableServerTests(unittest.TestCase):
         (self.bundle / "web/escape.js").symlink_to(self.bundle / "secret.env")
         self.assertEqual(self.request("/escape.js")[0], 404)
 
+    def test_serves_kubernetes_svg_without_allowing_files_outside_web(self):
+        icon = (ROOT / "vendor/kubernetes-logo.svg").read_bytes()
+        (self.bundle / "web/vendor").mkdir()
+        (self.bundle / "web/vendor/kubernetes-logo.svg").write_bytes(icon)
+        for path in ("/vendor/kubernetes-logo.svg", "/nico-ui/vendor/kubernetes-logo.svg"):
+            status, headers, content = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "image/svg+xml")
+            self.assertEqual(content, icon)
+        (self.bundle / "web/escape.svg").symlink_to(self.bundle / "secret.env")
+        self.assertEqual(self.request("/nico-ui/escape.svg")[0], 404)
+
     def test_proxy_preserves_path_query_body_status_and_pagination(self):
         body = b'{"name":"demo instance"}'
         self.backend.statuses = [409]
@@ -245,6 +257,8 @@ class PortableServerTests(unittest.TestCase):
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
             self.assertIn("dsx-demo/web/onboarding-bulk.js", names)
+            for name in ("kubernetes-logo.svg", "kubernetes-logo.svg.license", "kubernetes-logo-LICENSE", "kubernetes-LICENSE"):
+                self.assertEqual(archive.read("dsx-demo/web/vendor/" + name), (ROOT / "vendor" / name).read_bytes())
             self.assertIn("dsx-demo/kubernetes.py", names)
             self.assertEqual(archive.read("dsx-demo/demo.env"), (ROOT / "portable/demo.env.example").read_bytes())
             self.assertEqual(archive.getinfo("dsx-demo/demo.env").external_attr >> 16 & 0o777, 0o600)
