@@ -20,6 +20,7 @@ ROOTS = (
     "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
     "library/roots/ubuntu-24.04-arm64", "devices/mlx5", "devices/power_reset_controller",
     "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
+    "library/bmc/bmc-mock/persistent-accounts.patch",
 )
 EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "testdata", "diagrams", "hbn-fidelity", "cni-attachment"}
 EXCLUDED_FILES = {"packer-manifest.json"}
@@ -40,7 +41,7 @@ def source_files(root, relative):
             continue
         if str(name) in EXCLUDED_PATHS:
             continue
-        if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
+        if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES) and str(name) != "library/bmc/bmc-mock/persistent-accounts.patch":
             continue
         if item.name.endswith("_test.go"):
             # Keep the boot-network regression suite alongside its embedded

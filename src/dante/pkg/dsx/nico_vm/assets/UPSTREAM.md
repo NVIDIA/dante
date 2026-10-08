@@ -32,6 +32,13 @@ in `nico-local/bmc-mock/source.env`. Config may override the source directory,
 repository, or full commit. Builds use isolated copies and exact patch
 applicability; the original checkout is never patched.
 
+On 2026-10-08 the shared patch also adopted vmctl PR #244's persistent
+AccountService implementation, ported to this newer simulator's grouped CLI
+and generic callback APIs. Both generated BMC backends load the guest-owned
+account file before serving requests. The raw upstream patch remains in the
+reference manifest; the combined runtime patch is the build/cache identity.
+The launcher mounts `/var/lib/vm-bmc-mock` read-write and selects `accounts.json`.
+
 The unified patch combines successful-reset event logs and one-shot boot
 handling with DPF's media identity and explicit media boot actions. Periodic
 power observation, unknown-state handling, configurable firmware inventory,
@@ -40,7 +47,7 @@ The former separate firmware/boot-order/event-log patches and DPF simulator
 copy have been removed. Both x86_64 and aarch64 guest images use the native
 `vm-bmc-virsh` adapter and daemon power protocol.
 
-DPF source inputs from vmctl `3e02290b264c34c56db73a82aeca632aeb782750`
+DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
 records each raw input and its storage path. DANTE's existing BMC recipe
