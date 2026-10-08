@@ -1748,7 +1748,6 @@
         escapeHTML(component.kind),
         component.state === "Disabled" ? "—" : component.kind === "Job" ? "Complete" : `${component.ready} / ${component.desired}`,
         statusBadge(component.state),
-        component.restarts === null ? "Not returned" : component.restarts ? `<span class="text-destructive">${component.restarts}</span>` : "0",
         resourceTitle(component.version, component.age),
         escapeHTML(component.lastEvent)
       ]
@@ -1784,7 +1783,7 @@
         ${metric("Namespaces", countValue(namespaces.length), "Core, REST, data, network, DPF", "", "i-network")}
       </div>
       <div class="resource-grid platform-plane-grid" style="margin-bottom:18px">${planeCards || '<div class="empty-state">No Kubernetes workload records are available.</div>'}</div>
-      ${panel("Component inventory", `${components.length} matching resources`, `${toolbar}${table(["Component / plane", "Namespace", "Kind", "Ready", "State", "Restarts", "Version / age", "Last observation"], rows, "NICo Kubernetes component inventory")}`, `<button class="text-link" data-demo-action="Export Kubernetes state">Export state</button>`)}
+      ${panel("Component inventory", `${components.length} matching resources`, `${toolbar}${table(["Component / plane", "Namespace", "Kind", "Ready", "State", "Version / age", "Last observation"], rows, "NICo Kubernetes component inventory")}`, `<button class="text-link" data-demo-action="Export Kubernetes state">Export state</button>`)}
       <div class="action-note"><strong>State model:</strong> readiness comes from Deployment, StatefulSet, DaemonSet, and Job status, with Pod data used for restart counts. Service reachability, certificates, secrets, Vault seal state, database availability, and DNS checks should be layered on top of workload readiness.</div>`;
   }
 
