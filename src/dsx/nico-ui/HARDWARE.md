@@ -24,6 +24,15 @@ arrow navigation. Record names open a detail drawer; edits and hardware actions
 open a focused dialog with a fixed action bar. Escape closes the active dialog
 and restores focus. Close the dialog before changing sites or resources.
 
+Machine, rack, and tray rows also offer **View summary** in a dedicated column.
+Summaries use grouped label/value cards, with firmware and power first. Rack
+summaries show the distinct firmware versions returned on their components and
+individual component cards linking to tray details. A missing rack-wide version
+stays Not reported even when its components report versions. Rack and tray
+summaries load the canonical detail endpoint and retain the expandable JSON
+response below the cards and operations. Registration summaries describe expected
+hardware without implying that it has been discovered.
+
 Inventory forms group identity and placement fields, with optional credentials
 and advanced settings in expandable sections. Bulk actions and NVLink-domain
 operations are in **More actions**. Destructive confirmations show the affected

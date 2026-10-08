@@ -1202,6 +1202,31 @@ button.resource-card:hover {
 .hardware-properties dt, .hardware-properties dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--border-color-subtle); line-height: 1.6; }
 .hardware-properties dt { padding-right: 18px; color: var(--text-color-secondary); font-weight: 400; }
 .hardware-properties dd { overflow-wrap: anywhere; }
+.button.resource-summary-button { gap: 12px; white-space: nowrap; border-color: color-mix(in srgb, var(--nico-green) 65%, var(--border-color-base)); background: var(--nico-green-soft); font-weight: 650; }
+.button.resource-summary-button:hover { border-color: var(--nico-green); background: color-mix(in srgb, var(--nico-green) 20%, var(--background-color-surface-raised)); }
+.resource-summary { margin-bottom: 24px; }
+.resource-summary-caption { margin: 0 0 14px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; }
+.resource-summary-section { margin: 0 0 18px; padding: 16px 18px; border: 1px solid var(--border-color-base); border-radius: 8px; background: var(--background-color-surface-raised); }
+.resource-summary .resource-summary-section h3, .resource-summary-components > h3 { margin: 0 0 12px; font-size: 13px; font-weight: 650; }
+.resource-summary-highlight { border-color: color-mix(in srgb, var(--nico-green) 45%, var(--border-color-base)); background: color-mix(in srgb, var(--nico-green) 5%, var(--background-color-surface-raised)); }
+.resource-summary-fields, .resource-summary-nested { margin: 0; }
+.resource-summary-fields > div, .resource-summary-nested > div { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(0, 1.4fr); gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--border-color-subtle); font-size: 13px; line-height: 1.6; }
+.resource-summary-fields > div:last-child, .resource-summary-nested > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.resource-summary-fields dt, .resource-summary-nested dt { color: var(--text-color-secondary); overflow-wrap: anywhere; }
+.resource-summary-fields dd, .resource-summary-nested dd { min-width: 0; margin: 0; font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; }
+.resource-summary-highlight .resource-summary-firmware dd { font-family: var(--font-mono, monospace); font-size: 17px; font-weight: 650; }
+.resource-summary-highlight .hardware-muted { font-family: inherit; font-size: 13px; font-weight: 400; }
+.resource-summary-values { margin: 0; padding-left: 18px; }
+.resource-summary-nested > div { grid-template-columns: minmax(65px, .7fr) minmax(0, 1fr); gap: 8px; font-size: 12px; padding: 4px 0; }
+.resource-summary-components { margin: 24px 0; }
+.resource-summary-components > h3 span { margin-left: 8px; color: var(--text-color-secondary); font-size: 11px; font-weight: 400; }
+.resource-summary-component { margin: 12px 0; padding: 16px; border: 1px solid var(--border-color-base); border-radius: 8px; }
+.resource-summary-component > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.resource-summary-component .resource-summary-section { padding: 0; border: 0; margin: 0 0 12px; background: transparent; }
+@media (max-width: 480px) {
+  .resource-summary-section, .resource-summary-component { padding: 12px; }
+  .resource-summary-fields > div { grid-template-columns: 1fr; gap: 3px; }
+}
 .hardware-labels { display: flex; flex-wrap: wrap; gap: 5px; }
 .hardware-labels span { padding: 2px 6px; border: 1px solid var(--border-color-base); border-radius: 3px; font-size: 11px; }
 .hardware-json { max-height: 360px; overflow: auto; margin: 10px 0 0; padding: 16px; border: 1px solid var(--border-color-subtle); border-radius: 4px; background: var(--background-color-surface-sunken); color: var(--text-color-secondary); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
