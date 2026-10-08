@@ -8,3 +8,12 @@ sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8
 @xterm/addon-fit 0.11.0
 https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz
 sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==
+
+Kubernetes logo (unmodified), revision 0887d3330e9bb0489dac763160f2ca27702e7729
+https://raw.githubusercontent.com/kubernetes/kubernetes/0887d3330e9bb0489dac763160f2ca27702e7729/logo/logo.svg
+SHA-256: a8f6c3b81e588eb0eee4b5ae707ad11b16d0c5ce132719871e559eed0e61e6bf
+License: Apache-2.0 OR CC-BY-4.0; distributed under Apache-2.0.
+Logo license declaration: kubernetes-logo-LICENSE
+Full Apache-2.0 license: kubernetes-LICENSE
+The Kubernetes logo is a registered trademark of The Linux Foundation.
+https://www.linuxfoundation.org/trademark-usage/

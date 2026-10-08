@@ -9,14 +9,35 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   nicoApi,
 }) => {
   await openMockNICo(page, nicoApi);
+  const logoResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/vendor/kubernetes-logo.svg"),
+  );
   await page
     .getByRole("button", { name: "Software stack", exact: true })
     .click();
   await expect(page).toHaveURL(/#provider\/software-stack/);
   const stage = page.getByRole("group", { name: /Interactive software stack/ });
   const scene = page.locator("#stack-scene");
-  await expect(page.locator(".stack-layer")).toHaveCount(3);
-  await expect(page.locator(".stack-card")).toHaveCount(3);
+  await expect(page.locator(".stack-layer")).toHaveCount(4);
+  await expect(page.locator(".stack-card")).toHaveCount(4);
+  const logo = await logoResponse;
+  expect(logo.ok()).toBe(true);
+  expect(logo.headers()["content-type"]).toContain("image/svg+xml");
+  const kubernetes = page.locator('.stack-layer[data-l="3"]');
+  const cubes = kubernetes.locator(".stack-block");
+  await expect(cubes).toHaveCount(6);
+  await expect(cubes.locator(".stack-face")).toHaveCount(18);
+  await expect(cubes.locator("image")).toHaveCount(6);
+  const icon = cubes.first().locator("image");
+  await expect(icon).toBeVisible();
+  const iconBounds = await icon.boundingBox();
+  const vmaasBounds = await scene.getByText("VMaaS", { exact: true }).boundingBox();
+  expect(iconBounds.y + iconBounds.height).toBeLessThan(vmaasBounds.y);
+  const marker = kubernetes.locator(".stack-icon").first();
+  const initialMarker = await marker.getAttribute("transform");
+  await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
+    "Deploy Kubernetes clusters on VMaaS virtual machines with NVIDIA Kubernetes Engine.",
+  );
   const simulation = page.locator('.stack-layer[data-l="0"]');
   await expect(simulation).toContainText("StratumSim");
   await expect(simulation).toContainText("vmctl");
@@ -25,6 +46,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await stage.focus();
   await page.keyboard.press("ArrowLeft");
   expect(await scene.getAttribute("data-rotation")).not.toBe(initial);
+  expect(await marker.getAttribute("transform")).not.toBe(initialMarker);
   const physical = page.getByRole("button", {
     name: /StratumSim simulation \+ vmctl VMs Simulation infrastructure/,
   });
@@ -33,10 +55,12 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await stage.hover();
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeVisible();
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeHidden();
+  await expect(kubernetes).toBeHidden();
   await page.getByRole("button", { name: "Reset view", exact: true }).click();
   await expect(physical).toHaveAttribute("aria-pressed", "false");
   await expect(scene).toHaveAttribute("data-rotation", initial);
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
+  await expect(kubernetes).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Software stack", exact: true }),
@@ -57,10 +81,10 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./#software-stack");
   const card = page.getByRole("button", {
-    name: /NVIDIA software, unmodified NICo and RMS/,
+    name: /Kubernetes on VMaaS NVIDIA Kubernetes Engine/,
   });
   await card.focus();
-  await expect(page.locator('.stack-layer[data-l="1"]')).toBeVisible();
+  await expect(page.locator('.stack-layer[data-l="3"]')).toBeVisible();
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(card).toHaveAttribute("aria-pressed", "true");
@@ -111,7 +135,7 @@ test("mouse-wheel zoom is bounded, follows rotation, and resets", async ({
   await expect(firstFace).toHaveAttribute("points", points);
 });
 
-test("solid tops remain visible across the supported rotation range", async ({
+test("focused solid tops remain visible across the supported rotation range", async ({
   page,
   nicoApi,
 }) => {
@@ -128,14 +152,15 @@ test("solid tops remain visible across the supported rotation range", async ({
     [62, 45],
   ]) {
     await page.getByRole("button", { name: "Reset view", exact: true }).click();
+    // Isolate this plane: the NKE cubes on VMaaS naturally obscure its surface.
+    // Check that each cloud-service solid paints its own top.
+    await page.locator('.stack-card[data-l="2"]').click();
+    await expect(page.locator('.stack-layer[data-l="3"]')).toHaveAttribute("opacity", "0");
     const bounds = await stage.boundingBox();
     const x = bounds.x + bounds.width / 2,
       y = bounds.y + bounds.height / 2;
     await page.mouse.move(x, y);
-    for (const index of [0, 1, 2])
-      await expect(
-        page.locator(`.stack-layer[data-l="${index}"]`),
-      ).toHaveAttribute("opacity", "1");
+    await expect(page.locator('.stack-layer[data-l="2"]')).toHaveAttribute("opacity", "1");
     await page.mouse.down();
     await page.mouse.move(x + (45 - rz) / 0.3, y + (62 - rx) / 0.2, {
       steps: 8,
@@ -187,7 +212,7 @@ test("hover centers and enlarges a layer, then restores the overview", async ({
   await expect(other).toHaveAttribute("opacity", "0");
   const focused = await layer.boundingBox();
   const viewport = await stage.boundingBox();
-  // Three planes already fill more of the stage; focus zoom is capped to fit.
+  // Focus zoom is capped to fit the selected plane within the stage.
   expect(focused.width).toBeGreaterThan(original.width * 1.05);
   expect(
     Math.abs(focused.x + focused.width / 2 - viewport.x - viewport.width / 2),
