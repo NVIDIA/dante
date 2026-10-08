@@ -71,6 +71,7 @@ the corresponding `artifact-registry`, `artifact-publish`, and `artifact-tag` se
 | `image_registry.repository` | Empty | Shared registry namespace for immutable VM artifacts; an empty base namespace keeps builds local. Per-container image overrides do not select a VM artifact namespace. |
 | `image_registry.artifact_publish` | `false` | Enables publishing missing VM artifacts after successful builds and publishing verified local entries. The global value is inherited unless a task explicitly overrides it, including `false`. Without publication, builds can consume the shared cache and build missing artifacts locally. |
 | `image_registry.artifact_tag` | Empty | Bundle tag appended to each VM artifact's exact build-input tag. Inherits the global value; supports periods and the publisher's long-tag encoding. Requires a repository and `artifact_publish: false`. Empty selects the canonical input-addressed cache. |
+| `image_registry.vm_images` | Empty | Complete map of `host-blank`, `host-os`, `dpu-target`, `dpu-os`, `fabric`, and `bmc-arm64` to immutable OCI `repository@sha256:digest` references. Inherits the global map. The bundle configurator selects these only for the matching NICo source profile; the current six-disk catalog requires ARM64. An incomplete or unpinned selection is rejected. |
 
 For example, enable publication to the selected NGC team:
 

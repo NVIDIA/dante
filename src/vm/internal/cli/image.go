@@ -85,7 +85,10 @@ func parseImageBuildArguments(raw []string) (map[string]string, error) {
 	return arguments, nil
 }
 
-func (c *CLI) imagesList(ctx context.Context, args []string, quiet bool, commandName string) int {
+func (c *CLI) imagesList(ctx context.Context, args []string, quiet, asJSON bool, commandName string) int {
+	if quiet && asJSON {
+		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "--quiet and --json cannot be combined"})
+	}
 	if len(args) != 0 {
 		return c.usageFail(unexpectedArguments(commandName, args, commandName+" [-q]"))
 	}
@@ -98,6 +101,9 @@ func (c *CLI) imagesList(ctx context.Context, args []string, quiet bool, command
 		return c.fail(err)
 	}
 	images := response.Images
+	if asJSON {
+		return c.writeJSON(images)
+	}
 	if quiet {
 		for _, image := range images {
 			c.printStdout(image.Hash)

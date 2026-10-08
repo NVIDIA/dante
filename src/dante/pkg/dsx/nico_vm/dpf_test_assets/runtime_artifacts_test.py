@@ -35,6 +35,22 @@ class RuntimeArtifactsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 artifacts.main('check', runtime)
 
+    def test_receipt_covers_cni_archive_and_additional_boot_media(self):
+        for changed in ('cni/cni-image.tar.gz', 'boot-artifacts/aarch64/additional.efi'):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as temporary:
+                runtime = Path(temporary)
+                for name in (*artifacts.REQUIRED, 'boot-artifacts/aarch64/additional.efi'):
+                    path = runtime / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b'complete built artifact')
+                artifacts.main('record', runtime)
+                receipt = json.loads((runtime / 'runtime-artifacts.json').read_text())
+                self.assertIn(changed, receipt['sha256'])
+                artifacts.main('check', runtime)
+                (runtime / changed).write_bytes(b'truncated')
+                with self.assertRaises(ValueError):
+                    artifacts.main('check', runtime)
+
     def test_rearm_preserves_artifacts_and_rejects_unsafe_state(self):
         with tempfile.TemporaryDirectory() as temporary:
             runtime = Path(temporary)

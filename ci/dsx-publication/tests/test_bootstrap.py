@@ -85,6 +85,16 @@ install_docker
         self.assertIn("usermod -aG docker builder", result.stdout)
         self.assertIn("setfacl -m u:builder:rw /var/run/docker.sock", result.stdout)
 
+    def test_arm64_vm_images_install_packer_and_system_emulators(self):
+        result = self.shell("install-prerequisites.sh", """
+install_packages() { printf '%s\\n' "$@"; }
+install_packer() { printf 'pinned-packer\\n'; }
+install_vmctl_tools
+""", env={"host_arch": "arm64", "mode": "vm-images"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue({"pinned-packer", "qemu-utils", "qemu-system-arm", "qemu-system-x86",
+                         "libc6-dev-arm64-cross"} <= set(result.stdout.splitlines()))
+
     def test_conflicting_runtime_fails_before_mutation(self):
         result = self.shell("install-prerequisites.sh", """
 command() { [[ "$*" == '-v docker' ]] && return 1; builtin command "$@"; }

@@ -96,6 +96,13 @@ interfaces before Stratum sends discovery. Machine keys stay in a private PVC;
 only the CA is mounted from the Core Secret. Administrative credentials are
 short-lived and revoked when the task exits.
 
+When a simulator exposes additional rack protocols, the bridge route JSON can
+also contain `ssh_routes` and `nmxc_routes`. They use the same source-address to
+upstream-host/port mapping as `routes`, with listeners on TCP 22 and 9370 and
+health endpoints on 8090 and 8091. These optional routes use a 300-second idle
+timeout and the configured connection limit. The simulator must provide those
+services; adding routes alone does not implement SSH or NMX-C behavior.
+
 Progress logs show the phase, host-source ownership count, and successful Scout
 registrations. The task has a bounded deadline; a timeout is a failure with
 retained evidence, not a success. Look at the site selected in NICo UI after

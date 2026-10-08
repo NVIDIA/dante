@@ -20,6 +20,16 @@ VMCTL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(VMCTL)
 MEDIA_TYPE = "application/vnd.nvidia.dante.bundle.v1+json"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+VM_IMAGE_NAMES = {"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
+RUNTIME_INPUTS = {"nico-dpf-pxe-static": 32, "nico-dpf-pxe-artifacts": 32, "nico-dpf-ovs-cni": 64}
+RUNTIME_PAYLOAD = "nico-vm-runtime-payload"
+RUNTIME_FILES = {
+    *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "installer-media", "oci-append")),
+    *("boot-artifacts/" + name for name in ("firmware-installer", "host-firmware-installer", "nico-local-tftpd", "dpu-installer-template.img")),
+    *("install-images/" + name + "/" + field for name in ("dpu", "host") for field in ("top-hash", "layer-sha256")),
+    *("cni/" + name for name in ("cni-image.id", "cni-image.ref", "cni-image.tar.gz")),
+    "runtime-inputs.json",
+}
 
 
 def write_json(path, value):
@@ -35,7 +45,7 @@ def identity(repository, tag, source_sha, tooling_sha):
     for commit in (source_sha, tooling_sha):
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise ValueError("Source and workflow tooling must be pinned to full commit IDs")
-    return {"schema_version": 1, "repository": repository, "tag": tag,
+    return {"schema_version": 2, "repository": repository, "tag": tag,
             "publisher_commit": source_sha, "tooling_commit": tooling_sha}
 
 
@@ -101,14 +111,21 @@ def validate_component(data, expected, tag_field="bundle_tag"):
         raise ValueError("Component is incomplete or belongs to different bundle inputs")
 
 
-def verify_reference(registry, repository, entry):
+def reference_identity(repository, entry):
+    if not isinstance(entry.get("reference"), str):
+        raise ValueError("Bundle component has no registry reference")
     reference = entry["reference"].removeprefix("oci://")
     suffix = reference.removeprefix(repository + "/")
     if (not reference.startswith(repository + "/") or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", suffix)):
         raise ValueError("Bundle reference escaped the selected NGC repository")
     expected_digest = entry.get("digest", "")
-    if not DIGEST.fullmatch(expected_digest):
+    if not isinstance(expected_digest, str) or not DIGEST.fullmatch(expected_digest):
         raise ValueError(f"Bundle component has no verified digest: {reference}")
+    return reference, expected_digest
+
+
+def verify_reference(registry, repository, entry):
+    reference, expected_digest = reference_identity(repository, entry)
     digest = registry.resolve(reference)
     if not digest or not DIGEST.fullmatch(digest) or expected_digest != digest:
         raise ValueError(f"Bundle component is missing or its digest changed: {reference}")
@@ -128,6 +145,107 @@ def stable_metadata(value):
     return value
 
 
+def validate_vm_catalog(data):
+    """Require the whole published disk/runtime catalog, independently of cache hits."""
+    images, runtime, cache = (data.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache"))
+    for entry in [*images, *runtime, *cache]:
+        reference_identity(data["repository"], entry)
+    if len(images) != len(VM_IMAGE_NAMES) or {entry.get("name") for entry in images} != VM_IMAGE_NAMES:
+        raise ValueError("Bundle requires all six unique provisioned VM images")
+    for entry in images:
+        if (entry.get("architecture") != "arm64" or not DIGEST.fullmatch(entry.get("vm_hash", ""))
+                or not DIGEST.fullmatch(entry.get("build_input", {}).get("hash", ""))):
+            raise ValueError("VM image has invalid architecture or build provenance")
+        if entry.get("input_key") != VMCTL.key_hex(entry["build_input"]["hash"]):
+            raise ValueError("VM image input key differs from its build provenance")
+        expected = data["repository"] + "/nico-vm-" + entry["name"] + ":" + VMCTL.TAGS.image_tag("v1", data["tag"])
+        if entry.get("reference") != expected:
+            raise ValueError("VM image reference does not match its bundle catalog identity")
+        reference_identity(data["repository"], {"reference": entry.get("cache_reference"), "digest": entry.get("cache_digest")})
+    expected_runtime = set(RUNTIME_INPUTS) | {RUNTIME_PAYLOAD}
+    if len(runtime) != len(expected_runtime) or {entry.get("key") for entry in runtime} != expected_runtime:
+        raise ValueError("Bundle requires the complete PXE, CNI and runtime payload catalog")
+    profile = data.get("vm_profile", {})
+    if not re.fullmatch(r"[0-9a-f]{40}", profile.get("nico_source_revision", "")):
+        raise ValueError("VM runtime requires an immutable NICo source revision")
+    selections = profile.get("runtime_image_registry", {})
+    if set(selections) != set(RUNTIME_INPUTS):
+        raise ValueError("VM runtime requires exact raw PXE and CNI registry selections")
+    for entry in runtime:
+        key = entry["key"]
+        if key == RUNTIME_PAYLOAD:
+            files = entry.get("files", {})
+            if (entry.get("kind") != "directory" or not isinstance(files, dict) or not RUNTIME_FILES.issubset(files)
+                    or any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in files.values())
+                    or any(name not in RUNTIME_FILES and (not name.startswith("boot-artifacts/")
+                           or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", name)
+                           or any(part in (".", "..") for part in name.split("/"))) for name in files)):
+                raise ValueError("VM runtime payload has no verified files")
+            continue
+        selection = selections[key]
+        if (entry.get("kind") != "container" or entry.get("platform") != "linux/arm64"
+                or not re.fullmatch(r"[0-9a-f]{%d}" % RUNTIME_INPUTS[key], entry.get("input_key", ""))
+                or selection.get("repository") != data["repository"]
+                or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", selection.get("path", ""))
+                or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", selection.get("tag", ""))):
+            raise ValueError("VM runtime cache selection has invalid input provenance")
+        expected = selection["repository"] + "/" + selection["path"] + ":" + selection["tag"] + "-inputs" + entry["input_key"]
+        if entry.get("reference") != expected or len(expected.rsplit(":", 1)[1]) > 128:
+            raise ValueError("VM runtime raw selection does not resolve to its recorded artifact")
+    if not cache:
+        raise ValueError("Bundle requires the provisioned VM image cache catalog")
+    for entry in cache:
+        key = VMCTL.key_hex(entry.get("input_key", ""))
+        expected = data["repository"] + "/vmctl-images:" + VMCTL.TAGS.image_tag("inputs-" + key, data["tag"])
+        if entry.get("reference") != expected:
+            raise ValueError("VM image cache alias does not match its input identity")
+    indexed = {VMCTL.key_hex(entry["input_key"]): entry for entry in cache}
+    if len(indexed) != len(cache):
+        raise ValueError("VM image cache has duplicate input identities")
+    for image in images:
+        cached = indexed.get(image["input_key"], {})
+        if (cached.get("reference") != image["cache_reference"] or cached.get("digest") != image["cache_digest"]
+                or cached.get("vm_hash") != image["vm_hash"]):
+            raise ValueError("VM image is missing its verified input-addressed cache artifact")
+
+
+def manifest_fields(data):
+    if data.get("schema_version") not in (1, 2) or data.get("complete") is not True:
+        raise ValueError("Bundle is incomplete or has an unsupported schema")
+    fields = ["images", "charts", "vmctl"]
+    if data["schema_version"] == 2:
+        validate_vm_catalog(data)
+        fields.extend(("vm_images", "vm_runtime", "vm_image_cache"))
+    for field in fields:
+        if not data.get(field):
+            raise ValueError(f"Bundle has no {field}")
+    return fields
+
+
+def verify_vm_image_cache(registry, repository, entry):
+    if "cache_reference" in entry:
+        verify_reference(registry, repository, {"reference": entry["cache_reference"], "digest": entry["cache_digest"]})
+
+
+def validate_publisher(source):
+    required = ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
+                "src/dante/scripts/build_dsx_bundle/main.go", "ci/vmctl-artifacts/build-arm64.sh",
+                "ci/vmctl-artifacts/prepare-sources.py", "ci/dsx-publication/publisher-capabilities.json")
+    for file in required:
+        if not (source / file).is_file():
+            raise ValueError(f"Selected publisher source does not support the full schema2 bundle: missing {file}")
+    capability = json.loads((source / required[-1]).read_text())
+    if (capability.get("schema_version") != 1 or 2 not in capability.get("bundle_schema_versions", [])
+            or set(capability.get("vm_image_catalog", [])) != VM_IMAGE_NAMES
+            or capability.get("runtime_cache_publication") is not True):
+        raise ValueError("Selected publisher source does not support the full schema2 VM/runtime bundle")
+    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache")),
+                         ("src/dante/pkg/dsx/imagecache/types/config.go", ("vm_images",))):
+        path = source / file
+        if not path.is_file() or any('yaml:"' + field not in path.read_text() for field in fields):
+            raise ValueError(f"Selected publisher source lacks full bundle build/consumption capabilities: {file}")
+
+
 def assemble(root, expected, registry):
     images = single_report(root, "dsx-bundle-images-*/bundle-images.json")
     charts = single_report(root, "dsx-bundle-charts-*/bundle-charts.json")
@@ -140,36 +258,31 @@ def assemble(root, expected, registry):
         vmctl_reports.append(component)
     for component, tag_field in ((images, "bundle_tag"), (charts, "tag")):
         validate_component(component, expected, tag_field)
-    runtime = single_report(root, "dsx-bundle-images-*/build-bundle.json")
-    validate_component(runtime, expected)
-    if runtime.get("planned") is not False or runtime.get("error") or runtime.get("completed_tasks") != [
-            "build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"]:
-        raise ValueError("Full VM runtime build and publication must finish before completing a bundle")
-    publication = runtime.get("vm_publication") or {}
-    runtime_artifacts = publication.get("artifacts", [])
-    required = {
-        ("images", "nico-local-dpf/host"), ("images", "nico-local-dpf/host-os"),
-        ("images", "nico-local-dpf/dpu-os"), ("images", "nico-local-dpf/dpu-target"),
-        ("images", "nico-local-dpf/fabric:latest"), ("images", "nico-local/bmc-aarch64"),
-        ("runtime", "nico-dpf"), ("charts", "nico-local-dpu-hardware"), ("containers", "pxe"), ("containers", "pxe-static"), ("containers", "cni"),
-    }
-    required.update(("devices", f"{kind}-{number}") for kind in ("mlx5nic", "board-power") for number in (1, 2, 3))
-    present = {(item.get("kind"), item.get("name")) for item in runtime_artifacts}
-    if publication.get("complete") is not True or not required.issubset(present):
-        raise ValueError("VM runtime publication is incomplete: " + repr(sorted(required - present)))
-    if len(present) != len(runtime_artifacts):
-        raise ValueError("VM runtime publication contains duplicate logical artifacts")
+    vm = single_report(root, "dsx-bundle-images-*/vm-images.json")
+    validate_component(vm, expected)
+    vm_profile = {"nico_source_revision": vm.get("nico_source_revision", ""),
+                  "runtime_image_registry": vm.get("runtime_image_registry", {})}
+    vm_data = dict(expected, vm_profile=vm_profile, **{field: vm.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache")})
+    validate_vm_catalog(vm_data)
+    base_profiles = [profile for profile in images["profiles"] if profile.get("name", profile.get("id")) in ("base", "publication-01")]
+    if len(base_profiles) != 1 or base_profiles[0].get("source_revisions", {}).get("nico") != vm_profile["nico_source_revision"]:
+        raise ValueError("VM runtime source does not match the base publication profile")
     result = dict(expected, complete=True, images=[], charts=[], vmctl=[], profiles=stable_metadata(images["profiles"]),
+                  vm_profile=stable_metadata(vm_profile), vm_images=[], vm_runtime=[], vm_image_cache=[],
                   excluded={"vmctl": [json.loads(item) for item in sorted({json.dumps(item, sort_keys=True)
-                                        for report in vmctl_reports for item in report.get("excluded", [])})],
+                                        for report in vmctl_reports for item in report.get("excluded", [])
+                                        if not isinstance(item, dict) or item.get("kind") != "provisioned-vm-disks"})],
                             "images": ["generated-pxe"]})
     artifacts = [entry for report in vmctl_reports for entry in report["artifacts"]]
-    for name, entries in (("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts), ("vm_runtime", runtime_artifacts)):
+    for name, entries in (("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts),
+                          *((field, vm_data[field]) for field in ("vm_images", "vm_runtime", "vm_image_cache"))):
         if not entries:
             raise ValueError(f"Bundle component has no {name}")
         verified = {}
         for item in entries:
             entry = stable_metadata(verify_reference(registry, expected["repository"], item))
+            if name == "vm_images":
+                verify_vm_image_cache(registry, expected["repository"], entry)
             previous = verified.get(entry["reference"])
             if previous and previous["digest"] != entry["digest"]:
                 raise ValueError("Bundle reports disagree about an artifact digest")
@@ -195,23 +308,20 @@ def main():
     if args.command == "fetch":
         VMCTL.validate(args.repository, args.tag)
         data = registry.fetch_bundle(args.repository + "/dsx-bundles:" + args.tag)
-        if data.get("schema_version") != 1 or data.get("complete") is not True or data.get("repository") != args.repository or data.get("tag") != args.tag:
+        if data.get("repository") != args.repository or data.get("tag") != args.tag:
             raise ValueError("Bundle is incomplete or does not match the requested identity")
-        for field in ("images", "charts", "vmctl", *(["vm_runtime"] if "vm_runtime" in data else [])):
-            if not data.get(field):
-                raise ValueError(f"Bundle has no {field}")
+        for field in manifest_fields(data):
             for entry in data[field]:
                 verify_reference(registry, args.repository, entry)
+                if field == "vm_images":
+                    verify_vm_image_cache(registry, args.repository, entry)
         write_json(args.output, data)
         return
     expected = identity(args.repository, args.tag, args.source_sha, args.tooling_sha)
     output = Path(args.output)
     if args.command == "reserve":
         source = Path(args.source)
-        for file in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
-                     "ci/vmctl-artifacts/build-arm64.sh", "ci/vmctl-artifacts/prepare-sources.py"):
-            if not (source / file).is_file():
-                raise ValueError(f"Selected publisher source does not support this bundle: missing {file}")
+        validate_publisher(source)
         timeout = os.environ.get("DSX_TIMEOUT", "600")
         if not re.fullmatch(r"[1-9][0-9]{0,3}", timeout) or not 1 <= int(timeout) <= 1440:
             raise ValueError("timeout_minutes must be an integer from 1 to 1440")

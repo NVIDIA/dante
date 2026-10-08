@@ -32,6 +32,14 @@ def replace_checked(path, old, new, count=1):
     path.write_text(text.replace(old, new))
 
 
+def configure_service_verifier(example):
+    """Verify the published service tag and the optional DPU agent override."""
+    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
+                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
+                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
+    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
+
+
 def configure_external_fmds_verifier(example, adapter):
     """Adapt only a copied verifier to the NICo external-update metric contract."""
     replace_checked(example/"verify-dpf.sh", '''  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
@@ -92,6 +100,48 @@ def configure_device_modules(source):
             rewritten = content.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm")
             if rewritten != content:
                 path.write_bytes(rewritten)
+
+
+def configure_image_build_acceleration(source):
+    """Parameterize verified copied recipes while preserving deployment defaults."""
+    recipes = ["library/network/tor/" + arch + "/build" for arch in ("amd64", "arm64")]
+    recipes += ["examples/nico-local-dpf/" + name for name in ("fabric", "host-os")]
+    variables = '''
+variable "vm_accelerator" {
+  type = string
+  default = "kvm"
+  validation {
+    condition = contains(["kvm", "tcg"], var.vm_accelerator)
+    error_message = "VM accelerator must be kvm or tcg."
+  }
+}
+variable "vm_cpu_model" {
+  type = string
+  default = "host"
+}
+'''
+    for directory in recipes:
+        recipe = source / directory / "Image.pkr.hcl"
+        text = recipe.read_text()
+        for key, literal, variable in (("accelerator", "kvm", "vm_accelerator"),
+                                       ("cpu_model", "host", "vm_cpu_model")):
+            text, count = re.subn(r'(?m)^([ \t]*' + key + r'[ \t]*=[ \t]*)"' + literal + r'"[ \t]*$',
+                                 r'\g<1>var.' + variable, text)
+            if count != 1 or re.search(r'variable\s+"' + variable + '"', text):
+                raise ValueError("VM image accelerator recipe contract changed: " + str(recipe))
+        recipe.write_text(text + variables)
+    recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64")]
+    recipes += ["library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"]
+    for directory in recipes:
+        recipe = source / directory / "Image.pkr.hcl"
+        text = recipe.read_text()
+        accelerator = "nico_local_x86_accelerator" if directory == "examples/nico-local/bmc" else "vm_accelerator"
+        condition = 'var.' + accelerator + ' == "tcg"'
+        text, count = re.subn(r'(?m)^([ \t]*ssh_timeout[ \t]*=[ \t]*)("[0-9]+m")([ \t]*)$',
+                             r'\g<1>' + condition + r' ? "60m" : \g<2>\g<3>\n  shutdown_timeout = ' + condition + ' ? "20m" : "5m"', text)
+        if count != 1:
+            raise ValueError("VM image SSH timeout recipe contract changed: " + str(recipe))
+        recipe.write_text(text)
 
 
 def write_phase_helpers(example, adapter):
@@ -471,11 +521,9 @@ def prepare(runtime, snapshot, config):
     verifier = example/"verify.sh"
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
-    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
-                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
-                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
-    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
+    configure_service_verifier(example)
     configure_external_fmds_verifier(example, source/"dante")
+    configure_image_build_acceleration(source)
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")
     cache_module = importlib.util.module_from_spec(cache_spec)
     cache_spec.loader.exec_module(cache_module)
