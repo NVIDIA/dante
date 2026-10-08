@@ -52,6 +52,16 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	if _, err := dante_ssh.RunCommandStreamingInput(ssh, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF example: %w", err)
 	}
+	req.ServiceChartVersions = map[string]string{}
+	for _, name := range []string{"nico-dpu-agent", "nico-dhcp-server", "nico-fmds", "nico-otelcol"} {
+		reference, version, err := t.conf.ChartRegistry.Resolve(name, req.ChartVersion)
+		if err != nil {
+			return err
+		}
+		if reference != "" {
+			req.ServiceChartVersions[name] = version
+		}
+	}
 	config, err := json.Marshal(req)
 	if err != nil {
 		return err
@@ -122,6 +132,7 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 }
 
 type prepareConfig struct {
+	ServiceChartVersions  map[string]string       `json:"service_chart_versions,omitempty"`
 	ServiceImageTag       string                  `json:"service_image_tag"`
 	BMC                   nico_vm.BMCSourceConfig `json:"bmc"`
 	WorkingDirectory      string                  `json:"working_directory"`
