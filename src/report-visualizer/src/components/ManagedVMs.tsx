@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./ManagedVMs.css";
 import ManagedVMInventory from "./ManagedVMInventory";
+import type { PowerOperation } from "./ManagedVMInventory";
 
 type Job = {
   registrationAttempted?: boolean;
@@ -25,6 +26,8 @@ type Job = {
 type Snapshot = {
   enabled: boolean;
   creationEnabled?: boolean;
+  powerEnabled?: boolean;
+  powerOperations?: PowerOperation[];
   active?: boolean;
   csrfToken?: string;
   jobs: Job[];
@@ -164,7 +167,7 @@ export default function ManagedVMs() {
           <p className="managed-eyebrow">DANTE · NICo development lab</p>
           <h1>Managed VMs</h1>
           <p>
-            View every VM in this workspace.
+            View and manage the VMs in this workspace.
           </p>
         </div>
         <div className="managed-links">
@@ -189,8 +192,8 @@ export default function ManagedVMs() {
         </div>
       ) : (
         <>
-          <ManagedVMInventory />
-          {snapshot.creationEnabled === false && <p className="managed-panel">This workspace has a fixed VM topology. Use NICo or LaunchLayer to provision its available hosts.</p>}
+          <ManagedVMInventory enabled={snapshot.powerEnabled} token={snapshot.csrfToken} creationActive={snapshot.active} operations={snapshot.powerOperations} />
+          {snapshot.creationEnabled === false && <p className="managed-panel">Host creation is not configured for this workspace.{snapshot.powerEnabled ? " Use the power controls above to manage existing VMs." : ""}</p>}
           <div className="managed-grid">
           {snapshot.creationEnabled !== false && <form className="managed-panel managed-form" onSubmit={create}>
             <h2>Create managed VM</h2>

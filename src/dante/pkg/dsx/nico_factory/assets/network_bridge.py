@@ -13,9 +13,9 @@ import time
 from pathlib import Path
 
 
-def read_routes(path):
+def read_routes(path, field="routes"):
     document = json.loads(Path(path).read_text())
-    raw = document.get("routes")
+    raw = document.get(field)
     if not isinstance(raw, dict) or not raw:
         raise ValueError("route map requires a nonempty routes object")
     routes = {}
@@ -197,12 +197,22 @@ async def main(args):
     stop = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-    await bridge.start()
-    print(f"Fleet TCP bridge ready: {len(bridge.routes)} routes, limit {bridge.max_connections}", flush=True)
+    extra_bridges = []
+    document = json.loads(Path(args.routes).read_text())
     try:
+        for field, port, health_port in [("ssh_routes", 22, 8090), ("nmxc_routes", 9370, 8091)]:
+            if document.get(field):
+                extra = FleetBridge(read_routes(args.routes, field), port=port, health_port=health_port,
+                                    max_connections=args.max_connections, idle_timeout=300)
+                extra_bridges.append(extra)
+                await extra.start()
+        await bridge.start()
+        print(f"Fleet TCP bridge ready: {len(bridge.routes)} routes, limit {bridge.max_connections}", flush=True)
         await stop.wait()
     finally:
         await bridge.close()
+        for extra in extra_bridges:
+            await extra.close()
 
 
 if __name__ == "__main__":

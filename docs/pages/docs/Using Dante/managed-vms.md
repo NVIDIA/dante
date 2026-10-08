@@ -14,7 +14,7 @@ or Ready NICo machine.
 
 For a fixed VM topology, set `inventory_only: true` under
 `global.visualizer.managed_vms`. Inventory and NICo associations remain visible;
-create and resume requests return HTTP 405. Use NICo or LaunchLayer to provision
+create and creation-job retry requests return HTTP 405. Use NICo or LaunchLayer to provision
 an existing available host. This option does not resize or create VM groups.
 
 ```yaml
@@ -44,6 +44,7 @@ configured for that site. Keep lab credentials on the server.
 | --- | --- | --- |
 | `enabled` | `false` | Enable the Managed VMs handler |
 | `inventory_only` | `false` | Display inventory while disabling launcher creation and resume |
+| `power_enabled` | `false` | Enable start, stop, restart, pause and resume for existing VMs, independently of creation |
 | `working_directory` | Required | Absolute lab directory containing `bin/vm` |
 | `runtime_directory` | Required | Absolute `XDG_RUNTIME_DIR` for the VM runtime |
 | `expected_machine_file` | Required | Absolute expected-machine JSON path with site identity |
@@ -52,3 +53,27 @@ configured for that site. Keep lab credentials on the server.
 Creation mode additionally requires the launcher manifest, NICo helper command,
 CLI image and credentials configuration. Existing creation-mode configurations
 keep their behavior when `inventory_only` is omitted.
+
+## Power controls
+
+Set `power_enabled: true` to manage existing VMs, including restored VMs that have
+no launcher job. This can be combined with `inventory_only: true`. It does not
+enable VM creation or change NICo allocation. Stop, restart and pause interrupt
+the selected VM and dependent services; the page asks for confirmation.
+
+The page offers actions for the last observed runtime state and disables them
+when inventory cannot be refreshed. Each request rechecks the VM's exact ID,
+name and allowed state against the configured daemon. It does not depend on
+NICo being reachable. Power changes are rejected in dry-run mode.
+
+`POST /api/managed-vms/actions` accepts JSON with `machineId`, `name` and `action`
+(`start`, `stop`, `restart`, `pause` or `resume`). It requires the same origin and
+the `X-Dante-VM-Token` returned by `GET /api/managed-vms`. A successful submission
+returns HTTP 202; poll `powerOperations` from the GET response for completion.
+Duplicate actions for the same VM and concurrent creation are rejected. Runtime
+state is refreshed after completion; acceptance alone does not prove it changed.
+
+The latest operation for each VM is saved in `jobs_directory/power-operations.json`.
+Interrupted operations are reported as failed after DANTE restarts and are never
+replayed automatically. Keep the development console on a trusted interface or
+authenticated SSH tunnel; the origin token is not a user authentication system.

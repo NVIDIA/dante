@@ -216,6 +216,45 @@ test("fixed topology exposes inventory without VM creation", async ({ page }) =>
   await page.route("**/api/managed-vms/inventory", route => route.fulfill({ json: { observedAt: new Date().toISOString(), machines: [{ id: "host", name: "nico-local-dpf-host-1", role: "host", state: "running", cpus: 2, memoryMiB: 8192, architecture: "aarch64" }] } }));
   await page.goto("/#managed-vms");
   await expect(page.getByRole("table", { name: "Managed VM inventory" })).toContainText("nico-local-dpf-host-1");
-  await expect(page.getByText("This workspace has a fixed VM topology.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Host creation is not configured for this workspace.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create managed VM", exact: true })).toHaveCount(0);
+});
+
+test("restored VMs have power controls without launcher jobs", async ({ page }) => {
+  let request: Record<string, unknown> | null = null;
+  await page.route("**/api/managed-vms", route => route.fulfill({ json: {
+    enabled: true, creationEnabled: false, powerEnabled: true, csrfToken: "power-token", jobs: [], powerOperations: [],
+  } }));
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({ json: {
+    observedAt: new Date().toISOString(), machines: [{ id: "restored-id", name: "restored-host", role: "host", state: "running", cpus: 2, memoryMiB: 8192, architecture: "aarch64" }],
+  } }));
+  await page.route("**/api/managed-vms/actions", async route => {
+    request = route.request().postDataJSON();
+    expect(route.request().headers()["x-dante-vm-token"]).toBe("power-token");
+    await route.fulfill({ status: 202, json: { ...request, status: "running", message: "Waiting for runtime", updatedAt: new Date().toISOString() } });
+  });
+  await page.goto("/#managed-vms");
+  const row = page.getByRole("row").filter({ hasText: "restored-host" });
+  await expect(row.getByRole("button", { name: "Stop restored-host", exact: true })).toBeEnabled();
+  page.once("dialog", dialog => dialog.dismiss());
+  await row.getByRole("button", { name: "Stop restored-host", exact: true }).click();
+  expect(request).toBeNull();
+  page.once("dialog", dialog => dialog.accept());
+  await row.getByRole("button", { name: "Pause restored-host", exact: true }).click();
+  await expect.poll(() => request).toEqual({ machineId: "restored-id", name: "restored-host", action: "pause" });
+  await expect(row.getByRole("status")).toContainText("in progress");
+  await expect(row.getByRole("button", { name: "Pause restored-host", exact: true })).toBeDisabled();
+  await expect(row).toContainText("running");
+  await expect(page.getByText("Outside this launcher", { exact: true })).toHaveCount(0);
+});
+
+test("VM action rejection preserves the observed power state", async ({ page }) => {
+  await page.route("**/api/managed-vms", route => route.fulfill({ json: { enabled: true, creationEnabled: false, powerEnabled: true, csrfToken: "token", jobs: [] } }));
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({ json: { observedAt: new Date().toISOString(), machines: [{ id: "paused-id", name: "paused-host", role: "host", state: "frozen", cpus: 2, memoryMiB: 8192, architecture: "aarch64" }] } }));
+  await page.route("**/api/managed-vms/actions", route => route.fulfill({ status: 409, body: "wait for VM creation to finish before changing power" }));
+  await page.goto("/#managed-vms");
+  await page.getByRole("button", { name: "Resume paused-host", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("wait for VM creation");
+  await expect(page.getByRole("row").filter({ hasText: "paused-host" })).toContainText("frozen");
+  await expect(page.getByRole("button", { name: "Resume paused-host", exact: true })).toBeEnabled();
 });
