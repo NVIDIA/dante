@@ -508,6 +508,10 @@ use these paths and the source path when their own fields are empty.
 
 #### `prepare-nico-dpf`
 
+`prepare-nico-dpf` binds the prepared runtime to the deployment configuration,
+including per-service chart versions selected through `chart_registry`. Run it
+after standalone VM builds and before deploying NICo core.
+
 The DPF topology uses native mlx5 devices with direct ToR uplinks. Preparation
 checks the existing VM daemon and `vm doctor`; `install-nico-vm-prereqs` owns
 runtime installation and host policy. Preparation does not install native QEMU,
