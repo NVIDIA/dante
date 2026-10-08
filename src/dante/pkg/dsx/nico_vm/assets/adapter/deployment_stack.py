@@ -43,6 +43,12 @@ def launch(stack, host_memory):
         raise ValueError("host memory must be zero or at least 4096 MiB")
     result = copy.deepcopy(stack)
     normalize_images(result)
+    # Older prepared bundles captured the adapter's incorrect backend port.
+    # Correct only that legacy runtime value, preserving the artifact receipt.
+    for machine in result["vms"].values():
+        endpoint = machine.get("env", {}).get("NICO_CORE_API", {})
+        if endpoint == {"value": "https://carbide-api.forge.:1079"}:
+            machine["env"]["NICO_CORE_API"] = {"value": "https://carbide-api.forge."}
     if host_memory:
         for number in range(1, 4):
             result["vms"][f"nico-local-dpf-host-{number}"]["memory_mib"] = host_memory

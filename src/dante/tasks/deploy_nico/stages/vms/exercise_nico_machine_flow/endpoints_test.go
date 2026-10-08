@@ -38,9 +38,9 @@ func TestForwardedTokenIssuerHost(t *testing.T) {
 	}{
 		{"managed development issuer", &enabled, "", net.JoinHostPort(host, portText)},
 		{"development override", &enabled, "keycloak.nico-rest:8082", "keycloak.nico-rest:8082"},
-		{"disabled development auth", &disabled, "", nicoKeycloakServiceHost},
-		{"unset development auth", nil, "", nicoKeycloakServiceHost},
-		{"service issuer override", &disabled, "keycloak.nico-rest:8082", "keycloak.nico-rest:8082"},
+		{"disabled development auth matches REST external issuer", &disabled, "", "keycloak.nico-rest:8082"},
+		{"unset development auth matches REST external issuer", nil, "", "keycloak.nico-rest:8082"},
+		{"service issuer override", &disabled, "auth.example:8082", "auth.example:8082"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stage := stage{}

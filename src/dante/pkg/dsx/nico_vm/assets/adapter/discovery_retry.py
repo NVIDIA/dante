@@ -44,6 +44,18 @@ def configure(runtime, seconds):
          json.dumps({'spec': {'template': {'metadata': {'annotations': {
              'dante.nvidia.com/discovery-retry-sha256': digest}}}}}))
     kube('rollout', 'status', 'deployment/nico-api', '-n', 'nico-system', '--timeout=5m')
+    # Existing gRPC clients can remain attached to a terminating API pod whose
+    # admission gate is closed. Wait for its connections to drain before enrolling.
+    deployment = json.loads(kube('get', 'deployment', 'nico-api', '-n', 'nico-system', '-o', 'json'))
+    labels = deployment['spec']['selector']['matchLabels']
+    selector = ','.join(key+'='+value for key,value in sorted(labels.items()))
+    if not selector:
+        raise ValueError('NICo API deployment pod selector is missing')
+    pods = json.loads(kube('get', 'pods', '-n', 'nico-system', '-l', selector, '-o', 'json'))
+    for pod in pods['items']:
+        if pod['metadata'].get('deletionTimestamp'):
+            timeout = pod['spec'].get('terminationGracePeriodSeconds', 30) + 60
+            kube('wait', '--for=delete', 'pod/'+pod['metadata']['name'], '-n', 'nico-system', f'--timeout={timeout}s')
 
 
 if __name__ == '__main__':

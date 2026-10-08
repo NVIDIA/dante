@@ -16,6 +16,8 @@ def load(name):
     return module
 artifacts = load('runtime_artifacts')
 binding = load('bind_deployment')
+sys.modules['runtime_artifacts'] = artifacts
+rearming = load('rearm-runtime')
 
 class RuntimeArtifactsTest(unittest.TestCase):
     def test_missing_and_modified_artifacts_are_rejected(self):
@@ -32,6 +34,40 @@ class RuntimeArtifactsTest(unittest.TestCase):
             (runtime / 'bin/bmc-proxy').write_text('changed')
             with self.assertRaises(ValueError):
                 artifacts.main('check', runtime)
+
+    def test_rearm_preserves_artifacts_and_rejects_unsafe_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary)
+            for name in artifacts.REQUIRED:
+                path = runtime / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('prepared\n')
+            artifacts.main('record', runtime)
+            (runtime / '.dante-owned').write_text(str(runtime))
+            (runtime / 'activated').touch()
+            rearming.rearm(runtime)
+            self.assertTrue((runtime / 'activated').exists())
+            (runtime / 'destroyed').touch()
+            (runtime / 'certificate-lock-owned').touch()
+            with self.assertRaises(ValueError):
+                rearming.rearm(runtime)
+            (runtime / 'certificate-lock-owned').unlink()
+            (runtime / 'backups').symlink_to(runtime / 'bin')
+            with self.assertRaises(ValueError):
+                rearming.rearm(runtime)
+            self.assertTrue((runtime / 'activated').exists())
+            (runtime / 'backups').unlink()
+            (runtime / 'bin/bmc-proxy').write_text('changed')
+            with self.assertRaises(ValueError):
+                rearming.rearm(runtime)
+            self.assertTrue((runtime / 'destroyed').exists())
+            (runtime / 'bin/bmc-proxy').write_text('prepared\n')
+            rearming.rearm(runtime)
+            artifacts.main('check', runtime)
+            self.assertFalse((runtime / 'destroyed').exists())
+            self.assertFalse((runtime / 'activated').exists())
+            self.assertEqual(list((runtime / 'backups').iterdir()), [])
+            rearming.rearm(runtime)
 
     def test_binding_preserves_artifact_identity_and_rejects_mismatch(self):
         with tempfile.TemporaryDirectory() as temporary:
