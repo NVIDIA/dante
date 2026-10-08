@@ -43,6 +43,15 @@ before any records were available, and `N+` means `N` records were returned
 before a later page failed. Site-scoped warnings also retain the overall
 failure count so switching sites does not hide failures from another site.
 
+Guided onboarding's **Create prerequisites** action accepts unassigned Ready or
+Reset machines that NICo reports as usable by tenants, even when optional health
+reports are absent. Missing health stays Unknown in the UI; explicit health alerts,
+degraded state, and an explicit NICo "not usable" result still block hardware selection.
+Without tenant-usability confirmation, a healthy report is still required.
+An explicitly returned empty capability list is valid and creates an Instance Type
+without capability constraints. Prerequisite setup never launches an Instance;
+launch remains a separate action validated by NICo.
+
 The active-site selector scopes machines, racks, instances, networks, task
 runs, audit activity, operating systems, and SSH key groups using their
 canonical site fields and associations. Records without site provenance are

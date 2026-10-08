@@ -7,7 +7,9 @@
   const requiredCollections = ["sites", "machines", "tenantAccounts", "instanceTypes", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "operatingSystems", "instances"];
   const ready = (item) => item?.status === "Ready";
   const free = (machine) => ["Ready", "Reset"].includes(machine.status) && !machine.instanceId && !machine.tenantId
-    && machine.allocationStatus !== "Allocated" && !machine.isAssigned && machine.health?.status === "Healthy";
+    && machine.allocationStatus !== "Allocated" && !machine.isAssigned && machine.isUsableByTenant !== false
+    && machine.health?.status !== "Degraded" && !(machine.health?.alertCount > 0)
+    && (machine.isUsableByTenant === true || machine.health?.status === "Healthy");
   const constraint = (allocation, type, id) => allocation.allocationConstraints?.find((entry) => entry.resourceType === type && entry.resourceTypeId === id);
   const capabilityFields = ["type", "name", "frequency", "capacity", "vendor", "count", "inactiveDevices", "deviceType"];
 
@@ -27,12 +29,12 @@
       throw new Error("Select an online, Registered site owned by the current provider.");
     }
     const machines = data.machines.filter((item) => item.siteId === siteId && free(item));
-    if (!machines.length) throw new Error("No free, healthy Ready or Reset machine is available. Release an instance or finish hardware discovery first.");
+    if (!machines.length) throw new Error("No free, tenant-usable Ready or Reset machine is available. Release an instance or finish hardware discovery first.");
     // Prefer hardware already associated with a type reserved for this tenant.
     const machine = machines.find((item) => data.allocations.some((allocation) => allocation.siteId === siteId
       && allocation.tenantId === context.currentTenantId && allocation.status === "Registered"
       && constraint(allocation, "InstanceType", item.instanceTypeId))) || machines[0];
-    if (!machine.instanceTypeId && (!machine.machineCapabilitiesAvailable || !machine.machineCapabilities?.length)) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
+    if (!machine.instanceTypeId && !machine.machineCapabilitiesAvailable) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
     return { site, machine };
   }
 
@@ -197,7 +199,7 @@
       activeStep = "type";
       const machineType = machine.instanceTypeId;
       const capabilities = (machine.machineCapabilities || []).map((item) => Object.fromEntries(capabilityFields.filter((key) => item[key] != null).map((key) => [key, item[key]])));
-      if (!machineType && (!machine.machineCapabilitiesAvailable || !capabilities.length)) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
+      if (!machineType && !machine.machineCapabilitiesAvailable) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
       if (machineType && !journal.steps.type?.id) journal.steps.type = { id: machineType };
       const type = await ensure("type", "Instance Type", "instanceTypes", (item) => providerOwned(item)
         && (machineType ? item.id === machineType : item.machineCapabilities?.length === capabilities.length
