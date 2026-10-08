@@ -253,24 +253,24 @@ class RegistryTests(unittest.TestCase):
 
     def test_identical_reservation_skips_push_conflict_fails(self):
         with mock.patch.object(self.registry, "resolve", return_value=DIGEST), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run") as run:
+                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish_json(self.reference, self.path), DIGEST)
             run.assert_not_called()
         changed = dict(self.layer, digest="sha256:" + "e" * 64)
         with mock.patch.object(self.registry, "resolve", return_value=DIGEST), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [changed]}), mock.patch.object(bundle.subprocess, "run") as run:
+                self.registry, "manifest", return_value={"layers": [changed]}), mock.patch.object(bundle.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             with self.assertRaisesRegex(ValueError, "different inputs/content"):
                 self.registry.publish_json(self.reference, self.path)
             run.assert_not_called()
 
     def test_new_reservation_is_verified_after_push(self):
         with mock.patch.object(self.registry, "resolve", side_effect=[None, DIGEST]), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run") as run:
+                self.registry, "manifest", return_value={"layers": [self.layer]}), mock.patch.object(bundle.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish_json(self.reference, self.path), DIGEST)
             self.assertIn(self.reference, run.call_args.args[0])
             self.assertIn("org.opencontainers.image.created=1970-01-01T00:00:00Z", run.call_args.args[0])
         with mock.patch.object(self.registry, "resolve", side_effect=[None, DIGEST]), mock.patch.object(
-                self.registry, "manifest", return_value={"layers": []}), mock.patch.object(bundle.subprocess, "run"):
+                self.registry, "manifest", return_value={"layers": []}), mock.patch.object(bundle.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
             with self.assertRaisesRegex(ValueError, "content verification"):
                 self.registry.publish_json(self.reference, self.path)
 

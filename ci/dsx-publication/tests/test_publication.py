@@ -245,7 +245,8 @@ class PublicationTests(unittest.TestCase):
         if stub_builder:
             scripts = self.root / "job-scripts"
             scripts.mkdir()
-            for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py"):
+            for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py",
+                         "registry-retry.py", "helm-ngc-retry.sh"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
             (scripts / "prepare-builder.sh").write_text(
                 'prepare_vm_binary() { :; }\n'

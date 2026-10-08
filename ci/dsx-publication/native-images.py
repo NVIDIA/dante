@@ -155,6 +155,7 @@ def build_profile(source_dir, run_dir, profile, known, metadata, registry, real_
     wrapper = wrapper_dir / "docker"
     if not wrapper.exists():
         shutil.copyfile(SCRIPT_DIR / "docker-native-cache.py", wrapper)
+        shutil.copyfile(SCRIPT_DIR / "registry-retry.py", wrapper_dir / "registry-retry.py")
         wrapper.chmod(0o700)
     environment = dict(os.environ, DSX_REAL_DOCKER=real_docker, DSX_NATIVE_IMAGES=str(cache_path),
                        DSX_NATIVE_AUTHFILE=registry.authfile,
