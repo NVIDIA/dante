@@ -117,6 +117,26 @@ test("bulk prepares Data Hall resources without optional health reports or capab
   expect(nicoApi.state.instances).toHaveLength(0);
 });
 
+test("bulk omits an empty discovered Network device type from the create request", async ({ page, nicoApi }) => {
+  prepare(nicoApi, false);
+  nicoApi.state.machines[0].machineCapabilities = [
+    { type: "Network", name: "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller", vendor: "Mellanox Technologies", count: 1, deviceType: "" },
+    { type: "DPU", name: "DPU", count: 5 },
+    { type: "Memory", name: "RAM", capacity: "8192 MB", count: 1 },
+    { type: "CPU", name: "Neoverse-V2", vendor: "ARM", count: 1 }
+  ];
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible({ timeout: 20000 });
+  const capabilities = nicoApi.lastRequest("POST", "instance/type").body.machineCapabilities;
+  expect(capabilities).toHaveLength(4);
+  expect(capabilities[0]).toMatchObject({ type: "Network", vendor: "Mellanox Technologies", count: 1 });
+  expect(capabilities[0]).not.toHaveProperty("deviceType");
+  expect(nicoApi.state.machines[0].machineCapabilities[0].deviceType).toBe("");
+  expect(nicoApi.state.instances).toHaveLength(0);
+});
+
 test("bulk requires both admin roles", async ({ page, nicoApi }) => {
   prepare(nicoApi);
   nicoApi.authorizationRoles = ["PROVIDER_ADMIN"];
