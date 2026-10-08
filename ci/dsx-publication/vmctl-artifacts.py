@@ -18,6 +18,7 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _spec = importlib.util.spec_from_file_location("native_cache", Path(__file__).with_name("docker-native-cache.py"))
 _cache = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_cache)
+RETRY = _cache.RETRY
 _tag_spec = importlib.util.spec_from_file_location("bundle_tags", Path(__file__).with_name("bundle-tags.py"))
 TAGS = importlib.util.module_from_spec(_tag_spec)
 _tag_spec.loader.exec_module(TAGS)
@@ -225,7 +226,7 @@ class Registry:
         # Fetch and hash the actual bytes, avoiding mutable-tag races between a
         # descriptor lookup and the subsequent copy. OCI custom artifact types
         # are supported by ORAS, including native-device package configs.
-        result = subprocess.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile,
+        result = RETRY.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile,
                                  reference], capture_output=True, check=False)
         if result.returncode:
             message = result.stderr.decode(errors="replace")
@@ -254,7 +255,7 @@ class Registry:
             raise ValueError(f"Bundle artifact tag already contains different content: {destination}")
         pinned = source.rsplit(":", 1)[0] + "@" + digest
         if existing is None:
-            subprocess.run(["oras", "cp", "--from-registry-config", self.authfile,
+            RETRY.run(["oras", "cp", "--from-registry-config", self.authfile,
                             "--to-registry-config", self.authfile, pinned, destination], check=True)
         if self.resolve(destination) != digest:
             raise ValueError(f"Bundle artifact alias failed digest verification: {destination}")

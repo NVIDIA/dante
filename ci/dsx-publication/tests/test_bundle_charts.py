@@ -200,7 +200,8 @@ class RegistryTests(unittest.TestCase):
             self.assertTrue(charts.confirmed_missing(message, REFERENCE), message)
         for message in ("unauthorized: manifest unknown", "HTTP/1.1 403: manifest unknown",
                         "status code: 503; manifest unknown", "connection reset: manifest unknown", "404 Not Found",
-                        "unexpected EOF: manifest unknown", f"access denied: {REFERENCE}: not found"):
+                        "unexpected EOF: manifest unknown", "503 Service Unavailable: manifest unknown",
+                        "context canceled: manifest unknown", f"access denied: {REFERENCE}: not found"):
             self.assertFalse(charts.confirmed_missing(message, REFERENCE), message)
         with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "unauthorized")):
             with self.assertRaisesRegex(RuntimeError, "Cannot resolve"):
@@ -222,22 +223,22 @@ class RegistryTests(unittest.TestCase):
 
     def test_identical_existing_package_skips_upload_different_package_fails(self):
         hit = {"digest": DIGEST, "package_digest": self.package_digest, "size": 7}
-        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest), (DIGEST, "existing"))
             run.assert_not_called()
         hit["package_digest"] = DIGEST
-        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "inspect", return_value=hit), mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             with self.assertRaisesRegex(RuntimeError, "collision"):
                 self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
             run.assert_not_called()
 
     def test_missing_package_uploads_to_parent_and_verifies_result(self):
         hit = {"digest": DIGEST, "package_digest": self.package_digest, "size": 7}
-        with mock.patch.object(self.registry, "inspect", side_effect=[None, hit]), mock.patch.object(charts.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "inspect", side_effect=[None, hit]), mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest), (DIGEST, "published"))
             self.assertEqual(run.call_args.args[0], ["helm", "push", str(self.package), "oci://" + REPOSITORY,
                                                    "--registry-config", str(self.auth.resolve())])
-        with mock.patch.object(self.registry, "inspect", side_effect=[None, None]), mock.patch.object(charts.subprocess, "run"):
+        with mock.patch.object(self.registry, "inspect", side_effect=[None, None]), mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
             with self.assertRaisesRegex(RuntimeError, "verification"):
                 self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
 

@@ -48,11 +48,11 @@ def stage(root, repository, tag, authfile, run=subprocess.run, registry=None):
     else:
         run(["docker", "run", "-d", "--name", "dante-dsx-image-registry", "--restart", "unless-stopped",
              "-p", "127.0.0.1:5000:5000", "-v", "dante-dsx-image-registry:/var/lib/registry", "registry:2"], check=True)
-    run(["skopeo", "--override-os", "linux", "--override-arch", "arm64", "copy", "--src-authfile", str(authfile),
+    ARTIFACTS.RETRY.run(["skopeo", "--override-os", "linux", "--override-arch", "arm64", "copy", "--src-authfile", str(authfile),
          "--dest-no-creds", "--dest-tls-verify=false", "docker://" + pinned["nico"],
-         "docker://" + task["registry"] + "/nico:" + task["image_tag"]], check=True)
+         "docker://" + task["registry"] + "/nico:" + task["image_tag"]], runner=run, check=True)
     reference = pinned["nico-dpf-build-artifacts"]
-    run(["docker", "pull", "--platform", "linux/arm64", reference], check=True)
+    ARTIFACTS.RETRY.run(["docker", "pull", "--platform", "linux/arm64", reference], runner=run, check=True)
     actual = run(["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", reference],
                  capture_output=True, text=True, check=True).stdout.strip()
     if actual != "linux/arm64":

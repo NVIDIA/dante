@@ -43,6 +43,21 @@ digest. It skips x86 boot generation only when both verified packaging variants
 are available. Final multi-platform tags are assembled with both architectures.
 Registry authentication, network, digest, and architecture errors fail the run.
 
+Transient registry failures receive up to five attempts, with waits of 2, 4,
+8, and 16 seconds between attempts (30 seconds of backoff in total). This
+covers shared container-cache inspection, pulls and pushes, and publication
+NGC login, OCI manifest/blob operations, artifact copies and chart pulls/pushes.
+The retry applies to the individual registry operation; source builds and Helm
+installs/upgrades are not replayed. Each retry reports its attempt and delay.
+
+Retryable failures include HTTP 408, 429, 500, 502, 503 and 504, plus temporary
+transport failures such as connection resets or timeouts. In particular, an
+NGC `proxy_auth` 503 is retried even when Docker describes it as a failure to
+authorize. Actual authorization denials, certificate validation errors,
+invalid manifests, wrong architectures and digest conflicts still fail.
+Confirmed missing artifacts keep their existing cache-miss/build behavior.
+The job timeout still applies, and cancellation stops further retries.
+
 Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
 `linux-amd64-cpu4` runner by default. The image catalog contains both ARM64 and
 amd64 image targets; the primary publication platform is ARM64.
@@ -217,8 +232,8 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=dev -f tag=demo-20261006
 ```
 
-Before merging, select `ggallagher/bundle-all-artifacts` for both
-the workflow branch and `source_ref` to test this branch's tooling and source.
+To test an unmerged change, select its branch for both the workflow branch
+and `source_ref` to use that branch's tooling and source.
 Use a new bundle tag when changing either input.
 
 If an older run fails with `examples/nico-local-dpf/src/flint: No such file or

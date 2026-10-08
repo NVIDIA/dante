@@ -218,6 +218,9 @@ class InventoryTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
+        retry_sleep = mock.patch.object(publisher.RETRY.time, "sleep")
+        retry_sleep.start()
+        self.addCleanup(retry_sleep.stop)
         self.registry = publisher.Registry("/private/config.json")
         self.entry = {"canonical_reference": REPOSITORY + "/vmctl-devices:inputs-" + "a" * 64,
                       "reference": REPOSITORY + "/vmctl-devices:inputs-" + "a" * 64 + "-test",
@@ -267,7 +270,7 @@ class RegistryTests(unittest.TestCase):
                         self.registry.resolve(reference)
 
     def test_copies_pinned_digest_and_verifies_alias(self):
-        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             entry = self.registry.alias(self.entry)
         command = run.call_args.args[0]
         self.assertEqual(command[:2], ["oras", "cp"])
@@ -275,13 +278,13 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(entry["digest"], DIGEST)
 
     def test_refuses_existing_alias_with_different_bytes(self):
-        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, "sha256:" + "b" * 64]), mock.patch.object(publisher.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, "sha256:" + "b" * 64]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             with self.assertRaises(ValueError):
                 self.registry.alias(self.entry)
         run.assert_not_called()
 
     def test_rejects_device_digest_mismatch(self):
-        with mock.patch.object(self.registry, "resolve", return_value="sha256:" + "b" * 64), mock.patch.object(publisher.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "resolve", return_value="sha256:" + "b" * 64), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             with self.assertRaises(ValueError):
                 self.registry.alias(self.entry)
         run.assert_not_called()
@@ -308,7 +311,7 @@ class RunnerTests(unittest.TestCase):
             (source / "prepare-sources.py").write_text("# source preparer marker\n")
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("run-vmctl-publication.sh", "vmctl-artifacts.py", "docker-native-cache.py", "bundle-tags.py"):
+            for name in ("run-vmctl-publication.sh", "vmctl-artifacts.py", "docker-native-cache.py", "bundle-tags.py", "registry-retry.py"):
                 (scripts / name).write_bytes((ROOT / name).read_bytes())
             (scripts / "build-vmctl.sh").write_text('''#!/bin/bash
 [[ -z ${DSX_NVCR_KEY:-} && -z ${NGC_PERSONAL_API_KEY:-} ]] || exit 10
