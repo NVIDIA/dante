@@ -94,6 +94,11 @@ func (t stage) run(prior *stages.Results) error {
 	if err != nil {
 		return err
 	}
+	if conf.Manage == nil || *conf.Manage {
+		if err := client.ReloadReleaseConfig(releaseNamespace(conf.Namespace), releaseName(conf.ReleaseName)); err != nil {
+			return err
+		}
+	}
 	prior.DeployNicoCore = &result
 	return nil
 }

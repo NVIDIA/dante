@@ -541,6 +541,13 @@ stage enables MicroK8s Multus, the control-plane node label, and
 bootstrap-token authentication when missing, and locks MicroK8s certificate
 reissue; cleanup removes only what this runtime added.
 
+DPF OCI chart sources require metadata-free SemVer tags: DPF fetches the raw
+OCI tag, while Argo CD validates it as SemVer. For bundle versions containing
+`+source`, use `pull-dsx-artifacts` to copy the published digest to a compatible
+local tag such as `0.1.0-bundle-2.0.0-source.abc`, then select that version in
+`chart_registry.charts`. This preserves the chart artifact without rebuilding it.
+Preparation rejects `+` and `_` versions before deploying broken service sources.
+
 The result records the workspace, asset directory and digest, stack path, PXE
 image, `dpu_interface: nico-vm-oob`, and `dpu_cluster_vip: 192.168.50.232`,
 which `deploy-nico-prerequisites` inherits. Build artifacts are cached under
@@ -651,6 +658,9 @@ Creates the legacy `forge-system` compatibility namespace and installs or
 upgrades the `nico` release from the checkout's `helm/` chart. Before Helm
 starts Core, the stage waits for the Patroni primary to be routed by the
 `nico-pg-cluster` Service and for `nico_system_nico` sessions to be writable.
+After Helm completes, DANTE records a checksum of each release-owned Deployment's
+mounted ConfigMaps on its pod template and waits for rollout readiness. Changed
+configuration restarts the affected pods; unchanged checksums preserve them.
 For a separate Core namespace, set `postgresql_cluster` and
 `postgresql_database` explicitly.
 
@@ -903,6 +913,12 @@ missing or stale deployment stack before activating the lab. This removes
 implicit device compilation from VM startup. `prepare-nico-dpf` also consumes
 prepared artifacts without invoking a build.
 
+When modeled DPUs are already enrolled, reruns preserve their controller-owned
+disks and power state. Guest DNS refresh waits until the DPUs are Ready, and
+`exercise-nico-machine-flow` performs the final stack verification after
+provisioning. A host or link powered down during installation is not treated as
+a failed fresh VM launch.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
@@ -990,7 +1006,9 @@ settings.
 
 Forwarded token requests use the Visualizer Keycloak tunnel host and port when
 NICo UI development auth is enabled, matching the issuer configured by
-`deploy-nico-rest`. Otherwise they use the cluster Keycloak service hostname.
+`deploy-nico-rest`. Otherwise they use `keycloak.nico-rest:8082`, matching the
+reference REST chart's `externalBaseURL`. The internal `baseURL` used to fetch
+signing keys does not determine the trusted token issuer.
 Set `api_token_host` explicitly if REST trusts a different issuer; this changes
 the HTTP Host header while retaining the private tunnel connection.
 
@@ -1004,12 +1022,14 @@ the HTTP Host header while retaining the private tunnel connection.
 | `site_name` | string | `nico-local-dns-lab` | Exact NICo Site name that owns the VM-backed machines |
 | `api_base_url` | string | — | Optional NICo REST base URL; defaults to the private Visualizer REST forward |
 | `api_token_url` | string | — | Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward |
-| `api_token_host` | string | — | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest.svc.cluster.local:8082 |
+| `api_token_host` | string | — | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest:8082 |
 | `api_client_id` | string | — | Optional provider-admin service-account client ID; defaults to NICo UI development auth |
 | `api_client_secret` | string | — | Optional provider-admin service-account secret; defaults to NICo UI development auth (secret) Environment alias: `NICO_MACHINE_FLOW_CLIENT_SECRET`. |
 | `api_organization` | string | — | NICo organization used in REST paths; defaults to the NICo UI organization |
 | `api_insecure_skip_verify` | boolean | `false` | Allow an explicitly trusted lab endpoint with a self-signed TLS certificate |
 | `default_bmc_username` | string | `root` | Factory BMC username registered on the disposable NICo VM Expected Machines |
+| `site_root_password` | secret string | `nico-local-rotated` | Site-wide BMC rotation target reconciled before VM enrollment |
+| `uefi_password` | secret string | `nico-local-uefi` | Non-empty host and DPU UEFI defaults reconciled before VM enrollment |
 | `default_bmc_password` | string | `factory_password` | Factory BMC password registered on the disposable NICo VM Expected Machines (secret) Environment alias: `NICO_VM_BMC_FACTORY_PASSWORD`. |
 | `dpu_factory_bmc_password` | string | `0penBmc` | Initial root password verified against an inventoried DPU BMC before supplying an unreadable Forge credential; existing readable credentials are preserved (secret). Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
 | `sudo_password` | string | — | Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
@@ -1020,7 +1040,7 @@ the HTTP Host header while retaining the private tunnel connection.
 | `dpf` | object | — | DPF configuration; disabled by default |
 | `dpf.enabled` | boolean | `true` | Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU and enrolled host readiness; register_only stops after registration |
 | `poll_interval_seconds` | integer | `5` | Seconds between task-owned NICo and VM observations |
-| `discovery_timeout_seconds` | integer | `900` | Maximum seconds to wait for session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
+| `discovery_timeout_seconds` | integer | `900` | Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | Maximum seconds to wait for all PXE-installed DPU agents to enroll |
 | `power_timeout_seconds` | integer | `300` | Maximum seconds to observe the selected host reboot and return to Ready |
 | `power_machine_number` | integer | `0` | Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding |

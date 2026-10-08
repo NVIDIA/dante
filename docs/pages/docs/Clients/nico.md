@@ -208,3 +208,11 @@ Publish and verify that mirror before selecting it, and create `runtime-pulls`
 in `event-bus-csc`. Helper options do not publish images, copy credentials across
 namespaces, or change service accounts. A selected secret must already exist and
 have a Kubernetes image-pull-secret type; the client checks only its type.
+
+## Core configuration reloads
+
+`ReloadReleaseConfig(namespace, release)` checks ConfigMaps mounted by Deployments
+owned by the selected Helm release. It adds a content checksum to each pod template
+and waits for rollout readiness, so charts without configuration checksums reload
+changed settings. It does not read Secrets or alter other releases. Dry-run records
+the requested reload without contacting the cluster.

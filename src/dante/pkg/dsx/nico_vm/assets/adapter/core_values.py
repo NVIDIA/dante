@@ -78,15 +78,19 @@ def modeled_site(site, config, top_digest):
         "dpf.services.doca_hbn.extra_helm_values.configuration.user":{"create":True,"username":"carbide"},
         "dpf.services.doca_hbn.extra_helm_values.configuration.user.password":{"secretName":"hbn-user-password","secretKey":"password"},
         "dpf.services.dpu_agent.extra_helm_values":{"certsDir":"/opt/forge"},
-        "dpf.services.dpu_agent.extra_helm_values.forgeSystem":{"apiServer":"https://carbide-api.forge:1079"},
         "dpf.services.dpu_agent.extra_helm_values.hbn":{"nvue_credentials_secret_name":"hbn-user-password","nvue_password_key":"password"},
         "dpf.services.fmds.extra_helm_values":{"compatibilityRestAddress":"0.0.0.0:7777"},
         "dpf.services.fmds.extra_helm_values.podSecurityContext":{"runAsUser":0,"runAsGroup":0},
         "dpf.services.otel.extra_helm_values.transceiverExporter.image":{"repository":"192.168.50.250:32000/"+repository+"/transceiver-exporter","tag":config.get("service_image_tag") or config["image_tag"]},
     }
+    # DPF fetches raw OCI tags while Argo CD requires SemVer. Both must use
+    # the same metadata-free tag; silently encoding + as _ breaks Argo CD.
     for service,chart,image in [("dpu_agent","nico-dpu-agent","forge-dpu-agent"),("dhcp_server","nico-dhcp-server","forge-dhcp-server"),("fmds","nico-fmds","carbide-fmds"),("otel","nico-otelcol","otelcol-contrib")]:
+        version = config.get("service_chart_versions", {}).get(chart, config["chart_version"])
+        if "+" in version or "_" in version:
+            raise ValueError("DPF service chart " + chart + " requires a metadata-free SemVer OCI tag; copy the published digest to a compatible tag with pull-dsx-artifacts and select it in chart_registry")
         tables["dpf.services."+service] = {
-            "helm_repo_url":"oci://192.168.49.250:32443/"+repository, "helm_chart":chart,"helm_version":config.get("service_chart_versions", {}).get(chart, config["chart_version"]),
+            "helm_repo_url":"oci://192.168.49.250:32443/"+repository, "helm_chart":chart,"helm_version":version,
             "docker_repo_url":"192.168.50.250:32000/"+repository+"/"+image,"docker_image_tag":config.get("service_image_tag") or config["image_tag"]}
     for component in ["docaHbn","hbnInit","hbnSidecar"]:
         tables["dpf.services.doca_hbn.extra_helm_values."+component] = {"imagePullPolicy":"IfNotPresent"}

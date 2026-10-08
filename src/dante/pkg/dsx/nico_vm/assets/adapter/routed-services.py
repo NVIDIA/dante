@@ -35,6 +35,30 @@ def route(prefix, gateway):
     run('sudo', '-n', 'ip', 'route', 'add', prefix, 'via', gateway, 'dev', 'nico-vm-fabric')
 
 
+def reconcile_gateway(vm):
+    def guest(*args):
+        return run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', *args)
+    unit = 'nico-local-evpn-gateway.service'
+    timer = 'nico-local-evpn-gateway.timer'
+    try:
+        guest('systemctl', 'start', unit)
+        return
+    except subprocess.CalledProcessError:
+        diagnostics = guest('tail', '-n', '200', '/var/log/frr/frr.log')
+        if 'lock already taken on DS:running' not in diagnostics:
+            raise
+    # A crashed mgmtd can retain a frontend session's running-datastore lock.
+    # Recover the imported ToR's FRR once, with its gateway timer quiesced.
+    print('Recovering the modeled ToR from a stale FRR configuration lock')
+    guest('systemctl', 'stop', timer)
+    try:
+        guest('systemctl', 'stop', unit)
+        guest('systemctl', 'restart', 'frr.service')
+        guest('systemctl', 'start', unit)
+    finally:
+        guest('systemctl', 'start', timer)
+
+
 def main(phase):
     example = Path(os.environ['DANTE_DPF_SOURCE'])/'examples/nico-local-dpf'
     vm = os.environ['VM_BIN']
@@ -82,7 +106,7 @@ def main(phase):
         names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
         configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
         settings = admin.combine(configs, int(os.environ['NICO_LOCAL_HOST_COUNT']))
-        run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', 'systemctl', 'start', 'nico-local-evpn-gateway.service')
+        reconcile_gateway(vm)
         for prefix in settings['prefixes']:
             route(prefix, tor)
     else:

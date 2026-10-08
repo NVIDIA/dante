@@ -28,6 +28,17 @@ class DeploymentStackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.launch(stack, 1024)
 
+    def test_launch_corrects_only_legacy_core_endpoint_without_changing_receipt(self):
+        for endpoint in ['https://carbide-api.forge.:1079', 'https://carbide-api.forge.', 'https://custom.example:1079']:
+            with self.subTest(endpoint=endpoint):
+                stack = {'vms': {'dpu': {'env': {'NICO_CORE_API': {'value': endpoint}}}}}
+                original = copy.deepcopy(stack)
+                result = module.launch(stack, 0)
+                expected = 'https://carbide-api.forge.' if endpoint == 'https://carbide-api.forge.:1079' else endpoint
+                self.assertEqual(result['vms']['dpu']['env']['NICO_CORE_API']['value'], expected)
+                self.assertEqual(stack, original)
+                self.assertEqual(module.launch(result, 0), result)
+
     def setUp(self):
         self.stack = {'version': '0.6', 'name': 'lab', 'devices': {
             'nic': {'build': '/source/nic', 'parameters': {'mode': 'native'}}},

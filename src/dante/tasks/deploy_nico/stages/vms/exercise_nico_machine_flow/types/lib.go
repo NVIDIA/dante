@@ -15,12 +15,14 @@ type Config struct {
 	SiteName                    string    `yaml:"site_name" default:"nico-local-dns-lab" helptext:"Exact NICo Site name that owns the VM-backed machines"`
 	APIBaseURL                  string    `yaml:"api_base_url" helptext:"Optional NICo REST base URL; defaults to the private Visualizer REST forward"`
 	APITokenURL                 string    `yaml:"api_token_url" helptext:"Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward"`
-	APITokenHost                string    `yaml:"api_token_host" helptext:"HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest.svc.cluster.local:8082"`
+	APITokenHost                string    `yaml:"api_token_host" helptext:"HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest:8082"`
 	APIClientID                 string    `yaml:"api_client_id" helptext:"Optional provider-admin service-account client ID; defaults to NICo UI development auth"`
 	APIClientSecret             string    `yaml:"api_client_secret" envalias:"NICO_MACHINE_FLOW_CLIENT_SECRET" secret:"true" helptext:"Optional provider-admin service-account secret; defaults to NICo UI development auth"`
 	APIOrganization             string    `yaml:"api_organization" helptext:"NICo organization used in REST paths; defaults to the NICo UI organization"`
 	APIInsecureSkipVerify       *bool     `yaml:"api_insecure_skip_verify" default:"false" helptext:"Allow an explicitly trusted lab endpoint with a self-signed TLS certificate"`
 	DefaultBMCUsername          string    `yaml:"default_bmc_username" default:"root" helptext:"Factory BMC username registered on the disposable NICo VM Expected Machines"`
+	SiteRootPassword            string    `yaml:"site_root_password" secret:"true" default:"nico-local-rotated" helptext:"Site-wide BMC rotation target for the disposable VM lab"`
+	UEFIPassword                string    `yaml:"uefi_password" secret:"true" default:"nico-local-uefi" helptext:"Non-empty host and DPU UEFI defaults required by Site Explorer in the disposable VM lab"`
 	DefaultBMCPassword          string    `yaml:"default_bmc_password" envalias:"NICO_VM_BMC_FACTORY_PASSWORD" secret:"true" default:"factory_password" helptext:"Factory BMC password registered on the disposable NICo VM Expected Machines"`
 	DPUFactoryBMCPassword       string    `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle"`
 	SudoPassword                string    `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password"`
@@ -30,7 +32,7 @@ type Config struct {
 	RegisterOnly                *bool     `yaml:"register_only" default:"false" helptext:"Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation"`
 	DPF                         DPFConfig `yaml:"dpf" helptext:"DPF configuration; enabled by default"`
 	PollIntervalSeconds         int       `yaml:"poll_interval_seconds" default:"5" helptext:"Seconds between task-owned NICo and VM observations"`
-	DiscoveryTimeoutSeconds     int       `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness"`
+	DiscoveryTimeoutSeconds     int       `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness"`
 	DPUEnrollmentTimeoutSeconds int       `yaml:"dpu_enrollment_timeout_seconds" default:"1200" helptext:"Maximum seconds to wait for all PXE-installed DPU agents to enroll"`
 	PowerTimeoutSeconds         int       `yaml:"power_timeout_seconds" default:"300" helptext:"Maximum seconds to observe the selected host reboot and return to Ready"`
 	PowerMachineNumber          int       `yaml:"power_machine_number" default:"0" helptext:"Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding"`

@@ -47,11 +47,15 @@ walk(json.loads(sys.argv[2]))
 PY
   touch "$runtime/stack-owned"
 fi
+# Imported attachment calls this adapter from the prepared source tree.
+# Refresh deployment-only readiness logic without rebuilding any artifacts.
+install -m 0755 "$DANTE_DPF_ASSET_DIRECTORY/dante/pxe-ready.sh" "$adapter/pxe-ready.sh"
 if [[ ! -f $runtime/activated ]]; then
   bash "$adapter/activate.sh"
   touch "$runtime/activated"
 fi
 reconcile_api
+python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/pxe_artifacts.py" </dev/null
 python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/dns.py" </dev/null
 if [[ ${DANTE_DPF_DISCOVERY_RETRY_SECONDS:-0} != 0 ]]; then
   python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/discovery_retry.py" "$runtime" "$DANTE_DPF_DISCOVERY_RETRY_SECONDS" </dev/null
@@ -83,6 +87,8 @@ else
   "$example/start-power-controller.sh" </dev/null
   # Use current lifecycle validation with the recorded image/configuration inputs.
   bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh" </dev/null
+  "$example/verify.sh" </dev/null
 fi
-"$example/verify.sh" </dev/null
+# Once enrolled, NICo/DPF may intentionally power down hosts and their links.
+# exercise-nico-machine-flow verifies the complete stack after provisioning.
 touch "$runtime/deployed"

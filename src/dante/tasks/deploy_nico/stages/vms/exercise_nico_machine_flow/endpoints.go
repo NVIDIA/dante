@@ -19,8 +19,10 @@ import (
 // Forwarded token requests must use the issuer hostname trusted by REST.
 // Keep the network connection on the local tunnel while rewriting HTTP Host.
 const (
-	nicoRESTServiceHost     = "nico-rest-api.nico-rest.svc.cluster.local:8388"
-	nicoKeycloakServiceHost = "keycloak.nico-rest.svc.cluster.local:8082"
+	nicoRESTServiceHost = "nico-rest-api.nico-rest.svc.cluster.local:8388"
+	// Match the reference REST chart's externalBaseURL exactly. The internal
+	// JWKS lookup address can differ, but it is not the trusted token issuer.
+	nicoKeycloakServiceHost = "keycloak.nico-rest:8082"
 )
 
 func (t stage) ensureEndpointForwards(sshClient dante_ssh.Client, client nico.EndpointForwarder) (func(), error) {
