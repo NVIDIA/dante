@@ -289,7 +289,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.assertEqual(tor_nics, [
             {"network": f"nico-local-dpf-uplink-{number}{suffix}",
              "mac": f"52:54:00:30:00:{number + offset:02x}"}
-            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 4)
+            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 17)
         ] + [{"network": "nico-local-dpf-fabric", "mac": "52:54:00:30:00:fe"},
              {"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"}])
         for definition in stack["devices"].values():
@@ -839,7 +839,7 @@ else: sys.exit(99)
                 vm=runtime/"vm"
                 machines = [{'name': 'nico-local-dpf-tor', 'nics': [
                     {'network_name': network} for network in
-                    [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,4) for suffix in ('','b')]
+                    [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,17) for suffix in ('','b')]
                     + ['nico-local-dpf-fabric','nico-local-dpf-admin']]}]
                 for n in range(1,4):
                     machines.append({'name': f'nico-local-dpf-dpu-{n}',
@@ -1358,7 +1358,8 @@ elif tool=='vm':
             for role in ["host", "dpu"]:
                 image = stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]["env"]["NICO_BMC_IMAGE"]["value"]
                 self.assertEqual(image, "192.168.50.250:32000/team/nico/bmc-mock:nico-local")
-        self.assertFalse((source/"library/bmc/bmc-mock").exists())
+        self.assertEqual(sorted(path.name for path in (source/"library/bmc/bmc-mock").iterdir()),
+                         ["persistent-accounts.patch"])
         self.assertFalse((source/"library/bmc/build").exists())
         for role in ["host", "dpu"]:
             bmc = stack["vms"][f"nico-local-dpf-{role}-bmc-1"]

@@ -191,6 +191,14 @@ and one `vmctl-bmc-runtime.patch`. The default repository is
 the NICo control-plane source. Overrides must accept the shared patch exactly
 (forward or already applied); incompatible revisions fail before publishing.
 
+The shared BMC launcher stores rotated Redfish account credentials in
+`/var/lib/vm-bmc-mock/accounts.json` on each BMC guest, outside the disposable
+container. Credentials survive container replacement and guest reboot. The
+state directory is mode 0700 and account files are written atomically with
+mode 0600. Invalid saved state prevents startup instead of restoring factory
+credentials. Destroying the BMC guest also removes its account state.
+Rebuild both the simulator container and BMC VM image to adopt this behavior.
+
 Configure `deploy-nico.deploy-nico-vms.bmc` for the non-DPF stack, or
 `deploy-nico.prepare-nico-dpf.bmc` for DPF. DPF deployment consumes the
 already prepared BMC, so its source selection belongs to preparation.
