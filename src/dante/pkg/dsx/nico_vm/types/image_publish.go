@@ -8,11 +8,21 @@ type ImagePublication struct {
 	Destination string `yaml:"destination" helptext:"Explicit OCI registry repository and tag"`
 }
 type ImagePublishConfig struct {
-	StateDirectory string             `yaml:"state_directory" path:"true" helptext:"VM state containing the built images"`
-	VMBinaryPath   string             `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable"`
-	Images         []ImagePublication `yaml:"images" helptext:"VM images and tagged OCI destinations"`
+	RuntimeDirectory   string             `yaml:"runtime_directory" path:"true" helptext:"Optional inactive build-nico-vm-runtime output; publish its helpers, firmware, device packages, CNI and installation media with the disks"`
+	RuntimeDestination string             `yaml:"runtime_destination" helptext:"Immutable tagged OCI destination for the runtime descriptor and binary payload; required with runtime_directory"`
+	StateDirectory     string             `yaml:"state_directory" path:"true" helptext:"VM state containing the built images"`
+	VMBinaryPath       string             `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable"`
+	Images             []ImagePublication `yaml:"images" helptext:"VM images and tagged OCI destinations"`
+}
+type PublishedRuntimeArtifact struct {
+	Kind      string `json:"kind" yaml:"kind"`
+	Name      string `json:"name" yaml:"name"`
+	Reference string `json:"reference" yaml:"reference"`
+	Digest    string `json:"digest" yaml:"digest"`
+	Platform  string `json:"platform,omitempty" yaml:"platform,omitempty"`
 }
 type ImagePublishResult struct {
-	References []string `yaml:"references"`
-	Complete   bool     `yaml:"complete"`
+	Artifacts  []PublishedRuntimeArtifact `json:"artifacts,omitempty" yaml:"artifacts,omitempty"`
+	References []string                   `json:"references" yaml:"references"`
+	Complete   bool                       `json:"complete" yaml:"complete"`
 }
