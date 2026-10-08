@@ -81,7 +81,10 @@ esac
 if ! podman image exists "$NICO_BMC_IMAGE"; then
   podman pull "$NICO_BMC_IMAGE"
 fi
+# Account state survives container replacement and guest reboots.
+install -d -m 0700 /var/lib/vm-bmc-mock
 set -- \
+  --account-state-file /var/lib/vm-bmc-mock/accounts.json \
   --port "$BMC_PORT" \
   --machine-role "$BMC_MACHINE_ROLE" \
   --state-backend libvirt \
@@ -107,6 +110,7 @@ fi
 
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
+  --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
   "$NICO_BMC_IMAGE" "$@" >/dev/null
 podman logs --follow "$container_name" &

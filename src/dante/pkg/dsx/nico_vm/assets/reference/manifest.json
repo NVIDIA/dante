@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "3ae4810c021f0fcf45aaa9557b62e62dcb39486a893d880d76892f9ac94025fb",
+  "snapshot_sha256": "9c1cdde660f50940ad5725a6a0094d5c3e7f654bc146504d46e3bb1c49f8f427",
   "files": [
     {
       "path": "LICENSE",
@@ -575,7 +575,7 @@
     {
       "path": "devices/mlx5/model/switch.go",
       "storage": "devices/mlx5/model/switch.go.txt",
-      "sha256": "e27953c90a29a0a4faef66f15b03ba8bbad4460bf2bea00248d762359a863462"
+      "sha256": "fb6f24b6281b1b9669040a377f6893994066d5b4cf74e3c4d326516b33115b36"
     },
     {
       "path": "devices/mlx5/model/switch_packet.go",
@@ -1095,7 +1095,7 @@
     {
       "path": "examples/nico-local-dpf/dpu/native-stack.jq",
       "storage": "_dpf/dpu/native-stack.jq",
-      "sha256": "b68ef4e8e3002f2066823e74f7595df6a3fb23b9f66cdf41039aa1abf30e941c"
+      "sha256": "af9cbafe4b59bdad843c263edda6ea0e8564576f2e39ab5177b053dbba691413"
     },
     {
       "path": "examples/nico-local-dpf/dpu/nico-local-disable-gro.service",
@@ -1200,12 +1200,12 @@
     {
       "path": "examples/nico-local-dpf/fabric/evpn-gateway.py",
       "storage": "examples/nico-local-dpf/fabric/evpn-gateway.py",
-      "sha256": "21b27b374a8f553c63adde4cd6de0eb090a6f6cdab41c33036bf4d5dd3a81652"
+      "sha256": "47f7813eabb835444e41c888ceaac8e6627e162516e62b5a5c340742cd5ca531"
     },
     {
       "path": "examples/nico-local-dpf/fabric/first-boot.sh",
       "storage": "examples/nico-local-dpf/fabric/first-boot.sh",
-      "sha256": "e150dfbebb54496afee8ca68242b43e034caea7da3928fbbff1d5582bfee6d3f"
+      "sha256": "018dd2848d634a5abaed7b0aa41e76acc9016cd9e0a195c6b61bff0dcacd084e"
     },
     {
       "path": "examples/nico-local-dpf/fabric/frr.conf",
@@ -1335,7 +1335,7 @@
     {
       "path": "examples/nico-local-dpf/render-stack.py",
       "storage": "examples/nico-local-dpf/render-stack.py",
-      "sha256": "a010aafde60dbbd1e67d1da0353e79e8d979eb081d29f9cbbcaec5a41aaae236"
+      "sha256": "e980be6e627ff04126faf832409c54d78e541fa1d05272eb428cde2e44a75461"
     },
     {
       "path": "examples/nico-local-dpf/run.sh",
@@ -1650,7 +1650,7 @@
     {
       "path": "examples/nico-local-dpf/vm.yaml",
       "storage": "_dpf/vm.yaml",
-      "sha256": "0822c0a28f012654960da5b77ba85cb9d3ae3c29a1b8087090ffd5c7f404f1f7"
+      "sha256": "7a19962650daffe8286f024d07de7cfb42b0701c39a15bd1f6ef557af64ef1f4"
     },
     {
       "path": "go.mod",
@@ -1781,6 +1781,11 @@
       "path": "library/agents/vmctl/provision.sh",
       "storage": "library/agents/vmctl/provision.sh",
       "sha256": "4e8178a45cf1dffa8112df83258d16217aae8c2ce40bfd2dc1a5af4a6aabcdfb"
+    },
+    {
+      "path": "library/bmc/bmc-mock/persistent-accounts.patch",
+      "storage": "library/bmc/bmc-mock/persistent-accounts.patch",
+      "sha256": "773f9d939e3e257eb6a7971214c35eec19e36aea1850d4c22981d7e42f4d5464"
     },
     {
       "path": "library/bmc/build-inputs.sh",
@@ -1935,12 +1940,17 @@
     {
       "path": "library/network/tor/amd64/build/Image.pkr.hcl",
       "storage": "library/network/tor/amd64/build/Image.pkr.hcl",
-      "sha256": "9b1b21e9999a925543429ad541144407b6cfc8d7e3654346034b661d1db2255e"
+      "sha256": "fa96baa44f0d7db00e41cb3389972d2497ba9c38017dd1a23241a6e2144959b0"
     },
     {
       "path": "library/network/tor/arm64/build/Image.pkr.hcl",
       "storage": "library/network/tor/arm64/build/Image.pkr.hcl",
-      "sha256": "e679d7ed32f65afda722e02a08988a178014bbad431f0259d279d147cfd22cf0"
+      "sha256": "c8a1caae8157ea7cdd4235e684fb6ac6f1642ae013782edc398ecfd6bebf5c08"
+    },
+    {
+      "path": "library/network/tor/configure-port.sh",
+      "storage": "library/network/tor/configure-port.sh",
+      "sha256": "ee5e0d72413caad9b0e6e4b37fe250ba2a5d415a4c90bb79c8cb578bfc3da3a0"
     },
     {
       "path": "library/network/tor/forwarding.conf",
@@ -1955,7 +1965,7 @@
     {
       "path": "library/network/tor/install.sh",
       "storage": "library/network/tor/install.sh",
-      "sha256": "ad2f8bba3e1b69a6b2a7cce8201dbc9b3c93c2e56b9ba66fd1572bb327961cf7"
+      "sha256": "66a80bf0401f1f858fc3109fbc07eab157f773bfd92b2ff03f8ded0bdf64d533"
     },
     {
       "path": "library/network/tor/networkd.conf",
@@ -2538,5 +2548,5 @@
       "sha256": "f707af39b1a238366383ab7397ad39449558f981c6c729fba66931e396e64a14"
     }
   ],
-  "source_revision": "3e02290b264c34c56db73a82aeca632aeb782750"
+  "source_revision": "c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c"
 }

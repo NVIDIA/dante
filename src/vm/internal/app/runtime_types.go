@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 	"github.com/nvidia/dante/src/vm/internal/device"
 	"github.com/nvidia/dante/src/vm/internal/devicepackage"
 	"github.com/nvidia/dante/src/vm/internal/domain"
@@ -148,12 +149,14 @@ type RuntimeDependencies struct {
 	Shell              ShellFactory
 	Copy               CopyFactory
 	ImageBuilder       vmimage.Builder
-	PairEndpoints      DiscoverPairEndpoints
-	PairEndpointCheck  pairing.EndpointAvailabilityChecker
-	Host               HostServiceFactory
-	Daemon             DaemonServiceFactory
-	DialVsock          DialVsock
-	HostArchitecture   string
+	// ImageDisks overrides image inspection and transformation; nil uses the live client.
+	ImageDisks        qemuimg.Client
+	PairEndpoints     DiscoverPairEndpoints
+	PairEndpointCheck pairing.EndpointAvailabilityChecker
+	Host              HostServiceFactory
+	Daemon            DaemonServiceFactory
+	DialVsock         DialVsock
+	HostArchitecture  string
 	// ImageBuilderFactory binds build output to one request. When configured,
 	// it takes precedence over the shared ImageBuilder dependency.
 	ImageBuilderFactory ImageBuilderFactory
