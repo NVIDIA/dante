@@ -6,27 +6,38 @@ SPDX-License-Identifier: Apache-2.0
 # Vendored vm source
 
 The runtime and DPF reference are imported from vmctl's merged `main` commit
-`3e02290b264c34c56db73a82aeca632aeb782750` (PR #232). The import uses the
-committed GitHub archive, not files from a development working tree.
+`c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c` (PR #244). The import uses an
+archive of the fetched upstream commit, not files from a development working tree.
 
-`source-manifest.sha256` records 878 raw runtime inputs before DANTE adaptations.
+`source-manifest.sha256` records 881 raw runtime inputs before DANTE adaptations.
 Its SHA-256 is
-`194c0b7cb7af73e15ceab96c43a100ba5672dae5db4eff2c5d58dc47157ec8e7`.
+`bb072751fc97580a09b8a9e9e31e5ee2ca1d8ad579e4866481450f90d8b9e6b0`.
 The runtime selection includes production Go packages, SQL migrations, native
 QEMU build inputs, the complete mlx5 device implementation and its tests,
 and the BMC virsh adapter. DANTE regression tests remain alongside that source.
 
-The embedded DPF manifest records 507 unmodified inputs and their storage paths,
+The embedded DPF manifest records 509 unmodified inputs and their storage paths,
 with snapshot SHA-256
-`3ae4810c021f0fcf45aaa9557b62e62dcb39486a893d880d76892f9ac94025fb`.
+`9c1cdde660f50940ad5725a6a0094d5c3e7f654bc146504d46e3bb1c49f8f427`.
 Reproduce it from an extracted archive of the commit above:
 
 ```sh
 python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
-  --revision 3e02290b264c34c56db73a82aeca632aeb782750
+  --revision c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c
 python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
-  --revision 3e02290b264c34c56db73a82aeca632aeb782750 --check
+  --revision c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c --check
 ```
+
+The 2026-10-08 refresh adds BMC account persistence, a fixed 32-port ToR,
+mlx5 VF queue-capacity recovery, standalone image validation, and bounded
+virtual-media reservations and guest BMC connections. The raw upstream BMC
+persistence patch is recorded in the DPF manifest. DANTE ports it to its newer
+pinned infra-controller source in the shared `vmctl-bmc-runtime.patch`, including
+both generated-server entry points and the upstream credential-reload tests.
+The shared guest launcher binds `/var/lib/vm-bmc-mock` into the container and
+passes `--account-state-file`; rebuilt BMC containers and VM images are required
+to deploy the change. The combined patch digest participates in DPF cache
+provenance checks, so an older cached simulator cannot silently satisfy it.
 
 This refresh includes state schema 50, stack format 0.6, native DPDK/DOCA mlx5
 support, updated ToR/EVPN routing, DPU OS recipes, and durable boot-intent

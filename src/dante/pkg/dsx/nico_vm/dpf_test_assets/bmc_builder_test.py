@@ -120,4 +120,43 @@ elif "archive" in args:
         result,calls=self.run_builder(NICO_BMC_SOURCE_REVISION="main")
         self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
 
+    def test_guest_launcher_preserves_and_mounts_account_state(self):
+        guest = self.root/"guest"
+        for directory in ("etc/vm", "sys/class/net/eth0", "run", "var/lib/vm-bmc-mock"):
+            (guest/directory).mkdir(parents=True)
+        (guest/"sys/class/net/eth0/address").write_text("02:00:00:00:00:01\n")
+        (guest/"etc/vm/nico-local-defaults").write_text("")
+        (guest/"etc/vm/environment").write_text("\n".join([
+            "BMC_MAC=02:00:00:00:00:01", "BMC_MACHINE_ROLE=dpu",
+            "BMC_INSTANCE_INDEX=1", "NICO_BMC_IMAGE=nico/bmc:test",
+            "BMC_HARDWARE_PROFILE=generic_ami",
+            *["BMC_DPU_"+part+"_FIRMWARE=v1" for part in ("BMC", "UEFI", "CEC", "NIC")],
+        ]))
+        state = guest/"var/lib/vm-bmc-mock/accounts.json"
+        state.write_text('{"fixture":"retained account state"}\n')
+        launcher = self.root/"run-bmc.sh"
+        script = (ASSETS/"bmc/run-bmc.sh").read_text()
+        for directory in ("/etc/vm/", "/sys/class/net/", "/run/", "/var/lib/vm-bmc-mock"):
+            script = script.replace(directory, str(guest)+directory)
+        launcher.write_text(script)
+        self.tool("ip", 'print("inet 192.0.2.10/24")\n')
+        self.tool("timeout", 'pass\n')
+        self.tool("podman", '''import json, os, sys
+args=sys.argv[1:]
+if args[0]=="run":
+ with open(os.environ["TEST_LOG"],"a") as f: f.write(json.dumps(args)+"\\n")
+elif args[0]=="inspect": print("true")
+elif args[0]=="wait": print("0")
+''')
+        for _ in range(2):
+            result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(state.read_text(), '{"fixture":"retained account state"}\n')
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual(len(calls), 2)
+        for args in calls:
+            self.assertEqual(args[args.index("--account-state-file")+1], str(state))
+            self.assertIn(str(state.parent)+":"+str(state.parent)+":rw", args)
+        self.assertEqual(state.parent.stat().st_mode & 0o777, 0o700)
+
 if __name__ == "__main__": unittest.main()
