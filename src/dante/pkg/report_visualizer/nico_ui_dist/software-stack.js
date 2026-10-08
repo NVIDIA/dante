@@ -14,12 +14,13 @@
       `<div class="stack-ss">
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
+<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">Kubernetes on VMaaS</span><h3>NVIDIA Kubernetes Engine</h3><p>Deploy Kubernetes clusters on VMaaS virtual machines with NVIDIA Kubernetes Engine. VMaaS provides the VMs that host the cluster; Kubernetes orchestrates containerized workloads on those VMs.</p></button>
 <button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>Launch Layer and VMaaS</h3><p>Launch Layer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
 <button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
 <button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Simulation infrastructure</h3><p>StratumSim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
 <div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to zoom into a layer; select it to keep it in view.</span></div>
 </div>
-</div><p class="stack-context">Logical demo architecture · Cloud services consume managed host capacity; NICo coordinates host lifecycle and RMS hardware operations. StratumSim and vmctl provide the simulation infrastructure and its emulated interfaces. This view does not indicate which services are enabled in the selected deployment.</p>`,
+</div><p class="stack-context">Logical demo architecture · NVIDIA Kubernetes Engine can deploy Kubernetes on VMaaS VMs. Cloud services consume managed host capacity; NICo coordinates host lifecycle and RMS hardware operations. StratumSim and vmctl provide the simulation infrastructure and its emulated interfaces. This view does not indicate which services are enabled in the selected deployment.</p>`,
     unmount() {
       resizeObserver?.disconnect();
       cancelAnimationFrame(animationFrame);
@@ -33,7 +34,7 @@
         D = 270;
       const namespace = "http://www.w3.org/2000/svg";
       const layers = [];
-      let focusWeights = [0, 0, 0];
+      let focusWeights;
       const reducedMotion = window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       );
@@ -265,10 +266,37 @@
         lbl(
           "VMaaS",
           "",
-          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:19px;text-anchor:middle`,
+          `left:${cellWidth / 2}px;top:${blockDepth - 34}px;font-size:19px;text-anchor:middle`,
         ),
         "",
       );
+      L = layer(3);
+      const cubeSize = 32,
+        cubePitch = 44;
+      for (let row = 0; row < 3; row++)
+        for (let column = 0; column < 2; column++) {
+          box(
+            L,
+            "p",
+            margin + cellWidth + gap + (cellWidth - cubePitch - cubeSize) / 2 + column * cubePitch,
+            margin + 16 + row * cubePitch,
+            cubeSize,
+            cubeSize,
+            cubeSize,
+            Z[2] + T[2] + blockHeight,
+            {
+              icon: {
+                href: "./vendor/kubernetes-logo.svg",
+                x: 4,
+                y: 4,
+                width: 24,
+                height: 24,
+              },
+            },
+            lbl("NKE", "", "left:16px;top:12px;font-size:9px;text-anchor:middle"),
+          );
+        }
+      focusWeights = layers.map(() => 0);
       let rx = rotation.rx,
         rz = rotation.rz;
       function project(point, angleX = rx, angleZ = rz) {
@@ -287,10 +315,14 @@
           depth,
         };
       }
-      const allPoints = layers.flatMap((layer) =>
-        layer.faces.flatMap((face) => face.points),
+      function projectedPoints(layer, angleX = rx, angleZ = rz) {
+        return layer.faces.flatMap((face) =>
+          face.points.map((point) => project(point, angleX, angleZ)),
+        );
+      }
+      const initialPoints = layers.flatMap((layer) =>
+        projectedPoints(layer, 62, 45),
       );
-      const initialPoints = allPoints.map((point) => project(point, 62, 45));
       const bounds = {
         left: Math.min(...initialPoints.map((point) => point.x)),
         right: Math.max(...initialPoints.map((point) => point.x)),
@@ -315,9 +347,7 @@
         let centerY = ((bounds.top + bounds.bottom) / 2) * (1 - focusAmount);
         layers.forEach((layer, index) => {
           if (!focusWeights[index]) return;
-          const points = layer.faces.flatMap((face) =>
-            face.points.map((projectPoint) => project(projectPoint)),
-          );
+          const points = projectedPoints(layer);
           const left = Math.min(...points.map((p) => p.x)),
             right = Math.max(...points.map((p) => p.x));
           const top = Math.min(...points.map((p) => p.y)),
@@ -406,13 +436,22 @@
                 origin.map((value, index) => value + face.v[index]),
               );
               const label = face.label;
+              const transform = `matrix(${unitX.x - point.x} ${unitX.y - point.y} ${unitY.x - point.x} ${unitY.y - point.y} ${point.x} ${point.y})`;
+              if (label.icon) {
+                solid.append(svg("image", {
+                  class: "stack-icon",
+                  ...label.icon,
+                  transform,
+                }));
+              }
+              if (!label.title) continue;
               const text = svg("text", {
                 class: `stack-label stack-${face.color}`,
                 x: label.x,
                 y: label.y + label.size * 0.85,
                 "font-size": label.size,
                 "text-anchor": label.anchor,
-                transform: `matrix(${unitX.x - point.x} ${unitX.y - point.y} ${unitY.x - point.x} ${unitY.y - point.y} ${point.x} ${point.y})`,
+                transform,
               });
               text.textContent = label.title;
               if (label.subtitle) {
