@@ -38,6 +38,16 @@ def component_reports():
         reports[f"dsx-bundle-vmctl-{architecture}-1/vmctl-{architecture}.json"] = dict(
             common, bundle_tag=TAG, architecture=architecture, artifacts=[{
                 "reference": REPOSITORY + "/vmctl-cli:inputs-" + "d" * 64 + "-test", "digest": DIGEST}])
+    required = [
+        ("images", name) for name in ("nico-local-dpf/host", "nico-local-dpf/host-os", "nico-local-dpf/dpu-os",
+                                      "nico-local-dpf/dpu-target", "nico-local-dpf/fabric:latest", "nico-local/bmc-aarch64")]
+    required += [("runtime", "nico-dpf"), ("charts", "nico-local-dpu-hardware"), ("containers", "pxe"), ("containers", "pxe-static"), ("containers", "cni")]
+    required += [("devices", f"{kind}-{n}") for kind in ("mlx5nic", "board-power") for n in (1, 2, 3)]
+    reports["dsx-bundle-images-1/build-bundle.json"] = dict(common, bundle_tag=TAG, planned=False, error="",
+        completed_tasks=["build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"],
+        vm_publication={"complete": True, "artifacts": [
+            {"kind": kind, "name": name, "reference": REPOSITORY + f"/runtime-part-{i}:test", "digest": DIGEST}
+            for i, (kind, name) in enumerate(required)]})
     return reports
 
 
@@ -64,7 +74,32 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(len(report[field]), 1)
             self.assertTrue(report[field][0]["reference"].startswith(REPOSITORY + "/"))
             self.assertEqual(report[field][0]["digest"], DIGEST)
-        self.assertEqual(self.registry.resolve.call_count, 4)
+        self.assertEqual(self.registry.resolve.call_count, 21)
+
+    def test_complete_vm_runtime_report_is_mandatory(self):
+        reports = component_reports()
+        reports.pop("dsx-bundle-images-1/build-bundle.json")
+        write_reports(self.root, reports)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            bundle.assemble(self.root, EXPECTED, self.registry)
+        self.registry.resolve.assert_not_called()
+
+    def test_every_runtime_artifact_and_real_build_are_required(self):
+        baseline = component_reports()
+        key = "dsx-bundle-images-1/build-bundle.json"
+        for index in range(len(baseline[key]["vm_publication"]["artifacts"])):
+            reports = copy.deepcopy(baseline)
+            reports[key]["vm_publication"]["artifacts"].pop(index)
+            write_reports(self.root, reports)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                bundle.assemble(self.root, EXPECTED, self.registry)
+        for field, value in [("planned", True), ("completed_tasks", []), ("error", "build failed")]:
+            reports = copy.deepcopy(baseline)
+            reports[key][field] = value
+            write_reports(self.root, reports)
+            with self.assertRaisesRegex(ValueError, "must finish"):
+                bundle.assemble(self.root, EXPECTED, self.registry)
+        self.registry.resolve.assert_not_called()
 
     def test_both_native_vmctl_reports_required_and_architectures_match(self):
         reports = component_reports()

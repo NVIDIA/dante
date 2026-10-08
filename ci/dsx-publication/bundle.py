@@ -140,12 +140,31 @@ def assemble(root, expected, registry):
         vmctl_reports.append(component)
     for component, tag_field in ((images, "bundle_tag"), (charts, "tag")):
         validate_component(component, expected, tag_field)
+    runtime = single_report(root, "dsx-bundle-images-*/build-bundle.json")
+    validate_component(runtime, expected)
+    if runtime.get("planned") is not False or runtime.get("error") or runtime.get("completed_tasks") != [
+            "build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"]:
+        raise ValueError("Full VM runtime build and publication must finish before completing a bundle")
+    publication = runtime.get("vm_publication") or {}
+    runtime_artifacts = publication.get("artifacts", [])
+    required = {
+        ("images", "nico-local-dpf/host"), ("images", "nico-local-dpf/host-os"),
+        ("images", "nico-local-dpf/dpu-os"), ("images", "nico-local-dpf/dpu-target"),
+        ("images", "nico-local-dpf/fabric:latest"), ("images", "nico-local/bmc-aarch64"),
+        ("runtime", "nico-dpf"), ("charts", "nico-local-dpu-hardware"), ("containers", "pxe"), ("containers", "pxe-static"), ("containers", "cni"),
+    }
+    required.update(("devices", f"{kind}-{number}") for kind in ("mlx5nic", "board-power") for number in (1, 2, 3))
+    present = {(item.get("kind"), item.get("name")) for item in runtime_artifacts}
+    if publication.get("complete") is not True or not required.issubset(present):
+        raise ValueError("VM runtime publication is incomplete: " + repr(sorted(required - present)))
+    if len(present) != len(runtime_artifacts):
+        raise ValueError("VM runtime publication contains duplicate logical artifacts")
     result = dict(expected, complete=True, images=[], charts=[], vmctl=[], profiles=stable_metadata(images["profiles"]),
                   excluded={"vmctl": [json.loads(item) for item in sorted({json.dumps(item, sort_keys=True)
                                         for report in vmctl_reports for item in report.get("excluded", [])})],
-                            "images": ["generated-pxe", "generated-dpf-pxe"]})
+                            "images": ["generated-pxe"]})
     artifacts = [entry for report in vmctl_reports for entry in report["artifacts"]]
-    for name, entries in (("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts)):
+    for name, entries in (("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts), ("vm_runtime", runtime_artifacts)):
         if not entries:
             raise ValueError(f"Bundle component has no {name}")
         verified = {}
@@ -178,7 +197,7 @@ def main():
         data = registry.fetch_bundle(args.repository + "/dsx-bundles:" + args.tag)
         if data.get("schema_version") != 1 or data.get("complete") is not True or data.get("repository") != args.repository or data.get("tag") != args.tag:
             raise ValueError("Bundle is incomplete or does not match the requested identity")
-        for field in ("images", "charts", "vmctl"):
+        for field in ("images", "charts", "vmctl", *(["vm_runtime"] if "vm_runtime" in data else [])):
             if not data.get(field):
                 raise ValueError(f"Bundle has no {field}")
             for entry in data[field]:

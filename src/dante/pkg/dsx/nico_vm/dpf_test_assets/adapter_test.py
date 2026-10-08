@@ -1440,6 +1440,9 @@ preserved = "yes"
         self.assertNotIn("docker_image_pull_secret",result["dpf"])
         self.assertFalse(result["allow_insecure_discovery"])
         self.assertEqual(rendered,core.modeled_site(rendered,self.config,"a"*64))
+        selected = dict(self.config, service_chart_versions={"nico-fmds": "0.1.0-bundle-2.0.0+source.1234"})
+        selected_site = tomllib.loads(core.modeled_site(self.site(), selected, "a"*64))
+        self.assertEqual(selected_site["dpf"]["services"]["fmds"]["helm_version"], "0.1.0-bundle-2.0.0+source.1234")
         with self.assertRaisesRegex(ValueError,"secure discovery"):
             core.modeled_site(self.site().replace("enabled = true","enabled = false"),self.config,"a"*64)
         with self.assertRaisesRegex(ValueError,"before Core initializes"):

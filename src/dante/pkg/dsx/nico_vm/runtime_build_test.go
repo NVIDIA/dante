@@ -35,3 +35,11 @@ func TestRuntimeArtifactBoundary(t *testing.T) {
 		t.Fatalf("runtime artifact tests: %v\n%s", err, output)
 	}
 }
+
+func TestRuntimePublicationClosure(t *testing.T) {
+	cmd := exec.Command("python3", "dpf_test_assets/runtime_publication_test.py", "assets/adapter")
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runtime publication tests: %v\n%s", err, output)
+	}
+}
