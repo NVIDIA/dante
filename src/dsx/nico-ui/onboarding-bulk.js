@@ -29,12 +29,10 @@
       throw new Error("Select an online, Registered site owned by the current provider.");
     }
     const machines = data.machines.filter((item) => item.siteId === siteId && free(item));
-    if (!machines.length) throw new Error("No free, tenant-usable Ready or Reset machine is available. Release an instance or finish hardware discovery first.");
     // Prefer hardware already associated with a type reserved for this tenant.
     const machine = machines.find((item) => data.allocations.some((allocation) => allocation.siteId === siteId
       && allocation.tenantId === context.currentTenantId && allocation.status === "Registered"
       && constraint(allocation, "InstanceType", item.instanceTypeId))) || machines[0];
-    if (!machine.instanceTypeId && !machine.machineCapabilitiesAvailable) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
     return { site, machine };
   }
 
@@ -122,11 +120,11 @@
         journal.steps.network.rejectedStatus = 409;
       }
       delete journal.error;
+      delete journal.waitingForCapacity;
       await reload();
       const checked = preflight(data, context, siteId);
       const site = checked.site;
-      const machine = data.machines.find((item) => item.id === journal.steps.hardware?.id && atSite(item) && free(item)) || checked.machine;
-      announce("hardware", "Registered site and discovered hardware", "Reused", machine);
+      announce("site", "Registered site", "Reused", site);
       const allocationScope = (item) => owned(item) && (!item.infrastructureProviderId || item.infrastructureProviderId === context.currentProviderId);
       activeStep = "root";
       const virtualization = site.capabilities?.nativeNetworking === true ? "FNN" : "ETHERNET_VIRTUALIZER";
@@ -196,43 +194,6 @@
           (item) => ready(item) && item.tenantId === context.currentTenantId, (id) => client.getTenantAccount(id));
         announce("account", "Tenant relationship", "Ready", account);
       }
-      activeStep = "type";
-      const machineType = machine.instanceTypeId;
-      const capabilities = (machine.machineCapabilities || []).map((item) => Object.fromEntries(capabilityFields.filter((key) => item[key] != null).map((key) => [key, item[key]])));
-      if (!machineType && !machine.machineCapabilitiesAvailable) throw new Error("Machine capabilities are unavailable; refresh hardware details before creating its Instance Type.");
-      if (machineType && !journal.steps.type?.id) journal.steps.type = { id: machineType };
-      const type = await ensure("type", "Instance Type", "instanceTypes", (item) => providerOwned(item)
-        && (machineType ? item.id === machineType : item.machineCapabilities?.length === capabilities.length
-          && capabilities.every((required) => item.machineCapabilities.some((available) => Object.entries(required).every(([key, value]) => JSON.stringify(available[key]) === JSON.stringify(value))))),
-      { name: name("create-instance-type"), siteId, labels: {}, machineCapabilities: capabilities }, (body) => client.createInstanceType(body));
-      activeStep = "association";
-      const currentMachine = data.machines.find((item) => item.id === machine.id && atSite(item));
-      if (!currentMachine || !free(currentMachine)) throw new Error("The selected machine is no longer free. Refresh and retry.");
-      if (currentMachine.instanceTypeId && currentMachine.instanceTypeId !== type.id) throw new Error("The selected machine belongs to a different Instance Type.");
-      if (journal.steps.association?.pending && (journal.steps.association.id !== machine.id || journal.steps.association.typeId !== type.id)) throw new Error("An earlier machine association is still unresolved. Check its recorded machine before continuing.");
-      if (!currentMachine.instanceTypeId && !journal.steps.association?.pending) {
-        journal.steps.association = { label: "Machine association", state: "Associating", pending: true, id: machine.id, typeId: type.id };
-        persist();
-        try { await client.createInstanceTypeMachineAssociations(type.id, { machineIds: [machine.id] }); }
-        catch (error) {
-          if ([400, 401, 403, 404, 422].includes(error.status)) { journal.steps.association.pending = false; persist(); }
-          throw error;
-        }
-        await reload();
-      }
-      await wait("association", "Machine association", () => data.machines.find((item) => item.id === machine.id && atSite(item)),
-        (item) => free(item) && item.instanceTypeId === type.id, (id) => client.getMachine(id));
-      announce("association", "Machine association", "Ready", machine);
-      journal.steps.association.pending = false;
-      const compute = (item) => allocationScope(item) && Number(constraint(item, "InstanceType", type.id)?.constraintValue) > 0;
-      activeStep = "compute";
-      const allocated = data.allocations.filter((item) => compute(item) && item.status === "Registered")
-        .reduce((sum, item) => sum + Number(constraint(item, "InstanceType", type.id).constraintValue), 0);
-      const used = data.instances.filter((item) => owned(item) && item.instanceTypeId === type.id).length;
-      if (allocated > 0 && allocated <= used) throw new Error("This tenant's compute allocation is full. Release an instance or increase its allocation before retrying.");
-      await ensure("compute", "Compute allocation", "allocations", compute,
-        { name: name("create-compute-allocation"), tenantId: context.currentTenantId, siteId, allocationConstraints: [{ resourceType: "InstanceType", resourceTypeId: type.id, constraintType: "Reserved", constraintValue: 1 }] },
-        (body) => client.createAllocation(body), (item) => item.status === "Registered");
       activeStep = "network";
       const network = await ensure("network", "Network allocation", "allocations", (item) => allocationScope(item) && Boolean(constraint(item, "IPBlock", rootBlock.id)) && Number(constraint(item, "IPBlock", rootBlock.id).constraintValue) <= maximumPrefix,
         { name: name("create-network-allocation"), tenantId: context.currentTenantId, siteId, allocationConstraints: [{ resourceType: "IPBlock", resourceTypeId: rootBlock.id, constraintType: "Reserved", constraintValue: Math.max(24, rootBlock.prefixLength) }] },
@@ -264,6 +225,66 @@
         && (item.type !== "Image" || site.capabilities?.imageBasedOperatingSystem === true)
         && (item.type === "iPXE" && (!item.ipxeTemplateId || item.ipxeTemplateId === "—") || item.siteAssociations?.some((association) => association.siteId === siteId && ready(association))),
       { ...osDefaults, allowOverride: true }, (body) => client.createOperatingSystem(body));
+      // Networking, tenant access and the OS do not depend on idle hardware.
+      // Use observed hardware only to describe a type; never associate an InUse host.
+      const machine = data.machines.find((item) => item.id === journal.steps.hardware?.id && atSite(item) && free(item))
+        || preflight(data, context, siteId).machine;
+      const template = machine || data.machines.find((item) => atSite(item) && item.instanceTypeId)
+        || data.machines.find((item) => atSite(item) && item.machineCapabilitiesAvailable);
+      const waitForCapacity = (message) => {
+        journal.waitingForCapacity = message;
+        announce("capacity", "Available instance capacity", "Waiting for capacity");
+        return null;
+      };
+      activeStep = "type";
+      const knownTypes = data.instanceTypes.filter(providerOwned);
+      const reservedType = knownTypes.find((item) => data.allocations.some((allocation) => allocationScope(allocation)
+        && allocation.status === "Registered" && constraint(allocation, "InstanceType", item.id)));
+      const machineType = template?.instanceTypeId || journal.steps.type?.id
+        || (!template?.machineCapabilitiesAvailable && (reservedType?.id || (knownTypes.length === 1 ? knownTypes[0].id : null)));
+      const capabilities = (template?.machineCapabilities || []).map((item) => Object.fromEntries(capabilityFields.filter((key) => item[key] != null).map((key) => [key, item[key]])));
+      if (!machineType && !template?.machineCapabilitiesAvailable) {
+        announce("type", "Instance Type", "Needs hardware details");
+        return waitForCapacity("Networking and Operating System resources are prepared. Create an Instance Type below or wait for hardware capabilities to be discovered, then check capacity again.");
+      }
+      if (machineType && !journal.steps.type?.id) journal.steps.type = { id: machineType };
+      const type = await ensure("type", "Instance Type", "instanceTypes", (item) => providerOwned(item)
+        && (machineType ? item.id === machineType : item.machineCapabilities?.length === capabilities.length
+          && capabilities.every((required) => item.machineCapabilities.some((available) => Object.entries(required).every(([key, value]) => JSON.stringify(available[key]) === JSON.stringify(value))))),
+      { name: name("create-instance-type"), siteId, labels: {}, machineCapabilities: capabilities }, (body) => client.createInstanceType(body));
+      if (!machine) {
+        announce("association", "Machine association", "Waiting for free hardware");
+        return waitForCapacity("Tenant, network, Operating System and Instance Type resources are prepared. No free, tenant-usable Ready or Reset machine is available for association and compute capacity. Existing instances are unchanged. Check capacity again when hardware is available.");
+      }
+      announce("hardware", "Discovered hardware", "Reused", machine);
+      activeStep = "association";
+      const currentMachine = data.machines.find((item) => item.id === machine.id && atSite(item));
+      if (!currentMachine || !free(currentMachine)) throw new Error("The selected machine is no longer free. Refresh and retry.");
+      if (currentMachine.instanceTypeId && currentMachine.instanceTypeId !== type.id) throw new Error("The selected machine belongs to a different Instance Type.");
+      if (journal.steps.association?.pending && (journal.steps.association.id !== machine.id || journal.steps.association.typeId !== type.id)) throw new Error("An earlier machine association is still unresolved. Check its recorded machine before continuing.");
+      if (!currentMachine.instanceTypeId && !journal.steps.association?.pending) {
+        journal.steps.association = { label: "Machine association", state: "Associating", pending: true, id: machine.id, typeId: type.id };
+        persist();
+        try { await client.createInstanceTypeMachineAssociations(type.id, { machineIds: [machine.id] }); }
+        catch (error) {
+          if ([400, 401, 403, 404, 422].includes(error.status)) { journal.steps.association.pending = false; persist(); }
+          throw error;
+        }
+        await reload();
+      }
+      await wait("association", "Machine association", () => data.machines.find((item) => item.id === machine.id && atSite(item)),
+        (item) => free(item) && item.instanceTypeId === type.id, (id) => client.getMachine(id));
+      announce("association", "Machine association", "Ready", machine);
+      journal.steps.association.pending = false;
+      const compute = (item) => allocationScope(item) && Number(constraint(item, "InstanceType", type.id)?.constraintValue) > 0;
+      activeStep = "compute";
+      const allocated = data.allocations.filter((item) => compute(item) && item.status === "Registered")
+        .reduce((sum, item) => sum + Number(constraint(item, "InstanceType", type.id).constraintValue), 0);
+      const used = data.instances.filter((item) => owned(item) && item.instanceTypeId === type.id).length;
+      if (allocated > 0 && allocated <= used) throw new Error("This tenant's compute allocation is full. Release an instance or increase its allocation before retrying.");
+      await ensure("compute", "Compute allocation", "allocations", compute,
+        { name: name("create-compute-allocation"), tenantId: context.currentTenantId, siteId, allocationConstraints: [{ resourceType: "InstanceType", resourceTypeId: type.id, constraintType: "Reserved", constraintValue: 1 }] },
+        (body) => client.createAllocation(body), (item) => item.status === "Registered");
       activeStep = "capacity";
       await wait("capacity", "Available instance capacity", () => data.instanceTypes.find((item) => item.id === type.id && providerOwned(item)), (item) => {
         const available = item.allocationStats?.maxAllocatable ?? item.allocationStats?.unusedUsable ?? item.allocationStats?.unused;

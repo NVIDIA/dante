@@ -1304,6 +1304,7 @@ button.resource-card:hover {
 .onboarding-bulk-heading h2 { margin: 0 0 8px; font-size: 18px; }
 .onboarding-bulk p { color: var(--text-color-secondary); line-height: 1.6; }
 .onboarding-bulk-heading button { flex-shrink: 0; }
+.onboarding-bulk button:disabled { opacity: .55; cursor: not-allowed; }
 .onboarding-bulk-progress { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
 .onboarding-bulk-progress li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color-base); }
 .onboarding-bulk-progress small { display: block; color: var(--text-color-secondary); overflow-wrap: anywhere; }

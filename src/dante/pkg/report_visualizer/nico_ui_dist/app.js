@@ -994,15 +994,17 @@
     let journal;
     try { journal = bulkJournal(); } catch { journal = { steps: {} }; }
     const steps = Object.values(journal.steps).filter((step) => step.label);
-    const paused = !bulkRunning && !journal.complete && !journal.error && steps.length > 0;
+    const paused = !bulkRunning && !journal.complete && !journal.error && !journal.waitingForCapacity && steps.length > 0;
     const stepState = (step) => paused && ["Waiting", "Checking earlier request", "Creating", "Associating", "Accepting invitation", "Pending"].includes(step.state)
       ? "Paused" : step.state || "Pending";
-    return `<section class="onboarding-bulk" aria-labelledby="bulk-onboarding-title">
+    return `<section class="onboarding-bulk" aria-labelledby="bulk-onboarding-title" aria-busy="${bulkRunning}">
       <div class="onboarding-bulk-heading"><div><h2 id="bulk-onboarding-title">Prepare instance resources</h2>
         <p>Create missing prerequisites for one instance at this site and reuse compatible resources for <strong>${escapeHTML(operatorContext().currentTenantOrg || "the current tenant")}</strong>.</p></div>
-        <button class="button button-primary" data-bulk-onboarding ${blocker ? "disabled" : ""}>${bulkRunning ? "Preparing resources…" : journal.error ? "Retry setup" : journal.complete ? "Check prerequisites" : paused ? "Resume setup" : "Create prerequisites"}</button></div>
+        <button class="button button-primary" data-bulk-onboarding ${blocker ? 'disabled aria-describedby="bulk-onboarding-blocker"' : ""}>${bulkRunning ? "Preparing resources…" : journal.error ? "Retry setup" : journal.waitingForCapacity ? "Check capacity" : journal.complete ? "Check prerequisites" : paused ? "Resume setup" : "Create prerequisites"}</button></div>
       <p>Includes the tenant relationship, Instance Type, machine association, compute and network allocations, IP Blocks, VPC, address space, and Operating System. New resources use the demo defaults below; the default OS boots the host’s installed disk. The final instance launch remains a separate step.</p>
-      ${blocker && !bulkRunning ? `<p class="form-note">${escapeHTML(blocker)}</p>` : ""}
+      ${blocker && !bulkRunning ? `<p class="notice notice-warning" id="bulk-onboarding-blocker"><strong>Setup unavailable.</strong> ${escapeHTML(blocker)}</p>` : ""}
+      ${bulkRunning ? `<p class="form-note" role="status">${steps.length ? "Preparing resources and checking their status…" : "Checking current site resources…"}</p>` : ""}
+      ${journal.waitingForCapacity && !bulkRunning ? `<p class="notice notice-warning" role="status" data-bulk-capacity>${escapeHTML(journal.waitingForCapacity)}</p>` : ""}
       ${paused ? `<p class="form-note" data-bulk-paused>Setup is paused. Resume setup will check saved progress and continue; no requests are running.</p>` : ""}
       ${steps.length ? `<ol class="onboarding-bulk-progress" aria-label="Resource setup progress">${steps.map((step) => `<li><span>${escapeHTML(step.label)}${step.name ? `<small>${escapeHTML(step.name)}</small>` : ""}</span><strong>${escapeHTML(stepState(step))}</strong></li>`).join("")}</ol>` : ""}
       ${journal.unresolvedRequests?.length ? `<p class="form-note" data-bulk-recovery-note>Using existing ready resources. The outcome of the earlier request (${journal.unresolvedRequests.map((request) => escapeHTML(request.name)).join(", ")}) remains unconfirmed; it has not been submitted again.</p>` : ""}

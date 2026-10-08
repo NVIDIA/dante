@@ -579,8 +579,15 @@ It waits for each dependency to become ready. **Launch prepared instance** then
 opens the normal, editable launch form with the resulting resources selected.
 Bulk setup never launches an instance itself.
 
-A Registered, online site and a free, healthy Ready/Reset machine must already
-exist. Site registration, Expected Machine ingestion, credentials, and measured
+A Registered, online site must already exist. Tenant, network and Operating
+System resources are prepared before checking free hardware. Instance Types can
+be reused or described from observed capabilities even when their machines are
+busy. With no free, tenant-usable Ready/Reset machine, setup saves its progress
+and shows **Check capacity**; machine association, compute reservation and launch
+readiness wait for available hardware. Resuming reuses the prepared resources.
+With no known type or hardware capabilities, the independent resources are still
+prepared and the UI explains that an Instance Type needs attention.
+Site registration, Expected Machine ingestion, credentials, and measured
 boot remain deployment prerequisites. Bulk setup requires both Provider admin
 and Tenant admin permissions under the current API organization; changing the
 operator view does not grant permissions. Incomplete required inventory blocks
