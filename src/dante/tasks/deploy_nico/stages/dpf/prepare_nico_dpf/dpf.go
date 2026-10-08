@@ -52,9 +52,15 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	if _, err := dante_ssh.RunCommandStreamingInput(ssh, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF example: %w", err)
 	}
+	if t.conf.Bundle.Reference != "" {
+		req.ScoutBinaryPath = path.Join(req.WorkingDirectory, "dpf/runtime/scout")
+	}
 	config, err := json.Marshal(req)
 	if err != nil {
 		return err
+	}
+	if err := nico_vm.NewClient(ssh).RestoreVMBundle(t.conf.Bundle, req.WorkingDirectory, assets, config); err != nil {
+		return fmt.Errorf("restore selected VM bundle: %w", err)
 	}
 	env, err := nico_vm.DPFImageCacheEnvironment(t.conf.ImageRegistry, "")
 	if err != nil {
