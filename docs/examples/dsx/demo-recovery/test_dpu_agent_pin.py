@@ -3,6 +3,7 @@
 
 """Exercise the shipped DPF verifier's image checks against Kubernetes responses."""
 from pathlib import Path
+import importlib.util
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / 'src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-dpf.sh'
 SELECTOR = ROOT / 'src/dante/pkg/dsx/nico_dpf/assets/dpu/ready-service-nodes.jq'
+ADAPTER = ROOT / 'src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py'
 
 
 class AgentImagePinTests(unittest.TestCase):
@@ -28,16 +30,21 @@ class AgentImagePinTests(unittest.TestCase):
                     'containers': [{'name': image, 'image': f'registry.invalid/nico/{image}:{tag}'}]},
                     'status': {'phase': 'Running', 'conditions': [{'type': 'Ready', 'status': 'True'}],
                                'containerStatuses': [{'name': image, 'ready': ready}]}})
-        script = SCRIPT.read_text()
-        checks = script[script.index('expected_images='):script.index('\nagent_pods=')]
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
+            shutil.copy2(SCRIPT, directory / SCRIPT.name)
+            spec = importlib.util.spec_from_file_location('dpf_configure', ADAPTER)
+            adapter = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(adapter)
+            adapter.configure_service_verifier(directory)
+            script = (directory / SCRIPT.name).read_text()
+            checks = script[script.index('expected_images='):script.index('\nagent_pods=')]
             (directory / 'dpu').mkdir()
             shutil.copy2(SELECTOR, directory / 'dpu/ready-service-nodes.jq')
             fixture = directory / 'pods.json'
             fixture.write_text(json.dumps({'items': items}))
             env = dict(os.environ, example_dir=str(directory), FIXTURE=str(fixture),
-                       NICO_LOCAL_HOST_COUNT='3', wait_seconds='2')
+                       NICO_LOCAL_HOST_COUNT='3', DANTE_DPF_IMAGE_TAG='nico-local', wait_seconds='2')
             env.pop('NICO_LOCAL_DPU_AGENT_TAG', None)
             if expected_tag is not None:
                 env['NICO_LOCAL_DPU_AGENT_TAG'] = expected_tag

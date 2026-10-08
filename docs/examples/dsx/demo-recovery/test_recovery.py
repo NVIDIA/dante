@@ -15,6 +15,44 @@ spec.loader.exec_module(r)
 
 
 class RecoverySafetyTests(unittest.TestCase):
+    def test_snapshot_start_preserves_identity_and_skips_running_vms(self):
+        profile = {'vm_client': '/demo/vm', 'stacks': ['demo'], 'stack_files': ['old.yaml'],
+                   'daemon_service': 'demo.service', 'start_mode': 'snapshot',
+                   'start_first': ['control-plane'], 'resume_commands': [['resume']]}
+        machines = [{'id': 'host-id', 'name': 'host', 'stack': 'demo', 'state': 'stopped'},
+                    {'id': 'cp-id', 'name': 'control-plane', 'stack': 'demo', 'state': 'stopped'},
+                    {'id': 'running-id', 'name': 'bmc', 'stack': 'demo', 'state': 'running'}]
+        with patch.object(r, 'vm_inventory', return_value=machines), patch.object(r, 'run') as execute:
+            r.start_demo(profile)
+        self.assertEqual([c.args[0] for c in execute.call_args_list], [
+            ['systemctl', '--user', 'start', 'demo.service'],
+            ['/demo/vm', 'start', 'cp-id'], ['/demo/vm', 'start', 'host-id'], ['resume']])
+
+    def test_snapshot_start_rejects_missing_or_unowned_inventory(self):
+        profile = {'vm_client': 'vm', 'stacks': ['demo'], 'stack_files': [],
+                   'daemon_service': 'demo.service', 'start_mode': 'snapshot'}
+        for machines in ([], [{'id': 'id', 'name': 'host', 'stack': 'other', 'state': 'stopped'}]):
+            with self.subTest(machines=machines), patch.object(r, 'vm_inventory', return_value=machines), \
+                    patch.object(r, 'run') as execute, self.assertRaises(ValueError):
+                r.start_demo(profile)
+            self.assertEqual(execute.call_count, 1)
+
+    def test_capture_retries_graceful_stop_without_killing(self):
+        profile = {'vm_client': 'vm', 'stacks': ['demo'], 'stack_files': ['demo.yaml'],
+                   'daemon_service': 'demo.service', 'shutdown_retry_seconds': 15}
+        running = {'id': 'id', 'stack': 'demo', 'state': 'running'}
+        stopped = dict(running, state='stopped')
+        error = r.subprocess.TimeoutExpired(['vm', 'stack'], 900)
+        with patch.object(r, 'vm_inventory', side_effect=[[running], [stopped], [stopped], [stopped]]), \
+                patch.object(r, 'run', side_effect=[error, None, None]) as execute, \
+                patch.object(r.time, 'sleep') as sleep:
+            r.stop_demo(profile)
+        sleep.assert_called_once_with(15)
+        self.assertEqual([c.args[0] for c in execute.call_args_list], [
+            ['vm', 'stack', '-f', 'demo.yaml', 'stop'],
+            ['vm', 'stack', '-f', 'demo.yaml', 'stop'],
+            ['systemctl', '--user', 'stop', 'demo.service']])
+
     def test_shutdown_race_accepts_only_a_stopped_owned_vm(self):
         running = {'id': 'owned', 'name': 'host', 'stack': 'demo',
                    'state': 'running', 'runtime': {'phase': 'running'}}

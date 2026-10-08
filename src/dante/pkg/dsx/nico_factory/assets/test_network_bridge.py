@@ -161,6 +161,17 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_protocol_routes_remain_distinct_for_the_same_address(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "routes.json"
+            path.write_text(json.dumps({name: {"198.18.8.1": {"host": "localhost", "port": port}}
+                for name, port in [("routes", 25000), ("ssh_routes", 26000), ("nmxc_routes", 27000)]}))
+            self.assertEqual(read_routes(path)["198.18.8.1"], ("localhost", 25000))
+            self.assertEqual(read_routes(path, "ssh_routes")["198.18.8.1"], ("localhost", 26000))
+            self.assertEqual(read_routes(path, "nmxc_routes")["198.18.8.1"], ("localhost", 27000))
+            with self.assertRaises(ValueError):
+                read_routes(path, "absent_routes")
+
     def test_route_configuration(self):
         for limit in (0, 8193):
             with self.assertRaises(ValueError):
