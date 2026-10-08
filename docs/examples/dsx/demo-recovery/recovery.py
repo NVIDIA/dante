@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 OWNER = 'dante-demo-recovery'
 SCHEMA = 'dante-demo-kit/v1'
@@ -168,6 +169,9 @@ def vm_inventory(profile):
 
 
 def stop_demo(profile, replacement=False):
+    retry_delay = profile.get('shutdown_retry_seconds', 0)
+    if type(retry_delay) is not int or not 0 <= retry_delay <= 120:
+        raise ValueError('shutdown_retry_seconds must be an integer from 0 through 120')
     force_after_quiesce = profile.get('force_stop_after_quiesce', False)
     if type(force_after_quiesce) is not bool:
         raise ValueError('force_stop_after_quiesce must be a boolean')
@@ -195,7 +199,16 @@ def stop_demo(profile, replacement=False):
             for manifest in reversed(profile['stack_files']):
                 run([profile['vm_client'], 'stack', '-f', manifest, 'stop'], timeout=900)
         except subprocess.SubprocessError:
-            if not (replacement or force_after_quiesce):
+            if not (replacement or force_after_quiesce) and retry_delay:
+                # A guest can complete clean shutdown just after the client's
+                # deadline. Retry before the capture's finally block restarts it.
+                time.sleep(retry_delay)
+                for manifest in reversed(profile['stack_files']):
+                    run([profile['vm_client'], 'stack', '-f', manifest, 'stop'], timeout=900)
+                if any(v.get('stack') not in allowed or v.get('state') != 'stopped'
+                       or v.get('runtime') for v in vm_inventory(profile)):
+                    raise ValueError('Owned VMs did not finish the retried shutdown')
+            elif not (replacement or force_after_quiesce):
                 raise
             print('Completing owned shutdown through the native VM client.', flush=True)
             for vm in vm_inventory(profile):
@@ -240,8 +253,27 @@ def assert_quiescent(root):
 
 
 def start_demo(profile):
+    mode = profile.get('start_mode', 'stack')
+    if mode not in ('stack', 'snapshot'):
+        raise ValueError('start_mode must be stack or snapshot')
+    first = profile.get('start_first', [])
+    if not isinstance(first, list) or not all(isinstance(name, str) and name for name in first):
+        raise ValueError('start_first must be a list of VM names')
+    if mode == 'snapshot' and profile.get('stack_start_command') is not None:
+        raise ValueError('snapshot startup cannot also run a stack_start_command')
     run(['systemctl', '--user', 'start', profile['daemon_service']])
-    for manifest in profile['stack_files']:
+    if mode == 'snapshot':
+        inventory = vm_inventory(profile)
+        allowed = set(profile['stacks'])
+        if not inventory or any(v.get('stack') not in allowed for v in inventory):
+            raise ValueError('Snapshot startup requires a nonempty, owned VM inventory')
+        if not set(first).issubset({v['name'] for v in inventory}):
+            raise ValueError('start_first names a VM absent from the captured inventory')
+        order = {name: i for i, name in enumerate(first)}
+        for machine in sorted(inventory, key=lambda v: (order.get(v['name'], len(order)), v['name'])):
+            if machine.get('state') != 'running':
+                run([profile['vm_client'], 'start', machine['id']], timeout=600)
+    for manifest in profile['stack_files'] if mode == 'stack' else []:
         helper = profile.get('stack_start_command')
         if helper is not None:
             if not isinstance(helper, list) or not helper or not all(isinstance(x, str) and x for x in helper):
@@ -430,7 +462,12 @@ def restore(bundle, replace):
         raise ValueError('Stage the recovery kit outside the demo installation')
     if manifest['host_contract'] != host_contract():
         raise ValueError('Host architecture, OS version or operator UID differs from this tested profile')
-    if shutil.disk_usage(root.parent).free < manifest['logical_bytes'] + (2 << 30):
+    # A writer may record data bytes from a full sparse archive readback. Older
+    # manifests remain conservative by reserving the complete logical size.
+    required_bytes = manifest.get('allocated_bytes', manifest['logical_bytes'])
+    if type(required_bytes) is not int or not 0 <= required_bytes <= manifest['logical_bytes']:
+        raise ValueError('Invalid allocated byte count')
+    if shutil.disk_usage(root.parent).free < required_bytes + (10 << 30):
         raise ValueError('Insufficient disk space to stage a verified replacement')
     before = boot_id()
     with exclusive(root), tempfile.TemporaryDirectory(prefix='.demo-restore-', dir=root.parent) as tmp:

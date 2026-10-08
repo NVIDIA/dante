@@ -677,10 +677,14 @@
     const alerts = asArray(health.alerts);
     const successes = asArray(health.successes);
     const overall = String(health.overall || health.status || "").trim().toLowerCase();
+    // Native NICo aggregate reports are healthy when their alert list is empty.
+    // An absent or incomplete report must remain unknown.
+    const nativeReport = typeof health.source === "string" && health.source.trim()
+      && Array.isArray(health.alerts) && Array.isArray(health.successes);
     let status = "Unknown";
     if (alerts.length || ["unhealthy", "notready", "not ready", "degraded", "error", "failed"].includes(overall)) {
       status = "Degraded";
-    } else if (["healthy", "ready"].includes(overall) || successes.length) {
+    } else if (["healthy", "ready"].includes(overall) || successes.length || (!overall && nativeReport)) {
       status = "Healthy";
     }
     return {
@@ -1096,7 +1100,7 @@
         id,
         siteId,
         name: rack.name || rack.externalId || id,
-        status: statusName(rack.status, "Unknown"),
+        status: statusName(rack.operationStatus || rack.status, "Unknown"),
         nodeCount: rackMachines.length,
         componentCount: asArray(rack.components).length,
         utilization: rackMachines.length ? Math.round((allocated / rackMachines.length) * 100) : 0,

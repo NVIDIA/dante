@@ -45,6 +45,8 @@ class PXEPermissions(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_directory_modes_are_build_inputs(self):
+        # Establish a distinct baseline even when the caller's umask is 0002.
+        self.usr.chmod(0o755)
         first = self.calculate()
         self.assertEqual(first.returncode, 0, first.stderr)
         self.usr.chmod(0o775)
