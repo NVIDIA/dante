@@ -189,11 +189,13 @@ def transform(text, recipe, implementation_paths, builder_image):
     replacements.append((packer.meta.start_pos, packer.meta.end_pos,
                          "packer { required_version = " + text_span(text, requirements["required_version"]) + " }"))
     replacements.append((source.meta.start_pos, source.meta.end_pos, '''source "file" "dante_native" {
-  content = jsonencode(local.dante_native_image_plan)
-  target = "output/native-plan.json"
+  // The file builder applies Go templates to content. Preserve shell-provisioner
+  // placeholders and literal template text until the native executor reads them.
+  content = base64encode(jsonencode(local.dante_native_image_plan))
+  target = "output/native-plan.json.b64"
 }'''))
     executor = implementation_paths[IMPLEMENTATIONS.index("native-image-builder.py")]
-    command = "python3 " + shlex.quote(executor) + " output/native-plan.json"
+    command = "python3 " + shlex.quote(executor) + " --encoded-plan output/native-plan.json.b64"
     replacements.append((build.meta.start_pos, build.meta.end_pos, '''build {
   sources = ["source.file.dante_native"]
   post-processors {
