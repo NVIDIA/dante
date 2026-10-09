@@ -27,12 +27,14 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def test_policy_preserves_both_rules_and_exact_vpc_scope(self):
+    def test_policy_preserves_rules_and_scope_without_mtu_override(self):
         policy = self.artifact("guest-policy", "--vpc-id", VPC)
         self.assertEqual(policy["metadata"]["name"], "nico-guest-dpu-network")
         self.assertFalse(policy["spec"]["background"])
         rules = policy["spec"]["rules"]
-        self.assertEqual(len(rules), 2)
+        self.assertEqual([rule["name"] for rule in rules], [
+            "guest-uplink-and-mtu", "guest-default-dpu-nad",
+        ])
         cudn, pod = rules
         self.assertEqual(cudn["match"]["any"][0]["resources"], {
             "kinds": ["ClusterUserDefinedNetwork"],
@@ -40,7 +42,7 @@ class ProfileTests(unittest.TestCase):
         })
         patch = cudn["mutate"]["patchStrategicMerge"]
         self.assertEqual(patch["spec"], {
-            "network": {"layer3": {"mtu": 1500}, "transport": "NoOverlay",
+            "network": {"transport": "NoOverlay",
                         "noOverlay": {"outboundSNAT": "Enabled", "routing": "Unmanaged"}},
             "uplinks": ["nico-guest-vpc"],
         })
@@ -54,7 +56,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(pod["mutate"]["patchStrategicMerge"]["metadata"]["annotations"], {
             "v1.multus-cni.io/default-network": "default/cluster-network-dpu",
         })
-        self.assertNotIn("1392", json.dumps(policy))
+        self.assertNotIn("layer3", patch["spec"]["network"])
 
     def test_device_pools_are_disjoint_and_reserve_final_uplinks(self):
         cm = self.artifact("tenant-sriov")
