@@ -258,6 +258,11 @@ def mounted_chroot(runner, root):
             target.touch()
             runner.run(["mount", "--bind", "/dev/" + name, target])
             mounted.append(target)
+        # Bash process substitution (including DKMS hooks) opens /dev/fd/N.
+        # Resolve descriptors through each chroot process's private proc mount.
+        for name, target in (("fd", "/proc/self/fd"), ("stdin", "/proc/self/fd/0"),
+                             ("stdout", "/proc/self/fd/1"), ("stderr", "/proc/self/fd/2")):
+            (root / "dev" / name).symlink_to(target)
         (root / "dev/pts").mkdir(exist_ok=True)
         runner.run(["mount", "-t", "devpts", "-o", "newinstance,ptmxmode=0666", "devpts", root / "dev/pts"])
         mounted.append(root / "dev/pts")

@@ -4,7 +4,7 @@
 """Run real native chroot namespace cleanup checks on privileged Linux.
 
 Invoke explicitly with sudo; this script first enters its own private mount
-namespace. Requires a C compiler with static libc, mount, umount and unshare.
+namespace. Requires Bash, ldd, a C compiler with static libc, mount, umount and unshare.
 No guest image, network access, Docker socket or block device is needed.
 """
 import argparse
@@ -34,11 +34,38 @@ PROBE = r'''
 #include <sys/types.h>
 #include <unistd.h>
 
+static int check_descriptors(void) {
+    const char *names[] = {"/dev/fd", "/dev/stdin", "/dev/stdout", "/dev/stderr"};
+    const char *targets[] = {"/proc/self/fd", "/proc/self/fd/0", "/proc/self/fd/1", "/proc/self/fd/2"};
+    char value[64];
+    for (int i = 0; i < 4; i++) {
+        ssize_t length = readlink(names[i], value, sizeof(value) - 1);
+        if (length < 0) { perror(names[i]); return 30; }
+        value[length] = '\0';
+        if (strcmp(value, targets[i])) return 31;
+        if (i > 0) {
+            struct stat link, descriptor;
+            if (stat(names[i], &link) || fstat(i - 1, &descriptor) ||
+                link.st_dev != descriptor.st_dev || link.st_ino != descriptor.st_ino) return 32;
+        }
+    }
+    int descriptors[2];
+    if (pipe(descriptors)) return 33;
+    snprintf(value, sizeof(value), "/dev/fd/%d", descriptors[0]);
+    int reopened = open(value, O_RDONLY);
+    if (reopened < 0 || write(descriptors[1], "x", 1) != 1 ||
+        read(reopened, value, 1) != 1 || value[0] != 'x') return 34;
+    close(reopened); close(descriptors[0]); close(descriptors[1]);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     struct stat guest, init, shm;
     if (argc != 2 || stat("/", &guest) || stat("/proc/1/root", &init) ||
         (guest.st_dev == init.st_dev && guest.st_ino == init.st_ino)) return 20;
     if (stat("/dev/shm", &shm) || (shm.st_mode & 07777) != 01777) return 21;
+    int descriptors = check_descriptors();
+    if (descriptors) return descriptors;
     if (mount("/data", "/data", NULL, MS_BIND, NULL)) { perror("self-bind"); return 22; }
     int ready[2];
     if (pipe(ready)) return 23;
@@ -68,6 +95,18 @@ def run(arguments, **kwargs):
     return subprocess.run([str(value) for value in arguments], check=True, timeout=30, **kwargs)
 
 
+def stage_bash(root):
+    """Copy the local Bash and its loader/libraries for a real guest FD check."""
+    bash = Path(shutil.which("bash"))
+    libraries = run(["ldd", bash], capture_output=True, text=True).stdout.splitlines()
+    paths = {Path(field) for line in libraries for field in line.split() if field.startswith("/")}
+    for source in sorted(paths | {bash}):
+        target = root / ("bin/bash" if source == bash else str(source).lstrip("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        target.chmod(0o755)
+
+
 def smoke():
     spec = importlib.util.spec_from_file_location("native_builder", BUILDER)
     builder = importlib.util.module_from_spec(spec)
@@ -87,8 +126,13 @@ def smoke():
                     shutil.copyfile(binary, root / "probe")
                     (root / "probe").chmod(0o755)
                     (root / "data").mkdir()
+                    stage_bash(root)
                     runner = builder.Runner(30)
                     with builder.mounted_chroot(runner, root):
+                        # DKMS uses this Bash feature; it opens /dev/fd/<pipe>.
+                        runner.chroot(root, "/bin/bash", "-ec",
+                                      "read -r value < <(printf '%s\\n' descriptor-ready); "
+                                      "[[ $value == descriptor-ready ]]")
                         timer, previous = None, None
                         if mode == "cancel":
                             def interrupted(_signal, _frame):
@@ -124,6 +168,7 @@ def smoke():
                     # make this fail just as the original BMC disk failed.
                     run(["umount", root])
                     print(json.dumps({"mode": mode, "result": "PASS", "init_outside_chroot": True,
+                                      "descriptor_links": True, "bash_process_substitution": True,
                                       "external_process_alive": True, "normal_unmount": True}), flush=True)
                 finally:
                     if os.path.ismount(root):
