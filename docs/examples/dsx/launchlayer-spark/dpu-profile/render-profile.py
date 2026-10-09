@@ -14,7 +14,7 @@ MANAGEMENT_RESOURCE = "nvidia.com/asap2_mport_vf"
 
 
 def guest_policy(vpc_id, uplink):
-    """Preserve the lab policy's two rules without overriding the CUDN MTU."""
+    """Preserve the lab policy's two rules, with guest CUDN MTU 1500."""
     return {
         "apiVersion": "kyverno.io/v1",
         "kind": "ClusterPolicy",
@@ -41,6 +41,7 @@ def guest_policy(vpc_id, uplink):
                         }},
                         "spec": {
                             "network": {
+                                "layer3": {"mtu": 1500},
                                 "noOverlay": {"outboundSNAT": "Enabled", "routing": "Unmanaged"},
                                 "transport": "NoOverlay",
                             },

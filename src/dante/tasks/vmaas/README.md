@@ -315,10 +315,9 @@ tenant uses the software profile. Manage all paired deployments through their
 owning profile, not this software installer.
 
 The [modeled-DPU profile corrections](../../../../docs/examples/dsx/launchlayer-spark/dpu-profile/README.md)
-preserve the lab's guest-network policy, final 32-VF pool partition, and three
-OVN management devices, without overriding the upstream-selected guest CUDN MTU.
-They are explicitly selected configuration artifacts, not global defaults or a
-complete DPU bootstrap/migration workflow. Keep the
+preserve the lab's guest CUDN MTU 1500, final 32-VF pool partition, and three
+OVN management devices. They are explicitly selected configuration artifacts,
+not global defaults or a complete DPU bootstrap/migration workflow. Keep the
 existing cluster's default transport unchanged; a NoOverlay guest CUDN can
 coexist with an overlay default pod network. Do not switch an existing default
 network's transport in place or substitute its pod MTU for the CUDN MTU.
