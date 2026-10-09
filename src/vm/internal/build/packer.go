@@ -132,6 +132,17 @@ func (p Packer) prepareParent(ctx context.Context, parent domain.Image) (string,
 	if info.FullBackingFilename == "" {
 		return "", 0, func() error { return nil }, layeredBuildError("parent layer does not resolve its backing image", parent, nil)
 	}
+	// The native builder mounts each resolved layer separately. A lexical path
+	// such as child/../parent/disk.qcow2 must not require the child directory in
+	// that container. Resolve symlinks before cleaning to preserve the meaning
+	// of '..' following a symlink.
+	backing, err := filepath.EvalSymlinks(info.FullBackingFilename)
+	if err == nil {
+		backing, err = filepath.Abs(backing)
+	}
+	if err != nil {
+		return "", 0, func() error { return nil }, diskToolFailure("parent image backing path could not be resolved", info.FullBackingFilename, err)
+	}
 	temporary, err := os.MkdirTemp("", "vm-packer-parent-")
 	if err != nil {
 		return "", 0, func() error { return nil }, fmt.Errorf("create layered Packer parent: %w", err)
@@ -142,7 +153,7 @@ func (p Packer) prepareParent(ctx context.Context, parent domain.Image) (string,
 		return "", 0, func() error { return nil }, diagnostic.WithRelated(fmt.Errorf("prepare layered Packer parent: %w", err), cleanup())
 	}
 	if err := p.disks().Rebase(ctx, qemuimg.RebaseRequest{
-		Path: prepared, Format: "qcow2", BackingPath: info.FullBackingFilename,
+		Path: prepared, Format: "qcow2", BackingPath: backing,
 		BackingFormat: "qcow2", Unsafe: true,
 	}); err != nil {
 		return "", 0, func() error { return nil }, diagnostic.WithRelated(diskToolFailure("parent image could not be prepared for Packer", parent.DiskPath, err), cleanup())
