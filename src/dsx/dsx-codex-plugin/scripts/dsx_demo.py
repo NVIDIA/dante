@@ -269,11 +269,13 @@ def main(argv=None):
         output = args.output.expanduser().resolve()
         if output.is_relative_to(PLUGIN_ROOT):
             raise ValueError("--output must be outside the plugin source/cache")
+        if any(character in str(output) for character in ('"', '\n', '\r')):
+            raise ValueError('--output cannot contain double quotes or line breaks')
         names, default = saved_connections()
         html = render_picker(suite, args.connection, args.site, args.view, connections=names, default=default)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(html, encoding="utf-8")
-        print('visualize' + json.dumps({"path": str(output), "title": "DSX demo"}) + '')
+        print(f'::codex-inline-vis{{path="{output}"}}')
         return 0
     except (OSError, ValueError) as error:
         print(f"Demo picker: {error}", file=sys.stderr)

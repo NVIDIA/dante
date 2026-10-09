@@ -38,8 +38,9 @@ For every request to show the picker, follow exactly this path in the same turn:
 1. Run `../../scripts/dsx_demo.py --output /absolute/task-owned/dsx-demo-picker.html`.
    Use the filename `dsx-demo-picker.html` exactly; Codex rejects underscores in
    inline visualization filenames.
-2. Copy the helper's complete `visualize{"path":"...","title":"DSX demo"}`
-   output into the final response on its own line, outside a code block.
+2. Return the helper's complete `::codex-inline-vis{path="/absolute/path/dsx-demo-picker.html"}`
+   directive as the final response, on its own line outside a code block.
+   Keep this ASCII directive unchanged; it is Codex's inline rendering instruction.
    This step is mandatory even if the output file already existed or the task was
    resumed after context compaction.
 3. Stop immediately after emitting that reference. Do not read the generated

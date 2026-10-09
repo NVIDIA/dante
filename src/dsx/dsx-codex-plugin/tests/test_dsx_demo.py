@@ -167,7 +167,7 @@ class DemoTests(unittest.TestCase):
 
     def test_cli_renders_outside_plugin_and_prints_host_reference(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "picker.html"
+            path = Path(directory) / "output with spaces" / "picker.html"
             registry = Path(directory) / "connections.json"
             registry.write_text(json.dumps({"version": 1, "default": "fixture-lab", "connections": {
                 "fixture-lab": {"auth": {"command": ["must-not-run"], "private": "NEVER_EMBED_THIS"}},
@@ -179,7 +179,10 @@ class DemoTests(unittest.TestCase):
                                      "--output", str(path)], env=env, text=True, capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn(str(path), result.stdout)
-            self.assertIn("visualize", result.stdout)
+            self.assertEqual(
+                result.stdout.strip(),
+                f'::codex-inline-vis{{path="{path.resolve()}"}}',
+            )
             self.assertIn("fixture-lab", path.read_text())
             self.assertEqual("fixture-lab", self.payload(path.read_text())["connection"])
             self.assertNotIn("NEVER_EMBED_THIS", path.read_text())
@@ -190,6 +193,13 @@ class DemoTests(unittest.TestCase):
                                      "--output", str(path), "--connection", "unknown"],
                                     env=env, text=True, capture_output=True)
             self.assertEqual(2, result.returncode)
+            for name in ('bad"name.html', 'bad\nname.html', 'bad\rname.html'):
+                invalid = Path(directory) / name
+                result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
+                                         "--output", str(invalid)],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(2, result.returncode, result.stdout)
+                self.assertFalse(invalid.exists())
         result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
                                  "--output", str(ROOT / "forbidden.html")], text=True, capture_output=True)
         self.assertEqual(2, result.returncode)
