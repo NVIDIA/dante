@@ -45,6 +45,7 @@ class RegistryRetryTests(unittest.TestCase):
 
     def test_only_registry_operations_with_actual_ngc_references_are_eligible(self):
         for command in (COMMAND, ["docker", "pull", "nvcr.io/example/image:v1"],
+                        ["oras", "tag", "--registry-config", "/scoped/auth", "nvcr.io/example/image@sha256:" + "a" * 64, "bundle-new"],
                         ["docker", "--config", "/scoped", "login", "nvcr.io", "--password-stdin"],
                         ["helm", "push", "chart.tgz", "oci://nvcr.io/example/team"],
                         ["helm", "registry", "login", "nvcr.io"],
@@ -57,6 +58,16 @@ class RegistryRetryTests(unittest.TestCase):
                         ["docker", "pull", "example.com/nvcr.io/image:v1"], ["docker", "pull", "nvcr.io.other/image:v1"],
                         ["skopeo", "inspect", "docker://localhost:5000/image:v1"]):
             self.assertFalse(RETRY.ngc_operation(command), command)
+
+    def test_manifest_tag_retries_transient_failures_but_not_authentication(self):
+        command = ["oras", "tag", "nvcr.io/example/image@sha256:" + "a" * 64, "bundle-new"]
+        for message, attempts in ((b"HTTP 503", 2), (b"HTTP 401 Unauthorized", 1)):
+            runner = mock.Mock(side_effect=[subprocess.CompletedProcess(command, 1, b"", message),
+                                           subprocess.CompletedProcess(command, 0, b"", b"")])
+            with contextlib.redirect_stderr(io.StringIO()):
+                result = RETRY.run(command, runner=runner, sleep=lambda _: None, capture_output=True)
+            self.assertEqual(runner.call_count, attempts)
+            self.assertEqual(result.returncode, 0 if attempts == 2 else 1)
 
     def test_recovery_preserves_manifest_bytes_and_final_diagnostics(self):
         payload = b'{"schemaVersion":2,"bytes":"\\u00e9"}\n'
@@ -189,12 +200,12 @@ class RegistryIntegrationTests(unittest.TestCase):
                 with self.subTest(module=filename, message=message), tempfile.TemporaryDirectory() as temporary:
                     auth = Path(temporary) / "auth.json"
                     auth.write_text("{}")
-                    textual = filename == "bundle-charts.py"
-                    failure = subprocess.CompletedProcess(COMMAND, 1, "" if textual else b"", message if textual else message.encode())
+                    chart = filename == "bundle-charts.py"
+                    failure = subprocess.CompletedProcess(COMMAND, 1, b"", message.encode())
                     with mock.patch.object(module.subprocess, "run", return_value=failure) as run, mock.patch.object(module.RETRY.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
                         registry = module.Registry(auth)
                         with self.assertRaises(RuntimeError):
-                            registry.inspect(COMMAND[-1]) if textual else registry._inspect(COMMAND[-1])
+                            registry.inspect(COMMAND[-1]) if chart else registry._inspect(COMMAND[-1])
                         self.assertEqual(run.call_count, 1 if "canceled" in message else 5)
 
     def test_native_retry_then_confirmed_missing_keeps_only_final_diagnostics(self):
@@ -207,6 +218,25 @@ class RegistryIntegrationTests(unittest.TestCase):
             with mock.patch.object(module.subprocess, "run", side_effect=responses) as run, mock.patch.object(module.RETRY.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
                 self.assertIsNone(module.Registry(auth)._inspect(COMMAND[-1]))
                 self.assertEqual(run.call_count, 2)
+
+    def test_signaled_manifest_lookup_is_never_a_cache_miss(self):
+        for filename in ("docker-native-cache.py", "vmctl-artifacts.py"):
+            module = self.load(filename)
+            for status in (-signal.SIGTERM, -signal.SIGKILL, 130, 143):
+                with self.subTest(module=filename, status=status), tempfile.TemporaryDirectory() as temporary:
+                    auth = Path(temporary) / "auth.json"
+                    auth.write_text("{}")
+                    if filename == "vmctl-artifacts.py":
+                        message = f'Error: failed to fetch the content of "{COMMAND[-1]}": {COMMAND[-1]}: not found'
+                    else:
+                        message = "manifest unknown"
+                    failure = subprocess.CompletedProcess(COMMAND, status, b"", message.encode())
+                    with mock.patch.object(module.subprocess, "run", return_value=failure) as run, mock.patch.object(module.RETRY.time, "sleep") as sleep:
+                        registry = module.Registry(auth)
+                        with self.assertRaises(RuntimeError):
+                            registry.resolve(COMMAND[-1]) if filename == "vmctl-artifacts.py" else registry._inspect(COMMAND[-1])
+                        run.assert_called_once()
+                        sleep.assert_not_called()
 
     def test_copied_native_docker_wrapper_can_load_adjacent_retry_helper(self):
         with tempfile.TemporaryDirectory() as temporary:

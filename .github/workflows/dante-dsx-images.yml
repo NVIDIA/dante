@@ -122,7 +122,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install workspace parser
-        run: python3 -m pip install PyYAML==6.0.3
+        run: python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
       - name: Install publication prerequisites
         if: ${{ startsWith(inputs.workflow, 'images-publish') }}
         run: bash workflow-tools/ci/dsx-publication/install-prerequisites.sh ${{ inputs.workflow == 'images-publish-all' && 'vm-images' || 'images' }}

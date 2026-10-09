@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -43,6 +44,15 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	if req.Accelerator == "" {
 		req.Accelerator = "auto"
 	}
+	if req.ImageBuilder == "" {
+		req.ImageBuilder = "packer"
+	}
+	if req.ImageBuilder != "packer" && req.ImageBuilder != "native" {
+		return result, fmt.Errorf("image_builder must be packer or native")
+	}
+	if req.ImageBuilder == "native" && !regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._:/-]*@)?sha256:[a-f0-9]{64}$`).MatchString(req.NativeBuilderImage) {
+		return result, fmt.Errorf("native_builder_image must identify an immutable Docker image digest")
+	}
 	if req.Accelerator != "auto" && req.Accelerator != "kvm" && req.Accelerator != "tcg" {
 		return result, fmt.Errorf("accelerator must be auto, kvm, or tcg")
 	}
@@ -53,7 +63,7 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
 	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DeploymentStackPath: filepath.Join(dir, "source/examples/nico-local-dpf/deploy-vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
 	if danteexec.DefaultExecMode == "dry-run" {
-		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "artifact_cache": artifactCache})
+		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": false, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "image_builder": req.ImageBuilder, "native_builder_image": req.NativeBuilderImage, "artifact_cache": artifactCache})
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
 		return result, fmt.Errorf("native DPF image build requires a Linux ARM64 runner")
@@ -86,6 +96,8 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 	env["DANTE_DPF_VM_IMAGES_ONLY"] = "true"
 	env["DANTE_VM_IMAGE_ACCELERATOR"] = req.Accelerator
 	env["DANTE_VM_IMAGE_REBUILD"] = strconv.FormatBool(req.Rebuild == nil || *req.Rebuild)
+	env["DANTE_VM_IMAGE_BUILDER"] = req.ImageBuilder
+	env["DANTE_VM_NATIVE_BUILDER_IMAGE"] = req.NativeBuilderImage
 	daemonSetup := ""
 	if req.SetupDaemon != nil && *req.SetupDaemon {
 		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))

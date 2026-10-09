@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -244,6 +245,7 @@ class NativeSourceTests(unittest.TestCase):
             self.assertEqual((module / "cmd/ci-publish-native-qemu/cache.go").read_text(),
                              code.replace("package nativeqemu\n", "package main\n"))
             self.assertTrue((module / "cmd/ci-publish-native-qemu/main.go").is_file())
+            self.assertTrue((module / "cmd/ci-publish-native-qemu/lifecycle.go").is_file())
             self.assertFalse((root / "publisher/src/vm/cmd").exists())
 
     def test_rejects_a_changed_source_package_contract(self):
@@ -254,6 +256,18 @@ class NativeSourceTests(unittest.TestCase):
             (source / "cache.go").write_text("package unexpected\n")
             with self.assertRaises(ValueError):
                 native.prepare(root / "publisher", root / "build")
+
+    @unittest.skipUnless(shutil.which("go"), "Go executes the actual native-QEMU cache lifecycle")
+    def test_verified_native_qemu_hit_never_rebuilds_or_repacks(self):
+        with tempfile.TemporaryDirectory(prefix="dante-qemu-lifecycle-") as directory:
+            root = Path(directory)
+            (root / "go.mod").write_text("module native-qemu-cache-lifecycle\n\ngo 1.24\n")
+            for name in ("lifecycle.go", "lifecycle_test.go"):
+                (root / name).write_bytes((ROOT / "native-qemu" / (name + ".txt")).read_bytes())
+            result = subprocess.run(["go", "test", "-count=1", "-v", "."], cwd=root,
+                                    env={**os.environ, "GOWORK": "off", "GOTOOLCHAIN": "local"},
+                                    capture_output=True, text=True, timeout=90)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class NativeVerificationTests(unittest.TestCase):

@@ -4,6 +4,7 @@
 """Reserve immutable DSX bundle identities, verify components and publish a manifest."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
@@ -23,6 +24,7 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 VM_IMAGE_NAMES = {"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
 RUNTIME_INPUTS = {"nico-dpf-pxe-static": 32, "nico-dpf-pxe-artifacts": 32, "nico-dpf-ovs-cni": 64}
 RUNTIME_PAYLOAD = "nico-vm-runtime-payload"
+REGISTRY_WORKERS = 4
 RUNTIME_FILES = {
     *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "installer-media", "oci-append")),
     *("boot-artifacts/" + name for name in ("firmware-installer", "host-firmware-installer", "nico-local-tftpd", "dpu-installer-template.img")),
@@ -135,6 +137,30 @@ def verify_reference(registry, repository, entry):
     return dict(entry, reference=reference, digest=digest)
 
 
+def verify_references(registry, repository, entries):
+    """Check each distinct manifest once, with bounded registry concurrency."""
+    wanted = {}
+    for entry in entries:
+        reference, digest = reference_identity(repository, entry)
+        selected = [(reference, digest)]
+        publication = entry.get("publication_reference", reference)
+        if publication != reference:
+            selected.append(reference_identity(repository, {"reference": publication, "digest": digest}))
+        for reference, digest in selected:
+            if reference in wanted and wanted[reference] != digest:
+                raise ValueError("Bundle reports disagree about an artifact digest")
+            wanted[reference] = digest
+
+    def verify(reference):
+        digest = registry.resolve(reference)
+        if digest != wanted[reference]:
+            raise ValueError(f"Bundle component is missing or its digest changed: {reference}")
+        return reference, digest
+
+    with ThreadPoolExecutor(max_workers=REGISTRY_WORKERS) as executor:
+        return dict(executor.map(verify, sorted(wanted)))
+
+
 def stable_metadata(value):
     """Keep content provenance independent of runner paths and cache-hit state."""
     if isinstance(value, dict):
@@ -239,7 +265,12 @@ def validate_publisher(source):
             or set(capability.get("vm_image_catalog", [])) != VM_IMAGE_NAMES
             or capability.get("runtime_cache_publication") is not True):
         raise ValueError("Selected publisher source does not support the full schema2 VM/runtime bundle")
-    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache")),
+    if capability.get("native_vm_provisioning") != 1:
+        raise ValueError("Selected publisher source lacks native ARM64 VM provisioning; select a newer source_ref")
+    for name in ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"):
+        if not (source / "src/dante/pkg/dsx/nico_vm/assets/adapter" / name).is_file():
+            raise ValueError("Selected publisher source lacks native ARM64 VM provisioning: " + name)
+    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache", "image_builder", "native_builder_image")),
                          ("src/dante/pkg/dsx/imagecache/types/config.go", ("vm_images",))):
         path = source / file
         if not path.is_file() or any('yaml:"' + field not in path.read_text() for field in fields):
@@ -274,15 +305,20 @@ def assemble(root, expected, registry):
                                         if not isinstance(item, dict) or item.get("kind") != "provisioned-vm-disks"})],
                             "images": ["generated-pxe"]})
     artifacts = [entry for report in vmctl_reports for entry in report["artifacts"]]
-    for name, entries in (("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts),
-                          *((field, vm_data[field]) for field in ("vm_images", "vm_runtime", "vm_image_cache"))):
+    groups = [("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts),
+              *((field, vm_data[field]) for field in ("vm_images", "vm_runtime", "vm_image_cache"))]
+    for name, entries in groups:
         if not entries:
             raise ValueError(f"Bundle component has no {name}")
+    references = [entry for _, entries in groups for entry in entries]
+    references.extend({"reference": image["cache_reference"], "digest": image["cache_digest"]}
+                      for image in vm_data["vm_images"])
+    resolved = verify_references(registry, expected["repository"], references)
+    for name, entries in groups:
         verified = {}
         for item in entries:
-            entry = stable_metadata(verify_reference(registry, expected["repository"], item))
-            if name == "vm_images":
-                verify_vm_image_cache(registry, expected["repository"], entry)
+            reference, _ = reference_identity(expected["repository"], item)
+            entry = stable_metadata(dict(item, reference=reference, digest=resolved[reference]))
             previous = verified.get(entry["reference"])
             if previous and previous["digest"] != entry["digest"]:
                 raise ValueError("Bundle reports disagree about an artifact digest")
@@ -310,11 +346,10 @@ def main():
         data = registry.fetch_bundle(args.repository + "/dsx-bundles:" + args.tag)
         if data.get("repository") != args.repository or data.get("tag") != args.tag:
             raise ValueError("Bundle is incomplete or does not match the requested identity")
-        for field in manifest_fields(data):
-            for entry in data[field]:
-                verify_reference(registry, args.repository, entry)
-                if field == "vm_images":
-                    verify_vm_image_cache(registry, args.repository, entry)
+        references = [entry for field in manifest_fields(data) for entry in data[field]]
+        references.extend({"reference": image["cache_reference"], "digest": image["cache_digest"]}
+                          for image in data.get("vm_images", []))
+        verify_references(registry, args.repository, references)
         write_json(args.output, data)
         return
     expected = identity(args.repository, args.tag, args.source_sha, args.tooling_sha)
@@ -322,9 +357,9 @@ def main():
     if args.command == "reserve":
         source = Path(args.source)
         validate_publisher(source)
-        timeout = os.environ.get("DSX_TIMEOUT", "600")
-        if not re.fullmatch(r"[1-9][0-9]{0,3}", timeout) or not 1 <= int(timeout) <= 1440:
-            raise ValueError("timeout_minutes must be an integer from 1 to 1440")
+        timeout = os.environ.get("DSX_TIMEOUT", "120")
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 120:
+            raise ValueError("timeout_minutes must be an integer from 1 to 120")
         write_json(output, expected)
         registry.publish_json(args.repository + "/dsx-bundle-inputs:" + args.tag, output)
     else:

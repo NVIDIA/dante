@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "9c1cdde660f50940ad5725a6a0094d5c3e7f654bc146504d46e3bb1c49f8f427",
+  "snapshot_sha256": "002347cb490859bff945c76d47d44194b74a4f1b1159414eb550235e9a345fb4",
   "files": [
     {
       "path": "LICENSE",
@@ -1830,7 +1830,7 @@
     {
       "path": "library/dpu/build/install-mlx5-driver.sh",
       "storage": "_dpf/base/build/install-mlx5-driver.sh",
-      "sha256": "4afa862a50c5902870b853f7ccf83159ab7d4a6d08e3e315564c471316069f76"
+      "sha256": "e75596aefb4b870d908e1690e5f067431a4cf1b1aa77883f448a54e9ad20223f"
     },
     {
       "path": "library/dpu/mlx5-backend-network",
