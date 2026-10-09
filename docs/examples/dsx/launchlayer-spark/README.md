@@ -1,9 +1,10 @@
 # Launch Layer on SP15: reviewer handoff
 
 For an existing modeled-DPU tenant, see the opt-in
-[DPU profile corrections](dpu-profile/README.md): guest CUDN MTU 1500, reserved
-VF pools and OVN management-device count. These do not replace the software
-SDN defaults or bootstrap a new paired DPU deployment.
+[DPU profile corrections](dpu-profile/README.md): scoped guest-network policy,
+reserved VF pools and OVN management-device count. Guest CUDN MTU is left to
+upstream. These do not replace the software SDN defaults or bootstrap a new
+paired DPU deployment.
 
 ## September 16 rebuild checkpoint
 
