@@ -19,12 +19,12 @@ command_mode=$mode
 }
 source_dir=$(cd -- "$source_dir" && pwd)
 # Every full image publication includes provisioned VM disks and their runtime.
-# Probe the selected runner before publishing containers; Packer can use TCG
-# when KVM is unavailable, and does not need the deployment vsock transport.
+# Validate native provisioning before publishing containers. Full VM boots
+# under TCG cannot fit the bundle publication budget on shared runners.
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
   # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
   source "$script_dir/build-nico-vm-bundle.sh"
-  DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}")
+  DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}" native)
   export DSX_VM_ACCELERATOR DSX_MIN_FREE_GIB=300
   [[ -f $source_dir/src/dante/scripts/build_dsx_bundle/main.go ]] || {
     echo 'Selected source_ref does not support the standalone DPF/VM bundle tasks.' >&2; exit 1;
@@ -39,6 +39,14 @@ mkdir -m 700 "$run_dir/auth"
 builder="dante-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 builder_created=false
 agent_started=false
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  # Set the outer owner's value explicitly; the sourced build helper also
+  # supports a standalone owner inside its own subshell.
+  # shellcheck disable=SC2031
+  export DANTE_VM_NATIVE_OWNER="dante-dsx-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-images"
+else
+  unset DANTE_VM_NATIVE_OWNER
+fi
 
 # Keep API and SSH keys out of compiler and dependency-install environments.
 registry_key=${DSX_NVCR_KEY:-}
@@ -54,6 +62,9 @@ cleanup() {
   local result=$?
   trap - EXIT
   set +e
+  if [[ -n ${DANTE_VM_NATIVE_OWNER:-} ]]; then
+    cleanup_nico_native_containers || { [[ $result != 0 ]] || result=1; }
+  fi
   # Only sanitized publisher reports are uploaded, never workspaces or auth.
   python3 - "$run_dir" <<'PY'
 from pathlib import Path
@@ -73,6 +84,8 @@ PY
   exit "$result"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export DOCKER_CONFIG="$run_dir/auth/docker"
 export HELM_REGISTRY_CONFIG="$run_dir/auth/helm-registry.json"
@@ -166,6 +179,32 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   architecture=arm64
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"
+  native_builder_image=''
+  if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+    python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json"
+    native_builder_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pinned_image"])' "$run_dir/reports/native-builder.json")
+    # Exercise the required container mount capability before publishing any
+    # DSX images. Disk access uses libguestfs and needs neither host NBD nor KVM.
+    docker run --rm --network none --privileged --label "io.dante.native-owner=$DANTE_VM_NATIVE_OWNER" \
+      --entrypoint /bin/bash "$native_builder_image" -euc '
+      test "$(uname -m)" = aarch64
+      mount --make-rprivate /
+      mount -t tmpfs tmpfs /tmp
+      chroot / /bin/true
+      guestfish --version
+      qemu-img --version
+      # A complete publication needs native bulk disk I/O to fit its budget.
+      # mount owns an autoclearing loop device, including on cancellation.
+      truncate -s 16M /tmp/native-loop-probe.img
+      mkfs.ext4 -F -q /tmp/native-loop-probe.img
+      mkdir /tmp/native-loop-probe
+      mount -o loop /tmp/native-loop-probe.img /tmp/native-loop-probe || {
+        echo "This runner cannot mount native VM disks; select an ARM64 runner with privileged loop-device support." >&2
+        exit 1
+      }
+      umount /tmp/native-loop-probe
+    '
+  fi
   if [[ $mode == images && $DSX_WORKFLOW != images-publish-rms-release ]]; then
     : "${DSX_NATIVE_IMAGES:?Native amd64 image metadata is required}"
     python3 "$script_dir/docker-native-cache.py" --validate "$DSX_NATIVE_IMAGES" \
@@ -203,5 +242,5 @@ fi
 # the individual image workflow. Targeted publications remain independent.
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
   build_nico_vm_bundle "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" \
-    "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}"
+    "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}" "$native_builder_image"
 fi

@@ -239,7 +239,12 @@ def validate_publisher(source):
             or set(capability.get("vm_image_catalog", [])) != VM_IMAGE_NAMES
             or capability.get("runtime_cache_publication") is not True):
         raise ValueError("Selected publisher source does not support the full schema2 VM/runtime bundle")
-    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache")),
+    if capability.get("native_vm_provisioning") != 1:
+        raise ValueError("Selected publisher source lacks native ARM64 VM provisioning; select a newer source_ref")
+    for name in ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"):
+        if not (source / "src/dante/pkg/dsx/nico_vm/assets/adapter" / name).is_file():
+            raise ValueError("Selected publisher source lacks native ARM64 VM provisioning: " + name)
+    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache", "image_builder", "native_builder_image")),
                          ("src/dante/pkg/dsx/imagecache/types/config.go", ("vm_images",))):
         path = source / file
         if not path.is_file() or any('yaml:"' + field not in path.read_text() for field in fields):
@@ -322,9 +327,9 @@ def main():
     if args.command == "reserve":
         source = Path(args.source)
         validate_publisher(source)
-        timeout = os.environ.get("DSX_TIMEOUT", "600")
-        if not re.fullmatch(r"[1-9][0-9]{0,3}", timeout) or not 1 <= int(timeout) <= 1440:
-            raise ValueError("timeout_minutes must be an integer from 1 to 1440")
+        timeout = os.environ.get("DSX_TIMEOUT", "120")
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 120:
+            raise ValueError("timeout_minutes must be an integer from 1 to 120")
         write_json(output, expected)
         registry.publish_json(args.repository + "/dsx-bundle-inputs:" + args.tag, output)
     else:

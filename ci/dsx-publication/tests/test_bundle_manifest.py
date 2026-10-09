@@ -53,14 +53,16 @@ def vm_report(tag=TAG):
 def publisher_files(root):
     for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
                  "src/dante/scripts/build_dsx_bundle/main.go", "ci/vmctl-artifacts/build-arm64.sh",
-                 "ci/vmctl-artifacts/prepare-sources.py"):
+                 "ci/vmctl-artifacts/prepare-sources.py",
+                 *("src/dante/pkg/dsx/nico_vm/assets/adapter/" + name for name in
+                   ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"))):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()
     bundle.write_json(root / "ci/dsx-publication/publisher-capabilities.json", {
         "schema_version": 1, "bundle_schema_versions": [2], "vm_image_catalog": sorted(bundle.VM_IMAGE_NAMES),
-        "runtime_cache_publication": True})
-    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache"'),
+        "runtime_cache_publication": True, "native_vm_provisioning": 1})
+    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache" yaml:"image_builder" yaml:"native_builder_image"'),
                        ("src/dante/pkg/dsx/imagecache/types/config.go", 'yaml:"vm_images,omitempty"')):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -333,11 +335,11 @@ class CommandTests(unittest.TestCase):
     def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
         publisher_files(self.root)
         registry = mock.Mock()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "1441"}):
+        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "121"}):
             with self.assertRaisesRegex(ValueError, "timeout_minutes"):
                 self.invoke("reserve", registry)
         registry.publish_json.assert_not_called()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "600"}):
+        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "120"}):
             self.invoke("reserve", registry)
         self.assertEqual(json.loads(self.output.read_text()), EXPECTED)
         self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:test")

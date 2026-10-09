@@ -528,6 +528,11 @@ def prepare(runtime, snapshot, config):
     cache_module = importlib.util.module_from_spec(cache_spec)
     cache_spec.loader.exec_module(cache_module)
     cache_module.configure(source, Path(config["working_directory"])/"state", "dpf")
+    if os.environ.get("DANTE_DPF_VM_IMAGES_ONLY") == "true" and os.environ.get("DANTE_VM_IMAGE_BUILDER") == "native":
+        native_spec = importlib.util.spec_from_file_location("native_recipes", source/"dante/native-image-recipes.py")
+        native_module = importlib.util.module_from_spec(native_spec)
+        native_spec.loader.exec_module(native_module)
+        native_module.configure(source, os.environ["DANTE_VM_NATIVE_BUILDER_IMAGE"])
     replace_checked(lab/"seed-credentials.sh",'image: "$registry/nico/nvmetal-carbide:$tag"','image: "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY/nico:$tag"')
 
 
