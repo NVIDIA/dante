@@ -170,7 +170,7 @@ def launch(env, prepare_only=False):
     launch_env.update(CODEX_HOME=str(codex_dir), CODEX_ELECTRON_USER_DATA_PATH=str(app_data))
     launch_env.pop('ELECTRON_RUN_AS_NODE', None)
     launch_env.pop('CODEX_PROFILE', None)
-    arguments = [f'--user-data-dir={app_data}', '--open-project', str(workspace)]
+    arguments = [f'--user-data-dir={app_data}', f'--open-project={workspace}']
     if sys.platform == 'darwin' and app.suffix == '.app':
         command = ['/usr/bin/open', '-n', '--env', f'CODEX_HOME={codex_dir}',
                    '--env', f'CODEX_ELECTRON_USER_DATA_PATH={app_data}', str(app), '--args', *arguments]
