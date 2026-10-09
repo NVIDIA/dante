@@ -16,6 +16,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog"
 	catalogtypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"gopkg.in/yaml.v3"
 )
 
@@ -283,7 +284,11 @@ func TestPublicationExamplePinsMatchCatalogAndInventoryRunsOffline(t *testing.T)
 	for _, image := range result.Images {
 		if image.Key == "nico-vm-bmc-mock" {
 			source := imagecatalog.DefaultSources()["nico-vm-bmc"]
-			if image.Source != source || !strings.HasSuffix(image.Reference, ":"+source.Revision[:12]) {
+			inputs, err := nico_vm.BMCBuildInputDigest(source.Repository, source.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if image.Source != source || !strings.HasSuffix(image.Reference, ":"+source.Revision[:12]+"-inputs"+inputs) {
 				t.Fatalf("BMC cache tag and independent source are inconsistent: %+v", image)
 			}
 			return

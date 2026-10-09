@@ -10,7 +10,11 @@ example=$source_root/examples/nico-local-dpf
 source "$example/host-platform.sh"
 nico_local_select_host_platform
 native_accelerator=kvm
-if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
+if [[ ${DANTE_VM_IMAGE_BUILDER:-packer} == native ]]; then
+  # These variables remain part of the original recipe metadata; native
+  # provisioning runs on the host CPU and does not boot these QEMU guests.
+  native_accelerator=tcg
+elif [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
   native_accelerator=$(python3 "$source_root/dante/image-build-accelerator.py" "${DANTE_VM_IMAGE_ACCELERATOR:-auto}")
 fi
 native_cpu=host
@@ -18,8 +22,11 @@ if [[ $native_accelerator == tcg ]]; then
   if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_cpu=cortex-a72
   else native_cpu=qemu64; fi
 fi
-printf 'VM image build accelerator: %s (%s)\n' "$native_accelerator" "$native_cpu"
-if [[ $native_accelerator == kvm ]]; then "$source_root/scripts/require-library-kvm.sh"; fi
+printf 'VM image provisioner: %s\n' "${DANTE_VM_IMAGE_BUILDER:-packer}"
+if [[ ${DANTE_VM_IMAGE_BUILDER:-packer} != native ]]; then
+  printf 'VM image build accelerator: %s (%s)\n' "$native_accelerator" "$native_cpu"
+  if [[ $native_accelerator == kvm ]]; then "$source_root/scripts/require-library-kvm.sh"; fi
+fi
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
 install -d "$example/host/output"
@@ -40,10 +47,13 @@ build_binary() {
 }
 native_image() {
   local -a rebuild=()
+  local image_started=$SECONDS
   [[ ${DANTE_VM_IMAGE_REBUILD:-false} != true ]] || rebuild=(--no-cache)
+  printf 'Starting VM image: %s\n' "$*"
   PKR_VAR_vm_accelerator="$native_accelerator" PKR_VAR_vm_cpu_model="$native_cpu" \
     PKR_VAR_nico_local_x86_accelerator="$native_accelerator" \
     "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
+  printf 'Completed VM image in %s seconds: %s\n' "$((SECONDS - image_started))" "$*"
 }
 arm_image() {
   if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_image "$@"

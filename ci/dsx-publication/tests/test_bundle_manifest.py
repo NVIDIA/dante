@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -53,14 +54,16 @@ def vm_report(tag=TAG):
 def publisher_files(root):
     for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
                  "src/dante/scripts/build_dsx_bundle/main.go", "ci/vmctl-artifacts/build-arm64.sh",
-                 "ci/vmctl-artifacts/prepare-sources.py"):
+                 "ci/vmctl-artifacts/prepare-sources.py",
+                 *("src/dante/pkg/dsx/nico_vm/assets/adapter/" + name for name in
+                   ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"))):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()
     bundle.write_json(root / "ci/dsx-publication/publisher-capabilities.json", {
         "schema_version": 1, "bundle_schema_versions": [2], "vm_image_catalog": sorted(bundle.VM_IMAGE_NAMES),
-        "runtime_cache_publication": True})
-    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache"'),
+        "runtime_cache_publication": True, "native_vm_provisioning": 1})
+    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache" yaml:"image_builder" yaml:"native_builder_image"'),
                        ("src/dante/pkg/dsx/imagecache/types/config.go", 'yaml:"vm_images,omitempty"')):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +121,12 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(report[field][0]["digest"], DIGEST)
         self.assertEqual(len(report["vm_images"]), 6)
         self.assertEqual(len(report["vm_runtime"]), 4)
-        self.assertEqual(self.registry.resolve.call_count, 26)
+        checked = [call.args[0] for call in self.registry.resolve.call_args_list]
+        expected_references = {entry["reference"] for field in bundle.manifest_fields(report) for entry in report[field]}
+        expected_references.update(entry["publication_reference"] for field in bundle.manifest_fields(report)
+                                   for entry in report[field] if "publication_reference" in entry)
+        self.assertEqual(set(checked), expected_references)
+        self.assertEqual(len(checked), len(expected_references))
         self.assertNotIn("generated-dpf-pxe", report["excluded"]["images"])
         self.assertIn("generated-pxe", report["excluded"]["images"])
 
@@ -170,6 +178,41 @@ class AssemblyTests(unittest.TestCase):
             self.registry.resolve.side_effect = [DIGEST, result]
             with self.assertRaisesRegex(ValueError, "missing|changed"):
                 bundle.verify_reference(self.registry, REPOSITORY, entry)
+
+    def test_parallel_checks_are_bounded_deduplicated_and_require_all_digests(self):
+        entries = [{"reference": REPOSITORY + f"/image:{index}", "digest": DIGEST} for index in range(8)]
+        barrier, lock = threading.Barrier(4, timeout=5), threading.Lock()
+        active = peak = 0
+
+        def resolve(reference):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            barrier.wait()
+            with lock:
+                active -= 1
+            return DIGEST
+
+        self.registry.resolve.side_effect = resolve
+        result = bundle.verify_references(self.registry, REPOSITORY, entries + entries)
+        self.assertEqual(result, {entry["reference"]: DIGEST for entry in entries})
+        self.assertEqual(self.registry.resolve.call_count, 8)
+        self.assertEqual(peak, 4)
+        for bad in (None, "sha256:" + "e" * 64):
+            self.registry.resolve.side_effect = lambda ref: bad if ref == entries[-1]["reference"] else DIGEST
+            with self.subTest(result=bad), self.assertRaisesRegex(ValueError, "missing|changed"):
+                bundle.verify_references(self.registry, REPOSITORY, entries)
+
+    def test_conflicting_parallel_inputs_fail_before_registry_work(self):
+        entry = {"reference": REPOSITORY + "/image:tag", "digest": DIGEST}
+        conflicts = [dict(entry, digest="sha256:" + "e" * 64),
+                     {"reference": REPOSITORY + "/image:other", "publication_reference": entry["reference"],
+                      "digest": "sha256:" + "e" * 64}]
+        for conflicting in conflicts:
+            with self.subTest(conflicting=conflicting), self.assertRaisesRegex(ValueError, "disagree"):
+                bundle.verify_references(self.registry, REPOSITORY, [entry, conflicting])
+        self.registry.resolve.assert_not_called()
 
     def test_mixed_source_incomplete_and_wrong_bundle_fail_before_registry_checks(self):
         for name in component_reports():
@@ -343,11 +386,11 @@ class CommandTests(unittest.TestCase):
     def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
         publisher_files(self.root)
         registry = mock.Mock()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "1441"}):
+        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "121"}):
             with self.assertRaisesRegex(ValueError, "timeout_minutes"):
                 self.invoke("reserve", registry)
         registry.publish_json.assert_not_called()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "600"}):
+        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "120"}):
             self.invoke("reserve", registry)
         self.assertEqual(json.loads(self.output.read_text()), EXPECTED)
         self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:test")
