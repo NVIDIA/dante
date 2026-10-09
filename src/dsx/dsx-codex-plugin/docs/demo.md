@@ -20,6 +20,12 @@ selected scope and use prepared read-only access. Selecting onboarding hands off
 to the existing ordered guide; the menu itself does not authorize provisioning.
 A direct `$nico-onboarding` invocation still begins at Step 1 without a menu.
 
+Ordinary question requests carry the same concise-answer contract in the picker
+and benchmark: up to 180 words of prose plus necessary inventory tables (350 for
+an explicit deep dive), with requested facts and material limits preserved.
+Catalog `skills` overrides select the specific workflow when product names alone
+would load unrelated skills. Question text and requested inventory remain unchanged.
+
 The top **Active connection** selector shows the explicit/conversation target,
 saved default, or sole saved connection. Switch it to target another saved
 deployment; this changes the picker's requests without saving a new default.
@@ -41,8 +47,8 @@ browser tests, and actual desktop interaction are separate checks.
 ## Prepare the live path
 
 For a question-and-answer booth, start with “Use connection NAME for this booth
-demo.” Optional connection `presentation` settings can save `mode: booth`, a
-verified `ui_base_url`, and `site_hardware` labels keyed by Site UUID; see the
+demo.” Optional connection `presentation` settings can save `mode: booth` and
+`site_hardware` labels keyed by Site UUID; see the
 [connection contract](../skills/nico/references/connections.md). Unlisted sites
 remain unknown. These labels describe operator-declared hardware, not API liveness.
 During questions, use prepared access and explain failed reads in place. Ask for
@@ -146,7 +152,7 @@ can be overridden merely by the site's advertised capability or a Ready VPC.
 
 Use the shared [presentation contract](../skills/nico/references/response-presentation.md)
 throughout the demonstration. Keep the current step, chosen settings, intended
-action, observed state, and result readable. Put generated documentation, live UI,
+action, observed state, and result readable. Put official documentation
 and evidence links in one deduplicated Resources footer in each response. When a
 real decision is missing, provide its resource context in that footer immediately
 before a concise plain-text question card. Existing authorization and verified

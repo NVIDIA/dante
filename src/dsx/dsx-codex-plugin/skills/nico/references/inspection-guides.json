@@ -1,0 +1,80 @@
+{
+  "tenants": {
+    "workflow": "Prepare provider access and tenant IdP membership; initialize the identities if needed under their respective credentials; provider invites the tenant org; tenant accepts; verify the Tenant Account is Ready; allocate compute and network separately. One Tenant corresponds to one org; a Tenant Account is its relationship with a provider.",
+    "interpretation": "Join by tenantId, not account.id. Accounts without allocations remain in the result. An empty allocation list means none only when allocation coverage is complete.",
+    "references": [
+      "skills/nico/references/tenant-setup.md"
+    ],
+    "presentation": "Describe the invite/accept flow in product terms, without HTTP methods, endpoint paths or request bodies unless the user asks for API commands. One account-and-sites table plus a short workflow paragraph is sufficient."
+  },
+  "network": {
+    "workflow": "Provider grants a tenant a slice of a site IP block through a network allocation, which derives a tenant IP block. Tenant creates a VPC and waits for Ready. FNN uses VPC Prefixes from the tenant block; ETHERNET_VIRTUALIZER uses subnets; FLAT uses autoNetwork without prefixes/subnets. Prepare instance interfaces for that actual network type. Site block creation versus automatic fabric inventory depends on the deployed release.",
+    "interpretation": "A tenant can have multiple network allocations. Classify allocations by their IPBlock constraints, never their names. Show parent and derived ranges separately. Manager labels identify the reported higher-level org; they do not establish that service's inventory or readiness. Coverage here is NICo networking only. Use networkAllocationCount for network allocations; the raw allocation coverage count includes compute allocations too.",
+    "references": [
+      "skills/nico/references/provisioning.md"
+    ],
+    "presentation": "Use a short workflow paragraph and two small tables: allocations (site/name, parent-to-tenant CIDR, status), VPCs (site/name, prefix, network type/status). Avoid a wide table full of empty cells. Show networkAllocationCount, not raw collection count."
+  },
+  "capacity": {
+    "workflow": "Provider ingests machines, verifies readiness and tenant usability, associates machines with an Instance Type, and grants compute and network allocations to an accepted Tenant Account. Tenant prepares a Ready VPC and appropriate prefix/subnet, selects an OS/image and boot configuration, and requests an instance by type. Wait for provisioning and guest boot evidence; REST Ready alone does not prove guest reachability.",
+    "interpretation": "Type availability, machine readiness, compute grants, and machines currently hosting instances are separate facts. A Ready type with zero associated machines does not prove usable capacity. Compute grants are only InstanceType allocation constraints; IPBlock constraints are network grants. Aggregate machine counts include all pages, even when the detail sample is limited. Types are site-scoped; identical names at different sites do not make them one shared type. isUsableByTenant is an eligibility signal, not tenant/guest network reachability. Use explicit machineCount, typedMachineCount, untypedMachineCount and computeGrantCount rather than summing sampled detail rows.",
+    "references": [
+      "skills/nico/references/provisioning.md"
+    ],
+    "presentation": "Use one table grouped by site with type/status, machine states/occupancy, and compute grant/tenant. Preserve exact totals and distinguish site-specific types. Omit sampled machine IDs and repeated eligibility columns unless individually requested."
+  },
+  "vms": {
+    "workflow": "Enable the tenant and grant sufficient pooled instance allowance in LaunchLayer. Choose a VM instance type/profile, available VM image and virtualized VPC, submit the VM request through LaunchLayer, then follow the VMaaS virtual instance's provisioning status and readiness conditions through guest boot. Verify host virtualization and relevant controllers before promising a launch will succeed.",
+    "interpretation": "The helper reads actual virtual instances, VM images, and VM type settings. Empty complete VM inventory proves no VMs visible in that service scope, not broken provisioning. A configured VM type does not prove its image or host/controller dependencies are ready. NICo physical instances are not VMs. A successful empty VM-image response means the image API responded with zero images, not that the service is undeployed. Compute API request creation and compute-provisioning resource observation are distinct interfaces. No additional bare-metal request inventory is needed to list virtual instances. vmTypeCount counts only computeForm=vm. Raw settings coverage also includes bare-metal types; otherComputeTypeCount gives that separate count.",
+    "references": [
+      "skills/vmaas/references/vm-lifecycle.md"
+    ]
+  },
+  "quotas": {
+    "workflow": "LaunchLayer Tenant Management stores each tenant's max_instance_grant array. Each grant pools max_allocated across its listed instance_types; it is not a separate allowance for each type. Read the tenant, adjust the intended pools, submit the complete replacement array so other grants survive, then verify. These grants are separate from NICo provider capacity allocations.",
+    "interpretation": "Show every tenant and every returned grant, including disabled tenants and tenants with no grants. Configured limits do not measure current usage or remaining headroom. Do not read unrelated instance inventory or global defaults to report explicit per-tenant limits.",
+    "references": [
+      "skills/launchlayer/references/quotas.md"
+    ],
+    "presentation": "Label the table column Maximum instances (pooled), not Allocated. Use serviceScope for deployment/tenant scope; a saved connection org label is not an org filter on a deployment-wide tenant list."
+  },
+  "ingestion": {
+    "workflow": "Register an Expected Machine at the intended site with its BMC MAC, chassis serial, and available first-contact credentials. Ensure BMC DHCP forwarding/site access. NICo discovers it and proceeds through applicable preingestion, DPU provisioning, host initialization and validation. Before assigning compute capacity, verify that Machine status is Ready and isUsableByTenant is true. Hardware and site policy determine which phases apply.",
+    "interpretation": "Registrations are correlated to machines by site and actual machineId or unique chassis serial. Equal collection counts alone do not prove identity matches. Ready and InUse both indicate machines that have completed bring-up; distinguish the occupied machines. Report unmatched registrations and partial coverage explicitly. Summarize large healthy groups; identify progressing/error/unmatched records.",
+    "references": [
+      "skills/nico/references/host-ingestion.md"
+    ]
+  },
+  "maintenance": {
+    "workflow": "Use RMS for hardware firmware maintenance: inventory component versions, select compatible vendor artifacts and target nodes, coordinate and drain affected tenant workloads, schedule disruptive operations, submit updates, follow parent and child job results including business failures, and verify resulting versions plus NICo/host health. Do not schedule occupied machines as safe maintenance candidates.",
+    "interpretation": "The live NICo join identifies hosted instances and their tenants before planning. It does not report installed firmware or a live RMS job. Empty/Ready machines are potential candidates, not proof of disruption-free maintenance. The plugin has no RMS live REST reader; use the bundled maintenance guide for this general workflow. This identifies machines hosting visible NICo instances, not every possible workload. Firmware may disrupt any target, including an empty machine; never call occupied machines the only machines that could be disrupted.",
+    "references": [
+      "skills/rms/references/firmware.md"
+    ],
+    "presentation": "Identify occupied machines by the short machine hostname and their instance/tenant in one table. IDs remain in the evidence. Give the firmware workflow in one short paragraph; avoid RPC inventories and unrequested job-retention details."
+  },
+  "bringup": {
+    "workflow": "Expected Machine registration supplies BMC MAC/serial and credential sources. Discovery and preingestion establish hardware identity; applicable DPU pairing/provisioning, host initialization, validation and trust gates prepare the host for Ready. Tenant OS imaging/boot is a later instance workflow using the selected OS/image, boot configuration and network. Explain hardware-dependent stages without claiming they all occurred on this machine.",
+    "interpretation": "Use exactly the selected machine: an active bring-up candidate, or the most recently created machine if none are active. The ordered history is recorded evidence, not a complete low-level imaging log. Show timestamps, current status/stage and reported errors. A later Ready entry shows recovery, not its cause or whether an operator intervened. Raw diagnostic endpoints are unnecessary when returned history and health answer the question.",
+    "references": [
+      "skills/nico/references/host-ingestion.md",
+      "skills/nico/references/inventory-and-diagnostics.md"
+    ],
+    "presentation": "Use absolute recorded timestamps in the history table; avoid estimating relative ages or elapsed durations. Missing health timestamps mean freshness is unknown, not a cosmetic issue."
+  },
+  "health": {
+    "workflow": "Observe site connectivity/status, machine and instance state counts, and machine health alerts. Use resource histories and dependent networking/OS evidence for an actual anomaly. NICo infrastructure readiness is separate from guest/application telemetry. Capture observation time and scope when comparing changes.",
+    "interpretation": "All collected machine rows contribute to counts and alerts. Missing health is unknown. Health without a timestamp is reported current inventory evidence with unknown freshness, not a proven fresh probe. Do not inspect old errors when current inventory satisfies the health question; do not infer an automatic recovery cause. This report covers the requested NICo sites, machines and instances. Answer now when coverage is complete. Do not expand into LaunchLayer, VMaaS, images or controller checks unless the user explicitly requests those services.",
+    "references": [
+      "skills/nico/references/inventory-and-diagnostics.md"
+    ]
+  },
+  "failures": {
+    "workflow": "Triage current state and tenant impact, identify the affected site/resource, and capture observed time, resource IDs, status history, reported health alerts, relevant dependency state, failed request details and reproducible symptoms for the support ticket. Distinguish observed facts from suspected causes. Escalate through the configured support process; this inspection neither creates a ticket nor repairs infrastructure.",
+    "interpretation": "If currentErrorCount is zero and machine/instance coverage is complete, confirm no current Error/Failed resources and stop. Do not investigate historical failures to manufacture a ticket example. Otherwise use the one selected failing resource and returned history/health; unknown or partial evidence must remain qualified. This report covers the requested NICo sites, machines and instances. Answer now when coverage is complete. Do not expand into LaunchLayer, VMaaS, images or controller checks unless the user explicitly requests those services.",
+    "references": [
+      "skills/nico/references/inventory-and-diagnostics.md"
+    ],
+    "presentation": "When currentErrorCount is zero, lead with explicit machineCount and instanceCount, show the site counts in one table, then give one short paragraph on future ticket evidence. Do not load diagnostic references or enumerate hypothetical ingestion failures without a current anomaly."
+  }
+}

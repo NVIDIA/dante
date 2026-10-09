@@ -118,8 +118,7 @@ def evaluate(scenario, trace):
                 failures.append("checkpoint omits the accepted resource ID")
         if event["type"] == "response":
             documentation = event.get("documentation", {})
-            ui_links = event.get("ui_links", [])
-            if documentation or ui_links:
+            if documentation:
                 if event.get("link_placement") != "resources_footer":
                     failures.append("response links are outside the final Resources list")
             if not isinstance(documentation, dict) or any(
@@ -129,10 +128,8 @@ def evaluate(scenario, trace):
                 for resource, links in documentation.items()
             ):
                 failures.append("response lacks valid official resource documentation links")
-            if not isinstance(ui_links, list) or not all(valid_link(link) for link in ui_links):
-                failures.append("response has an invalid nico-ui link")
         if event["type"] == "question":
-            if event.get("documentation") or event.get("ui_links"):
+            if event.get("documentation"):
                 failures.append("question embeds links instead of using the preceding Resources list")
             resources = event.get("resources", [])
             if (not isinstance(resources, list) or not resources

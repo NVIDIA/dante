@@ -150,7 +150,7 @@ describes pagination only. REST failures retain safe HTTP status categories whil
 withholding raw error bodies and credentials.
 In booth mode, combined questions lead with the live finding and a short explanation.
 Read failures do not trigger connection repair or client setup during the answer.
-All generated documentation, nico-ui, and evidence links belong in a
+All official documentation and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes
 operations and supporting reads without an unsolicited command transcript.
 An explicit request for service commands receives REST examples using curl. Requested commands preserve target,
@@ -177,7 +177,7 @@ cannot hide Codex's built-in tool activity.
 Existing authorization and verified defaults permit automatic progress within the
 selected scope. An actual missing choice or required authorization uses an eligible
 input-tool card. The immediately preceding assistant response carries the question's
-official documentation and actual-object links in its Resources footer; the tool
+official documentation links in its Resources footer; the tool
 question is concise plain text without duplicated links. The interaction contract
 preserves answers and keeps required asynchronous input active. If input is
 unavailable, dependent work pauses without inventing a choice. Build-specific card
@@ -189,13 +189,20 @@ explanation with IDs, and the next useful action. Reports are local snapshots;
 API credentials do not authenticate a browser UI. Before/after observations do not
 by themselves prove causation.
 
-The shared [nico-ui link contract](../skills/nico/references/ui-links.md) gives all
-skills a common route table for live resource links. Skills combine the selected
-UI base with verified object/Site IDs and encode each component; they preserve
-official documentation and local evidence links in the same Resources footer.
-Onboarding carries these references through choices, accepted results, reuse, and
-resumption. Objects without detail routes use labeled page or related-object links. UI navigation
-does not establish readiness or change the selected API target or authorization.
+Ordinary questions use one focused `nico_read.py inspect TOPIC` invocation. Its
+`dsx_inspect.py` collector reuses reader authentication and caches reads only within
+that invocation. It joins tenant/resource identities, computes counts and health
+across all collected pages, classifies allocations by constraints, and correlates
+Expected Machines by site plus machine ID or unique serial. Diagnostics select one
+resource; a complete inventory without current failures ends the failure inspection.
+Missing health, timestamps, source coverage and display omissions remain explicit.
+VM/quotas topics compose the existing service readers with their saved scopes;
+the helper introduces no endpoints, writes, or connection overrides. Curated
+topic explanations live in `inspection-guides.json`; API/execution details remain
+in references. At most one focused follow-up phase fills missing requested facts.
+`nico_read.py batch` remains available for raw related collections. Reader stdout
+is sufficient evidence; artifact creation is reserved for requested reports and
+durable workflows. Skills do not generate dashboard links or inspect frontend routes.
 
 ## Development and evaluation
 

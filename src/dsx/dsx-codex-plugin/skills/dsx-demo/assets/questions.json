@@ -29,7 +29,10 @@
       "products": [
         "NICo or LaunchLayer"
       ],
-      "title": "Launch bare metal"
+      "title": "Launch bare metal",
+      "skills": [
+        "nico"
+      ]
     },
     {
       "id": "ncp-virtual-machines",
@@ -40,7 +43,10 @@
         "LaunchLayer",
         "VMaaS"
       ],
-      "title": "Launch virtual machines"
+      "title": "Launch virtual machines",
+      "skills": [
+        "vmaas"
+      ]
     },
     {
       "id": "ncp-tenant-quotas",
@@ -71,7 +77,10 @@
         "NICo",
         "RMS"
       ],
-      "title": "Patch firmware"
+      "title": "Patch firmware",
+      "skills": [
+        "rms"
+      ]
     },
     {
       "id": "infra-imaging-bringup",
@@ -87,7 +96,10 @@
       "context": "",
       "question": "How do I observe my system?\n\nThen show me the current health of each site, including machine and instance counts by status and any reported machine health issues.",
       "products": [],
-      "title": "Observe system health"
+      "title": "Observe system health",
+      "skills": [
+        "nico-health"
+      ]
     },
     {
       "id": "workload-failures",
@@ -95,7 +107,10 @@
       "context": "",
       "question": "How do I handle ticketing and other failures?\n\nThen find a machine or instance currently in an error state and show me the status history and diagnostic evidence I would include in a support ticket. If nothing is failing, confirm that from the current inventory.",
       "products": [],
-      "title": "Investigate failures"
+      "title": "Investigate failures",
+      "skills": [
+        "nico-health"
+      ]
     }
   ],
   "followup": {

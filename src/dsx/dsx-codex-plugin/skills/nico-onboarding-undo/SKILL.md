@@ -67,7 +67,6 @@ enter that workflow for an ordinary undo/reset request or as a fallback when
 instance release is blocked. Resolve the exact run and preview its proven inverses
 before any broader deletion. Preserve its ownership and irreversible-step limits.
 
-Follow [response presentation](../nico/references/response-presentation.md) and
-[object links](../nico/references/ui-links.md). Include the relevant live nico-ui
-links, release record, and official API documentation in Resources. Explain the
+Follow [response presentation](../nico/references/response-presentation.md). Include
+the release record and official API documentation in Resources. Explain the
 result without shell commands unless requested.

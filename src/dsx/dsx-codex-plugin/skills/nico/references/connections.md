@@ -5,7 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Plugin connections
 
-All NICo skills first inspect the plugin-owned registry with:
+Use an explicitly selected connection directly in the reader. If no connection
+was selected and its default or sole entry is not already known, inspect the
+plugin-owned registry with:
 
 ```sh
 python3 <plugin-root>/scripts/nico_connections.py list
@@ -25,44 +27,13 @@ Multiple records without a default require selection. The current user's target
 overrides a default. Never silently retarget a connection. `use NAME` changes the
 plugin default; passing `--connection` makes only that invocation explicit.
 
-## Present connection targets and browser links
+## Present connection targets
 
-Label service connection targets as REST API endpoints. In summaries,
-show these service endpoints as inline code for diagnostic context; do not open
-them as web previews or present them as dashboard links. A REST base URL may have
-no route at `/`, even when authenticated metadata and inventory reads succeed.
-
-For concrete NICo objects discussed in any skill, include their live nico-ui links
-using the shared [object-link contract](ui-links.md). It supplies the user-selected
-local demo base, supported routes, Site scope, and ID encoding. Keep official
-Infra Controller documentation in the same final Resources list as the object
-links, following [response presentation](response-presentation.md). These live links are
-separate from REST endpoint labels and any local evidence artifact.
-
-For cluster-state and health requests, present the results in the conversation.
-When a linked report or preview would help, prefer a local, self-contained Markdown
-or HTML snapshot built from the sanitized authenticated results. Include observation
-time, scope, and coverage limits; identify it as a snapshot. It should open without
-a NICo login and make no live API calls. Keep credentials, tokens, and secret-bearing
-response fields out of the artifact. Link the local file in Resources; do not publish
-cluster data to a remote host merely to provide a link.
-
-When a UI URL has not already been supplied for the selected deployment, discover
-it from the deployment's service/configuration or matching documentation. Verify
-that it serves the expected NICo UI or login page. Report a sign-in requirement when observed;
-do not assume the configured local demo needs another login. An HTTP 200 serving
-the UI shell or login page does not establish authenticated browser access;
-the plugin's REST credentials do not establish the user's browser session. Do not infer a UI address
-by changing an API port or assume the API root serves it. If no browser URL is
-verified, omit the dashboard link; UI discovery is not a prerequisite for an API
-healthcheck or connection setup.
-
-If asked for a live UI link that avoids login, check the deployment's documented
-session/SSO support before promising a sign-in handoff. Do not embed passwords,
-bearer/refresh tokens, or service-account credentials in links or generated pages,
-or disable authentication to make a preview work. If no supported handoff exists,
-explain that the live UI needs its own login and provide the local snapshot for
-viewing the requested state without signing in.
+Label connection targets as REST API endpoints, using inline code when needed.
+For requested reports, a local snapshot may preserve sanitized results, observation
+time, scope, and coverage. Save one only when requested or needed for a durable
+workflow and the destination is writable. Ordinary questions use reader stdout;
+they require no evidence file. Never publish cluster data merely to provide a link.
 
 ## Manage
 
@@ -99,10 +70,9 @@ loopback for local development. Tokens are acquired per client invocation and ne
 persisted by these scripts. Profiles must not contain bearer tokens or passwords.
 
 Optional `presentation` is included in safe connection summaries and NICo reader
-observations. It accepts `mode` (`operator` or `booth`), a verified `ui_base_url`
-(HTTP(S), no credentials/query/fragment), and `site_hardware` (Site UUIDs mapped to
-`simulated`, `virtual`, `physical`, or `unknown`). Verify the UI belongs to this
-deployment before saving it. Hardware labels record an operator declaration;
+observations. Use `mode` (`operator` or `booth`) and `site_hardware` (Site UUIDs
+mapped to `simulated`, `virtual`, `physical`, or `unknown`). Hardware labels record
+an operator declaration;
 they do not independently attest physical hardware. Do not infer them from names.
 Booth mode uses prepared access and leaves connection maintenance to an explicit
 request. Preserve these fields when updating endpoints or authentication.

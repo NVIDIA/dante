@@ -10,10 +10,8 @@ documentation links. Follow [interactive prompts](../../nico/references/interact
 for input. Keep the selected site, provider organization, tenant organization,
 current step, resource IDs, and authorization across the conversation.
 Follow [response presentation](../../nico/references/response-presentation.md): keep
-updates concise and put documentation, actual Site/object links, and evidence links
-in one deduplicated **Resources** list at the bottom of each response. Use the
-[object-link contract](../../nico/references/ui-links.md) for routes and labeled
-fallbacks. Question cards contain concise plain text; their links belong in the
+updates concise and put official documentation and evidence links in one
+deduplicated **Resources** list at the bottom of each response. Question cards contain concise plain text; their links belong in the
 preceding assistant response's Resources list, without duplication in the card.
 
 ## Start at Step 1
@@ -25,7 +23,7 @@ An explicit scope such as “capacity only” still limits the guide.
 
 Resolve the saved connection and its selected site. Verify the site's detail and
 show its name, Registered state, and online state; keep its exact ID in the journal
-and put its UI and Step 1 documentation links in Resources. An unresolved target
+and put Step 1 documentation links in Resources. An unresolved target
 needs input. For an authorized default-driven run, select a sole eligible verified
 Site, state that choice, and proceed. Ambiguous targets still require selection.
 Site registration is a deployment prerequisite; this guide does not install NICo.
@@ -38,20 +36,20 @@ already exist. Their readiness does not bypass the missing network foundation.
 ## Repeat one step at a time
 
 1. Announce **Step N of 13 — UI title** with the chosen setting, intended action,
-   and observed state. Put its official guide/API and concrete resource links in
+   and observed state. Put its official guide/API links in
    the response's bottom Resources list, including for reuse and optional skips.
 2. Discover the exact eligible resources for this step and show relevant existing
    values. Do not ask the user to transcribe facts available through the API.
 3. When required input is missing, ask one focused plain-text question, or up to
    three related fields. Include the step number and meaningful names/values;
-   keep documentation and UI links in the preceding response's Resources list.
+   keep documentation links in the preceding response's Resources list.
    Do not ask which workflow the user wants to test.
 4. State the concrete settings and practical effect. If default selection and
    execution are already authorized, choose verified defaults within scope and
    proceed. Otherwise collect the missing choice or authorization through an
    eligible input tool. Do not require another approval merely to poll a result.
 5. Execute, save the returned ID immediately, and verify the documented gate.
-   Report the result with its object link in Resources, then advance without a
+   Report the verified result, then advance without a
    “continue?” prompt. On failure, state the blocker and retained resume point.
 
 A reused resource still gets its numbered step, setting, reuse action, and readiness

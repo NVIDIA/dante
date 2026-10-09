@@ -8,6 +8,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shlex
 import sys
 import uuid
 
@@ -15,6 +16,20 @@ import uuid
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 CATALOG = Path("skills/dsx-demo/assets/questions.json")
 PRODUCT_SKILLS = ("nico", "launchlayer", "vmaas", "rms")
+QUESTION_SKILLS = PRODUCT_SKILLS + ("nico-health",)
+QUESTION_PRESENTATION = """Use this compact answer structure: one-sentence live finding; the requested
+inventory table(s); one short product-workflow paragraph; one material limitation
+if needed; one source link. Do not add extra Key points, Notes, interpretation or
+recap sections repeating the table. Use at most 180 prose words plus the tables;
+an explicit deep dive may use 350 prose words and ordered workflow phases.
+Preserve every requested fact and material limitation.
+Explain the product workflow, not your helper commands or investigation process.
+Stay within the requested inventory and the selected skill's inspection scope;
+product alternatives in the context do not require querying every service.
+For an ordinary question, collect the focused report once, then answer. Only a
+specific requested fact missing from that report justifies a targeted follow-up;
+do not reread complete inventory, discover other readers or reconfirm zero counts.
+Exact APIs and commands belong only in an explicit request for them."""
 QUESTION_SCOPE = """For this question, use prepared access for read-only inspection and booth presentation.
 Do not provision, repair connections, install software, change configuration,
 create tickets, or contact anyone. Explain unavailable access without attempting repair.
@@ -54,6 +69,9 @@ def read_questions(path):
             raise ValueError(f"{q['id']}: context must be text and products a list")
         if not all(isinstance(p, str) for p in q["products"]):
             raise ValueError(f"{q['id']}: products must contain strings")
+        if "skills" in q and (not isinstance(q["skills"], list) or not q["skills"] or
+                              any(s not in QUESTION_SKILLS for s in q["skills"])):
+            raise ValueError(f"{q['id']}: skills must name supported question skills")
         if followup is not None:
             q.setdefault("followups", [q["question"] + "\n\n" + followup["question"]])
         if not isinstance(q.get("followups", []), list) or any(
@@ -89,6 +107,8 @@ def target_scope(connection=None, site=None):
 
 def question_skills(question):
     """Select the installed product skills named by a catalog question."""
+    if question.get("skills"):
+        return list(dict.fromkeys(question["skills"]))
     products = " ".join(question.get("products", [])).lower()
     skills = [name for name in PRODUCT_SKILLS
               if re.search(r"\b" + name + r"\b", products)]
@@ -99,11 +119,17 @@ def skill_routing(question, plugin_root=None):
     skills = ["$" + name for name in question_skills(question)]
     names = skills[0] if len(skills) == 1 else ", ".join(skills[:-1]) + " and " + skills[-1]
     root = Path(plugin_root or PLUGIN_ROOT).resolve()
-    paths = ", ".join(str(root / "skills" / name / "SKILL.md") for name in question_skills(question))
     return (f"Use {names} to answer this question.\n"
-            f"First read the full installed skill files: {paths}. "
+            f"Load the full skill files and shared guidance in one call: {skill_read_command(question, root)}\n"
             "Then execute their documented bundled readers before answering live-state questions. "
             "Resolve scripts from that plugin root; do not guess tools, MCP resources, or HTTP routes.")
+
+
+def skill_read_command(question, plugin_root):
+    root = Path(plugin_root).resolve()
+    paths = [root / "skills" / name / "SKILL.md" for name in question_skills(question)]
+    paths.append(root / "skills/nico/references/response-presentation.md")
+    return "cat " + " ".join(shlex.quote(str(path)) for path in paths)
 
 
 def question_prompt(question, connection=None, site=None, *, invocation="picker-text", plugin_root=None):
@@ -116,7 +142,7 @@ def question_prompt(question, connection=None, site=None, *, invocation="picker-
         routing = skill_routing(question, plugin_root) + "\n"
     else:
         raise ValueError("Unknown invocation mode")
-    return (target_scope(connection, site) + "\n" + routing + QUESTION_SCOPE + "\n\n" + question["question"])
+    return (target_scope(connection, site) + "\n" + routing + QUESTION_SCOPE + "\n" + QUESTION_PRESENTATION + "\n\n" + question["question"])
 
 
 def picker_data(suite, connection=None, site=None):
@@ -130,7 +156,7 @@ def picker_data(suite, connection=None, site=None):
             "followups": [{"id": f"{q['id']}-followup-{i}",
                            "label": suite.get("followup", {}).get("label", followup),
                            "question": followup,
-                           "prompt": question_prompt({"question": followup, "products": q["products"]},
+                           "prompt": question_prompt({**q, "question": followup},
                                                      connection, site)}
                           for i, followup in enumerate(q.get("followups", []), 1)],
         })

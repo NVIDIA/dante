@@ -271,6 +271,8 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertIn('permissions.nico-benchmark.extends=":read-only"', args)
             self.assertIn('permissions.nico-benchmark.network.enabled=true', args)
             self.assertIn("--connection local-vmctl", call["stdin"])
+            self.assertIn(str(self.output / "plugin/skills/nico/SKILL.md"), call["stdin"])
+            self.assertIn(str(self.output / "plugin/skills/nico/references/response-presentation.md"), call["stdin"])
             self.assertIn("do not bypass its read allowlist", call["stdin"])
             self.assertNotIn("Do not inspect live NICo", call["stdin"])
         self.assertIn("local-vmctl", (self.output / "report.md").read_text())
@@ -303,13 +305,14 @@ class BenchmarkCliTests(unittest.TestCase):
         self.write_questions(self.question_list)
         self.assert_succeeded(self.run_cli("--only", "tenants", "--connection", "sp15"))
         prompt = self.calls()[0]["stdin"]
-        self.assertIn("Start by reading these product skills: plugin/skills/launchlayer/SKILL.md, plugin/skills/vmaas/SKILL.md", prompt)
+        for name in ("launchlayer", "vmaas"):
+            self.assertIn(str(self.output / "plugin/skills" / name / "SKILL.md"), prompt)
         self.assertNotIn("plugin/skills/nico/SKILL.md", prompt)
         for reader in ("launchlayer_read.py", "vmaas_read.py"):
             self.assertIn(reader, prompt)
         self.assertIn("do not bypass its read allowlist", prompt)
         self.assertEqual(self.results()["results"][0]["skills"], ["launchlayer", "vmaas"])
-        self.assertEqual(self.results()["run"]["prompt_version"], 13)
+        self.assertEqual(self.results()["run"]["prompt_version"], 17)
 
     def test_conversation_uses_installed_discovery_and_resumes_followups_in_one_workspace(self):
         self.question_list[0]['followups'] = ['Show that tenant again. Has its state changed?']
