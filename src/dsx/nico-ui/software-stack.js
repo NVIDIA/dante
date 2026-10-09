@@ -14,16 +14,17 @@
       `<div class="stack-ss">
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
+<button type="button" class="stack-card" data-l="4" aria-pressed="false"><span class="stack-pill stack-p">NVCF + Dynamo</span><h3>AI Platform</h3><p>NVCF and Dynamo form the AI platform layer above managed Kubernetes.</p></button>
 <div class="stack-card-shell">
-<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">NKE and guest VMs</span><h3>NVIDIA Kubernetes Engine</h3><p>In this deployment, LaunchLayer provisions NKE and VMaaS creates guest VMs on it. A guest VM can run microk8s. The reference shows this workload stack hosted by a vmctl VM.</p></button>
+<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">NKE</span><h3>Managed Kubernetes</h3><p>In this deployment, LaunchLayer provisions NKE and VMaaS creates guest VMs on it. A guest VM can run microk8s. The reference shows this workload stack hosted by a vmctl VM.</p></button>
 <button type="button" class="stack-reference-trigger" id="stack-reference-open" aria-haspopup="dialog"><img src="./assets/launchlayer-vmaas-deployment.png" alt="" width="1800" height="1400" /><span>Deployment reference<strong>View full diagram <span aria-hidden="true">↗</span></strong></span></button>
 </div>
-<button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>Launch Layer and VMaaS</h3><p>Launch Layer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
-<button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
-<button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Simulation infrastructure</h3><p>StratumSim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
+<button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">LaunchLayer + VMaaS</span><h3>Tenant Onboarding</h3><p>LaunchLayer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
+<button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-p">NICo + RMS</span><h3>Infrastructure Management</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
+<button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">Stratum Sim + vmctl</span><h3>Simulation Infrastructure</h3><p>Stratum Sim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
 <div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to zoom into a layer; select it to keep it in view.</span></div>
 </div>
-</div><p class="stack-context">Logical demo architecture · LaunchLayer provisions NKE; VMaaS creates guest VMs on NKE. Guest VMs can run microk8s. NICo coordinates host lifecycle and RMS hardware operations; StratumSim and vmctl provide the simulation infrastructure. This view does not indicate which services are enabled in the selected deployment.</p>
+</div><p class="stack-context">Logical demo architecture · NVCF and Dynamo form the AI platform above managed Kubernetes. LaunchLayer provisions NKE; VMaaS creates guest VMs on NKE. Guest VMs can run microk8s. NICo coordinates host lifecycle and RMS hardware operations; Stratum Sim and vmctl provide the simulation infrastructure. This view does not indicate which services are enabled in the selected deployment.</p>
 <dialog class="stack-reference-dialog" id="stack-reference-dialog" aria-labelledby="stack-reference-title"><header><h2 id="stack-reference-title">LaunchLayer / VMaaS deployment</h2><button type="button" class="button" id="stack-reference-close" autofocus>Close diagram</button></header><img src="./assets/launchlayer-vmaas-deployment.png" width="1800" height="1400" alt="Deployment reference: VMaaS, LaunchLayer and NICo form the control plane. LaunchLayer provisions NKE on a vmctl VM. VMaaS creates Ubuntu VMs on NKE, and VM 1 runs microk8s." /></dialog>`,
     unmount() {
       resizeObserver?.disconnect();
@@ -123,17 +124,17 @@
           anchor: values["text-anchor"] || "start",
         };
       }
-      const FL = "left:10px;top:3px;font-size:12px";
+      const FL = "left:10px;top:6px;font-size:12px";
       function layer(index) {
         const value = { index, faces: [], blocks: [] };
         layers.push(value);
         return value;
       }
       // Use one vertical rhythm for every platform and every software block.
-      const layerPitch = 180,
+      const layerPitch = 210,
         platformHeight = 20,
         blockHeight = 30;
-      const Z = [0, 1, 2, 3].map((index) => index * layerPitch),
+      const Z = [0, 1, 2, 3, 4].map((index) => index * layerPitch),
         T = Z.map(() => platformHeight);
       let L = layer(0);
       box(
@@ -147,7 +148,7 @@
         Z[0],
         "",
         lbl(
-          "Simulation infrastructure",
+          "Simulation Infrastructure",
           "",
           "left:10px;top:6px;font-size:12px",
         ),
@@ -177,7 +178,7 @@
         32,
         12,
         T[0],
-        lbl("StratumSim", "", "left:14px;top:8px;font-size:16px"),
+        lbl("Stratum Sim", "", "left:14px;top:8px;font-size:16px"),
         "",
       );
       const margin = 25,
@@ -195,7 +196,7 @@
         T[1],
         Z[1],
         "",
-        lbl("Infrastructure management", "NVIDIA software", FL),
+        lbl("Infrastructure Management", "", FL),
       );
       box(
         L,
@@ -240,7 +241,7 @@
         T[2],
         Z[2],
         "",
-        lbl("Cloud services", "NVIDIA software", FL),
+        lbl("Tenant Onboarding", "", FL),
       );
       box(
         L,
@@ -252,9 +253,9 @@
         blockHeight,
         Z[2] + T[2],
         lbl(
-          "Launch",
-          "Layer",
-          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 19}px;font-size:22px;text-anchor:middle`,
+          "LaunchLayer",
+          "",
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 6}px;font-size:14px;text-anchor:middle`,
         ),
         "",
       );
@@ -277,11 +278,8 @@
       L = layer(3);
       box(
         L, "p", 0, 0, W, D, T[3], Z[3],
-        {
-          ...lbl("NKE", "", "left:80px;top:208px;font-size:26px"),
-          icon: { href: "./vendor/kubernetes-logo.svg", x: 40, y: 208, width: 30, height: 30 },
-        },
-        lbl("NKE", "Guest VM platform", FL),
+        "",
+        lbl("Managed Kubernetes", "", FL),
       );
       const cubeSize = 44,
         cubePitch = 66;
@@ -296,17 +294,44 @@
             cubeSize,
             cubeSize,
             Z[3] + T[3],
+            {
+              ...lbl("NKE", "", "left:22px;top:28px;font-size:10px;text-anchor:middle"),
+              icon: { href: "./vendor/kubernetes-logo.svg", x: 12, y: 5, width: 20, height: 20 },
+            },
             "",
-            lbl(`VM ${row * 3 + column + 1}`, "", "left:22px;top:15px;font-size:10px;text-anchor:middle"),
           );
         }
+      L = layer(4);
+      box(
+        L, "p", 0, 0, W, D, T[4], Z[4],
+        "",
+        lbl("AI Platform", "", FL),
+      );
+      for (const [index, name] of ["NVCF", "Dynamo"].entries()) {
+        box(
+          L,
+          "p",
+          margin + index * (cellWidth + gap),
+          margin,
+          cellWidth,
+          blockDepth,
+          blockHeight,
+          Z[4] + T[4],
+          lbl(
+            name,
+            "",
+            `left:${cellWidth / 2}px;top:${blockDepth / 2 - 9}px;font-size:22px;text-anchor:middle`,
+          ),
+          "",
+        );
+      }
       focusWeights = layers.map(() => 0);
       let rx = rotation.rx,
         rz = rotation.rz;
       function project(point, angleX = rx, angleZ = rz) {
         const x = point[0] - W / 2,
           y = point[1] - D / 2,
-          z = point[2] - (Z[3] + T[3] + cubeSize) / 2;
+          z = point[2] - (Z[4] + T[4] + blockHeight) / 2;
         const ax = (angleX * Math.PI) / 180,
           az = (angleZ * Math.PI) / 180;
         const rotatedX = x * Math.cos(az) - y * Math.sin(az);
@@ -463,13 +488,6 @@
                   class: "stack-sub",
                   "font-size": 12,
                 });
-                // Give software names a second line, rather than squeezing their
-                // descriptions into tiny text on the same tilted surface.
-                if (label.title === "Launch") {
-                  subtitle.setAttribute("x", label.x);
-                  subtitle.setAttribute("dy", 17);
-                  subtitle.setAttribute("font-size", 15);
-                }
                 subtitle.textContent = ` ${label.subtitle}`;
                 text.append(subtitle);
               }

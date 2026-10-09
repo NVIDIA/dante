@@ -18,8 +18,14 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page).toHaveURL(/#provider\/software-stack/);
   const stage = page.getByRole("group", { name: /Interactive software stack/ });
   const scene = page.locator("#stack-scene");
-  await expect(page.locator(".stack-layer")).toHaveCount(4);
-  await expect(page.locator(".stack-card")).toHaveCount(4);
+  await expect(page.locator(".stack-layer")).toHaveCount(5);
+  await expect(page.locator(".stack-card h3")).toHaveText([
+    "AI Platform",
+    "Managed Kubernetes",
+    "Tenant Onboarding",
+    "Infrastructure Management",
+    "Simulation Infrastructure",
+  ]);
   const logo = await logoResponse;
   expect(logo.ok()).toBe(true);
   expect(logo.headers()["content-type"]).toContain("image/svg+xml");
@@ -29,21 +35,33 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(kubernetes.locator(".stack-block")).toHaveCount(7);
   await expect(cubes).toHaveCount(6);
   await expect(cubes.locator(".stack-face")).toHaveCount(18);
-  await expect(cubes.getByText("VM 1", { exact: true })).toBeVisible();
-  const icon = plane.locator("image");
-  await expect(icon).toBeVisible();
+  await expect(cubes.getByText("NKE", { exact: true })).toHaveCount(6);
+  await expect(cubes.locator("image")).toHaveCount(6);
+  await expect(plane).toHaveText("Managed Kubernetes");
+  const ai = page.locator('.stack-layer[data-l="4"]');
+  await expect(ai.locator(".stack-block")).toHaveCount(3);
+  await expect(ai.locator(".stack-label")).toHaveText(["AI Platform", "NVCF", "Dynamo"]);
   const nkeBounds = await plane.locator('[data-face="top"]').boundingBox();
   const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
   expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
   expect(nkeBounds.x + nkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
   expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y);
+  const aiBounds = await ai.locator('.stack-block[data-block="0"] [data-face="top"]').boundingBox();
+  expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y);
+  await expect(page.locator('.stack-layer[data-l="2"] .stack-label')).toHaveText([
+    "Tenant Onboarding", "LaunchLayer", "VMaaS",
+  ]);
+  await expect(page.locator('.stack-layer[data-l="1"] .stack-label')).toHaveText([
+    "Infrastructure Management", "NICo", "RMS",
+  ]);
   const marker = kubernetes.locator(".stack-icon").first();
   const initialMarker = await marker.getAttribute("transform");
   await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
     "LaunchLayer provisions NKE and VMaaS creates guest VMs on it.",
   );
   const simulation = page.locator('.stack-layer[data-l="0"]');
-  await expect(simulation).toContainText("StratumSim");
+  await expect(simulation).toContainText("Simulation Infrastructure");
+  await expect(simulation).toContainText("Stratum Sim");
   await expect(simulation).toContainText("vmctl");
   await expect(simulation).not.toContainText(/CDU|Power|Fabric/);
   const initial = await scene.getAttribute("data-rotation");
@@ -52,7 +70,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   expect(await scene.getAttribute("data-rotation")).not.toBe(initial);
   expect(await marker.getAttribute("transform")).not.toBe(initialMarker);
   const physical = page.getByRole("button", {
-    name: /StratumSim simulation \+ vmctl VMs Simulation infrastructure/,
+    name: /Stratum Sim \+ vmctl Simulation Infrastructure/,
   });
   await physical.click();
   await expect(physical).toHaveAttribute("aria-pressed", "true");
@@ -60,10 +78,21 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeVisible();
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeHidden();
   await expect(kubernetes).toBeHidden();
+  await expect(ai).toBeHidden();
   await page.getByRole("button", { name: "Reset view", exact: true }).click();
   await expect(physical).toHaveAttribute("aria-pressed", "false");
   await expect(scene).toHaveAttribute("data-rotation", initial);
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
+  await expect(kubernetes).toBeVisible();
+  await expect(ai).toBeVisible();
+  const aiCard = page.getByRole("button", { name: /NVCF \+ Dynamo AI Platform/ });
+  await aiCard.click();
+  await stage.hover();
+  await expect(aiCard).toHaveAttribute("aria-pressed", "true");
+  await expect(ai).toHaveAttribute("opacity", "1");
+  await expect(kubernetes).toBeHidden();
+  await page.getByRole("button", { name: "Reset view", exact: true }).click();
+  await expect(aiCard).toHaveAttribute("aria-pressed", "false");
   await expect(kubernetes).toBeVisible();
   await page.reload();
   await expect(
@@ -85,10 +114,11 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./#software-stack");
   const card = page.getByRole("button", {
-    name: /NKE and guest VMs NVIDIA Kubernetes Engine/,
+    name: /NVCF \+ Dynamo AI Platform/,
   });
   await card.focus();
-  await expect(page.locator('.stack-layer[data-l="3"]')).toBeVisible();
+  await expect(page.locator('.stack-layer[data-l="4"]')).toBeVisible();
+  await expect(page.locator('.stack-layer[data-l="3"]')).toBeHidden();
   await expect(page.locator('.stack-layer[data-l="0"]')).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(card).toHaveAttribute("aria-pressed", "true");
@@ -235,6 +265,7 @@ test("hover centers and enlarges a layer, then restores the overview", async ({
   const other = page.locator('.stack-layer[data-l="0"]');
   await expect(layer).toBeVisible();
   const original = await layer.boundingBox();
+  const originalViewport = await stage.boundingBox();
   await page.locator('.stack-card[data-l="2"]').hover();
   await expect
     .poll(async () => Number(await other.getAttribute("opacity")))
@@ -254,7 +285,9 @@ test("hover centers and enlarges a layer, then restores the overview", async ({
   await stage.hover();
   await expect(other).toHaveAttribute("opacity", "1");
   const restored = await layer.boundingBox();
-  expect(restored.x).toBeCloseTo(original.x, 1);
-  expect(restored.y).toBeCloseTo(original.y, 1);
+  const restoredViewport = await stage.boundingBox();
+  // Compare within the stage; focusing a card can scroll the taller page.
+  expect(restored.x - restoredViewport.x).toBeCloseTo(original.x - originalViewport.x, 1);
+  expect(restored.y - restoredViewport.y).toBeCloseTo(original.y - originalViewport.y, 1);
   expect(restored.width).toBeCloseTo(original.width, 1);
 });
