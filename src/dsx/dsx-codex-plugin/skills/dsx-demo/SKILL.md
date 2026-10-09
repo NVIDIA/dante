@@ -12,7 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 
 When answering any catalog question, **run `scripts/nico_read.py` against the
 selected operational deployment in this turn, report the requested live state,
-and include a verified nico-ui link**. Run the additional product readers for
+and use the returned state**. Run the additional product readers for
 LaunchLayer/VMaaS state. Apply this to all ten questions using the shared
 [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection).
 Rendering the picker itself requires no live reads. The REST button submits the

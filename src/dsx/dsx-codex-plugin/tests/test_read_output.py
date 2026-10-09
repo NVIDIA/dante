@@ -65,3 +65,11 @@ class CompactReadTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(nico_read.main(["list", "tenants"]), 1)
         self.assertFalse(json.loads(out.getvalue())["complete"])
+
+    def test_full_list_keeps_nested_fields_without_changing_coverage(self):
+        result = {"data": [{"id": "one", "health": {"alerts": [{"id": "fault"}]}}], "complete": True}
+        with patch.object(nico_read, "load_connection", return_value=("lab", {})), \
+                patch.object(nico_read.Reader, "rest", return_value=result), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(nico_read.main(["list", "machines", "--full"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), result)

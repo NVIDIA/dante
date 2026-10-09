@@ -112,8 +112,10 @@ class ConnectionManagerTests(unittest.TestCase):
         self.profile['presentation'] = {'mode': 'booth', 'ui_base_url': 'http://ui.example.test/nico-ui/',
             'site_hardware': {'11111111-1111-4111-8111-111111111111': 'simulated'}}
         self.add()
-        self.assertEqual(self.profile['presentation'], self.run_cli('show', 'local')['presentation'])
-        self.assertEqual(self.profile['presentation'], self.run_cli('list')['connections'][0]['presentation'])
+        visible = {key: value for key, value in self.profile['presentation'].items() if key != 'ui_base_url'}
+        self.assertEqual(visible, self.run_cli('show', 'local')['presentation'])
+        self.assertEqual(visible, self.run_cli('list')['connections'][0]['presentation'])
+        self.assertEqual(self.profile['presentation'], self.registry_data()['connections']['local']['presentation'])
         self.assertNotIn('/never/', json.dumps(self.run_cli('show', 'local')))
 
     def test_presentation_rejects_secret_urls_unknown_fields_and_unidentified_sites(self):

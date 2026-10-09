@@ -122,7 +122,7 @@ forms and completion checks. The skill's [step guide](../skills/nico-onboarding/
 maps that source to thirteen numbered steps and each step's official documentation.
 
 In a fresh task with the updated skill, test a bare onboarding invocation. It must
-start with the registered Site, include its official guide/API and nico-ui links
+start with the registered Site, include its official guide/API links
 in the response's Resources footer, verify the selected site, and advance to the
 first incomplete numbered step. With a selected
 Registered site and no root IP Blocks, that is Step 2's network configuration;
@@ -141,8 +141,8 @@ these decisions before any authorized live run.
 For prompt tests, inspect the actual desktop: verify the concise current-step
 explanation, its final Resources list, the plain-text card, and delivery of a
 submitted answer back to the same active flow. The immediately preceding assistant
-response must supply relevant official documentation and actual existing-object
-links for the decision and its choices. Incidental dependency mentions do not
+response must supply relevant official documentation links for the decision and
+its choices. Incidental dependency mentions do not
 require repeating every dependency's documentation. The card must not repeat links.
 Check that each destination appears once in the footer and none are scattered
 through the response body. Links in local skill files or an unrelated earlier

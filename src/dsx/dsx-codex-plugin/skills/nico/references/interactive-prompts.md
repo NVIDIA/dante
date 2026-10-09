@@ -29,8 +29,7 @@ the user explicitly requested that demonstration.
 - Put the complete question, context, and choices in the tool call. Do not ask or
   repeat questions in commentary, final prose, tables, or blockquotes.
 - Before the question, give any needed explanation followed by a final Resources
-  list with official documentation relevant to the decision and
-  [nico-ui links](ui-links.md) for its existing objects. For onboarding, use the
+  list with official documentation relevant to the decision. For onboarding, use the
   current step's guide/API destinations from
   [the step guide](../../nico-onboarding/references/steps.md). Deduplicate links;
   do not repeat every dependency's documentation merely because it is named.

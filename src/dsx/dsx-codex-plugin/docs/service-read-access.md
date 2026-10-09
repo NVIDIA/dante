@@ -11,6 +11,13 @@ Use `scripts/launchlayer_read.py` for LaunchLayer services and
 existing credential acquisition and response redaction primitives. Only Python's
 standard library is required.
 
+For ordinary questions with a saved NICo connection and optional services, use
+`nico_read.py --connection NAME inspect vms` or `inspect quotas`. These compose
+the same service readers, preserve independent service scopes and coverage, and
+retain VM conditions and pooled quota arrays in task-specific output. A NICo site
+filter does not filter deployment-wide service inventory. Direct service readers
+remain available for service-only profiles and exact queries.
+
 ## Select and configure services
 
 Use the existing connection manager to list/select a deployment. Resolve an

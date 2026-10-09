@@ -45,10 +45,8 @@ authentication prerequisites separate from the resource workflow.
 For instructional-only questions, follow the shared connected-stack how-to rules:
 resolve existing access and ground the guidance in that stack. The setup workflow
 below applies when setup is authorized.
-Summarize the chosen target, setup action, and verified state; put documentation,
-nico-ui, and evidence links in one final Resources list. Use the shared
-[object-link contract](../nico/references/ui-links.md) for concrete Sites/resources.
-Saved plugin connections themselves have no NICo object detail route.
+Summarize the chosen target, setup action, and verified state; put relevant official
+documentation and existing evidence links in one final Resources list.
 
 ## Interactive connection setup
 
@@ -77,7 +75,7 @@ about tenant capacity, networking types, or launching a server for plugin setup.
 Expose connection operations conversationally:
 
 - “List my NICo connections”: list saved names, endpoints labeled REST API, and default,
-  using the [connection-target presentation guidance](../nico/references/connections.md#present-connection-targets-and-browser-links).
+  using the [connection-target presentation guidance](../nico/references/connections.md#present-connection-targets).
 - “Connect to NICo on this host”: discover and add a named local connection.
 - “Use the lab connection”: select it as the plugin default.
 - “Change the lab endpoint”: update that connection while preserving other settings.
@@ -89,7 +87,7 @@ Use `scripts/nico_connections.py` from the plugin root. Pass nonsecret profiles 
 and do not overwrite an existing name with `add`. Connection edits are not evidence
 of live access: verify changes to routing or authentication before reporting success.
 For booth setup, save only verified nonsecret `presentation` settings from the
-connection contract: mode, UI base URL, and operator-declared hardware labels by
+connection contract: mode and operator-declared hardware labels by
 Site UUID. Preserve existing settings and leave unverified sites unknown.
 
 ## Add LaunchLayer or VMaaS services
@@ -131,6 +129,4 @@ resources to remove a site-filter 403. Report its sanitized reason and actual sc
 Finish with the saved connection name, default selection, verified REST target,
 health findings, and a simple next prompt such as “Show my NICo machines.” If access
 still requires user action, retain the connection and state the exact missing step.
-Include nico-ui links for the verified Sites/resources in the final Resources list. A local
-snapshot can also preserve the evidence; verified plugin access does not establish
-the user's browser session.
+Include relevant official documentation and any requested local snapshot in Resources.

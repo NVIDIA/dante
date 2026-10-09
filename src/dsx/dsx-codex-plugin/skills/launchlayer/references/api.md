@@ -46,8 +46,9 @@ its instance collection has no documented POST in this snapshot.
 ## Discover the live endpoints and documentation
 
 For a live question, reuse the user's selected deployment and authorized access.
-Resolve actual Service/Ingress/Gateway endpoints, ports, and ready backends before
-making requests. A ClusterIP is internal, not a listener on the SSH host's address.
+Use existing saved service endpoints directly. Discover Service/Ingress/Gateway
+endpoints and backends only for requested setup or an actual connection failure.
+A ClusterIP is internal, not a listener on the SSH host's address.
 Do not copy historical lab IPs into a new environment or use NICo connection
 credentials/routing for these services. The bundled `launchlayer_read.py` uses
 independent saved service profiles; see [live read access](../../../docs/service-read-access.md).

@@ -52,6 +52,7 @@ class DemoTests(unittest.TestCase):
             ({"products": ["LaunchLayer", "VMaaS"]},
              "Use $launchlayer and $vmaas to answer this question."),
             ({"products": []}, "Use $nico to answer this question."),
+            ({"products": [], "skills": ["nico-health"]}, "Use $nico-health to answer this question."),
         ]
         for question, expected in cases:
             with self.subTest(products=question["products"]):
@@ -74,6 +75,7 @@ class DemoTests(unittest.TestCase):
         for prompt in (implicit, explicit, picker):
             self.assertTrue(prompt.endswith('\n\n' + question['question']))
             self.assertIn('Use saved connection lab.', prompt)
+            self.assertIn(demo.QUESTION_PRESENTATION, prompt)
 
     @staticmethod
     def payload(html):

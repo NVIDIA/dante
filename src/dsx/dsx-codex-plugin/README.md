@@ -142,7 +142,7 @@ Material blockers remain explicit and specific to the requested task.
 For booth conversations, lead combined explanation/live questions with the live
 finding and keep the explanation short. Use prepared access; a failed read stays a
 scoped limitation until the docent requests maintenance. Optional saved
-`presentation` settings carry booth mode, a verified UI base, and operator-declared
+`presentation` settings carry booth mode and operator-declared
 hardware labels by Site UUID. Reader evidence includes time, target, credential
 visibility, and these labels; completed pagination does not prove fleet-wide access.
 How-to answers explain the requested workflow in prose, using the selected
@@ -167,12 +167,19 @@ and later allocations. Teaching a workflow does not authorize provisioning.
 Answers include relevant official guide/API links. Questions spanning other
 systems identify which product owns each step and use its verified interfaces and
 documentation; they do not invent NICo commands for another product's operations.
-All DSX skills collect generated documentation, live nico-ui, and evidence links
-in one deduplicated **Resources** list at the bottom of each response. The body
-stays focused on the operational result. Live links use actual resource and Site
-IDs, with encoded components and the selected deployment's UI base. See the shared
-[presentation contract](skills/nico/references/response-presentation.md) and
-[route table and fallbacks](skills/nico/references/ui-links.md).
+All DSX skills collect official documentation and existing evidence links in one
+deduplicated **Resources** list at the bottom of each response. See the shared
+[presentation contract](skills/nico/references/response-presentation.md). Ordinary
+questions use `nico_read.py --connection NAME inspect TOPIC` to collect, join and
+aggregate the relevant evidence once. Topics cover tenants, network, capacity,
+VMs, quotas, ingestion, maintenance impact, bring-up, health and current failures.
+The result includes a curated workflow and source references, so ordinary answers
+need no CLI/schema discovery. Counts use every collected row; detail samples,
+incomplete coverage and unavailable health remain explicit. One focused follow-up
+is allowed for a requested fact still missing. Reader stdout suffices; no evidence
+file is required. Health questions stop at current NICo inventory unless the user
+requests deeper diagnostics or another service.
+
 Missing allocations are resource-readiness observations, not failed connection
 setup. A 403 is diagnosed from its safe API reason instead of assumed to mean bad
 credentials. Local snapshots let you share findings within the task without a
@@ -183,6 +190,8 @@ From the plugin root, the underlying utilities are also usable directly:
 ```sh
 python3 scripts/nico_connections.py list
 python3 scripts/nico_read.py rest site --all
+python3 scripts/nico_read.py --connection lab inspect health
+python3 scripts/nico_read.py --connection lab inspect network --site SITE_ID
 python3 scripts/nico_observe.py snapshot --connection lab --site SITE_ID --output /user/state/nico/before.json
 python3 scripts/nico_observe.py diagnose --connection lab --instance INSTANCE_ID --output /user/state/nico/instance.json
 python3 scripts/nico_observe.py diff /user/state/nico/before.json /user/state/nico/after.json
@@ -200,8 +209,7 @@ synthetic and makes no NICo or credential calls.
 steps from a registered Site through provider foundation, tenant capacity,
 networking, and an Instance. Each step explains the selected settings and observed
 state, collects only missing choices, and verifies exact resources before advancing.
-Its Resources footer contains the official guide/API documentation, actual nico-ui
-objects, and relevant evidence artifacts.
+Its Resources footer contains the official guide/API documentation and relevant evidence artifacts.
 Existing resources are reused in sequence; an explicitly narrower request stays
 within that scope. See the [step guide](skills/nico-onboarding/references/steps.md)
 and [source/parity notes](skills/nico-onboarding/references/source-and-parity.md).
@@ -214,7 +222,7 @@ Site capabilities. On a blocker, accepted resources and the next check are retai
 See [execution and resumption](skills/nico-onboarding/references/execution.md).
 
 Questions use concise, plain-text prompt-tool cards. The immediately preceding
-assistant response supplies their documentation and existing-object links in its
+assistant response supplies their documentation links in its
 Resources footer; the card does not repeat them. If an eligible input surface is
 missing for a required choice, dependent work pauses. Required choices have no
 agent-imposed deadline. The plugin reduces duplicate narration and avoidable tool

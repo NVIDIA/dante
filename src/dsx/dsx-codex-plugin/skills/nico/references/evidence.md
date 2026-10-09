@@ -49,11 +49,9 @@ only the evidence needed to assess it:
    issue or requested by the user. Show commands only when explicitly requested.
 4. **Next action:** the narrowest useful diagnostic or authorized workflow.
 
-Put [nico-ui object links](ui-links.md), relevant official guide/API links, and local
-snapshot/run-record links in one deduplicated bottom **Resources** list. Include
-dependencies and accepted resources still converging there; do not repeat links
-inline or in question cards. The live UI can change after the stated observation
-time; it does not replace recorded evidence or its coverage limits.
+Put relevant official guide/API and existing local snapshot/run-record links in
+one deduplicated bottom **Resources** list. Do not repeat links inline or in
+question cards. Ordinary questions need no evidence file; reader stdout suffices.
 
 For before/after comparisons, distinguish observed changes from causation. If a
 collection was incomplete, absence from the snapshot does not prove deletion.

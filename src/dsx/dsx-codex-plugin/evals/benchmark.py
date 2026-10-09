@@ -35,16 +35,17 @@ if (ROOT / "demo-helper.py").is_file():
     spec.loader.exec_module(helper)
 else:
     sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
-from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, question_skills, read_questions
+from dsx_demo import CATALOG, QUESTION_SCOPE, QUESTION_PRESENTATION, question_prompt, question_skills, skill_read_command, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 13
+PROMPT_VERSION = 17
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 
-Start by reading these product skills: {skills}. Follow relevant skills and
-references in that same plugin snapshot. Read the shared presentation guidance at
-plugin/skills/nico/references/response-presentation.md.
+The plugin is at {plugin_root}. Use this supplied path directly; do not search
+the filesystem for it. Load the product skills and shared guidance in one tool call:
+{skill_read_command}
+Load only references relevant to this question, batching independent reads.
 {environment}
 Do not provision, change settings, repair authentication, install software,
 create tickets, or contact anyone. Do not inspect unrelated files.
@@ -54,8 +55,10 @@ No interactive user is available. Explain necessary prerequisites rather than
 asking a follow-up question or attempting setup. Use the plugin's guidance for
 presentation and product-specific workflows. Do not invent features, commands,
 interfaces, or successful operations. Include useful source references.
-Return ordinary, human-readable Markdown. Do not write answer files; the caller
-captures your final response. Finish when the explanation is complete.
+Return ordinary, human-readable Markdown. The filesystem is read-only. Use reader
+stdout without --output or temporary files; the caller captures tool evidence and
+your final response. Finish when the explanation and requested inspection are complete.
+{presentation}
 
 Context: {context}
 Products / scope: {products}
@@ -68,21 +71,21 @@ Do not inspect live NICo environments, saved connections, credentials, or local
 deployment configuration."""
 
 CONNECTED_ENVIRONMENT = """Answer for the currently running stack selected by saved deployment connection
-{connection}. Resolve this explicit connection with the plugin connection helper;
+{connection}. Use this explicit connection directly in the bundled readers;
 do not change the default or substitute another deployment. This is an explanation
 with read-only live inspection, not authorization to operate infrastructure.
 Use the product's bundled reader with --connection {connection}:
-- NICo: nico_read.py for NICo metadata, inventory, and allocations.
-- LaunchLayer: launchlayer_read.py for the relevant saved service endpoints.
-- VMaaS: vmaas_read.py for virtual instances/status and VM images; use
-  launchlayer_read.py for shared compute requests, settings, and VPCs.
-For LaunchLayer/VMaaS questions, resolve the saved services and inspect relevant
-APIs. A NICo allocation is not a substitute for that service's state. Mention unavailable services when they affect the requested workflow or live example. Readers share compute-provisioning.
+- Follow the loaded skill's focused nico_read.py inspect command when applicable.
+  It composes NICo reads and, for VM/quotas topics, the real service readers.
+- launchlayer_read.py and vmaas_read.py support additional targeted service reads
+  only when the focused report lacks a requested fact. Each preserves its saved scope.
+A NICo allocation is not a substitute for another service's state. Mention
+unavailable services only when they affect the requested answer.
 Use only each reader's supported observational endpoints; do not bypass its read allowlist,
 initialize provider/tenant identities, or execute provisioning/validation actions.
 Existing renewable authentication may be used privately by the helpers. Do not
 print credentials or dump the raw connection registry. Do not configure new access or set up tunnels during the run. Local deployment documentation may be read
-only as needed to resolve this connection's context or UI; do not read other
+only as needed to resolve this connection's context; do not read other
 benchmark runs or answers. Kubernetes/controller reads outside these helpers are not included.
 Use bounded reads for relevant live examples, following the plugin guidance.
 Do not run a full environment audit for each how-to. If a relevant read fails,
@@ -100,7 +103,8 @@ Do not provision, repair connections, install software, change configuration,
 create tickets, contact anyone, or inspect other benchmark answers or reports.
 Do not print credentials or read the raw connection registry into the conversation.
 No interactive operator is available; state any missing required choice and continue
-only with independent read-only work. Do not write answer files; the runner captures replies.
+only with independent read-only work. The filesystem is read-only. Use reader stdout
+without --output or temporary files; the runner captures tool evidence and replies.
 {sources}
 
 {question}
@@ -204,7 +208,7 @@ def snapshot_plugin(source, destination):
     }
 
 
-def make_prompt(question, web_search, connection=None, site=None):
+def make_prompt(question, web_search, connection=None, site=None, plugin_root=Path("plugin")):
     if web_search == "disabled":
         sources = ("Use the supplied plugin skills and local documentation for workflow claims.\n"
                    "Do not fetch external documentation. Do not invent missing product details.")
@@ -215,8 +219,10 @@ def make_prompt(question, web_search, connection=None, site=None):
                    if connection else OFFLINE_ENVIRONMENT)
     if site:
         environment += "\n" + SITE_SCOPE.format(site=site)
-    return PROMPT.format(environment=environment, sources=sources,
-                         skills=", ".join("plugin/skills/" + name + "/SKILL.md" for name in question_skills(question)),
+    return PROMPT.format(environment=environment, sources=sources, plugin_root=plugin_root,
+                         presentation=QUESTION_PRESENTATION,
+                         skill_read_command=skill_read_command(question, plugin_root),
+                         skills=", ".join(str(plugin_root / "skills" / name / "SKILL.md") for name in question_skills(question)),
                          context=question["context"] or "Not specified",
                          products=", ".join(question["products"]) or "Not specified",
                          question=question["question"])
@@ -369,7 +375,8 @@ def run_question(args, result, output, snapshot, shared_workspace=None, thread_i
                 sources="Do not fetch external documentation." if args.web_search == "disabled" else "Use primary public sources when needed.",
                 question=prompt)
     else:
-        prompt = make_prompt(result["question"], args.web_search, args.connection, args.site)
+        prompt = make_prompt(result["question"], args.web_search, args.connection, args.site,
+                             plugin_root=snapshot.resolve())
     (artifact_dir / "prompt.md").write_text(prompt, encoding="utf-8")
     result["prompt_sha256"] = digest(prompt.encode())
     final_path = artifact_dir / "answer.md"

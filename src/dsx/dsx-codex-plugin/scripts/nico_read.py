@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 
 from nico_common import registry_path, validate_url, presentation_settings
-from read_output import emit
+from read_output import emit, summarize
 
 
 TIMEOUT = 20
@@ -445,6 +445,23 @@ def json_argument(value):
         raise argparse.ArgumentTypeError("Expected a JSON object") from None
 
 
+def batch_read(reader, resources, site=None, compact=True):
+    """Collect related inventories once, retaining independent coverage and failures."""
+    if site and not re.fullmatch(UUID, site):
+        raise ReadError("--site requires a verified UUID; list sites first to resolve names")
+    results = {}
+    for resource in dict.fromkeys(resources):
+        query = {"siteId": site} if site and resource in SITE_COLLECTIONS else {}
+        try:
+            result = reader.rest(COLLECTIONS[resource], query, all_pages=True)
+        except ReadError as error:
+            result = {"data": [], "complete": False, "error": str(error),
+                      "observation": reader.observation()}
+        results[resource] = summarize(result) if compact else result
+    return {"data": results, "observation": reader.observation(),
+            "complete": all(result.get("complete") is True for result in results.values())}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--connection")
@@ -459,16 +476,34 @@ def main(argv=None):
     listing.add_argument("resource", choices=sorted(COLLECTIONS))
     listing.add_argument("--site", help="Verified site UUID; supported only for site-filterable collections")
     listing.add_argument("--output", help="Save full sanitized evidence to a new absolute file")
+    listing.add_argument("--full", action="store_true", help="Include full sanitized rows instead of compact projections")
+    batch = commands.add_parser("batch", help="Read related named collections in one invocation; reuse authentication")
+    batch.add_argument("resources", nargs="+", choices=sorted(COLLECTIONS))
+    batch.add_argument("--site", help="Verified site UUID; filters supported collections, while tenants/sites remain organization-wide")
+    batch.add_argument("--full", action="store_true", help="Include full sanitized rows instead of compact projections")
+    from dsx_inspect import TOPICS
+    inspection = commands.add_parser("inspect", help="Collect and join one question's evidence in a single invocation")
+    inspection.add_argument("topic", choices=TOPICS)
+    inspection.add_argument("--site", help="Exact site name or UUID; omitted means all visible sites")
     args = parser.parse_args(argv)
     try:
         if args.interface == "list":
-            args.path, args.query, args.all_pages, args.summary = COLLECTIONS[args.resource], {}, True, True
+            args.path, args.query, args.all_pages, args.summary = COLLECTIONS[args.resource], {}, True, not args.full
             if args.site:
                 if args.resource not in SITE_COLLECTIONS or not re.fullmatch(UUID, args.site):
                     raise ReadError("--site requires a verified UUID and a site-filterable resource; list sites first to resolve names")
                 args.query["siteId"] = args.site
-        _, profile = load_connection(args.connection)
+        connection, profile = load_connection(args.connection)
         reader = Reader(profile)
+        if args.interface == "inspect":
+            from dsx_inspect import inspect
+            result = inspect(reader, connection, args.topic, args.site)
+            emit(result)
+            return 0 if result["complete"] else 1
+        if args.interface == "batch":
+            result = batch_read(reader, args.resources, args.site, compact=not args.full)
+            emit(result)
+            return 0 if result["complete"] else 1
         result = reader.rest(args.path, args.query, args.all_pages)
         emit(result, args.summary, args.output)
         return 1 if result.get("error") else 0
@@ -479,4 +514,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Inspector/service modules must share this module's Reader and ReadError.
+    sys.modules.setdefault("nico_read", sys.modules[__name__])
     sys.exit(main())

@@ -14,8 +14,8 @@ the current screen before applying a workaround. They are not NICo API requireme
 When screen controls are available, confirm that the actual question and options
 are visible and usable. An “Answer question” button or tool `accepted: true` result
 alone does not prove that. Follow [response presentation](response-presentation.md):
-keep the card's question and choices plain text, and verify relevant documentation,
-object, and evidence links in the preceding assistant response's bottom Resources
+keep the card's question and choices plain text, and verify relevant documentation
+and evidence links in the preceding assistant response's bottom Resources
 list. The tested build strips links from its floating composer; do not duplicate
 links there or claim its plain labels are clickable. Card usability and response
 link rendering are separate checks.
