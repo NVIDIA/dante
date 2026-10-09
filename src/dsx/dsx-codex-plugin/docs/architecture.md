@@ -43,6 +43,8 @@ and onboarding together without mutating the registry or carrying another
 connection's site filter. The Codex host supplies rendering and the
 follow-up message bridge. Missing host support falls back to a selectable prompt
 or numbered list; the picker needs no separate web server.
+The helper emits Codex's ASCII `::codex-inline-vis{path="..."}` directive for the
+final response, avoiding private-use Unicode delimiters that some models omit.
 The onboarding actions route to the existing skill without duplicating its steps.
 Question requests add the relevant product skill names and installed `SKILL.md`
 paths before the unchanged catalog wording. The model must read those files before
