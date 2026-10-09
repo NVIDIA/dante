@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - ci/dsx-publication/**
+      - src/dante/pkg/dsx/nico_vm/**
+      - src/dante/pkg/dsx/nico_dpf/assets/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml
@@ -14,6 +16,8 @@ on:
   push:
     paths:
       - ci/dsx-publication/**
+      - src/dante/pkg/dsx/nico_vm/**
+      - src/dante/pkg/dsx/nico_dpf/assets/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml
@@ -48,9 +52,17 @@ jobs:
       - name: Install check tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends shellcheck
+          sudo apt-get install --yes --no-install-recommends shellcheck unzip
           python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Install pinned Packer for native recipe checks
+        run: |
+          source ci/dsx-publication/install-prerequisites.sh
+          host_arch=$(dpkg --print-architecture)
+          root_command=(sudo -n)
+          download_dir=$(mktemp -d "$RUNNER_TEMP/dante-packer.XXXXXXXX")
+          trap 'rm -rf "$download_dir"' EXIT
+          install_packer
       - name: Check shell syntax and scripts
         run: |
           for script in ci/dsx-publication/*.sh ci/dsx-publication/buck2; do
@@ -66,3 +78,12 @@ jobs:
             .github/workflows/dante-dsx-publication-checks.yml
       - name: Test publication tooling
         run: python3 -m unittest discover -s ci/dsx-publication/tests -p 'test*.py' -v
+      - name: Test native recipes through real Packer
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          CHECKPOINT_DISABLE: "1"
+        run: |
+          export DANTE_TEST_PACKER
+          DANTE_TEST_PACKER=$(command -v packer)
+          "$DANTE_TEST_PACKER" version
+          python3 src/dante/pkg/dsx/nico_vm/dpf_test_assets/native_image_recipes_test.py -v
