@@ -79,7 +79,8 @@ class PublicationTests(unittest.TestCase):
         # source-version checks in the job lifecycle tests.
         for relative, content in (("nico_lab/client.go", SUPPORTED_SOURCE),
                                   ("imagecatalog/client.go", CATALOG_SOURCE),
-                                  ("imagecache/local.go", CACHE_SOURCE)):
+                                  ("imagecache/local.go", CACHE_SOURCE),
+                                  ("nico_vm/bmc_image_identity.go", "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             client = self.source / "src/dante/pkg/dsx" / relative
             client.parent.mkdir(parents=True)
             client.write_text(content)
@@ -245,7 +246,8 @@ class PublicationTests(unittest.TestCase):
         if stub_builder:
             scripts = self.root / "job-scripts"
             scripts.mkdir()
-            for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py"):
+            for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py",
+                         "registry-retry.py", "helm-ngc-retry.sh"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
             (scripts / "prepare-builder.sh").write_text(
                 'prepare_vm_binary() { :; }\n'

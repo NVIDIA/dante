@@ -145,12 +145,7 @@ func nicoRequest(c types.Config) nico_lab.BuildImagesRequest {
 }
 func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
 	registry := c.ImageRegistry.WithDefaults(cachetypes.Config{})
-	bmc := registry.Images["nico-vm-bmc-mock"]
-	if bmc.Tag == "" && registry.Tag == "" {
-		bmc.Tag = short(c.Sources["nico-vm-bmc"].Revision)
-	}
-	registry.Images["nico-vm-bmc-mock"] = bmc
-	return nico_vm.BuildSupportImagesRequest{Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
+	return nico_vm.BuildSupportImagesRequest{Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
 }
 func dpfRequest(c types.Config) nico_vm.DPFBuildSupportImagesRequest {
 	return nico_vm.DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
@@ -461,13 +456,27 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 			return fmt.Errorf("dante_source_path is required for VM hardware support binaries")
 		}
 		req := supportRequest(c)
-		bmcRef, err := req.ImageRegistry.Resolve("nico-vm-bmc-mock", "bmc-mock", req.Tag)
+		supportImages, err := nico_vm.SupportImageInventory(req)
 		if err != nil {
 			return err
+		}
+		bmcRef := ""
+		for _, image := range supportImages {
+			if image.Key == "nico-vm-bmc-mock" {
+				bmcRef = image.Reference
+			}
+		}
+		if bmcRef == "" {
+			return fmt.Errorf("VM support inventory has no BMC cache reference")
 		}
 		cached, err := imagecache.Pull(bmcRef, "linux/amd64", "")
 		if err != nil {
 			return err
+		}
+		if cached {
+			if err := nico_vm.ValidateBMCImage(ctx, bmcRef, "linux/amd64", req.BMCSourceRevision); err != nil {
+				return err
+			}
 		}
 		if !cached {
 			if err := checkout(c, "nico-vm-bmc"); err != nil {

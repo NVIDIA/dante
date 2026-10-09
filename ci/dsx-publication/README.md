@@ -43,6 +43,21 @@ digest. It skips x86 boot generation only when both verified packaging variants
 are available. Final multi-platform tags are assembled with both architectures.
 Registry authentication, network, digest, and architecture errors fail the run.
 
+Transient registry failures receive up to five attempts, with waits of 2, 4,
+8, and 16 seconds between attempts (30 seconds of backoff in total). This
+covers shared container-cache inspection, pulls and pushes, and publication
+NGC login, OCI manifest/blob operations, artifact copies and chart pulls/pushes.
+The retry applies to the individual registry operation; source builds and Helm
+installs/upgrades are not replayed. Each retry reports its attempt and delay.
+
+Retryable failures include HTTP 408, 429, 500, 502, 503 and 504, plus temporary
+transport failures such as connection resets or timeouts. In particular, an
+NGC `proxy_auth` 503 is retried even when Docker describes it as a failure to
+authorize. Actual authorization denials, certificate validation errors,
+invalid manifests, wrong architectures and digest conflicts still fail.
+Confirmed missing artifacts keep their existing cache-miss/build behavior.
+The job timeout still applies, and cancellation stops further retries.
+
 Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
 `linux-amd64-cpu4` runner by default. The image catalog contains both ARM64 and
 amd64 image targets; the primary publication platform is ARM64.
@@ -140,6 +155,19 @@ Image publication reuses destination tags that already contain the required
 platform. Change the selected source revision/tag when publishing changed
 source; an unchanged tag is not a general source-content comparison. Some
 grouped builds can rebuild local images while publishing only missing ones.
+BMC cache tags include a full hash of their source repository and commit,
+runtime patch, and build recipe. A patch change therefore selects a new image
+even when the upstream commit stays unchanged. Before accepting a cached BMC,
+publication verifies its architecture, source revision, and runtime-patch
+labels. Missing images are built; conflicting or missing labels fail before
+the image is added to a bundle. Explicit image/tag overrides remain exact and
+must pass the same checks.
+
+Image publication requires a `source_ref` containing this BMC cache support;
+use `dev` or a pinned commit containing it. Older source revisions are rejected
+before compiling the publisher. After updating source or tooling, start a new
+run with a fresh bundle tag; rerunning a failed run keeps its original inputs.
+
 Chart publication skips an identical package and rejects different content at
 an existing name/version. Source-built charts use content-derived versions;
 source checkout and packaging can still occur on each run.
@@ -217,8 +245,8 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=dev -f tag=demo-20261006
 ```
 
-Before merging, select `ggallagher/bundle-all-artifacts` for both
-the workflow branch and `source_ref` to test this branch's tooling and source.
+To test an unmerged change, select its branch for both the workflow branch
+and `source_ref` to use that branch's tooling and source.
 Use a new bundle tag when changing either input.
 
 If an older run fails with `examples/nico-local-dpf/src/flint: No such file or

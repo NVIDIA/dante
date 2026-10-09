@@ -316,7 +316,9 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(cache.confirmed_missing("manifest unknown"))
         self.assertTrue(cache.confirmed_missing("HTTP/1.1 404: manifest unknown"))
         for message in ("unauthorized: manifest unknown", "HTTP/1.1 403: manifest unknown",
-                        "status code: 503; manifest unknown", "connection reset: manifest unknown", "404 Not Found"):
+                        "status code: 503; manifest unknown", "503 Service Unavailable; manifest unknown",
+                        "unexpected EOF; manifest unknown", "context canceled; manifest unknown",
+                        "connection reset: manifest unknown", "404 Not Found"):
             self.assertFalse(cache.confirmed_missing(message), message)
         with mock.patch.object(cache.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"unauthorized: manifest unknown")):
             with self.assertRaisesRegex(RuntimeError, "Cannot inspect"):
@@ -339,15 +341,15 @@ class RegistryTests(unittest.TestCase):
     def test_missing_only_publication_and_digest_verification(self):
         source, destination = f"{cache.STAGING}/nico:tag-amd64", f"{REPO}/nico:tag-amd64"
         pinned = f"{REPO}/nico@{DIGEST}"
-        with mock.patch.object(self.registry, "pin", return_value=pinned), mock.patch.object(cache.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "pin", return_value=pinned), mock.patch.object(cache.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish_missing(source, destination), pinned)
             run.assert_not_called()
-        with mock.patch.object(self.registry, "pin", side_effect=[None, f"{cache.STAGING}/nico@{DIGEST}", pinned]), mock.patch.object(cache.subprocess, "run") as run:
+        with mock.patch.object(self.registry, "pin", side_effect=[None, f"{cache.STAGING}/nico@{DIGEST}", pinned]), mock.patch.object(cache.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertEqual(self.registry.publish_missing(source, destination), pinned)
             args = run.call_args.args[0]
             self.assertIn("--preserve-digests", args)
             self.assertEqual(args[-1], "docker://" + destination)
-        with mock.patch.object(self.registry, "pin", side_effect=[None, f"{cache.STAGING}/nico@{DIGEST}", f"{REPO}/nico@sha256:" + "f" * 64]), mock.patch.object(cache.subprocess, "run"):
+        with mock.patch.object(self.registry, "pin", side_effect=[None, f"{cache.STAGING}/nico@{DIGEST}", f"{REPO}/nico@sha256:" + "f" * 64]), mock.patch.object(cache.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
             with self.assertRaisesRegex(RuntimeError, "digest verification"):
                 self.registry.publish_missing(source, destination)
 

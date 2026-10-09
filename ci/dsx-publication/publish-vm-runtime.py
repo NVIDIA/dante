@@ -67,14 +67,14 @@ def verify_vm(metadata, image):
 
 class Registry(VMCTL.Registry):
     def manifest(self, reference):
-        raw = subprocess.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile, reference],
+        raw = VMCTL.RETRY.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile, reference],
                              capture_output=True, check=True).stdout
         if "sha256:" + hashlib.sha256(raw).hexdigest() != reference.rsplit("@", 1)[1]:
             raise ValueError("Runtime registry manifest digest mismatch")
         return json.loads(raw)
 
     def verify_arm64(self, reference, digest):
-        config = json.loads(subprocess.run(["skopeo", "inspect", "--authfile", self.authfile,
+        config = json.loads(VMCTL.RETRY.run(["skopeo", "inspect", "--authfile", self.authfile,
                             "--override-os", "linux", "--override-arch", "arm64", "--config",
                             "docker://" + pinned(reference, digest)], capture_output=True, check=True).stdout)
         if config.get("os") != "linux" or config.get("architecture") != "arm64":
@@ -84,7 +84,7 @@ class Registry(VMCTL.Registry):
         content_digest = "sha256:" + VMCTL.file_digest(archive)
         digest = self.resolve(reference)
         if digest is None:
-            subprocess.run(["oras", "push", "--registry-config", self.authfile, "--image-spec", "v1.0",
+            VMCTL.RETRY.run(["oras", "push", "--registry-config", self.authfile, "--image-spec", "v1.0",
                             "--artifact-type", MEDIA_TYPE, "--annotation", "org.opencontainers.image.created=1970-01-01T00:00:00Z",
                             reference, archive.name + ":" + MEDIA_TYPE], cwd=archive.parent, check=True)
             digest = self.resolve(reference)

@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,7 +214,20 @@ func TestBMCCacheHitDoesNotRequireSourceCheckout(t *testing.T) {
 	if err := os.WriteFile(helperPath, []byte(helper), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nif [ \"$1\" = image ]; then printf 'linux/amd64\\n'; fi\nexit 0\n"), 0755); err != nil {
+	labels, err := BMCExpectedLabels(DefaultBMCSourceRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = image ]; then
+ case "$*" in
+  *Config.Labels*) printf '%%s %%s\n' %s %s ;;
+  *) printf 'linux/amd64\n' ;;
+ esac
+fi
+exit 0
+`, shellQuote(DefaultBMCSourceRevision), shellQuote(labels["io.dante.bmc.runtime-patch.sha256"]))
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("sh", "assets/nico-local/build-bmc-mock.sh", filepath.Join(dir, "absent-source"))
@@ -221,6 +235,55 @@ func TestBMCCacheHitDoesNotRequireSourceCheckout(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "/bmc-mock:921fe91f7826") {
 		t.Fatalf("cached BMC required source or used wrong source tag: %v %s", err, output)
+	}
+}
+
+func TestManagedBMCCacheUsesSourcePatchIdentityAndPreservesSelections(t *testing.T) {
+	for _, revision := range []string{DefaultBMCSourceRevision, strings.Repeat("a", 40)} {
+		digest, err := BMCBuildInputDigest(DefaultBMCSourceRepository, revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := cachetypes.Config{Repository: "nvcr.io/org/team"}
+		selected, err := bmcSourceCacheConfig(config, "", revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "nvcr.io/org/team/bmc-mock:" + revision[:12] + "-inputs" + digest
+		inventory, err := SupportImageInventory(BuildSupportImagesRequest{ImageRegistry: config, BMCSourceRevision: revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, image := range inventory {
+			if image.Key == "nico-vm-bmc-mock" && image.Reference != want {
+				t.Fatalf("inventory lost BMC build inputs: %s; want %s", image.Reference, want)
+			}
+		}
+		script, err := renderImageCacheScript(selected, "")
+		if err != nil || !strings.Contains(script, shellQuote(want)) {
+			t.Fatalf("runtime reference differs from publication inventory: %v", err)
+		}
+		fork, err := bmcSourceCacheConfig(config, "https://example.invalid/fork.git", revision)
+		if err != nil || fork.Images["nico-vm-bmc-mock"].Tag == selected.Images["nico-vm-bmc-mock"].Tag {
+			t.Fatalf("source repository was omitted from cache identity: %v", err)
+		}
+	}
+	for _, config := range []cachetypes.Config{
+		{Repository: "nvcr.io/org/team", Tag: "operator.common-1.0"},
+		{Repository: "nvcr.io/org/team", Images: map[string]cachetypes.Reference{"nico-vm-bmc-mock": {Tag: "published-bundle-1.0", Path: "selected-bmc"}}},
+	} {
+		before, err := config.Resolve("nico-vm-bmc-mock", "bmc-mock", "unused")
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := bmcSourceCacheConfig(config, "", DefaultBMCSourceRevision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := selected.Resolve("nico-vm-bmc-mock", "bmc-mock", "unused")
+		if err != nil || after != before {
+			t.Fatalf("explicit BMC selection changed: %s -> %s (%v)", before, after, err)
+		}
 	}
 }
 
