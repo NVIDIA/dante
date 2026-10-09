@@ -128,6 +128,18 @@ class Runner:
     def __init__(self, seconds=3300):
         self.deadline = time.monotonic() + seconds
 
+    def chroot(self, root, *args, **kwargs):
+        # Package hooks may start daemons or create storage mounts directly,
+        # bypassing policy-rc.d. Give each command private mount/PID namespaces:
+        # when its init exits, the kernel stops its remaining processes and
+        # releases its mounts before we sync or export the guest filesystem.
+        # Keep PID 1 outside the chroot so systemctl still recognizes offline
+        # provisioning even when sudo removes SYSTEMD_OFFLINE from the env.
+        return self.run(["unshare", "--mount", "--pid", "--fork", "--kill-child",
+                         "--propagation", "private", "--mount-proc=" + str(root / "proc"),
+                         "/bin/sh", "-c", '"$@" & wait "$!"', "dante-native-chroot",
+                         "chroot", root, *args], **kwargs)
+
     def run(self, args, capture=False, check=True, env=None, timeout=900, cwd=None):
         remaining = min(timeout, self.deadline - time.monotonic())
         if remaining <= 0:
@@ -250,6 +262,9 @@ def mounted_chroot(runner, root):
         runner.run(["mount", "-t", "devpts", "-o", "newinstance,ptmxmode=0666", "devpts", root / "dev/pts"])
         mounted.append(root / "dev/pts")
         (root / "dev/ptmx").symlink_to("pts/ptmx")
+        (root / "dev/shm").mkdir(exist_ok=True)
+        runner.run(["mount", "-t", "tmpfs", "-o", "nosuid,nodev,mode=1777", "tmpfs", root / "dev/shm"])
+        mounted.append(root / "dev/shm")
         hosts = guest_path(root, "/etc/hosts")
         host_content = hosts.read_bytes() if hosts.exists() else b"127.0.0.1 localhost\n"
         replacements = {"/etc/resolv.conf": Path("/etc/resolv.conf").read_bytes(),
@@ -309,9 +324,9 @@ def cloud_users(runner, root, content):
     keys = user["ssh_authorized_keys"]
     if not isinstance(keys, list) or any(not isinstance(k, str) or "\n" in k for k in keys):
         raise ValueError("Invalid build public key")
-    if runner.run(["chroot", root, "id", "vm"], check=False):
-        runner.run(["chroot", root, "useradd", "--create-home", "--shell", "/bin/bash", "--groups", "adm,sudo", "vm"])
-    runner.run(["chroot", root, "usermod", "--lock", "root"])
+    if runner.chroot(root, "id", "vm", check=False):
+        runner.chroot(root, "useradd", "--create-home", "--shell", "/bin/bash", "--groups", "adm,sudo", "vm")
+    runner.chroot(root, "usermod", "--lock", "root")
     guest_path(root, "/etc/hostname").write_text(metadata["local-hostname"] + "\n")
     sudo = guest_path(root, "/etc/sudoers.d/90-cloud-init-users")
     sudo.parent.mkdir(exist_ok=True)
@@ -390,9 +405,9 @@ def provision(runner, root, plan):
         command = re.sub(r"{{\s*\.Path\s*}}", shlex.quote(guest), command)
         command = re.sub(r"{{\s*\.Vars\s*}}", lambda _: variables, command)
         try:
-            runner.run(["chroot", root, "/usr/sbin/runuser", "-u", "vm", "--", "/usr/bin/env",
+            runner.chroot(root, "/usr/sbin/runuser", "-u", "vm", "--", "/usr/bin/env",
                         "HOME=/home/vm", "USER=vm", "LANG=C.UTF-8", "TERM=dumb", "SYSTEMD_OFFLINE=1",
-                        *step["environment_vars"], "/bin/sh", "-c", "cd /home/vm && " + command])
+                        *step["environment_vars"], "/bin/sh", "-c", "cd /home/vm && " + command)
         finally:
             path.unlink(missing_ok=True)
     # Portable images never contain build authorization or build SSH host keys.
