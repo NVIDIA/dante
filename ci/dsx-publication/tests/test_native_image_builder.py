@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Native disk execution must preserve identity and fail before publication."""
 import hashlib
+import base64
 import contextlib
 import importlib.util
 import json
@@ -45,10 +46,30 @@ class NativeImageTests(unittest.TestCase):
                 BUILDER.validate(value_plan)
         for step in [{"type": "ansible"}, {"type": "file", "source": "x", "destination": "/tmp/../escape"},
                      {"type": "shell", "inline": ["true"], "environment_vars": ["bad"], "execute_command": ""},
+                     {"type": "shell", "inline": ["true"], "environment_vars": [], "execute_command": "chmod +x '<no value>'; sudo -E '<no value>'"},
                      {"type": "shell", "inline": ["true"], "environment_vars": [], "execute_command": "{{ .Unknown }}"}]:
             value_plan = plan(); value_plan["steps"] = [step]
             with self.subTest(step=step), self.assertRaises(ValueError):
                 BUILDER.validate(value_plan)
+
+    def test_plan_transport_preserves_templates_and_rejects_corrupt_input_before_docker(self):
+        value = plan()
+        value["steps"][0].update(execute_command="chmod +x '{{ .Path }}'; {{ .Vars }} '{{ .Path }}'",
+                                 environment_vars=["LITERAL={{ .NotAPackerVariable }}"])
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "plan"
+            payload = json.dumps(value).encode()
+            path.write_bytes(payload)
+            self.assertEqual(BUILDER.load_plan(path), value)
+            path.write_bytes(base64.b64encode(payload))
+            self.assertEqual(BUILDER.load_plan(path, encoded=True), value)
+            for invalid in (b"not base64!", base64.b64encode(b"not JSON"),
+                            base64.b64encode(b'{"schema_version": 99}')):
+                path.write_bytes(invalid)
+                with self.subTest(invalid=invalid), mock.patch.object(BUILDER, "Runner") as runner:
+                    with self.assertRaises(ValueError):
+                        BUILDER.execute(path, encoded=True)
+                    runner.assert_not_called()
 
     def test_guest_absolute_symlinks_stay_inside_guest(self):
         with tempfile.TemporaryDirectory() as temp:

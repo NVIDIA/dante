@@ -7,6 +7,7 @@ libguestfs transfers filesystem metadata; package installation and compilation
 run in a native chroot. The source disk is read-only and output is atomic.
 """
 import argparse
+import base64
 import contextlib
 import errno
 import fcntl
@@ -109,11 +110,18 @@ def validate(plan):
             if not isinstance(step["environment_vars"], list) or any(not isinstance(x, str) or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", x) for x in step["environment_vars"]):
                 raise ValueError("Invalid shell environment")
             command = step["execute_command"]
-            if not isinstance(command, str) or re.search(r"{{(?!\s*\.(?:Path|Vars)\s*}})", command):
+            if not isinstance(command, str) or "<no value>" in command or re.search(r"{{(?!\s*\.(?:Path|Vars)\s*}})", command):
                 raise ValueError("Unsupported shell command template")
         else:
             raise ValueError("Unsupported provisioner: " + str(kind))
     return plan
+
+
+def load_plan(path, encoded=False):
+    contents = path.read_bytes()
+    if encoded:
+        contents = base64.b64decode(contents, validate=True)
+    return validate(json.loads(contents))
 
 
 class Runner:
@@ -646,10 +654,10 @@ def backing_files(runner, image, disk):
         disk = disk.parent / backing
 
 
-def execute(plan_path):
+def execute(plan_path, encoded=False):
     plan_path = plan_path.resolve(strict=True)
     recipe = Path.cwd().resolve()
-    plan = validate(json.loads(plan_path.read_text()))
+    plan = load_plan(plan_path, encoded)
     runner = Runner()
     if runner.run(["docker", "info", "--format", "{{.Architecture}}"], capture=True, timeout=30) not in ("aarch64", "arm64"):
         raise ValueError("Native image builds require a Linux ARM64 Docker host")
@@ -710,13 +718,18 @@ def execute(plan_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inside", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inside", action="store_true")
+    mode.add_argument("--encoded-plan", action="store_true", help="decode the base64 plan emitted by Packer")
     parser.add_argument("plan", type=Path)
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)
     try:
-        (inside if args.inside else execute)(args.plan)
+        if args.inside:
+            inside(args.plan)
+        else:
+            execute(args.plan, encoded=args.encoded_plan)
     except Cancelled as error:
         parser.exit(128 + error.signum, "Native image build cancelled\n")
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
