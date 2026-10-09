@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -99,6 +101,78 @@ class BundleImageTests(unittest.TestCase):
             plan = bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
             registry.return_value.alias.assert_called_once()
             self.assertEqual(len(plan["images"]), 1)
+
+    def test_shared_image_keeps_distinct_runtime_aliases_from_every_profile(self):
+        self.profiles[1] = self.profiles[0]
+        self.write_reports()
+        path = self.report.parent / "bundle-image-build-plan.json"
+        prepared = json.loads(path.read_text())
+        runtime = f"{REPOSITORY}/nico:other-runtime-demo"
+        prepared["profiles"][1]["images"][0]["publication_reference"] = runtime
+        path.write_text(json.dumps(prepared))
+        with mock.patch.object(bundle.artifacts, "Registry") as registry:
+            registry.return_value.alias.side_effect = self.alias
+            plan = bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+        self.assertEqual({call.args[0]["reference"] for call in registry.return_value.alias.call_args_list},
+                         {f"{REPOSITORY}/nico:source-one-demo", runtime})
+        self.assertTrue(plan["complete"])
+        self.assertEqual(len(plan["images"]), 1)
+        self.assertTrue(all(profile["images"][0]["digest"] == DIGEST for profile in plan["profiles"]))
+
+    def test_conflicting_runtime_aliases_fail_before_parallel_registry_writes(self):
+        path = self.report.parent / "bundle-image-build-plan.json"
+        prepared = json.loads(path.read_text())
+        prepared["profiles"][0]["images"][0]["publication_reference"] = prepared["profiles"][1]["images"][0]["reference"]
+        path.write_text(json.dumps(prepared))
+        with mock.patch.object(bundle.artifacts, "Registry") as registry:
+            with self.assertRaisesRegex(ValueError, "conflicting canonical"):
+                bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+            registry.assert_not_called()
+
+    def test_parallel_aliases_are_bounded_ordered_and_aggregate_failures(self):
+        first = dict(self.profiles[0]["images"][0])
+        self.profiles[0]["images"] = [dict(first, key=f"image-{index}", reference=f"{REPOSITORY}/nico:source-{index}")
+                                      for index in range(6)]
+        self.profiles[1]["images"][0]["reference"] = f"{REPOSITORY}/nico:source-6"
+        self.write_reports()
+        for failures in (set(), {1, 4}):
+            lock, started = threading.Lock(), threading.Barrier(4)
+            counters = {"active": 0, "peak": 0, "calls": 0}
+
+            def alias(entry):
+                index = int(entry["canonical_reference"].rsplit("-", 1)[1])
+                with lock:
+                    counters["active"] += 1
+                    counters["calls"] += 1
+                    count = counters["calls"]
+                    counters["peak"] = max(counters["peak"], counters["active"])
+                try:
+                    if count <= 4:
+                        started.wait(timeout=5)
+                    time.sleep(0.04 if index == 0 else 0.005)
+                    if index in failures:
+                        raise ValueError(f"image-{index} collision")
+                    return self.alias(entry)
+                finally:
+                    with lock:
+                        counters["active"] -= 1
+
+            with self.subTest(failures=failures), mock.patch.object(bundle.artifacts, "Registry") as registry:
+                registry.return_value.alias.side_effect = alias
+                if failures:
+                    with self.assertRaisesRegex(ValueError, "image-1 collision"):
+                        bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+                else:
+                    bundle.publish(self.root, WORKFLOW, "demo", "auth.json")
+            report = json.loads((self.report.parent / "bundle-images.json").read_text())
+            self.assertEqual(counters, {"active": 0, "peak": 4, "calls": 7})
+            self.assertEqual(report["complete"], not failures)
+            self.assertEqual([entry["reference"] for entry in report["images"]],
+                             [f"{REPOSITORY}/nico:source-{index}-demo" for index in range(7)])
+            self.assertEqual(list(report.get("failures", {})),
+                             [f"{REPOSITORY}/nico:source-{index}-demo" for index in sorted(failures)])
+            for index, entry in enumerate(report["images"]):
+                self.assertEqual("digest" in entry, index not in failures)
 
     def test_inventory_or_failed_publication_never_mutates_registry(self):
         for change in ({"complete": False}, {"planned": True}, {"failures": {"nico": "failed"}},

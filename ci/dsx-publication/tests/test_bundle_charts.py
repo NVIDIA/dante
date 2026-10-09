@@ -10,6 +10,8 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -203,23 +205,44 @@ class RegistryTests(unittest.TestCase):
                         "unexpected EOF: manifest unknown", "503 Service Unavailable: manifest unknown",
                         "context canceled: manifest unknown", f"access denied: {REFERENCE}: not found"):
             self.assertFalse(charts.confirmed_missing(message, REFERENCE), message)
-        with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "unauthorized")):
-            with self.assertRaisesRegex(RuntimeError, "Cannot resolve"):
+        with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"unauthorized")):
+            with self.assertRaisesRegex(RuntimeError, "Cannot fetch"):
                 self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
 
-    def test_inspect_resolves_then_fetches_immutable_manifest_and_checks_digest(self):
+    def test_inspect_fetches_once_and_hashes_exact_manifest_without_chart_layers(self):
         raw = json.dumps({"schemaVersion": 2, "config": {"mediaType": charts.CONFIG_MEDIA_TYPE}, "layers": [
             {"mediaType": charts.CHART_MEDIA_TYPE, "digest": self.package_digest, "size": 7}]}).encode()
         digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-        replies = [subprocess.CompletedProcess([], 0, digest + "\n", ""), subprocess.CompletedProcess([], 0, raw, b"")]
-        with mock.patch.object(charts.subprocess, "run", side_effect=replies) as run:
+        with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, raw, b"")) as run:
             self.assertEqual(self.registry.inspect(REFERENCE), {"digest": digest, "package_digest": self.package_digest, "size": 7})
-            self.assertEqual(run.call_args.args[0][-1], REPOSITORY + "/example@" + digest)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][:3], ["oras", "manifest", "fetch"])
+            self.assertEqual(run.call_args.args[0][-1], REFERENCE)
             self.assertIn(str(self.auth.resolve()), run.call_args.args[0])
-        replies[1] = subprocess.CompletedProcess([], 0, raw + b"corrupt", b"")
-        with mock.patch.object(charts.subprocess, "run", side_effect=replies):
+        pinned = REPOSITORY + "/example@" + digest
+        with mock.patch.object(charts.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, raw + b"corrupt", b"")):
             with self.assertRaisesRegex(RuntimeError, "digest verification"):
-                self.registry.inspect(REFERENCE)
+                self.registry.inspect(pinned)
+
+    def test_manifest_fetch_distinguishes_absence_from_exhausted_transient_and_auth_errors(self):
+        for message, missing in ((f"Error: failed to fetch the content of \"{REFERENCE}\": {REFERENCE}: not found", True),
+                                 ("503 Service Unavailable: manifest unknown", False),
+                                 ("403 Forbidden: manifest unknown", False)):
+            with self.subTest(message=message), mock.patch.object(charts.RETRY, "run", return_value=
+                    subprocess.CompletedProcess([], 1, b"", message.encode())):
+                if missing:
+                    self.assertIsNone(self.registry.inspect(REFERENCE))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Cannot fetch"):
+                        self.registry.inspect(REFERENCE)
+
+    def test_signaled_manifest_fetch_never_requests_upload_even_with_missing_diagnostic(self):
+        for status in (-9, -15, 128, 137, 143):
+            with self.subTest(status=status), mock.patch.object(charts.RETRY, "run", return_value=
+                    subprocess.CompletedProcess([], status, b"", b"manifest unknown")) as run:
+                with self.assertRaisesRegex(RuntimeError, "Cannot fetch"):
+                    self.registry.publish(self.package, REPOSITORY, REFERENCE, self.package_digest)
+                run.assert_called_once()
 
     def test_identical_existing_package_skips_upload_different_package_fails(self):
         hit = {"digest": DIGEST, "package_digest": self.package_digest, "size": 7}
@@ -244,6 +267,56 @@ class RegistryTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_parallel_catalog_is_bounded_ordered_and_records_every_failure(self):
+        for failures in (set(), {1, 4}):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "reports").mkdir()
+                (root / "reports/source.json").write_text(json.dumps({"publisher_commit": "b" * 40}))
+                catalog = []
+                for index in range(7):
+                    version = f"1.0.{index}"
+                    path = root / f"source-{index}.tgz"
+                    archive(path, {"example/Chart.yaml": f"name: example\nversion: {version}\n".encode()})
+                    catalog.append({"name": "example", "version": version, "status": "planned", "archive": str(path),
+                                    "reference": "oci://" + REPOSITORY + "/example:" + version})
+                (root / "reports/chart-publication.json").write_text(json.dumps({"planned": True, "charts": catalog}))
+                lock, started = threading.Lock(), threading.Barrier(4)
+                counters = {"active": 0, "peak": 0, "calls": 0}
+
+                def publish(_package, _repository, reference, _digest):
+                    index = int(reference.split(":")[-1].split("-")[0].split(".")[-1])
+                    with lock:
+                        counters["active"] += 1
+                        counters["calls"] += 1
+                        count = counters["calls"]
+                        counters["peak"] = max(counters["peak"], counters["active"])
+                    try:
+                        if count <= 4:
+                            started.wait(timeout=5)
+                        time.sleep(0.04 if index == 0 else 0.005)
+                        if index in failures:
+                            raise RuntimeError(f"chart-{index} failed")
+                        return DIGEST, "existing"
+                    finally:
+                        with lock:
+                            counters["active"] -= 1
+
+                with mock.patch.object(charts, "Registry") as registry:
+                    registry.return_value.publish.side_effect = publish
+                    if failures:
+                        with self.assertRaisesRegex(RuntimeError, "chart-1 failed"):
+                            charts.publish(root, REPOSITORY, "dev")
+                    else:
+                        charts.publish(root, REPOSITORY, "dev")
+                report = json.loads((root / "reports/bundle-charts.json").read_text())
+                self.assertEqual(counters, {"active": 0, "peak": 4, "calls": 7})
+                self.assertEqual(report["complete"], not failures)
+                self.assertEqual([entry["original_version"] for entry in report["charts"]],
+                                 [f"1.0.{index}" for index in range(7) if index not in failures])
+                self.assertEqual(list(report["failures"]),
+                                 [f"{REPOSITORY}/example:1.0.{index}-dev" for index in sorted(failures)])
+
     def test_user_tag_is_preserved_in_report_while_chart_package_uses_valid_version(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -307,7 +380,11 @@ class PublicationTests(unittest.TestCase):
             inventory["charts"].append(second_chart)
             (root / "reports/chart-publication.json").write_text(json.dumps(inventory))
             with mock.patch.object(charts, "Registry") as registry:
-                registry.return_value.publish.side_effect = [(DIGEST, "existing"), RuntimeError("second failed")]
+                def publish(_package, _repository, reference, _digest):
+                    if ":2.0.0" in reference:
+                        raise RuntimeError("second failed")
+                    return DIGEST, "existing"
+                registry.return_value.publish.side_effect = publish
                 with self.assertRaisesRegex(RuntimeError, "second failed"):
                     charts.publish(root, REPOSITORY, "dev")
             failed = json.loads((root / "reports/bundle-charts.json").read_text())

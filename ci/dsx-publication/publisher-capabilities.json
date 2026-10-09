@@ -2,5 +2,6 @@
   "schema_version": 1,
   "bundle_schema_versions": [2],
   "vm_image_catalog": ["host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"],
-  "runtime_cache_publication": true
+  "runtime_cache_publication": true,
+  "native_vm_provisioning": 1
 }

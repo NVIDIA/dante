@@ -49,7 +49,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends shellcheck
-          python3 -m pip install PyYAML==6.0.3
+          python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Check shell syntax and scripts
         run: |

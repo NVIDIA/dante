@@ -19,6 +19,8 @@ The BMC container must already be published; a cache miss fails without a build.
 | `image_tag` | required | Pinned NICo image revision. |
 | `image_registry` | global registry | Published BMC container source (NVCR by default). |
 | `accelerator` | `auto` | Probe KVM by creating an empty VM; fall back to TCG software emulation when unavailable. Set `kvm` to require hardware acceleration or `tcg` to avoid KVM. |
+| `image_builder` | `packer` | `packer` provisions booted guests over SSH. `native` provisions the reviewed ARM64 disk recipes in a privileged ARM64 container without emulating package installation or compilation. |
+| `native_builder_image` | Empty | Required for `image_builder: native`. Immutable Docker `repository@sha256:digest` reference, or a local `sha256:image-id`. Builder contents and provisioning sources participate in the VM cache identity. |
 | `artifact_cache` | `false` | Honor `image_registry` portable artifact cache settings. Use with `rebuild: false` for cache reuse; publication additionally requires `image_registry.artifact_publish: true`. |
 | `setup_daemon` | `false` | Install/restart the user VM daemon with the selected DANTE binary and configure ARM KVM affinity. Use on a prepared build host with no running workloads. |
 | `rebuild` | `true` | Force rebuilding VM disks rather than reusing matching recipe cache entries. |
@@ -63,6 +65,25 @@ KVM/vsock host prerequisites; it cannot be combined with `accelerator: tcg`.
 TCG can take substantially longer than KVM. Adapted recipes allow up to 60 minutes
 for guest SSH readiness and 20 minutes for shutdown under TCG. These settings do
 not relax the KVM requirements for deploying a running NICo lab.
+
+Bundle publication selects `image_builder: native` and prepares a cached,
+digest-pinned ARM64 builder automatically. Native provisioning also requires
+`python-hcl2==7.3.1` on the runner and privileged Docker access. Packer evaluates
+the original recipe expressions; vmctl retains its input validation, parent
+relationships and registry cache. Package installation and driver compilation
+run in a native chroot. When its loop-device probe succeeds, the builder mounts
+the original filesystems directly and preserves partition identities and file
+metadata. Libguestfs handles disk inspection and bootloader updates; it also
+provides a slower filesystem-transfer fallback when loop devices are unavailable.
+Its small appliance can use TCG when KVM is unavailable. Required OFED/MFT drivers
+remain part of the DPU image. This mode does not start a deployment or require
+host vsock.
+
+The consolidated publication action limits each run attempt to 120 minutes,
+including dependent jobs. A deadline failure leaves the bundle incomplete and
+retains published caches for the next attempt. Successful cold-build duration
+depends on runner capacity, package downloads and registry throughput; a time
+limit alone is not evidence that a cold build fits within two hours.
 
 When `image_registry.vm_images` selects all six immutable ARM64 VM references
 from a compatible bundle, the adapter pulls those disks and prepares native

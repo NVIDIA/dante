@@ -4,6 +4,7 @@
 """Publish deterministic, suffixed Helm packages from a complete chart inventory."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import gzip
 import hashlib
 import importlib.util
@@ -34,6 +35,7 @@ SEMVER = re.compile(
     r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\Z")
 CHART_MEDIA_TYPE = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
 CONFIG_MEDIA_TYPE = "application/vnd.cncf.helm.config.v1+json"
+MAX_WORKERS = 4
 
 
 def semver(version):
@@ -151,21 +153,17 @@ class Registry:
         self.authfile = str(Path(authfile).resolve())
 
     def inspect(self, reference):
-        result = RETRY.run(["oras", "resolve", "--registry-config", self.authfile, reference],
-                                capture_output=True, text=True, check=False)
-        if result.returncode:
-            if confirmed_missing(result.stderr, reference):
-                return None
-            raise RuntimeError(f"Cannot resolve {reference}: {result.stderr.strip()}")
-        digest = result.stdout.strip()
-        if not DIGEST.fullmatch(digest):
-            raise RuntimeError(f"Registry returned an invalid digest for {reference}")
-        pinned = reference.rsplit(":", 1)[0] + "@" + digest
+        # Hash the exact fetched bytes rather than resolving the mutable tag in
+        # a separate request. No chart layers are downloaded for this check.
         result = RETRY.run(["oras", "manifest", "fetch", "--registry-config", self.authfile,
-                                 "--output", "-", pinned], capture_output=True, check=False)
+                           "--output", "-", reference], capture_output=True, check=False)
         if result.returncode:
-            raise RuntimeError(f"Cannot fetch {pinned}: {result.stderr.decode(errors='replace').strip()}")
-        if "sha256:" + hashlib.sha256(result.stdout).hexdigest() != digest:
+            message = result.stderr.decode(errors="replace")
+            if 0 < result.returncode < 128 and confirmed_missing(message, reference):
+                return None
+            raise RuntimeError(f"Cannot fetch {reference}: {message.strip()}")
+        digest = "sha256:" + hashlib.sha256(result.stdout).hexdigest()
+        if "@" in reference and reference.rsplit("@", 1)[1] != digest:
             raise RuntimeError(f"Registry manifest digest verification failed: {reference}")
         manifest = json.loads(result.stdout)
         layers = [layer for layer in manifest.get("layers", [])
@@ -241,16 +239,32 @@ def publish(run_dir, repository, bundle_tag):
                         package_digest=package_digest, dependency=chart.get("dependency", False))
             prepared.append((package, item))
         registry = Registry(os.environ.get("HELM_REGISTRY_CONFIG"))
-        for package, item in prepared:
-            active = item["reference"]
-            digest, status = registry.publish(package, repository, active, item["package_digest"])
-            report["charts"].append(dict(item, digest=digest, status=status))
-            write_report(report_path, report)
+        results, errors = {}, {}
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            pending = {executor.submit(registry.publish, package, repository, item["reference"],
+                                       item["package_digest"]): index
+                       for index, (package, item) in enumerate(prepared)}
+            for future in as_completed(pending):
+                index = pending[future]
+                item = prepared[index][1]
+                try:
+                    digest, status = future.result()
+                    results[index] = dict(item, digest=digest, status=status)
+                except Exception as error:
+                    errors[index] = error
+                # Only this thread writes reports; completion order must not
+                # change catalog order or hide an independent failed chart.
+                report["charts"] = [results[key] for key in sorted(results)]
+                report["failures"] = {prepared[key][1]["reference"]: str(errors[key]) for key in sorted(errors)}
+                write_report(report_path, report)
+        if errors:
+            raise errors[min(errors)]
         report["complete"] = True
         write_report(report_path, report)
         return report
     except Exception as error:
-        report["failures"][active] = str(error)
+        if not report["failures"]:
+            report["failures"][active] = str(error)
         write_report(report_path, report)
         raise
 

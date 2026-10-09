@@ -69,7 +69,7 @@ def ngc_operation(args):
     if tool == "helm":
         return words[0] in {"pull", "push"} or words[:2] == ["registry", "login"]
     if tool == "oras":
-        return words[0] in {"login", "resolve", "cp", "push", "pull"} or words[:2] in (["manifest", "fetch"], ["blob", "fetch"])
+        return words[0] in {"login", "resolve", "cp", "tag", "push", "pull"} or words[:2] in (["manifest", "fetch"], ["blob", "fetch"])
     return False
 
 

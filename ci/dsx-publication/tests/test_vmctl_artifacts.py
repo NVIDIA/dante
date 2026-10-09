@@ -9,7 +9,9 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -269,13 +271,63 @@ class RegistryTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         self.registry.resolve(reference)
 
-    def test_copies_pinned_digest_and_verifies_alias(self):
+    def test_tags_pinned_digest_without_copying_blobs_and_verifies_alias(self):
         with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             entry = self.registry.alias(self.entry)
         command = run.call_args.args[0]
-        self.assertEqual(command[:2], ["oras", "cp"])
-        self.assertEqual(command[-2:], [REPOSITORY + "/vmctl-devices@" + DIGEST, self.entry["reference"]])
+        self.assertEqual(command[:2], ["oras", "tag"])
+        self.assertEqual(command[-2:], [REPOSITORY + "/vmctl-devices@" + DIGEST, self.entry["reference"].rsplit(":", 1)[1]])
         self.assertEqual(entry["digest"], DIGEST)
+
+    def test_cross_repository_alias_still_copies_and_checks_complete_digest(self):
+        requested = {**self.entry, "reference": REPOSITORY + "/another-repository:release"}
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            entry = self.registry.alias(requested)
+        self.assertEqual(run.call_args.args[0][:2], ["oras", "cp"])
+        self.assertEqual(run.call_args.args[0][-2:], [REPOSITORY + "/vmctl-devices@" + DIGEST, requested["reference"]])
+        self.assertEqual(entry["digest"], DIGEST)
+
+    def test_component_cache_can_tag_verified_pinned_source_directly(self):
+        source = REPOSITORY + "/vmctl-devices@" + DIGEST
+        requested = {**self.entry, "canonical_reference": source}
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, DIGEST]) as resolve, mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            entry = self.registry.alias(requested)
+        self.assertEqual(resolve.call_args_list[0].args, (source,))
+        self.assertEqual(run.call_args.args[0][-2:], [source, requested["reference"].rsplit(":", 1)[1]])
+        self.assertEqual(entry["source"], source)
+
+    def test_pinned_source_must_return_its_exact_manifest_digest(self):
+        requested = {"canonical_reference": REPOSITORY + "/vmctl-devices@" + DIGEST, "reference": self.entry["reference"]}
+        with mock.patch.object(self.registry, "resolve", return_value="sha256:" + "b" * 64), mock.patch.object(publisher.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "Pinned artifact manifest digest mismatch"):
+                self.registry.alias(requested)
+        run.assert_not_called()
+
+    def test_tags_full_multi_platform_index_without_selecting_a_leaf(self):
+        index = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": [
+            {"digest": "sha256:" + "b" * 64, "platform": {"os": "linux", "architecture": "amd64"}},
+            {"digest": "sha256:" + "c" * 64, "platform": {"os": "linux", "architecture": "arm64"}}]}).encode()
+        digest = "sha256:" + hashlib.sha256(index).hexdigest()
+        requested = {**self.entry, "expected_digest": digest}
+        missing = f'failed to fetch the content of "{requested["reference"]}": {requested["reference"]}: not found'.encode()
+        results = [subprocess.CompletedProcess([], 0, index, b""), subprocess.CompletedProcess([], 1, b"", missing),
+                   subprocess.CompletedProcess([], 0, b"", b""), subprocess.CompletedProcess([], 0, index, b"")]
+        with mock.patch.object(publisher.subprocess, "run", side_effect=results) as run:
+            entry = self.registry.alias(requested)
+        command = run.call_args_list[2].args[0]
+        self.assertEqual(command[:2], ["oras", "tag"])
+        self.assertEqual(command[-2], REPOSITORY + "/vmctl-devices@" + digest)
+        self.assertEqual(entry["digest"], digest)
+
+    def test_existing_exact_alias_never_tags_or_copies(self):
+        with mock.patch.object(self.registry, "resolve", return_value=DIGEST), mock.patch.object(publisher.subprocess, "run") as run:
+            self.assertEqual(self.registry.alias(self.entry)["digest"], DIGEST)
+        run.assert_not_called()
+
+    def test_tagged_manifest_must_match_expected_digest(self):
+        with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, None, "sha256:" + "b" * 64]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaisesRegex(ValueError, "digest verification"):
+                self.registry.alias(self.entry)
 
     def test_refuses_existing_alias_with_different_bytes(self):
         with mock.patch.object(self.registry, "resolve", side_effect=[DIGEST, "sha256:" + "b" * 64]), mock.patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
@@ -288,6 +340,53 @@ class RegistryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.registry.alias(self.entry)
         run.assert_not_called()
+
+
+class ParallelPublicationTests(unittest.TestCase):
+    def test_aliases_run_in_four_workers_and_retain_catalog_order(self):
+        entries = [{"reference": REPOSITORY + f"/vmctl-helpers:input-{index}-tag"} for index in range(8)]
+        barrier, lock = threading.Barrier(4, timeout=5), threading.Lock()
+        active = peak = 0
+
+        def alias(entry):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            barrier.wait()
+            with lock:
+                active -= 1
+            return dict(entry, digest=DIGEST)
+
+        registry = mock.Mock(alias=mock.Mock(side_effect=alias))
+        actual = publisher.alias_all(registry, entries)
+        self.assertEqual(actual, [dict(entry, digest=DIGEST) for entry in entries])
+        self.assertEqual(registry.alias.call_count, len(entries))
+        self.assertEqual(peak, 4)
+        registry.alias.reset_mock()
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            publisher.alias_all(registry, entries + entries[:1])
+        registry.alias.assert_not_called()
+
+    def test_alias_failure_leaves_incomplete_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "reports").mkdir()
+            (root / "reports/build.json").write_text('{"host_architecture":"arm64"}')
+            output = root / "reports/vmctl-arm64.json"
+            output.write_text('{"complete":true,"artifacts":["stale"]}')
+            registry = mock.Mock()
+            registry.alias.side_effect = RuntimeError("registry access denied")
+            args = ["vmctl-artifacts.py", "publish", str(root), REPOSITORY, "test", "a" * 40,
+                    "auth.json", str(output)]
+            entry = {"reference": REPOSITORY + "/vmctl-helpers:input-tag"}
+            with mock.patch.object(sys, "argv", args), mock.patch.object(publisher, "inventory", return_value=[entry]), \
+                    mock.patch.object(publisher, "Registry", return_value=registry), \
+                    self.assertRaisesRegex(RuntimeError, "access denied"):
+                publisher.main()
+            report = json.loads(output.read_text())
+            self.assertFalse(report["complete"])
+            self.assertEqual(report["artifacts"], [])
 
 
 class RunnerTests(unittest.TestCase):

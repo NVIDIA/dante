@@ -61,7 +61,7 @@ class Registry:
         result = RETRY.run(args, capture_output=True, check=False)
         if result.returncode:
             message = result.stderr.decode(errors="replace")
-            if not config and confirmed_missing(message):
+            if 0 < result.returncode < 128 and not config and confirmed_missing(message):
                 return None
             raise RuntimeError(f"Cannot inspect {reference}: {message.strip()}")
         return result.stdout

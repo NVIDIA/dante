@@ -115,3 +115,47 @@ func TestVMImageBuildAdapters(t *testing.T) {
 		t.Fatalf("VM image build adapters: %v\n%s", err, output)
 	}
 }
+
+func TestNativeVMImageRecipeAdapters(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/native_image_recipes_test.py", "-v")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("native VM image recipe adapters: %v\n%s", err, output)
+	}
+}
+
+func TestVMImageDriverBuildsOnlySelectedKernel(t *testing.T) {
+	command := exec.Command("python3", "dpf_test_assets/mlx5_driver_test.py", "-v")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("VM driver installer kernel selection: %v\n%s", err, output)
+	}
+}
+
+func TestVMImageBuildNativeEnvironmentRequiresImmutableSelection(t *testing.T) {
+	old := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	defer func() { danteexec.DefaultExecMode = old }()
+	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
+	request.ImageBuilder = "unknown"
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("accepted unknown disk provisioning implementation")
+	}
+	request.ImageBuilder = "native"
+	for _, reference := range []string{"", "native-builder:latest", "sha256:abc", "nvcr.io/test/team/builder@sha256:" + strings.Repeat("A", 64)} {
+		request.NativeBuilderImage = reference
+		if _, err := BuildVMImages(request); err == nil {
+			t.Fatalf("accepted mutable or invalid native builder: %s", reference)
+		}
+	}
+	for _, reference := range []string{"sha256:" + strings.Repeat("a", 64), "nvcr.io/test/team/builder@sha256:" + strings.Repeat("b", 64)} {
+		request.NativeBuilderImage = reference
+		result, err := BuildVMImages(request)
+		if err != nil || result.Complete {
+			t.Fatalf("native builder dry run failed or claimed completion: %+v %v", result, err)
+		}
+	}
+	if _, err := os.Stat(request.WorkingDirectory); !os.IsNotExist(err) {
+		t.Fatal("native dry run created a workspace")
+	}
+}

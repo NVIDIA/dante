@@ -127,6 +127,71 @@ class RuntimePublicationTest(unittest.TestCase):
                 self.assertNotIn(b"private-key", b"".join(tar.extractfile(member).read() for member in tar.getmembers()))
             self.assertEqual(set(files), M.PAYLOAD_FILES | {"runtime-inputs.json"})
 
+    def canonical_inputs(self, report, config, tag=TAG):
+        images = M.vm_inventory(report, config, REPO, TAG)
+        for index, image in enumerate(images, 1):
+            image["reference"] = REPO + "/nico-vm-" + image["name"] + ":" + M.TAGS.image_tag("v1", tag)
+            image["cache_reference"] = REPO + "/vmctl-images:" + M.TAGS.image_tag("inputs-" + image["input_key"], tag)
+            image["cache_digest"] = digest(100 + index)
+        runtime, _ = M.runtime_inventory(report["runtime"]["cache_images"], REPO, tag)
+        for index, entry in enumerate(runtime, 1):
+            entry["digest"] = digest(200 + index)
+        source = {"publisher_commit": "c" * 40, "bundle_tag": tag}
+        return source, images, runtime
+
+    def test_new_bundle_tag_preserves_canonical_metadata_and_exact_payload_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            report, config, _, runtime, cache = fixture(root)
+            sources = M.payload_sources(runtime, cache)
+            results = []
+            for index, tag in enumerate((TAG, "Release_" + "a" * 120)):
+                source, images, containers = self.canonical_inputs(report, config, tag)
+                metadata = M.canonical_payload_metadata(source, report["nico_source_revision"], images, containers)
+                archive, files = M.package_payload(sources, metadata, root / f"payload-{index}")
+                self.assertNotIn(tag, json.dumps(metadata))
+                self.assertTrue(all("@sha256:" in image["reference"] and "@sha256:" in image["cache_reference"]
+                                    for image in metadata["vm_images"]))
+                self.assertTrue(all("@sha256:" in entry["reference"] for entry in metadata["vm_runtime"]))
+                results.append((metadata, archive.read_bytes(), files))
+            self.assertEqual(results[0], results[1])
+
+    def test_canonical_payload_changes_when_verified_source_or_artifact_inputs_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            report, config, _, runtime, cache = fixture(root)
+            sources = M.payload_sources(runtime, cache)
+            source, images, containers = self.canonical_inputs(report, config)
+            revision = report["nico_source_revision"]
+
+            def payload_digest(source, revision, images, containers, name):
+                metadata = M.canonical_payload_metadata(source, revision, images, containers)
+                archive, _ = M.package_payload(sources, metadata, root / name)
+                return M.VMCTL.file_digest(archive)
+
+            original = payload_digest(source, revision, images, containers, "original")
+            for field in ("publisher", "nico", "disk", "disk-input", "cache", "container", "portable-file"):
+                with self.subTest(field=field):
+                    changed_source, changed_images, changed_containers = copy.deepcopy((source, images, containers))
+                    changed_revision = revision
+                    if field == "publisher":
+                        changed_source["publisher_commit"] = "d" * 40
+                    elif field == "nico":
+                        changed_revision = "e" * 40
+                    elif field == "disk":
+                        changed_images[0]["digest"] = digest(901)
+                    elif field == "disk-input":
+                        changed_images[0]["build_input"]["hash"] = digest(902)
+                        changed_images[0]["input_key"] = digest(902).removeprefix("sha256:")
+                    elif field == "cache":
+                        changed_images[0]["cache_digest"] = digest(903)
+                    elif field == "container":
+                        changed_containers[0]["digest"] = digest(904)
+                    else:
+                        sources["bin/bmc-proxy"].write_bytes(b"new verified portable binary")
+                    self.assertNotEqual(original, payload_digest(changed_source, changed_revision,
+                                                                 changed_images, changed_containers, field))
+
     def test_payload_rejects_changed_receipt_and_unowned_or_nested_links(self):
         for mode in ("changed", "truncated-cni", "unrecorded-boot", "deleted-boot", "nested-link", "outside-cache"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
@@ -190,6 +255,7 @@ class RuntimePublicationTest(unittest.TestCase):
                         raise ValueError("wrong platform digest")
 
                 def publish_payload(self, reference, archive):
+                    digests[reference] = digest(91)
                     return digest(91)
 
             def command(args, **kwargs):
@@ -202,7 +268,7 @@ class RuntimePublicationTest(unittest.TestCase):
             self.assertEqual(6, len(result["vm_images"]))
             self.assertEqual(7, len(result["vm_image_cache"]))
             self.assertEqual(4, len(result["vm_runtime"]))
-            self.assertEqual(13, len(aliases))  # seven disks plus two aliases per runtime image
+            self.assertEqual(14, len(aliases))  # seven disks, six runtime aliases and the canonical payload
             self.assertNotIn(str(root), json.dumps(result))
             self.assertTrue((root / "reports/vm-images.json").is_file())
             spec = importlib.util.spec_from_file_location("bundle_runtime_test", Path(__file__).resolve().parents[1] / "bundle.py")
