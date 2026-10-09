@@ -14,13 +14,17 @@
       `<div class="stack-ss">
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
-<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">Kubernetes on VMaaS</span><h3>NVIDIA Kubernetes Engine</h3><p>Deploy Kubernetes clusters on VMaaS virtual machines with NVIDIA Kubernetes Engine. VMaaS provides the VMs that host the cluster; Kubernetes orchestrates containerized workloads on those VMs.</p></button>
+<div class="stack-card-shell">
+<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">NKE and guest VMs</span><h3>NVIDIA Kubernetes Engine</h3><p>In this deployment, LaunchLayer provisions NKE and VMaaS creates guest VMs on it. A guest VM can run microk8s. The reference shows this workload stack hosted by a vmctl VM.</p></button>
+<button type="button" class="stack-reference-trigger" id="stack-reference-open" aria-haspopup="dialog"><img src="./assets/launchlayer-vmaas-deployment.png" alt="" width="1800" height="1400" /><span>Deployment reference<strong>View full diagram <span aria-hidden="true">↗</span></strong></span></button>
+</div>
 <button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>Launch Layer and VMaaS</h3><p>Launch Layer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
 <button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-p">NVIDIA software, unmodified</span><h3>NICo and RMS</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
 <button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-g">StratumSim simulation + vmctl VMs</span><h3>Simulation infrastructure</h3><p>StratumSim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
 <div class="stack-tools"><button type="button" class="button" id="stack-reset">Reset view</button><output id="stack-zoom" class="stack-zoom" aria-label="Diagram zoom">100%</output><span class="stack-hint">Drag to rotate; scroll to zoom. Keyboard: arrows to rotate, + / − to zoom. Hover or focus a card to zoom into a layer; select it to keep it in view.</span></div>
 </div>
-</div><p class="stack-context">Logical demo architecture · NVIDIA Kubernetes Engine can deploy Kubernetes on VMaaS VMs. Cloud services consume managed host capacity; NICo coordinates host lifecycle and RMS hardware operations. StratumSim and vmctl provide the simulation infrastructure and its emulated interfaces. This view does not indicate which services are enabled in the selected deployment.</p>`,
+</div><p class="stack-context">Logical demo architecture · LaunchLayer provisions NKE; VMaaS creates guest VMs on NKE. Guest VMs can run microk8s. NICo coordinates host lifecycle and RMS hardware operations; StratumSim and vmctl provide the simulation infrastructure. This view does not indicate which services are enabled in the selected deployment.</p>
+<dialog class="stack-reference-dialog" id="stack-reference-dialog" aria-labelledby="stack-reference-title"><header><h2 id="stack-reference-title">LaunchLayer / VMaaS deployment</h2><button type="button" class="button" id="stack-reference-close" autofocus>Close diagram</button></header><img src="./assets/launchlayer-vmaas-deployment.png" width="1800" height="1400" alt="Deployment reference: VMaaS, LaunchLayer and NICo form the control plane. LaunchLayer provisions NKE on a vmctl VM. VMaaS creates Ubuntu VMs on NKE, and VM 1 runs microk8s." /></dialog>`,
     unmount() {
       resizeObserver?.disconnect();
       cancelAnimationFrame(animationFrame);
@@ -129,7 +133,7 @@
       const layerPitch = 180,
         platformHeight = 20,
         blockHeight = 30;
-      const Z = [0, 1, 2].map((index) => index * layerPitch),
+      const Z = [0, 1, 2, 3].map((index) => index * layerPitch),
         T = Z.map(() => platformHeight);
       let L = layer(0);
       box(
@@ -266,34 +270,34 @@
         lbl(
           "VMaaS",
           "",
-          `left:${cellWidth / 2}px;top:${blockDepth - 34}px;font-size:19px;text-anchor:middle`,
+          `left:${cellWidth / 2}px;top:${blockDepth / 2 - 9}px;font-size:22px;text-anchor:middle`,
         ),
         "",
       );
       L = layer(3);
-      const cubeSize = 32,
-        cubePitch = 44;
-      for (let row = 0; row < 3; row++)
-        for (let column = 0; column < 2; column++) {
+      box(
+        L, "p", 0, 0, W, D, T[3], Z[3],
+        {
+          ...lbl("NKE", "", "left:80px;top:208px;font-size:26px"),
+          icon: { href: "./vendor/kubernetes-logo.svg", x: 40, y: 208, width: 30, height: 30 },
+        },
+        lbl("NKE", "Guest VM platform", FL),
+      );
+      const cubeSize = 44,
+        cubePitch = 66;
+      for (let row = 0; row < 2; row++)
+        for (let column = 0; column < 3; column++) {
           box(
             L,
             "p",
-            margin + cellWidth + gap + (cellWidth - cubePitch - cubeSize) / 2 + column * cubePitch,
-            margin + 16 + row * cubePitch,
+            (W - 2 * cubePitch - cubeSize) / 2 + column * cubePitch,
+            34 + row * cubePitch,
             cubeSize,
             cubeSize,
             cubeSize,
-            Z[2] + T[2] + blockHeight,
-            {
-              icon: {
-                href: "./vendor/kubernetes-logo.svg",
-                x: 4,
-                y: 4,
-                width: 24,
-                height: 24,
-              },
-            },
-            lbl("NKE", "", "left:16px;top:12px;font-size:9px;text-anchor:middle"),
+            Z[3] + T[3],
+            "",
+            lbl(`VM ${row * 3 + column + 1}`, "", "left:22px;top:15px;font-size:10px;text-anchor:middle"),
           );
         }
       focusWeights = layers.map(() => 0);
@@ -302,7 +306,7 @@
       function project(point, angleX = rx, angleZ = rz) {
         const x = point[0] - W / 2,
           y = point[1] - D / 2,
-          z = point[2] - 212;
+          z = point[2] - (Z[3] + T[3] + cubeSize) / 2;
         const ax = (angleX * Math.PI) / 180,
           az = (angleZ * Math.PI) / 180;
         const rotatedX = x * Math.cos(az) - y * Math.sin(az);
@@ -591,6 +595,11 @@
         hot(null);
       }
       host.querySelector("#stack-reset").addEventListener("click", reset);
+      const reference = host.querySelector("#stack-reference-dialog");
+      const referenceTrigger = host.querySelector("#stack-reference-open");
+      referenceTrigger.addEventListener("click", () => reference.showModal());
+      host.querySelector("#stack-reference-close").addEventListener("click", () => reference.close());
+      reference.addEventListener("close", () => referenceTrigger.focus());
       stage.addEventListener("keydown", (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (["+", "=", "-", "_"].includes(e.key)) {

@@ -24,19 +24,23 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   expect(logo.ok()).toBe(true);
   expect(logo.headers()["content-type"]).toContain("image/svg+xml");
   const kubernetes = page.locator('.stack-layer[data-l="3"]');
-  const cubes = kubernetes.locator(".stack-block");
+  const plane = kubernetes.locator('.stack-block[data-block="0"]');
+  const cubes = kubernetes.locator('.stack-block:not([data-block="0"])');
+  await expect(kubernetes.locator(".stack-block")).toHaveCount(7);
   await expect(cubes).toHaveCount(6);
   await expect(cubes.locator(".stack-face")).toHaveCount(18);
-  await expect(cubes.locator("image")).toHaveCount(6);
-  const icon = cubes.first().locator("image");
+  await expect(cubes.getByText("VM 1", { exact: true })).toBeVisible();
+  const icon = plane.locator("image");
   await expect(icon).toBeVisible();
-  const iconBounds = await icon.boundingBox();
-  const vmaasBounds = await scene.getByText("VMaaS", { exact: true }).boundingBox();
-  expect(iconBounds.y + iconBounds.height).toBeLessThan(vmaasBounds.y);
+  const nkeBounds = await plane.locator('[data-face="top"]').boundingBox();
+  const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
+  expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
+  expect(nkeBounds.x + nkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
+  expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y);
   const marker = kubernetes.locator(".stack-icon").first();
   const initialMarker = await marker.getAttribute("transform");
   await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
-    "Deploy Kubernetes clusters on VMaaS virtual machines with NVIDIA Kubernetes Engine.",
+    "LaunchLayer provisions NKE and VMaaS creates guest VMs on it.",
   );
   const simulation = page.locator('.stack-layer[data-l="0"]');
   await expect(simulation).toContainText("StratumSim");
@@ -81,7 +85,7 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./#software-stack");
   const card = page.getByRole("button", {
-    name: /Kubernetes on VMaaS NVIDIA Kubernetes Engine/,
+    name: /NKE and guest VMs NVIDIA Kubernetes Engine/,
   });
   await card.focus();
   await expect(page.locator('.stack-layer[data-l="3"]')).toBeVisible();
@@ -152,7 +156,7 @@ test("focused solid tops remain visible across the supported rotation range", as
     [62, 45],
   ]) {
     await page.getByRole("button", { name: "Reset view", exact: true }).click();
-    // Isolate this plane: the NKE cubes on VMaaS naturally obscure its surface.
+    // Isolate this plane: the NKE platform above it can obscure its surface.
     // Check that each cloud-service solid paints its own top.
     await page.locator('.stack-card[data-l="2"]').click();
     await expect(page.locator('.stack-layer[data-l="3"]')).toHaveAttribute("opacity", "0");
@@ -190,6 +194,33 @@ test("focused solid tops remain visible across the supported rotation range", as
     for (const surface of surfaces)
       expect(surface.visible, `rotation ${rx}, ${rz}`).toBe(surface.expected);
   }
+});
+
+test("NKE card opens the supplied deployment diagram without changing layer selection", async ({ page, nicoApi }) => {
+  nicoApi.setRole("provider");
+  await page.goto("./#software-stack");
+  const card = page.locator('.stack-card[data-l="3"]');
+  const trigger = page.getByRole("button", { name: /Deployment reference View full diagram/ });
+  const thumbnail = trigger.locator("img");
+  await expect(thumbnail).toBeVisible();
+  await expect.poll(() => thumbnail.evaluate((image) => image.naturalWidth)).toBe(1800);
+  await card.click();
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "LaunchLayer / VMaaS deployment" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("img")).toHaveAttribute("src", await thumbnail.getAttribute("src"));
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "Close diagram" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Close diagram" }).click();
+  await expect(trigger).toBeFocused();
 });
 
 test("hover centers and enlarges a layer, then restores the overview", async ({
