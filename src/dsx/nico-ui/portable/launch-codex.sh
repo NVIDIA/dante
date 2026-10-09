@@ -6,9 +6,10 @@ set +x
 
 bundle_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${1:-}" == "--help" ]]; then
-  printf '%s\n' 'Usage: bash launch-codex.sh [path/to/demo.env] [--prepare-only]' \
+  printf '%s\n' 'Usage: bash launch-codex.sh [path/to/demo.env] [--prepare-only | --check | --stop-tunnel]' \
     'Loads demo.env beside this script by default, then refreshes the demo picker and opens its Codex workspace.' \
-    'Install once with install-codex-plugin.sh. Configure the connection in demo.env.'
+    'Install once with install-codex-plugin.sh. Configure the connection in demo.env.' \
+    'For native NVCF model routing, set DSX_CODEX_BACKEND=nvcf; see NVCF.md.'
   exit 0
 fi
 config_file="$bundle_dir/demo.env"

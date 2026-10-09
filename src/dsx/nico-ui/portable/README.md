@@ -85,6 +85,11 @@ is not found automatically. The demo gets its own desktop window and app data,
 using the model already configured in `CODEX_HOME`. A Qwen profile works the same
 way: set `CODEX_HOME` to that profile. No model server is installed or started.
 
+To use **Codex → NVCF → Qwen** with an existing station deployment, select
+`DSX_CODEX_BACKEND=nvcf` and follow [NVCF.md](NVCF.md). This creates a separate
+profile with SSH forwarding, verified TLS and runtime authentication. Run
+`bash launch-codex.sh /path/to/nvcf.env --check` to verify the connection.
+
 Keep the extracted bundle for these launchers. The installed plugin, saved profile,
 and prepared workspace remain usable independently. Rerun the installer from a
 newer zip to update, then launch again. `bash launch-codex.sh --prepare-only`

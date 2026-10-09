@@ -118,6 +118,38 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertFalse((self.profile / "dsx-demo").exists())
         self.assertEqual(self.config.read_bytes(), original)
 
+    def test_zip_prepares_isolated_native_nvcf_profile_without_ssh(self):
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        nvcf_root = self.root / 'separate nvcf'
+        original = self.config.read_bytes()
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('\nDSX_CODEX_BACKEND=nvcf\nDSX_CODEX_NVCF_HOME=' + shlex.quote(str(nvcf_root)) + '\n'
+                         'DSX_CODEX_NVCF_SSH_HOST=not-a-real-station\n'
+                         'DSX_CODEX_NVCF_REMOTE_STATE=/var/tmp/example-deployment\n'
+                         'DSX_CODEX_NVCF_MODEL=demo-model\n')
+        self.install()
+        config = nvcf_root / 'codex/config.toml'
+        first = config.read_bytes()
+        parsed = tomllib.loads(first.decode())
+        self.assertEqual(parsed['model'], 'demo-model')
+        self.assertEqual(parsed['model_providers']['nvcf']['base_url'], 'https://127.0.0.1:18435/v1')
+        self.assertTrue(parsed['plugins']['dsx-codex-plugin@dsx-demo']['enabled'])
+        self.assertNotIn('features', parsed)
+        self.assertNotIn('web_search', parsed)
+        self.assertTrue((self.bundle / 'NVCF.md').is_file())
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_bytes(), first)
+        self.assertEqual(self.config.read_bytes(), original)
+        helper = Path(parsed['model_providers']['nvcf']['auth']['args'][0])
+        self.assertTrue(helper.is_relative_to(nvcf_root))
+        shutil.rmtree(self.bundle)
+        self.assertTrue(helper.is_file())
+
     def test_zip_prepares_selected_connection_and_launch_refreshes_without_model(self):
         source = self.root / 'saved-connections.json'
         profile = {'rest': {'base_url': 'http://127.0.0.1:18388', 'org': 'demo'},
