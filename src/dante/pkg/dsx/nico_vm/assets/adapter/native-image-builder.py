@@ -509,6 +509,21 @@ def provision_loop(runner, disk, root, plan, mounts, identities, source):
             guest.call("sync")
 
 
+def export_disk(disk, work):
+    # Provisioning needs root, but vmctl finalizes and caches the disk as the
+    # caller. Keep guest ownership inside the disk intact; transfer only these
+    # two output files to the owner of the caller's private work directory.
+    owner = work.stat()
+    result = work / "result.qcow2"
+    shutil.copyfile(disk, result)
+    result.chmod(0o600)
+    os.chown(result, owner.st_uid, owner.st_gid)
+    receipt = work / "complete.json"
+    receipt.write_text(json.dumps({"schema_version": 1, "complete": True}))
+    receipt.chmod(0o600)
+    os.chown(receipt, owner.st_uid, owner.st_gid)
+
+
 def inside(plan_path):
     if platform.system() != "Linux" or platform.machine() not in ("aarch64", "arm64") or os.geteuid() != 0:
         raise ValueError("Native image executor must run as root on Linux ARM64")
@@ -567,8 +582,7 @@ def inside(plan_path):
         print("Native image: provisioning through native loop mounts", flush=True)
         provision_loop(runner, disk, root, plan, mounts, identities, source)
     runner.run(["qemu-img", "check", disk])
-    shutil.copy2(disk, "/work/result.qcow2")
-    Path("/work/complete.json").write_text(json.dumps({"schema_version": 1, "complete": True}))
+    export_disk(disk, Path("/work"))
 
 
 def grow_root(guest, root_device):
@@ -704,6 +718,13 @@ def execute(plan_path, encoded=False):
             receipt = json.loads((work / "complete.json").read_text())
             if receipt != {"schema_version": 1, "complete": True} or not (work / "result.qcow2").is_file():
                 raise ValueError("Native executor did not complete")
+            # Check with the host caller's permissions before Packer reports
+            # success. vmctl must be able to rewrite the child's backing path.
+            try:
+                with (work / "result.qcow2").open("r+b"):
+                    pass
+            except OSError as error:
+                raise ValueError("Native image output is not writable by the build user") from error
             if plan["source"]["use_backing_file"]:
                 runner.run(["docker", "run", "--rm", *owner_labels(), "--network", "none", "--mount",
                             f"type=bind,src={work},dst=/work", "--entrypoint", "qemu-img",
