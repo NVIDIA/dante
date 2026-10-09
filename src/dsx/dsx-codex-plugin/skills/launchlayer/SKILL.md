@@ -32,10 +32,11 @@ schemas or other references to repeat it. One targeted follow-up phase is justif
 only for a missing requested fact or an actual failure. Reuse successful reads;
 don't fetch CLI help, script source, connection settings or unrelated service lists.
 
-Use 150–250 words plus a compact table. Lead with the live finding and explain the
-product workflow briefly. Helper mechanics, endpoint paths, RPC names and payloads
-belong only in requested technical/API detail. Include material coverage limits
-once and use the supplied source as a clickable Markdown link. Follow the shared
+Answer first in short bullets with inline public documentation links; finish with
+minimal Live data. Use at most 180 prose words plus requested table rows. No local
+Markdown citations, separate limitations or repeated data. Qualify uncertainty in
+the relevant fact. Helper mechanics, endpoints and payloads belong only in requested
+technical/API detail. Follow the shared
 [response guidance](../nico/references/response-presentation.md).
 
 ## More detailed or operational requests

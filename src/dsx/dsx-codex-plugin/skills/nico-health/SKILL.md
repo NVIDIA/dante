@@ -32,12 +32,15 @@ Use the report's workflow guidance for the explanation and its data for live
 findings. Answer directly; do not reread the same inventory, inspect CLI source,
 run connection discovery, or load other references for routine summaries. Missing
 requested evidence or an actual failure can justify one targeted follow-up phase.
-Keep the answer to 150–250 words plus a useful status table. Report healthy within
-the checked scope, issues found, or inconclusive as warranted by the evidence.
+Answer the main question in concise bullets with inline public documentation links,
+then minimal Live data. Use at most 180 prose words plus requested table rows.
+Report healthy within the checked scope, issues found, or inconclusive as warranted.
 The report includes the ordinary incident workflow; read diagnostic references
 only when an actual anomaly needs explanation beyond that guidance. For no current
-failures, use the counts table and one short paragraph about evidence for a future
-ticket. Omit catalogs of hypothetical failures and internal helper mechanics.
+failures, explain future ticket evidence briefly, then finish with the current counts.
+No local Markdown citations, separate limitations or repeated data. Qualify missing
+coverage or freshness in the relevant fact. Omit hypothetical failure catalogs and
+internal helper mechanics.
 
 - Counts cover every collected row; samples do not establish absence. Incomplete
   reads, missing health and unknown timestamps remain explicit limits.

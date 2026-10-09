@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,22 @@ class DemoTests(unittest.TestCase):
             self.assertTrue(prompt.endswith('\n\n' + question['question']))
             self.assertIn('Use saved connection lab.', prompt)
             self.assertIn(demo.QUESTION_PRESENTATION, prompt)
+
+    def test_prepared_questions_route_to_supported_scoped_reports(self):
+        from dsx_inspect import TOPICS
+        self.assertEqual(set(demo.QUESTION_INSPECTIONS), set(TOPICS))
+        for question in self.suite["questions"]:
+            routing = demo.inspection_routing(question, "lab", "site-a", Path('/installed/plugin with spaces'))
+            command = shlex.split(routing.splitlines()[0].split(': ', 1)[1])
+            self.assertEqual(command, ['python3', '/installed/plugin with spaces/scripts/nico_read.py',
+                                      '--connection', 'lab', 'inspect', question['inspection'], '--site', 'site-a'])
+            self.assertIn(routing, demo.question_prompt(question, "lab", "site-a", plugin_root=Path('/installed/plugin with spaces')))
+        question = next(q for q in self.suite['questions'] if q['id'] == 'infra-imaging-bringup')
+        self.assertEqual(question['inspection'], 'bringup')
+        self.assertEqual(demo.inspection_routing(question), '')
+        self.assertEqual(demo.inspection_routing({'question': 'custom'}, 'lab'), '')
+        with self.assertRaises(ValueError):
+            demo.inspection_routing({'inspection': 'bringup; echo wrong'}, 'lab')
 
     @staticmethod
     def payload(html):

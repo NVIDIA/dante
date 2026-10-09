@@ -35,10 +35,10 @@ if (ROOT / "demo-helper.py").is_file():
     spec.loader.exec_module(helper)
 else:
     sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
-from dsx_demo import CATALOG, QUESTION_SCOPE, QUESTION_PRESENTATION, question_prompt, question_skills, skill_read_command, read_questions
+from dsx_demo import CATALOG, QUESTION_SCOPE, QUESTION_PRESENTATION, question_prompt, question_skills, skill_read_command, inspection_routing, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 17
+PROMPT_VERSION = 22
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 
@@ -46,6 +46,7 @@ The plugin is at {plugin_root}. Use this supplied path directly; do not search
 the filesystem for it. Load the product skills and shared guidance in one tool call:
 {skill_read_command}
 Load only references relevant to this question, batching independent reads.
+{inspection_routing}
 {environment}
 Do not provision, change settings, repair authentication, install software,
 create tickets, or contact anyone. Do not inspect unrelated files.
@@ -222,6 +223,7 @@ def make_prompt(question, web_search, connection=None, site=None, plugin_root=Pa
     return PROMPT.format(environment=environment, sources=sources, plugin_root=plugin_root,
                          presentation=QUESTION_PRESENTATION,
                          skill_read_command=skill_read_command(question, plugin_root),
+                         inspection_routing=inspection_routing(question, connection, site, plugin_root),
                          skills=", ".join(str(plugin_root / "skills" / name / "SKILL.md") for name in question_skills(question)),
                          context=question["context"] or "Not specified",
                          products=", ".join(question["products"]) or "Not specified",

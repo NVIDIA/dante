@@ -9,7 +9,8 @@
       "products": [
         "NICo"
       ],
-      "title": "Create tenants"
+      "title": "Create tenants",
+      "inspection": "tenants"
     },
     {
       "id": "ncp-tenant-network",
@@ -19,7 +20,8 @@
       "products": [
         "NICo"
       ],
-      "title": "Partition tenant networks"
+      "title": "Partition tenant networks",
+      "inspection": "network"
     },
     {
       "id": "ncp-bare-metal",
@@ -32,7 +34,8 @@
       "title": "Launch bare metal",
       "skills": [
         "nico"
-      ]
+      ],
+      "inspection": "capacity"
     },
     {
       "id": "ncp-virtual-machines",
@@ -46,7 +49,8 @@
       "title": "Launch virtual machines",
       "skills": [
         "vmaas"
-      ]
+      ],
+      "inspection": "vms"
     },
     {
       "id": "ncp-tenant-quotas",
@@ -56,7 +60,8 @@
       "products": [
         "LaunchLayer"
       ],
-      "title": "Set tenant quotas"
+      "title": "Set tenant quotas",
+      "inspection": "quotas"
     },
     {
       "id": "infra-ingest-capacity",
@@ -66,7 +71,8 @@
       "products": [
         "NICo"
       ],
-      "title": "Ingest capacity"
+      "title": "Ingest capacity",
+      "inspection": "ingestion"
     },
     {
       "id": "infra-firmware",
@@ -80,7 +86,8 @@
       "title": "Patch firmware",
       "skills": [
         "rms"
-      ]
+      ],
+      "inspection": "maintenance"
     },
     {
       "id": "infra-imaging-bringup",
@@ -88,7 +95,8 @@
       "context": "",
       "question": "Deep dive into the imaging and bring-up process for a machine.\n\nThen pick a machine that is still being brought up and show me its recorded state history, current stage, and any reported errors. If none are in progress, use a recently ingested machine.",
       "products": [],
-      "title": "Machine imaging and bring-up"
+      "title": "Machine imaging and bring-up",
+      "inspection": "bringup"
     },
     {
       "id": "workload-observability",
@@ -99,7 +107,8 @@
       "title": "Observe system health",
       "skills": [
         "nico-health"
-      ]
+      ],
+      "inspection": "health"
     },
     {
       "id": "workload-failures",
@@ -110,7 +119,8 @@
       "title": "Investigate failures",
       "skills": [
         "nico-health"
-      ]
+      ],
+      "inspection": "failures"
     }
   ],
   "followup": {

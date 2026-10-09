@@ -24,22 +24,26 @@ Omit `--connection NAME` only to use the saved default/sole connection. Add
 its own saved scope. This command composes the bounded product REST readers and
 returns the needed live data, coverage, curated workflow and source references.
 The report joins NICo machines, instances and tenants for workload impact and
-includes the firmware workflow. No live RMS firmware/job reader is bundled. NICo
-Ready/empty machines are potential maintenance candidates, not proof of safe or
-nondisruptive firmware work. Coordinate and drain occupied tenant workloads first.
+includes the firmware workflow. Present those requested relationships after the
+workflow. Coordinate and drain affected tenant workloads before maintenance.
 
 Answer from this report. Its workflow covers the ordinary question; don't load
 schemas or other references to repeat it. One targeted follow-up phase is justified
 only for a missing requested fact or an actual failure. Reuse successful reads;
 don't fetch CLI help, script source, connection settings or unrelated service lists.
 
-Use 150–250 words plus a compact table. Lead with the live finding and explain the
-product workflow briefly. Helper mechanics, endpoint paths, RPC names and payloads
-belong only in requested technical/API detail. Include material coverage limits
-once and use the supplied source as a clickable Markdown link. Follow the shared
+Answer first in short bullets with inline public documentation links; finish with
+minimal Live data. Use at most 180 prose words plus requested table rows. No local
+Markdown citations, separate limitations or repeated data. Qualify uncertainty in
+the relevant fact. Helper mechanics, endpoints and payloads belong only in requested
+technical/API detail. Follow the shared
 [response guidance](../nico/references/response-presentation.md).
 
 ## More detailed or operational requests
+
+If the user asks for installed firmware or active RMS jobs, those are unavailable
+through the bundled reader; qualify that requested fact. A maintenance plan needs
+its own disruption assessment before calling any candidate safe.
 
 [Firmware workflow](references/firmware.md); for exact RPCs and jobs read [firmware API details](references/firmware-api.md).
 For architecture, integrations, other operations or deeper diagnostics, use the

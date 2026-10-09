@@ -145,7 +145,7 @@ class Inspector:
             self.site, rows = matches[0]["id"], matches
         hardware = self.reader.observation().get("presentation", {}).get("site_hardware", {})
         self.site_rows = [{**fields(r, "id", "name", "status", "isOnline"),
-                           "hardware": hardware.get(r.get("id"), "unknown")} for r in rows]
+                           **({"hardware": hardware[r["id"]]} if r.get("id") in hardware else {})} for r in rows]
 
     def groups(self, *collections):
         ids = list(dict.fromkeys([s.get("id") for s in self.site_rows] +
@@ -298,8 +298,7 @@ class Inspector:
                            "registrationStates": {key: state_counts[key] for key in ("ready", "inUse", "progressing", "error", "unmatched", "other")},
                            "discoveredMachineCount": len(ms), "matchedRegistrationCount": len(expected) - state_counts["unmatched"],
                            "tenantUsableCount": sum(m.get("isUsableByTenant") is True for m in ms),
-                           "machineHealth": health_summary(ms),
-                           "registeredMachines": sample(results, 4), "exceptions": sample(exceptions, 100),
+                           "exceptions": sample(exceptions, 100),
                            "discoveredWithoutMatchedRegistration": len(ms) - len(matched)})
         return {"bySite": output, "matchingNote": "Matches use site plus machineId, then unique chassis serial. Unmatched is not proof of physical absence; check coverage."}
 
@@ -317,11 +316,9 @@ class Inspector:
                            "tenant": orgs.get(i.get("tenantId"), (m.get("tenant") or {}).get("org"))})
         linked = {i.get("machineId") for i in instances}
         occupied = {m["id"] for m in machines if m.get("instanceId")} | {i["machineId"] for i in instances if i.get("machineId")}
-        return {"machineCount": len(machines), "occupiedMachineCount": len(occupied),
+        return {"occupiedMachineCount": len(occupied),
                 "hostedInstances": sample(hosted, 100),
-                "machinesWithUnresolvedInstance": sample([machine_row(m) for m in machines if m.get("instanceId") and m["id"] not in linked]),
-                "bySite": [{"site": s["name"], "machines": len(ms), "machineStatus": counts(ms), "instances": len(ins)}
-                           for s, ms, ins in self.groups(machines, instances)]}
+                "machinesWithUnresolvedInstance": sample([machine_row(m) for m in machines if m.get("instanceId") and m["id"] not in linked])}
 
     def health(self, machines=None, instances=None):
         machines = self.rows("machines") if machines is None else machines
@@ -333,9 +330,11 @@ class Inspector:
                             "machineHealth": health_summary(ms)} for s, ms, ins in self.groups(machines, instances)]}
 
     def diagnostic(self, row, kind):
-        history = self.nico(f"{kind}/{row['id']}/status-history")["data"]
+        history_report = self.nico(f"{kind}/{row['id']}/status-history")
+        history = history_report["data"]
         result = {"kind": kind, "resource": machine_row(row) if kind == "machine" else fields(row, "id", "name", "siteId", "machineId", "status"),
-                  "historyNewestFirst": sample(sorted(history, key=timestamp, reverse=True), 30)}
+                  "historyNewestFirst": sample(sorted(history, key=timestamp, reverse=True), 30),
+                  "recordedErrorTransitions": sum(status(r).lower() in ERROR_STATES for r in history) if history_report.get("complete") else None}
         if kind == "machine":
             result["health"] = health_summary([row])
             result["latestRecordedStage"] = fields(max(history, key=timestamp), "status", "message", "created") if history else None
@@ -355,7 +354,12 @@ class Inspector:
         machines, instances = self.rows("machines"), self.rows("instances")
         failing = [(r, kind) for kind, rows in (("machine", machines), ("instance", instances))
                    for r in rows if status(r).lower() in ERROR_STATES]
-        result = {**self.health(machines, instances), "currentErrorCount": len(failing)}
+        result = {"machineCount": len(machines), "instanceCount": len(instances),
+                  "machineStatus": counts(machines), "instanceStatus": counts(instances),
+                  "currentErrorCount": len(failing),
+                  "bySite": [{"site": s["name"], "machineCount": len(ms), "instanceCount": len(ins),
+                              "machineStatus": counts(ms), "instanceStatus": counts(ins)}
+                             for s, ms, ins in self.groups(machines, instances)]}
         # No historical investigation when the requested current failure does not exist.
         result["selected"] = self.diagnostic(*failing[0]) if failing else None
         return result
@@ -366,13 +370,28 @@ class Inspector:
         data = getattr(self, topic)()
         guide_path = Path(__file__).parents[1] / "skills/nico/references/inspection-guides.json"
         guide = json.loads(guide_path.read_text())[topic]
-        guide = {**guide, "references": [str(guide_path.parents[3] / p) if not p.startswith("https:") else p for p in guide["references"]]}
-        return {"topic": topic, "observation": self.reader.observation(), "sites": self.site_rows,
-                "complete": all(c["complete"] for c in self.coverage), "coverage": self.coverage,
+        guide["workflow"][0] += f" [{guide['sourceTitle']}]({guide['references'][0]})"
+        # Keep editorial audit notes in the maintained guide, outside answer context.
+        guide = {key: guide[key] for key in ("workflow", "references", "presentation")}
+        complete = all(c["complete"] for c in self.coverage)
+        response_format = "Use the supplied workflow bullets with their embedded Markdown links as part 1. Part 2 is Live data: only requested facts. Stop at the last data row or bullet. Do not add a source footer or repeat table facts."
+        if (topic == "failures" and complete and data["currentErrorCount"] == 0
+                and "unknown" not in data["machineStatus"] and "unknown" not in data["instanceStatus"]):
+            machine_states = ", ".join(f"{n} {state}" for state, n in data["machineStatus"].items()) or "none"
+            instance_states = ", ".join(f"{n} {state}" for state, n in data["instanceStatus"].items()) or "none"
+            guide["liveSummary"] = (f"No current Error/Failed resources in the inspected inventory: "
+                                    f"{data['machineCount']} machine{'s' if data['machineCount'] != 1 else ''} ({machine_states}); "
+                                    f"{data['instanceCount']} instance{'s' if data['instanceCount'] != 1 else ''} ({instance_states}).")
+            guide["presentation"] = "Use liveSummary as the complete Live data bullet. It confirms current states without making a claim about historical records."
+            response_format = ("Output the supplied workflow bullets with their embedded links, then end with exactly:\n\n"
+                               "**Live data**\n\n- " + guide["liveSummary"])
+        observation = fields(self.reader.observation(), "observedAt", "target", "visibility", "presentation")
+        return {"topic": topic, "observation": observation, "sites": self.site_rows,
+                "complete": complete, "coverage": self.coverage,
                 "data": data, "guidance": guide, "elapsedMs": round((time.monotonic() - started) * 1000),
-                "interpretation": "Counts in data are task-specific; coverage counts are raw source collections, which may include other resource kinds. Samples explicitly report omissions. Missing or partial coverage never proves absence. Unknown hardware labels mean hardware was not established. Current states do not establish guest health or causes of past recovery.",
-                "responseBudget": {"proseWords": 500 if topic == "bringup" else 250,
-                                   "format": "Lead with the requested result; a compact table if useful, a short product workflow paragraph, and a clickable Markdown source link using the supplied absolute path. Helper names, commands, read mechanics and completion preambles are internal; omit them from ordinary answers."}}
+                "interpretation": "Use task-specific counts in data. Coverage counts describe raw source collections. Qualify incomplete reads or omitted requested rows; never infer absence from partial data.",
+                "responseBudget": {"proseWords": 350 if topic == "bringup" else 180,
+                                   "format": response_format}}
 
 
 def inspect(reader, connection, topic, site=None):
