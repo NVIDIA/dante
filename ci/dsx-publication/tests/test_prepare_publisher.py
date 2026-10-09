@@ -55,8 +55,8 @@ func runLocalScript(script string, env map[string]string, stream bool) (string, 
 }
 '''
 
-# Exact runLocalScript implementation in the individual workflow's pinned
-# 5a2c377e source. It fixes the outer execution but not the nested wrappers.
+# Exact runLocalScript implementation introduced by the historical 5a2c377e
+# source. It fixes the outer execution but not the nested wrappers.
 FILE_EXECUTOR = r'''func runLocalScript(script string, env map[string]string, stream bool) (string, error) {
 	script = remoteShellPrefix() + script
 	command := dante_exec.Command("bash", "-c", script)
@@ -139,7 +139,8 @@ class PublisherPreparationTests(unittest.TestCase):
         self.client = self.source / publisher.SOURCE_FILE
         self.client.parent.mkdir(parents=True)
         self.client.write_text(SUPPORTED_SOURCE)
-        for relative, text in ((publisher.CATALOG_FILE, CATALOG_SOURCE), (publisher.CACHE_FILE, CACHE_SOURCE)):
+        for relative, text in ((publisher.CATALOG_FILE, CATALOG_SOURCE), (publisher.CACHE_FILE, CACHE_SOURCE),
+                               (publisher.BMC_IDENTITY_FILE, "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             path = self.source / relative
             path.parent.mkdir(parents=True)
             path.write_text(text)
@@ -216,6 +217,19 @@ class PublisherPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already defines"):
             publisher.transform(patched.decode())
 
+    def test_unqualified_bmc_sources_fail_before_producing_build_inputs(self):
+        path = self.source / publisher.BMC_IDENTITY_FILE
+        for content in (None, "package nico_vm\n", "package nico_vm\nconst BMCImageCacheIdentityVersion = 2\n"):
+            with self.subTest(content=content):
+                if content is None:
+                    path.unlink()
+                else:
+                    path.write_text(content)
+                with self.assertRaisesRegex(ValueError, "Unsupported publisher BMC cache identity.*source_ref=dev"):
+                    publisher.prepare(self.source, self.run)
+                self.assertFalse((self.run / "publisher-overlay.json").exists())
+                self.assertFalse((self.run / "publisher-adapter").exists())
+
     def test_reviewed_file_executor_is_preserved_while_nested_wrappers_are_fixed(self):
         source = SUPPORTED_SOURCE[:SUPPORTED_SOURCE.index("func runLocalScript(")] + FILE_EXECUTOR + "\n"
         patched = publisher.transform(source).decode()
@@ -241,9 +255,13 @@ class PublisherPreparationTests(unittest.TestCase):
         harness = r'''package main
 import ("context"; "errors"; "fmt"; "reflect"; "testing")
 type Config struct { Sources map[string]string; Platform, NicoTarget string; IncludeDPFPXE *bool }
-type Image struct { Key, Group, Reference, Platform string; InputDerived bool }
+type Image struct { Key, Group, Reference, Platform string; InputDerived bool; Source struct{Revision string} }
 type Result struct { Images []Image }
 var imagecache struct { PullContext func(context.Context, string, string, string) (bool, error) }
+var nico_vm struct {
+ ValidateDPFBMCImage func(context.Context,string,string) error
+ ValidateBMCImage func(context.Context,string,string,string) error
+}
 var fallbacks int
 func fallback() error { fallbacks++; return nil }
 func TestGroupCache(t *testing.T) {
@@ -286,6 +304,43 @@ func TestGroupCache(t *testing.T) {
   imagecache.PullContext=func(context.Context,string,string,string)(bool,error){calls++;cancel();return true,nil}
   err:=publishGroup(ctx,c,"nico",&Result{[]Image{{Key:"a",Group:"nico",Reference:"a:1",Platform:"linux/arm64"}}})
   if !errors.Is(err,context.Canceled)||fallbacks!=0||(!during&&calls!=0){t.Fatalf("cancelled publication: %v %d %d",err,fallbacks,calls)}
+ }
+}
+func TestBMCProvenanceBeforeGroupReuse(t *testing.T) {
+ denied:=errors.New("registry access denied")
+ mismatch:=errors.New("missing or incorrect source/patch labels")
+ for _,key:=range []string{"nico-dpf-bmc-mock","nico-vm-bmc-mock"} {
+  for _,tc:=range []struct{name string;found bool;pullError,identityError error;wantBuild,wantValidation int}{
+   {"valid-hit",true,nil,nil,0,1},
+   {"wrong-or-missing-labels",true,nil,mismatch,0,1},
+   {"qualified-reference-missing",false,nil,nil,1,0},
+   {"auth-error",false,denied,nil,0,0},
+  } {t.Run(key+"/"+tc.name,func(t *testing.T){
+   ctx:=context.WithValue(context.Background(),"identity","selected-source")
+   image:=Image{Key:key,Group:"vm-support",Reference:"bmc:source-inputs-new-recipe",Platform:"linux/arm64"}
+   image.Source.Revision="selected-amd-source"
+   fallbacks=0;validations:=0
+   imagecache.PullContext=func(got context.Context,ref,platform,local string)(bool,error){
+    if got!=ctx||ref!=image.Reference||platform!=image.Platform||local!=""{t.Fatal("pull inputs changed")}
+    return tc.found,tc.pullError
+   }
+   validate:=func(got context.Context,ref,platform string)error{
+    validations++
+    if got!=ctx||ref!=image.Reference||platform!=image.Platform{t.Fatal("provenance inputs changed")}
+    return tc.identityError
+   }
+   nico_vm.ValidateDPFBMCImage=func(got context.Context,ref,platform string)error{
+    if key!="nico-dpf-bmc-mock"{t.Fatal("used DPF identity for selected AMD source")};return validate(got,ref,platform)
+   }
+   nico_vm.ValidateBMCImage=func(got context.Context,ref,platform,revision string)error{
+    if key!="nico-vm-bmc-mock"||revision!=image.Source.Revision{t.Fatal("lost selected AMD source identity")};return validate(got,ref,platform)
+   }
+   err:=publishGroup(ctx,Config{Platform:image.Platform},"vm-support",&Result{[]Image{image}})
+   want:=tc.pullError;if want==nil{want=tc.identityError}
+   if !errors.Is(err,want)||fallbacks!=tc.wantBuild||validations!=tc.wantValidation{
+    t.Fatalf("error=%v builds=%d validations=%d",err,fallbacks,validations)
+   }
+  })}
  }
 }
 '''

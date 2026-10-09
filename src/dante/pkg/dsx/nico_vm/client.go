@@ -1120,7 +1120,11 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
 		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
 	}
-	cacheScript, err := c.stageImageCache(assetDirectory, bmcSourceCacheConfig(req.ImageRegistry, req.BMC.Revision), "")
+	cacheConfig, err := bmcSourceCacheConfig(req.ImageRegistry, req.BMC.Repository, req.BMC.Revision)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	cacheScript, err := c.stageImageCache(assetDirectory, cacheConfig, "")
 	if err != nil {
 		return DeployResult{}, err
 	}

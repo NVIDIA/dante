@@ -14,10 +14,11 @@ import subprocess
 SOURCE_FILE = Path("src/dante/pkg/dsx/nico_lab/client.go")
 CATALOG_FILE = Path("src/dante/pkg/dsx/imagecatalog/client.go")
 CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
-ADAPTER = "cache-first-publisher-v1"
-# The individual image workflow pins 5a2c377e, whose outer executor already uses
-# files. Preserve that exact reviewed function; its nested wrappers still need
-# the adapter. A different upstream implementation requires a fresh review.
+BMC_IDENTITY_FILE = Path("src/dante/pkg/dsx/nico_vm/bmc_image_identity.go")
+ADAPTER = "cache-first-publisher-v2"
+# The reviewed executor first used by 5a2c377e already uses files. Preserve that
+# exact function in sources that also support the BMC identity contract below;
+# its nested wrappers still need the adapter. Other implementations need review.
 FILE_EXECUTOR_SHA256 = "b6bc51c6eb2300eddc845e08c2591c6550cbc8fefdd5dee792985568bd0cf858"
 
 # Keep the dry-run command and action-recording path unchanged. Real commands
@@ -113,6 +114,17 @@ func cachedPublicationGroup(ctx context.Context, c types.Config, group string, r
 \t\t\tif err != nil {
 \t\t\t\treturn false, fmt.Errorf("reuse published image %s: %w", image.Key, err)
 \t\t\t}
+\t\t\tif found {
+\t\t\t\tswitch image.Key {
+\t\t\t\tcase "nico-dpf-bmc-mock":
+\t\t\t\t\terr = nico_vm.ValidateDPFBMCImage(ctx, image.Reference, platform)
+\t\t\t\tcase "nico-vm-bmc-mock":
+\t\t\t\t\terr = nico_vm.ValidateBMCImage(ctx, image.Reference, platform, image.Source.Revision)
+\t\t\t\t}
+\t\t\t\tif err != nil {
+\t\t\t\t\treturn false, fmt.Errorf("validate published image %s: %w", image.Key, err)
+\t\t\t\t}
+\t\t\t}
 \t\t\tcomplete = complete && found
 \t\t}
 \t}
@@ -192,6 +204,11 @@ def prepare(source, run_dir):
         target = source / relative
         if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(source):
             raise ValueError(f"Selected publisher source is missing a regular file: {relative}")
+    identity = source / BMC_IDENTITY_FILE
+    if (identity.is_symlink() or not identity.is_file() or not identity.resolve().is_relative_to(source)
+            or not re.search(r"(?m)^const BMCImageCacheIdentityVersion = 1$", identity.read_text())):
+        raise ValueError("Unsupported publisher BMC cache identity; select source_ref=dev or a source revision "
+                         "with BMCImageCacheIdentityVersion = 1 instead of reusing unqualified BMC tags")
     source_report = json.loads((run_dir / "reports/source.json").read_text())
     commit = source_report.get("publisher_commit", "")
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
