@@ -17,13 +17,17 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 CATALOG = Path("skills/dsx-demo/assets/questions.json")
 PRODUCT_SKILLS = ("nico", "launchlayer", "vmaas", "rms")
 QUESTION_SKILLS = PRODUCT_SKILLS + ("nico-health",)
-QUESTION_PRESENTATION = """Use this compact answer structure: one-sentence live finding; the requested
-inventory table(s); one short product-workflow paragraph; one material limitation
-if needed; one source link. Do not add extra Key points, Notes, interpretation or
-recap sections repeating the table. Use at most 180 prose words plus the tables;
-an explicit deep dive may use 350 prose words and ordered workflow phases.
-Preserve every requested fact and material limitation.
-Explain the product workflow, not your helper commands or investigation process.
+QUESTION_INSPECTIONS = ("tenants", "network", "capacity", "vms", "quotas", "ingestion",
+                        "maintenance", "bringup", "health", "failures")
+QUESTION_PRESENTATION = """Return exactly two parts:
+1. Main answer: start with the report's workflow bullets, preserving their meaning
+and embedded public-documentation Markdown links. No introductory sentence.
+2. **Live data**: the smallest bullet list or table that covers the requested facts.
+Keep live results here. End after the last result, with no recap or source footer.
+Use at most 180 prose words (350 for a deep dive), plus requested table rows.
+No standalone limitations or generic disclaimers. Qualify a fact inline only when
+needed for accuracy. Local skill files, query mechanics and internal checks stay
+out of the answer. The public documentation links belong in part 1.
 Stay within the requested inventory and the selected skill's inspection scope;
 product alternatives in the context do not require querying every service.
 For an ordinary question, collect the focused report once, then answer. Only a
@@ -72,6 +76,8 @@ def read_questions(path):
         if "skills" in q and (not isinstance(q["skills"], list) or not q["skills"] or
                               any(s not in QUESTION_SKILLS for s in q["skills"])):
             raise ValueError(f"{q['id']}: skills must name supported question skills")
+        if "inspection" in q and q["inspection"] not in QUESTION_INSPECTIONS:
+            raise ValueError(f"{q['id']}: inspection must name a supported question report")
         if followup is not None:
             q.setdefault("followups", [q["question"] + "\n\n" + followup["question"]])
         if not isinstance(q.get("followups", []), list) or any(
@@ -132,6 +138,24 @@ def skill_read_command(question, plugin_root):
     return "cat " + " ".join(shlex.quote(str(path)) for path in paths)
 
 
+def inspection_routing(question, connection=None, site=None, plugin_root=None):
+    """Prepared picker questions already know their report; avoid model-side routing."""
+    topic = question.get("inspection")
+    if not topic or not connection:
+        return ""
+    if topic not in QUESTION_INSPECTIONS:
+        raise ValueError("Unsupported question inspection")
+    target_scope(connection, site)
+    root = Path(plugin_root or PLUGIN_ROOT).resolve()
+    command = ["python3", str(root / "scripts/nico_read.py"), "--connection", connection,
+               "inspect", topic]
+    if site:
+        command += ["--site", site]
+    return ("After loading the skills, run this report once: " + shlex.join(command) + "\n"
+            "Use its workflow bullets, public documentation URLs and requested data to answer. "
+            "This report handles the question's selection and joins; do not repeat those reads.\n")
+
+
 def question_prompt(question, connection=None, site=None, *, invocation="picker-text", plugin_root=None):
     """The same visible request is used by the picker and installed-plugin evals."""
     if invocation == "implicit":
@@ -139,7 +163,7 @@ def question_prompt(question, connection=None, site=None, *, invocation="picker-
     elif invocation == "explicit":
         routing = "Use " + ", ".join("$" + s for s in question_skills(question)) + " to answer this question.\n"
     elif invocation == "picker-text":
-        routing = skill_routing(question, plugin_root) + "\n"
+        routing = skill_routing(question, plugin_root) + "\n" + inspection_routing(question, connection, site, plugin_root)
     else:
         raise ValueError("Unknown invocation mode")
     return (target_scope(connection, site) + "\n" + routing + QUESTION_SCOPE + "\n" + QUESTION_PRESENTATION + "\n\n" + question["question"])

@@ -50,6 +50,10 @@ choosing service tools. This supports loading after a visualization handoff with
 claiming that text mentions trigger native skill injection. REST requests append
 the command request to the original question, retaining its product routing and
 scope without requiring a preceding answer.
+Prepared questions also name their focused inspection topic. Once a connection
+is selected, the shared request builder supplies the exact scoped report command,
+so the model need not choose between ingestion inventory and machine history.
+Implicit skill-discovery evaluations retain their normal discovery behavior.
 
 `evals/benchmark.py` consumes the catalog from the selected plugin and uses the
 same request builder for installed-plugin evaluations. Source-snapshot mode remains
@@ -73,7 +77,7 @@ boolean, so workflow expectations can distinguish true and false OS metadata.
 Boot content, malformed values under that name, and other sensitive fields remain
 redacted. The field does not establish valid cloud-config or completed OS boot.
 
-User-facing instructions explain workflows, results, and next steps in prose.
+User-facing instructions explain workflows, results, and next steps in concise bullets.
 All skills show curl or shell commands only when the user specifically asks
 for commands; ordinary how-to, setup, diagnosis, and execution requests do not
 imply that request. Internal command execution remains available for authorized
@@ -148,10 +152,14 @@ credential-visible scope, and validated nonsecret presentation settings. Saved
 hardware labels are operator declarations, not attestations. Collection completeness
 describes pagination only. REST failures retain safe HTTP status categories while
 withholding raw error bodies and credentials.
-In booth mode, combined questions lead with the live finding and a short explanation.
+In booth mode, combined questions lead with workflow bullets and inline public
+documentation links, then end with minimal live data. Local skill/reference files
+are internal guidance. Material uncertainty qualifies the relevant fact; there is
+no separate limitations section or inventory recap.
 Read failures do not trigger connection repair or client setup during the answer.
-All official documentation and evidence links belong in a
-deduplicated Resources list at the bottom of that response. The agent summarizes
+Guided operational questions retain their relevant official documentation in the
+preceding response's Resources list; requested artifacts may link actual files.
+The agent summarizes
 operations and supporting reads without an unsolicited command transcript.
 An explicit request for service commands receives REST examples using curl. Requested commands preserve target,
 inputs, pagination, and identity scope, and identify what actually ran.

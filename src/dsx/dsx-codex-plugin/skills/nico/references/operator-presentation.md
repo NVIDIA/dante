@@ -10,10 +10,11 @@ Apply this guidance to every DSX skill and to commentary as well as final answer
 ## Explain the task the user asked about
 
 Explain the workflow, who performs each main step, and what successful completion
-looks like. For combined explanation/live questions, lead with the useful live
-finding, then explain. Use 150–250 words plus a compact table for ordinary combined questions;
-use 350–500 words for an explicitly requested deep dive. Preserve requested facts
-while omitting repeated IDs, generic disclaimers, endpoint transcripts and offers. Use resource names, concrete effects, and comparison tables when useful.
+looks like. For combined explanation/live questions, answer in concise workflow
+bullets first with inline public documentation links, then minimal Live data.
+Use at most 180 prose words, or 350 for an explicitly requested deep dive, plus
+requested table rows. Preserve facts while omitting repeated IDs, generic disclaimers,
+standalone limitations, endpoint transcripts and offers. Qualify uncertainty inline.
 A how-to question does not request an environment audit or provisioning.
 
 Keep commentary brief: relevant findings, meaningful delays, or blockers. Do not
@@ -24,7 +25,7 @@ mechanics and completion preambles are internal; omit them from ordinary answers
 HTTP methods, endpoint paths and request bodies belong in explicitly requested
 API examples, not an ordinary how-to explanation.
 Use the report's explicit totals; do not combine machines and instances into a
-machine count. Link a supplied reference with Markdown using its absolute path.
+machine count. Cite the supplied public documentation URLs, not local skill files.
 
 ## Bound ordinary question work
 
@@ -125,11 +126,12 @@ target, pagination, safety, and validation limits. Do not repeat writes to produ
 examples. The demo's REST button asks for the original answer plus commands in
 one response; complete requested live inspection as usual.
 
-## Put links at the bottom
+## Public documentation and operational handoffs
 
-Put relevant official guide/API documentation and existing local evidence links
-in one final **Resources** list. Deduplicate destinations and use descriptive
-labels. Omit the list when none apply. Use curated documentation in the relevant
+For ordinary answers, link public documentation inline before the final Live data.
+Local skill/reference Markdown is internal guidance, not a user-facing source.
+Requested artifact handoffs may link the actual evidence or journal file.
+Deduplicate destinations and use descriptive labels. Use curated documentation in the relevant
 reference; consult [sources](api.md) when a source is missing or a version matters.
 Do not invent URLs or fetch already supplied documentation only to verify a link.
 

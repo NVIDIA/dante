@@ -10,7 +10,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo
 
-For a connected explanation or inventory question, run one focused inspection.
+For a connected explanation or inventory question, run one focused inspection
+before considering any deeper reference. It supplies both the how-to and live data.
 Resolve `PLUGIN_ROOT` two directories above this skill; use that absolute path
 and the selected connection directly. Omit `--connection NAME` only to use the
 saved default/sole connection. Do not search for the plugin or read connection files.
@@ -48,13 +49,11 @@ one targeted follow-up phase. The report explicitly distinguishes complete
 collections, aggregated counts, bounded detail samples, and missing fields.
 Never infer absence from partial coverage or a sample.
 
-Use 150–250 words plus a compact table for ordinary combined workflow/inventory
-questions; a requested deep dive can use 350–500. Include all requested facts,
-not every evidence field. Use names in the answer, IDs only for disambiguation or
-a selected diagnostic resource. Lead with the live result; explain the workflow
-briefly. No unsolicited commands, repeated coverage paragraphs, or next-step offers.
-Keep virtual/simulated hardware labels beside site counts. An API Ready state
-is not proof of guest health, physical hardware, or a recovery cause.
+Answer first in short bullets with inline public documentation links; finish with
+minimal Live data. Use at most 180 prose words (350 for a deep dive), plus requested
+table rows. No local Markdown citations, separate limitations, repeated coverage
+paragraphs or next-step offers. Qualify material uncertainty in the relevant fact.
+Use declared virtual/simulated labels when describing hardware.
 The shared [response guidance](references/response-presentation.md) applies.
 
 ## Other tasks and deeper references

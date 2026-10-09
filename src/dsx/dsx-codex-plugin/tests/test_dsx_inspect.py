@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import unittest
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from dsx_inspect import Inspector, health_summary
@@ -60,6 +61,8 @@ class InspectionTests(unittest.TestCase):
         self.assertTrue(report["complete"])
         self.assertEqual(report["data"]["currentErrorCount"], 0)
         self.assertIsNone(report["data"]["selected"])
+        self.assertNotIn("machineHealth", report["data"]["bySite"][0])
+        self.assertIn("1 machine (1 Ready)", report["guidance"]["liveSummary"])
         self.assertEqual([c[0] for c in fixture.calls], ["site", "machine", "instance"])
 
     def test_partial_empty_inventory_does_not_establish_no_failures(self):
@@ -67,7 +70,13 @@ class InspectionTests(unittest.TestCase):
         fixture.partial.add("machine")
         report = self.run_topic(fixture, "failures")
         self.assertFalse(report["complete"])
+        self.assertNotIn("liveSummary", report["guidance"])
         self.assertFalse(next(c for c in report["coverage"] if c["path"] == "machine")["complete"])
+
+    def test_missing_resource_state_does_not_produce_a_no_failure_summary(self):
+        report = self.run_topic(Fixture(machine=[machine(1, status=None)], instance=[]), "failures")
+        self.assertEqual(report["data"]["machineStatus"], {"unknown": 1})
+        self.assertNotIn("liveSummary", report["guidance"])
 
     def test_failure_selects_one_resource_and_keeps_failed_diagnostic_coverage(self):
         fixture = Fixture(machine=[machine(1, status="Error"), machine(2, status="Error")],
@@ -76,6 +85,7 @@ class InspectionTests(unittest.TestCase):
         self.assertFalse(report["complete"])
         self.assertEqual(report["data"]["currentErrorCount"], 2)
         self.assertEqual(report["data"]["selected"]["resource"]["id"], "machine-1")
+        self.assertIsNone(report["data"]["selected"]["recordedErrorTransitions"])
         self.assertEqual(len(fixture.calls), 4)
         self.assertEqual(report["coverage"][-1]["error"], "HTTP 403")
 
@@ -91,6 +101,15 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(report["data"]["selected"]["latestRecordedStage"]["status"], "Initializing")
         rows[-1]["status"] = "Ready"
         self.assertEqual(self.run_topic(fixture, "bringup")["data"]["selected"]["resource"]["id"], "machine-2")
+
+    def test_history_error_transitions_do_not_count_current_health_alerts(self):
+        fixture = Fixture(machine=[machine(1)], **{"machine/machine-1/status-history": [
+            {"status": "Error", "created": "2026-10-01T00:00:00Z"},
+            {"status": "Ready", "created": "2026-10-01T00:01:00Z"},
+            {"status": "Error", "created": "2026-10-01T00:02:00Z"}]})
+        selected = self.run_topic(fixture, "bringup")["data"]["selected"]
+        self.assertEqual(selected["recordedErrorTransitions"], 2)
+        self.assertEqual(selected["health"]["machinesWithAlerts"], 0)
 
     def test_tenant_identity_is_not_account_id_and_unallocated_accounts_survive(self):
         fixture = Fixture(**{"tenant/account": [{"id": "account-a", "tenantId": "tenant-a", "tenantOrg": "OrgA"},
@@ -138,12 +157,36 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(data["matchedRegistrationCount"], 1)
         self.assertEqual(data["discoveredWithoutMatchedRegistration"], 1)
         self.assertEqual(fixture.calls[-1], ("expected-machine", {"siteId": "site-a"}, True))
+        self.assertNotIn("registeredMachines", data)
+        self.assertEqual(data["exceptions"]["rows"][0]["serial"], "S3")
+
+    def test_inspection_keeps_observed_scope_without_inventing_hardware_labels(self):
+        fixture = Fixture()
+        fixture.observation = lambda: {"observedAt": "2026-10-09T00:00:00Z",
+                                       "target": {"organization": "test-org"}, "presentation": {},
+                                       "hardwareBasis": "saved operator declaration; unknown for unlisted sites"}
+        report = self.run_topic(fixture, "health")
+        self.assertEqual(report["observation"]["target"]["organization"], "test-org")
+        self.assertEqual(report["observation"]["observedAt"], "2026-10-09T00:00:00Z")
+        self.assertNotIn("hardware", report["sites"][0])
+        self.assertNotIn("hardwareBasis", report["observation"])
 
     def test_missing_health_and_undated_empty_alerts_are_not_fresh_health(self):
         result = health_summary([machine(1, health=None), machine(2, health={}), machine(3, health={"alerts": []})])
         self.assertEqual(result["missingHealth"], 2)
         self.assertEqual(result["healthWithoutTimestamp"], 1)
         self.assertEqual(result["machinesWithAlerts"], 0)
+
+    def test_maintenance_keeps_occupied_and_unresolved_workload_relationships(self):
+        fixture = Fixture(machine=[machine(1, instanceId="i1", status="InUse"),
+                                   machine(2, instanceId="i2", status="InUse"), machine(3)],
+                          instance=[{"id": "i1", "name": "worker", "machineId": "machine-1",
+                                     "tenantId": "tenant-a", "siteId": "site-a", "status": "Ready"}],
+                          **{"tenant/account": [{"tenantId": "tenant-a", "tenantOrg": "org-a"}]})
+        data = self.run_topic(fixture, "maintenance")["data"]
+        self.assertEqual(data["occupiedMachineCount"], 2)
+        self.assertEqual(data["hostedInstances"]["rows"][0]["tenant"], "org-a")
+        self.assertEqual(data["machinesWithUnresolvedInstance"]["rows"][0]["id"], "machine-2")
 
     def test_service_projection_retains_quota_pools_and_vm_conditions(self):
         fixtures = {"tenant-mgmt": [{"org_id": "a", "enabled": False, "max_instance_grant": [
@@ -176,10 +219,20 @@ class InspectionTests(unittest.TestCase):
         with self.assertRaises(ReadError):
             self.run_topic(fixture, "health", site="A")
 
-    def test_all_topics_have_real_local_guidance_references(self):
+    def test_all_topics_supply_public_documentation_without_local_citations(self):
+        guides = json.loads((Path(__file__).parents[1] / "skills/nico/references/inspection-guides.json").read_text())
+        for topic, guide in guides.items():
+            with self.subTest(topic=topic):
+                self.assertTrue(guide["references"])
+                for ref in guide["references"]:
+                    url = urlsplit(ref)
+                    self.assertEqual((url.scheme, url.netloc), ("https", "docs.nvidia.com"))
+                    self.assertFalse(url.path.endswith((".md", ".yaml", ".json")), ref)
         report = self.run_topic(Fixture(), "health")
-        for ref in report["guidance"]["references"]:
-            self.assertTrue(Path(ref).is_file(), ref)
+        self.assertEqual(report["guidance"]["references"], guides["health"]["references"])
+        self.assertIsInstance(report["guidance"]["workflow"], list)
+        self.assertTrue(all(isinstance(step, str) and step for step in report["guidance"]["workflow"]))
+        self.assertNotIn("interpretation", report["guidance"])
         self.assertNotIn("credentials", json.dumps(report["observation"]))
 
     def test_current_totals_keep_machines_instances_and_types_separate(self):

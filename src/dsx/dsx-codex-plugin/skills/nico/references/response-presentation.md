@@ -7,18 +7,42 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Ordinary questions
 
-Lead with the live finding. Use compact inventory tables, then a short product
-workflow and a source link. Keep ordinary prose to 150–180 words; an explicitly
-requested deep dive can use 350. Preserve requested facts and material limits.
-Use names, not repeated IDs. Omit helper mechanics, read transcripts, completion
-preambles, unrequested API/RPC details, and recaps repeating the table.
+Start directly with concise bullets answering the main question. For combined how-to/inventory
+questions, explain the workflow before the data. Usually 3–5 short bullets suffice;
+use at most 180 prose words, or 350 for an explicitly requested deep dive.
+Link public documentation inline in a relevant answer bullet.
+
+Finish with **Live data**: only the requested results, in brief bullets or a compact
+table. Preserve requested rows, relationships and facts; aggregate large healthy
+groups where individual rows were not requested. Use names instead of long IDs.
+Keep observation times, pagination and query details in evidence unless requested.
+No separate Limitations, Notes, Sources or recap sections. If a missing fact or
+failed read changes the conclusion, qualify that bullet or data cell once.
+Omit generic disclaimers, helper mechanics, completion preambles and repeated data.
+Evidence-processing rules are internal checks, not product workflow steps to teach.
+Do not narrate successful coverage, unknown hardware provenance, or registry/credential
+mechanics unless the user asks about them or they change the answer. Keep live facts
+in Live data; stop after its last requested fact without a recap or qualification paragraph.
 
 Use the loaded skill's documented `nico_read.py inspect TOPIC` with the selected
-connection. Its returned workflow is sufficient for the ordinary explanation.
+connection. Use its returned workflow bullets for the ordinary explanation,
+preserving their meaning and adding the supplied public documentation link.
 Read it once, then answer; one focused follow-up is justified only for a requested
 fact absent from the report or an actual failure. Do not repeat successful reads
 for formatting, search for the supplied plugin path, inspect CLI help/source, or
 load unrelated skills/services. Stdout is sufficient evidence; no file is required.
+An ordinary how-to question does not require a reference read before the inspection.
+
+Ordinary answer layout (blank line before each list or table):
+
+```text
+- Answer/workflow point with an inline public documentation link.
+- Next answer/workflow point.
+
+**Live data**
+
+- Requested result, or a compact table when several rows are needed.
+```
 
 ## Complete requested live inspection
 
@@ -36,9 +60,9 @@ No dashboard links, frontend discovery, route checking or JavaScript inspection.
 ## Booth conversations
 
 Reuse prepared access; questions do not start connection repair, installation or
-provisioning. Report failures without trying setup. Keep declared virtual/simulated
-hardware labels beside site counts; missing labels mean unknown, not physical.
-Use the returned observation time. Never expose credentials or raw connection files.
+provisioning. Report failures without trying setup. Include declared virtual/simulated
+hardware labels where relevant; missing labels never establish physical hardware.
+Use returned timestamps when time is requested. Never expose credentials or raw connection files.
 
 ## Ground how-to guidance in the connected stack
 
@@ -56,6 +80,10 @@ and recorded filters/pagination. Do not execute examples or repeat writes.
 
 ## Sources
 
-Use a clickable Markdown source link: `[label](/absolute/path)` for local files,
-`[label](https://...)` for supplied official docs. No `file://` or relative links.
-Do not load a reference only to cite a source already supplied by the report.
+Use descriptive Markdown links to the supplied public documentation HTTPS URLs.
+Local skill/reference files are agent instructions, not user-facing citations.
+Do not invent public equivalents of local filenames or link schemas as how-to docs.
+Place links in the main answer before Live data. Cite general architecture as
+context only, not as documentation of a product-specific API contract.
+Use the supplied URLs directly; no extra read or web lookup just to add a citation.
+Requested artifact handoffs may link their actual files separately.
