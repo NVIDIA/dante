@@ -1,5 +1,10 @@
 # Launch Layer on SP15: reviewer handoff
 
+For an existing modeled-DPU tenant, see the opt-in
+[DPU profile corrections](dpu-profile/README.md): guest CUDN MTU 1500, reserved
+VF pools and OVN management-device count. These do not replace the software
+SDN defaults or bootstrap a new paired DPU deployment.
+
 ## September 16 rebuild checkpoint
 
 Current development uses DANTE's shared `dev` branch. The SP15 rebuild sources
