@@ -33,7 +33,9 @@ duplicate `$nico*` skills. Saved REST connections are user state and remain usab
 For a separate desktop using Nemotron or another custom model provider while
 keeping normal Codex/Astra available, use the
 [desktop launcher](docs/codex-desktop.md). The script lives in `scripts/` and can
-also be copied on its own to a demo machine.
+also be copied on its own to a demo machine. From the complete plugin directory,
+`--dsx-connection NAME` preconfigures any custom model instance with an independent
+copy of a saved DSX connection and selects its default for future tasks.
 
 Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
 Codex. Select a question to preview it, then ask it in the current conversation;
