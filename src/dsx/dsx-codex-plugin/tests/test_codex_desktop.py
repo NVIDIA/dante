@@ -75,6 +75,22 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.normal.read_text(), self.original)
         self.assertFalse(self.state.exists())
 
+    def test_demo_workspace_prepares_on_every_launch_and_is_opened(self):
+        self.assertEqual(self.create('demo', '--no-auth'), 0)
+        root = self.state / 'demo'
+        workspace = self.home / 'question workspace'
+        with patch.object(desktop, 'prepare_dsx_demo', return_value=workspace) as prepare:
+            self.assertEqual(self.invoke('custom', 'demo', '--state-dir', str(self.state), '--prepare-only',
+                                         '--dsx-demo-workspace', str(workspace)), 0)
+            self.assertEqual(self.invoke('custom', 'demo', '--state-dir', str(self.state), '--prepare-only'), 0)
+            self.assertEqual(prepare.call_count, 2)
+            prepare.assert_called_with(root / 'codex', workspace, None)
+        self.assertEqual(json.loads((root / 'backend.json').read_text())['dsx_demo_workspace'], str(workspace))
+        for platform, app in [('linux', '/app'), ('darwin', '/Applications/Codex.app')]:
+            with patch.object(desktop.sys, 'platform', platform):
+                command, _ = desktop.launch_command(Path(app), root, workspace)
+            self.assertEqual(command[-2:], ['--open-project', str(workspace)])
+
     def connection_source(self):
         profile = {"rest": {"base_url": "http://127.0.0.1:18388", "org": "demo"},
                    "auth": {"type": "token_command", "command": ["/test/token-source"]},

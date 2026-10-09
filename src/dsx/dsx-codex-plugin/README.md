@@ -37,18 +37,15 @@ also be copied on its own to a demo machine. From the complete plugin directory,
 `--dsx-connection NAME` preconfigures any custom model instance with an independent
 copy of a saved DSX connection and selects its default for future tasks.
 
-Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
-Codex. Select a question to preview it, then ask it in the current conversation;
-the host may request confirmation. The same picker can start or resume the existing
-`$nico-onboarding` guide and list allocated tenant instances with **Undo onboarding**.
-It preserves the ordered workflow and authorization checks.
-The active connection appears at the top with a selector for saved connections.
-Changing it scopes the picker's next requests without changing your saved default.
-Each question has one **Show me the REST API calls** button that submits the original
-question plus a request for a short Bash/curl demonstration of the answer's actual
-calls, with placeholder authentication. No prior answer is required.
-Connection/site selection is shared with the other skills. Direct product questions
-and direct onboarding invocations continue to use their existing skills.
+Use `$dsx-demo` in a prepared demo workspace to display the ten-question picker
+immediately, with no model tool call to generate the page or look up connections.
+The installer includes `launch-codex.sh`; custom model instances can enable the
+same workspace with `--dsx-demo`. Each launch prepares the HTML and saved
+connection choices before Codex starts.
+Select a question to preview it, then **Ask this question** in the current
+conversation; the host may request confirmation. The **Active connection** selector
+changes the next request without changing the saved default. Relaunch to refresh
+its choices. Direct product questions and onboarding use their existing skills.
 
 The catalog, template, and helpers are bundled, so the installed plugin needs no
 demo repository or local server. The [question evaluation suite](evals/README.md)
@@ -234,8 +231,8 @@ calls, while Codex controls the display of its built-in tool activity. See
 
 ## Reset and repeat onboarding
 
-Ask “Use `$nico-onboarding-undo` to let me choose an instance to release,” or
-choose **Undo onboarding** in the demo picker. It lists live allocated tenant
+Ask “Use `$nico-onboarding-undo` to let me choose an instance to release.”
+It lists live allocated tenant
 Instances with tenant, Site, status, and Machine, then lets you select one for
 termination. It works without an onboarding journal. Opening the list does not
 authorize deletion; a concrete release selection can supply that authorization.

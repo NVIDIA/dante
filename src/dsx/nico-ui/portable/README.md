@@ -61,10 +61,34 @@ The installer reads the same **`demo.env`**, including `CODEX_HOME`,
 `DSX_CODEX_BIN`, and `NICO_PYTHON`. For an external config, run
 `bash install-codex-plugin.sh /path/to/demo.env`.
 
-Start a **new Codex task**, use `$nico-connect` to set up your deployment, then
-`$dsx-demo` to open the demo picker. The installer keeps the plugin under
-`~/.codex` (or `CODEX_HOME`); it works after you delete the extracted bundle.
-Run the installer again from a newer zip to update it.
+If this computer already has a saved connection, set
+`DSX_CODEX_CONNECTION='station'` (or its name) in **demo.env**. The installer copies
+that profile into this Codex profile and selects it; existing credential sources
+stay in place. On a new computer, use `$nico-connect` once to save a connection.
+
+Then launch the demo:
+
+```bash
+bash launch-codex.sh
+```
+
+In the opened demo workspace, use **`$dsx-demo`**. The launcher prepares the ten
+questions and connection selector before the model runs. Displaying the picker
+requires no connection lookup or HTML-generation tool call. It has one **Ask this
+question** action; onboarding and REST follow-up controls have been removed.
+The launch command refreshes saved choices each time. Keep using this workspace
+for the demo; other workspaces do not have its prepared page reference.
+
+The default workspace is `CODEX_HOME/dsx-demo/workspace`. Set
+`DSX_CODEX_WORKSPACE` to choose another location, or `DSX_CODEX_APP` if the desktop
+is not found automatically. The demo gets its own desktop window and app data,
+using the model already configured in `CODEX_HOME`. A Qwen profile works the same
+way: set `CODEX_HOME` to that profile. No model server is installed or started.
+
+Keep the extracted bundle for these launchers. The installed plugin, saved profile,
+and prepared workspace remain usable independently. Rerun the installer from a
+newer zip to update, then launch again. `bash launch-codex.sh --prepare-only`
+refreshes the picker without opening a window.
 
 ## Build a fresh zip
 

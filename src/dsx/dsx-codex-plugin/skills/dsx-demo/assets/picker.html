@@ -17,15 +17,8 @@ SPDX-License-Identifier: Apache-2.0
       </label>
       <div class="text-small text-muted" data-scope aria-live="polite"></div>
     </div>
-    <div class="viz-row" aria-label="Demo paths">
-      <button class="btn" type="button" data-view="questions" aria-pressed="true">Explore DSX questions</button>
-      <button class="btn" type="button" data-view="onboarding" aria-pressed="false">Guided onboarding</button>
-    </div>
     <section data-panel="questions" aria-label="DSX questions">
       <div class="demo-choices" data-questions></div>
-    </section>
-    <section data-panel="onboarding" aria-label="Guided onboarding" hidden>
-      <div class="viz-row" data-onboarding></div>
     </section>
     <div class="demo-layout" data-selection hidden>
       <div class="demo-preview" data-preview aria-live="polite"></div>
@@ -35,7 +28,6 @@ SPDX-License-Identifier: Apache-2.0
       </details>
       <div class="viz-row">
         <button class="btn btn-primary" type="button" data-send>Ask this question</button>
-        <button class="btn" type="button" data-followup hidden></button>
       </div>
     </div>
     <div class="text-small" data-status role="status" aria-live="polite"></div>
@@ -48,11 +40,9 @@ SPDX-License-Identifier: Apache-2.0
   const data = JSON.parse(root.querySelector('[data-catalog]').textContent);
   const find = selector => root.querySelector(selector);
   const send = find('[data-send]');
-  const followup = find('[data-followup]');
   const connection = find('[data-connection]');
   const status = find('[data-status]');
   let current = data;
-  let view = data.view;
   let selected = null;
   let busy = false;
   const available = () => typeof window.openai?.sendFollowUpMessage === 'function';
@@ -67,11 +57,11 @@ SPDX-License-Identifier: Apache-2.0
   function updateControls() {
     root.querySelectorAll('button, select').forEach(control => { control.disabled = busy; });
     connection.disabled = busy || !data.connections.length;
-    send.disabled = followup.disabled = busy || !available() || !connection.value;
+    send.disabled = busy || !available() || !connection.value;
   }
 
   function selectionStatus() {
-    if (!data.connections.length) return 'No saved connections. Use $nico-connect to add one, then reopen the picker.';
+    if (!data.connections.length) return 'No saved connections. Use $nico-connect to add one, then relaunch the demo.';
     if (!connection.value) return 'Choose a connection to continue.';
     return available() ? '' : 'Automatic sending is unavailable here. Copy the full request into Codex.';
   }
@@ -87,15 +77,12 @@ SPDX-License-Identifier: Apache-2.0
     return item;
   }
 
-  function select(item, kind) {
-    selected = { ...item, kind };
+  function select(item) {
+    selected = item;
     root.querySelectorAll('[data-choice]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === item.id)));
     find('[data-selection]').hidden = false;
     find('[data-preview]').textContent = item.question || item.label;
     find('[data-request]').textContent = item.prompt;
-    send.textContent = kind === 'onboarding' ? item.label : 'Ask this question';
-    followup.hidden = kind !== 'question' || !item.followups?.length;
-    followup.textContent = item.followups?.[0]?.label || '';
     updateControls();
     status.textContent = selectionStatus();
   }
@@ -114,28 +101,16 @@ SPDX-License-Identifier: Apache-2.0
       find('[data-questions]').appendChild(group);
       groups.set(item.group, choices);
     }
-    groups.get(item.group).appendChild(button(item.label, item.id, () => select(current.questions.find(q => q.id === item.id), 'question')));
+    groups.get(item.group).appendChild(button(item.label, item.id, () => select(current.questions.find(q => q.id === item.id))));
   });
-  data.onboarding.forEach(item => {
-    find('[data-onboarding]').appendChild(button(item.label, item.id, () => select(current.onboarding.find(action => action.id === item.id), 'onboarding')));
-  });
-
-  function show(nextView) {
-    view = nextView;
-    root.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-    root.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== view; });
-    select(view === 'onboarding' ? current.onboarding[0] : current.questions[0], view === 'onboarding' ? 'onboarding' : 'question');
-  }
   function switchConnection() {
     current = data.connections.find(target => target.name === connection.value) || data;
     find('[data-scope]').textContent = connection.value ? current.scope : 'No active connection';
     if (selected) {
-      const choices = selected.kind === 'onboarding' ? current.onboarding : current.questions;
-      select(choices.find(item => item.id === selected.id), selected.kind);
+      select(current.questions.find(item => item.id === selected.id));
     }
   }
   connection.addEventListener('change', switchConnection);
-  root.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
   async function submit(request) {
     if (busy || !request || !available() || !connection.value) return;
     busy = true;
@@ -153,8 +128,7 @@ SPDX-License-Identifier: Apache-2.0
     }
   }
   send.addEventListener('click', () => submit(selected));
-  followup.addEventListener('click', () => submit(selected?.followups?.[0]));
   switchConnection();
-  show(data.view);
+  select(current.questions[0]);
 })();
 </script>

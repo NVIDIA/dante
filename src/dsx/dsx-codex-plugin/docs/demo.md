@@ -12,13 +12,14 @@ the full Dante Guided onboarding sequence for the longer walkthrough; a short
 demonstration can explicitly request an instance using an existing foundation.
 Do not introduce a scenario menu into a bare `$nico-onboarding` invocation.
 
-## Choose the demo path
+## Open the question picker
 
-Invoke `$dsx-demo` for the in-conversation question picker and onboarding choices.
-The question catalog lives in the installed plugin. Question submissions preserve
-selected scope and use prepared read-only access. Selecting onboarding hands off
-to the existing ordered guide; the menu itself does not authorize provisioning.
-A direct `$nico-onboarding` invocation still begins at Step 1 without a menu.
+Run `bash launch-codex.sh` from the demo installer directory, then use `$dsx-demo`
+in the opened workspace. Setup and launch prepare the page before inference;
+showing it requires no model tool call. For a custom model desktop, enable
+`--dsx-demo` once in the [desktop launcher](codex-desktop.md).
+Question submissions preserve selected scope and use prepared read-only access.
+A direct `$nico-onboarding` invocation begins the separate guide at Step 1.
 
 Ordinary question requests carry the same concise-answer contract in the picker
 and benchmark: up to 180 words of prose plus necessary inventory tables (350 for
@@ -31,14 +32,7 @@ saved default, or sole saved connection. Switch it to target another saved
 deployment; this changes the picker's requests without saving a new default.
 When several connections have no default, choose one before sending. A selected
 site remains tied to its original connection; other connections start at all sites.
-Reopen the picker after adding or removing saved connections to refresh the list.
-
-Click **Show me the REST API calls** to submit the selected question plus a request
-for REST commands. It works as the first request: Codex answers the question,
-performs its requested inspection, and includes a simple Bash/curl demonstration
-of the calls used, with placeholder authentication and brief comments. The example
-commands are not executed separately. Identify documentation-only steps explicitly
-without inventing service calls.
+Relaunch Codex after adding or removing saved connections to refresh the list.
 
 Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
 and the [review rubric](../evals/review-rubric.md) for answer quality. CLI execution,
@@ -254,7 +248,7 @@ Diffs discard timestamp-only resource changes and do not compare raw response da
 
 ## Between demonstrations
 
-Use `$nico-onboarding-undo` or the demo picker’s **Undo onboarding** to list live
+Use `$nico-onboarding-undo` to list live
 allocated tenant instances and select one to release. This needs no saved run.
 Explain that the selection authorizes termination of that exact Instance while
 retaining its tenant capacity, networking, OS, fabric and Machine/type associations.

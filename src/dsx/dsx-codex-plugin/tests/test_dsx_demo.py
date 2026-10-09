@@ -25,12 +25,11 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         self.suite = demo.read_questions(ROOT / demo.CATALOG)
 
-    def test_catalog_contains_one_rest_followup_per_question(self):
+    def test_picker_preserves_all_ten_benchmark_questions(self):
         self.assertEqual(10, len(self.suite["questions"]))
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
         for original, item in zip(self.suite["questions"], data["questions"]):
-            self.assertEqual(1, len(item["followups"]))
-            self.assertEqual("Show me the REST API calls", item["followups"][0]["label"])
+            self.assertNotIn("followups", item)
             self.assertEqual(original["question"], item["question"])
             self.assertTrue(item["prompt"].endswith("\n\n" + original["question"]))
             self.assertIn("Use saved connection fixture-lab.", item["prompt"])
@@ -38,13 +37,8 @@ class DemoTests(unittest.TestCase):
             expected_skills = ["$" + name for name in demo.question_skills(original)]
             for skill in expected_skills:
                 self.assertIn(skill, item["prompt"])
-            for followup, rendered in zip(original.get("followups", []), item["followups"]):
-                self.assertTrue(rendered["prompt"].endswith("\n\n" + followup))
-                self.assertEqual(item["prompt"] + "\n\n" + self.suite["followup"]["question"],
-                                 rendered["prompt"])
-                self.assertIn("Use saved connection fixture-lab.", rendered["prompt"])
-                for skill in expected_skills:
-                    self.assertIn(skill, rendered["prompt"])
+            self.assertEqual(demo.question_prompt(original, "fixture-lab", "fixture-site"),
+                             item["prompt"])
 
     def test_product_skill_routing_is_minimal_and_specific(self):
         cases = [
@@ -116,27 +110,14 @@ class DemoTests(unittest.TestCase):
     def test_switching_scopes_all_requests_and_does_not_carry_site(self):
         data = self.payload(demo.render_picker(self.suite, "a", "site-a", connections=["a", "b"]))
         for target in data["connections"]:
-            for item in target["questions"] + target["onboarding"]:
-                requests = [item] + item.get("followups", [])
-                for request in requests:
-                    self.assertIn(f"Use saved connection {target['name']}.", request["prompt"])
-                    if target["name"] == "a":
-                        self.assertIn("NICo site scope: site-a.", request["prompt"])
-                    else:
-                        self.assertNotIn("site-a", request["prompt"])
-                        self.assertIn("NICo scope is connection-wide.", request["prompt"])
-
-    def test_onboarding_routes_to_existing_skill_without_question_scope(self):
-        data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
-        self.assertEqual(["start", "resume", "undo"], [item["id"] for item in data["onboarding"]])
-        for item in data["onboarding"]:
-            self.assertIn("$nico-onboarding", item["prompt"])
-            self.assertIn("fixture-site", item["prompt"])
-            self.assertNotIn(demo.QUESTION_SCOPE, item["prompt"])
-            self.assertIn("does not authorize new infrastructure changes", item["prompt"])
-        undo = data["onboarding"][-1]
-        self.assertIn("$nico-onboarding-undo", undo["prompt"])
-        self.assertIn(str(ROOT / "skills/nico-onboarding-undo/SKILL.md"), undo["prompt"])
+            self.assertNotIn("onboarding", target)
+            for request in target["questions"]:
+                self.assertIn(f"Use saved connection {target['name']}.", request["prompt"])
+                if target["name"] == "a":
+                    self.assertIn("NICo site scope: site-a.", request["prompt"])
+                else:
+                    self.assertNotIn("site-a", request["prompt"])
+                    self.assertIn("NICo scope is connection-wide.", request["prompt"])
 
     def test_embedded_catalog_cannot_terminate_its_script(self):
         attack = '</script><script>window.injected=true</script>&<img src=x>'
@@ -204,6 +185,30 @@ class DemoTests(unittest.TestCase):
                                  "--output", str(ROOT / "forbidden.html")], text=True, capture_output=True)
         self.assertEqual(2, result.returncode)
         self.assertFalse((ROOT / "forbidden.html").exists())
+
+    def test_workspace_is_ready_before_inference_and_refresh_preserves_instructions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / 'demo workspace'
+            workspace.mkdir()
+            instructions = workspace / 'AGENTS.md'
+            instructions.write_text('Keep existing user instructions.\n')
+            registry = Path(directory) / 'connections.json'
+            registry.write_text(json.dumps({'version': 1, 'default': 'a', 'connections': {
+                'a': {'auth': {'command': ['must-not-run'], 'private': 'never-embed'}}, 'b': {}}}))
+            before = registry.read_bytes()
+            demo.prepare_workspace(workspace, registry)
+            html = workspace / 'dsx-demo-picker.html'
+            self.assertEqual('a', self.payload(html.read_text())['connection'])
+            self.assertNotIn('never-embed', html.read_text())
+            self.assertNotIn('must-not-run', html.read_text())
+            self.assertIn(f'::codex-inline-vis{{path="{html}"}}', instructions.read_text())
+            self.assertTrue(instructions.read_text().startswith('Keep existing user instructions.\n'))
+            self.assertEqual(before, registry.read_bytes())
+            registry.write_text(json.dumps({'version': 1, 'default': 'b', 'connections': {'b': {}}}))
+            demo.prepare_workspace(workspace, registry)
+            self.assertEqual(['b'], [x['name'] for x in self.payload(html.read_text())['connections']])
+            self.assertEqual(1, instructions.read_text().count('<!-- dsx-demo:begin -->'))
+            self.assertEqual(html.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

@@ -35,34 +35,27 @@ const { chromium } = require('playwright');
       await page.setContent('<style>body{font:16px system-ui;margin:16px}.viz-row{display:flex;flex-wrap:wrap;gap:8px}.btn{font:inherit;padding:8px 12px;white-space:normal}h3{font-size:16px}button[aria-pressed=true]{outline:2px solid currentColor}</style>' + html);
     }
     await mount();
+    assert.equal(await page.locator('[data-followup], [data-view], [data-onboarding]').count(), 0);
     assert.equal(await page.evaluate(() => window.calls.length), 0);
     assert.equal(await page.locator('[data-connection]').inputValue(), 'fixture-lab');
     assert.equal(await page.locator('[data-connection] option').count(), 2);
     for (const q of catalog.questions) {
       await page.locator(`[data-choice="${q.id}"]`).click();
       assert.equal(await page.locator('[data-preview]').innerText(), q.question);
-      // The REST button must work before the question has been submitted.
-      assert.equal(await page.locator('[data-followup]:visible').count(), 1);
-      assert.equal(await page.locator('[data-followup]').innerText(), 'Show me the REST API calls');
       const before = await page.evaluate(() => window.calls.length);
-      await page.locator('[data-followup]').click();
-      await page.waitForFunction(n => window.calls.length === n + 1, before);
-      let sent = await page.evaluate(() => window.calls.at(-1));
-      assert.equal(sent.prompt, q.followups[0].prompt);
-      assert.ok(sent.prompt.startsWith(q.prompt + '\n\n'));
-      assert.ok(sent.prompt.slice(q.prompt.length).includes('curl'));
       await page.locator('[data-send]').click();
-      await page.waitForFunction(n => window.calls.length === n + 2, before);
-      sent = await page.evaluate(() => window.calls.at(-1));
+      await page.waitForFunction(n => window.calls.length === n + 1, before);
+      const sent = await page.evaluate(() => window.calls.at(-1));
+      assert.equal(sent.prompt, q.prompt);
       assert.ok(sent.prompt.endsWith('\n\n' + q.question));
       assert.ok(sent.prompt.includes('Use saved connection fixture-lab.'));
       assert.ok(sent.prompt.includes('NICo site scope: fixture-site.'));
     }
-    assert.equal(await page.evaluate(() => window.calls.length), 20);
+    assert.equal(await page.evaluate(() => window.calls.length), 10);
     await page.locator('[data-connection]').selectOption('other-lab');
-    assert.equal(await page.evaluate(() => window.calls.length), 20);
+    assert.equal(await page.evaluate(() => window.calls.length), 10);
     assert.equal(await page.locator('[data-preview]').innerText(), catalog.questions.at(-1).question);
-    await page.locator('[data-followup]').click();
+    await page.locator('[data-send]').click();
     let sent = await page.evaluate(() => window.calls.at(-1));
     assert.ok(sent.prompt.includes('Use saved connection other-lab.'));
     assert.ok(!sent.prompt.includes('fixture-site'));
@@ -70,21 +63,8 @@ const { chromium } = require('playwright');
     await page.locator('[data-send]').click();
     sent = await page.evaluate(() => window.calls.at(-1));
     assert.ok(sent.prompt.includes('Use saved connection other-lab.'));
-    await page.locator('[data-view="onboarding"]').click();
-    assert.ok(await page.locator('[data-connection]').isVisible());
-    assert.ok(await page.locator('[data-followup]').isHidden());
-    for (const id of ['start', 'resume', 'undo']) {
-      await page.locator(`[data-choice="${id}"]`).click();
-      await page.locator('[data-send]').click();
-      const sent = await page.evaluate(() => window.calls.at(-1));
-      assert.ok(sent.prompt.includes('$nico-onboarding'));
-      assert.ok(sent.prompt.includes('Use saved connection other-lab.'));
-      assert.ok(!sent.prompt.includes('fixture-site'));
-      assert.ok(sent.prompt.includes('does not authorize new infrastructure changes'));
-    }
     await page.locator('[data-connection]').selectOption('fixture-lab');
     assert.ok((await page.locator('[data-request]').textContent()).includes('fixture-site'));
-    await page.locator('[data-view="questions"]').click();
     await page.evaluate(() => {
       window.openai.sendFollowUpMessage = request => {
         window.calls.push(request);
@@ -95,7 +75,6 @@ const { chromium } = require('playwright');
     await page.locator('[data-send]').evaluate(button => { button.click(); button.click(); });
     assert.equal(await page.evaluate(() => window.calls.length), before + 1);
     assert.ok(await page.locator('[data-send]').isDisabled());
-    assert.ok(await page.locator('[data-followup]').isDisabled());
     assert.ok(await page.locator('[data-connection]').isDisabled());
     await page.evaluate(() => window.finishSend());
     await page.evaluate(() => { window.openai.sendFollowUpMessage = async () => { throw new Error('Cancelled'); }; });
@@ -104,7 +83,6 @@ const { chromium } = require('playwright');
     assert.ok(await page.locator('[data-send]').isEnabled());
     await mount(false);
     assert.ok(await page.locator('[data-send]').isDisabled());
-    assert.ok(await page.locator('[data-followup]').isDisabled());
     assert.ok((await page.locator('[data-status]').innerText()).includes('Copy the full request'));
     await mount();
     for (const width of [320, 360, 736]) {
@@ -121,7 +99,6 @@ const { chromium } = require('playwright');
       await mount(true, fs.readFileSync(fragmentPath, 'utf8'));
       assert.equal(await page.locator('[data-connection]').inputValue(), '');
       assert.ok(await page.locator('[data-send]').isDisabled());
-      assert.ok(await page.locator('[data-followup]').isDisabled());
       if (names.length) {
         await page.locator('[data-connection]').selectOption('other-lab');
         assert.ok(await page.locator('[data-send]').isEnabled());
@@ -134,7 +111,7 @@ const { chromium } = require('playwright');
       }
     }
     assert.deepEqual(errors, []);
-    console.log('PASS: connection selection/switching, 10 questions and REST follow-ups, onboarding, duplicate click, cancellation, missing bridge, empty/ambiguous registry, responsive layout.');
+    console.log('PASS: connection selection/switching, 10 unchanged benchmark questions, duplicate click, cancellation, missing bridge, empty/ambiguous registry, responsive layout.');
   } finally {
     await browser.close();
   }

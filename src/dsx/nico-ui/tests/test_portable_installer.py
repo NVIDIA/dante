@@ -59,7 +59,8 @@ class CodexInstallerTests(unittest.TestCase):
         self.profile.mkdir()
         self.config = self.profile / "config.toml"
         self.config.write_text('model = "demo-preserve-this-setting"\n')
-        self.env = {**os.environ, "CODEX_HOME": str(self.profile), "DSX_CODEX_BIN": CODEX}
+        self.env = {**os.environ, "CODEX_HOME": str(self.profile), "DSX_CODEX_BIN": CODEX,
+                    "XDG_CONFIG_HOME": str(self.root / 'config')}
         with zipfile.ZipFile(self.archive) as archive:
             archive.extractall(self.root / "extracted")
         self.bundle = self.root / "extracted/dsx-demo"
@@ -116,6 +117,35 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertIn("different 'dsx-demo' marketplace", result.stderr)
         self.assertFalse((self.profile / "dsx-demo").exists())
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_zip_prepares_selected_connection_and_launch_refreshes_without_model(self):
+        source = self.root / 'saved-connections.json'
+        profile = {'rest': {'base_url': 'http://127.0.0.1:18388', 'org': 'demo'},
+                   'auth': {'type': 'token_command', 'command': ['/never-run-this']}}
+        source.write_text(json.dumps({'version': 1, 'default': 'other', 'connections': {'station': profile}}))
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('DSX_CODEX_CONNECTION=station\nDSX_CODEX_CONNECTIONS_FILE=' + shlex.quote(str(source)) + '\n')
+        self.install()
+        workspace = self.profile / 'dsx-demo/workspace'
+        page = workspace / 'dsx-demo-picker.html'
+        import re
+        def payload():
+            return json.loads(re.search(r'data-catalog>(.*?)</script>', page.read_text(), re.S)[1])
+        self.assertEqual(payload()['connection'], 'station')
+        self.assertEqual(len(payload()['questions']), 10)
+        self.assertNotIn('/never-run-this', page.read_text())
+        self.assertIn(f'::codex-inline-vis{{path="{page}"}}', (workspace / 'AGENTS.md').read_text())
+        self.assertIn(str(self.profile / 'dsx-demo/connections.json'), self.config.read_text())
+        registry = self.profile / 'dsx-demo/connections.json'
+        saved = json.loads(registry.read_text())
+        saved['connections']['new-lab'] = profile
+        registry.write_text(json.dumps(saved))
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([item['name'] for item in payload()['connections']], ['new-lab', 'station'])
+        self.assertNotIn('onboarding', payload())
+        self.assertTrue(all('followups' not in item for item in payload()['questions']))
 
     def test_existing_plugin_from_another_marketplace_is_preserved(self):
         source = self.root / "existing marketplace"

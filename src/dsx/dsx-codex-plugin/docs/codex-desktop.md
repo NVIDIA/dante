@@ -250,3 +250,27 @@ Run the offline launcher tests from the plugin root:
 ```sh
 python3 -m unittest discover -s tests -p test_codex_desktop.py -v
 ```
+
+## Prepare the question picker before launch
+
+For an instance that already has the DSX plugin installed, enable its demo
+workspace once:
+
+```bash
+python3 scripts/codex_desktop.py custom qwen-station --dsx-demo
+```
+
+Subsequent `custom qwen-station` launches refresh the saved connection choices,
+prepare the complete HTML, and open that workspace automatically. Run `$dsx-demo`
+there to display it with no model tool call. The ten benchmark questions and
+connection selector remain; the REST follow-up and onboarding controls are gone.
+
+`--dsx-demo-workspace /absolute/path` chooses a different workspace and also enables
+preparation. Otherwise it uses the instance's `demo-workspace` directory.
+`--prepare-only` prepares the page without launching the desktop. Workspace
+`AGENTS.md` contains a managed block with the exact display reference; other
+instructions are preserved. The page embeds connection names and scoped requests,
+never profiles or credentials. Questions refer to the currently installed plugin.
+
+The portable demo installer bundles the same preparation. Edit its `demo.env`,
+install once, then use `bash launch-codex.sh`. No source checkout is needed.

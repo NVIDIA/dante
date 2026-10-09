@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -367,7 +368,41 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         enable_dsx_skill_routing(root)
     if profile is not None:
         settings = configure_dsx_connection(root, settings, args.dsx_connection, profile)
+    if args.dsx_demo or args.dsx_demo_workspace:
+        workspace = (args.dsx_demo_workspace or Path(settings.get('dsx_demo_workspace', root / 'demo-workspace'))).expanduser().resolve()
+        if settings.get('dsx_demo_workspace') != str(workspace):
+            settings = dict(settings, dsx_demo_workspace=str(workspace))
+            private_write(settings_path, json.dumps(settings, indent=2) + '\n')
+    if settings.get('dsx_demo_workspace'):
+        prepare_dsx_demo(codex_home, Path(settings['dsx_demo_workspace']), settings.get('dsx_connections_file'))
     return root, settings
+
+
+def prepare_dsx_demo(codex_home: Path, workspace: Path, registry=None, executable=None) -> Path:
+    """Use the enabled installed plugin, so prepared questions follow its version."""
+    executable = executable or shutil.which('codex')
+    if not executable:
+        raise LaunchError('Codex CLI is required to prepare the installed DSX demo')
+    env = {**os.environ, 'CODEX_HOME': str(codex_home)}
+    result = subprocess.run([executable, 'plugin', 'list', '--json'], env=env,
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise LaunchError('Cannot list installed plugins for this Codex instance')
+    entries = [item for item in json.loads(result.stdout).get('installed', [])
+               if item.get('name') == 'dsx-codex-plugin' and item.get('enabled')]
+    if len(entries) != 1:
+        raise LaunchError('Install and enable exactly one DSX plugin in this Codex instance first')
+    entry = entries[0]
+    cache = (codex_home / 'plugins/cache' / entry['marketplaceName'] / 'dsx-codex-plugin' / entry['version']).resolve()
+    if not cache.is_relative_to(codex_home.resolve() / 'plugins/cache'):
+        raise LaunchError('Unexpected installed plugin path')
+    command = [sys.executable, str(cache / 'scripts/dsx_demo.py'), '--prepare-workspace', str(workspace)]
+    if registry:
+        command += ['--connections-file', str(registry)]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise LaunchError('Could not prepare the DSX demo: ' + result.stderr.strip())
+    return workspace
 
 
 def find_app(explicit: str | None) -> Path:
@@ -385,7 +420,7 @@ def find_app(explicit: str | None) -> Path:
     raise LaunchError("Cannot find the desktop app; supply --app /absolute/path/to/app (not the Codex CLI)")
 
 
-def launch_command(app: Path, root: Path | None) -> tuple[list[str], dict]:
+def launch_command(app: Path, root: Path | None, workspace: Path | None = None) -> tuple[list[str], dict]:
     env = os.environ.copy()
     # A normal launch always uses the normal desktop data and ~/.codex, even if
     # this script was invoked from a custom instance's terminal.
@@ -402,6 +437,8 @@ def launch_command(app: Path, root: Path | None) -> tuple[list[str], dict]:
             custom_env["NICO_CONNECTIONS_FILE"] = settings["dsx_connections_file"]
     env.update(custom_env)
     arguments = [] if root is None else [f"--user-data-dir={root / 'app-data'}"]
+    if workspace:
+        arguments += ['--open-project', str(workspace)]
     if sys.platform == "darwin" and app.suffix == ".app":
         command = ["/usr/bin/open"]
         if root is not None:
@@ -447,6 +484,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--dsx-connection", help="Copy a saved DSX connection into this instance and select it as default")
         command.add_argument("--dsx-connections-file", type=Path,
                              help="Source registry for --dsx-connection; defaults to the plugin's existing registry")
+        command.add_argument("--dsx-demo", action="store_true", help="Prepare and open the demo workspace on every launch")
+        command.add_argument("--dsx-demo-workspace", type=Path, help="Use this demo workspace instead of the instance default")
     args = parser.parse_args(argv)
     if getattr(args, "dsx_connections_file", None) and not args.dsx_connection:
         parser.error("--dsx-connections-file requires --dsx-connection")
@@ -459,7 +498,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Normal desktop: existing ~/.codex configuration and default model picker")
         if args.prepare_only:
             return 0
-        command, env = launch_command(app, root)
+        workspace = Path(settings['dsx_demo_workspace']) if settings and settings.get('dsx_demo_workspace') else None
+        command, env = launch_command(app, root, workspace)
         log_path = root / "desktop.log" if root else Path(os.devnull)
         if root and not log_path.exists():
             private_write(log_path, "")
