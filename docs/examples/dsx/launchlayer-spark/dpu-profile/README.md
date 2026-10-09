@@ -9,15 +9,18 @@ unchanged.
 The original station snapshot was `nico-dpu-repair-20261002/`:
 `tenant-manifests.yaml` contained the two Kyverno rules and tenant SR-IOV
 ConfigMap; `host-values.yaml` selected two management devices. The October 7
-investigation corrected the CUDN MTU, device pools and management count. This
-bundle retains desired configuration, not captured UIDs, resource versions,
-node identities, credentials, certificates or status.
+investigation corrected the CUDN MTU, device pools and management count. The
+historical MTU 1500 override is intentionally omitted from this bundle in favor
+of upstream MTU handling; verify that the selected upstream version contains
+the required fixes before deployment. The bundle retains desired configuration,
+not captured UIDs, resource versions, node identities, credentials, certificates
+or status.
 
 ## Settings preserved
 
 | Setting | Profile value | Reason |
 | --- | --- | --- |
-| Guest CUDN `spec.network.layer3.mtu` | `1500` | The old policy forced `1392`; increasing the guest MTU resolved the reported VM TLS failure. |
+| Guest CUDN `spec.network.layer3.mtu` | **Not overridden** | Leave the upstream-selected MTU unchanged; do not force the historical 1500 workaround or restore the old 1392 mutation. |
 | Management VF selector | `ens19np0#0-1,12` | Three management devices, including the additional reserved management VF. |
 | Workload VF selector | `ens19np0#2-3,5-11,14-31` | 27 devices, excluding management VFs and uplink VFs 4/13. Use one comma-separated selector for the PF, not repeated same-PF entries. |
 | OVN management requests **and** limits | `3` `nvidia.com/asap2_mport_vf` | Match the management pool. Preserve the existing image, environment and rollout strategy. |
@@ -58,9 +61,9 @@ printf 'Review generated profile: %s\n' "$out"
 The generated **`nico-guest-dpu-network`** is the original lab policy, not a
 second policy intended to override it. It retains both CREATE-only rules:
 
-- `guest-uplink-and-mtu`: selects the exact CUDN, sets MTU 1500, NoOverlay,
-  unmanaged routing, outbound SNAT, the selected uplink and the
-  `nvidia.com/asap2_vf` resource annotation.
+- `guest-uplink-and-mtu`: retains its historical rule name, selects the exact
+  CUDN and sets NoOverlay, unmanaged routing, outbound SNAT, the selected uplink
+  and the `nvidia.com/asap2_vf` resource annotation. It no longer mutates MTU.
 - `guest-default-dpu-nad`: for that VPC namespace only, rewrites an explicit
   `default/cluster-network` pod annotation to `default/cluster-network-dpu`.
   It leaves other annotations/networks alone.
@@ -72,7 +75,9 @@ annotation after its active spec was corrected. If the existing policy has
 additional rules or covers additional VPCs, merge the correction in its owning
 source; applying this single-VPC policy wholesale would discard that scope.
 Do not run this renderer once per VPC and apply every output: they have the
-same policy name and would replace each other.
+same policy name and would replace each other. When updating an existing policy,
+verify that its active spec no longer contains the old MTU mutation; rendering
+this bundle alone does not update a deployed policy or existing CUDNs.
 
 The policy must be Ready **before CUDN creation**. It neither edits existing
 CUDNs nor restarts pods. The investigated CUDN MTU was immutable: repairing an
@@ -122,9 +127,9 @@ Offline regression tests:
 python3 -B test_render_profile.py
 ```
 
-They check exact policy scope and mutation fields, final nonoverlapping VF
-pools/counts, invalid input rejection, and both management resource counts.
-They do not execute Kyverno or attest the deployed Helm chart.
+They check exact policy scope and mutation fields, absence of an MTU override,
+final nonoverlapping VF pools/counts, invalid input rejection, and both management
+resource counts. They do not execute Kyverno or attest the deployed Helm chart.
 
 When separately authorized to inspect the target cluster, use its explicit
 tenant kubeconfig. These previews do not apply the resources:
@@ -141,12 +146,14 @@ kubectl --kubeconfig "$TENANT_KUBECONFIG" -n ovn-kubernetes patch \
 ```
 
 After an approved deployment, require the policy Ready and a server-side
-**CREATE** dry-run of the intended CUDN to retain MTU 1500 after all admission
-policies. A policy dry-run alone does not exercise its mutation. Check generated
-NAD MTU, the actual CUDN network ID/VRF and existing routes; do not assume IDs
-survive recreation. Check worker registrations and allocations (3 management,
-27 workload, VFs 4/13 excluded) and service readiness. End-to-end validation
-needs guest HTTPS/large-packet tests; resource readiness alone does not prove it.
+**CREATE** dry-run of the intended CUDN to verify the upstream-selected MTU after
+all admission policies, rather than requiring 1500. A policy dry-run alone does
+not exercise its mutation. Check that the generated NAD MTU matches the intended
+network configuration, along with the actual CUDN network ID/VRF and existing
+routes; do not assume IDs survive recreation. Check worker registrations and
+allocations (3 management, 27 workload, VFs 4/13 excluded) and service readiness.
+End-to-end validation needs guest HTTPS/large-packet tests; resource readiness
+alone does not prove it.
 
 ## Other investigation findings
 
