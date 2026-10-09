@@ -223,6 +223,19 @@ def package_payload(sources, metadata, directory):
     return archive, files
 
 
+def canonical_payload_metadata(source, revision, images, runtime):
+    """Portable bytes describe immutable inputs, independently of bundle tags."""
+    disks = []
+    for entry in images:
+        disks.append({key: entry[key] for key in ("name", "image", "vm_hash", "architecture", "build_input", "input_key")}
+                     | {"reference": pinned(entry["reference"], entry["digest"]),
+                        "cache_reference": pinned(entry["cache_reference"], entry["cache_digest"])})
+    containers = [{key: entry[key] for key in ("key", "kind", "platform", "input_key")}
+                  | {"reference": pinned(entry["canonical_reference"], entry["digest"])} for entry in runtime]
+    return {"schema_version": 2, "publisher_commit": source["publisher_commit"], "nico_source_revision": revision,
+            "vm_images": disks, "vm_runtime": containers}
+
+
 def publish(root, repository, tag, authfile):
     root = Path(root).resolve()
     VMCTL.validate(repository, tag)
@@ -273,13 +286,16 @@ def publish(root, repository, tag, authfile):
         if entry["publication_reference"] != entry["reference"]:
             registry.alias(dict(entry, reference=entry["publication_reference"], expected_digest=result["digest"]))
         entry.update(result)
-    metadata = {"schema_version": 1, "publisher_commit": source["publisher_commit"], "nico_source_revision": report["nico_source_revision"],
-                "vm_images": images, "runtime_image_registry": selections, "vm_runtime": runtime_entries}
+    metadata = canonical_payload_metadata(source, report["nico_source_revision"], images, runtime_entries)
     archive, files = package_payload(sources, metadata, root / "build/runtime-payload")
     content_key = VMCTL.file_digest(archive)
+    canonical = repository + "/nico-vm-runtime:inputs-" + content_key
     reference = repository + "/nico-vm-runtime:" + TAGS.image_tag("inputs-" + content_key, tag)
+    payload_digest = registry.publish_payload(canonical, archive)
+    registry.alias({"canonical_reference": canonical, "reference": reference, "expected_digest": payload_digest})
     runtime_entries.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/arm64", "reference": reference,
-                            "digest": registry.publish_payload(reference, archive), "files": files})
+                            "canonical_reference": canonical, "input_key": content_key,
+                            "digest": payload_digest, "files": files})
     result = {"version": 1, "complete": True, "publisher_commit": source["publisher_commit"], "repository": repository,
               "bundle_tag": tag, "nico_source_revision": report["nico_source_revision"], "runtime_image_registry": selections,
               "vm_images": images, "vm_runtime": runtime_entries, "vm_image_cache": cache_entries}

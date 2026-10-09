@@ -67,9 +67,33 @@ preflight_nico_vm_images() {
   printf '%s\n' "$selected"
 }
 
+preflight_native_vm_container() {
+  local image=$1
+  # Run only when provisioning is required. A verified component-cache hit
+  # needs registry access, without any guest-disk mounting capability.
+  docker run --rm --network none --privileged --label "io.dante.native-owner=$DANTE_VM_NATIVE_OWNER" \
+    --entrypoint /bin/bash "$image" -euc '
+    test "$(uname -m)" = aarch64
+    mount --make-rprivate /
+    mount -t tmpfs tmpfs /tmp
+    chroot / /bin/true
+    guestfish --version
+    qemu-img --version
+    # mount owns an autoclearing loop device, including on cancellation.
+    truncate -s 16M /tmp/native-loop-probe.img
+    mkfs.ext4 -F -q /tmp/native-loop-probe.img
+    mkdir /tmp/native-loop-probe
+    mount -o loop /tmp/native-loop-probe.img /tmp/native-loop-probe || {
+      echo "This runner cannot mount native VM disks; select an ARM64 runner with privileged loop-device support." >&2
+      exit 1
+    }
+    umount /tmp/native-loop-probe
+  '
+}
+
 build_nico_vm_bundle() (
   local nico_source_dir=$1 nico_run_dir=$2 nico_repository=$3 nico_builder=$4 nico_accelerator=$5 nico_tag=${6:-} nico_native_builder=${7:-}
-  local nico_script_dir nico_daemon_pid='' nico_log_pid='' nico_runtime_dir='' nico_result nico_attempt nico_bundle_checkout
+  local nico_script_dir nico_daemon_pid='' nico_log_pid='' nico_runtime_dir='' nico_result nico_attempt nico_bundle_checkout nico_cache_status
   local DANTE_VM_NATIVE_OWNER=${DANTE_VM_NATIVE_OWNER:-}
   local -a nico_bundle_source
   if [[ -n $nico_native_builder ]]; then
@@ -79,6 +103,14 @@ build_nico_vm_bundle() (
   python3 "$nico_script_dir/prepare-bundle.py" "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_builder" \
     --accelerator "$nico_accelerator" --bundle-tag "$nico_tag" --native-builder-image "$nico_native_builder" > "$nico_run_dir/bundle-source.txt"
   mapfile -t nico_bundle_source < "$nico_run_dir/bundle-source.txt"
+  if [[ -n $nico_tag && -n $nico_native_builder ]]; then
+    if python3 "$nico_script_dir/vm-component-cache.py" restore "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"; then
+      return 0
+    else
+      nico_cache_status=$?
+      [[ $nico_cache_status == 3 ]] || return "$nico_cache_status"
+    fi
+  fi
   nico_bundle_checkout="$nico_run_dir/build/bundle/source"
   mkdir -p "$nico_bundle_checkout"
   git -C "$nico_bundle_checkout" init
@@ -123,6 +155,9 @@ build_nico_vm_bundle() (
   trap cleanup_vm_builder EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if [[ -n $nico_native_builder ]]; then
+    preflight_native_vm_container "$nico_native_builder"
+  fi
   # Keep the Unix socket under its 108-byte limit and isolate this job from any
   # operator-owned daemon. The outer publisher removes the disposable config.
   nico_runtime_dir=$(mktemp -d "${RUNNER_TEMP:?}/dsvm.XXXXXXXX")
@@ -143,6 +178,9 @@ build_nico_vm_bundle() (
   "$nico_run_dir/bin/build-bundle" --config "$nico_run_dir/bundle.yaml" --report "$nico_run_dir/reports/build-bundle.json"
   if [[ -n $nico_tag ]]; then
     python3 "$nico_script_dir/publish-vm-runtime.py" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"
+    if [[ -n $nico_native_builder ]]; then
+      python3 "$nico_script_dir/vm-component-cache.py" store "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"
+    fi
   fi
 )
 

@@ -19,8 +19,8 @@ command_mode=$mode
 }
 source_dir=$(cd -- "$source_dir" && pwd)
 # Every full image publication includes provisioned VM disks and their runtime.
-# Validate native provisioning before publishing containers. Full VM boots
-# under TCG cannot fit the bundle publication budget on shared runners.
+# Validate required tools before publication. Native container disk access is
+# checked only on a VM component cache miss, before actual provisioning.
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
   # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
   source "$script_dir/build-nico-vm-bundle.sh"
@@ -183,27 +183,6 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
     python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json"
     native_builder_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pinned_image"])' "$run_dir/reports/native-builder.json")
-    # Exercise the required container mount capability before publishing any
-    # DSX images. Disk access uses libguestfs and needs neither host NBD nor KVM.
-    docker run --rm --network none --privileged --label "io.dante.native-owner=$DANTE_VM_NATIVE_OWNER" \
-      --entrypoint /bin/bash "$native_builder_image" -euc '
-      test "$(uname -m)" = aarch64
-      mount --make-rprivate /
-      mount -t tmpfs tmpfs /tmp
-      chroot / /bin/true
-      guestfish --version
-      qemu-img --version
-      # A complete publication needs native bulk disk I/O to fit its budget.
-      # mount owns an autoclearing loop device, including on cancellation.
-      truncate -s 16M /tmp/native-loop-probe.img
-      mkfs.ext4 -F -q /tmp/native-loop-probe.img
-      mkdir /tmp/native-loop-probe
-      mount -o loop /tmp/native-loop-probe.img /tmp/native-loop-probe || {
-        echo "This runner cannot mount native VM disks; select an ARM64 runner with privileged loop-device support." >&2
-        exit 1
-      }
-      umount /tmp/native-loop-probe
-    '
   fi
   if [[ $mode == images && $DSX_WORKFLOW != images-publish-rms-release ]]; then
     : "${DSX_NATIVE_IMAGES:?Native amd64 image metadata is required}"

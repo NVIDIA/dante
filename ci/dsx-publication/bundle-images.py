@@ -4,6 +4,7 @@
 """Publish immutable bundle aliases for every completed DSX image profile."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
 import importlib.util
 import json
@@ -20,6 +21,7 @@ artifacts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(artifacts)
 TAGS = artifacts.TAGS
 IMAGE_TAG = TAGS.IMAGE_TAG
+MAX_WORKERS = 4
 
 
 def suffixed_reference(reference, bundle_tag):
@@ -194,27 +196,50 @@ def publish(root, workflow, bundle_tag, authfile):
                                                         "publication_reference", "canonical_reference")})
         actual["image_registry"] = expected["image_registry"]
         actual["name"] = expected["name"]
+    aliases, destinations = {}, {}
+    for profile in plan["profiles"]:
+        for image in profile["images"]:
+            source = image["canonical_reference"]
+            for field in ("reference", "publication_reference"):
+                reference = image[field]
+                if reference in aliases and aliases[reference] != source:
+                    raise ValueError("Bundle alias selects conflicting canonical images: " + reference)
+                aliases[reference] = source
+                destinations.setdefault(source, set()).add(reference)
     plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
     report = root / "reports/bundle-images.json"
     report.write_text(json.dumps(plan, indent=2) + "\n")
     registry = artifacts.Registry(authfile)
-    verified = {}
-    for image in plan["images"]:
+    def publish_image(image):
         source = image["canonical_reference"]
         result = registry.alias({"canonical_reference": source, "reference": image["reference"]})
         # Adapted DPF/CNI resolvers append their input hash to a raw selected tag.
         # Publish that runtime-compatible alias too, after canonical publication,
         # and require it to retain the exact same digest as the bundle alias.
-        if image["publication_reference"] != image["reference"]:
-            runtime = registry.alias({"canonical_reference": source, "reference": image["publication_reference"],
+        for reference in sorted(destinations[source] - {image["reference"]}):
+            runtime = registry.alias({"canonical_reference": source, "reference": reference,
                                       "expected_digest": result["digest"]})
             if runtime["digest"] != result["digest"]:
                 raise ValueError("Bundle runtime alias differs from the verified canonical image")
-        verified[source] = {"digest": result["digest"], "registry_source": result["source"]}
-        image.update(verified[source])
+        return {"digest": result["digest"], "registry_source": result["source"]}
+
+    verified, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        pending = {executor.submit(publish_image, image): index for index, image in enumerate(plan["images"])}
+        for future in as_completed(pending):
+            index = pending[future]
+            image = plan["images"][index]
+            try:
+                verified[image["canonical_reference"]] = future.result()
+            except Exception as error:
+                errors[index] = error
     for profile in plan["profiles"]:
         for image in profile["images"]:
-            image.update(verified[image["canonical_reference"]])
+            image.update(verified.get(image["canonical_reference"], {}))
+    if errors:
+        plan["failures"] = {plan["images"][key]["reference"]: str(errors[key]) for key in sorted(errors)}
+        report.write_text(json.dumps(plan, indent=2) + "\n")
+        raise errors[min(errors)]
     plan["complete"] = True
     report.write_text(json.dumps(plan, indent=2) + "\n")
     return plan

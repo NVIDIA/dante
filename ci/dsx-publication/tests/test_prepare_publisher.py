@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,10 +259,10 @@ import ("context"; "errors"; "fmt"; "reflect"; "testing")
 type Config struct { Sources map[string]string; Platform, NicoTarget string; IncludeDPFPXE *bool }
 type Image struct { Key, Group, Reference, Platform string; InputDerived bool; Source struct{Revision string} }
 type Result struct { Images []Image }
-var imagecache struct { PullContext func(context.Context, string, string, string) (bool, error) }
+var imagecache struct { InspectContext func(context.Context, string, string, map[string]string) (bool, error) }
 var nico_vm struct {
- ValidateDPFBMCImage func(context.Context,string,string) error
- ValidateBMCImage func(context.Context,string,string,string) error
+ DPFBMCExpectedLabels func()(map[string]string,error)
+ BMCExpectedLabels func(string)(map[string]string,error)
 }
 var fallbacks int
 func fallback() error { fallbacks++; return nil }
@@ -281,8 +283,8 @@ func TestGroupCache(t *testing.T) {
  for _, tc := range cases { t.Run(tc.name,func(t *testing.T){
   fallbacks=0; var calls []string
   ctx:=context.WithValue(context.Background(),"test","value")
-  imagecache.PullContext=func(got context.Context,ref,platform,local string)(bool,error){
-   if got!=ctx || local!="" {t.Fatal("context or local reference changed")}
+  imagecache.InspectContext=func(got context.Context,ref,platform string,labels map[string]string)(bool,error){
+   if got!=ctx || len(labels)!=0 {t.Fatal("context or local reference changed")}
    calls=append(calls,ref+"|"+platform)
    if ref==tc.bad{return false,denied};return ref!=tc.missing,nil
   }
@@ -290,18 +292,18 @@ func TestGroupCache(t *testing.T) {
   if !errors.Is(err,tc.wantError)||fallbacks!=tc.fallback||!reflect.DeepEqual(calls,tc.wantCalls){t.Fatalf("error=%v fallbacks=%d calls=%v",err,fallbacks,calls)}
  }) }
  enabled:=true; pxeConfig:=c; pxeConfig.IncludeDPFPXE=&enabled; fallbacks=0; pulls:=0
- imagecache.PullContext=func(context.Context,string,string,string)(bool,error){pulls++;return true,nil}
+ imagecache.InspectContext=func(context.Context,string,string,map[string]string)(bool,error){pulls++;return true,nil}
  err:=publishGroup(context.Background(),pxeConfig,"nico",&Result{[]Image{{Key:"artifact",Group:"nico",Reference:"artifact:1",Platform:"linux/arm64"}}})
  if err!=nil||fallbacks!=1||pulls!=1{t.Fatalf("PXE artifact extraction must remain enabled: %v %d %d",err,fallbacks,pulls)}
  for _, image := range []Image{{Key:"missing",Group:"nico"},{Key:"wrong-platform",Group:"nico",Reference:"a:1",Platform:"windows/amd64"}} {
   fallbacks=0
-  imagecache.PullContext=func(context.Context,string,string,string)(bool,error){t.Fatal("invalid inventory was pulled");return false,nil}
+  imagecache.InspectContext=func(context.Context,string,string,map[string]string)(bool,error){t.Fatal("invalid inventory was pulled");return false,nil}
   if publishGroup(context.Background(),c,"nico",&Result{[]Image{image}})==nil||fallbacks!=0{t.Fatal("invalid inventory built")}
  }
  for _, during := range []bool{false,true} {
   ctx,cancel:=context.WithCancel(context.Background());defer cancel();fallbacks=0;calls:=0
   if !during{cancel()}
-  imagecache.PullContext=func(context.Context,string,string,string)(bool,error){calls++;cancel();return true,nil}
+  imagecache.InspectContext=func(context.Context,string,string,map[string]string)(bool,error){calls++;cancel();return true,nil}
   err:=publishGroup(ctx,c,"nico",&Result{[]Image{{Key:"a",Group:"nico",Reference:"a:1",Platform:"linux/arm64"}}})
   if !errors.Is(err,context.Canceled)||fallbacks!=0||(!during&&calls!=0){t.Fatalf("cancelled publication: %v %d %d",err,fallbacks,calls)}
  }
@@ -310,35 +312,34 @@ func TestBMCProvenanceBeforeGroupReuse(t *testing.T) {
  denied:=errors.New("registry access denied")
  mismatch:=errors.New("missing or incorrect source/patch labels")
  for _,key:=range []string{"nico-dpf-bmc-mock","nico-vm-bmc-mock"} {
-  for _,tc:=range []struct{name string;found bool;pullError,identityError error;wantBuild,wantValidation int}{
-   {"valid-hit",true,nil,nil,0,1},
-   {"wrong-or-missing-labels",true,nil,mismatch,0,1},
-   {"qualified-reference-missing",false,nil,nil,1,0},
-   {"auth-error",false,denied,nil,0,0},
+  for _,tc:=range []struct{name string;found bool;inspectError,identityError error;wantBuild int}{
+   {"valid-hit",true,nil,nil,0},
+   {"wrong-or-missing-labels",false,mismatch,nil,0},
+   {"qualified-reference-missing",false,nil,nil,1},
+   {"auth-error",false,denied,nil,0},
+   {"invalid-source-identity",false,nil,mismatch,0},
   } {t.Run(key+"/"+tc.name,func(t *testing.T){
    ctx:=context.WithValue(context.Background(),"identity","selected-source")
    image:=Image{Key:key,Group:"vm-support",Reference:"bmc:source-inputs-new-recipe",Platform:"linux/arm64"}
    image.Source.Revision="selected-amd-source"
-   fallbacks=0;validations:=0
-   imagecache.PullContext=func(got context.Context,ref,platform,local string)(bool,error){
-    if got!=ctx||ref!=image.Reference||platform!=image.Platform||local!=""{t.Fatal("pull inputs changed")}
-    return tc.found,tc.pullError
+   fallbacks=0;inspections:=0;identities:=0
+   expected:=map[string]string{"revision":"source", "patch":"sha256"}
+   imagecache.InspectContext=func(got context.Context,ref,platform string,labels map[string]string)(bool,error){
+    inspections++
+    if got!=ctx||ref!=image.Reference||platform!=image.Platform||!reflect.DeepEqual(labels,expected){t.Fatal("metadata/provenance inputs changed")}
+    return tc.found,tc.inspectError
    }
-   validate:=func(got context.Context,ref,platform string)error{
-    validations++
-    if got!=ctx||ref!=image.Reference||platform!=image.Platform{t.Fatal("provenance inputs changed")}
-    return tc.identityError
+   nico_vm.DPFBMCExpectedLabels=func()(map[string]string,error){
+    identities++;if key!="nico-dpf-bmc-mock"{t.Fatal("used DPF identity for selected AMD source")};return expected,tc.identityError
    }
-   nico_vm.ValidateDPFBMCImage=func(got context.Context,ref,platform string)error{
-    if key!="nico-dpf-bmc-mock"{t.Fatal("used DPF identity for selected AMD source")};return validate(got,ref,platform)
-   }
-   nico_vm.ValidateBMCImage=func(got context.Context,ref,platform,revision string)error{
-    if key!="nico-vm-bmc-mock"||revision!=image.Source.Revision{t.Fatal("lost selected AMD source identity")};return validate(got,ref,platform)
+   nico_vm.BMCExpectedLabels=func(revision string)(map[string]string,error){
+    identities++;if key!="nico-vm-bmc-mock"||revision!=image.Source.Revision{t.Fatal("lost selected AMD source identity")};return expected,tc.identityError
    }
    err:=publishGroup(ctx,Config{Platform:image.Platform},"vm-support",&Result{[]Image{image}})
-   want:=tc.pullError;if want==nil{want=tc.identityError}
-   if !errors.Is(err,want)||fallbacks!=tc.wantBuild||validations!=tc.wantValidation{
-    t.Fatalf("error=%v builds=%d validations=%d",err,fallbacks,validations)
+   want:=tc.identityError;if want==nil{want=tc.inspectError}
+   wantInspections:=1;if tc.identityError!=nil{wantInspections=0}
+   if !errors.Is(err,want)||fallbacks!=tc.wantBuild||identities!=1||inspections!=wantInspections{
+    t.Fatalf("error=%v builds=%d identities=%d inspections=%d",err,fallbacks,identities,inspections)
    }
   })}
  }
@@ -348,7 +349,7 @@ func TestBMCProvenanceBeforeGroupReuse(t *testing.T) {
 
     def test_cache_pull_context_retains_missing_error_and_cancellation_semantics(self):
         adapted = publisher.transform_cache(CACHE_SOURCE).decode()
-        functions = adapted[adapted.index("func Pull("):]
+        functions = adapted[adapted.index("func Pull("):adapted.index("// InspectContext")]
         harness = r'''package main
 import("context";"errors";"fmt";"os";"os/exec";"strings";"testing";"time")
 var danteexec=struct{DefaultExecMode string;CommandContext func(context.Context,string,...string)*exec.Cmd}{CommandContext:exec.CommandContext}
@@ -362,6 +363,45 @@ func TestPullContext(t *testing.T){
  if found,err:=Pull("hit","linux/arm64","");!found||err!=nil{t.Fatalf("legacy Pull: %v %v",found,err)}
  ctx,cancel:=context.WithTimeout(context.Background(),50*time.Millisecond);defer cancel()
  if found,err:=PullContext(ctx,"wait","linux/arm64","");found||!errors.Is(err,context.DeadlineExceeded){t.Fatalf("deadline: %v %v",found,err)}
+}
+'''
+        self.run_go_test(harness + functions)
+
+    def test_metadata_inspector_cancellation_kills_children_and_dry_run_does_no_work(self):
+        adapted = publisher.transform_cache(CACHE_SOURCE).decode()
+        functions = adapted[adapted.index("// InspectContext"):]
+        harness = r'''package main
+import("context";"encoding/json";"errors";"fmt";"os";"os/exec";"path/filepath";"syscall";"testing";"time")
+var danteexec=struct{DefaultExecMode string;RecordActionEvent func(string,map[string]any)error}{
+ RecordActionEvent:func(string,map[string]any)error{return nil},
+}
+func TestInspect(t *testing.T){
+ dir:=t.TempDir();t.Setenv("DOCKER_CONFIG",dir);t.Setenv("PATH",dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+ tool:=filepath.Join(dir,"python3")
+ script:=`#!/bin/sh
+case "$3" in
+ hit) exit 0;;
+ missing) exit 3;;
+ denied) exit 5;;
+ wait) (sleep 1; touch "$DOCKER_CONFIG/orphan-work") & wait;;
+ *) exit 90;;
+esac
+`
+ if err:=os.WriteFile(tool,[]byte(script),0700);err!=nil{t.Fatal(err)}
+ for _,tc:=range []struct{ref string;found,fail bool}{{"hit",true,false},{"missing",false,false},{"denied",false,true}}{
+  found,err:=InspectContext(context.Background(),tc.ref,"linux/arm64",nil)
+  if found!=tc.found||(err!=nil)!=tc.fail{t.Fatalf("%s: %v %v",tc.ref,found,err)}
+ }
+ ctx,cancel:=context.WithTimeout(context.Background(),50*time.Millisecond);defer cancel()
+ if found,err:=InspectContext(ctx,"wait","linux/arm64",nil);found||!errors.Is(err,context.DeadlineExceeded){t.Fatalf("deadline: %v %v",found,err)}
+ time.Sleep(1200*time.Millisecond)
+ if _,err:=os.Stat(filepath.Join(dir,"orphan-work"));!os.IsNotExist(err){t.Fatalf("inspector child survived cancellation: %v",err)}
+ t.Setenv("DOCKER_CONFIG","")
+ if _,err:=InspectContext(context.Background(),"hit","linux/arm64",nil);err==nil{t.Fatal("missing scoped auth accepted")}
+ for _,mode:=range []string{"dry-run","record"}{
+  danteexec.DefaultExecMode=mode
+  if found,err:=InspectContext(context.Background(),"denied","linux/arm64",nil);found||err!=nil{t.Fatalf("%s performed work: %v %v",mode,found,err)}
+ }
 }
 '''
         self.run_go_test(harness + functions)
@@ -460,6 +500,105 @@ printf 'stderr\n' >&2
                     self.assertIn("exit status 23", result.stderr)
                 self.assertEqual(list(temporary_scripts.iterdir()), [])
                 self.assertFalse(forbidden.exists())
+
+
+class PublishedImageMetadataTests(unittest.TestCase):
+    reference = "nvcr.io/example/team/image:canonical"
+
+    def inspect(self, manifest, config=None, platform="linux/arm64", expected=None, reference=None):
+        registry = mock.Mock()
+        registry._inspect.side_effect = [None if manifest is None else json.dumps(manifest).encode(),
+                                        json.dumps(config).encode()]
+        result = publisher.inspect_image(reference or self.reference, platform, expected, "auth.json", registry)
+        return result, registry
+
+    def test_metadata_only_hit_uses_immutable_config_for_selected_platform(self):
+        digest = "sha256:" + "a" * 64
+        manifest = {"schemaVersion": 2, "manifests": [
+            {"digest": "sha256:" + "b" * 64, "platform": {"os": "linux", "architecture": "amd64"}},
+            {"digest": digest, "platform": {"os": "linux", "architecture": "arm64", "variant": "v8"}},
+            {"digest": "sha256:" + "c" * 64, "platform": {"os": "unknown", "architecture": "unknown"}},
+        ]}
+        labels = {"org.opencontainers.image.revision": "source", "io.dante.bmc.runtime-patch.sha256": "patch"}
+        config = {"os": "linux", "architecture": "arm64", "config": {"Labels": labels}}
+        found, registry = self.inspect(manifest, config, expected=labels)
+        self.assertTrue(found)
+        self.assertEqual(registry._inspect.call_args_list, [mock.call(self.reference),
+                         mock.call("nvcr.io/example/team/image@" + digest, config=True)])
+
+    def test_single_platform_metadata_is_pinned_and_wrong_platform_or_labels_fail(self):
+        manifest = {"schemaVersion": 2, "config": {"digest": "sha256:" + "c" * 64}, "layers": []}
+        config = {"os": "linux", "architecture": "arm64", "config": {"Labels": {"revision": "source"}}}
+        found, registry = self.inspect(manifest, config, expected={"revision": "source"})
+        self.assertTrue(found)
+        expected = "sha256:" + hashlib.sha256(json.dumps(manifest).encode()).hexdigest()
+        self.assertEqual(registry._inspect.call_args_list[-1], mock.call("nvcr.io/example/team/image@" + expected, config=True))
+        for invalid, labels in ((dict(config, architecture="amd64"), {}), (config, {"patch": "required"}),
+                                (config, {"revision": "other"})):
+            with self.subTest(config=invalid, expected=labels), self.assertRaises(ValueError):
+                self.inspect(manifest, invalid, expected=labels)
+        with self.assertRaisesRegex(RuntimeError, "digest mismatch"):
+            self.inspect(manifest, config, reference="nvcr.io/example/team/image@sha256:" + "f" * 64)
+
+    def test_inspector_cli_uses_skopeo_metadata_only_with_strict_missing_and_auth_handling(self):
+        with tempfile.TemporaryDirectory(prefix="dante-metadata-cli-") as temporary:
+            root = Path(temporary)
+            auth = root / "auth.json"
+            auth.write_text('{"auths":{}}')
+            log = root / "calls.jsonl"
+            tool = root / "skopeo"
+            tool.write_text("#!" + sys.executable + "\n" + r'''import json,os,sys
+from pathlib import Path
+with open(os.environ["METADATA_CALLS"],"a") as calls: calls.write(json.dumps(sys.argv[1:])+"\n")
+mode=os.environ["METADATA_MODE"]
+if "--raw" in sys.argv:
+ if mode in ("missing","denied"):
+  print("manifest unknown" if mode=="missing" else "HTTP 403 forbidden: manifest unknown",file=sys.stderr);sys.exit(1)
+ print(json.dumps({"schemaVersion":2,"config":{"digest":"sha256:"+"c"*64},"layers":[]}))
+elif "--config" in sys.argv:
+ if mode=="missing-config": print("manifest unknown",file=sys.stderr);sys.exit(1)
+ print(json.dumps({"os":"linux","architecture":"amd64" if mode=="wrong-platform" else "arm64","config":{"Labels":{"revision":"selected"}}}))
+else:
+ raise SystemExit("forbidden layer operation")
+''')
+            tool.chmod(0o700)
+            for mode, status, count in (("hit", 0, 2), ("missing", 3, 1), ("denied", 1, 1),
+                                         ("wrong-platform", 1, 2), ("missing-config", 1, 2)):
+                log.write_text("")
+                env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
+                           METADATA_CALLS=str(log), METADATA_MODE=mode, PYTHONDONTWRITEBYTECODE="1")
+                result = subprocess.run([sys.executable, str(ROOT / "prepare-publisher.py"), "--inspect-image",
+                                         self.reference, "linux/arm64", '{"revision":"selected"}', str(auth)],
+                                        capture_output=True, text=True, env=env, timeout=15)
+                with self.subTest(mode=mode):
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                    calls = [json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertEqual(len(calls), count)
+                    self.assertTrue(all(call[0] == "inspect" for call in calls))
+                    if count == 2:
+                        self.assertIn("--config", calls[1])
+                        self.assertRegex(calls[1][-1], r"^docker://nvcr\.io/example/team/image@sha256:[0-9a-f]{64}$")
+
+    def test_missing_platform_duplicate_leaf_bad_metadata_and_registry_failures_are_not_misses(self):
+        leaf = {"digest": "sha256:" + "a" * 64, "platform": {"os": "linux", "architecture": "amd64"}}
+        for manifest in ({"schemaVersion": 1}, {"schemaVersion": 2, "manifests": [leaf]},
+                         {"schemaVersion": 2, "manifests": [leaf, leaf]},
+                         {"schemaVersion": 2, "manifests": [dict(leaf, digest="untrusted")]}):
+            platform = "linux/arm64" if manifest.get("manifests") == [leaf] else "linux/amd64"
+            with self.subTest(manifest=manifest), self.assertRaises(ValueError):
+                self.inspect(manifest, {}, platform=platform)
+        found, registry = self.inspect(None)
+        self.assertFalse(found)
+        self.assertEqual(registry._inspect.call_count, 1)
+        for message in ("HTTP 403 forbidden", "HTTP 503 Service Unavailable", "certificate failure", "context canceled"):
+            registry = mock.Mock()
+            registry._inspect.side_effect = RuntimeError(message)
+            with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                publisher.inspect_image(self.reference, "linux/arm64", {}, "auth.json", registry)
+        registry = mock.Mock()
+        registry._inspect.side_effect = [b'{"schemaVersion":2}', RuntimeError("config manifest unknown")]
+        with self.assertRaisesRegex(RuntimeError, "config manifest unknown"):
+            publisher.inspect_image(self.reference, "linux/arm64", {}, "auth.json", registry)
 
 
 if __name__ == "__main__":

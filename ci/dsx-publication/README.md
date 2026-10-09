@@ -198,8 +198,9 @@ TCG guest. Packer still evaluates the reviewed recipes, and vmctl retains their
 parent relationships and build-input cache identities. Small disk-tool
 appliances can still use TCG; the package and driver builds do not. Both full CI
 publication workflows require a successful ext4 loop-mount probe before
-publishing DSX containers. Bulk filesystem updates then use native loop mounts;
-libguestfs handles disk inspection, resizing and GRUB updates. The standalone
+building VM disks on a cache miss. A completed VM component cache hit skips
+that container startup and disk provisioning. Bulk filesystem updates use native
+loop mounts; libguestfs handles disk inspection, resizing and GRUB updates. The standalone
 native task retains the slower libguestfs tar-transfer fallback for hosts
 without usable loop devices. The consolidated workflow retains its shared
 120-minute budget.
@@ -210,6 +211,38 @@ identity verified before reuse. Builds select its immutable digest and preserve
 the required driver provisioning. A new bundle tag does not force a builder or
 VM disk rebuild. Older source revisions without the native backend fail the
 preflight explicitly.
+
+After a successful VM publication, the consolidated workflow saves a completed
+component record at `dsx-vm-component:inputs-<digest>`. A later run with the same
+source, tooling, builder, container digests, host toolchain and Ubuntu cloud
+inputs verifies that record and its artifacts, then adds the requested bundle
+aliases. It skips NICo cloning, Scout extraction, VM disk downloads, provisioning
+and runtime packaging. Runtime payload contents use immutable references, so
+changing only the bundle tag does not change their archive bytes.
+
+The first successful run with this cache support creates the record. Changed
+inputs or a confirmed missing artifact use the normal build path, which can
+still reuse individual caches. Authentication, transport, malformed metadata
+and digest errors fail explicitly. Cache inspection reads manifests and small
+configs; it does not download VM disk layers. Container publication likewise
+checks cached groups remotely, downloading layers only when subsequent work
+needs them. Restored QEMU packages are verified without repackaging or uploading
+them again.
+
+New bundle tags reuse unchanged artifact content. Images, vmctl packages, and
+VM artifacts in the same OCI repository are tagged directly from their verified
+manifest digest, without traversing or transferring their layers. Cross-repository
+copies retain digest-preserving artifact copy behavior. Different content at an
+existing destination tag is an error.
+
+Independent image aliases, vmctl aliases and chart publications each run with
+at most four workers.
+Final bundle verification also uses four workers and checks each distinct
+reference once, including runtime aliases and VM cache references. Every required
+check must still succeed before the completed bundle manifest is published.
+Helm packages keep their requested bundle version inside `Chart.yaml`, so a new
+chart version still requires a small deterministic package rewrite; an identical
+existing package skips the upload.
 
 The build uses a private command-only vmctl daemon and a temporary Unix socket.
 It does not need host KVM/vsock or a user systemd service, and it cleans up its

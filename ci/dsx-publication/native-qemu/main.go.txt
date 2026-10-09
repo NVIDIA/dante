@@ -36,25 +36,8 @@ func run(ctx context.Context) error {
 	destination := filepath.Join(work, "native-qemu-root")
 	directory := filepath.Join(destination, prefix)
 	bundles := artifactbundle.Client{Config: artifactcache.Config{Repository: repository, Publish: true}, Keychain: ociregistry.RequestKeychain{}}
-	found, err := bundles.Restore(ctx, "native-qemu", key, directory)
-	if err != nil {
-		return err
-	}
 	builder := native.Builder{Stdout: os.Stdout, Stderr: os.Stderr}
-	if !found {
-		if err := os.MkdirAll(destination, 0755); err != nil {
-			return err
-		}
-		if err := builder.Build(ctx, prefix, destination); err != nil {
-			return err
-		}
-	}
-	// This only queries native device properties; it creates no VM and needs
-	// neither KVM, host services, network devices nor privileged installation.
-	if err := builder.Verify(ctx, directory); err != nil {
-		return err
-	}
-	if err := bundles.Push(ctx, "native-qemu", key, directory); err != nil {
+	if err := ensureQEMU(ctx, bundles, builder, key, prefix, destination, directory); err != nil {
 		return err
 	}
 	metadata := map[string]any{

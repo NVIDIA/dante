@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -110,7 +111,12 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(report[field][0]["digest"], DIGEST)
         self.assertEqual(len(report["vm_images"]), 6)
         self.assertEqual(len(report["vm_runtime"]), 4)
-        self.assertEqual(self.registry.resolve.call_count, 26)
+        checked = [call.args[0] for call in self.registry.resolve.call_args_list]
+        expected_references = {entry["reference"] for field in bundle.manifest_fields(report) for entry in report[field]}
+        expected_references.update(entry["publication_reference"] for field in bundle.manifest_fields(report)
+                                   for entry in report[field] if "publication_reference" in entry)
+        self.assertEqual(set(checked), expected_references)
+        self.assertEqual(len(checked), len(expected_references))
         self.assertNotIn("generated-dpf-pxe", report["excluded"]["images"])
         self.assertIn("generated-pxe", report["excluded"]["images"])
 
@@ -162,6 +168,41 @@ class AssemblyTests(unittest.TestCase):
             self.registry.resolve.side_effect = [DIGEST, result]
             with self.assertRaisesRegex(ValueError, "missing|changed"):
                 bundle.verify_reference(self.registry, REPOSITORY, entry)
+
+    def test_parallel_checks_are_bounded_deduplicated_and_require_all_digests(self):
+        entries = [{"reference": REPOSITORY + f"/image:{index}", "digest": DIGEST} for index in range(8)]
+        barrier, lock = threading.Barrier(4, timeout=5), threading.Lock()
+        active = peak = 0
+
+        def resolve(reference):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            barrier.wait()
+            with lock:
+                active -= 1
+            return DIGEST
+
+        self.registry.resolve.side_effect = resolve
+        result = bundle.verify_references(self.registry, REPOSITORY, entries + entries)
+        self.assertEqual(result, {entry["reference"]: DIGEST for entry in entries})
+        self.assertEqual(self.registry.resolve.call_count, 8)
+        self.assertEqual(peak, 4)
+        for bad in (None, "sha256:" + "e" * 64):
+            self.registry.resolve.side_effect = lambda ref: bad if ref == entries[-1]["reference"] else DIGEST
+            with self.subTest(result=bad), self.assertRaisesRegex(ValueError, "missing|changed"):
+                bundle.verify_references(self.registry, REPOSITORY, entries)
+
+    def test_conflicting_parallel_inputs_fail_before_registry_work(self):
+        entry = {"reference": REPOSITORY + "/image:tag", "digest": DIGEST}
+        conflicts = [dict(entry, digest="sha256:" + "e" * 64),
+                     {"reference": REPOSITORY + "/image:other", "publication_reference": entry["reference"],
+                      "digest": "sha256:" + "e" * 64}]
+        for conflicting in conflicts:
+            with self.subTest(conflicting=conflicting), self.assertRaisesRegex(ValueError, "disagree"):
+                bundle.verify_references(self.registry, REPOSITORY, [entry, conflicting])
+        self.registry.resolve.assert_not_called()
 
     def test_mixed_source_incomplete_and_wrong_bundle_fail_before_registry_checks(self):
         for name in component_reports():

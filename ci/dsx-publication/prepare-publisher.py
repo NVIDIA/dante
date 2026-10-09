@@ -5,17 +5,19 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 
 SOURCE_FILE = Path("src/dante/pkg/dsx/nico_lab/client.go")
 CATALOG_FILE = Path("src/dante/pkg/dsx/imagecatalog/client.go")
 CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
 BMC_IDENTITY_FILE = Path("src/dante/pkg/dsx/nico_vm/bmc_image_identity.go")
-ADAPTER = "cache-first-publisher-v2"
+ADAPTER = "cache-first-publisher-v3"
 # The reviewed executor first used by 5a2c377e already uses files. Preserve that
 # exact function in sources that also support the BMC identity contract below;
 # its nested wrappers still need the adapter. Other implementations need review.
@@ -68,14 +70,14 @@ REPLACEMENTS = (
 CATALOG_ANCHOR = '''func publishGroup(ctx context.Context, c types.Config, group string, result *types.Result) error {
 \tsource := c.Sources[group]'''
 CATALOG_REPLACEMENT = '''func publishGroup(ctx context.Context, c types.Config, group string, result *types.Result) error {
-\tcached, err := cachedPublicationGroup(ctx, c, group, result, imagecache.PullContext)
+\tcached, err := cachedPublicationGroup(ctx, c, group, result, imagecache.InspectContext)
 \tif err != nil || cached {
 \t\treturn err
 \t}
 \tsource := c.Sources[group]'''
 CATALOG_HELPER = '''
 // cachedPublicationGroup avoids source work when every required image is available.
-func cachedPublicationGroup(ctx context.Context, c types.Config, group string, result *types.Result, pull func(context.Context, string, string, string) (bool, error)) (bool, error) {
+func cachedPublicationGroup(ctx context.Context, c types.Config, group string, result *types.Result, inspect func(context.Context, string, string, map[string]string) (bool, error)) (bool, error) {
 \tmatched, complete := false, true
 \t// Optional DPF PXE builds also need NICo's cached artifact extraction on disk.
 \tif group == "nico" && c.IncludeDPFPXE != nil && *c.IncludeDPFPXE {
@@ -110,20 +112,20 @@ func cachedPublicationGroup(ctx context.Context, c types.Config, group string, r
 \t\t\tif err := ctx.Err(); err != nil {
 \t\t\t\treturn false, err
 \t\t\t}
-\t\t\tfound, err := pull(ctx, image.Reference, platform, "")
+\t\t\tvar expected map[string]string
+\t\t\tvar err error
+\t\t\tswitch image.Key {
+\t\t\tcase "nico-dpf-bmc-mock":
+\t\t\t\texpected, err = nico_vm.DPFBMCExpectedLabels()
+\t\t\tcase "nico-vm-bmc-mock":
+\t\t\t\texpected, err = nico_vm.BMCExpectedLabels(image.Source.Revision)
+\t\t\t}
+\t\t\tif err != nil {
+\t\t\t\treturn false, fmt.Errorf("expected published image %s provenance: %w", image.Key, err)
+\t\t\t}
+\t\t\tfound, err := inspect(ctx, image.Reference, platform, expected)
 \t\t\tif err != nil {
 \t\t\t\treturn false, fmt.Errorf("reuse published image %s: %w", image.Key, err)
-\t\t\t}
-\t\t\tif found {
-\t\t\t\tswitch image.Key {
-\t\t\t\tcase "nico-dpf-bmc-mock":
-\t\t\t\t\terr = nico_vm.ValidateDPFBMCImage(ctx, image.Reference, platform)
-\t\t\t\tcase "nico-vm-bmc-mock":
-\t\t\t\t\terr = nico_vm.ValidateBMCImage(ctx, image.Reference, platform, image.Source.Revision)
-\t\t\t\t}
-\t\t\t\tif err != nil {
-\t\t\t\t\treturn false, fmt.Errorf("validate published image %s: %w", image.Key, err)
-\t\t\t\t}
 \t\t\t}
 \t\t\tcomplete = complete && found
 \t\t}
@@ -144,6 +146,81 @@ func PullContext(ctx context.Context, reference, platform, localReference string
 \t\treturn false, err
 \t}
 \tif danteexec.DefaultExecMode == "dry-run" {'''
+
+
+CACHE_INSPECT = r'''
+// InspectContext verifies remote platform/provenance without downloading layers.
+func InspectContext(ctx context.Context, reference, platform string, labels map[string]string) (bool, error) {
+    if err := ctx.Err(); err != nil { return false, err }
+    if danteexec.DefaultExecMode == "dry-run" || danteexec.DefaultExecMode == "record" {
+        return false, danteexec.RecordActionEvent("inspect DSX registry image metadata", map[string]any{
+            "reference": reference, "platform": platform, "labels": labels,
+        })
+    }
+    config := os.Getenv("DOCKER_CONFIG")
+    if config == "" { return false, fmt.Errorf("scoped DOCKER_CONFIG is required for publication metadata") }
+    expected, err := json.Marshal(labels)
+    if err != nil { return false, err }
+    // Kill the inspector and any registry subprocess together on cancellation.
+    // This adapter is compiled only for Linux publication (and local Unix tests).
+    command := exec.CommandContext(ctx, "python3", __INSPECTOR__, "--inspect-image", reference, platform,
+        string(expected), filepath.Join(config, "config.json"))
+    command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+    command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
+    command.WaitDelay = time.Second
+    command.Stdout, command.Stderr = os.Stdout, os.Stderr
+    err = command.Run()
+    if contextErr := ctx.Err(); contextErr != nil { return false, contextErr }
+    var exit *exec.ExitError
+    if errors.As(err, &exit) && exit.ExitCode() == 3 { return false, nil }
+    if err != nil { return false, fmt.Errorf("inspect registry image %s metadata: %w", reference, err) }
+    return true, nil
+}
+'''
+
+
+def inspect_image(reference, platform, expected, authfile, registry=None):
+    """Check a pinned platform config; a tag miss alone may request a build."""
+    if platform not in ("linux/amd64", "linux/arm64"):
+        raise ValueError(f"Unsupported image metadata platform: {platform}")
+    if expected is None:
+        expected = {}
+    if not isinstance(expected, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+                                             for key, value in expected.items()):
+        raise ValueError("Expected image labels must be a string mapping")
+    if registry is None:
+        spec = importlib.util.spec_from_file_location("publication_metadata_registry", Path(__file__).with_name("docker-native-cache.py"))
+        cache = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cache)
+        registry = cache.Registry(authfile)
+    raw = registry._inspect(reference)
+    if raw is None:
+        return False
+    manifest = json.loads(raw)
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    if "@" in reference and reference.rsplit("@", 1)[1] != digest:
+        raise RuntimeError(f"Registry manifest digest mismatch: {reference}")
+    if manifest.get("schemaVersion") != 2:
+        raise ValueError(f"Invalid image manifest: {reference}")
+    if "manifests" in manifest:
+        candidates = [item for item in manifest["manifests"] if
+                      item.get("platform", {}).get("os") == "linux" and
+                      item.get("platform", {}).get("architecture") == platform.split("/")[1]]
+        if len(candidates) != 1:
+            raise ValueError(f"Image must contain exactly one {platform} leaf: {reference}")
+        digest = candidates[0].get("digest", "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError(f"Invalid image manifest digest: {reference}")
+    repository = reference.split("@", 1)[0] if "@" in reference else reference.rsplit(":", 1)[0]
+    pinned = repository + "@" + digest
+    config = json.loads(registry._inspect(pinned, config=True))
+    if config.get("os", "") + "/" + config.get("architecture", "") != platform:
+        raise ValueError(f"Image config does not match {platform}: {reference}")
+    labels = config.get("config", {}).get("Labels") or {}
+    for key, value in expected.items():
+        if labels.get(key) != value:
+            raise ValueError(f"Image {reference} has {key}={labels.get(key)!r}; expected {value!r}")
+    return True
 
 
 def replace_exact(content, original, replacement, subject):
@@ -167,7 +244,7 @@ def transform_cache(content):
     if "func PullContext(" in content:
         raise ValueError("Publisher source already defines PullContext; review this source revision")
     for original, replacement in (
-        ('\t"errors"', '\t"context"\n\t"errors"'),
+        ('\t"errors"', '\t"context"\n\t"encoding/json"\n\t"errors"\n\t"path/filepath"\n\t"syscall"\n\t"time"'),
         (CACHE_ANCHOR, CACHE_REPLACEMENT),
         ('command := danteexec.Command("bash", "-c", ShellHelpers()+"\\ndante_pull_cached_image ',
          'command := danteexec.CommandContext(ctx, "bash", "-c", ShellHelpers()+"\\ndante_pull_cached_image '),
@@ -175,7 +252,7 @@ def transform_cache(content):
          '\terr := command.Run()\n\tif contextErr := ctx.Err(); contextErr != nil {\n\t\treturn false, contextErr\n\t}\n\tvar exit *exec.ExitError'),
     ):
         content = replace_exact(content, original, replacement, "image cache pull")
-    return format_go(content)
+    return format_go(content + CACHE_INSPECT.replace("__INSPECTOR__", json.dumps(str(Path(__file__).resolve()))))
 
 
 def transform(content):
@@ -236,6 +313,15 @@ def prepare(source, run_dir):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--inspect-image"]:
+        if len(sys.argv) != 6:
+            raise SystemExit("Expected reference, platform, labels, and scoped auth file")
+        try:
+            found = inspect_image(sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), sys.argv[5])
+        except (ValueError, RuntimeError, OSError) as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(1)
+        raise SystemExit(0 if found else 3)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("run_dir")
