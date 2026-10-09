@@ -56,7 +56,7 @@ def package(output):
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
     for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "demo.env.example",
-                 "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh"):
+                 "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh", "codex_nvcf.py", "NVCF.md"):
         files[name] = (ui / "portable" / name).read_bytes()
     # Always generate the editable file from the public template, never a local
     # deployment's demo.env with credentials.
