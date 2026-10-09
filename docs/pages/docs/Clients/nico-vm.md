@@ -90,6 +90,13 @@ ARM64 hosts use their own native QEMU/device artifacts; AMD64 host artifacts
 require separate builds. ARM64 DPU helpers remain ARM64 when their managed
 hosts use AMD64, and pure Go helpers can be cross-compiled.
 
+Standalone `BuildVMImages` also accepts `image_builder: native` with an immutable
+`native_builder_image`. The publication workflow selects this backend on shared
+ARM64 runners so package installation and DKMS compilation use the runner CPU.
+The builder image digest, adapter sources, original recipe inputs and parents
+all affect the cache identity. Native provisioning preserves the same six-disk
+publication contract; it does not change the accelerator used to deploy the VMs.
+
 For a published bundle, follow the shared `use-ngc-bundle` skill. Its manifest
 resolves the full image tags and chart versions, and the configurator sets
 `artifact_tag` for compatible runtimes. For example, `bundle-1.0.3` selects VM

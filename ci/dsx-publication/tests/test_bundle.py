@@ -38,7 +38,7 @@ class BundleTest(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-bundle.yml").read_text())
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
         self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
-        self.assertEqual(dispatch["inputs"]["vm_accelerator"]["default"], "auto")
+        self.assertNotIn("vm_accelerator", dispatch["inputs"])
         installs = [step.get("run", "") for step in workflow["jobs"]["images"]["steps"]]
         self.assertTrue(any("install-prerequisites.sh vm-images" in command for command in installs))
 
@@ -85,10 +85,10 @@ class BundleTest(unittest.TestCase):
                 result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=10,
                                         env=dict(os.environ, mode=mode, DSX_WORKFLOW=workflow, DSX_BUNDLE_TAG=tag,
                                                  source_dir="/source", run_dir="/run", DSX_REPOSITORY="nvcr.io/test/team",
-                                                 builder="ci-builder", DSX_VM_ACCELERATOR="tcg"))
+                                                 builder="ci-builder", DSX_VM_ACCELERATOR="tcg", native_builder_image="sha256:" + "e" * 64))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(),
-                                 ["/source", "/run", "nvcr.io/test/team", "ci-builder", "tcg", tag] if expected else [])
+                                 ["/source", "/run", "nvcr.io/test/team", "ci-builder", "tcg", tag, "sha256:" + "e" * 64] if expected else [])
 
     def test_tagged_vm_build_consumes_matching_published_containers_and_publishes_all_six(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -104,11 +104,14 @@ class BundleTest(unittest.TestCase):
                       "images": [{"key": key, "digest": "sha256:" + "c" * 64} for key in selected]}]}
             report_path = run / "reports/bundle-images.json"
             report_path.write_text(json.dumps(report))
-            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1", "tcg")
+            native_image = "nvcr.io/test/team/native-builder@sha256:" + "e" * 64
+            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1", "tcg", native_image)
             config = yaml.safe_load((run / "bundle.yaml").read_text())
             tasks = config["tasks"]
             build = tasks["build-nico-vm-images"]
             self.assertEqual(build["accelerator"], "tcg")
+            self.assertEqual(build["image_builder"], "native")
+            self.assertEqual(build["native_builder_image"], native_image)
             self.assertTrue(build["artifact_cache"])
             self.assertFalse(build["setup_daemon"])
             self.assertFalse(build["rebuild"])

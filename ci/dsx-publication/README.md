@@ -191,18 +191,65 @@ standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
 The runner must be native ARM64 Linux with passwordless sudo, Docker, at least
 300 GiB free on both workspace and Docker filesystems, QEMU/ARM firmware,
 Packer, and an ARM64 compiler. `install-prerequisites.sh vm-images` installs
-the missing tools. The default accelerator policy probes KVM by creating an
-empty KVM VM; it selects KVM when usable and otherwise TCG software emulation.
-The consolidated workflow's `vm_accelerator` input also accepts `tcg` to test
-the emulated build or `kvm` to require acceleration. The individual image
-workflow uses `auto`.
-TCG can take substantially longer; the workflow timeout still applies.
+the missing tools. Both full publication workflows use native ARM64 disk
+provisioning: package installation and driver/DKMS compilation run directly on
+the runner CPU inside an isolated builder container, rather than inside a full
+TCG guest. Packer still evaluates the reviewed recipes, and vmctl retains their
+parent relationships and build-input cache identities. Small disk-tool
+appliances can still use TCG; the package and driver builds do not. Both full CI
+publication workflows require a successful ext4 loop-mount probe before
+building VM disks on a cache miss. A completed VM component cache hit skips
+that container startup and disk provisioning. Bulk filesystem updates use native
+loop mounts; libguestfs handles disk inspection, resizing and GRUB updates. The standalone
+native task retains the slower libguestfs tar-transfer fallback for hosts
+without usable loop devices. The consolidated workflow retains its shared
+120-minute budget.
 
-The build uses a private command-only vmctl daemon, Packer SSH provisioning,
-and a temporary Unix socket. It does not need host vsock or a user systemd
-service, and it cleans up its daemon on failure. The deployment fleet retains
-its separate KVM/vsock requirements. Runner labels do not prove KVM access;
-the workflow reports the result of its actual runner probe.
+The builder environment is cached in NGC at
+`nico-vm-native-builder:inputs-<digest>`, with its ARM64 platform and Dockerfile
+identity verified before reuse. Builds select its immutable digest and preserve
+the required driver provisioning. A new bundle tag does not force a builder or
+VM disk rebuild. Older source revisions without the native backend fail the
+preflight explicitly.
+
+After a successful VM publication, the consolidated workflow saves a completed
+component record at `dsx-vm-component:inputs-<digest>`. A later run with the same
+source, tooling, builder, container digests, host toolchain and Ubuntu cloud
+inputs verifies that record and its artifacts, then adds the requested bundle
+aliases. It skips NICo cloning, Scout extraction, VM disk downloads, provisioning
+and runtime packaging. Runtime payload contents use immutable references, so
+changing only the bundle tag does not change their archive bytes.
+
+The first successful run with this cache support creates the record. Changed
+inputs or a confirmed missing artifact use the normal build path, which can
+still reuse individual caches. Authentication, transport, malformed metadata
+and digest errors fail explicitly. Cache inspection reads manifests and small
+configs; it does not download VM disk layers. Container publication likewise
+checks cached groups remotely, downloading layers only when subsequent work
+needs them. Restored QEMU packages are verified without repackaging or uploading
+them again.
+
+New bundle tags reuse unchanged artifact content. Images, vmctl packages, and
+VM artifacts in the same OCI repository are tagged directly from their verified
+manifest digest, without traversing or transferring their layers. Cross-repository
+copies retain digest-preserving artifact copy behavior. Different content at an
+existing destination tag is an error.
+
+Independent image aliases, vmctl aliases and chart publications each run with
+at most four workers.
+Final bundle verification also uses four workers and checks each distinct
+reference once, including runtime aliases and VM cache references. Every required
+check must still succeed before the completed bundle manifest is published.
+Helm packages keep their requested bundle version inside `Chart.yaml`, so a new
+chart version still requires a small deterministic package rewrite; an identical
+existing package skips the upload.
+
+The build uses a private command-only vmctl daemon and a temporary Unix socket.
+It does not need host KVM/vsock or a user systemd service, and it cleans up its
+daemon and builder containers on failure. The deployment fleet retains its
+separate KVM/vsock requirements. Direct standalone task configurations can
+still select the Packer guest backend; full CI publication selects the native
+backend.
 
 Inventory and targeted container-only publication workflows remain unchanged.
 The default publisher source is `dev`, which includes the standalone tasks;
@@ -212,6 +259,9 @@ artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
 The NICo source remains pinned to a full commit and is shared by both builds.
 
 `reports/build-bundle.json` records completed tasks and the first failure.
+The daemon log is streamed during the VM phase, and image/provisioning markers
+identify the active work. Budgeted stages also emit an elapsed/remaining-time
+heartbeat once a minute.
 The batch command invokes the same DANTE task implementations, with their
 configuration overrides and client dry-run behavior. It exits after the
 finite build; interactive workspace Visualizer/block-on-exit defaults remain
@@ -266,8 +316,34 @@ still be reused by the new run.
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
-| `vm_accelerator` | `auto` | Probe KVM, otherwise use TCG; `kvm` and `tcg` explicitly select either mode. |
-| `timeout_minutes` | `600` | Timeout for each build job, 1–1440 minutes. |
+| `timeout_minutes` | `120` | Shared budget for the entire run attempt, from 1–120 minutes. |
+
+The consolidated workflow measures its budget from GitHub's `run_started_at`
+for the current attempt. Prerequisites, source builds and publication share
+that deadline across jobs; a later job does not get another two hours. Long shell
+steps stop their process groups before the deadline, normally reserving three
+minutes for cleanup, report uploads and final verification. The finalizer has
+a shorter reserve. Reserves scale down for shorter requested budgets.
+
+A separate deadline monitor can cancel queued jobs or setup actions that have
+not reached the shell wrapper. Only that monitor has `actions:write`; build
+jobs use `actions:read` to obtain the current attempt's start time. The monitor
+retries temporary GitHub API failures and requests cancellation if it can no
+longer monitor progress. Near the deadline it requests cancellation, then
+force-cancels if jobs remain unfinished. GitHub runner availability and API
+availability still govern when remote cancellation takes effect.
+
+**Re-run failed jobs** receives a fresh budget for the new attempt and reuses
+successful prerequisite jobs and canonical NGC artifacts. Source/tooling pins
+and the bundle reservation remain unchanged. A timeout leaves an incomplete
+publication, never a completed bundle manifest. The standalone image workflow
+keeps its existing 600-minute default and the chart workflow its existing
+120-minute limit.
+
+The two-hour cutoff is enforced by the workflow; successful end-to-end
+publication with all caches empty has not yet been measured within two hours.
+Native provisioning removes the full-guest TCG package/driver bottleneck, but
+source builds, downloads and registry throughput still affect completion time.
 
 Use the same secrets and source access described above. Each runner must have
 passwordless sudo and enough disk space for its builds. Registry credentials
@@ -314,7 +390,7 @@ The bundle contains:
   `fabric`, and `bmc-arm64`. Their destinations are `nico-vm-<name>` with the
   bundle suffix. The local BMC recipe name is `nico-local/bmc-aarch64`.
   Build-input caches are reused first, including parent images, and missing
-  disks are provisioned with the selected accelerator.
+  disks are provisioned by the native ARM64 backend.
 - DPF static PXE, final installation-image containers, the CNI image, and a
   verified portable runtime payload containing helpers, installer media and
   installation metadata. Host-bound configuration, credentials and VM state
@@ -322,7 +398,7 @@ The bundle contains:
 
 Externally supplied system/board firmware and the separate legacy generated
 PXE family remain excluded; the modeled DPF PXE runtime is included. The
-workflow provisions build guests but does not deploy the NICo VM fleet.
+workflow provisions disk filesystems but does not deploy the NICo VM fleet.
 Native QEMU itself does not require KVM to compile.
 
 The bundle keeps the exact user tag at `dsx-bundles:<tag>` and in every component

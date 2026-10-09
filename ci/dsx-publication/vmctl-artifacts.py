@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Publish immutable bundle aliases for the vmctl artifact catalog."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
@@ -235,7 +236,7 @@ class Registry:
             # could instead be a missing credential helper or another failure.
             missing = f'failed to fetch the content of "{reference}": {reference}: not found'
             missing_messages = {prefix + missing for prefix in ("", "Error: ", "Error response from registry: ")}
-            if message.strip() in missing_messages or _cache.confirmed_missing(message):
+            if 0 < result.returncode < 128 and (message.strip() in missing_messages or _cache.confirmed_missing(message)):
                 return None
             raise RuntimeError(f"Cannot inspect vmctl artifact {reference}: {message.strip()}")
         if json.loads(result.stdout).get("schemaVersion") != 2:
@@ -244,22 +245,45 @@ class Registry:
 
     def alias(self, entry):
         source = entry["canonical_reference"]
+        if "@" in source:
+            source_repository, source_digest = source.rsplit("@", 1)
+            if not DIGEST.fullmatch(source_digest) or ":" in source_repository.rsplit("/", 1)[-1]:
+                raise ValueError("Pinned artifact source must use a repository and SHA-256 digest")
+        else:
+            source_repository, source_digest = source.rsplit(":", 1)[0], None
         digest = self.resolve(source)
         if digest is None:
             raise ValueError(f"Build did not publish {source}")
+        if source_digest is not None and source_digest != digest:
+            raise ValueError("Pinned artifact manifest digest mismatch")
         if entry.get("expected_digest", digest) != digest:
             raise ValueError("Published device differs from its verified build report")
         destination = entry["reference"]
         existing = self.resolve(destination)
         if existing is not None and existing != digest:
             raise ValueError(f"Bundle artifact tag already contains different content: {destination}")
-        pinned = source.rsplit(":", 1)[0] + "@" + digest
+        pinned = source_repository + "@" + digest
         if existing is None:
-            RETRY.run(["oras", "cp", "--from-registry-config", self.authfile,
-                            "--to-registry-config", self.authfile, pinned, destination], check=True)
+            if source_repository == destination.rsplit(":", 1)[0]:
+                # The complete manifest/index and all of its blobs already
+                # reside here. A new tag needs only a manifest operation.
+                RETRY.run(["oras", "tag", "--registry-config", self.authfile,
+                           pinned, destination.rsplit(":", 1)[1]], check=True)
+            else:
+                RETRY.run(["oras", "cp", "--from-registry-config", self.authfile,
+                           "--to-registry-config", self.authfile, pinned, destination], check=True)
         if self.resolve(destination) != digest:
             raise ValueError(f"Bundle artifact alias failed digest verification: {destination}")
         return {**entry, "digest": digest, "source": pinned}
+
+
+def alias_all(registry, entries):
+    """Retag independent artifacts with a fixed bound on registry requests."""
+    references = [entry["reference"] for entry in entries]
+    if len(set(references)) != len(references):
+        raise ValueError("Duplicate vmctl bundle alias")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        return list(executor.map(registry.alias, entries))
 
 
 def main():
@@ -285,13 +309,16 @@ def main():
         raise ValueError("Publisher must be resolved to a full commit")
     entries = inventory(Path(args.root), args.repository, args.tag)
     registry = Registry(args.authfile)
-    artifacts = [registry.alias(entry) for entry in entries]
-    report = {"version": 1, "complete": True, "publisher_commit": args.publisher_commit,
-              "repository": args.repository, "bundle_tag": args.tag, "artifacts": artifacts,
+    report = {"version": 1, "complete": False, "publisher_commit": args.publisher_commit,
+              "repository": args.repository, "bundle_tag": args.tag, "artifacts": [],
               "scope": "shared-runner-vmctl", "architecture": json.loads((Path(args.root) / "reports/build.json").read_text())["host_architecture"],
               "excluded": [{"kind": "provisioned-vm-disks", "reason": "Blank disks are included. Provisioned OS/scenario recipes require parent images, deployment inputs and guest execution; their KVM/vsock capabilities and TCG runtime are not guaranteed on shared runners"},
                            {"kind": "external-boot-firmware", "reason": "System and board firmware require external inputs. Source-supported mlx5 ARM64 option ROMs are included as firmware artifacts; native QEMU includes its upstream runtime firmware files"}]}
-    Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
+    output = Path(args.output)
+    output.write_text(json.dumps(report, indent=2) + "\n")
+    report["artifacts"] = alias_all(registry, entries)
+    report["complete"] = True
+    output.write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

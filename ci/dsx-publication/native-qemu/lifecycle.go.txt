@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"os"
+)
+
+type directoryCache interface {
+	Restore(context.Context, string, string, string) (bool, error)
+	Push(context.Context, string, string, string) error
+}
+
+type qemuBuilder interface {
+	Build(context.Context, string, string) error
+	Verify(context.Context, string) error
+}
+
+func ensureQEMU(ctx context.Context, cache directoryCache, builder qemuBuilder, key, prefix, destination, directory string) error {
+	found, err := cache.Restore(ctx, "native-qemu", key, directory)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if err := os.MkdirAll(destination, 0755); err != nil {
+			return err
+		}
+		if err := builder.Build(ctx, prefix, destination); err != nil {
+			return err
+		}
+	}
+	// Always probe both native device frontends, including restored artifacts.
+	// Restore already checked the registry manifest, layer and archive hashes;
+	// re-packing that verified directory would only repeat expensive work.
+	if err := builder.Verify(ctx, directory); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	return cache.Push(ctx, "native-qemu", key, directory)
+}

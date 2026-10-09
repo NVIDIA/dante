@@ -61,7 +61,7 @@ def published_inputs(run_dir, repository, tag, revision):
     return selected
 
 
-def prepare(source, run_dir, repository, builder, bundle_tag="", accelerator="auto"):
+def prepare(source, run_dir, repository, builder, bundle_tag="", accelerator="auto", native_builder_image=""):
     source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
     publication = yaml.safe_load((run_dir / "dante.yaml").read_text())
     nico = publication["tasks"]["publish-dsx-images"]["sources"]["nico"]
@@ -69,6 +69,8 @@ def prepare(source, run_dir, repository, builder, bundle_tag="", accelerator="au
         raise ValueError("bundle requires a pinned full NICo commit")
     if accelerator not in ("auto", "kvm", "tcg"):
         raise ValueError("VM accelerator must be auto, kvm or tcg")
+    if native_builder_image and not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9._:/-]*@)?sha256:[0-9a-f]{64}", native_builder_image):
+        raise ValueError("Native builder requires an immutable Docker image digest")
     text = (source / "docs/examples/dsx/images/bundle.yaml").read_text()
     text = text.replace("/var/tmp/dante-dsx-bundle", str(run_dir / "build/bundle"))
     config = yaml.safe_load(text)
@@ -92,6 +94,8 @@ def prepare(source, run_dir, repository, builder, bundle_tag="", accelerator="au
     tasks["build-nico-vm-images"]["image_tag"] = nico["revision"]
     tasks["build-nico-vm-images"].update(accelerator=accelerator, artifact_cache=True,
                                          rebuild=False, setup_daemon=False)
+    if native_builder_image:
+        tasks["build-nico-vm-images"].update(image_builder="native", native_builder_image=native_builder_image)
     tasks["build-nico-vm-runtime"]["artifact_cache"] = True
     if bundle_tag:
         # The container publication already builds/restores Scout. Consume its
@@ -109,6 +113,7 @@ if __name__ == "__main__":
         p.add_argument(name)
     p.add_argument("--bundle-tag", default="")
     p.add_argument("--accelerator", choices=("auto", "kvm", "tcg"), default="auto")
+    p.add_argument("--native-builder-image", default="")
     args = p.parse_args()
     nico = prepare(**vars(args))
     # Printed only for the shell's argument array, never evaluated as shell code.

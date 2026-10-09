@@ -6,17 +6,19 @@ package types
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type ImageBuildConfig struct {
-	WorkingDirectory string            `yaml:"working_directory" path:"true" helptext:"Dedicated local VM image workspace"`
-	SourcePath       string            `yaml:"source_path" path:"true" helptext:"Pinned NICo source checkout used by the embedded VM recipes"`
-	VMBinaryPath     string            `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable for the native build host"`
-	ScoutBinaryPath  string            `yaml:"scout_binary_path" path:"true" helptext:"ARM64 forge-scout extracted from the published build-artifacts container"`
-	Registry         string            `yaml:"registry" helptext:"Existing local HTTP registry/repository prefix for staging pulled containers"`
-	ImageTag         string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
-	ImageRegistry    cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
-	Accelerator      string            `yaml:"accelerator" default:"auto" helptext:"Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode"`
-	ArtifactCache    *bool             `yaml:"artifact_cache" default:"false" helptext:"Reuse and optionally publish input-addressed VM artifacts using image_registry settings"`
-	SetupDaemon      *bool             `yaml:"setup_daemon" default:"false" helptext:"Install and restart the user VM daemon using the selected DANTE binary before building"`
-	Rebuild          *bool             `yaml:"rebuild" default:"true" helptext:"Rebuild VM disks even when their recipe inputs match"`
+	WorkingDirectory   string            `yaml:"working_directory" path:"true" helptext:"Dedicated local VM image workspace"`
+	SourcePath         string            `yaml:"source_path" path:"true" helptext:"Pinned NICo source checkout used by the embedded VM recipes"`
+	VMBinaryPath       string            `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable for the native build host"`
+	ScoutBinaryPath    string            `yaml:"scout_binary_path" path:"true" helptext:"ARM64 forge-scout extracted from the published build-artifacts container"`
+	Registry           string            `yaml:"registry" helptext:"Existing local HTTP registry/repository prefix for staging pulled containers"`
+	ImageTag           string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
+	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
+	Accelerator        string            `yaml:"accelerator" default:"auto" helptext:"Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode"`
+	ImageBuilder       string            `yaml:"image_builder" default:"packer" helptext:"Disk provisioner: packer boots a guest; native provisions the ARM64 filesystem in an isolated native container"`
+	NativeBuilderImage string            `yaml:"native_builder_image" helptext:"Immutable Docker image digest for native provisioning; required when image_builder is native"`
+	ArtifactCache      *bool             `yaml:"artifact_cache" default:"false" helptext:"Reuse and optionally publish input-addressed VM artifacts using image_registry settings"`
+	SetupDaemon        *bool             `yaml:"setup_daemon" default:"false" helptext:"Install and restart the user VM daemon using the selected DANTE binary before building"`
+	Rebuild            *bool             `yaml:"rebuild" default:"true" helptext:"Rebuild VM disks even when their recipe inputs match"`
 }
 
 type ImageBuildResult struct {

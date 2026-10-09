@@ -20,6 +20,7 @@ def prepare(repository, work):
     (command / "cache.go").write_text(cache_source.replace("package nativeqemu\n", "package main\n", 1))
     adapter = Path(__file__).with_name("native-qemu") / "main.go.txt"
     shutil.copyfile(adapter, command / "main.go")
+    shutil.copyfile(adapter.with_name("lifecycle.go.txt"), command / "lifecycle.go")
     return module
 
 
