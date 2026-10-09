@@ -294,25 +294,33 @@ each type owned by the org is adopted instead of requesting another.
 removes the Node, and the task waits until the hosts are back in the
 allocator.
 
-### SDN mode: overlay without DPU, and how to flip it
+### SDN mode: software overlay versus paired DPU controllers
 
-dsx-sbom sites install ovn-kubernetes with
-`values-vmaas-nooverlay-dpu-host.yaml`: the host runs `ovnkube-node-dpu-host`
-and offloads OVS/OVN to a BlueField DPU running the DPF-managed
-`ovnkube-node-dpu`, with FRR advertising pod routes (no overlay). The
-nico-local lab's tenant hosts are VMs with no DPU, so dante uses the same
-chart's `values-vmaas-no-dpu-ovn-ic.yaml` profile: `ovnkube-control-plane`
-+ `ovnkube-single-node-zone` on each worker, Geneve overlay, interconnect
-mode. Multus, frr-k8s and reflector are identical in both modes.
+`install-vmaas-tenant-sdn` installs the software-node profile
+`values-vmaas-no-dpu-ovn-ic.yaml`: `ovnkube-control-plane` plus
+`ovnkube-single-node-zone` on each worker, with Geneve overlay and interconnect.
+Its `pod_mtu: 1392` default accounts for the original lab's nested overlays.
+That default is separate from the MTU of a guest NoOverlay CUDN.
 
-To run the DPU-host mode on real hardware: point
-`OVNKubernetesValuesFile` (pkg/dsx/vmaas/vmaas.go) at
-`values-vmaas-nooverlay-dpu-host.yaml`, add the site's
-`ovnkube-node-dpu-host` values (`mgmtPortVFsCount`, node selector) to
-`assets/values/ovn-kubernetes.yaml`, set `pod_mtu` for the site's links
-(1440 on 1500-byte links), and make sure DPF provisions the DPU side
-(`ovnkube-node-dpu` DPUService) for the tenant cluster; that DPU side is
-outside dante's scope today.
+A modeled or physical DPU deployment instead needs paired `ovnkube-node-dpu-host`
+and DPU-side `ovnkube-node-dpu` controllers, VF pools, CNI/admission configuration,
+and configured uplinks/routing. The installer refuses a tenant with nodes
+labelled `k8s.ovn.org/dpu-host` before namespace, secret or chart mutations; a
+failed node-list query also stops installation. This protects an existing paired
+deployment only while its DPU-host nodes are registered and labelled. It does
+not inspect the installed release or DaemonSets, so it cannot detect a paired
+deployment whose nodes are absent (for example, after worker deprovisioning),
+unlabelled or not yet registered. A successful preflight is not proof that the
+tenant uses the software profile. Manage all paired deployments through their
+owning profile, not this software installer.
+
+The [modeled-DPU profile corrections](../../../../docs/examples/dsx/launchlayer-spark/dpu-profile/README.md)
+preserve the lab's guest CUDN MTU 1500, final 32-VF pool partition, and three
+OVN management devices. They are explicitly selected configuration artifacts,
+not global defaults or a complete DPU bootstrap/migration workflow. Keep the
+existing cluster's default transport unchanged; a NoOverlay guest CUDN can
+coexist with an overlay default pod network. Do not switch an existing default
+network's transport in place or substitute its pod MTU for the CUDN MTU.
 
 ## Real infrastructure facts these tasks encode
 
