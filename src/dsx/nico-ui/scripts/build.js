@@ -22,6 +22,7 @@ const files = [
   "vendor/kubernetes-LICENSE",
   "vendor/kubernetes-logo-LICENSE",
   "vendor/SOURCES.txt",
+  "assets/launchlayer-vmaas-deployment.png",
   "onboarding-defaults.js",
   "onboarding-bulk.js",
   "software-stack.js",

@@ -128,6 +128,18 @@ class PortableServerTests(unittest.TestCase):
         (self.bundle / "web/escape.svg").symlink_to(self.bundle / "secret.env")
         self.assertEqual(self.request("/nico-ui/escape.svg")[0], 404)
 
+    def test_serves_deployment_reference_png_without_allowing_files_outside_web(self):
+        diagram = (ROOT / "assets/launchlayer-vmaas-deployment.png").read_bytes()
+        (self.bundle / "web/assets").mkdir()
+        (self.bundle / "web/assets/launchlayer-vmaas-deployment.png").write_bytes(diagram)
+        for path in ("/assets/launchlayer-vmaas-deployment.png", "/nico-ui/assets/launchlayer-vmaas-deployment.png"):
+            status, headers, content = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "image/png")
+            self.assertEqual(content, diagram)
+        (self.bundle / "web/escape.png").symlink_to(self.bundle / "secret.env")
+        self.assertEqual(self.request("/nico-ui/escape.png")[0], 404)
+
     def test_proxy_preserves_path_query_body_status_and_pagination(self):
         body = b'{"name":"demo instance"}'
         self.backend.statuses = [409]
@@ -259,6 +271,7 @@ class PortableServerTests(unittest.TestCase):
             self.assertIn("dsx-demo/web/onboarding-bulk.js", names)
             for name in ("kubernetes-logo.svg", "kubernetes-logo.svg.license", "kubernetes-logo-LICENSE", "kubernetes-LICENSE"):
                 self.assertEqual(archive.read("dsx-demo/web/vendor/" + name), (ROOT / "vendor" / name).read_bytes())
+            self.assertEqual(archive.read("dsx-demo/web/assets/launchlayer-vmaas-deployment.png"), (ROOT / "assets/launchlayer-vmaas-deployment.png").read_bytes())
             self.assertIn("dsx-demo/kubernetes.py", names)
             self.assertEqual(archive.read("dsx-demo/demo.env"), (ROOT / "portable/demo.env.example").read_bytes())
             self.assertEqual(archive.getinfo("dsx-demo/demo.env").external_attr >> 16 & 0o777, 0o600)

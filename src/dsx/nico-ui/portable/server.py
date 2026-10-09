@@ -347,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         target = (self.server.settings.web / relative).resolve()
         if (not target.is_relative_to(self.server.settings.web) or not target.is_file()
                 or any(part.startswith(".") for part in Path(relative).parts)
-                or target.suffix not in (".html", ".js", ".css", ".svg")):
+                or target.suffix not in (".html", ".js", ".css", ".svg", ".png")):
             self.error(404, "Not found.")
             return
         self.send_bytes(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
