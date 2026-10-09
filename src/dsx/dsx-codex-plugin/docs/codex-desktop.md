@@ -123,6 +123,49 @@ alongside its backend options during setup.
 This option also updates other saved custom or Nemotron instances. It changes
 the local Codex budget; the provider must support the requested context size.
 
+## Preconfigure a saved DSX connection
+
+Use `--dsx-connection NAME` with any custom model or Nemotron instance. For example,
+bind the saved `station` connection to an existing instance named `qwen-station`:
+
+```sh
+python3 scripts/codex_desktop.py custom qwen-station --dsx-connection station --prepare-only
+```
+
+The same option works during initial instance creation alongside the backend
+options. Omit `--prepare-only` to prepare and launch together. This copies only the
+selected saved profile into the instance's private `connections.json`, preserving
+its NICo, LaunchLayer, VMaaS, site, and renewable credential-source settings. It
+selects that profile as the instance default without changing the source registry,
+another instance, or the normal Codex default. It makes no service calls and does
+not create tunnels or provision infrastructure. Existing endpoint connectivity and
+credential sources must remain available on the host.
+
+By default, the source is the plugin's registry, including its existing
+`NICO_CONNECTIONS_FILE` override and legacy-registry fallback. Pass
+`--dsx-connections-file /absolute/path/connections.json` to select another source.
+The option requires `--dsx-connection`. Use `$nico-connect` to create and verify
+the source connection once; its saved profile works with any model.
+
+The launcher saves the binding in `backend.json` and in
+`codex/config.toml` under `[shell_environment_policy.set]`, so future launches
+and new tasks receive `NICO_CONNECTIONS_FILE` automatically. The demo picker and
+all bundled readers use that default without a setup prompt. The DSX plugin must
+also be installed in the instance. A running task may retain older settings; use
+a new task after configuration.
+
+This is an independent copy, not a live synchronization with the source. Repeating
+the option refreshes that named profile and selects it as default, preserving other
+profiles added inside the instance. `$nico-connect` can subsequently manage the
+instance's copy. Existing files are backed up under `before-dsx-connection-*`;
+an unchanged repeat creates no additional backup. The launcher preserves unrelated
+model, plugin, and shell environment settings. Unrecognized TOML layouts require
+an explicit merge rather than replacing the existing environment policy.
+
+Connection setup uses the bundled connection validators, so run this option from
+the complete plugin directory. Launches without this option still support a copied
+standalone `codex_desktop.py`.
+
 ## Options and requirements
 
 Requires Python 3.10+, Codex desktop, and `/bin/bash` when using a key file. The
@@ -143,6 +186,8 @@ already be installed. Windows is not supported by this launcher.
 | `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
 | `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
 | `--dsx-skill-routing` | Opt in to DSX skill-loading instructions for this instance, with a backup |
+| `--dsx-connection NAME` | Copy a saved DSX profile into this instance and select its default, with backups |
+| `--dsx-connections-file PATH` | Source registry for `--dsx-connection`; otherwise resolve the existing plugin registry |
 | `--context-window N` | Set or update the local token budget, backing up existing settings; custom default 32768, Nemotron default 1048576 |
 
 With no key file, export the selected variable before launching. With a key file,
@@ -160,6 +205,7 @@ Each custom name gets:
 ```text
 ~/.local/share/dsx-codex-plugin/desktop/NAME/
   backend.json         # Nonsecret endpoint/model and credential-source references
+  connections.json     # Optional instance-local DSX registry selected with --dsx-connection
   codex/config.toml    # Independent Codex settings
   codex/models.json    # Named custom-model catalog
   app-data/            # Independent desktop preferences and instance lock
@@ -170,7 +216,9 @@ The launcher passes both `CODEX_HOME` and `CODEX_ELECTRON_USER_DATA_PATH`, plus
 `--user-data-dir`. Changing only `CODEX_HOME` is insufficient for two independent
 desktop instances. Launching the same name again focuses that instance. Closing
 the custom window does not reconfigure the normal instance. `default` clears these
-custom overrides even when invoked from a custom instance's terminal.
+custom overrides, including `NICO_CONNECTIONS_FILE`, even when invoked from a
+custom instance's terminal. A custom launch uses its persisted DSX binding;
+without one it uses the standard shared registry.
 
 Install the DSX plugin in the custom window if needed, and configure its REST
 connections there. A user-level DSX connection registry remains shared unless

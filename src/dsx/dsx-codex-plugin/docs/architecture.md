@@ -217,7 +217,11 @@ durable workflows. Skills do not generate dashboard links or inspect frontend ro
 `scripts/codex_desktop.py` launches the normal desktop or a named instance with
 separate Codex and Electron state. Custom instances use a direct Responses API
 provider and their own model catalog. The launcher writes no settings in the
-normal Codex home and runs no inference service. See [desktop launch](codex-desktop.md).
+normal Codex home and runs no inference service. Its optional `--dsx-connection`
+binding validates and copies one saved profile into an instance-local registry,
+persists the default and shell environment, and backs up changed settings. The
+binding is independent of the inference provider; setup does not acquire credentials,
+call services, or manage tunnels. See [desktop launch](codex-desktop.md).
 
 `scripts/plugin_dev.py` prepares and validates the bundle through installed creator
 helpers, then reinstalls and compares the installed file set. Desktop discovery
