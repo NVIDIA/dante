@@ -232,6 +232,14 @@ for attempt in $(seq 1 30); do
 done
 echo "tenant API $server ready; kubeconfig at $target"
 
+# This installer owns the software-node profile, not paired DPU controllers.
+# A failed node query must also stop before namespace/secret/chart mutations.
+dpu_hosts="$(tk get nodes -l k8s.ovn.org/dpu-host -o name)"
+if [ -n "$dpu_hosts" ]; then
+  echo "PRECONDITION FAILED: tenant has OVN DPU-host nodes; the software SDN profile cannot reconcile this tenant. Preserve its paired host/DPU manifests." >&2
+  exit 1
+fi
+
 for sdn_ns in ${DANTE_SDN_NAMESPACES}; do
   tk create namespace "$sdn_ns" --dry-run=client -o yaml | tk apply -f - >/dev/null
   if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
