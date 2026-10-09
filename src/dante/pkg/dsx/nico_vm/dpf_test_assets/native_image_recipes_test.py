@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -168,41 +169,63 @@ class NativeRecipeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing regular native builder"):
             ADAPTER.configure(self.root, IMAGE)
 
-    @unittest.skipUnless(PACKER, "Packer validates evaluated plans when installed")
-    def test_real_packer_renders_every_recipe_plan_without_building_guests(self):
-        # The executor records a tiny artifact only. Actual Packer evaluates the
-        # complete original expression/template surface, including DPU heredocs.
+    def recording_executor(self):
+        # Use the production plan decoder/validator at the real Packer boundary;
+        # only disk provisioning is replaced with a tiny output artifact.
         executor = self.root / "dante/native-image-builder.py"
-        executor.write_text('''import json, pathlib, sys
-p=pathlib.Path(sys.argv[1]); plan=json.loads(p.read_text())
+        executor.write_text('''import importlib.util, pathlib, sys
+sys.dont_write_bytecode = True
+spec=importlib.util.spec_from_file_location("native_executor", ''' +
+                           repr(str(ROOT / "assets/adapter/native-image-builder.py")) + ''')
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+assert len(sys.argv) == 3 and sys.argv[1] == "--encoded-plan", sys.argv
+plan=module.load_plan(pathlib.Path(sys.argv[2]), encoded=True)
 out=pathlib.Path(plan["source"]["output_directory"])/plan["source"]["vm_name"]
 out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(b"native-artifact-fixture")
 ''')
-        self.prior_adapters()
-        ADAPTER.configure(self.root, IMAGE)
+
+    def render_plan(self, recipe):
         binary = self.root / "staged-helper"
         binary.write_bytes(b"fixture helper")
+        path = self.root / recipe
+        document = hcl2.loads((path / "Image.pkr.hcl").read_text())
+        env = {key: value for key, value in os.environ.items() if not key.startswith("PKR_VAR_")}
+        env["CHECKPOINT_DISABLE"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+        for item in document["variable"]:
+            name, declaration = next(iter(item.items()))
+            if "default" not in declaration:
+                value = str(binary) if name.endswith(("_binary", "_file")) else "fixture"
+                if name == "vm_parent_url": value = str(self.root / "parent.qcow2")
+                if name == "vm_parent_checksum": value = "sha256:" + "b" * 64
+                if name == "vm_parent_virtual_size_bytes": value = "8589934592"
+                env["PKR_VAR_" + name] = value
+        for name in ("nico_host_arch", "nico_bmc_arch", "nico_fabric_arch"):
+            env["PKR_VAR_" + name] = "aarch64"
+        result = subprocess.run([PACKER, "build", "-color=false", "Image.pkr.hcl"], cwd=path, env=env,
+                                capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((path / "output/native-plan.json").exists())
+        plan = EXECUTOR.load_plan(path / "output/native-plan.json.b64", encoded=True)
+        self.assertTrue((path / plan["source"]["output_directory"] / plan["source"]["vm_name"]).is_file())
+        return plan
+
+    @unittest.skipUnless(PACKER, "Packer validates evaluated plans when installed")
+    def test_real_packer_renders_every_recipe_plan_without_building_guests(self):
+        # Actual Packer evaluates the complete original expression/template
+        # surface, including DPU heredocs and literal Go template markers.
+        self.recording_executor()
+        self.prior_adapters()
+        expected_commands = {}
+        for recipe in ADAPTER.RECIPES:
+            original = hcl2.loads((self.root / recipe / "Image.pkr.hcl").read_text())
+            expected_commands[recipe] = [step["shell"].get("execute_command", "")
+                                         for step in original["build"][0]["provisioner"] if "shell" in step]
+        ADAPTER.configure(self.root, IMAGE)
         for recipe in ADAPTER.RECIPES:
             with self.subTest(recipe=recipe):
-                path = self.root / recipe
-                document = hcl2.loads((path / "Image.pkr.hcl").read_text())
-                env = {key: value for key, value in os.environ.items() if not key.startswith("PKR_VAR_")}
-                env["CHECKPOINT_DISABLE"] = "1"
-                for item in document["variable"]:
-                    name, declaration = next(iter(item.items()))
-                    if "default" not in declaration:
-                        value = str(binary) if name.endswith(("_binary", "_file")) else "fixture"
-                        if name == "vm_parent_url": value = str(self.root / "parent.qcow2")
-                        if name == "vm_parent_checksum": value = "sha256:" + "b" * 64
-                        if name == "vm_parent_virtual_size_bytes": value = "8589934592"
-                        env["PKR_VAR_" + name] = value
-                for name in ("nico_host_arch", "nico_bmc_arch", "nico_fabric_arch"):
-                    env["PKR_VAR_" + name] = "aarch64"
-                result = subprocess.run([PACKER, "build", "-color=false", "Image.pkr.hcl"], cwd=path, env=env,
-                                        capture_output=True, text=True, timeout=90)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                plan = json.loads((path / "output/native-plan.json").read_text())
-                EXECUTOR.validate(plan)
+                plan = self.render_plan(recipe)
                 self.assertEqual(plan["schema_version"], 1)
                 self.assertEqual(plan["recipe"], recipe)
                 self.assertEqual(plan["builder_image"], IMAGE)
@@ -210,11 +233,50 @@ out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(b"native-artifact-f
                 self.assertEqual(plan["source"]["format"], "qcow2")
                 self.assertNotIn("ssh_private_key_file", plan["source"])
                 self.assertTrue(plan["steps"])
+                self.assertEqual([step["execute_command"] for step in plan["steps"] if step["type"] == "shell"],
+                                 expected_commands[recipe])
                 for step in plan["steps"]:
                     if step["type"] == "shell":
                         self.assertIsInstance(step["environment_vars"], list)
                         if "inline" in step: self.assertIsInstance(step["inline"], list)
-                self.assertTrue((path / plan["source"]["output_directory"] / plan["source"]["vm_name"]).is_file())
+
+    @unittest.skipUnless(PACKER, "Packer validates evaluated plans when installed")
+    def test_real_packer_preserves_literal_templates_through_actual_executor_decoder(self):
+        recipe = ADAPTER.RECIPES[0]
+        path = self.root / recipe / "Image.pkr.hcl"
+        text = path.read_text()
+        tree = hcl2.parses(text)
+        build = next(block for block in ADAPTER.blocks(tree.children[0]) if ADAPTER.block_name(block) == "build")
+        marker = '{{ .Path }} | {{ .Vars }} | {{ .Unknown }} | "quoted" | \\ | snowman ☃'
+        command = "chmod +x '{{ .Path }}'; {{ .Vars }} sudo -E '{{ .Path }}'"
+        content = "#!/bin/sh\n# " + marker + "\nprintf '%s\\n' '{{ .Path }}'\n"
+        environment = ["LITERAL=" + marker]
+        inline = ["printf '%s\\n' " + json.dumps(marker)]
+        additions = '''
+  provisioner "file" {
+    content = %s
+    destination = "/tmp/literal-templates"
+  }
+  provisioner "shell" {
+    execute_command = %s
+    environment_vars = %s
+    inline = %s
+  }
+''' % tuple(json.dumps(value) for value in (content, command, environment, inline))
+        text = text[:build.meta.end_pos - 1] + additions + text[build.meta.end_pos - 1:]
+        self.assertIn("    CLOUD\n", text)
+        text = text.replace("    CLOUD\n", "      # " + marker + "\n    CLOUD\n", 1)
+        path.write_text(text)
+        self.recording_executor()
+        self.prior_adapters()
+        ADAPTER.configure(self.root, IMAGE)
+        plan = self.render_plan(recipe)
+        self.assertEqual(plan["steps"][-2], {"type": "file", "content": content, "destination": "/tmp/literal-templates"})
+        self.assertEqual(plan["steps"][-1], {"type": "shell", "execute_command": command,
+                                             "environment_vars": environment, "inline": inline})
+        self.assertIn(marker, plan["source"]["cd_content"]["user-data"])
+        self.assertIn("{{ .Path }}", plan["steps"][-1]["execute_command"])
+        self.assertIn("{{ .Vars }}", plan["steps"][-1]["execute_command"])
 
 
 if __name__ == "__main__":
