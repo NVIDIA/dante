@@ -104,9 +104,9 @@ const (
 	// OVNKubernetesValuesFile selects the chart's overlay-without-DPU
 	// profile (values-vmaas-no-dpu-ovn-ic.yaml): ovnkube-control-plane +
 	// ovnkube-single-node-zone per worker, Geneve overlay, no ovs-node/DPU
-	// components. dsx-sbom sites use values-vmaas-nooverlay-dpu-host.yaml,
-	// which needs a BlueField DPU per worker (see tasks/vmaas/README.md for
-	// the flip).
+	// components. The values-vmaas-nooverlay-dpu-host.yaml profile instead
+	// needs paired host/DPU controllers, outside this software installer.
+	// See tasks/vmaas/README.md for the profile boundary, not an in-place flip.
 	OVNKubernetesValuesFile = "values-vmaas-no-dpu-ovn-ic.yaml"
 	// ChartImagesValuesFile is the per-chart pinned image list both the
 	// ovn-kubernetes and frr-k8s charts ship and dsx-sbom passes as a
