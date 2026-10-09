@@ -34,24 +34,20 @@ workflow helpers compose those readers.
 
 ## Demo catalog and entry point
 
-`dsx-demo` owns a packaged question catalog and an inline picker template.
-`scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
-local HTML without service access. It reads only saved connection names/default
-into the picker; credential sources and profiles never enter the HTML. Each choice
-has prebuilt scoped requests, so local switching updates questions, curl follow-ups,
-and onboarding together without mutating the registry or carrying another
-connection's site filter. The Codex host supplies rendering and the
-follow-up message bridge. Missing host support falls back to a selectable prompt
-or numbered list; the picker needs no separate web server.
-The helper emits Codex's ASCII `::codex-inline-vis{path="..."}` directive for the
-final response, avoiding private-use Unicode delimiters that some models omit.
-The onboarding actions route to the existing skill without duplicating its steps.
-Question requests add the relevant product skill names and installed `SKILL.md`
-paths before the unchanged catalog wording. The model must read those files before
-choosing service tools. This supports loading after a visualization handoff without
-claiming that text mentions trigger native skill injection. REST requests append
-the command request to the original question, retaining its product routing and
-scope without requiring a preceding answer.
+`dsx-demo` owns a packaged question catalog and inline picker template. Setup and
+launch use `scripts/dsx_demo.py --prepare-workspace` to bake a complete HTML page
+and its exact ASCII display reference into workspace `AGENTS.md`. The model emits
+that reference without a tool call when asked to show the picker. Codex requires
+the HTML inside the task workspace; plugin-cache paths cannot be displayed directly.
+
+Preparation reads saved connection names/default only. Credential sources and
+profiles never enter the HTML. The selector changes scoped question requests
+locally without mutating the registry or carrying another connection's site filter.
+Launching again refreshes the choices. The Codex host supplies rendering and the
+follow-up message bridge; the picker needs no separate web server. It contains
+ten questions and one Ask action. Question requests include the relevant product
+skill paths and unchanged catalog wording. Submitted questions require those
+skills and live readers; simply displaying the page does not.
 Prepared questions also name their focused inspection topic. Once a connection
 is selected, the shared request builder supplies the exact scoped report command,
 so the model need not choose between ingestion inventory and machine history.
