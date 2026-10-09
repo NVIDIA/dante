@@ -89,7 +89,7 @@ class DesktopTests(unittest.TestCase):
         for platform, app in [('linux', '/app'), ('darwin', '/Applications/Codex.app')]:
             with patch.object(desktop.sys, 'platform', platform):
                 command, _ = desktop.launch_command(Path(app), root, workspace)
-            self.assertEqual(command[-2:], ['--open-project', str(workspace)])
+            self.assertEqual(command[-1], f'--open-project={workspace}')
 
     def connection_source(self):
         profile = {"rest": {"base_url": "http://127.0.0.1:18388", "org": "demo"},

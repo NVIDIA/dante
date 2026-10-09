@@ -438,7 +438,8 @@ def launch_command(app: Path, root: Path | None, workspace: Path | None = None) 
     env.update(custom_env)
     arguments = [] if root is None else [f"--user-data-dir={root / 'app-data'}"]
     if workspace:
-        arguments += ['--open-project', str(workspace)]
+        # Electron's second-instance forwarding can separate a flag from its value.
+        arguments.append(f'--open-project={workspace}')
     if sys.platform == "darwin" and app.suffix == ".app":
         command = ["/usr/bin/open"]
         if root is not None:
