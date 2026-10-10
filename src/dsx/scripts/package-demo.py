@@ -55,7 +55,7 @@ def package(output):
             raise SystemExit("Unexpected file in dist; rebuild it before packaging.")
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
-    for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "demo.env.example",
+    for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "STATION.md", "demo.env.example",
                  "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh", "codex_nvcf.py", "NVCF.md"):
         files[name] = (ui / "portable" / name).read_bytes()
     # Always generate the editable file from the public template, never a local
@@ -65,7 +65,7 @@ def package(output):
     for path in sorted(vendor.rglob("*")):
         if "__pycache__" in path.parts or path.suffix == ".pyc":
             continue
-        if path.is_symlink() or (path.is_file() and path.suffix not in (".py", ".txt") and path.name != "LICENSE"):
+        if path.is_symlink() or (path.is_file() and path.suffix not in (".py", ".txt") and path.name not in ("LICENSE", "py.typed")):
             raise SystemExit("Unexpected file in portable/vendor.")
         if path.is_file():
             files["vendor/" + path.relative_to(vendor).as_posix()] = path.read_bytes()

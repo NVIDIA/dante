@@ -41,7 +41,8 @@ directory and pass the existing config path; do not overwrite your edited file
 with the blank template from a new zip. Packaging always uses the clean public
 template, never your local configuration or credentials.
 
-To verify configuration and token acquisition without starting the server:
+To verify configuration, listen-port availability, token acquisition, NICo REST
+site-list access, and enabled Kubernetes collections without serving requests:
 
 ```bash
 bash run.sh /absolute/path/to/demo.env --check
@@ -237,7 +238,8 @@ kubectl JSON on stdout. Quote paths containing spaces within the command value.
 Additional kubectl options such as `--server=https://127.0.0.1:16443` can be
 included in `NICO_K8S_COMMAND` when needed; TLS verification remains enabled.
 
-Run `bash run.sh --check` to check NICo authentication and all five Kubernetes
+Run `bash run.sh --check` before starting the web server to check its listen port,
+NICo authentication and REST site-list access, and all five Kubernetes
 collections. Errors identify the failed collection without returning raw command
 output or credentials. To diagnose command failures, run the configured command
 in your terminal with `--kubeconfig=<path>`, optional `--context=<context>`, and
@@ -295,7 +297,9 @@ Use `--output /path/to/demo.zip` to choose a different output path.
 
 If startup fails, check the named missing setting, the endpoint/tunnel, the
 service-account credentials, or whether the chosen local port is already in use.
-`--check` validates authentication and enabled Kubernetes collections, not NICo resource readiness. An empty or
+`--check` validates port availability, authentication, NICo REST site-list access,
+and enabled Kubernetes collections. Stop an already running web server first.
+It does not establish NICo resource readiness. An empty or
 forbidden resource collection remains an API result, never mock data.
 
 ## Codex plugin installation

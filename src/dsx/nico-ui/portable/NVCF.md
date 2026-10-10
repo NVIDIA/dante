@@ -89,6 +89,10 @@ profile, so the auth command does not depend on a plugin cache version or on the
 original extracted directory. Keep the extracted bundle for its launch scripts.
 Rerun installation from a newer ZIP to update the helper and plugin. Reusing the
 same env file preserves the isolated profile and task history.
+Configuration updates preserve TOML comments, formatting and unrelated settings.
+Invalid TOML or a provider field that should be a table is rejected before the
+configuration, helper or model catalog is changed. The TOML editor is bundled;
+no pip installation is needed on the destination.
 
 Close the NVCF window, then stop only its tunnel with:
 
