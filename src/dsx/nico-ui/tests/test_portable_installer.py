@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -125,8 +126,14 @@ class CodexInstallerTests(unittest.TestCase):
             import tomli as tomllib
         nvcf_root = self.root / 'separate nvcf'
         original = self.config.read_bytes()
+        # The portable updater must work on Python 3.10 with no installed TOML
+        # library; -S excludes site-packages for both install and refresh.
+        python = self.root / 'python-no-site'
+        python.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -S "$@"\n')
+        python.chmod(0o700)
         with (self.bundle / 'demo.env').open('a') as stream:
             stream.write('\nDSX_CODEX_BACKEND=nvcf\nDSX_CODEX_NVCF_HOME=' + shlex.quote(str(nvcf_root)) + '\n'
+                         'NICO_PYTHON=' + shlex.quote(str(python)) + '\n'
                          'DSX_CODEX_NVCF_SSH_HOST=not-a-real-station\n'
                          'DSX_CODEX_NVCF_REMOTE_STATE=/var/tmp/example-deployment\n'
                          'DSX_CODEX_NVCF_MODEL=demo-model\n')
@@ -145,10 +152,19 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(config.read_bytes(), first)
         self.assertEqual(self.config.read_bytes(), original)
+        edited = config.read_text().replace('model = ', '  model = ', 1).replace(
+            '[model_providers.nvcf]', '[model_providers.nvcf] # provider comment')
+        config.write_text(edited)
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(tomllib.loads(config.read_text()), parsed)
+        self.assertIn('# provider comment', config.read_text())
         helper = Path(parsed['model_providers']['nvcf']['auth']['args'][0])
         self.assertTrue(helper.is_relative_to(nvcf_root))
         shutil.rmtree(self.bundle)
         self.assertTrue(helper.is_file())
+        subprocess.run([sys.executable, '-S', str(helper), '--help'], check=True, capture_output=True, timeout=10)
 
     def test_zip_prepares_selected_connection_and_launch_refreshes_without_model(self):
         source = self.root / 'saved-connections.json'

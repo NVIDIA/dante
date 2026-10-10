@@ -26,6 +26,11 @@ bash run.sh --check
 bash run.sh
 ```
 
+Run `--check` before starting the server: it verifies the listen port, token
+acquisition, NICo site-list access, and enabled Kubernetes collections. Stop an
+already running copy first. For a station sharing the DSX and Qwen services, see
+[STATION.md](STATION.md) for the port plan and the current Codex/NVCF deployment gaps.
+
 Open **http://127.0.0.1:8080/nico-ui/** (or your configured port). Stop with Ctrl+C.
 For a shell, open **Tenant → Instances → Terminal**. VM names come from NICo.
 **Open all terminals** opens a grid for the site's eligible instances. Each shell

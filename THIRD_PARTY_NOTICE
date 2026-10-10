@@ -16960,6 +16960,12 @@ The standalone bundle includes unmodified distributions of:
   src/dsx/nico-ui/portable/vendor/wsproto/LICENSE and h11/LICENSE
   (vendor/ in the zip). Source URLs and SHA-256: portable/vendor/SOURCES.txt.
 
+## Standalone DSX demo Codex configuration
+
+- tomlkit 0.15.1 (MIT), unmodified Python sources. Full notice and license:
+  src/dsx/nico-ui/portable/vendor/tomlkit/LICENSE (vendor/tomlkit/LICENSE in the
+  zip). Source URL and SHA-256: portable/vendor/SOURCES.txt.
+
 ## DSX software stack Kubernetes icon
 
 The unmodified Kubernetes logo in src/dsx/nico-ui/vendor/kubernetes-logo.svg
