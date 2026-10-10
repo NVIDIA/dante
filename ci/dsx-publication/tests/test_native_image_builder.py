@@ -329,6 +329,88 @@ class NativeImageTests(unittest.TestCase):
             self.assertIn("--privileged", command)
             self.assertNotIn("/var/run/docker.sock", " ".join(command))
 
+    def test_forced_rebuild_replaces_output_only_after_success(self):
+        for failure in (None, "provision", "receipt", "missing", "rebase", "timeout", "cancel"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                p = root / "plan.json"; p.write_text(json.dumps(plan()))
+                parent = root / "parent.qcow2"; parent.write_bytes(b"parent disk")
+                output = root / "output/dpu/dpu.qcow2"
+                output.parent.mkdir(parents=True); output.write_bytes(b"previous complete disk")
+                original_inode = output.stat().st_ino
+                runner = mock.Mock()
+
+                def run(args, **kwargs):
+                    if args[:2] == ["docker", "info"]:
+                        return "aarch64"
+                    # The previous image remains usable through provisioning,
+                    # receipt validation and the final backing-path rewrite.
+                    self.assertEqual(output.read_bytes(), b"previous complete disk")
+                    self.assertEqual(output.stat().st_ino, original_inode)
+                    if "rebase" in args:
+                        if failure == "rebase":
+                            raise RuntimeError("rebase failed")
+                        return ""
+                    self.assertIn("/tool/native-image-container.sh", args)
+                    mount = next(str(x) for x in args if str(x).startswith("type=bind,src=") and str(x).endswith(",dst=/work"))
+                    work = Path(mount.removeprefix("type=bind,src=").removesuffix(",dst=/work"))
+                    if failure != "missing":
+                        (work / "result.qcow2").write_bytes(b"new complete disk")
+                    (work / "complete.json").write_text(json.dumps({"schema_version": 1, "complete": failure != "receipt"}))
+                    if failure == "provision":
+                        raise RuntimeError("provision failed")
+                    if failure == "timeout":
+                        raise subprocess.TimeoutExpired("docker", 1)
+                    if failure == "cancel":
+                        raise BUILDER.Cancelled(signal.SIGTERM)
+                    return ""
+
+                runner.run.side_effect = run
+                with mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                     mock.patch.object(BUILDER, "source_image", return_value=parent), \
+                     mock.patch.object(BUILDER, "backing_files", return_value=[parent]), \
+                     mock.patch.object(BUILDER, "Runner", return_value=runner), \
+                     mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                    if failure:
+                        with self.assertRaises((ValueError, RuntimeError, subprocess.TimeoutExpired, BUILDER.Cancelled)):
+                            BUILDER.execute(p, force=True)
+                    else:
+                        BUILDER.execute(p, force=True)
+                self.assertEqual(output.read_bytes(), b"previous complete disk" if failure else b"new complete disk")
+                self.assertEqual(parent.read_bytes(), b"parent disk")
+                self.assertEqual(list(output.parent.glob("dante-native-image-*")), [])
+
+    def test_existing_outputs_require_force_and_cannot_alias_inputs(self):
+        for kind in ("ordinary", "directory", "symlink", "same-source", "hardlink-source", "backing-layer"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                p = root / "plan.json"; p.write_text(json.dumps(plan()))
+                parent = root / "parent.qcow2"; parent.write_bytes(b"source disk")
+                output = root / "output/dpu/dpu.qcow2"; output.parent.mkdir(parents=True)
+                chain = [parent]
+                if kind == "directory":
+                    output.mkdir()
+                elif kind == "symlink":
+                    output.symlink_to(parent)
+                elif kind == "hardlink-source":
+                    output.hardlink_to(parent)
+                else:
+                    output.write_bytes(b"previous complete disk")
+                    if kind == "same-source":
+                        parent = output; chain = [output]
+                    elif kind == "backing-layer":
+                        chain.append(output)
+                expected = {"ordinary": "already exists", "directory": "regular file", "symlink": "escapes recipe"}.get(kind, "aliases a source")
+                runner = mock.Mock(); runner.run.return_value = "aarch64"
+                with mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                     mock.patch.object(BUILDER, "source_image", return_value=parent), \
+                     mock.patch.object(BUILDER, "backing_files", return_value=chain), \
+                     mock.patch.object(BUILDER, "Runner", return_value=runner):
+                    with self.assertRaisesRegex(ValueError, expected):
+                        BUILDER.execute(p, force=kind != "ordinary")
+                self.assertEqual(runner.run.call_count, 1)
+                self.assertEqual(parent.read_bytes(), b"previous complete disk" if kind == "same-source" else b"source disk")
+
     def test_sigterm_stops_child_and_removes_named_container(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

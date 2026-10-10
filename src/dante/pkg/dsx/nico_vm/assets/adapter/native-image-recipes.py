@@ -195,7 +195,9 @@ def transform(text, recipe, implementation_paths, builder_image):
   target = "output/native-plan.json.b64"
 }'''))
     executor = implementation_paths[IMPLEMENTATIONS.index("native-image-builder.py")]
-    command = "python3 " + shlex.quote(executor) + " --encoded-plan output/native-plan.json.b64"
+    # vmctl invokes Packer with -force. The file builder only replaces the plan;
+    # the native post-processor must also permit rebuilding its disk output.
+    command = "python3 " + shlex.quote(executor) + " --force --encoded-plan output/native-plan.json.b64"
     replacements.append((build.meta.start_pos, build.meta.end_pos, '''build {
   sources = ["source.file.dante_native"]
   post-processors {

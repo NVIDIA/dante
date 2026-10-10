@@ -45,14 +45,18 @@ build_binary() {
   dante_vm_build_helper "$architecture" "$runtime/inputs/$name" "$example/src/$name"
   export "PKR_VAR_nico_local_${name//-/_}_binary=$runtime/inputs/$name"
 }
+native_vm() {
+  # Stack builds revisit native image recipes; preserve their cache inputs
+  # without applying a native x86 CPU model to the separate ARM DPU builds.
+  PKR_VAR_vm_accelerator="$native_accelerator" PKR_VAR_vm_cpu_model="$native_cpu" \
+    PKR_VAR_nico_local_x86_accelerator="$native_accelerator" "$VM_BIN" "$@"
+}
 native_image() {
   local -a rebuild=()
   local image_started=$SECONDS
   [[ ${DANTE_VM_IMAGE_REBUILD:-false} != true ]] || rebuild=(--no-cache)
   printf 'Starting VM image: %s\n' "$*"
-  PKR_VAR_vm_accelerator="$native_accelerator" PKR_VAR_vm_cpu_model="$native_cpu" \
-    PKR_VAR_nico_local_x86_accelerator="$native_accelerator" \
-    "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
+  native_vm --state-dir "$VM_STATE_DIR" image build "${rebuild[@]}" "$@"
   printf 'Completed VM image in %s seconds: %s\n' "$((SECONDS - image_started))" "$*"
 }
 arm_image() {
@@ -98,11 +102,11 @@ for name in dpu host; do
 done
 if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
   PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
-    "$VM_BIN" --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
+    native_vm --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
   python3 "$source_root/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml"
   exit 0
 fi
 bash "$source_root/dante/build-runtime.sh"
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
-  "$VM_BIN" --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
+  native_vm --state-dir "$VM_STATE_DIR" stack build -f "$example/vm.yaml"
 python3 "$source_root/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml"
