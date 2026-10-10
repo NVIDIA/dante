@@ -146,7 +146,88 @@ class NativeImageTests(unittest.TestCase):
             self.assertEqual(policy.read_text(), "original policy")
             self.assertEqual(policy.stat().st_mode & 0o777, 0o700)
             self.assertEqual(grub.read_text(), "original grub")
+            self.assertEqual(list(root.rglob("*.dante-native-original")), [])
             self.assertGreaterEqual(cleanup.call_count, 10)
+
+    def test_chroot_cleanup_restores_unchanged_resolver_content_and_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); (root / "etc").mkdir()
+            resolver = root / "etc/resolv.conf"
+            resolver.write_bytes(b"nameserver 192.0.2.53\n")
+            resolver.chmod(0o600)
+            with mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                with BUILDER.mounted_chroot(mock.Mock(), root):
+                    self.assertEqual(resolver.read_bytes(), Path("/etc/resolv.conf").read_bytes())
+                    self.assertEqual(resolver.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(resolver.read_bytes(), b"nameserver 192.0.2.53\n")
+            self.assertEqual(resolver.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(list(root.rglob("*.dante-native-original")), [])
+            self.assertFalse((root / "usr/sbin/policy-rc.d").exists())
+
+    def test_chroot_setup_resolver_write_failure_restores_original_backup(self):
+        for partial in (False, True):
+            with self.subTest(partial=partial), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp); (root / "etc").mkdir()
+                resolver = root / "etc/resolv.conf"
+                resolver.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+                real_write = Path.write_bytes
+                def write(path, data):
+                    if path == resolver:
+                        if partial:
+                            real_write(path, b"partial resolver contents")
+                        raise OSError("resolver injection failed")
+                    return real_write(path, data)
+                with mock.patch.object(BUILDER.Path, "write_bytes", write), \
+                     mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)) as cleanup:
+                    with self.assertRaisesRegex(OSError, "resolver injection failed"):
+                        with BUILDER.mounted_chroot(mock.Mock(), root):
+                            self.fail("Provisioning must not begin after setup fails")
+                self.assertEqual(os.readlink(resolver), "../run/systemd/resolve/stub-resolv.conf")
+                self.assertEqual(list(root.rglob("*.dante-native-original")), [])
+                self.assertGreaterEqual(cleanup.call_count, 10)
+
+    def test_chroot_cleanup_preserves_explicit_resolver_changes_but_restores_service_tools(self):
+        for change in ("symlink", "content", "delete"):
+            for failed in (False, True):
+                with self.subTest(change=change, failed=failed), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp); (root / "etc").mkdir(); (root / "usr/sbin").mkdir(parents=True)
+                    resolver = root / "etc/resolv.conf"
+                    resolver.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+                    policy = root / "usr/sbin/policy-rc.d"
+                    policy.write_text("original policy"); policy.chmod(0o700)
+                    grub = root / "usr/sbin/update-grub"
+                    grub.write_text("original grub"); grub.chmod(0o750)
+                    outcome = self.assertRaisesRegex(RuntimeError, "provision failed") if failed else contextlib.nullcontext()
+                    with mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)), outcome:
+                        with BUILDER.mounted_chroot(mock.Mock(), root):
+                            self.assertFalse(resolver.is_symlink())
+                            if change == "content":
+                                resolver.write_bytes(b"nameserver 198.51.100.53\n")
+                                resolver.chmod(0o640)
+                            else:
+                                resolver.unlink()
+                                if change == "symlink":
+                                    # The runtime-managed target is deliberately
+                                    # absent during offline image provisioning.
+                                    resolver.symlink_to("/run/systemd/resolve/resolv.conf")
+                            policy.write_text("provisioner policy change")
+                            grub.unlink()
+                            if failed:
+                                raise RuntimeError("provision failed")
+                    if change == "symlink":
+                        self.assertTrue(resolver.is_symlink())
+                        self.assertEqual(os.readlink(resolver), "/run/systemd/resolve/resolv.conf")
+                    elif change == "content":
+                        self.assertFalse(resolver.is_symlink())
+                        self.assertEqual(resolver.read_bytes(), b"nameserver 198.51.100.53\n")
+                        self.assertEqual(resolver.stat().st_mode & 0o777, 0o640)
+                    else:
+                        self.assertFalse(resolver.exists() or resolver.is_symlink())
+                    self.assertEqual(policy.read_text(), "original policy")
+                    self.assertEqual(policy.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(grub.read_text(), "original grub")
+                    self.assertEqual(grub.stat().st_mode & 0o777, 0o750)
+                    self.assertEqual(list(root.rglob("*.dante-native-original")), [])
 
     def test_guest_session_failure_closes_appliance(self):
         runner = mock.Mock()
