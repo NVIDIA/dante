@@ -2,5 +2,5 @@
 # SPDX-License-Identifier: Apache-2.0
 interface:
   display_name: "DSX Demo"
-  short_description: "Choose DSX questions or guided NICo onboarding"
-  default_prompt: "Use $dsx-demo to show the DSX questions and guided onboarding picker."
+  short_description: "Choose a DSX question to ask about your deployment"
+  default_prompt: "Use $dsx-demo to show the DSX question picker."

@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -59,7 +60,8 @@ class CodexInstallerTests(unittest.TestCase):
         self.profile.mkdir()
         self.config = self.profile / "config.toml"
         self.config.write_text('model = "demo-preserve-this-setting"\n')
-        self.env = {**os.environ, "CODEX_HOME": str(self.profile), "DSX_CODEX_BIN": CODEX}
+        self.env = {**os.environ, "CODEX_HOME": str(self.profile), "DSX_CODEX_BIN": CODEX,
+                    "XDG_CONFIG_HOME": str(self.root / 'config')}
         with zipfile.ZipFile(self.archive) as archive:
             archive.extractall(self.root / "extracted")
         self.bundle = self.root / "extracted/dsx-demo"
@@ -116,6 +118,82 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertIn("different 'dsx-demo' marketplace", result.stderr)
         self.assertFalse((self.profile / "dsx-demo").exists())
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_zip_prepares_isolated_native_nvcf_profile_without_ssh(self):
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        nvcf_root = self.root / 'separate nvcf'
+        original = self.config.read_bytes()
+        # The portable updater must work on Python 3.10 with no installed TOML
+        # library; -S excludes site-packages for both install and refresh.
+        python = self.root / 'python-no-site'
+        python.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -S "$@"\n')
+        python.chmod(0o700)
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('\nDSX_CODEX_BACKEND=nvcf\nDSX_CODEX_NVCF_HOME=' + shlex.quote(str(nvcf_root)) + '\n'
+                         'NICO_PYTHON=' + shlex.quote(str(python)) + '\n'
+                         'DSX_CODEX_NVCF_SSH_HOST=not-a-real-station\n'
+                         'DSX_CODEX_NVCF_REMOTE_STATE=/var/tmp/example-deployment\n'
+                         'DSX_CODEX_NVCF_MODEL=demo-model\n')
+        self.install()
+        config = nvcf_root / 'codex/config.toml'
+        first = config.read_bytes()
+        parsed = tomllib.loads(first.decode())
+        self.assertEqual(parsed['model'], 'demo-model')
+        self.assertEqual(parsed['model_providers']['nvcf']['base_url'], 'https://127.0.0.1:18435/v1')
+        self.assertTrue(parsed['plugins']['dsx-codex-plugin@dsx-demo']['enabled'])
+        self.assertNotIn('features', parsed)
+        self.assertNotIn('web_search', parsed)
+        self.assertTrue((self.bundle / 'NVCF.md').is_file())
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_bytes(), first)
+        self.assertEqual(self.config.read_bytes(), original)
+        edited = config.read_text().replace('model = ', '  model = ', 1).replace(
+            '[model_providers.nvcf]', '[model_providers.nvcf] # provider comment')
+        config.write_text(edited)
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(tomllib.loads(config.read_text()), parsed)
+        self.assertIn('# provider comment', config.read_text())
+        helper = Path(parsed['model_providers']['nvcf']['auth']['args'][0])
+        self.assertTrue(helper.is_relative_to(nvcf_root))
+        shutil.rmtree(self.bundle)
+        self.assertTrue(helper.is_file())
+        subprocess.run([sys.executable, '-S', str(helper), '--help'], check=True, capture_output=True, timeout=10)
+
+    def test_zip_prepares_selected_connection_and_launch_refreshes_without_model(self):
+        source = self.root / 'saved-connections.json'
+        profile = {'rest': {'base_url': 'http://127.0.0.1:18388', 'org': 'demo'},
+                   'auth': {'type': 'token_command', 'command': ['/never-run-this']}}
+        source.write_text(json.dumps({'version': 1, 'default': 'other', 'connections': {'station': profile}}))
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('DSX_CODEX_CONNECTION=station\nDSX_CODEX_CONNECTIONS_FILE=' + shlex.quote(str(source)) + '\n')
+        self.install()
+        workspace = self.profile / 'dsx-demo/workspace'
+        page = workspace / 'dsx-demo-picker.html'
+        import re
+        def payload():
+            return json.loads(re.search(r'data-catalog>(.*?)</script>', page.read_text(), re.S)[1])
+        self.assertEqual(payload()['connection'], 'station')
+        self.assertEqual(len(payload()['questions']), 10)
+        self.assertNotIn('/never-run-this', page.read_text())
+        self.assertIn(f'::codex-inline-vis{{path="{page}"}}', (workspace / 'AGENTS.md').read_text())
+        self.assertIn(str(self.profile / 'dsx-demo/connections.json'), self.config.read_text())
+        registry = self.profile / 'dsx-demo/connections.json'
+        saved = json.loads(registry.read_text())
+        saved['connections']['new-lab'] = profile
+        registry.write_text(json.dumps(saved))
+        result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([item['name'] for item in payload()['connections']], ['new-lab', 'station'])
+        self.assertNotIn('onboarding', payload())
+        self.assertTrue(all('followups' not in item for item in payload()['questions']))
 
     def test_existing_plugin_from_another_marketplace_is_preserved(self):
         source = self.root / "existing marketplace"

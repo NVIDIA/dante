@@ -54,14 +54,87 @@ for (const fnn of [true, false]) {
   });
 }
 
-test("bulk explains missing hardware without issuing writes", async ({ page, nicoApi }) => {
+test("bulk prepares independent resources before hardware discovery", async ({ page, nicoApi }) => {
   prepare(nicoApi);
   nicoApi.state.machines = [];
   await openMockNICo(page, nicoApi);
   await navigateTo(page, "onboarding");
-  await expect(panel(page).getByRole("button", { name: "Create prerequisites" })).toBeDisabled();
-  await expect(panel(page)).toContainText("No free, healthy Ready or Reset machine");
-  expect(writes(nicoApi)).toHaveLength(0);
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).locator("[data-bulk-capacity]")).toContainText("hardware capabilities");
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+  expect(nicoApi.state.operatingSystems).toHaveLength(1);
+  expect(nicoApi.state.instanceTypes).toHaveLength(0);
+  await expect(panel(page).getByRole("button", { name: "Check capacity" })).toBeEnabled();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toHaveCount(0);
+});
+
+test("busy machines allow prerequisite setup and resume safely when a machine becomes free", async ({ page, nicoApi }) => {
+  prepare(nicoApi);
+  const machine = nicoApi.state.machines[0];
+  machine.status = "InUse";
+  machine.isUsableByTenant = false;
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).locator("[data-bulk-capacity]")).toContainText("resources are prepared");
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+  expect(nicoApi.state.operatingSystems).toHaveLength(1);
+  expect(nicoApi.state.instanceTypes).toHaveLength(1);
+  expect(nicoApi.state.machineAssociations).toHaveLength(0);
+  expect(nicoApi.state.instances).toHaveLength(0);
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toHaveCount(0);
+  const count = writes(nicoApi).length;
+  await page.reload();
+  await panel(page).getByRole("button", { name: "Check capacity" }).click();
+  await expect(panel(page).locator("[data-bulk-capacity]")).toBeVisible();
+  expect(writes(nicoApi)).toHaveLength(count);
+  Object.assign(machine, { status: "Ready", isUsableByTenant: true });
+  await panel(page).getByRole("button", { name: "Check capacity" }).click();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible();
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+  expect(nicoApi.state.operatingSystems).toHaveLength(1);
+  expect(nicoApi.state.instanceTypes).toHaveLength(1);
+  expect(nicoApi.state.allocations).toHaveLength(2);
+  expect(nicoApi.state.instances).toHaveLength(0);
+});
+
+test("bulk prepares Data Hall resources without optional health reports or capability constraints", async ({ page, nicoApi }) => {
+  prepare(nicoApi);
+  Object.assign(nicoApi.state.machines[0], {
+    isUsableByTenant: true, machineCapabilities: [],
+    health: { source: "aggregate-host-health", observedAt: null, successes: [], alerts: [] }
+  });
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  await page.getByLabel("Operator view").selectOption("tenant");
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible({ timeout: 20000 });
+  expect(nicoApi.state.instanceTypes).toHaveLength(1);
+  expect(nicoApi.state.instanceTypes[0].machineCapabilities).toEqual([]);
+  expect(nicoApi.state.allocations).toHaveLength(2);
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+  expect(nicoApi.state.operatingSystems).toHaveLength(1);
+  expect(nicoApi.state.instances).toHaveLength(0);
+});
+
+test("bulk omits an empty discovered Network device type from the create request", async ({ page, nicoApi }) => {
+  prepare(nicoApi, false);
+  nicoApi.state.machines[0].machineCapabilities = [
+    { type: "Network", name: "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller", vendor: "Mellanox Technologies", count: 1, deviceType: "" },
+    { type: "DPU", name: "DPU", count: 5 },
+    { type: "Memory", name: "RAM", capacity: "8192 MB", count: 1 },
+    { type: "CPU", name: "Neoverse-V2", vendor: "ARM", count: 1 }
+  ];
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible({ timeout: 20000 });
+  const capabilities = nicoApi.lastRequest("POST", "instance/type").body.machineCapabilities;
+  expect(capabilities).toHaveLength(4);
+  expect(capabilities[0]).toMatchObject({ type: "Network", vendor: "Mellanox Technologies", count: 1 });
+  expect(capabilities[0]).not.toHaveProperty("deviceType");
+  expect(nicoApi.state.machines[0].machineCapabilities[0].deviceType).toBe("");
+  expect(nicoApi.state.instances).toHaveLength(0);
 });
 
 test("bulk requires both admin roles", async ({ page, nicoApi }) => {
@@ -74,6 +147,25 @@ test("bulk requires both admin roles", async ({ page, nicoApi }) => {
   expect(writes(nicoApi)).toHaveLength(0);
 });
 
+test("a slow initial refresh shows immediate progress and prevents duplicate clicks", async ({ page, nicoApi }) => {
+  prepare(nicoApi);
+  await openMockNICo(page, nicoApi);
+  await navigateTo(page, "onboarding");
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route("**/nico/machine?*", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
+  await expect(panel(page).getByRole("button", { name: "Preparing resources…" })).toBeDisabled();
+  await expect(panel(page).getByRole("status")).toContainText("Checking current site resources");
+  expect(writes(nicoApi)).toHaveLength(0);
+  release();
+  await expect(panel(page).getByRole("button", { name: "Launch prepared instance" })).toBeVisible();
+  expect(nicoApi.state.vpcs).toHaveLength(1);
+});
+
 
 test("retry after a forbidden VPC create preserves earlier resources across reload", async ({ page, nicoApi }) => {
   prepare(nicoApi);
@@ -82,7 +174,7 @@ test("retry after a forbidden VPC create preserves earlier resources across relo
   await navigateTo(page, "onboarding");
   await panel(page).getByRole("button", { name: "Create prerequisites" }).click();
   await expect(panel(page).getByRole("alert")).toBeVisible();
-  expect(nicoApi.state.allocations).toHaveLength(2);
+  expect(nicoApi.state.allocations).toHaveLength(1);
   expect(nicoApi.state.operatingSystems).toHaveLength(0);
   nicoApi.denials.delete("POST vpc");
   await page.reload();

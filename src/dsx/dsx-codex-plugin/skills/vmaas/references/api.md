@@ -16,7 +16,7 @@ for compute requests, VPCs, tenancy, settings, and endpoint discovery.
 | API / OpenAPI 3.1.0 schema | Origin | Operations |
 | --- | --- | --- |
 | [Virtual instances (compute-provisioning)](../../launchlayer/references/openapi/compute-provisioning.openapi.yaml) | Downloaded from the running service on 2026-09-28 | `GET, POST, PATCH, DELETE /v1/virtual-instances`; `GET /v1/virtual-instances/{id}` |
-| [VM images](openapi/vm-images.openapi.yaml) | Source snapshot; service was not deployed and runtime match is unverified | `GET, POST /v1/vm-images`; `GET, DELETE /v1/vm-images/{name}` |
+| [VM images](openapi/vm-images.openapi.yaml) | Source snapshot; runtime match unverified | `GET, POST /v1/vm-images`; `GET, DELETE /v1/vm-images/{name}` |
 
 Read `paths` and the referenced request/response schemas before providing bodies,
 filters, selectors, or lifecycle states. PATCH and DELETE for virtual instances
@@ -41,8 +41,9 @@ to its own service base URL; they are not paths under NICo's API base. The VM-im
 schema was found in source only. Do not promise a served VM-image schema or invent
 an `/openapi.json` endpoint.
 
-Use the selected deployment's existing routing and credentials. Inspect its
-Service, namespace, port, and ready backends rather than assuming a default host.
+Use the selected deployment's saved service routing and credentials directly.
+Inspect Service, namespace, port and backends only during requested access setup
+or an actual connection failure, rather than assuming a default host.
 The observed compute-provisioning Service was in `launchlayer-dh`; that namespace
 is a discovery hint, not a fixed requirement. A Kubernetes ClusterIP needs cluster
 routing or forwarding from another host. Schema retrieval does not authorize
@@ -64,10 +65,9 @@ VirtualInstance controller manages KubeVirt VM/VMI resources; its image controll
 uses CDI DataVolumes. Verify that the selected deployment uses this implementation
 before assuming those dependencies.
 
-In the captured lab, the shared REST endpoint responded with zero virtual instances,
-while `virtualInstanceController`, `vmImageController`, and `vmImages` were disabled
-in both Helm releases. This is a dated counterexample to equating HTTP 200 with
-VM provisioning readiness, not a statement about the user's current deployment.
+An empty successful inventory means no visible resources, not an absent service
+or a working provisioning controller. Schema provenance describes the capture,
+not current deployment health. Establish current configuration from current evidence.
 For an actual VM, distinguish API acceptance, controller reconciliation, VM state,
 guest boot, and reachability. No provisioning writes or guest-boot tests were part
 of the schema capture.

@@ -16,7 +16,9 @@ load_demo_env() {
   for variable in ${!NICO_@}; do
     unset "$variable"
   done
-  unset DSX_CODEX_BIN
+  for variable in ${!DSX_CODEX_@}; do
+    unset "$variable"
+  done
   # Relative secret, CA, executable and helper paths are relative to demo.env.
   cd -- "$config_dir"
   set -a

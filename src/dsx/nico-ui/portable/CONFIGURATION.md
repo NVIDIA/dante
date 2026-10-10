@@ -41,7 +41,8 @@ directory and pass the existing config path; do not overwrite your edited file
 with the blank template from a new zip. Packaging always uses the clean public
 template, never your local configuration or credentials.
 
-To verify configuration and token acquisition without starting the server:
+To verify configuration, listen-port availability, token acquisition, NICo REST
+site-list access, and enabled Kubernetes collections without serving requests:
 
 ```bash
 bash run.sh /absolute/path/to/demo.env --check
@@ -237,7 +238,8 @@ kubectl JSON on stdout. Quote paths containing spaces within the command value.
 Additional kubectl options such as `--server=https://127.0.0.1:16443` can be
 included in `NICO_K8S_COMMAND` when needed; TLS verification remains enabled.
 
-Run `bash run.sh --check` to check NICo authentication and all five Kubernetes
+Run `bash run.sh --check` before starting the web server to check its listen port,
+NICo authentication and REST site-list access, and all five Kubernetes
 collections. Errors identify the failed collection without returning raw command
 output or credentials. To diagnose command failures, run the configured command
 in your terminal with `--kubeconfig=<path>`, optional `--context=<context>`, and
@@ -295,7 +297,9 @@ Use `--output /path/to/demo.zip` to choose a different output path.
 
 If startup fails, check the named missing setting, the endpoint/tunnel, the
 service-account credentials, or whether the chosen local port is already in use.
-`--check` validates authentication and enabled Kubernetes collections, not NICo resource readiness. An empty or
+`--check` validates port availability, authentication, NICo REST site-list access,
+and enabled Kubernetes collections. Stop an already running web server first.
+It does not establish NICo resource readiness. An empty or
 forbidden resource collection remains an API result, never mock data.
 
 ## Codex plugin installation
@@ -328,7 +332,7 @@ installation or replaces a conflicting marketplace.
 The packaged plugin version includes a hash of its source files. Rebuilding
 after plugin edits and rerunning the installer refreshes Codex's cache; identical
 plugin contents keep the same version. This does not edit the plugin's source
-manifest in the development checkout. Start a new Codex task after installation
+manifest in the development checkout. Open the prepared demo workspace after installation
 or updates; if the desktop app still shows the old plugin, restart the app.
 Web app configuration is separate from the plugin's saved NICo connections;
 use `$nico-connect` in Codex to configure the deployment.
@@ -336,3 +340,27 @@ use `$nico-connect` in Codex to configure the deployment.
 To uninstall, run `codex plugin remove dsx-codex-plugin@dsx-demo`, then
 `codex plugin marketplace remove dsx-demo`. The installer-owned source directory
 can then be removed. Saved NICo connections remain in your user configuration.
+
+## Prepared Codex demo
+
+After installing, run `bash launch-codex.sh` and invoke `$dsx-demo` in the opened
+workspace. Launch prepares the complete picker and reads saved connection choices
+locally; opening it in conversation only emits the prepared display reference.
+Relaunch to refresh choices or after updating the plugin. Use `--prepare-only` to
+refresh without opening the desktop.
+
+All options belong in `demo.env`:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `DSX_CODEX_CONNECTION` | Empty | Copy this existing saved connection into the demo profile and select it. For example, `station`. |
+| `DSX_CODEX_CONNECTIONS_FILE` | Plugin registry | Source registry for the named connection; existing credential sources must remain available. |
+| `DSX_CODEX_WORKSPACE` | `CODEX_HOME/dsx-demo/workspace` | Location for the prepared page and managed instructions in `AGENTS.md`; unrelated instructions are preserved. |
+| `DSX_CODEX_APP` | Auto-detected | Desktop executable or macOS `.app` directory. |
+
+The launcher uses the model configured in `CODEX_HOME` and isolated desktop data
+under `CODEX_HOME/dsx-demo/app-data`. Set `CODEX_HOME` to an existing Qwen profile
+to use it. `DSX_CODEX_BIN` selects the CLI; `DSX_CODEX_APP` selects the desktop.
+Neither setting starts a model server or creates an SSH tunnel.
+If no connections are saved, use `$nico-connect` once and relaunch. API credentials
+in the web app's configuration are not automatically copied into a Codex profile.

@@ -165,15 +165,10 @@ class EvaluationTests(unittest.TestCase):
         trace["events"][4]["documentation"]["site"] = [
             "https://docs.nvidia.com/infra-controller/rest-api-reference/api-reference/site"]
         self.assertTrue(evaluator.evaluate(case, trace)["passed"])
-        for field, value in (
-            ("documentation", trace["events"][4]["documentation"]),
-            ("ui_links", ["http://127.0.0.1:8888/nico-ui/#provider/onboarding?site=fixture-site"]),
-        ):
-            with self.subTest(field=field):
-                duplicate = copy.deepcopy(trace)
-                duplicate["events"][5][field] = value
-                self.assertIn("question embeds links instead of using the preceding Resources list",
-                              evaluator.evaluate(case, duplicate)["failures"])
+        duplicate = copy.deepcopy(trace)
+        duplicate["events"][5]["documentation"] = trace["events"][4]["documentation"]
+        self.assertIn("question embeds links instead of using the preceding Resources list",
+                      evaluator.evaluate(case, duplicate)["failures"])
 
     def test_response_docs_must_be_official_valid_links_in_resources_footer(self):
         case, original = self.guided_trace()
@@ -190,23 +185,6 @@ class EvaluationTests(unittest.TestCase):
                 trace = copy.deepcopy(original)
                 trace["events"][4]["link_placement"] = placement
                 self.assertIn("response links are outside the final Resources list",
-                              evaluator.evaluate(case, trace)["failures"])
-
-    def test_ui_links_use_footer_without_fetching_or_inventing_links(self):
-        case, trace = self.guided_trace()
-        trace["events"].insert(0, {"type": "response"})  # No artificial footer required.
-        response = {"type": "response", "link_placement": "resources_footer", "ui_links": [
-            "http://127.0.0.1:8888/nico-ui/#provider/onboarding?site=fixture-site"]}
-        trace["events"].insert(-1, response)
-        self.assertTrue(evaluator.evaluate(case, trace)["passed"])
-        response.pop("link_placement")
-        self.assertIn("response links are outside the final Resources list",
-                      evaluator.evaluate(case, trace)["failures"])
-        response["link_placement"] = "resources_footer"
-        for invalid in ("not-a-list", ["file:///tmp/site"], ["https://"], ["http://[malformed"]):
-            with self.subTest(invalid=invalid):
-                response["ui_links"] = invalid
-                self.assertIn("response has an invalid nico-ui link",
                               evaluator.evaluate(case, trace)["failures"])
 
     def test_late_discovery_does_not_justify_an_earlier_step_or_question(self):

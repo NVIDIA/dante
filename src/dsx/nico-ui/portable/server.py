@@ -347,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         target = (self.server.settings.web / relative).resolve()
         if (not target.is_relative_to(self.server.settings.web) or not target.is_file()
                 or any(part.startswith(".") for part in Path(relative).parts)
-                or target.suffix not in (".html", ".js", ".css")):
+                or target.suffix not in (".html", ".js", ".css", ".svg", ".png")):
             self.error(404, "Not found.")
             return
         self.send_bytes(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
@@ -418,28 +418,30 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     parser = argparse.ArgumentParser(description="Serve the standalone NICo demo. Configure with demo.env; see README.md.")
-    parser.add_argument("--check", action="store_true", help="validate configuration, acquire a token and check enabled Kubernetes collections without starting the server")
+    parser.add_argument("--check", action="store_true", help="validate configuration, port availability, NICo REST access and enabled Kubernetes collections without serving requests")
     args = parser.parse_args()
     try:
         settings = Settings(os.environ, Path(__file__).resolve().parent)
-        if args.check:
-            TokenProvider(settings).get()
-            print("Configuration and token acquisition OK.")
-            if settings.kubernetes.enabled:
-                client = kubernetes.Client(settings.kubernetes)
-                for path, (_, kind) in kubernetes.COLLECTIONS.items():
-                    count = len(json.loads(client.get(path))["items"])
-                    print(f"Kubernetes {kind}: {count} records OK.")
-            return 0
         with DemoServer(settings) as server:
             server.tokens.get()  # Fail clearly before claiming the UI is ready.
+            if args.check:
+                print("Configuration, local port and token acquisition OK.")
+                sites, _ = server.nico_get("site?pageNumber=1&pageSize=1")
+                if not isinstance(sites, list):
+                    raise UpstreamError("NICo REST returned an unexpected site list; check NICO_REST_URL.")
+                print("NICo REST site-list access OK.")
+                if settings.kubernetes.enabled:
+                    for path, (_, kind) in kubernetes.COLLECTIONS.items():
+                        count = len(json.loads(server.kubernetes.get(path))["items"])
+                        print(f"Kubernetes {kind}: {count} records OK.")
+                return 0
             origin = settings.public_origin or f"http://127.0.0.1:{server.server_port}"
             print(f"NICo UI: {origin}/nico-ui/", flush=True)
             print("Live API · server-managed authentication · Ctrl+C to stop", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
-    except (ConfigurationError, UpstreamError, kubernetes.KubernetesError) as error:
+    except (ConfigurationError, UpstreamError, kubernetes.KubernetesError, terminal.TerminalError) as error:
         print(f"NICo UI: {error}", file=sys.stderr)
         return 1
     except OSError:

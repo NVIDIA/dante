@@ -34,22 +34,24 @@ workflow helpers compose those readers.
 
 ## Demo catalog and entry point
 
-`dsx-demo` owns a packaged question catalog and an inline picker template.
-`scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
-local HTML without service access. It reads only saved connection names/default
-into the picker; credential sources and profiles never enter the HTML. Each choice
-has prebuilt scoped requests, so local switching updates questions, curl follow-ups,
-and onboarding together without mutating the registry or carrying another
-connection's site filter. The Codex host supplies rendering and the
-follow-up message bridge. Missing host support falls back to a selectable prompt
-or numbered list; the picker needs no separate web server.
-The onboarding actions route to the existing skill without duplicating its steps.
-Question requests add the relevant product skill names and installed `SKILL.md`
-paths before the unchanged catalog wording. The model must read those files before
-choosing service tools. This supports loading after a visualization handoff without
-claiming that text mentions trigger native skill injection. REST requests append
-the command request to the original question, retaining its product routing and
-scope without requiring a preceding answer.
+`dsx-demo` owns a packaged question catalog and inline picker template. Setup and
+launch use `scripts/dsx_demo.py --prepare-workspace` to bake a complete HTML page
+and its exact ASCII display reference into workspace `AGENTS.md`. The model emits
+that reference without a tool call when asked to show the picker. Codex requires
+the HTML inside the task workspace; plugin-cache paths cannot be displayed directly.
+
+Preparation reads saved connection names/default only. Credential sources and
+profiles never enter the HTML. The selector changes scoped question requests
+locally without mutating the registry or carrying another connection's site filter.
+Launching again refreshes the choices. The Codex host supplies rendering and the
+follow-up message bridge; the picker needs no separate web server. It contains
+ten questions and one Ask action. Question requests include the relevant product
+skill paths and unchanged catalog wording. Submitted questions require those
+skills and live readers; simply displaying the page does not.
+Prepared questions also name their focused inspection topic. Once a connection
+is selected, the shared request builder supplies the exact scoped report command,
+so the model need not choose between ingestion inventory and machine history.
+Implicit skill-discovery evaluations retain their normal discovery behavior.
 
 `evals/benchmark.py` consumes the catalog from the selected plugin and uses the
 same request builder for installed-plugin evaluations. Source-snapshot mode remains
@@ -73,7 +75,7 @@ boolean, so workflow expectations can distinguish true and false OS metadata.
 Boot content, malformed values under that name, and other sensitive fields remain
 redacted. The field does not establish valid cloud-config or completed OS boot.
 
-User-facing instructions explain workflows, results, and next steps in prose.
+User-facing instructions explain workflows, results, and next steps in concise bullets.
 All skills show curl or shell commands only when the user specifically asks
 for commands; ordinary how-to, setup, diagnosis, and execution requests do not
 imply that request. Internal command execution remains available for authorized
@@ -148,10 +150,14 @@ credential-visible scope, and validated nonsecret presentation settings. Saved
 hardware labels are operator declarations, not attestations. Collection completeness
 describes pagination only. REST failures retain safe HTTP status categories while
 withholding raw error bodies and credentials.
-In booth mode, combined questions lead with the live finding and a short explanation.
+In booth mode, combined questions lead with workflow bullets and inline public
+documentation links, then end with minimal live data. Local skill/reference files
+are internal guidance. Material uncertainty qualifies the relevant fact; there is
+no separate limitations section or inventory recap.
 Read failures do not trigger connection repair or client setup during the answer.
-All generated documentation, nico-ui, and evidence links belong in a
-deduplicated Resources list at the bottom of that response. The agent summarizes
+Guided operational questions retain their relevant official documentation in the
+preceding response's Resources list; requested artifacts may link actual files.
+The agent summarizes
 operations and supporting reads without an unsolicited command transcript.
 An explicit request for service commands receives REST examples using curl. Requested commands preserve target,
 inputs, pagination, and identity scope, and identify what actually ran.
@@ -177,7 +183,7 @@ cannot hide Codex's built-in tool activity.
 Existing authorization and verified defaults permit automatic progress within the
 selected scope. An actual missing choice or required authorization uses an eligible
 input-tool card. The immediately preceding assistant response carries the question's
-official documentation and actual-object links in its Resources footer; the tool
+official documentation links in its Resources footer; the tool
 question is concise plain text without duplicated links. The interaction contract
 preserves answers and keeps required asynchronous input active. If input is
 unavailable, dependent work pauses without inventing a choice. Build-specific card
@@ -189,20 +195,31 @@ explanation with IDs, and the next useful action. Reports are local snapshots;
 API credentials do not authenticate a browser UI. Before/after observations do not
 by themselves prove causation.
 
-The shared [nico-ui link contract](../skills/nico/references/ui-links.md) gives all
-skills a common route table for live resource links. Skills combine the selected
-UI base with verified object/Site IDs and encode each component; they preserve
-official documentation and local evidence links in the same Resources footer.
-Onboarding carries these references through choices, accepted results, reuse, and
-resumption. Objects without detail routes use labeled page or related-object links. UI navigation
-does not establish readiness or change the selected API target or authorization.
+Ordinary questions use one focused `nico_read.py inspect TOPIC` invocation. Its
+`dsx_inspect.py` collector reuses reader authentication and caches reads only within
+that invocation. It joins tenant/resource identities, computes counts and health
+across all collected pages, classifies allocations by constraints, and correlates
+Expected Machines by site plus machine ID or unique serial. Diagnostics select one
+resource; a complete inventory without current failures ends the failure inspection.
+Missing health, timestamps, source coverage and display omissions remain explicit.
+VM/quotas topics compose the existing service readers with their saved scopes;
+the helper introduces no endpoints, writes, or connection overrides. Curated
+topic explanations live in `inspection-guides.json`; API/execution details remain
+in references. At most one focused follow-up phase fills missing requested facts.
+`nico_read.py batch` remains available for raw related collections. Reader stdout
+is sufficient evidence; artifact creation is reserved for requested reports and
+durable workflows. Skills do not generate dashboard links or inspect frontend routes.
 
 ## Development and evaluation
 
 `scripts/codex_desktop.py` launches the normal desktop or a named instance with
 separate Codex and Electron state. Custom instances use a direct Responses API
 provider and their own model catalog. The launcher writes no settings in the
-normal Codex home and runs no inference service. See [desktop launch](codex-desktop.md).
+normal Codex home and runs no inference service. Its optional `--dsx-connection`
+binding validates and copies one saved profile into an instance-local registry,
+persists the default and shell environment, and backs up changed settings. The
+binding is independent of the inference provider; setup does not acquire credentials,
+call services, or manage tunnels. See [desktop launch](codex-desktop.md).
 
 `scripts/plugin_dev.py` prepares and validates the bundle through installed creator
 helpers, then reinstalls and compares the installed file set. Desktop discovery

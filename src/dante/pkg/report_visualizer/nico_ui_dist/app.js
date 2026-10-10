@@ -994,15 +994,17 @@
     let journal;
     try { journal = bulkJournal(); } catch { journal = { steps: {} }; }
     const steps = Object.values(journal.steps).filter((step) => step.label);
-    const paused = !bulkRunning && !journal.complete && !journal.error && steps.length > 0;
+    const paused = !bulkRunning && !journal.complete && !journal.error && !journal.waitingForCapacity && steps.length > 0;
     const stepState = (step) => paused && ["Waiting", "Checking earlier request", "Creating", "Associating", "Accepting invitation", "Pending"].includes(step.state)
       ? "Paused" : step.state || "Pending";
-    return `<section class="onboarding-bulk" aria-labelledby="bulk-onboarding-title">
+    return `<section class="onboarding-bulk" aria-labelledby="bulk-onboarding-title" aria-busy="${bulkRunning}">
       <div class="onboarding-bulk-heading"><div><h2 id="bulk-onboarding-title">Prepare instance resources</h2>
         <p>Create missing prerequisites for one instance at this site and reuse compatible resources for <strong>${escapeHTML(operatorContext().currentTenantOrg || "the current tenant")}</strong>.</p></div>
-        <button class="button button-primary" data-bulk-onboarding ${blocker ? "disabled" : ""}>${bulkRunning ? "Preparing resources…" : journal.error ? "Retry setup" : journal.complete ? "Check prerequisites" : paused ? "Resume setup" : "Create prerequisites"}</button></div>
+        <button class="button button-primary" data-bulk-onboarding ${blocker ? 'disabled aria-describedby="bulk-onboarding-blocker"' : ""}>${bulkRunning ? "Preparing resources…" : journal.error ? "Retry setup" : journal.waitingForCapacity ? "Check capacity" : journal.complete ? "Check prerequisites" : paused ? "Resume setup" : "Create prerequisites"}</button></div>
       <p>Includes the tenant relationship, Instance Type, machine association, compute and network allocations, IP Blocks, VPC, address space, and Operating System. New resources use the demo defaults below; the default OS boots the host’s installed disk. The final instance launch remains a separate step.</p>
-      ${blocker && !bulkRunning ? `<p class="form-note">${escapeHTML(blocker)}</p>` : ""}
+      ${blocker && !bulkRunning ? `<p class="notice notice-warning" id="bulk-onboarding-blocker"><strong>Setup unavailable.</strong> ${escapeHTML(blocker)}</p>` : ""}
+      ${bulkRunning ? `<p class="form-note" role="status">${steps.length ? "Preparing resources and checking their status…" : "Checking current site resources…"}</p>` : ""}
+      ${journal.waitingForCapacity && !bulkRunning ? `<p class="notice notice-warning" role="status" data-bulk-capacity>${escapeHTML(journal.waitingForCapacity)}</p>` : ""}
       ${paused ? `<p class="form-note" data-bulk-paused>Setup is paused. Resume setup will check saved progress and continue; no requests are running.</p>` : ""}
       ${steps.length ? `<ol class="onboarding-bulk-progress" aria-label="Resource setup progress">${steps.map((step) => `<li><span>${escapeHTML(step.label)}${step.name ? `<small>${escapeHTML(step.name)}</small>` : ""}</span><strong>${escapeHTML(stepState(step))}</strong></li>`).join("")}</ol>` : ""}
       ${journal.unresolvedRequests?.length ? `<p class="form-note" data-bulk-recovery-note>Using existing ready resources. The outcome of the earlier request (${journal.unresolvedRequests.map((request) => escapeHTML(request.name)).join(", ")}) remains unconfirmed; it has not been submitted again.</p>` : ""}
@@ -1461,7 +1463,7 @@
     const visibleColumns = columnDefinitions.filter((column) => state.machineColumns.has(column.id));
     const rows = machines.map((machine) => ({
       attrs: machine.expectedOnly ? `data-expected-machine="${escapeHTML(machine.id)}"` : detailAttributes("machine", machine.id),
-      cells: visibleColumns.map((column) => column.render(machine))
+      cells: [...visibleColumns.map((column) => column.render(machine)), `<button type="button" class="button resource-summary-button" data-summary-href="${escapeHTML(machine.expectedOnly ? infrastructureHardwareHref("expectedMachines", machine.id, machine.siteId) : routes.formatHash(resourceRoute("machine", machine.id)))}" aria-label="View summary for ${escapeHTML(machine.displayName || machine.controllerMachineId)}">View summary <span aria-hidden="true">→</span></button>`]
     }));
 
     const statuses = [...new Set(inventory.map((machine) => machine.status).filter(Boolean))].sort();
@@ -1487,7 +1489,7 @@
         ${metric("In lifecycle", displayCount("machines", siteMachines.filter((machine) => hasStatus(machine.status, ["initializing", "pending", "provisioning", "configuring", "rebooting", "reset"])).length), "Provisioning or transition", "warning", "i-refresh")}
         ${metric("Needs attention", displayCount("machines", siteMachines.filter((machine) => machine.health.status !== "Healthy" || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"])).length), `${displayCount("machines", degradedHealth.length)} degraded · ${displayCount("machines", unknownHealth.length)} health unknown`, "danger", "i-alert")}
       </div>
-      ${panel("Machine inventory", `${matchingMachines.length} matching · ${pending.length} expected only · ${machineCollection.label} discovered`, `${toolbar}${table(visibleColumns.map((column) => column.label), rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No machines match the current scope and filters.`)}${footer}`, `<a class="text-link" href="${escapeHTML(infrastructureHardwareHref("expectedMachines"))}">Manage registrations</a>`)}
+      ${panel("Machine inventory", `${matchingMachines.length} matching · ${pending.length} expected only · ${machineCollection.label} discovered`, `${toolbar}${table([...visibleColumns.map((column) => column.label), "Summary"], rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No machines match the current scope and filters.`)}${footer}`, `<a class="text-link" href="${escapeHTML(infrastructureHardwareHref("expectedMachines"))}">Manage registrations</a>`)}
       ${renderInfrastructureHardware()}`;
   }
 
@@ -1746,7 +1748,6 @@
         escapeHTML(component.kind),
         component.state === "Disabled" ? "—" : component.kind === "Job" ? "Complete" : `${component.ready} / ${component.desired}`,
         statusBadge(component.state),
-        component.restarts === null ? "Not returned" : component.restarts ? `<span class="text-destructive">${component.restarts}</span>` : "0",
         resourceTitle(component.version, component.age),
         escapeHTML(component.lastEvent)
       ]
@@ -1782,7 +1783,7 @@
         ${metric("Namespaces", countValue(namespaces.length), "Core, REST, data, network, DPF", "", "i-network")}
       </div>
       <div class="resource-grid platform-plane-grid" style="margin-bottom:18px">${planeCards || '<div class="empty-state">No Kubernetes workload records are available.</div>'}</div>
-      ${panel("Component inventory", `${components.length} matching resources`, `${toolbar}${table(["Component / plane", "Namespace", "Kind", "Ready", "State", "Restarts", "Version / age", "Last observation"], rows, "NICo Kubernetes component inventory")}`, `<button class="text-link" data-demo-action="Export Kubernetes state">Export state</button>`)}
+      ${panel("Component inventory", `${components.length} matching resources`, `${toolbar}${table(["Component / plane", "Namespace", "Kind", "Ready", "State", "Version / age", "Last observation"], rows, "NICo Kubernetes component inventory")}`, `<button class="text-link" data-demo-action="Export Kubernetes state">Export state</button>`)}
       <div class="action-note"><strong>State model:</strong> readiness comes from Deployment, StatefulSet, DaemonSet, and Job status, with Pod data used for restart counts. Service reachability, certificates, secrets, Vault seal state, database availability, and DNS checks should be layered on top of workload readiness.</div>`;
   }
 
@@ -2314,10 +2315,10 @@
         eyebrow: "Machine details",
         title: machine.displayName || machine.hostname || machine.controllerMachineId,
         status: machine.status,
+        summary: hardwareView.resourceSummary(machine, "machines", { siteName: byId("sites", machine.siteId)?.name || machine.siteId, sourceLabel: runtime.dataMode === "mock" ? "Demo fixture" : "Reported by NICo" }),
         actions: operatorContext().activePerspective === "provider" ? ["Console", "Power", "Release for repair"] : [],
         sections: [
-          ["Identity & placement", [["Machine ID", machine.id], ["Serial number", machine.metadata.serialNumber], ["Controller machine type", machine.controllerMachineType || "Not returned"], ["Hardware SKU device type", machine.hwSkuDeviceType || "Not returned"], ["Instance type", instanceTypeName(machine.instanceTypeId)], ["Rack / unit", `${machine.placementInRack.rackName} / ${machine.placementInRack.rackUnit}`], ["BMC IP", machine.metadata.bmcIp], ["Power", machine.metadata.powerState]]],
-          ["Tenant attachment", [["Tenant", tenantName(machine.tenantId)], ["Instance", machine.instanceId || (machine.allocationStatus === "Allocated" ? "Assigned · ID unavailable" : "Unallocated")], ["DPUs", machine.associatedDpuMachineIds.length], ["Health observed", relativeTime(machine.lastSeenAt)], ["Record updated", relativeTime(machine.updatedAt)]]],
+          ["Tenant attachment", [["Instance type", instanceTypeName(machine.instanceTypeId)], ["Tenant", tenantName(machine.tenantId)], ["Instance", machine.instanceId || (machine.allocationStatus === "Allocated" ? "Assigned · ID unavailable" : "Unallocated")], ["DPUs", machine.associatedDpuMachineIds.length]]],
           ["Health", [["Aggregate health", machine.health.status], ["Source", machine.health.source || "Not returned"], ["Observed", relativeTime(machine.health.observedAt)], ["Successful checks", machine.health.successes?.length ?? "Not returned"], ["Active alerts", machine.health.alertCount], ["Summary", machine.health.summary || "No alert detail returned"]]]
         ]
       };
@@ -2612,7 +2613,7 @@
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
     const drawerScrollTop = drawer.querySelector?.(".drawer-body")?.scrollTop || 0;
-    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div><p><a class="text-link" href="${escapeHTML(routes.formatHash(resourceRoute(kind, id)))}" aria-label="Link to this resource">Link to this resource</a></p>${docs}${sections}${links}${history}${associations}</div>`;
+    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div><p><a class="text-link" href="${escapeHTML(routes.formatHash(resourceRoute(kind, id)))}" aria-label="Link to this resource">Link to this resource</a></p>${details.summary || ""}${docs}${sections}${links}${history}${associations}</div>`;
     const drawerBody = drawer.querySelector?.(".drawer-body");
     if (drawerBody) drawerBody.scrollTop = drawerScrollTop;
     document.body.classList.add("drawer-open");
@@ -2812,6 +2813,8 @@
     if (options.update) fields.push("cores", "threads", "hardwareRevision");
     return Object.fromEntries(fields
       .filter((field) => Object.prototype.hasOwnProperty.call(capability, field) && capability[field] !== undefined)
+      // Blank discovery values are not valid deviceType enums in create or update requests.
+      .filter((field) => !(field === "deviceType" && typeof capability[field] === "string" && !capability[field].trim()))
       .map((field) => [field, Array.isArray(capability[field]) ? [...capability[field]] : capability[field]]));
   };
   const machineCapabilityRequests = (form, options = {}) => parseJSONField(form, "machineCapabilities", "array", [])
@@ -5314,6 +5317,10 @@
   }
 
   function bindPageEvents() {
+    document.querySelectorAll("[data-summary-href]").forEach((button) => button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      window.location.hash = button.dataset.summaryHref;
+    }));
     document.querySelector("[data-instance-terminals-all]")?.addEventListener("click", () => {
       window.NICO_TERMINAL.openAll(scoped("instances").filter(instanceTerminalAvailable), runtime);
     });
