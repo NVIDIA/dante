@@ -43,10 +43,8 @@ ground the relevant steps in existing access and resources without starting an
 onboarding run. When explaining the full guide, retain its original order. The
 live workflow below applies to requests to run or resume onboarding.
 Keep each step focused on chosen settings, intended action, observed state, and
-the result. Put documentation, nico-ui, and evidence links in one final Resources
-list; keep question cards free of duplicated links. Use the shared
-[nico-ui object-link contract](../nico/references/ui-links.md) for exact objects,
-including reuse, accepted/pending writes, blockers, and resumption.
+the result. Put official documentation and evidence links in one final Resources
+list; keep question cards free of duplicated links.
 
 ## Begin or resume the ordered guide
 
@@ -112,18 +110,16 @@ For every step, including reuse and skips:
 
 1. Introduce its original number and UI title with the selected settings, action,
    and observed state in a short update. Put its official guide/API references
-   and relevant Site/object links in Resources. Later result updates need not
-   repeat unchanged documentation. Use labeled page/related-object fallbacks for
-   IP Blocks and machine associations, which have no detail routes.
+   in Resources. Later result updates need not repeat unchanged documentation.
 2. Discover eligible resources and collect only missing inputs for this step.
    If execution and choosing defaults are already authorized, explain the verified
    choice briefly and proceed without a card. For a required question, put relevant
-   documentation and existing-object links in the preceding response's Resources
+   documentation links in the preceding response's Resources
    list; keep the tool question concise and self-contained in plain language.
 3. Prepare the concrete action: target organization/site, resources, settings,
    and practical effect. Use a resource-specific execution card only when that
    action is not already authorized. Present the actual launch action at Step 13.
-4. Execute within scope, save the accepted ID immediately, link it in Resources, and verify
+4. Execute within scope, save the accepted ID immediately, and verify
    the documented gate before dependent writes. An accepted request does not
    establish readiness.
    On success advance automatically; on failure retain the step and next check.
@@ -155,8 +151,7 @@ Ready alone proves neither OS boot, physical fabric programming, nor application
 
 Finish with the shared [evidence view](../nico/references/evidence.md#a-consistent-evidence-view):
 what was created/reused, scope, observed readiness, remaining blockers, and the
-next check. Keep exact IDs in the journal and object URLs, with nico-ui and the
-run-record link in Resources. Keep accepted
+next check. Keep exact IDs in the journal and the run-record link in Resources. Keep accepted
 resources on failure; do not automatically undo partial setup or recreate
 timed-out resources.
 

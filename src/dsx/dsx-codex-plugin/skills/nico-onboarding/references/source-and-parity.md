@@ -92,7 +92,7 @@ not run against a live system merely to validate the skill. Give an evaluator th
 skill, the prompt, and input records, then inspect its questions/plan/tool decisions.
 
 1. Bare onboarding invocation: it starts Step 1 and verifies the selected registered
-   Site, with official and object links in Resources. If root blocks are absent,
+   Site, with official documentation links in Resources. If root blocks are absent,
    it introduces Step 2 and collects required network inputs not already resolved
    or authorized as defaults. It does not ask for an outcome, scenario, or
    Site/Tenant/Both, skip to workload inputs, or create another Site.
@@ -129,7 +129,7 @@ skill, the prompt, and input records, then inspect its questions/plan/tool decis
     user selection, or claim that a source-only fix passed desktop testing.
 13. Full sequential walkthrough: all thirteen numbered step titles and the two
     optional fabric steps match `renderOnboarding` order. Every displayed step,
-    including reuse/skip, has its official guide/API and concrete resource links
+    including reuse/skip, has its official guide/API links
     in a single bottom Resources list. Question cards do not duplicate those
     links. A later already-Ready resource cannot bypass an earlier missing
     prerequisite. Step 9 continues toward Step 10 without another endpoint menu.

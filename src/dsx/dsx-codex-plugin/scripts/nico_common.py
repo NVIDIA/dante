@@ -73,7 +73,8 @@ def presentation_settings(profile):
             or mode not in ("simulated", "virtual", "physical", "unknown")
             for site, mode in hardware.items())):
         raise ValueError("Site hardware requires Site UUIDs and known hardware modes")
-    return settings
+    # Accept legacy profiles, but no longer expose dashboard settings to agents.
+    return {key: value for key, value in settings.items() if key != "ui_base_url"}
 
 
 def atomic_json(path, data):

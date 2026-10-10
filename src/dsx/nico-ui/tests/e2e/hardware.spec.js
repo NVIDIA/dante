@@ -295,7 +295,7 @@ test('expected rack links expose associated equipment and observed tray details'
   await clickAction(page, 'expected-children');
   await expect(page.getByRole('table', { name: 'Expected equipment', exact: true })).toContainText('SW001');
   await clickAction(page, 'observed-link');
-  await expect(page.getByRole('table', { name: 'Rack components', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Component firmware', exact: true })).toBeVisible();
   await clickAction(page, 'tray-link');
   await expect(page.getByLabel('Hardware detail')).toContainText('Switch A');
   await expect(page.getByLabel('Hardware detail')).toContainText('Firmware version');

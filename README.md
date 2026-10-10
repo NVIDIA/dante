@@ -199,6 +199,9 @@ are in [the UI vendor directory](src/dsx/nico-ui/vendor/xterm-LICENSE) and
 licenses beside the embedded copies. The portable server also bundles
 MIT-licensed [wsproto](src/dsx/nico-ui/portable/vendor/wsproto/LICENSE) and
 [h11](src/dsx/nico-ui/portable/vendor/h11/LICENSE).
+The portable Codex configuration helper bundles MIT-licensed
+[tomlkit](src/dsx/nico-ui/portable/vendor/tomlkit/LICENSE) to preserve TOML
+formatting and comments when updating profiles.
 
 The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
 [Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside

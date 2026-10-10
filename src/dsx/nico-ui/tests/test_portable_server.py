@@ -50,6 +50,8 @@ class Backend(BaseHTTPRequestHandler):
         status = self.server.statuses.pop(0) if self.server.statuses else 200
         if status == 302:
             self.respond(status, {}, {"Location": "http://untrusted.invalid/steal"})
+        elif status == 200 and self.path == "/gateway/v2/org/demo-org/nico/site?pageNumber=1&pageSize=1":
+            self.respond(200, [])
         else:
             self.respond(status, {"message": "Expected API result"}, {"X-Pagination": '{"total":2}', "Set-Cookie": "upstream-secret=value"})
 
@@ -115,6 +117,30 @@ class PortableServerTests(unittest.TestCase):
             self.assertIn(self.request(path)[0], (400, 404))
         (self.bundle / "web/escape.js").symlink_to(self.bundle / "secret.env")
         self.assertEqual(self.request("/escape.js")[0], 404)
+
+    def test_serves_kubernetes_svg_without_allowing_files_outside_web(self):
+        icon = (ROOT / "vendor/kubernetes-logo.svg").read_bytes()
+        (self.bundle / "web/vendor").mkdir()
+        (self.bundle / "web/vendor/kubernetes-logo.svg").write_bytes(icon)
+        for path in ("/vendor/kubernetes-logo.svg", "/nico-ui/vendor/kubernetes-logo.svg"):
+            status, headers, content = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "image/svg+xml")
+            self.assertEqual(content, icon)
+        (self.bundle / "web/escape.svg").symlink_to(self.bundle / "secret.env")
+        self.assertEqual(self.request("/nico-ui/escape.svg")[0], 404)
+
+    def test_serves_deployment_reference_png_without_allowing_files_outside_web(self):
+        diagram = (ROOT / "assets/launchlayer-vmaas-deployment.png").read_bytes()
+        (self.bundle / "web/assets").mkdir()
+        (self.bundle / "web/assets/launchlayer-vmaas-deployment.png").write_bytes(diagram)
+        for path in ("/assets/launchlayer-vmaas-deployment.png", "/nico-ui/assets/launchlayer-vmaas-deployment.png"):
+            status, headers, content = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "image/png")
+            self.assertEqual(content, diagram)
+        (self.bundle / "web/escape.png").symlink_to(self.bundle / "secret.env")
+        self.assertEqual(self.request("/nico-ui/escape.png")[0], 404)
 
     def test_proxy_preserves_path_query_body_status_and_pagination(self):
         body = b'{"name":"demo instance"}'
@@ -245,7 +271,11 @@ class PortableServerTests(unittest.TestCase):
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
             self.assertIn("dsx-demo/web/onboarding-bulk.js", names)
+            for name in ("kubernetes-logo.svg", "kubernetes-logo.svg.license", "kubernetes-logo-LICENSE", "kubernetes-LICENSE"):
+                self.assertEqual(archive.read("dsx-demo/web/vendor/" + name), (ROOT / "vendor" / name).read_bytes())
+            self.assertEqual(archive.read("dsx-demo/web/assets/launchlayer-vmaas-deployment.png"), (ROOT / "assets/launchlayer-vmaas-deployment.png").read_bytes())
             self.assertIn("dsx-demo/kubernetes.py", names)
+            self.assertEqual(archive.read("dsx-demo/STATION.md"), (ROOT / "portable/STATION.md").read_bytes())
             self.assertEqual(archive.read("dsx-demo/demo.env"), (ROOT / "portable/demo.env.example").read_bytes())
             self.assertEqual(archive.getinfo("dsx-demo/demo.env").external_attr >> 16 & 0o777, 0o600)
             self.assertNotIn("dsx-demo/.env", names)
@@ -273,7 +303,28 @@ class PortableServerTests(unittest.TestCase):
                                 cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("token acquisition OK", result.stdout)
+        self.assertIn("NICo REST site-list access OK", result.stdout)
         self.assertNotIn(self.env["NICO_CLIENT_SECRET"], result.stdout + result.stderr)
+        # A valid token alone must not hide a failed API or a port collision on
+        # a station that already hosts DSX and model services.
+        self.backend.statuses = [503]
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), str(env_file), "--check"],
+                                cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NICo inventory returned HTTP 503", result.stderr)
+        self.assertNotIn("site-list access OK", result.stdout)
+        wrong_api_env = {**self.env, "NICO_REST_URL": self.env["NICO_REST_URL"] + "wrong-root/"}
+        env_file.write_text("\n".join(f"{name}={shlex.quote(value)}" for name, value in wrong_api_env.items()) + "\n")
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), str(env_file), "--check"],
+                                cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected site list", result.stderr)
+        busy_env = {**self.env, "NICO_UI_PORT": str(self.server.server_port)}
+        env_file.write_text("\n".join(f"{name}={shlex.quote(value)}" for name, value in busy_env.items()) + "\n")
+        result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), str(env_file), "--check"],
+                                cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Cannot bind the local port", result.stderr)
         # The packaged Kubernetes collector also works without DANTE or npm.
         fake_kubectl = self.bundle / "fake kubectl.py"
         fake_kubectl.write_text("print('{\"items\": []}')\n")

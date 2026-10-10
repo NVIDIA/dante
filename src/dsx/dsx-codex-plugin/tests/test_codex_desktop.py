@@ -9,11 +9,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/codex_desktop.py"
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("codex_desktop", SCRIPT)
 desktop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(desktop)
@@ -61,15 +63,143 @@ class DesktopTests(unittest.TestCase):
 
     def test_default_clears_custom_environment_and_does_not_write(self):
         with patch.dict(os.environ, {"CODEX_HOME": "/custom", "CODEX_PROFILE": "custom",
-                                    "CODEX_ELECTRON_USER_DATA_PATH": "/custom-app"}):
+                                    "CODEX_ELECTRON_USER_DATA_PATH": "/custom-app",
+                                    "NICO_CONNECTIONS_FILE": "/custom/connections.json"}):
             command, env = desktop.launch_command(Path("/app"), None)
         self.assertEqual(command, ["/app"])
         self.assertNotIn("CODEX_HOME", env)
         self.assertNotIn("CODEX_ELECTRON_USER_DATA_PATH", env)
         self.assertNotIn("CODEX_PROFILE", env)
+        self.assertNotIn("NICO_CONNECTIONS_FILE", env)
         self.assertEqual(self.invoke("default", "--prepare-only"), 0)
         self.assertEqual(self.normal.read_text(), self.original)
         self.assertFalse(self.state.exists())
+
+    def test_demo_workspace_prepares_on_every_launch_and_is_opened(self):
+        self.assertEqual(self.create('demo', '--no-auth'), 0)
+        root = self.state / 'demo'
+        workspace = self.home / 'question workspace'
+        with patch.object(desktop, 'prepare_dsx_demo', return_value=workspace) as prepare:
+            self.assertEqual(self.invoke('custom', 'demo', '--state-dir', str(self.state), '--prepare-only',
+                                         '--dsx-demo-workspace', str(workspace)), 0)
+            self.assertEqual(self.invoke('custom', 'demo', '--state-dir', str(self.state), '--prepare-only'), 0)
+            self.assertEqual(prepare.call_count, 2)
+            prepare.assert_called_with(root / 'codex', workspace, None)
+        self.assertEqual(json.loads((root / 'backend.json').read_text())['dsx_demo_workspace'], str(workspace))
+        for platform, app in [('linux', '/app'), ('darwin', '/Applications/Codex.app')]:
+            with patch.object(desktop.sys, 'platform', platform):
+                command, _ = desktop.launch_command(Path(app), root, workspace)
+            self.assertEqual(command[-1], f'--open-project={workspace}')
+
+    def connection_source(self):
+        profile = {"rest": {"base_url": "http://127.0.0.1:18388", "org": "demo"},
+                   "auth": {"type": "token_command", "command": ["/test/token-source"]},
+                   "services": {"inventory": {"base_url": "http://127.0.0.1:18389",
+                                               "scope": "deployment", "auth": {"type": "none"}}}}
+        source = self.home / "source-connections.json"
+        source.write_text(json.dumps({"version": 1, "default": "other",
+                                      "connections": {"lab": profile, "other": profile}}))
+        return source, profile
+
+    def test_dsx_connection_is_model_independent_isolated_and_persistent(self):
+        source, profile = self.connection_source()
+        before = source.read_bytes()
+        for name in ("qwen", "other-model"):
+            self.assertEqual(self.create(name, "--no-auth", "--dsx-connection", "lab",
+                                         "--dsx-connections-file", str(source)), 0)
+            root = self.state / name
+            registry = root / "connections.json"
+            self.assertEqual(json.loads(registry.read_text()),
+                             {"version": 1, "default": "lab", "connections": {"lab": profile}})
+            self.assertEqual(registry.stat().st_mode & 0o777, 0o600)
+            self.assertIn('NICO_CONNECTIONS_FILE = ' + json.dumps(str(registry)),
+                          (root / "codex/config.toml").read_text())
+            self.assertEqual(self.invoke("custom", name, "--state-dir", str(self.state), "--prepare-only"), 0)
+            _, env = desktop.launch_command(Path("/app"), root)
+            self.assertEqual(env["NICO_CONNECTIONS_FILE"], str(registry))
+            result = subprocess.run([sys.executable, str(SCRIPT.parent / "nico_connections.py"), "list"],
+                                    cwd=self.home, env=env, capture_output=True, text=True, check=True)
+            saved = json.loads(result.stdout)["connections"]
+            self.assertEqual([(c["name"], c["default"]) for c in saved], [("lab", True)])
+            with patch.object(desktop.sys, "platform", "darwin"):
+                command, _ = desktop.launch_command(Path("/Applications/Codex.app"), root)
+                self.assertIn(f"NICO_CONNECTIONS_FILE={registry}", command)
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(self.normal.read_text(), self.original)
+
+    def test_dsx_selection_preserves_other_profiles_and_settings_and_is_idempotent(self):
+        source, profile = self.connection_source()
+        self.assertEqual(self.create("existing", "--no-auth"), 0)
+        root = self.state / "existing"
+        registry = root / "connections.json"
+        registry.write_text(json.dumps({"version": 1, "default": "keep", "connections": {"keep": profile}}))
+        config = root / "codex/config.toml"
+        config.write_text(config.read_text() + '\n[shell_environment_policy.set] # preserved table\nKEEP = "value"\n'
+                          'NICO_CONNECTIONS_FILE = "/old/registry.json" # prior binding\n\n[plugins.example]\nenabled = true\n')
+        original = {p: p.read_bytes() for p in (config, registry, root / "backend.json")}
+        args = ("custom", "existing", "--state-dir", str(self.state), "--prepare-only",
+                "--dsx-connection", "lab", "--dsx-connections-file", str(source))
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual(set(json.loads(registry.read_text())["connections"]), {"keep", "lab"})
+        self.assertEqual(json.loads(registry.read_text())["default"], "lab")
+        self.assertIn('KEEP = "value"', config.read_text())
+        self.assertIn('[plugins.example]\nenabled = true', config.read_text())
+        backups = list(root.glob("before-dsx-connection-*"))
+        self.assertEqual(len(backups), 1)
+        for path, contents in original.items():
+            self.assertEqual((backups[0] / path.relative_to(root)).read_bytes(), contents)
+        after = {p: p.read_bytes() for p in original}
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual({p: p.read_bytes() for p in original}, after)
+        self.assertEqual(list(root.glob("before-dsx-connection-*")), backups)
+
+    def test_dsx_bad_profile_or_name_fails_before_instance_creation(self):
+        source, _ = self.connection_source()
+        for name in ("missing", "../lab"):
+            self.assertEqual(self.create("bad", "--no-auth", "--dsx-connection", name,
+                                         "--dsx-connections-file", str(source)), 1)
+            self.assertFalse(self.state.exists())
+        data = json.loads(source.read_text())
+        data["connections"]["lab"]["auth"] = {"type": "bearer", "token": "must-not-copy"}
+        source.write_text(json.dumps(data))
+        self.assertEqual(self.create("bad", "--no-auth", "--dsx-connection", "lab",
+                                     "--dsx-connections-file", str(source)), 1)
+        self.assertFalse(self.state.exists())
+
+    def test_dsx_connection_rollback_after_write_failure(self):
+        source, _ = self.connection_source()
+        self.assertEqual(self.create("rollback", "--no-auth"), 0)
+        root = self.state / "rollback"
+        paths = [root / "codex/config.toml", root / "backend.json"]
+        before = {p: p.read_bytes() for p in paths}
+        write = desktop.private_write
+        failed = False
+
+        def fail_once(path, content):
+            nonlocal failed
+            if path == paths[1] and not failed:
+                failed = True
+                raise OSError("Simulated write failure")
+            write(path, content)
+
+        with patch.object(desktop, "private_write", side_effect=fail_once):
+            self.assertEqual(self.invoke("custom", "rollback", "--state-dir", str(self.state), "--prepare-only",
+                                         "--dsx-connection", "lab", "--dsx-connections-file", str(source)), 1)
+        self.assertTrue(failed)
+        self.assertEqual({p: p.read_bytes() for p in paths}, before)
+        self.assertFalse((root / "connections.json").exists())
+
+    def test_dsx_environment_preserves_parent_policy_and_rejects_complex_existing_values(self):
+        registry = self.home / 'quoted "registry".json'
+        original = '[shell_environment_policy]\ninherit = "all"\nexclude = ["OTHER"]\n'
+        updated = desktop.dsx_environment_config(original, registry)
+        self.assertTrue(updated.startswith(original))
+        self.assertIn(json.dumps(str(registry)), updated)
+        for existing in ('[shell_environment_policy]\nset = { KEEP = "value" }\n',
+                         '[shell_environment_policy.set]\nNICO_CONNECTIONS_FILE = """multi\nline"""\n',
+                         "[shell_environment_policy.set]\nNICO_CONNECTIONS_FILE = '/literal/path'\n"):
+            with self.subTest(existing=existing), self.assertRaises(desktop.LaunchError):
+                desktop.dsx_environment_config(existing, registry)
 
     def test_skill_routing_is_opt_in_backed_up_and_idempotent(self):
         self.assertEqual(self.create("qwen", "--no-auth"), 0)

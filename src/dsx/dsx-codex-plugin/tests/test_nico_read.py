@@ -117,6 +117,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual("test-org", observed["target"]["organization"])
         self.assertIn("credential-visible", observed["visibility"])
         self.assertEqual("simulated", observed["presentation"]["site_hardware"][RESOURCE_ID])
+        self.assertNotIn("ui_base_url", observed["presentation"])
         self.assertTrue(observed["observedAt"].endswith("+00:00"))
         self.assertNotIn("auth", observed)
         self.assertEqual("[REDACTED]", result["data"][0]["registrationToken"])
@@ -143,6 +144,68 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(2, raised.exception.code)
         load.assert_not_called()
         send.assert_not_called()
+
+    def test_batch_reuses_authentication_paginates_and_deduplicates(self):
+        output = io.StringIO()
+        with mock.patch.object(read, "load_connection", return_value=("lab", self.profile)), \
+                mock.patch.object(read, "acquire_token", return_value=BEARER) as token, redirect_stdout(output):
+            status = read.main(["--connection", "lab", "batch", "machines", "sites", "machines"])
+        token.assert_called_once()
+        self.assertEqual(0, status)
+        result = json.loads(output.getvalue())
+        self.assertTrue(result["complete"])
+        self.assertEqual(["machine-1", "machine-2"], [row["id"] for row in result["data"]["machines"]["data"]])
+        self.assertEqual(2, result["data"]["machines"]["pages"])
+        self.assertEqual(3, len(FixtureHandler.requests))
+        self.assertNotIn(BEARER, output.getvalue())
+        self.assertNotIn("hidden", output.getvalue())
+
+    def test_batch_preserves_failed_collection_and_continues_independent_reads(self):
+        output = io.StringIO()
+        with mock.patch.object(read, "load_connection", return_value=("lab", self.profile)), \
+                mock.patch.object(read, "acquire_token", return_value=BEARER), redirect_stdout(output):
+            status = read.main(["--connection", "lab", "batch", "instances", "machines"])
+        result = json.loads(output.getvalue())
+        self.assertEqual(1, status)
+        self.assertFalse(result["complete"])
+        self.assertFalse(result["data"]["instances"]["complete"])
+        self.assertIn("HTTP 403", result["data"]["instances"]["error"])
+        self.assertTrue(result["data"]["machines"]["complete"])
+        self.assertEqual(2, len(result["data"]["machines"]["data"]))
+        self.assertNotIn(BEARER, output.getvalue())
+        self.assertNotIn(SECRET, output.getvalue())
+
+    def test_batch_retains_join_keys_and_filters_only_supported_collections(self):
+        rows = {
+            "tenant/account": [{"id": "account-1", "tenantId": "tenant-1", "tenantOrg": "org-1", "status": "Ready"}],
+            "allocation": [{"id": "allocation-1", "tenantId": "tenant-1", "siteId": RESOURCE_ID}],
+            "site": [{"id": RESOURCE_ID, "name": "lab"}],
+        }
+        def collect(path, query, all_pages):
+            self.assertTrue(all_pages)
+            self.assertEqual({"siteId": RESOURCE_ID} if path == "allocation" else {}, query)
+            return {"data": rows[path], "complete": True}
+        with mock.patch.object(self.reader, "rest", side_effect=collect):
+            result = read.batch_read(self.reader, ["tenants", "allocations", "sites"], site=RESOURCE_ID)
+        self.assertTrue(result["complete"])
+        for name, path in (("tenants", "tenant/account"), ("allocations", "allocation"), ("sites", "site")):
+            self.assertEqual(rows[path], result["data"][name]["data"])
+
+    def test_batch_invalid_scope_fails_before_network(self):
+        with self.assertRaisesRegex(read.ReadError, "verified UUID"):
+            read.batch_read(self.reader, ["machines"], site="lab")
+        self.assertEqual([], FixtureHandler.requests)
+
+    def test_batch_projection_and_full_mode_preserve_coverage(self):
+        rows = [{"id": str(i), "nested": {"value": i}} for i in range(25)]
+        with mock.patch.object(self.reader, "rest", return_value={"data": rows, "complete": False, "error": "partial"}):
+            compact = read.batch_read(self.reader, ["machines"])
+            full = read.batch_read(self.reader, ["machines"], compact=False)
+        self.assertFalse(compact["complete"])
+        self.assertFalse(full["complete"])
+        self.assertEqual(5, compact["data"]["machines"]["projection"]["omitted_rows"])
+        self.assertEqual(["nested"], compact["data"]["machines"]["projection"]["omitted_fields_in_displayed_rows"])
+        self.assertEqual(rows, full["data"]["machines"]["data"])
 
     def test_failed_rest_read_stops_without_an_alternate_service_request(self):
         with self.assertRaisesRegex(read.ReadError, "HTTP 403"):

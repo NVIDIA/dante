@@ -13,9 +13,8 @@ the sequence advances. Request bodies and readiness gates are in
 
 These links are the documentation catalog, not a response template. Follow
 [response presentation](../../nico/references/response-presentation.md): put the
-current step's guide/API, actual Site/object, and evidence links in one deduplicated
-bottom Resources list. Use the [UI route table](../../nico/references/ui-links.md)
-and labeled fallbacks for IP Blocks and associations. Keep question cards plain
+current step's guide/API and evidence links in one deduplicated bottom Resources
+list. Keep question cards plain
 text, with relevant links in the preceding response's Resources list. Preserve
 the numbered order and documentation destinations below.
 

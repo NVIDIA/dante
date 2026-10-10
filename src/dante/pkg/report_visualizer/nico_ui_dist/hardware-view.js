@@ -86,7 +86,8 @@
     taskRules: [["Operation type", (item) => text(item.operationType ? humanize(item.operationType) : undefined)], ["Operation code", (item) => text(item.operationCode)], ["Description", (item) => text(item.description)]]
   });
   function inventory(resource, records, { canWrite = false, canSelect = false, selected = new Set(), loading = false, complete = false } = {}) {
-    const fields = columns[resource] || [];
+    const fields = [...(columns[resource] || [])];
+    if (["racks", "trays", "expectedRacks", "expectedMachines"].includes(resource)) fields.push(["Summary", (item) => `<button type="button" class="button resource-summary-button" data-hw-action="summary" data-hw-focus="resource-summary" data-hw-id="${esc(item.id)}" aria-label="View summary for ${esc(item.name || item.id)}">View summary <span aria-hidden="true">→</span></button>`]);
     const editable = canWrite && Boolean(M.schemas[resource]);
     const headers = [...(canSelect ? ['<th class="hardware-select-column" scope="col"><span class="hardware-sr-only">Select</span></th>'] : []), '<th scope="col">Name</th>', ...fields.map(([label]) => `<th scope="col">${esc(label)}</th>`), ...(editable ? ['<th class="hardware-row-actions" scope="col"><span class="hardware-sr-only">Actions</span></th>'] : [])];
     const rows = records.map((item) => `<tr data-hw-record="${esc(item.id)}"${selected.has(item.id) ? ' class="hardware-row-selected"' : ""}>${canSelect ? `<td><input type="checkbox" data-hw-select="${esc(item.id)}" aria-label="Select ${esc(item.id)}" ${selected.has(item.id) ? "checked" : ""}/></td>` : ""}<td>${primary(item, resource)}</td>${fields.map(([, render]) => `<td>${render(item)}</td>`).join("")}${editable ? `<td class="hardware-row-actions"><button type="button" class="hardware-row-action" data-hw-action="edit" data-hw-id="${esc(item.id)}" aria-label="Edit ${esc(item.name || item.id)}">Edit</button><button type="button" class="hardware-row-action hardware-row-action-danger" data-hw-action="delete" data-hw-id="${esc(item.id)}" aria-label="Delete ${esc(item.name || item.id)}">Delete</button></td>` : ""}</tr>`).join("");
@@ -141,5 +142,46 @@
     if (item.labels && Object.keys(item.labels).length) pairs.push(`<dt>Labels</dt><dd class="hardware-labels">${Object.entries(item.labels).map(([key, value]) => `<span>${esc(key)}: ${esc(value)}</span>`).join("")}</dd>`);
     return `<dl class="hardware-properties" aria-label="${esc(M.labels[resource] || "Hardware")} properties">${pairs.join("")}</dl>`;
   }
-  return Object.freeze({ navigation, inventory, fields, summary, status, rmsContext });
+  // Definition lists keep nested response data readable without another table.
+  function summaryValue(value) {
+    if (!present(value) || value === "—") return '<span class="hardware-muted">Not reported</span>';
+    if (Array.isArray(value)) return value.length ? `<ul class="resource-summary-values">${value.map((entry) => `<li>${summaryValue(entry)}</li>`).join("")}</ul>` : '<span class="hardware-muted">None returned</span>';
+    if (typeof value === "object") return `<dl class="resource-summary-nested">${Object.entries(value).map(([key, entry]) => `<div><dt>${esc(humanize(key))}</dt><dd>${summaryValue(entry)}</dd></div>`).join("")}</dl>`;
+    return esc(typeof value === "boolean" ? value ? "Yes" : "No" : value);
+  }
+  function summarySection(label, pairs, className = "") {
+    return `<section class="resource-summary-section ${className}" aria-label="${esc(label)}"><h3>${esc(label)}</h3><dl class="resource-summary-fields">${pairs.map(([key, value]) => `<div${/firmware/i.test(key) ? ' class="resource-summary-firmware"' : ""}><dt>${esc(key)}</dt><dd>${summaryValue(value)}</dd></div>`).join("")}</dl></section>`;
+  }
+  function resourceSummary(record, resource, context = {}) {
+    const item = M.scrub(record);
+    const machine = resource === "machines";
+    const expected = resource.startsWith("expected");
+    const firmware = machine ? item.metadata?.firmwareVersion : item.firmwareVersion;
+    const power = machine ? item.metadata?.powerState : item.powerState;
+    const components = Array.isArray(item.components) ? item.components : [];
+    const telemetry = expected ? [["Inventory", "Expected hardware"], ["Firmware version", "Not reported in registration"], ...(resource === "expectedMachines" ? [["Linked machine", item.machineId || "Not reported in registration"]] : [])] : [
+      ["Firmware version", firmware], ["Power", power],
+      ["Status", item.operationStatus || item.status], ...(resource === "racks" && components.some((component) => present(component.firmwareVersion)) ? [["Component firmware versions", [...new Set(components.map((component) => component.firmwareVersion).filter(present))]]] : []), ...(machine ? [["Health", item.health?.status]] : [])
+    ];
+    const identity = [["Name", item.displayName || item.name || item.hostname], [machine ? "Machine ID" : "Record ID", item.id],
+      ["Site", context.siteName || item.siteId], ["Serial number", machine ? item.metadata?.serialNumber : item.chassisSerialNumber || item.serialNumber],
+      ["Manufacturer", item.manufacturer], ["Model", item.model], ["Type", item.type || item.controllerMachineType],
+      ["Hardware SKU", item.hwSkuDeviceType || item.skuId], ["Description", item.description]];
+    const location = machine ? [["Rack", item.placementInRack?.rackName], ["Position", item.placementInRack?.rackUnit], ["BMC IP", item.metadata?.bmcIp]]
+      : [["Rack ID", item.rackId || item.position?.rackId], ["Rack profile", item.rackProfileId], ["Position", placement(item)],
+        ["Location", item.location], ["BMC IP", item.bmcIpAddress], ["BMC MAC", item.bmcMacAddress],
+        ["NVLink domains", item.nvLinkDomainIds || item.nvLinkDomainId], ["Labels", item.labels]];
+    const reported = (pairs) => pairs.filter(([, value]) => present(value));
+    const section = (label, pairs) => pairs.length ? summarySection(label, pairs) : "";
+    const inventory = components.length ? `<section class="resource-summary-components" aria-label="Component firmware"><h3>Component firmware <span>${components.length} components</span></h3>${components.map((component) => `<article class="resource-summary-component"><header><strong>${esc(component.name || component.id || "Component")}</strong>${status(component.operationStatus || component.status)}</header>${summarySection(component.type || "Component", [
+      ["Firmware version", component.firmwareVersion], ["Serial number", component.serialNumber], ["Power", component.powerState],
+      ...reported([["Model", component.model], ["Position", placement(component)]])
+    ])}${component.id ? `<button type="button" class="text-link" data-hw-action="tray-link" data-hw-id="${esc(component.id)}">View tray summary →</button>` : ""}</article>`).join("")}</section>` : "";
+    const capabilities = machine && item.machineCapabilities?.length ? section("Hardware capabilities", item.machineCapabilities.map((capability) => [capability.type || "Device", Object.fromEntries(reported([
+      ["name", capability.name], ["count", capability.count], ["capacity", capability.capacity], ["frequency", capability.frequency], ["vendor", capability.vendor], ["deviceType", capability.deviceType]
+    ]))])) : "";
+    const observations = reported([["Created", item.created || item.createdAt], ["Updated", item.updated || item.updatedAt], ["Health observed", item.lastSeenAt]]);
+    return `<div class="resource-summary" aria-label="Resource summary"><p class="resource-summary-caption">${esc(context.sourceLabel || "Reported by NICo")}${context.siteName ? ` · ${esc(context.siteName)}` : ""}</p>${summarySection(expected ? "Registration" : "Firmware & state", telemetry, "resource-summary-highlight")}${machine && item.hardwareRecord ? '<p class="resource-summary-caption">Missing machine power and firmware are supplemented by the uniquely matched tray at this site.</p>' : ""}${section("Identity", reported(identity))}${section("Placement & connectivity", reported(location))}${item.rackProfileId ? `<p class="resource-summary-caption">${docsLink("setup", "profile-detail", "RMS setup")}</p>` : ""}${capabilities}${inventory}${section("Observation", observations)}</div>`;
+  }
+  return Object.freeze({ navigation, inventory, fields, summary, resourceSummary, status, rmsContext });
 });

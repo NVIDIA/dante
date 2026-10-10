@@ -10,7 +10,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+
+import codex_nvcf
 
 
 PLUGIN = "dsx-codex-plugin"
@@ -22,10 +25,10 @@ class InstallError(Exception):
     pass
 
 
-def codex_json(executable, *arguments):
+def codex_json(executable, *arguments, env=None):
     try:
         result = subprocess.run([executable, "plugin", *arguments, "--json"],
-                                capture_output=True, text=True, timeout=120)
+                                capture_output=True, text=True, timeout=120, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise InstallError(f"Could not run Codex: {exc}") from exc
     if result.returncode:
@@ -47,13 +50,15 @@ def install(bundle, env):
     if manifest.get("name") != PLUGIN or marketplace_manifest.get("name") != MARKETPLACE:
         raise InstallError("The bundled plugin or marketplace has an unexpected name. Extract the zip again.")
     codex_dir = Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+    if env.get('DSX_CODEX_BACKEND') == 'nvcf':
+        codex_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     destination = codex_dir / "dsx-demo/marketplace"
-    marketplaces = codex_json(executable, "marketplace", "list").get("marketplaces", [])
+    marketplaces = codex_json(executable, "marketplace", "list", env=env).get("marketplaces", [])
     matching = [item for item in marketplaces if item.get("name") == MARKETPLACE]
     if matching and Path(matching[0]["root"]).resolve() != destination:
         raise InstallError(f"A different '{MARKETPLACE}' marketplace is already registered at {matching[0]['root']}. "
                            "Remove that marketplace through Codex before installing this bundle.")
-    installed = codex_json(executable, "list").get("installed", [])
+    installed = codex_json(executable, "list", env=env).get("installed", [])
     duplicates = [item for item in installed if item.get("name") == PLUGIN
                   and item.get("marketplaceName") != MARKETPLACE and item.get("enabled")]
     if duplicates:
@@ -82,9 +87,9 @@ def install(bundle, env):
                 backup.rename(destination)
             raise
         if not matching:
-            codex_json(executable, "marketplace", "add", str(destination))
-        codex_json(executable, "add", f"{PLUGIN}@{MARKETPLACE}")
-    state = codex_json(executable, "list", "--marketplace", MARKETPLACE)
+            codex_json(executable, "marketplace", "add", str(destination), env=env)
+        codex_json(executable, "add", f"{PLUGIN}@{MARKETPLACE}", env=env)
+    state = codex_json(executable, "list", "--marketplace", MARKETPLACE, env=env)
     expected_source = destination / "plugins" / PLUGIN
     verified = any(item.get("name") == PLUGIN and item.get("marketplaceName") == MARKETPLACE
                    and item.get("version") == manifest["version"] and item.get("enabled")
@@ -95,16 +100,138 @@ def install(bundle, env):
         raise InstallError("Codex did not report the bundled version as enabled. Run codex plugin list to inspect it.")
     print(f"Installed {PLUGIN}@{MARKETPLACE} ({manifest['version']}).")
     print(f"Plugin source: {expected_source}")
-    print("Start a new Codex task. Use $nico-connect to configure your NICo deployment, then $dsx-demo.")
-    print("You can delete the extracted bundle after installing the plugin; keep it to run the web app.")
+    prepare_demo(env, installed_cache(codex_dir, state))
+    print("Run bash launch-codex.sh, then use $dsx-demo in the opened workspace.")
+    print("Keep the extracted bundle for its launchers; the installed plugin and prepared workspace are independent copies.")
+
+
+def installed_cache(codex_dir, state):
+    entries = [item for item in state.get('installed', [])
+               if item.get('name') == PLUGIN and item.get('marketplaceName') == MARKETPLACE and item.get('enabled')]
+    if len(entries) != 1:
+        raise InstallError('Run bash install-codex-plugin.sh first.')
+    cache = (codex_dir / 'plugins/cache' / MARKETPLACE / PLUGIN / entries[0]['version']).resolve()
+    if not cache.is_relative_to(codex_dir / 'plugins/cache') or not (cache / 'scripts/dsx_demo.py').is_file():
+        raise InstallError('Installed DSX plugin cache is missing or invalid; reinstall it.')
+    return cache
+
+
+def prepare_demo(env, cache):
+    """Save the chosen profile and bake a credential-free page before inference."""
+    sys.path.insert(0, str(cache / 'scripts'))
+    from codex_desktop import LaunchError, dsx_environment_config, load_dsx_connection, private_write
+    from dsx_demo import prepare_workspace
+    from nico_common import atomic_json, locked_file, registry_path
+    from nico_connections import load
+
+    codex_dir = Path(env.get('CODEX_HOME') or Path.home() / '.codex').expanduser().resolve()
+    if env.get('DSX_CODEX_BACKEND') == 'nvcf':
+        codex_nvcf.configure(env)
+    name = env.get('DSX_CODEX_CONNECTION', '').strip()
+    source = Path(env['DSX_CODEX_CONNECTIONS_FILE']).expanduser().resolve() if env.get('DSX_CODEX_CONNECTIONS_FILE') else registry_path()
+    registry = source
+    if name:
+        try:
+            profile = load_dsx_connection(name, source)
+        except LaunchError as exc:
+            raise InstallError(str(exc)) from exc
+        registry = codex_dir / 'dsx-demo/connections.json'
+        config = codex_dir / 'config.toml'
+        original = config.read_text() if config.exists() else ''
+        updated = dsx_environment_config(original, registry)
+        with locked_file(registry):
+            data = load(registry)
+            data['connections'][name] = profile
+            data['default'] = name
+            atomic_json(registry, data)
+        if updated != original:
+            private_write(config.with_name('config.before-dsx-demo.toml'), original)
+            private_write(config, updated)
+    elif env.get('DSX_CODEX_CONNECTIONS_FILE'):
+        raise InstallError('Set DSX_CODEX_CONNECTION when selecting a source registry.')
+    workspace = Path(env.get('DSX_CODEX_WORKSPACE') or codex_dir / 'dsx-demo/workspace').expanduser().resolve()
+    prepare_workspace(workspace, registry)
+    print(f'Demo workspace ready: {workspace}')
+    if not load(registry)['connections']:
+        print('No saved connections yet. Use $nico-connect once, then relaunch to refresh the picker.')
+    return workspace
+
+
+def launch(env, prepare_only=False, check=False, stop_tunnel=False):
+    codex_dir = Path(env.get('CODEX_HOME') or Path.home() / '.codex').expanduser().resolve()
+    nvcf = env.get('DSX_CODEX_BACKEND') == 'nvcf'
+    if (check or stop_tunnel) and not nvcf:
+        raise InstallError('--check and --stop-tunnel require DSX_CODEX_BACKEND=nvcf.')
+    if stop_tunnel:
+        result = codex_nvcf.control(codex_nvcf.settings_from_env(env), codex_dir / 'dsx-demo/nvcf', 'exit')
+        if result.returncode:
+            raise InstallError('This NVCF profile has no running tunnel, or it could not be stopped.')
+        print('Stopped this NVCF profile\'s SSH tunnel.')
+        return
+    executable = env.get('DSX_CODEX_BIN') or shutil.which('codex')
+    if not executable:
+        raise InstallError('Codex CLI not found; set DSX_CODEX_BIN in demo.env.')
+    state = codex_json(executable, 'list', '--marketplace', MARKETPLACE, env=env)
+    workspace = prepare_demo(env, installed_cache(codex_dir, state))
+    if prepare_only:
+        return
+    if nvcf:
+        settings = codex_nvcf.settings_from_env(env)
+        transport_state = codex_dir / 'dsx-demo/nvcf'
+        codex_nvcf.connect(settings, transport_state)
+        codex_nvcf.check(settings, transport_state, inference=check)
+        if check:
+            return
+    from codex_desktop import LaunchError, find_app
+    try:
+        app = find_app(env.get('DSX_CODEX_APP') or None)
+    except LaunchError as exc:
+        raise InstallError(str(exc)) from exc
+    app_data = codex_dir / 'dsx-demo/app-data'
+    launch_env = {key: value for key, value in env.items() if not key.startswith('NICO_')}
+    launch_env.update(CODEX_HOME=str(codex_dir), CODEX_ELECTRON_USER_DATA_PATH=str(app_data))
+    launch_env.pop('ELECTRON_RUN_AS_NODE', None)
+    launch_env.pop('CODEX_PROFILE', None)
+    if nvcf:
+        launch_env['CODEX_CA_CERTIFICATE'] = str(transport_state / 'ca.crt')
+        launch_env.pop('CODEX_CLI_PATH', None)
+    arguments = [f'--user-data-dir={app_data}', f'--open-project={workspace}']
+    if sys.platform == 'darwin' and app.suffix == '.app':
+        command = ['/usr/bin/open', '-n', '--env', f'CODEX_HOME={codex_dir}',
+                   '--env', f'CODEX_ELECTRON_USER_DATA_PATH={app_data}']
+        if nvcf:
+            command.extend(['--env', 'CODEX_CA_CERTIFICATE=' + launch_env['CODEX_CA_CERTIFICATE']])
+        command.extend([str(app), '--args', *arguments])
+    else:
+        command = [str(app), *arguments]
+    with (codex_dir / 'dsx-demo/desktop.log').open('ab') as log:
+        process = subprocess.Popen(command, env=launch_env, stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=log, start_new_session=True)
+    try:
+        if process.wait(timeout=2):
+            raise InstallError('Codex exited during launch; inspect dsx-demo/desktop.log in CODEX_HOME.')
+    except subprocess.TimeoutExpired:
+        pass
+    print('Codex launch requested. In the demo workspace, use $dsx-demo.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--launch', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--prepare-only', action='store_true')
+    modes.add_argument('--check', action='store_true', help='Check the NVCF tunnel, TLS, authentication and native streaming')
+    modes.add_argument('--stop-tunnel', action='store_true', help='Stop only this profile\'s NVCF tunnel')
+    args = parser.parse_args()
+    if (args.check or args.stop_tunnel or args.prepare_only) and not args.launch:
+        parser.error('Use launch-codex.sh for --prepare-only, --check or --stop-tunnel.')
     try:
-        install(Path(__file__).resolve().parent, os.environ)
-    except (InstallError, OSError, ValueError, KeyError) as exc:
+        env = codex_nvcf.select_environment(os.environ)
+        if args.launch:
+            launch(env, args.prepare_only, args.check, args.stop_tunnel)
+        else:
+            install(Path(__file__).resolve().parent, env)
+    except (InstallError, codex_nvcf.NvcfError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         parser.exit(1, f"Plugin installation failed: {exc}\n")
 
 

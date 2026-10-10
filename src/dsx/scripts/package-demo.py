@@ -51,12 +51,12 @@ def package(output):
     files = {}
     for path in sorted(dist.rglob("*")):
         relative = path.relative_to(dist)
-        if path.is_symlink() or (path.is_file() and ((path.suffix not in (".js", ".html", ".css", ".txt") and not path.name.endswith("-LICENSE")) or any(part.startswith(".") for part in relative.parts))):
+        if path.is_symlink() or (path.is_file() and ((path.suffix not in (".js", ".html", ".css", ".svg", ".png", ".license", ".txt") and not path.name.endswith("-LICENSE")) or any(part.startswith(".") for part in relative.parts))):
             raise SystemExit("Unexpected file in dist; rebuild it before packaging.")
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
-    for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "demo.env.example",
-                 "install-codex-plugin.sh", "install-codex-plugin.py"):
+    for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "CONFIGURATION.md", "STATION.md", "demo.env.example",
+                 "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh", "codex_nvcf.py", "NVCF.md"):
         files[name] = (ui / "portable" / name).read_bytes()
     # Always generate the editable file from the public template, never a local
     # deployment's demo.env with credentials.
@@ -65,7 +65,7 @@ def package(output):
     for path in sorted(vendor.rglob("*")):
         if "__pycache__" in path.parts or path.suffix == ".pyc":
             continue
-        if path.is_symlink() or (path.is_file() and path.suffix not in (".py", ".txt") and path.name != "LICENSE"):
+        if path.is_symlink() or (path.is_file() and path.suffix not in (".py", ".txt") and path.name not in ("LICENSE", "py.typed")):
             raise SystemExit("Unexpected file in portable/vendor.")
         if path.is_file():
             files["vendor/" + path.relative_to(vendor).as_posix()] = path.read_bytes()
@@ -82,7 +82,7 @@ def package(output):
         for name, content in sorted(files.items()):
             info = zipfile.ZipInfo("dsx-demo/" + name)
             info.create_system = 3
-            mode = 0o100600 if name == "demo.env" else 0o100755 if name in ("run.sh", "install-codex-plugin.sh") else 0o100644
+            mode = 0o100600 if name == "demo.env" else 0o100755 if name in ("run.sh", "install-codex-plugin.sh", "launch-codex.sh") else 0o100644
             info.external_attr = mode << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, content)

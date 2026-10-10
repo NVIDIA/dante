@@ -33,20 +33,19 @@ duplicate `$nico*` skills. Saved REST connections are user state and remain usab
 For a separate desktop using Nemotron or another custom model provider while
 keeping normal Codex/Astra available, use the
 [desktop launcher](docs/codex-desktop.md). The script lives in `scripts/` and can
-also be copied on its own to a demo machine.
+also be copied on its own to a demo machine. From the complete plugin directory,
+`--dsx-connection NAME` preconfigures any custom model instance with an independent
+copy of a saved DSX connection and selects its default for future tasks.
 
-Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
-Codex. Select a question to preview it, then ask it in the current conversation;
-the host may request confirmation. The same picker can start or resume the existing
-`$nico-onboarding` guide and list allocated tenant instances with **Undo onboarding**.
-It preserves the ordered workflow and authorization checks.
-The active connection appears at the top with a selector for saved connections.
-Changing it scopes the picker's next requests without changing your saved default.
-Each question has one **Show me the REST API calls** button that submits the original
-question plus a request for a short Bash/curl demonstration of the answer's actual
-calls, with placeholder authentication. No prior answer is required.
-Connection/site selection is shared with the other skills. Direct product questions
-and direct onboarding invocations continue to use their existing skills.
+Use `$dsx-demo` in a prepared demo workspace to display the ten-question picker
+immediately, with no model tool call to generate the page or look up connections.
+The installer includes `launch-codex.sh`; custom model instances can enable the
+same workspace with `--dsx-demo`. Each launch prepares the HTML and saved
+connection choices before Codex starts.
+Select a question to preview it, then **Ask this question** in the current
+conversation; the host may request confirmation. The **Active connection** selector
+changes the next request without changing the saved default. Relaunch to refresh
+its choices. Direct product questions and onboarding use their existing skills.
 
 The catalog, template, and helpers are bundled, so the installed plugin needs no
 demo repository or local server. The [question evaluation suite](evals/README.md)
@@ -142,7 +141,7 @@ Material blockers remain explicit and specific to the requested task.
 For booth conversations, lead combined explanation/live questions with the live
 finding and keep the explanation short. Use prepared access; a failed read stays a
 scoped limitation until the docent requests maintenance. Optional saved
-`presentation` settings carry booth mode, a verified UI base, and operator-declared
+`presentation` settings carry booth mode and operator-declared
 hardware labels by Site UUID. Reader evidence includes time, target, credential
 visibility, and these labels; completed pagination does not prove fleet-wide access.
 How-to answers explain the requested workflow in prose, using the selected
@@ -167,12 +166,19 @@ and later allocations. Teaching a workflow does not authorize provisioning.
 Answers include relevant official guide/API links. Questions spanning other
 systems identify which product owns each step and use its verified interfaces and
 documentation; they do not invent NICo commands for another product's operations.
-All DSX skills collect generated documentation, live nico-ui, and evidence links
-in one deduplicated **Resources** list at the bottom of each response. The body
-stays focused on the operational result. Live links use actual resource and Site
-IDs, with encoded components and the selected deployment's UI base. See the shared
-[presentation contract](skills/nico/references/response-presentation.md) and
-[route table and fallbacks](skills/nico/references/ui-links.md).
+All DSX skills collect official documentation and existing evidence links in one
+deduplicated **Resources** list at the bottom of each response. See the shared
+[presentation contract](skills/nico/references/response-presentation.md). Ordinary
+questions use `nico_read.py --connection NAME inspect TOPIC` to collect, join and
+aggregate the relevant evidence once. Topics cover tenants, network, capacity,
+VMs, quotas, ingestion, maintenance impact, bring-up, health and current failures.
+The result includes a curated workflow and source references, so ordinary answers
+need no CLI/schema discovery. Counts use every collected row; detail samples,
+incomplete coverage and unavailable health remain explicit. One focused follow-up
+is allowed for a requested fact still missing. Reader stdout suffices; no evidence
+file is required. Health questions stop at current NICo inventory unless the user
+requests deeper diagnostics or another service.
+
 Missing allocations are resource-readiness observations, not failed connection
 setup. A 403 is diagnosed from its safe API reason instead of assumed to mean bad
 credentials. Local snapshots let you share findings within the task without a
@@ -183,6 +189,8 @@ From the plugin root, the underlying utilities are also usable directly:
 ```sh
 python3 scripts/nico_connections.py list
 python3 scripts/nico_read.py rest site --all
+python3 scripts/nico_read.py --connection lab inspect health
+python3 scripts/nico_read.py --connection lab inspect network --site SITE_ID
 python3 scripts/nico_observe.py snapshot --connection lab --site SITE_ID --output /user/state/nico/before.json
 python3 scripts/nico_observe.py diagnose --connection lab --instance INSTANCE_ID --output /user/state/nico/instance.json
 python3 scripts/nico_observe.py diff /user/state/nico/before.json /user/state/nico/after.json
@@ -200,8 +208,7 @@ synthetic and makes no NICo or credential calls.
 steps from a registered Site through provider foundation, tenant capacity,
 networking, and an Instance. Each step explains the selected settings and observed
 state, collects only missing choices, and verifies exact resources before advancing.
-Its Resources footer contains the official guide/API documentation, actual nico-ui
-objects, and relevant evidence artifacts.
+Its Resources footer contains the official guide/API documentation and relevant evidence artifacts.
 Existing resources are reused in sequence; an explicitly narrower request stays
 within that scope. See the [step guide](skills/nico-onboarding/references/steps.md)
 and [source/parity notes](skills/nico-onboarding/references/source-and-parity.md).
@@ -214,7 +221,7 @@ Site capabilities. On a blocker, accepted resources and the next check are retai
 See [execution and resumption](skills/nico-onboarding/references/execution.md).
 
 Questions use concise, plain-text prompt-tool cards. The immediately preceding
-assistant response supplies their documentation and existing-object links in its
+assistant response supplies their documentation links in its
 Resources footer; the card does not repeat them. If an eligible input surface is
 missing for a required choice, dependent work pauses. Required choices have no
 agent-imposed deadline. The plugin reduces duplicate narration and avoidable tool
@@ -224,8 +231,8 @@ calls, while Codex controls the display of its built-in tool activity. See
 
 ## Reset and repeat onboarding
 
-Ask “Use `$nico-onboarding-undo` to let me choose an instance to release,” or
-choose **Undo onboarding** in the demo picker. It lists live allocated tenant
+Ask “Use `$nico-onboarding-undo` to let me choose an instance to release.”
+It lists live allocated tenant
 Instances with tenant, Site, status, and Machine, then lets you select one for
 termination. It works without an onboarding journal. Opening the list does not
 authorize deletion; a concrete release selection can supply that authorization.

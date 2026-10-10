@@ -1,0 +1,235 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Conference station deployment
+
+Re-audit date: 2026-10-09, after `8fc5ab3f` (`feat(dsx): package native NVCF
+Codex connections`). This supersedes the earlier audit of the local compatibility
+adapter. The zip now packages native NVCF client setup as well as the web UI and
+DSX plugin. It does **not** install Codex, serve Qwen, or deploy NVCF.
+
+The client packaging gap is closed. The deployed NVCF gateway still rejects
+native Codex tool requests, so the NVCF demo is not yet ready for a rehearsal.
+
+## Readiness by path
+
+| Path | Verified | Still needed on a new station |
+| --- | --- | --- |
+| Portable web UI | Extracted-bundle tests, renewable authentication, REST proxy, terminals, Kubernetes collector, reproducible packaging | Bash, Python 3.10+, deployment URLs and service-account credentials; VM helper/SSH and kubectl when enabled |
+| Codex → Qwen | Stock CLI 0.159.3 completed a read-only shell call and returned the marker from the existing direct endpoint in this re-audit | Compatible Codex desktop and CLI, Qwen runtime/model cache, fresh custom profile, DSX connection |
+| Codex → NVCF → Qwen | Fresh extracted-bundle installation, SSH forwarding, verified TLS, credential lookup, model discovery and a plain streaming reply passed | Native gateway tool compatibility; actual Codex CLI execution currently fails before the first tool runs |
+| All services on the new station | Not exercised on the new hardware | Architecture-compatible desktop, port allocation, GPU/memory allocation, simultaneous-use and reboot rehearsal |
+
+The live checks used a development workstation's Codex CLI against the existing
+station, not Codex running on that station. The current station is Linux ARM64;
+the standard desktop locations and noninteractive PATH inspected there did not
+contain Codex. Confirm the shipped station's architecture and obtain the matching
+desktop and CLI before relying on a single-computer demonstration.
+
+## Web UI setup
+
+Extract the complete zip into a fresh directory. Edit its `demo.env`:
+
+| Setting | Station choice |
+| --- | --- |
+| `NICO_UI_PORT` | `18080` is the proposed station port; verify it is free. Port `8080` was already occupied on the audited station. |
+| `NICO_UI_BIND_ADDRESS` | Keep `127.0.0.1` for the station's browser. |
+| `NICO_UI_PUBLIC_ORIGIN` | Keep empty for loopback; for LAN access set the actual origin with port `18080` and use bind address `0.0.0.0`. |
+| `NICO_REST_URL`, `NICO_TOKEN_URL` | URLs reachable from this computer. Defaults `28388`/`28082` describe forwarded access; confirm the local deployment's mapping. |
+| `NICO_ORGANIZATION`, `NICO_CLIENT_ID` | The demo's existing organization and service account. |
+| `NICO_CLIENT_SECRET_FILE` | A separately provisioned local secret file; leave `NICO_CLIENT_SECRET` empty when using it. |
+| `NICO_VM_MODE` | `local` only when the server runs on the VM host with its helper; otherwise `ssh` or `off`. |
+| `NICO_SITE_ID`, `NICO_VM_COMMAND` | Actual site UUID and installed VM helper path. The zip does not contain the helper. |
+| `NICO_K8S_MODE` | `local`, `ssh`, or `off`, independently of VM mode. |
+| `NICO_K8S_COMMAND`, `NICO_K8S_KUBECONFIG` | Existing kubectl/helper and kubeconfig on the computer or VM where the command runs. |
+
+From the extracted directory:
+
+```bash
+bash run.sh --check
+bash run.sh
+```
+
+Open `http://127.0.0.1:18080/nico-ui/`. The check temporarily binds the configured
+port, obtains a token, reads one NICo site-list page, and checks the five Kubernetes
+collections when enabled. Run it before starting the UI; it fails if another copy
+already owns the port. It does not exercise a VM terminal, all NICo permissions,
+model inference, or Codex. Verify those separately in the actual demo flow.
+
+The server's `/healthz` is a process-health check, not an end-to-end readiness test.
+Web credentials and Codex saved connections are separate configuration stores.
+
+## Direct Qwen profile
+
+The bundle contains `codex_desktop.py` inside its complete plugin source. Use it
+to create a fresh profile on the destination; copying a development `CODEX_HOME`
+also copies absolute paths and potentially personal app state.
+
+First make the Qwen server reachable. The current direct profile uses model
+`qwen3.8-27b`, context budget `65536`, and `http://127.0.0.1:18434/v1` on the
+development client. Port `18434` is a client endpoint, not a promised listening
+port on a new station. On the same computer, use the model server's actual bind
+address and port. This example assumes an unauthenticated loopback endpoint has
+already been made available on `18434`:
+
+```bash
+python3 codex-marketplace/plugins/dsx-codex-plugin/scripts/codex_desktop.py \
+  custom qwen-conference \
+  --base-url http://127.0.0.1:18434/v1 \
+  --model qwen3.8-27b \
+  --display-name 'Qwen conference' \
+  --context-window 65536 \
+  --no-auth --dsx-skill-routing --prepare-only
+```
+
+Then set this in `demo.env` and install:
+
+```bash
+CODEX_HOME="$HOME/.local/share/dsx-codex-plugin/desktop/qwen-conference/codex"
+```
+
+```bash
+bash install-codex-plugin.sh
+bash launch-codex.sh
+```
+
+Use `$nico-connect` to save the destination's DSX connection, then relaunch and
+use `$dsx-demo`. When importing an existing registry, set both
+`DSX_CODEX_CONNECTION` and `DSX_CODEX_CONNECTIONS_FILE` explicitly; its referenced
+credential files/commands must also work on the destination. An existing custom
+profile's shell-environment registry binding alone is not read by the portable
+picker-preparation process. Explicit selection keeps the picker and tools aligned.
+
+Use distinct Codex homes for direct and NVCF demos. The default `demo.env` selects
+`~/.codex`; a separate desktop data directory does not isolate that shared Codex
+home's model settings, plugins, or sessions. For an authenticated backend, use the
+helper's `--env-key`/`--key-file` options instead of `--no-auth`.
+
+The provider must support streaming Responses requests and tool continuation.
+An OpenAI-compatible Chat Completions endpoint by itself is insufficient.
+See the [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+and [vLLM Codex integration](https://docs.vllm.ai/en/stable/serving/integrations/codex/).
+
+## Native NVCF setup and remaining findings
+
+Follow [NVCF.md](NVCF.md), using a separate `nvcf.env`. Select
+`DSX_CODEX_BACKEND=nvcf`, the destination SSH host, existing deployment state
+directory and registered model. The bundle creates its own Codex home, copies a
+durable credential helper there, discovers the gateway, manages an isolated SSH
+tunnel and passes the CA to stock Codex. It does not filter tools or rewrite model
+requests. The old adapter on port `18436` and guarded backend are no longer used.
+
+```bash
+bash install-codex-plugin.sh /path/to/nvcf.env
+bash launch-codex.sh /path/to/nvcf.env --check
+bash launch-codex.sh /path/to/nvcf.env
+```
+
+The packaged path still requires SSH even when Codex and the model services are
+on the same station. Configure a working SSH destination for that station and
+verify the account can read the gateway Service and deployment credential source.
+
+### P1: native Codex tool execution is still blocked by the gateway
+
+A fresh profile created by the extracted installer passed its live `--check`.
+Running stock Codex CLI 0.159.3 against that exact profile then exited with code 1
+before executing the requested shell read. The desktop's bundled Codex 0.153.4
+reproduced the same failure:
+
+```text
+HTTP 400: failed to unmarshal tool at index 4:
+`type`: unknown tool type: namespace
+```
+
+Separate native Responses probes reproduced both failures:
+
+| Request | Observed result |
+| --- | --- |
+| `tools` contains a `namespace` declaration | HTTP 400, `unknown tool type: namespace` |
+| `function_call_output.output` contains an `input_text` array | HTTP 400, `input: must be string or array of input items` |
+
+The new [connectivity check](codex_nvcf.py) sends no tools and no tool results;
+its PASS is accurate for connectivity but cannot certify a working Codex demo.
+The same stock CLI completed a shell read through direct Qwen. Resolve native
+gateway support and then repeat a real Codex tool round trip before accepting
+the NVCF route. This re-audit does not restore the removed compatibility shim.
+
+### Resolved P2: configuration refresh preserves valid TOML
+
+The audit reproduced corruption from line-based configuration updates with both
+of these valid TOML inputs:
+
+```toml
+  model = "old-model"
+```
+
+```toml
+[model_providers.nvcf] # deployment provider
+name = "Existing provider"
+```
+
+The updater now uses bundled TOML Kit to update parsed settings while preserving
+comments and unrelated configuration. Regression tests cover indentation,
+commented and quoted headers, dotted keys, inline tables and multiline text.
+Invalid syntax or invalid provider-table types leave all existing profile files
+unchanged. The portable integration test exercises install and refresh with
+Python site-packages disabled; destination machines need no package installation.
+After this fix, all 50 portable tests and `just dante-build` passed.
+
+### Re-audit validation
+
+47 portable tests and 22 desktop-launcher tests passed. A newly built zip was
+extracted outside the checkout, installed into a disposable Codex home, and used
+for the live SSH/TLS/discovery/streaming check and stock CLI test. The audit used
+a separate tunnel port (`19435`) and did not change the existing model service or
+demo profile. Protocol probe bodies contained only synthetic text and tool data.
+The earlier web-client tests and DANTE build passed in the first audit; those
+components were not changed by the NVCF cleanup.
+
+Actual desktop picker rendering and same-station operation remain unverified.
+The new station's hardware, Codex installation and simultaneous-use rehearsal
+are still required. Installer tests do not establish those outcomes.
+
+For a new native NVCF LLM route, match the deployed gateway's routing contract,
+authentication and declared `/v1/responses` support. The documented LLM gateway
+uses `<function-id>/<model-name>`; aliases/front doors can expose a different
+public model name. Do not infer this from `qwen3.8-27b` in the existing profile.
+See [NVCF LLM Gateway](https://docs.nvidia.com/nvcf/dev/overview/llm-gateway).
+
+## Coexistence and conference rehearsal
+
+| Service | Port plan |
+| --- | --- |
+| Portable web UI | `18080` on loopback; check before starting |
+| DANTE Visualizer, if running | Its YAML-configured port, commonly `8888` |
+| Direct Qwen client endpoint | Existing developer client uses `18434`; confirm server-side bind |
+| Native NVCF client tunnel | Default `18435`; use distinct ports for simultaneous profiles. The former adapter port `18436` is no longer needed. |
+| NICo REST / token endpoints | Confirm actual local service or tunnel ports; avoid duplicating existing forwards |
+
+The current Qwen container uses host networking and Docker GPU access to all
+devices. At audit time the existing station reported roughly 86.5 GiB used of
+95.6 GiB on an RTX PRO 6000 and 202.6 GiB used of 250.7 GiB on a GB300. These are
+whole-device observations, not Qwen attribution or a capacity requirement. The
+new station's capacity remains unverified. Share one qualified Qwen runtime
+between clients where possible and allocate GPUs deliberately before adding a
+second server. Exercise concurrent requests to measure queueing and context use.
+
+Before shipping:
+
+1. Install architecture-compatible Codex desktop/CLI and provision credentials.
+2. Stage the exact working model weights, runtime images and NVCF artifacts;
+   verify they are usable without an unplanned conference download.
+3. Start DSX/NICo, Qwen and optional NVCF; then start client tunnels,
+   run the web preflight, and open the UI and chosen Codex profile.
+4. In the actual desktop, confirm the model, `$dsx-demo` picker, selected station,
+   a read-only NICo question, tool continuation, and the UI's VM terminal and
+   Kubernetes page when enabled.
+5. Keep the web UI and DSX demo active while exercising both model routes; check
+   latency and memory headroom. Reboot and repeat using the destination launchers.
+
+The web process runs in the foreground and stops with Ctrl+C; this bundle does
+not install boot services. A desktop screenshot, API probe, or CLI test alone is
+not a successful full rehearsal. The new station and conference network still
+need that rehearsal.

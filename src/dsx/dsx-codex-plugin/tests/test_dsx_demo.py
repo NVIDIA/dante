@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -24,12 +25,11 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         self.suite = demo.read_questions(ROOT / demo.CATALOG)
 
-    def test_catalog_contains_one_rest_followup_per_question(self):
+    def test_picker_preserves_all_ten_benchmark_questions(self):
         self.assertEqual(10, len(self.suite["questions"]))
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
         for original, item in zip(self.suite["questions"], data["questions"]):
-            self.assertEqual(1, len(item["followups"]))
-            self.assertEqual("Show me the REST API calls", item["followups"][0]["label"])
+            self.assertNotIn("followups", item)
             self.assertEqual(original["question"], item["question"])
             self.assertTrue(item["prompt"].endswith("\n\n" + original["question"]))
             self.assertIn("Use saved connection fixture-lab.", item["prompt"])
@@ -37,13 +37,8 @@ class DemoTests(unittest.TestCase):
             expected_skills = ["$" + name for name in demo.question_skills(original)]
             for skill in expected_skills:
                 self.assertIn(skill, item["prompt"])
-            for followup, rendered in zip(original.get("followups", []), item["followups"]):
-                self.assertTrue(rendered["prompt"].endswith("\n\n" + followup))
-                self.assertEqual(item["prompt"] + "\n\n" + self.suite["followup"]["question"],
-                                 rendered["prompt"])
-                self.assertIn("Use saved connection fixture-lab.", rendered["prompt"])
-                for skill in expected_skills:
-                    self.assertIn(skill, rendered["prompt"])
+            self.assertEqual(demo.question_prompt(original, "fixture-lab", "fixture-site"),
+                             item["prompt"])
 
     def test_product_skill_routing_is_minimal_and_specific(self):
         cases = [
@@ -52,6 +47,7 @@ class DemoTests(unittest.TestCase):
             ({"products": ["LaunchLayer", "VMaaS"]},
              "Use $launchlayer and $vmaas to answer this question."),
             ({"products": []}, "Use $nico to answer this question."),
+            ({"products": [], "skills": ["nico-health"]}, "Use $nico-health to answer this question."),
         ]
         for question, expected in cases:
             with self.subTest(products=question["products"]):
@@ -74,6 +70,23 @@ class DemoTests(unittest.TestCase):
         for prompt in (implicit, explicit, picker):
             self.assertTrue(prompt.endswith('\n\n' + question['question']))
             self.assertIn('Use saved connection lab.', prompt)
+            self.assertIn(demo.QUESTION_PRESENTATION, prompt)
+
+    def test_prepared_questions_route_to_supported_scoped_reports(self):
+        from dsx_inspect import TOPICS
+        self.assertEqual(set(demo.QUESTION_INSPECTIONS), set(TOPICS))
+        for question in self.suite["questions"]:
+            routing = demo.inspection_routing(question, "lab", "site-a", Path('/installed/plugin with spaces'))
+            command = shlex.split(routing.splitlines()[0].split(': ', 1)[1])
+            self.assertEqual(command, ['python3', '/installed/plugin with spaces/scripts/nico_read.py',
+                                      '--connection', 'lab', 'inspect', question['inspection'], '--site', 'site-a'])
+            self.assertIn(routing, demo.question_prompt(question, "lab", "site-a", plugin_root=Path('/installed/plugin with spaces')))
+        question = next(q for q in self.suite['questions'] if q['id'] == 'infra-imaging-bringup')
+        self.assertEqual(question['inspection'], 'bringup')
+        self.assertEqual(demo.inspection_routing(question), '')
+        self.assertEqual(demo.inspection_routing({'question': 'custom'}, 'lab'), '')
+        with self.assertRaises(ValueError):
+            demo.inspection_routing({'inspection': 'bringup; echo wrong'}, 'lab')
 
     @staticmethod
     def payload(html):
@@ -97,27 +110,14 @@ class DemoTests(unittest.TestCase):
     def test_switching_scopes_all_requests_and_does_not_carry_site(self):
         data = self.payload(demo.render_picker(self.suite, "a", "site-a", connections=["a", "b"]))
         for target in data["connections"]:
-            for item in target["questions"] + target["onboarding"]:
-                requests = [item] + item.get("followups", [])
-                for request in requests:
-                    self.assertIn(f"Use saved connection {target['name']}.", request["prompt"])
-                    if target["name"] == "a":
-                        self.assertIn("NICo site scope: site-a.", request["prompt"])
-                    else:
-                        self.assertNotIn("site-a", request["prompt"])
-                        self.assertIn("NICo scope is connection-wide.", request["prompt"])
-
-    def test_onboarding_routes_to_existing_skill_without_question_scope(self):
-        data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
-        self.assertEqual(["start", "resume", "undo"], [item["id"] for item in data["onboarding"]])
-        for item in data["onboarding"]:
-            self.assertIn("$nico-onboarding", item["prompt"])
-            self.assertIn("fixture-site", item["prompt"])
-            self.assertNotIn(demo.QUESTION_SCOPE, item["prompt"])
-            self.assertIn("does not authorize new infrastructure changes", item["prompt"])
-        undo = data["onboarding"][-1]
-        self.assertIn("$nico-onboarding-undo", undo["prompt"])
-        self.assertIn(str(ROOT / "skills/nico-onboarding-undo/SKILL.md"), undo["prompt"])
+            self.assertNotIn("onboarding", target)
+            for request in target["questions"]:
+                self.assertIn(f"Use saved connection {target['name']}.", request["prompt"])
+                if target["name"] == "a":
+                    self.assertIn("NICo site scope: site-a.", request["prompt"])
+                else:
+                    self.assertNotIn("site-a", request["prompt"])
+                    self.assertIn("NICo scope is connection-wide.", request["prompt"])
 
     def test_embedded_catalog_cannot_terminate_its_script(self):
         attack = '</script><script>window.injected=true</script>&<img src=x>'
@@ -148,7 +148,7 @@ class DemoTests(unittest.TestCase):
 
     def test_cli_renders_outside_plugin_and_prints_host_reference(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "picker.html"
+            path = Path(directory) / "output with spaces" / "picker.html"
             registry = Path(directory) / "connections.json"
             registry.write_text(json.dumps({"version": 1, "default": "fixture-lab", "connections": {
                 "fixture-lab": {"auth": {"command": ["must-not-run"], "private": "NEVER_EMBED_THIS"}},
@@ -160,7 +160,10 @@ class DemoTests(unittest.TestCase):
                                      "--output", str(path)], env=env, text=True, capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn(str(path), result.stdout)
-            self.assertIn("visualize", result.stdout)
+            self.assertEqual(
+                result.stdout.strip(),
+                f'::codex-inline-vis{{path="{path.resolve()}"}}',
+            )
             self.assertIn("fixture-lab", path.read_text())
             self.assertEqual("fixture-lab", self.payload(path.read_text())["connection"])
             self.assertNotIn("NEVER_EMBED_THIS", path.read_text())
@@ -171,10 +174,41 @@ class DemoTests(unittest.TestCase):
                                      "--output", str(path), "--connection", "unknown"],
                                     env=env, text=True, capture_output=True)
             self.assertEqual(2, result.returncode)
+            for name in ('bad"name.html', 'bad\nname.html', 'bad\rname.html'):
+                invalid = Path(directory) / name
+                result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
+                                         "--output", str(invalid)],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(2, result.returncode, result.stdout)
+                self.assertFalse(invalid.exists())
         result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
                                  "--output", str(ROOT / "forbidden.html")], text=True, capture_output=True)
         self.assertEqual(2, result.returncode)
         self.assertFalse((ROOT / "forbidden.html").exists())
+
+    def test_workspace_is_ready_before_inference_and_refresh_preserves_instructions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / 'demo workspace'
+            workspace.mkdir()
+            instructions = workspace / 'AGENTS.md'
+            instructions.write_text('Keep existing user instructions.\n')
+            registry = Path(directory) / 'connections.json'
+            registry.write_text(json.dumps({'version': 1, 'default': 'a', 'connections': {
+                'a': {'auth': {'command': ['must-not-run'], 'private': 'never-embed'}}, 'b': {}}}))
+            before = registry.read_bytes()
+            demo.prepare_workspace(workspace, registry)
+            html = workspace / 'dsx-demo-picker.html'
+            self.assertEqual('a', self.payload(html.read_text())['connection'])
+            self.assertNotIn('never-embed', html.read_text())
+            self.assertNotIn('must-not-run', html.read_text())
+            self.assertIn(f'::codex-inline-vis{{path="{html}"}}', instructions.read_text())
+            self.assertTrue(instructions.read_text().startswith('Keep existing user instructions.\n'))
+            self.assertEqual(before, registry.read_bytes())
+            registry.write_text(json.dumps({'version': 1, 'default': 'b', 'connections': {'b': {}}}))
+            demo.prepare_workspace(workspace, registry)
+            self.assertEqual(['b'], [x['name'] for x in self.payload(html.read_text())['connections']])
+            self.assertEqual(1, instructions.read_text().count('<!-- dsx-demo:begin -->'))
+            self.assertEqual(html.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

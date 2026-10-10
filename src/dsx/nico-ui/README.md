@@ -43,6 +43,15 @@ before any records were available, and `N+` means `N` records were returned
 before a later page failed. Site-scoped warnings also retain the overall
 failure count so switching sites does not hide failures from another site.
 
+Guided onboarding's **Create prerequisites** action accepts unassigned Ready or
+Reset machines that NICo reports as usable by tenants, even when optional health
+reports are absent. Missing health stays Unknown in the UI; explicit health alerts,
+degraded state, and an explicit NICo "not usable" result still block hardware selection.
+Without tenant-usability confirmation, a healthy report is still required.
+An explicitly returned empty capability list is valid and creates an Instance Type
+without capability constraints. Prerequisite setup never launches an Instance;
+launch remains a separate action validated by NICo.
+
 The active-site selector scopes machines, racks, instances, networks, task
 runs, audit activity, operating systems, and SSH key groups using their
 canonical site fields and associations. Records without site provenance are
@@ -557,7 +566,7 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
 
 Open **Explore → Software stack** (or `/nico-ui/#software-stack`) for an interactive introduction to the demo architecture. The diagram renders as SVG so text and edges stay sharp as it scales. Drag the stack or focus it and use arrow keys to rotate. Scroll over the diagram to zoom toward the pointer (60%–300%), or use **+** / **−** while focused. Browser Ctrl/Cmd-scroll zoom is preserved. Hover or focus a layer card to isolate it; select a card to pin that layer. **Reset view** restores the full stack, rotation, and zoom. The view follows the application theme and works with touch and keyboard input.
 
-The three rotatable 3D planes show Launch Layer and VMaaS cloud services; NICo and RMS infrastructure control; and simulation infrastructure provided by StratumSim and executable vmctl host VMs. Device-interface emulation is part of StratumSim, not a separate plane. vmctl host stand-ins are distinct from tenant VMs provided by VMaaS. The illustration explains logical responsibilities, independent of live inventory or whether all depicted services are enabled.
+The four rotatable 3D planes show NKE and guest VMs; Launch Layer and VMaaS cloud services; NICo and RMS infrastructure control; and simulation infrastructure provided by StratumSim and executable vmctl host VMs. The NKE plane spans the full cloud-services footprint and carries six illustrative guest VM cubes. In the supplied deployment reference, LaunchLayer provisions NKE, VMaaS creates the guest VMs on NKE, and a guest can run microk8s. The NKE card includes the supplied reference image, unchanged, from `assets/launchlayer-vmaas-deployment.png`; **View full diagram** opens it in a keyboard-accessible dialog. Close it with the button or Escape to return focus to the card's image control. The Kubernetes icon sits on the NKE platform and is bundled locally from the official logo linked by the [Kubernetes icon guide](https://github.com/kubernetes/community/blob/main/icons/README.md); its source and license are recorded in `vendor/SOURCES.txt`. Device-interface emulation is part of StratumSim, not a separate plane. vmctl host stand-ins are distinct from tenant VMs provided by VMaaS. The illustration explains logical responsibilities, independent of live inventory or whether all depicted services are enabled.
 
 ## Bulk prerequisite setup
 
@@ -570,8 +579,15 @@ It waits for each dependency to become ready. **Launch prepared instance** then
 opens the normal, editable launch form with the resulting resources selected.
 Bulk setup never launches an instance itself.
 
-A Registered, online site and a free, healthy Ready/Reset machine must already
-exist. Site registration, Expected Machine ingestion, credentials, and measured
+A Registered, online site must already exist. Tenant, network and Operating
+System resources are prepared before checking free hardware. Instance Types can
+be reused or described from observed capabilities even when their machines are
+busy. With no free, tenant-usable Ready/Reset machine, setup saves its progress
+and shows **Check capacity**; machine association, compute reservation and launch
+readiness wait for available hardware. Resuming reuses the prepared resources.
+With no known type or hardware capabilities, the independent resources are still
+prepared and the UI explains that an Instance Type needs attention.
+Site registration, Expected Machine ingestion, credentials, and measured
 boot remain deployment prerequisites. Bulk setup requires both Provider admin
 and Tenant admin permissions under the current API organization; changing the
 operator view does not grant permissions. Incomplete required inventory blocks
@@ -715,6 +731,15 @@ reconciled using an explicit machine ID, or a unique serial within the same site
 while the API link catches up. Ambiguous records remain separate. Expected-only
 rows are labeled Expected, with discovery unverified if machine inventory failed.
 Initializing machines contribute to the lifecycle count.
+
+Every machine, rack, and tray row has a **View summary** button. It opens grouped
+label/value cards for identity, placement, firmware, power, and observed state.
+Rack summaries include each returned component's firmware version and a link to
+its tray summary; a rack-wide version is never inferred from component versions.
+Missing firmware is shown as Not reported. Expected hardware shows registration
+data, with no implied discovery or telemetry. Machine summaries include returned
+hardware capabilities and retain the existing tenant visibility restrictions.
+Rack and tray details keep the expandable, credential-redacted JSON response.
 
 The same workspace contains Racks & equipment, Operations, and Registrations.
 These retain expected racks, machines, switches and power shelves; observed rack

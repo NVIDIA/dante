@@ -39,6 +39,9 @@ examples; omit it for connection-wide scope. Live runs use a read-only filesyste
 profile with networking and observational instructions. This is not a server-side
 read-only credential. They do not authorize provisioning or connection repair.
 Missing access remains a reported limitation.
+The runner captures reader stdout and the final answer. Ordinary questions need
+no evidence files; the prompt explicitly avoids `--output` and temporary files.
+Source runs supply absolute skill paths, so discovery requires no filesystem search.
 
 `--installed` and `--conversation` require an enabled installation matching every
 recorded source file. Refresh the plugin before evaluating it. Both default to `--invocation picker-text`, the exact picker request with product
@@ -47,6 +50,12 @@ resumes the same session and stops on failure or session loss. Isolated source m
 still exists for controlled skill comparisons and explicitly loads product skills;
 it does not test automatic discovery. Apps/hooks and repository instructions are
 disabled by the runner; CLI evaluation does not prove desktop rendering.
+
+Prompt version 17 shares the picker's concise-answer structure and single-command
+skill-loading instruction; compare its timings
+as an end-to-end plugin/presentation change, not as a model-only speedup. Always
+review answers against their captured reader output. Exit success and lower
+latency do not establish factual accuracy or adequate question coverage.
 
 `--plugin PATH` selects a source and its catalog. `--questions FILE` supplies an
 explicit custom suite. `--only ID` is repeatable. File order is preserved.
