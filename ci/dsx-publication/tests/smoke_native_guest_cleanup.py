@@ -4,7 +4,8 @@
 """Run real native chroot namespace cleanup checks on privileged Linux.
 
 Invoke explicitly with sudo; this script first enters its own private mount
-namespace. Requires Bash, ldd, a C compiler with static libc, mount, umount and unshare.
+namespace. Requires Bash, systemctl, ldd, a C compiler with static libc, mount,
+umount and unshare.
 No guest image, network access, Docker socket or block device is needed.
 """
 import argparse
@@ -66,6 +67,8 @@ int main(int argc, char **argv) {
     if (stat("/dev/shm", &shm) || (shm.st_mode & 07777) != 01777) return 21;
     int descriptors = check_descriptors();
     if (descriptors) return descriptors;
+    if (unlink("/etc/resolv.conf") ||
+        symlink("/run/systemd/resolve/resolv.conf", "/etc/resolv.conf")) return 35;
     if (mount("/data", "/data", NULL, MS_BIND, NULL)) { perror("self-bind"); return 22; }
     int ready[2];
     if (pipe(ready)) return 23;
@@ -95,16 +98,35 @@ def run(arguments, **kwargs):
     return subprocess.run([str(value) for value in arguments], check=True, timeout=30, **kwargs)
 
 
-def stage_bash(root):
-    """Copy the local Bash and its loader/libraries for a real guest FD check."""
-    bash = Path(shutil.which("bash"))
-    libraries = run(["ldd", bash], capture_output=True, text=True).stdout.splitlines()
+def stage_command(root, command):
+    """Copy a real host command and its loader/libraries into the tiny guest."""
+    binary = Path(shutil.which(command))
+    libraries = run(["ldd", binary], capture_output=True, text=True).stdout.splitlines()
     paths = {Path(field) for line in libraries for field in line.split() if field.startswith("/")}
-    for source in sorted(paths | {bash}):
-        target = root / ("bin/bash" if source == bash else str(source).lstrip("/"))
+    for source in sorted(paths | {binary}):
+        target = root / ("bin/" + command if source == binary else str(source).lstrip("/"))
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o755)
+
+
+def check_offline_services(runner, root):
+    units = root / "etc/systemd/system"
+    units.mkdir(parents=True)
+    unit = units / "dante-native-probe.service"
+    unit.write_text('[Service]\nType=oneshot\nExecStart=/bin/bash -c "printf started > /service-started"\n'
+                    '[Install]\nWantedBy=multi-user.target\n')
+    (units / "multi-user.target").write_text("[Unit]\nDescription=Test target\n")
+    # sudo strips SYSTEMD_OFFLINE in real provisioners. Chroot detection must
+    # work without that hint, and systemctl must retain its real disk effects.
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("SYSTEMD_")}
+    runner.chroot(root, "/bin/systemctl", "enable", unit.name, env=environment)
+    enabled = units / "multi-user.target.wants" / unit.name
+    assert enabled.is_symlink() and enabled.readlink() == Path("/etc/systemd/system") / unit.name
+    runner.chroot(root, "/bin/systemctl", "daemon-reload", env=environment)
+    runner.chroot(root, "/bin/systemctl", "disable", unit.name, env=environment)
+    assert not enabled.exists() and not enabled.is_symlink()
+    assert unit.is_file() and not (root / "service-started").exists()
 
 
 def smoke():
@@ -121,18 +143,23 @@ def smoke():
             for mode in ("success", "failure", "timeout", "cancel"):
                 root = work / mode
                 root.mkdir()
-                run(["mount", "-t", "tmpfs", "-o", "size=8m", "tmpfs", root])
+                run(["mount", "-t", "tmpfs", "-o", "size=32m", "tmpfs", root])
                 try:
                     shutil.copyfile(binary, root / "probe")
                     (root / "probe").chmod(0o755)
                     (root / "data").mkdir()
-                    stage_bash(root)
+                    (root / "etc").mkdir()
+                    resolver = root / "etc/resolv.conf"
+                    resolver.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+                    for command in ("bash", "systemctl"):
+                        stage_command(root, command)
                     runner = builder.Runner(30)
                     with builder.mounted_chroot(runner, root):
                         # DKMS uses this Bash feature; it opens /dev/fd/<pipe>.
                         runner.chroot(root, "/bin/bash", "-ec",
                                       "read -r value < <(printf '%s\\n' descriptor-ready); "
                                       "[[ $value == descriptor-ready ]]")
+                        check_offline_services(runner, root)
                         timer, previous = None, None
                         if mode == "cancel":
                             def interrupted(_signal, _frame):
@@ -164,11 +191,16 @@ def smoke():
                         assert unrelated.poll() is None, "unrelated process was killed"
                         assert not any(str(root / "data") in line.split()[4]
                                        for line in Path("/proc/self/mountinfo").read_text().splitlines()), mode
+                    assert resolver.is_symlink(), "guest resolver link was lost: " + mode
+                    assert resolver.readlink() == Path("/run/systemd/resolve/resolv.conf"), \
+                        "guest resolver change was reverted: " + mode
                     # No lazy/forced unmount: held cwd/fds or leaked self-binds
                     # make this fail just as the original BMC disk failed.
                     run(["umount", root])
                     print(json.dumps({"mode": mode, "result": "PASS", "init_outside_chroot": True,
                                       "descriptor_links": True, "bash_process_substitution": True,
+                                      "offline_systemctl": True,
+                                      "resolver_change_preserved": True,
                                       "external_process_alive": True, "normal_unmount": True}), flush=True)
                 finally:
                     if os.path.ismount(root):
