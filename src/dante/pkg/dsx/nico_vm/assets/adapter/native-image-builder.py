@@ -247,6 +247,7 @@ def deleted_roots(before, after, mounts):
 @contextlib.contextmanager
 def mounted_chroot(runner, root):
     mounted, saved = [], []
+    provisioning = False
     try:
         for name, kind in (("proc", "proc"), ("sys", "sysfs"), ("dev", "tmpfs"), ("run", "tmpfs")):
             target = root / name
@@ -287,13 +288,20 @@ def mounted_chroot(runner, root):
             existed = path.exists() or path.is_symlink()
             if existed:
                 path.rename(backup)
-            saved.append((path, backup, existed))
+            saved.append((path, backup, existed, data if name == "/etc/resolv.conf" else None))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             path.chmod(0o755 if name.startswith("/usr") else 0o644)
+        provisioning = True
         yield
     finally:
-        for path, backup, existed in reversed(saved):
+        for path, backup, existed, resolver in reversed(saved):
+            # Recipes may deliberately replace the temporary build resolver
+            # with their guest-boot configuration. Keep that explicit change;
+            # otherwise restore the original resolver, including its symlink.
+            if provisioning and resolver is not None and (path.is_symlink() or not path.exists() or path.read_bytes() != resolver):
+                backup.unlink(missing_ok=True)
+                continue
             path.unlink(missing_ok=True)
             if existed:
                 backup.rename(path)
@@ -343,8 +351,28 @@ def cloud_users(runner, root, content):
 
 
 def prepare_file_source(value, recipe, basename):
-    """Replace a reviewed guest-runtime probe in an uploaded build script."""
-    if recipe != "examples/nico-local-dpf/dpu" or basename != "install-kubernetes.sh":
+    """Adapt reviewed runtime operations while preserving offline image state."""
+    if recipe != "examples/nico-local-dpf/dpu":
+        return value
+    commands = {
+        "remove-software-stack.sh": (
+            "systemctl disable --now mlx5-backend.service mlx5-ovs.service mlx5-ovsdb.service nico-hardware-shim.service vm-nico-dpu-agent.service vm-nico-dhcp-server.service",
+        ),
+        "install-kubernetes.sh": (
+            "systemctl enable --now containerd.service",
+            "systemctl disable --now kubelet.service",
+        ),
+    }
+    if basename not in commands:
+        return value
+    # Noble's systemctl --now contacts the service manager even in a chroot.
+    # Configure the real unit links, leaving service startup to guest boot.
+    for command in commands[basename]:
+        original = "\n" + command + "\n"
+        if value.count(original) != 1:
+            raise ValueError("DPU service offline provisioning contract changed")
+        value = value.replace(original, "\n" + command.replace(" --now ", " ") + "\n")
+    if basename != "install-kubernetes.sh":
         return value
     probe = "modprobe fwctl\ntest -d /sys/class/fwctl"
     if value.count(probe) != 1:
@@ -392,7 +420,7 @@ def provision(runner, root, plan):
                         destination /= source.name
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, destination)
-                    if plan["recipe"] == "examples/nico-local-dpf/dpu" and source.name == "install-kubernetes.sh":
+                    if plan["recipe"] == "examples/nico-local-dpf/dpu" and source.name in ("install-kubernetes.sh", "remove-software-stack.sh"):
                         destination.write_text(prepare_file_source(source.read_text(), plan["recipe"], source.name))
             for parent, directories, files in os.walk(destination, followlinks=False):
                 for name in directories + files:
