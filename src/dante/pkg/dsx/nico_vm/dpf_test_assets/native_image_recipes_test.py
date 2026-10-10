@@ -178,8 +178,8 @@ sys.dont_write_bytecode = True
 spec=importlib.util.spec_from_file_location("native_executor", ''' +
                            repr(str(ROOT / "assets/adapter/native-image-builder.py")) + ''')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-assert len(sys.argv) == 3 and sys.argv[1] == "--encoded-plan", sys.argv
-plan=module.load_plan(pathlib.Path(sys.argv[2]), encoded=True)
+assert sys.argv[1:3] == ["--force", "--encoded-plan"] and len(sys.argv) == 4, sys.argv
+plan=module.load_plan(pathlib.Path(sys.argv[3]), encoded=True)
 out=pathlib.Path(plan["source"]["output_directory"])/plan["source"]["vm_name"]
 out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(b"native-artifact-fixture")
 ''')
@@ -277,6 +277,92 @@ out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(b"native-artifact-f
         self.assertIn(marker, plan["source"]["cd_content"]["user-data"])
         self.assertIn("{{ .Path }}", plan["steps"][-1]["execute_command"])
         self.assertIn("{{ .Vars }}", plan["steps"][-1]["execute_command"])
+
+    @unittest.skipUnless(PACKER, "Packer validates repeated native output when installed")
+    def test_real_packer_rebuild_replaces_output_only_after_success(self):
+        # Exercise actual Packer, its generated command, and execute()/CLI.
+        # Only Docker's disk producer is replaced: no guest, image pull, or
+        # Docker daemon is needed to validate this repeated-output boundary.
+        recipe = ADAPTER.RECIPES[0]
+        directory = self.root / recipe
+        parent = self.root / "source.qcow2"
+        parent.write_bytes(b"source disk fixture")
+        for name in ADAPTER.IMPLEMENTATIONS:
+            shutil.copy2(ROOT / "assets/adapter" / name, self.root / "dante" / name)
+        source = '''
+packer { required_version = ">= 1.14.0" }
+source "qemu" "repeat" {
+  iso_url = %s
+  iso_checksum = %s
+  disk_image = true
+  format = "qcow2"
+  ssh_username = "vm"
+  output_directory = "output/disk"
+  vm_name = "disk.qcow2"
+}
+build {
+  sources = ["source.qemu.repeat"]
+  provisioner "shell" { inline = ["true"] }
+}
+''' % (json.dumps(parent.as_uri()), json.dumps("sha256:" + EXECUTOR.digest(parent)))
+        paths = [os.path.relpath(self.root / "dante" / name, directory) for name in ADAPTER.IMPLEMENTATIONS]
+        (directory / "Image.pkr.hcl").write_text(ADAPTER.transform(source, recipe, paths, IMAGE))
+        output = directory / "output/disk/disk.qcow2"
+        bin_dir = self.root / "fake-bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text("#!" + sys.executable + "\n" + '''
+import json, os, pathlib, sys
+args = sys.argv[1:]
+if args[0] == "info":
+    print("aarch64")
+elif args[0] == "rm":
+    pass
+elif args[0] == "run" and args[args.index("--entrypoint") + 1] == "qemu-img":
+    assert args[-5:-1] == ["info", "--output=json", "-f", "qcow2"]
+    print(json.dumps({"format": "qcow2"}))
+elif args[0] == "run" and args[args.index("--entrypoint") + 1] == "/bin/bash":
+    mounts = [args[i + 1] for i, value in enumerate(args) if value == "--mount"]
+    work = next(pathlib.Path(value.split("src=", 1)[1].split(",", 1)[0])
+                for value in mounts if value.endswith(",dst=/work"))
+    output = pathlib.Path(os.environ["NATIVE_TEST_OUTPUT"])
+    previous = os.environ.get("NATIVE_TEST_PREVIOUS_VALUE")
+    if previous is None:
+        assert not output.exists(), "Unexpected initial output"
+    else:
+        assert output.read_bytes() == previous.encode(), "Prior output removed before replacement completed"
+    (work / "result.qcow2").write_bytes(os.environ["NATIVE_TEST_BUILD_VALUE"].encode())
+    if os.environ.get("NATIVE_TEST_FAIL") == "1":
+        raise SystemExit(17)
+    (work / "complete.json").write_text(json.dumps({"schema_version": 1, "complete": True}))
+else:
+    raise AssertionError("Unexpected Docker boundary invocation: " + str(args))
+''')
+        docker.chmod(0o755)
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("PKR_VAR_", "NATIVE_TEST_"))}
+        env.update(CHECKPOINT_DISABLE="1", PYTHONDONTWRITEBYTECODE="1", NATIVE_TEST_OUTPUT=str(output),
+                   PATH=os.pathsep.join((str(bin_dir), str(Path(sys.executable).parent), env.get("PATH", ""))))
+
+        def build(value, previous=None, fail=False):
+            attempt = dict(env, NATIVE_TEST_BUILD_VALUE=value, NATIVE_TEST_FAIL="1" if fail else "0")
+            if previous is not None:
+                attempt["NATIVE_TEST_PREVIOUS_VALUE"] = previous
+            result = subprocess.run([PACKER, "build", "-force", "-color=false", "Image.pkr.hcl"],
+                                    cwd=directory, env=attempt, capture_output=True, text=True, timeout=30)
+            if not fail:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(output.read_bytes(), value.encode())
+            else:
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("failed (17)", result.stdout + result.stderr)
+                self.assertEqual(output.read_bytes(), previous.encode())
+            self.assertFalse(list(output.parent.glob("dante-native-image-*")))
+
+        build("first completed disk")
+        build("second completed disk", "first completed disk")
+        build("incomplete replacement", "second completed disk", fail=True)
+        self.assertEqual(parent.read_bytes(), b"source disk fixture")
 
 
 if __name__ == "__main__":
