@@ -716,7 +716,7 @@ def backing_files(runner, image, disk):
         disk = disk.parent / backing
 
 
-def execute(plan_path, encoded=False):
+def execute(plan_path, encoded=False, force=False):
     plan_path = plan_path.resolve(strict=True)
     recipe = Path.cwd().resolve()
     plan = load_plan(plan_path, encoded)
@@ -728,11 +728,16 @@ def execute(plan_path, encoded=False):
         raise ValueError("Native image output escapes recipe")
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
-        raise ValueError("Native image output already exists")
+        if not output.is_file():
+            raise ValueError("Native image output must be a regular file")
+        if not force:
+            raise ValueError("Native image output already exists; use --force to rebuild")
     with tempfile.TemporaryDirectory(prefix="dante-native-image-", dir=output.parent) as temporary:
         work = Path(temporary)
         disk = source_image(plan["source"], work)
         chain = backing_files(runner, plan["builder_image"], disk)
+        if output.exists() and any(output.samefile(layer) for layer in chain):
+            raise ValueError("Native image output aliases a source disk")
         plan["source"]["iso_url"] = disk.as_uri()
         for number, step in enumerate(plan["steps"]):
             for field in ("source", "script"):
@@ -778,6 +783,8 @@ def execute(plan_path, encoded=False):
                             f"type=bind,src={work},dst=/work", "--entrypoint", "qemu-img",
                             plan["builder_image"], "rebase", "-u", "-f", "qcow2", "-F", "qcow2",
                             "-b", disk, "/work/result.qcow2"])
+            # A forced Packer rebuild may leave the prior recipe output here.
+            # Keep it until the new disk is complete, then replace it atomically.
             os.replace(work / "result.qcow2", output)
         finally:
             subprocess.run(["docker", "rm", "--force", name], stdout=subprocess.DEVNULL,
@@ -790,6 +797,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inside", action="store_true")
     mode.add_argument("--encoded-plan", action="store_true", help="decode the base64 plan emitted by Packer")
+    parser.add_argument("--force", action="store_true", help="atomically replace an existing completed output")
     parser.add_argument("plan", type=Path)
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, cancel)
@@ -798,7 +806,7 @@ if __name__ == "__main__":
         if args.inside:
             inside(args.plan)
         else:
-            execute(args.plan, encoded=args.encoded_plan)
+            execute(args.plan, encoded=args.encoded_plan, force=args.force)
     except Cancelled as error:
         parser.exit(128 + error.signum, "Native image build cancelled\n")
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
