@@ -131,7 +131,7 @@
         return value;
       }
       // Use one vertical rhythm for every platform and every software block.
-      const layerPitch = 210,
+      const layerPitch = 168,
         platformHeight = 20,
         blockHeight = 30;
       const Z = [0, 1, 2, 3, 4].map((index) => index * layerPitch),

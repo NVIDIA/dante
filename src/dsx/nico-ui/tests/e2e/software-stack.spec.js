@@ -45,9 +45,11 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
   expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
   expect(nkeBounds.x + nkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
-  expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y);
+  // Compact spacing allows projected surfaces to overlap. Their front edges
+  // must still stay ordered from the highest platform to the lowest.
+  expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y + cloudBounds.height);
   const aiBounds = await ai.locator('.stack-block[data-block="0"] [data-face="top"]').boundingBox();
-  expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y);
+  expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y + nkeBounds.height);
   await expect(page.locator('.stack-layer[data-l="2"] .stack-label')).toHaveText([
     "Tenant Onboarding", "LaunchLayer", "VMaaS",
   ]);
