@@ -119,6 +119,58 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertFalse((self.profile / "dsx-demo").exists())
         self.assertEqual(self.config.read_bytes(), original)
 
+    def test_hq_zip_installs_and_relocates_without_deployment_credentials(self):
+        settings = self.root / 'private settings'
+        settings.mkdir()
+        hq_home = self.root / 'hq profile'
+        (settings / 'hq.env').write_text(
+            'DSX_CODEX_BACKEND=nvcf\n'
+            'DSX_CODEX_NVCF_HOME=' + shlex.quote(str(hq_home)) + '\n'
+            'DSX_CODEX_NVCF_SSH_HOST=operator@station.example.com\n'
+            'DSX_CODEX_NVCF_REMOTE_STATE=/opt/demo/nvcf\n'
+            'DSX_CODEX_NVCF_MODEL=example-model\n'
+            'DSX_CODEX_HQ_AUTH_CONFIG=/opt/demo/console/dante.yaml\n'
+            'DSX_CODEX_HQ_TOKEN_URL=http://127.0.0.1:28082/token\n'
+            'DSX_CODEX_CONNECTION=station\n'
+            'DSX_CODEX_CONNECTIONS_FILE=./hq-connections.json\n'
+            'DSX_CODEX_BIN=' + shlex.quote(CODEX) + '\n')
+        (settings / 'hq-profile-template.json').write_text(json.dumps({
+            'rest': {'base_url': 'http://127.0.0.1:58388', 'org': 'demo'}}))
+        (settings / 'credentials.json').write_text('Do not distribute this file')
+        (settings / 'hq-connections.json').write_text('Do not distribute generated state')
+        archive = self.root / 'hq.zip'
+        packager.package(archive, settings)
+        original_archive = archive.read_bytes()
+        packager.package(archive, settings)
+        self.assertEqual(archive.read_bytes(), original_archive)
+        with zipfile.ZipFile(archive) as zipped:
+            self.assertNotIn('dsx-demo/credentials.json', zipped.namelist())
+            self.assertNotIn('dsx-demo/hq-connections.json', zipped.namelist())
+            self.assertEqual((zipped.getinfo('dsx-demo/hq.env').external_attr >> 16) & 0o777, 0o600)
+            zipped.extractall(self.root / 'hq extracted')
+        bundle = self.root / 'hq extracted/dsx-demo'
+        for destination in (bundle, self.root / 'moved hq bundle'):
+            if destination != bundle:
+                bundle.rename(destination)
+            result = subprocess.run(['bash', str(destination / 'setup-hq.sh')],
+                                    env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            registry = json.loads((hq_home / 'codex/dsx-demo/connections.json').read_text())
+            command = registry['connections']['station']['auth']['command']
+            self.assertEqual(command[1:], [str(destination / 'hq-token.py'),
+                                           str(destination / 'hq-auth-source.json')])
+            source = json.loads((destination / 'hq-auth-source.json').read_text())
+            self.assertEqual(source['ssh_host'], 'operator@station.example.com')
+            self.assertEqual(source['auth_config'], '/opt/demo/console/dante.yaml')
+            self.assertTrue((hq_home / 'codex/dsx-demo/workspace/dsx-demo-picker.html').is_file())
+
+    def test_hq_settings_symlinks_are_not_packaged(self):
+        settings = self.root / 'private settings'
+        settings.mkdir()
+        (settings / 'hq.env').symlink_to(self.config)
+        with self.assertRaisesRegex(SystemExit, 'regular hq.env'):
+            packager.package(self.root / 'hq.zip', settings)
+
     def test_zip_prepares_isolated_native_nvcf_profile_without_ssh(self):
         try:
             import tomllib

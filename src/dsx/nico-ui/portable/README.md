@@ -5,6 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # DSX demo
 
+For the Berlin installation and the hosted HQ alternative, start with
+[Install the DSX web UI and Codex demos](SETUP.md).
+
 Extract the zip and open a terminal in `dsx-demo/`. Requires **Bash and Python
 3.10+** on Linux or macOS (Windows: WSL). No DANTE, Docker, Node or pip install.
 
@@ -110,5 +113,18 @@ On the development computer, from the repository root (Node + Python required):
 
 Output: `src/dsx/artifacts/dsx-demo-installer.zip` and its SHA-256 checksum.
 Every run rebuilds the current web client and bundles the current plugin.
+
+To rebuild the prepared HQ ZIP with nonsecret settings kept outside Git:
+
+```bash
+./src/dsx/make-dsx-demo-installer \
+  --hq-config /absolute/path/to/private/hq-settings \
+  --output src/dsx/artifacts/dsx-demo-hq.zip
+```
+
+The settings directory supplies `hq.env` and `hq-profile-template.json`.
+Reusable setup, launch, and credential-helper scripts are included from source;
+other files in the settings directory are excluded. See [HQ.md](HQ.md) for the
+settings and prepared-ZIP instructions.
 
 More settings, SSH tunnel examples and troubleshooting: [CONFIGURATION.md](CONFIGURATION.md).
