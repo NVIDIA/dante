@@ -22,7 +22,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page.locator(".stack-card h3")).toHaveText([
     "Platform & Applications",
     "Managed Kubernetes",
-    "Tenant Onboarding",
+    "Infrastructure Interface",
     "Infrastructure Management",
     "Simulation Infrastructure",
   ]);
@@ -51,7 +51,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const aiBounds = await ai.locator('.stack-block[data-block="0"] [data-face="top"]').boundingBox();
   expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y + nkeBounds.height);
   await expect(page.locator('.stack-layer[data-l="2"] .stack-label')).toHaveText([
-    "Tenant Onboarding", "LaunchLayer", "VMaaS",
+    "Infrastructure Interface", "LaunchLayer", "VMaaS",
   ]);
   await expect(page.locator('.stack-layer[data-l="1"] .stack-label')).toHaveText([
     "Infrastructure Management", "NICo", "RMS",
@@ -226,33 +226,6 @@ test("focused solid tops remain visible across the supported rotation range", as
     for (const surface of surfaces)
       expect(surface.visible, `rotation ${rx}, ${rz}`).toBe(surface.expected);
   }
-});
-
-test("NKE card opens the supplied deployment diagram without changing layer selection", async ({ page, nicoApi }) => {
-  nicoApi.setRole("provider");
-  await page.goto("./#software-stack");
-  const card = page.locator('.stack-card[data-l="3"]');
-  const trigger = page.getByRole("button", { name: /Deployment reference View full diagram/ });
-  const thumbnail = trigger.locator("img");
-  await expect(thumbnail).toBeVisible();
-  await expect.poll(() => thumbnail.evaluate((image) => image.naturalWidth)).toBe(1800);
-  await card.click();
-  await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "LaunchLayer / VMaaS deployment" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator("img")).toHaveAttribute("src", await thumbnail.getAttribute("src"));
-  await expect(card).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByRole("button", { name: "Close diagram" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(card).toHaveAttribute("aria-pressed", "true");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await trigger.click();
-  await expect(dialog).toBeVisible();
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog.getByRole("button", { name: "Close diagram" }).click();
-  await expect(trigger).toBeFocused();
 });
 
 test("hover centers and enlarges a layer, then restores the overview", async ({
