@@ -35,21 +35,21 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(kubernetes.locator(".stack-block")).toHaveCount(10);
   await expect(cubes).toHaveCount(9);
   await expect(cubes.locator(".stack-face")).toHaveCount(27);
-  await expect(cubes.getByText("NKE", { exact: true })).toHaveCount(9);
+  await expect(cubes.getByText("NVKE", { exact: true })).toHaveCount(9);
   await expect(cubes.locator("image")).toHaveCount(9);
   await expect(plane).toHaveText("Managed Kubernetes");
   const ai = page.locator('.stack-layer[data-l="4"]');
   await expect(ai.locator(".stack-block")).toHaveCount(3);
   await expect(ai.locator(".stack-label")).toHaveText(["Platform & Applications", "Dynamo", "NVCF"]);
-  const nkeBounds = await plane.locator('[data-face="top"]').boundingBox();
+  const nvkeBounds = await plane.locator('[data-face="top"]').boundingBox();
   const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
-  expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
-  expect(nkeBounds.x + nkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
+  expect(nvkeBounds.x).toBeLessThan(cloudBounds.x);
+  expect(nvkeBounds.x + nvkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
   // Compact spacing allows projected surfaces to overlap. Their front edges
   // must still stay ordered from the highest platform to the lowest.
-  expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y + cloudBounds.height);
+  expect(nvkeBounds.y + nvkeBounds.height).toBeLessThan(cloudBounds.y + cloudBounds.height);
   const aiBounds = await ai.locator('.stack-block[data-block="0"] [data-face="top"]').boundingBox();
-  expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y + nkeBounds.height);
+  expect(aiBounds.y + aiBounds.height).toBeLessThan(nvkeBounds.y + nvkeBounds.height);
   await expect(page.locator('.stack-layer[data-l="2"] .stack-label')).toHaveText([
     "Infrastructure Interface", "LaunchLayer", "VMaaS",
   ]);
@@ -59,7 +59,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const marker = kubernetes.locator(".stack-icon").first();
   const initialMarker = await marker.getAttribute("transform");
   await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
-    "LaunchLayer provisions NKE and VMaaS creates guest VMs on it.",
+    "LaunchLayer provisions NVKE and VMaaS creates guest VMs on it.",
   );
   const simulation = page.locator('.stack-layer[data-l="0"]');
   await expect(simulation).toContainText("Simulation Infrastructure");
@@ -188,7 +188,7 @@ test("focused solid tops remain visible across the supported rotation range", as
     [62, 45],
   ]) {
     await page.getByRole("button", { name: "Reset view", exact: true }).click();
-    // Isolate this plane: the NKE platform above it can obscure its surface.
+    // Isolate this plane: the NVKE platform above it can obscure its surface.
     // Check that each cloud-service solid paints its own top.
     await page.locator('.stack-card[data-l="2"]').click();
     await expect(page.locator('.stack-layer[data-l="3"]')).toHaveAttribute("opacity", "0");

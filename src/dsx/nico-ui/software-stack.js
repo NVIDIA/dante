@@ -15,7 +15,7 @@
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
 <button type="button" class="stack-card" data-l="4" aria-pressed="false"><span class="stack-pill stack-b">Dynamo and NVCF</span><h3>Platform &amp; Applications</h3><p>Dynamo accelerates multi-node inference with KV cache–aware routing. NVCF enables serverless inference through one API across cloud and on-prem clusters.</p></button>
-<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-g">NKE</span><h3>Managed Kubernetes</h3><p>In this deployment, LaunchLayer provisions NKE and VMaaS creates guest VMs on it. A guest VM can run microk8s.</p></button>
+<button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-g">NVKE</span><h3>Managed Kubernetes</h3><p>In this deployment, LaunchLayer provisions NVKE and VMaaS creates guest VMs on it. A guest VM can run microk8s.</p></button>
 <button type="button" class="stack-card" data-l="2" aria-pressed="false"><span class="stack-pill stack-g">LaunchLayer + VMaaS</span><h3>Infrastructure Interface</h3><p>LaunchLayer handles tenant compute requests and VPCs. VMaaS provides VM lifecycle and images on provisioned host capacity; both use shared provisioning services.</p></button>
 <button type="button" class="stack-card" data-l="1" aria-pressed="false"><span class="stack-pill stack-g">NICo + RMS</span><h3>Infrastructure Management</h3><p>NICo owns host discovery, provisioning, inventory, and tenant isolation. RMS performs rack power, firmware, and switch operations. NICo also interacts directly with hosts and devices.</p></button>
 <button type="button" class="stack-card" data-l="0" aria-pressed="false"><span class="stack-pill stack-p">Stratum Sim + vmctl</span><h3>Simulation Infrastructure</h3><p>Stratum Sim models racks, fabric, power, and cooling, exposing emulated BMC and switch interfaces and telemetry. vmctl runs executable VMs that stand in for managed servers, distinct from the tenant VMs provided by VMaaS.</p></button>
@@ -292,7 +292,7 @@
             cubeSize,
             Z[3] + T[3],
             {
-              ...lbl("NKE", "", "left:22px;top:28px;font-size:10px;text-anchor:middle"),
+              ...lbl("NVKE", "", "left:22px;top:28px;font-size:10px;text-anchor:middle"),
               icon: { href: "./vendor/kubernetes-logo.svg", x: 12, y: 5, width: 20, height: 20 },
             },
             "",
