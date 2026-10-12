@@ -2,6 +2,12 @@
  * SPDX-License-Identifier: Apache-2.0 */
 
 .stack-ss {
+  --b-top: #e6f1fb;
+  --b-f: #b5d4f4;
+  --b-r: #85b7eb;
+  --b-s: #4a89c8;
+  --b-t: #0c447c;
+  --b-t2: #2467a8;
   --g-top: #eaf3de;
   --g-f: #c0dd97;
   --g-r: #97c459;
@@ -27,6 +33,12 @@
   user-select: none;
 }
 .nv-dark .stack-ss {
+  --b-top: #0c447c;
+  --b-f: #195c9e;
+  --b-r: #092e54;
+  --b-s: #85b7eb;
+  --b-t: #e6f1fb;
+  --b-t2: #b5d4f4;
   --g-top: #27500a;
   --g-f: #3b6d11;
   --g-r: #173404;
@@ -76,6 +88,14 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   min-width: 4ch;
+}
+.stack-b {
+  --top: var(--b-top);
+  --fr: var(--b-f);
+  --rt: var(--b-r);
+  --s: var(--b-s);
+  --t: var(--b-t);
+  --t2: var(--b-t2);
 }
 .stack-g {
   --top: var(--g-top);
@@ -134,6 +154,10 @@
   padding: 1px 8px;
   border-radius: 999px;
   margin-bottom: 6px;
+}
+.stack-pill.stack-b {
+  background: var(--b-top);
+  color: var(--b-t);
 }
 .stack-pill.stack-g {
   background: var(--g-top);

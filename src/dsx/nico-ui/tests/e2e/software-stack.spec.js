@@ -20,7 +20,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const scene = page.locator("#stack-scene");
   await expect(page.locator(".stack-layer")).toHaveCount(5);
   await expect(page.locator(".stack-card h3")).toHaveText([
-    "AI Platform",
+    "Platform & Applications",
     "Managed Kubernetes",
     "Tenant Onboarding",
     "Infrastructure Management",
@@ -40,7 +40,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(plane).toHaveText("Managed Kubernetes");
   const ai = page.locator('.stack-layer[data-l="4"]');
   await expect(ai.locator(".stack-block")).toHaveCount(3);
-  await expect(ai.locator(".stack-label")).toHaveText(["AI Platform", "NVCF", "Dynamo"]);
+  await expect(ai.locator(".stack-label")).toHaveText(["Platform & Applications NVIDIA software", "Dynamo", "NVCF"]);
   const nkeBounds = await plane.locator('[data-face="top"]').boundingBox();
   const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
   expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
@@ -85,7 +85,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
   await expect(kubernetes).toBeVisible();
   await expect(ai).toBeVisible();
-  const aiCard = page.getByRole("button", { name: /NVCF \+ Dynamo AI Platform/ });
+  const aiCard = page.getByRole("button", { name: /Dynamo and NVCF Platform & Applications/ });
   await aiCard.click();
   await stage.hover();
   await expect(aiCard).toHaveAttribute("aria-pressed", "true");
@@ -114,7 +114,7 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./#software-stack");
   const card = page.getByRole("button", {
-    name: /NVCF \+ Dynamo AI Platform/,
+    name: /Dynamo and NVCF Platform & Applications/,
   });
   await card.focus();
   await expect(page.locator('.stack-layer[data-l="4"]')).toBeVisible();

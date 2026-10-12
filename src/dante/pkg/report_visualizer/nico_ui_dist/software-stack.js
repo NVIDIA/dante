@@ -14,7 +14,7 @@
       `<div class="stack-ss">
 <div class="stack-stage" id="stack-stage" tabindex="0" role="group" aria-label="Interactive software stack. Use arrow keys to rotate and plus or minus to zoom."><svg class="stack-scene" id="stack-scene" aria-hidden="true"></svg></div>
 <div class="stack-cards" id="stack-cards">
-<button type="button" class="stack-card" data-l="4" aria-pressed="false"><span class="stack-pill stack-p">NVCF + Dynamo</span><h3>AI Platform</h3><p>NVCF and Dynamo form the AI platform layer above managed Kubernetes.</p></button>
+<button type="button" class="stack-card" data-l="4" aria-pressed="false"><span class="stack-pill stack-b">Dynamo and NVCF</span><h3>Platform &amp; Applications</h3><p>Dynamo accelerates multi-node inference with KV cache–aware routing. NVCF enables serverless inference through one API across cloud and on-prem clusters.</p></button>
 <div class="stack-card-shell">
 <button type="button" class="stack-card" data-l="3" aria-pressed="false"><span class="stack-pill stack-p">NKE</span><h3>Managed Kubernetes</h3><p>In this deployment, LaunchLayer provisions NKE and VMaaS creates guest VMs on it. A guest VM can run microk8s. The reference shows this workload stack hosted by a vmctl VM.</p></button>
 <button type="button" class="stack-reference-trigger" id="stack-reference-open" aria-haspopup="dialog"><img src="./assets/launchlayer-vmaas-deployment.png" alt="" width="1800" height="1400" /><span>Deployment reference<strong>View full diagram <span aria-hidden="true">↗</span></strong></span></button>
@@ -303,14 +303,14 @@
         }
       L = layer(4);
       box(
-        L, "p", 0, 0, W, D, T[4], Z[4],
+        L, "b", 0, 0, W, D, T[4], Z[4],
         "",
-        lbl("AI Platform", "", FL),
+        lbl("Platform & Applications", "NVIDIA software", FL),
       );
-      for (const [index, name] of ["NVCF", "Dynamo"].entries()) {
+      for (const [index, name] of ["Dynamo", "NVCF"].entries()) {
         box(
           L,
-          "p",
+          "b",
           margin + index * (cellWidth + gap),
           margin,
           cellWidth,
