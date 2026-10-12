@@ -283,7 +283,7 @@
       );
       const cubeSize = 44,
         cubePitch = 66,
-        gridSize = 4;
+        gridSize = 3;
       for (let row = 0; row < gridSize; row++)
         for (let column = 0; column < gridSize; column++) {
           box(
@@ -306,7 +306,7 @@
       box(
         L, "b", 0, 0, W, D, T[4], Z[4],
         "",
-        lbl("Platform & Applications", "NVIDIA software", FL),
+        lbl("Platform & Applications", "", FL),
       );
       for (const [index, name] of ["Dynamo", "NVCF"].entries()) {
         box(
