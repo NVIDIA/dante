@@ -2,30 +2,29 @@
  * SPDX-License-Identifier: Apache-2.0 */
 
 .stack-ss {
-  /* NVIDIA illustration value families; label pairs exceed 4.5:1 contrast. */
-  --b-top: #cbf5ff;
-  --b-f: #7cd7fe;
-  --b-r: #0074df;
-  --b-s: #0046a4;
-  --b-t: #002781;
-  --b-t2: #002781;
-  --g-top: #cfff40;
-  --g-f: #bff230;
-  --g-r: #76b900;
-  --g-s: #3f8500;
-  --g-t: #265600;
-  --g-t2: #265600;
-  --p-top: #f9d4ff;
-  --p-f: #c359ef;
-  --p-r: #952fc6;
-  --p-s: #741d9d;
-  --p-t: #000000;
-  --p-t2: #000000;
-  --k-top: #e0e0e0;
-  --k-f: #a7a7a7;
-  --k-r: #757575;
-  --k-s: #4b4b4b;
-  --k-t: #313131;
+  --b-top: #e6f1fb;
+  --b-f: #b5d4f4;
+  --b-r: #85b7eb;
+  --b-s: #4a89c8;
+  --b-t: #0c447c;
+  --b-t2: #2467a8;
+  --g-top: #eaf3de;
+  --g-f: #c0dd97;
+  --g-r: #97c459;
+  --g-s: #3b6d11;
+  --g-t: #27500a;
+  --g-t2: #3b6d11;
+  --p-top: #eeedfe;
+  --p-f: #cecbf6;
+  --p-r: #afa9ec;
+  --p-s: #534ab7;
+  --p-t: #3c3489;
+  --p-t2: #534ab7;
+  --k-top: #d3d1c7;
+  --k-f: #b4b2a9;
+  --k-r: #888780;
+  --k-s: #5f5e5a;
+  --k-t: #2c2c2a;
   display: flex;
   gap: 24px;
   align-items: center;
@@ -34,29 +33,29 @@
   user-select: none;
 }
 .nv-dark .stack-ss {
-  --b-top: #0074df;
-  --b-f: #0046a4;
-  --b-r: #002781;
-  --b-s: #7cd7fe;
-  --b-t: #ffffff;
-  --b-t2: #ffffff;
-  --g-top: #76b900;
-  --g-f: #3f8500;
-  --g-r: #265600;
-  --g-s: #bff230;
-  --g-t: #000000;
-  --g-t2: #000000;
-  --p-top: #952fc6;
-  --p-f: #741d9d;
-  --p-r: #4d1368;
-  --p-s: #c359ef;
-  --p-t: #ffffff;
-  --p-t2: #ffffff;
-  --k-top: #757575;
-  --k-f: #4b4b4b;
-  --k-r: #313131;
-  --k-s: #a7a7a7;
-  --k-t: #ffffff;
+  --b-top: #0c447c;
+  --b-f: #195c9e;
+  --b-r: #092e54;
+  --b-s: #85b7eb;
+  --b-t: #e6f1fb;
+  --b-t2: #b5d4f4;
+  --g-top: #27500a;
+  --g-f: #3b6d11;
+  --g-r: #173404;
+  --g-s: #97c459;
+  --g-t: #eaf3de;
+  --g-t2: #c0dd97;
+  --p-top: #3c3489;
+  --p-f: #534ab7;
+  --p-r: #26215c;
+  --p-s: #afa9ec;
+  --p-t: #eeedfe;
+  --p-t2: #cecbf6;
+  --k-top: #5f5e5a;
+  --k-f: #444441;
+  --k-r: #2c2c2a;
+  --k-s: #b4b2a9;
+  --k-t: #f1efe8;
 }
 
 .stack-stage {
