@@ -282,14 +282,15 @@
         lbl("Managed Kubernetes", "", FL),
       );
       const cubeSize = 44,
-        cubePitch = 66;
-      for (let row = 0; row < 2; row++)
-        for (let column = 0; column < 3; column++) {
+        cubePitch = 66,
+        gridSize = 4;
+      for (let row = 0; row < gridSize; row++)
+        for (let column = 0; column < gridSize; column++) {
           box(
             L,
             "p",
-            (W - 2 * cubePitch - cubeSize) / 2 + column * cubePitch,
-            34 + row * cubePitch,
+            (W - (gridSize - 1) * cubePitch - cubeSize) / 2 + column * cubePitch,
+            (D - (gridSize - 1) * cubePitch - cubeSize) / 2 + row * cubePitch,
             cubeSize,
             cubeSize,
             cubeSize,

@@ -32,11 +32,11 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const kubernetes = page.locator('.stack-layer[data-l="3"]');
   const plane = kubernetes.locator('.stack-block[data-block="0"]');
   const cubes = kubernetes.locator('.stack-block:not([data-block="0"])');
-  await expect(kubernetes.locator(".stack-block")).toHaveCount(7);
-  await expect(cubes).toHaveCount(6);
-  await expect(cubes.locator(".stack-face")).toHaveCount(18);
-  await expect(cubes.getByText("NKE", { exact: true })).toHaveCount(6);
-  await expect(cubes.locator("image")).toHaveCount(6);
+  await expect(kubernetes.locator(".stack-block")).toHaveCount(17);
+  await expect(cubes).toHaveCount(16);
+  await expect(cubes.locator(".stack-face")).toHaveCount(48);
+  await expect(cubes.getByText("NKE", { exact: true })).toHaveCount(16);
+  await expect(cubes.locator("image")).toHaveCount(16);
   await expect(plane).toHaveText("Managed Kubernetes");
   const ai = page.locator('.stack-layer[data-l="4"]');
   await expect(ai.locator(".stack-block")).toHaveCount(3);
