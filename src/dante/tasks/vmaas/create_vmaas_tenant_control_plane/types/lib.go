@@ -13,7 +13,7 @@ type Config struct {
 	Name                string                  `yaml:"name" default:"tenant" helptext:"TenantControlPlane name; Kamaji emits Secret <name>-admin-kubeconfig"`
 	DataStore           string                  `yaml:"datastore" default:"default" helptext:"Kamaji DataStore name (created by deploy-kamaji)"`
 	TenantAPIIP         string                  `yaml:"tenant_api_ip" helptext:"Optional LoadBalancer address for the tenant API (MetalLB loadBalancerIPs annotation, networkProfile.address and cert SAN); empty lets MetalLB assign one"`
-	KubernetesVersion   string                  `yaml:"kubernetes_version" default:"v1.36.0" helptext:"Tenant Kubernetes version"`
+	KubernetesVersion   string                  `yaml:"kubernetes_version" default:"v1.36.0" helptext:"Tenant Kubernetes version (the tenant KubeVirt/OVN stack and the NKE worker distro need 1.36); the installed Kamaji controller must be at least this version"`
 	Replicas            int                     `yaml:"replicas" default:"1" helptext:"Control-plane replicas (dsx-sbom sites use 3)"`
 	ServiceCIDR         string                  `yaml:"service_cidr" default:"10.112.0.0/12" helptext:"Tenant Service CIDR"`
 	PodCIDR             string                  `yaml:"pod_cidr" default:"172.16.0.0/16" helptext:"Tenant Pod CIDR"`

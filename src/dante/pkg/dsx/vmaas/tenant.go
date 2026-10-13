@@ -7,6 +7,7 @@ import (
 	"fmt"
 	imagetypes "github.com/nvidia/dante/src/dante/pkg/dsx/vmaas/types"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -149,6 +150,10 @@ func tenantControlPlaneManifest(r TenantControlPlaneRequest) (string, error) {
 // `kubectl apply`.
 func CreateTenantControlPlane(client nico.Client, req TenantControlPlaneRequest) (TenantControlPlaneResult, error) {
 	req = req.withDefaults()
+	if supported := kamajiKubernetesVersion(client); supported != "" && semverLess(supported, req.KubernetesVersion) {
+		return TenantControlPlaneResult{}, fmt.Errorf("PRECONDITION: the installed Kamaji controller supports tenants up to Kubernetes %s (its admission webhook rejects anything newer), but the tenant is configured for %s; upgrade Kamaji to a %s build (deploy-kamaji installs %s:%s) before creating the tenant control plane",
+			supported, req.KubernetesVersion, req.KubernetesVersion, KamajiImageRepo, KamajiImageTag)
+	}
 	manifest, err := tenantControlPlaneManifest(req)
 	if err != nil {
 		return TenantControlPlaneResult{}, err
@@ -164,7 +169,7 @@ func CreateTenantControlPlane(client nico.Client, req TenantControlPlaneRequest)
 		"DANTE_KUBECONFIG_SECRET": KubeconfigSecretName(req.Name),
 	})
 	if err != nil {
-		return TenantControlPlaneResult{}, fmt.Errorf("vmaas.CreateTenantControlPlane: %w", err)
+		return TenantControlPlaneResult{}, fmt.Errorf("vmaas.CreateTenantControlPlane: %w\n%s", err, strings.TrimSpace(output))
 	}
 	if dante_exec.DefaultExecMode == "dry-run" {
 		// The secret name is planned; the dynamically assigned endpoint is
@@ -294,4 +299,66 @@ func markerValue(output, key string) string {
 		}
 	}
 	return ""
+}
+
+// kamajiKubernetesVersion reads the Kubernetes version the installed Kamaji
+// controller supports from its image tag (ghcr.io/nvidia/kamaji:v1.34.0-25.9.3
+// -> v1.34.0). Kamaji's admission webhook refuses a TenantControlPlane whose
+// version is newer than the controller's. The tenant version itself is not
+// lowered to match: the tenant KubeVirt/OVN stack and the NKE worker distro
+// (kubeadm 1.36) need the configured version, so a too-old Kamaji is a
+// precondition failure. Returns "" when the controller cannot be inspected.
+func kamajiKubernetesVersion(client nico.Client) string {
+	if dante_exec.DefaultExecMode == "dry-run" {
+		// Nothing to inspect on a planned deployment; keep the dry-run action
+		// log to the applied manifest only.
+		return ""
+	}
+	output, err := client.RunScriptCapture(`
+microk8s kubectl -n "${DANTE_KAMAJI_NAMESPACE}" get deployment kamaji -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true
+`, map[string]string{"DANTE_KAMAJI_NAMESPACE": KamajiNamespace})
+	if err != nil {
+		return ""
+	}
+	return kubernetesVersionFromKamajiImage(output)
+}
+
+var kamajiImageVersion = regexp.MustCompile(`:(v[0-9]+\.[0-9]+\.[0-9]+)`)
+
+func kubernetesVersionFromKamajiImage(image string) string {
+	if m := kamajiImageVersion.FindStringSubmatch(strings.TrimSpace(image)); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// semverLess reports whether a < b for "vMAJOR.MINOR.PATCH" strings; false
+// when either does not parse, so an unparsable version never blocks.
+func semverLess(a, b string) bool {
+	pa, pb := semverParts(a), semverParts(b)
+	if pa == nil || pb == nil {
+		return false
+	}
+	for i := range pa {
+		if pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return false
+}
+
+func semverParts(v string) []int {
+	fields := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(fields) != 3 {
+		return nil
+	}
+	parts := make([]int, 3)
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return nil
+		}
+		parts[i] = n
+	}
+	return parts
 }
