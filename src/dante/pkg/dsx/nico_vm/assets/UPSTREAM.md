@@ -54,6 +54,13 @@ records each raw input and its storage path. DANTE's existing BMC recipe
 replaces the upstream BMC recipes; service images remain owned by
 `build-nico-images`. See `src/vm/UPSTREAM.md` for runtime provenance.
 
+On 2026-10-13 the embedded native devices and their runtime dependencies were
+refreshed to `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, matching `src/vm`.
+The profile and image recipes retain their existing inputs. The manifest's
+`runtime_source_revision` identifies the new runtime inputs separately from
+the profile's `source_revision`. Use the importer's `--runtime-only` mode to
+repeat this scoped refresh without replacing the profile.
+
 On 2026-09-08 the embedded Packer recipes were aligned with vmctl's current
 recipe metadata contract. Runtime image metadata now uses reserved top-level
 `local.vm_*` values, and the retired manifest post-processor and

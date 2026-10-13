@@ -24,6 +24,7 @@ import (
 	toolapt "github.com/nvidia/dante/src/vm/internal/clients/apt"
 	toolaptrepository "github.com/nvidia/dante/src/vm/internal/clients/aptrepository"
 	toolmodule "github.com/nvidia/dante/src/vm/internal/clients/module"
+	toolpasst "github.com/nvidia/dante/src/vm/internal/clients/passt"
 	"github.com/nvidia/dante/src/vm/internal/clients/qemu/native"
 	tooludev "github.com/nvidia/dante/src/vm/internal/clients/udev"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
@@ -33,7 +34,7 @@ import (
 
 var RuntimePackages = []string{
 	"qemu-system-x86", "qemu-system-arm", "qemu-efi-aarch64", "qemu-utils", "ipxe-qemu", "iproute2", "openssh-client",
-	"acl", "util-linux", "wireguard-tools", "apparmor", "packer",
+	"acl", "util-linux", "wireguard-tools", "apparmor", "packer", "passt",
 }
 
 var nativeQEMUPackages = []string{"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv", "libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "curl", "xz-utils", "ripgrep"}
@@ -65,6 +66,7 @@ type SetupManager struct {
 	ArtifactCache    artifactcache.Config
 	ArtifactKeychain authn.Keychain
 	InstallNative    func(context.Context) error
+	InstallPasst     func(context.Context) error
 	InstallGo        func(context.Context) error
 	Stdout           io.Writer
 	Stderr           io.Writer
@@ -132,17 +134,22 @@ func (m *SetupManager) Dependencies(ctx context.Context, install, buildTools boo
 	if err := m.validatePlatform(); err != nil {
 		return err
 	}
-	if err := m.write("Package manager: apt-get\nRequired packages: %s\n", strings.Join(RuntimePackages, " ")); err != nil {
-		return err
-	}
 	repository, err := m.packerRepository()
 	if err != nil {
+		return err
+	}
+	packages := runtimePackagesForSuite(repository.Suite)
+	if err := m.write("Package manager: apt-get\nRequired packages: %s\n", strings.Join(packages, " ")); err != nil {
 		return err
 	}
 	if err := m.write("Required package repository: %s (%s)\n", repository.Name, repository.URI); err != nil {
 		return err
 	}
-	packages := append([]string(nil), RuntimePackages...)
+	if repository.Suite == "jammy" {
+		if err := m.write("Passt: build pinned source release (Ubuntu 22.04 has no package)\n"); err != nil {
+			return err
+		}
+	}
 	if buildTools {
 		packages = append(packages, BuildPackages...)
 		if err := m.write("Image-build packages: %s\n", strings.Join(BuildPackages, " ")); err != nil {
@@ -165,7 +172,31 @@ func (m *SetupManager) Dependencies(ctx context.Context, install, buildTools boo
 	if err := m.handleAptDependencyError(apt.Install(ctx, packages), aptInstallOperation); err != nil {
 		return err
 	}
+	if repository.Suite == "jammy" {
+		install := m.InstallPasst
+		if install == nil {
+			installer := toolpasst.Installer{Root: m.Root, Stdout: m.Stdout, Stderr: m.Stderr}
+			install = installer.Install
+		}
+		if err := action.Do(ctx, "install passt source release", func() error { return install(ctx) }); err != nil {
+			return err
+		}
+	}
 	return m.write("Required host dependencies installed.\n")
+}
+
+func runtimePackagesForSuite(suite string) []string {
+	packages := make([]string, 0, len(RuntimePackages)+3)
+	for _, name := range RuntimePackages {
+		if suite == "jammy" && name == "passt" {
+			continue
+		}
+		packages = append(packages, name)
+	}
+	if suite == "jammy" {
+		packages = append(packages, "build-essential", "curl", "xz-utils")
+	}
+	return packages
 }
 
 func (m *SetupManager) packerRepository() (toolaptrepository.Repository, error) {
@@ -360,12 +391,17 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 		return err
 	}
 	if !options.SkipDeps {
-		if err := m.write("Dependencies: %s\n", strings.Join(RuntimePackages, " ")); err != nil {
-			return err
-		}
 		repository, err := m.packerRepository()
 		if err != nil {
 			return err
+		}
+		if err := m.write("Dependencies: %s\n", strings.Join(runtimePackagesForSuite(repository.Suite), " ")); err != nil {
+			return err
+		}
+		if repository.Suite == "jammy" {
+			if err := m.write("Passt: build pinned source release (Ubuntu 22.04 has no package)\n"); err != nil {
+				return err
+			}
 		}
 		if err := m.write("Required package repository: %s (%s)\n", repository.Name, repository.URI); err != nil {
 			return err
@@ -560,6 +596,9 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 			}
 			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "AppArmor profile could not be loaded", Fields: []diagnostic.Field{{Label: "profile", Value: profileName}, {Label: "stage", Value: "reload AppArmor policy"}}, Hint: "inspect the AppArmor policy and retry", Cause: err}
 		}
+	}
+	if err := m.ensurePasstPolicy(ctx); err != nil {
+		return err
 	}
 	rule := strings.ReplaceAll(udevRule, "@VM_UID@", strconv.Itoa(uid))
 	rulePath := fmt.Sprintf(deviceACLRulePathFormat, uid)
