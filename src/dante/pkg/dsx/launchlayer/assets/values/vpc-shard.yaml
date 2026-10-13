@@ -90,8 +90,8 @@ vpcShard:
       clients:
         nico:
           server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
-          org: test-org
-          site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+          org: __NICO_ORG__
+          site-id: "__NICO_SITE_ID__"
           api-name: nico
           subnet-prefix-length: 29
           # Real DH's own site fabric prefix -- may not match this lab's
@@ -99,7 +99,10 @@ vpcShard:
           # EnsureVPCPrefix call; if NICo rejects it, the fix is a
           # lab-specific CIDR NICo actually has configured, not a values
           # mechanism change.
-          site-prefix: 7.243.100.0/25
+          # __NICO_SITE_PREFIX__ is filled at deploy time (nico_site_prefix, or
+          # the site_fabric_prefixes entry of the NICo site configuration):
+          # NICo refuses a VPC prefix outside its site fabric prefixes.
+          site-prefix: __NICO_SITE_PREFIX__
           # LAB DEVIATION, config-driven (not hardcoded): this option was
           # turned on for Machine-A-Tron's simulated zero-DPU fleet, which
           # needs NICo's autoNetwork path (target VPC networkVirtualizationType
@@ -123,8 +126,12 @@ vpcShard:
         # subnet pool; they must not overlap NICo's bare-metal block
         # (site-prefix above), the tenant pod network (172.16.0.0/16) or the
         # OVN join subnet (100.64.0.0/16).
+        # enabled here stays false: the UDN client validates kubeconfig-path
+        # as an existing file at startup, and the tenant kubeconfig is only
+        # mirrored in the VMaaS phase. enable-vmaas-dh-services flips it on
+        # via values/vmaas-services.yaml.
         udn:
-          enabled: true
+          enabled: false
           site-prefixes:
             - 10.193.0.0/24
           subnet-prefix-length: 28

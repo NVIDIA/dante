@@ -111,8 +111,8 @@ func DeployCNPGSharedCluster(client nico.Client, valuesFiles ...string) error {
 // same, already-reverified-correct password succeeded cleanly), even
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
-func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, nil, overrides...)
+func DeployLaunchLayerDH(client nico.Client, site NICoSite, overrides ...nico_types.HelmReleaseOverride) error {
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, site, nil, overrides...)
 }
 
 // DeployLaunchLayerDHWithVMaaSServices is DeployLaunchLayerDH with
@@ -124,11 +124,11 @@ func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmRelease
 // stack is installed, which itself needs the instance types the plain
 // DeployLaunchLayerDH provides. Requires bootstrap-event-bus-vault to have
 // bound the four service accounts to the Vault Agent role.
-func DeployLaunchLayerDHWithVMaaSServices(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, []string{vmaasServicesValues}, overrides...)
+func DeployLaunchLayerDHWithVMaaSServices(client nico.Client, site NICoSite, overrides ...nico_types.HelmReleaseOverride) error {
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, site, []string{vmaasServicesValues}, overrides...)
 }
 
-func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
+func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork, site NICoSite, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
 	var selection nico_types.HelmReleaseOverride
 	if len(overrides) > 0 {
 		selection = overrides[0]
@@ -138,6 +138,16 @@ func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork,
 	if err != nil {
 		return err
 	}
+	// The DH values name the NICo organization, site, inventory node type and
+	// site fabric prefix through __NICO_*__ placeholders; fill them from the
+	// task configuration or, when unset, from the live NICo deployment.
+	site, err = resolveNICoSite(client, site)
+	if err != nil {
+		return err
+	}
+	if network.SitePrefix != "" && network.SitePrefix != site.SitePrefix {
+		log.Notice("deploy-launch-layer-dh: tenant_network.site_prefix differs from the NICo site fabric prefix vpc-shard allocates from", "tenant_network", network.SitePrefix, "nico_site_prefix", site.SitePrefix)
+	}
 	values := []string{
 		launchLayerDisableAllValues,
 		inventoryValues,
@@ -146,7 +156,7 @@ func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork,
 		computeProvisioningValues,
 		vpcShardValues,
 	}
-	values = append(values, extraValues...)
+	values = withNICoSite(append(values, extraValues...), site)
 	// The plain DH deploy must never switch the VMaaS services off again on a
 	// site where enable-vmaas-dh-services turned them on: the release is one
 	// Helm release, so a re-deploy without values/vmaas-services.yaml would
@@ -159,7 +169,7 @@ func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork,
 		}
 		if enabled {
 			log.Notice("deploy-launch-layer-dh: the live inventory release has the VMaaS services enabled; keeping values/vmaas-services.yaml layered in")
-			values = append(values, vmaasServicesValues)
+			values = append(values, withNICoSite([]string{vmaasServicesValues}, site)...)
 		}
 	}
 	routePullSecret := ""

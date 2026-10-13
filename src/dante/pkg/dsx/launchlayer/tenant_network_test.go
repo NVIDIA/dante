@@ -15,7 +15,7 @@ import (
 // the chart consumes directly; this pins them together so an edit to one
 // side can't silently strand the other.
 func TestTenantNetworkConstantsMatchValues(t *testing.T) {
-	assert.Assert(t, strings.Contains(vpcShardValues, "site-prefix: "+TenantSitePrefix), "vpc-shard.yaml site-prefix")
+	assert.Assert(t, strings.Contains(vpcShardValues, "site-prefix: __NICO_SITE_PREFIX__"), "vpc-shard.yaml site-prefix is filled per site by withNICoSite")
 	assert.Assert(t, strings.Contains(baremetalInstanceControllerValues,
 		`"ips":["`+LLControllerBMCAdminIP+`/24"]`), "controller Multus address")
 	assert.Assert(t, strings.Contains(baremetalInstanceControllerValues,

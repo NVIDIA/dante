@@ -159,8 +159,8 @@ sgShard:
         nico:
           server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
           api-name: nico
-          org: test-org
-          site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+          org: __NICO_ORG__
+          site-id: "__NICO_SITE_ID__"
         kubernetes:
           enabled: true
           mode: kubeconfig-path
@@ -173,3 +173,24 @@ sgShard:
           jetstream:
             domain: CSC
             consumer-name: sg-shard-station2-dev1-dh1
+
+# The two DH services whose tenant-cluster clients need the mirrored
+# kubeconfig at /opt/launchlayer/admin.conf. Their full configuration lives
+# in shard-allocation.yaml / vpc-shard.yaml with enabled: false; this layer
+# only switches them on, once mirror-vmaas-tenant-kubeconfig has created the
+# tenant-admin-kubeconfig Secret the pods mount.
+baremetalInstanceController:
+  serviceConfig:
+    tenant-cluster:
+      config_path: /opt/launchlayer/admin.conf
+shardAllocation:
+  serviceConfig:
+    nodepool:
+      vm:
+        enabled: true
+vpcShard:
+  serviceConfig:
+    service:
+      clients:
+        udn:
+          enabled: true

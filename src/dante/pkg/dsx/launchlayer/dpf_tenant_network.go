@@ -28,12 +28,12 @@ var dpfRoutePullSecretScript string
 
 // DeployLaunchLayerDHWithTenantNetwork selects a real lab gateway for both DH upgrades.
 // The legacy provider remains the default; modeled-dpf requires the owned VM runtime.
-func DeployLaunchLayerDHWithTenantNetwork(client nico.Client, network networktypes.TenantNetwork, vmaas bool, selection nico_types.HelmReleaseOverride) error {
+func DeployLaunchLayerDHWithTenantNetwork(client nico.Client, network networktypes.TenantNetwork, site NICoSite, vmaas bool, selection nico_types.HelmReleaseOverride) error {
 	var values []string
 	if vmaas {
 		values = []string{vmaasServicesValues}
 	}
-	return deployLaunchLayerDH(client, network, values, selection)
+	return deployLaunchLayerDH(client, network, site, values, selection)
 }
 
 func normalizeTenantNetwork(c networktypes.TenantNetwork) (networktypes.TenantNetwork, error) {

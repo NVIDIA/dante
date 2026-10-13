@@ -226,12 +226,17 @@ shardAllocation:
         # cloud-init, plus image_disk=/dev/vda -- lab hosts expose a virtio
         # root disk and the NKE qcow imager only auto-selects /dev/nvme* and
         # /dev/sd*. The production-shaped nke-qcow profile stays untouched.
+        # __NICO_NODE_TYPE__ is filled at deploy time (nico_node_type, default
+        # KVM-Virtual-Machine): shard-allocation derives a machine's node type
+        # from inventory's product_name with spaces turned into hyphens, so it
+        # has to match what the lab's hosts report in SMBIOS (QEMU's default
+        # "KVM Virtual Machine"; a lab with custom SMBIOS reports its own).
         spark-arm:
           compute-form: baremetal-host
           kind: nico
           host-os-profile: nke-qcow-dante:2026.06.10
           node-types:
-            - KVM-Virtual-Machine
+            - __NICO_NODE_TYPE__
           full-host: true
         # VMaaS tenant worker: the same lab hosts and host OS profile as
         # spark-arm, but `compute-form: baremetal-node` makes
@@ -247,7 +252,7 @@ shardAllocation:
           host-os-profile: nke-qcow-dante:2026.06.10
           cluster-node-profile: nke-worker:1.0.0
           node-types:
-            - KVM-Virtual-Machine
+            - __NICO_NODE_TYPE__
           full-host: true
         # VMaaS VM-capacity worker (nodeType=gpu via the nke-gpu-worker
         # profile); the same lab hosts. The allocator's live vm source lists
@@ -259,7 +264,7 @@ shardAllocation:
           host-os-profile: nke-qcow-dante:2026.06.10
           cluster-node-profile: nke-gpu-worker:1.0.0
           node-types:
-            - KVM-Virtual-Machine
+            - __NICO_NODE_TYPE__
           full-host: true
         # DANTE lab VM instance type: values/settings.yaml's lab-vm profile
         # (2 vCPU, 4Gi, no GPU) on a nodeType=gpu tenant worker.
@@ -282,9 +287,9 @@ shardAllocation:
         # lab's own actual (and only) NICo, already proven working in
         # Steps 1-2.
         server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
-        org: test-org
+        org: __NICO_ORG__
         api-name: nico
-        site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+        site-id: "__NICO_SITE_ID__"
       # Live placement sources (rc.9 nodepool block): bare-metal candidates
       # come from inventory GET /v1/machines (status Ready or InUse is
       # healthy), VM candidates from a live LIST of tenant Nodes carrying the
@@ -293,8 +298,12 @@ shardAllocation:
       # kubeconfig (mirror-vmaas-tenant-kubeconfig). Nothing is cached, so a
       # machine NICo marks Error or a cordoned node drops out on the next
       # hold (NVBug 6700550). The config key is `vm`, not `kubevirt`.
+      # Off until enable-vmaas-dh-services (values/vmaas-services.yaml) turns
+      # it on: the service stats the kubeconfig at startup and crashloops
+      # without it, and the Secret only exists after
+      # mirror-vmaas-tenant-kubeconfig, which runs in the VMaaS phase.
       vm:
-        enabled: true
+        enabled: false
         mode: kubeconfig-path
         kubeconfig-path: /opt/launchlayer/admin.conf
         full-sync-interval: 10m

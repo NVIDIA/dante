@@ -22,6 +22,10 @@ type Config struct {
 	ImageBuild         imagebuild_types.Options       `yaml:"image_build" helptext:"Source revision, destination registry and build platform"`
 	Chart              nico_types.HelmReleaseOverride `yaml:"chart" helptext:"Optional chart and final values files on the target host; chart.ref/chart.version win over launch_layer_version"`
 	LaunchLayerVersion string                         `yaml:"launch_layer_version" helptext:"LaunchLayer chart version to deploy (default v1.1.34); set once for every LaunchLayer task via global.defaults.launch_layer_version"`
+	NICoOrganization   string                         `yaml:"nico_organization" default:"test-org" helptext:"NICo organization the DH services operate on (the org segment of NICo REST paths)"`
+	NICoNodeType       string                         `yaml:"nico_node_type" default:"KVM-Virtual-Machine" helptext:"Inventory node type (machine product_name with spaces as hyphens) the bare-metal instance types select; must match what the lab's hosts report"`
+	NICoSitePrefix     string                         `yaml:"nico_site_prefix" helptext:"NICo site fabric prefix vpc-shard carves tenant VPC prefixes from; discovered from the NICo site configuration (site_fabric_prefixes) when empty"`
+	NICoSiteID         string                         `yaml:"nico_site_id" helptext:"NICo site id the DH services operate on; discovered from NICo REST when empty (the organization must then have exactly one site)"`
 	Skip               *bool                          `yaml:"skip" default:"false" helptext:"If true, skip deploy-launch-layer-dh"`
 }
 

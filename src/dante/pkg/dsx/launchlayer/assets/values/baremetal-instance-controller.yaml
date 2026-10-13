@@ -61,10 +61,15 @@ baremetalInstanceController:
       shared-client:
         timeout-sec: 30
     # The tenant control plane cluster-node instances join (rc.9 key; the
-    # former cluster-node.work_cluster_config_path is not read any more and
-    # an empty path means in-cluster mode, i.e. the wrong cluster).
+    # former cluster-node.work_cluster_config_path is not read any more).
+    # Empty here on purpose: the controller stats the file at startup and
+    # the mirrored tenant kubeconfig only exists after
+    # mirror-vmaas-tenant-kubeconfig, so the plain DH deploy runs the
+    # controller in single-cluster mode (fine for bare-metal instances) and
+    # values/vmaas-services.yaml (enable-vmaas-dh-services) points it at
+    # /opt/launchlayer/admin.conf once the tenant cluster exists.
     tenant-cluster:
-      config_path: /opt/launchlayer/admin.conf
+      config_path: ""
     cluster-node:
       # Each SSH command of the cluster-node join (install script, pre-join
       # script, kubeadm join) runs under this timeout, and an install/pre-join

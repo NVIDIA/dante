@@ -63,7 +63,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := launchlayer.DeployLaunchLayerDHWithTenantNetwork(client, network, false, selection); err != nil {
+	if err := launchlayer.DeployLaunchLayerDHWithTenantNetwork(client, network, launchlayer.NICoSite{Organization: t.conf.NICoOrganization, SiteID: t.conf.NICoSiteID, NodeType: t.conf.NICoNodeType, SitePrefix: t.conf.NICoSitePrefix}, false, selection); err != nil {
 		return r, err
 	}
 	chartRef, version := launchlayer.ResolveChart(selection)

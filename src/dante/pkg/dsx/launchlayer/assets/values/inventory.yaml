@@ -77,7 +77,7 @@ inventory:
           namespace: launchlayer-dh
         nico:
           server_url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
-          org: test-org
+          org: __NICO_ORG__
           api_name: nico
           # LAB DEVIATION, config-driven: this option was turned on for
           # Machine-A-Tron's simulated zero-DPU fleet (which needs NICo's
@@ -93,7 +93,7 @@ inventory:
           # Real ytl-dev1-dh1 site_id (907a2d62-...) is a different, real
           # NICo deployment we don't have. Use our own lab's actual (and
           # only) site, read straight from a live machine list.
-          site_id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+          site_id: "__NICO_SITE_ID__"
           # Real ytl-dev1-dh1 pins a dedicated VPC for the VMaaS inventory
           # service; we have no equivalent VPC set up, so leave empty --
           # auto-picks the site's first VPC (values.yaml's own documented
