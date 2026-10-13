@@ -37,7 +37,13 @@ WSL is not established by this guide.
    Codex CLI on PATH or the CLI bundled with the desktop; no separate CLI install
    is needed when the bundled CLI supports plugins. For a custom installation,
    set `DSX_CODEX_BIN` to the CLI executable and `DSX_CODEX_APP` to the desktop.
-3. On a fresh Linux desktop account, complete any first-run keyring setup in the
+3. On Linux, install the distribution's `bubblewrap` package and follow the
+   [Codex sandbox prerequisites](https://learn.chatgpt.com/docs/sandboxing).
+   Ubuntu 24.04 may also require the distribution's `bwrap-userns-restrict`
+   AppArmor profile. A failure such as `bwrap: setting up uid map: Permission denied`
+   prevents the demo's sandbox checks from running even when model access works.
+   Load the documented profile and rerun the checks with sandboxing enabled.
+4. On a fresh Linux desktop account, complete any first-run keyring setup in the
    graphical session using the presenter's own password. The launcher can finish
    its checks while a desktop keyring dialog still blocks the window; verify the
    actual workspace opens before handing off the computer.

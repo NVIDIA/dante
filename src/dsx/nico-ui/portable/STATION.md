@@ -6,7 +6,9 @@ SPDX-License-Identifier: Apache-2.0
 # Conference station deployment
 
 Re-audit date: 2026-10-13. Fresh HQ and generic client installations passed their
-live checks on Horde against the existing Station. The installer includes a
+live checks on Horde against the existing Station. A subsequent installation on
+the ARM64 HQ Station passed local model, sandbox and desktop picker checks.
+The installer includes a
 local Qwen history correction and a one-command HQ launch; client setup is
 described in [QWEN.md](QWEN.md). Validation history and limits are recorded below.
 
@@ -21,13 +23,14 @@ coexistence rehearsal described below.
 | Portable web UI | Extracted-bundle tests, renewable authentication, REST proxy, terminals, Kubernetes collector, reproducible packaging | Bash, Python 3.10+, deployment URLs and service-account credentials; VM helper/SSH and kubectl when enabled |
 | Codex → Qwen | Stock CLI 0.159.3 completed a read-only shell call and returned the marker from the existing direct endpoint in this re-audit | Compatible Codex desktop and CLI, Qwen runtime/model cache, fresh custom profile, DSX connection |
 | Codex → NVCF → Qwen | Fresh HQ installation, SSH/TLS, streaming, all ten sandbox reads and ten sequential desktop picker answers passed on Station | Stage the runtime/model and gateway; use the local history helper and repeat the desktop rehearsal |
+| Codex running on the existing HQ Station | ARM64 desktop/CLI installation, local NVCF/TLS/streaming, all ten sandbox reads, three model-driven questions and rendered desktop picker | Configure access from the Station itself; verify physical-console login, sequential desktop answers and reboot |
 | All services on the new station | Not exercised on the new hardware | Architecture-compatible desktop, port allocation, GPU/memory allocation, simultaneous-use and reboot rehearsal |
 
-The live checks used development and Horde clients against the existing
-station, not Codex running on that station. The current station is Linux ARM64;
-the standard desktop locations and noninteractive PATH inspected there did not
-contain Codex. Confirm the shipped station's architecture and obtain the matching
-desktop and CLI before relying on a single-computer demonstration.
+The earlier live checks used development and Horde clients against the existing
+Station. The subsequent same-machine installation below adds coverage for Codex
+running on that ARM64 Station. Confirm the shipped station's architecture and
+obtain the matching desktop and CLI before relying on a single-computer
+demonstration.
 
 ## Web UI setup
 
@@ -131,6 +134,43 @@ bash launch-codex.sh /path/to/nvcf.env
 The packaged path still requires SSH even when Codex and the model services are
 on the same station. Configure a working SSH destination for that station and
 verify the account can read the gateway Service and deployment credential source.
+The local installation below used an independently prepared existing-provider
+profile; it does not add an automatic local transport to the packaged NVCF launcher.
+
+### Installation on the HQ Station: 2026-10-13
+
+The official ARM64 desktop package `26.1007.21434`, including Codex CLI
+`0.162.0-alpha.17.2`, was installed on the existing Ubuntu 24.04.4 Station.
+The packaged DSX plugin was installed into a separate Codex profile using
+`DSX_CODEX_BACKEND=existing` and an explicitly selected Station connection.
+
+The external-client HQ configuration could not be reused unchanged: it required
+SSH access back to the same host and tried to bind service ports already occupied
+by the Station's forwards. The local setup instead uses a loopback-only Kubernetes
+gateway forward, the bundled Qwen history helper, existing local DSX endpoints,
+and credential commands that read or renew credentials from their existing
+Station sources. A Station-specific launcher starts the required local services
+and runs the packaged installer and sandbox checks. This launcher and its
+deployment configuration are local installation artifacts, not files in the ZIP.
+The application menu entry is **DSX HQ Station — Qwen via NVCF**.
+
+The first sandbox check failed with `bwrap: setting up uid map: Permission denied`.
+Installing the distribution's Bubblewrap/AppArmor prerequisites and loading the
+documented `bwrap-userns-restrict` profile resolved it; the system-wide
+unprivileged-user-namespace restriction remained enabled. See the
+[official sandbox setup](https://learn.chatgpt.com/docs/sandboxing).
+
+| Check | Observed result |
+| --- | --- |
+| Local NVCF transport | Verified TLS, authenticated model discovery and a streaming Qwen response passed. |
+| Desktop backend sandbox | All ten prepared question inspections passed, including NICo, LaunchLayer quotas and VMaaS. |
+| Model/tool round trips | Tenant, VM inventory and tenant quota questions passed in three fresh CLI sessions; each returned one complete live inspection with no failed commands. |
+| Desktop rendering | The workspace opened with the HQ Station Qwen model and Custom permissions; invoking `$dsx-demo` rendered the question picker with `station` selected. |
+
+The desktop check used a temporary virtual display after first-run setup. The
+physical-console login, a sequential desktop question rehearsal and reboot were
+not tested. The virtual display and test desktop were closed afterward. Raw
+checks, model traces and screenshots were retained as local audit artifacts.
 
 ### Fresh client re-audit: 2026-10-13
 
