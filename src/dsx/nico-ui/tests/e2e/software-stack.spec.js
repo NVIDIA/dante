@@ -59,7 +59,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const marker = kubernetes.locator(".stack-icon").first();
   const initialMarker = await marker.getAttribute("transform");
   await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
-    "LaunchLayer provisions NVKE and VMaaS creates guest VMs on it.",
+    "NVKE provides an API which provisions Kubernetes clusters and calls down into LaunchLayer to provision nodes.",
   );
   const simulation = page.locator('.stack-layer[data-l="0"]');
   await expect(simulation).toContainText("Simulation Infrastructure");
