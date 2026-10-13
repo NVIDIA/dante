@@ -5,6 +5,7 @@ package deploy_k8s
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -167,6 +168,9 @@ func getMicrok8sVersion(client ssh.Client) (string, error) {
 }
 
 // installMicroK8s installs MicroK8s on the remote host
+// microK8sMaxPods is the kubelet --max-pods applied to single-node labs.
+const microK8sMaxPods = 250
+
 func installMicroK8s(client ssh.Client, version string) error {
 	session, err := client.NewSession()
 	if err != nil {
@@ -179,6 +183,18 @@ func installMicroK8s(client ssh.Client, version string) error {
 		sudo snap install microk8s --classic --channel=` + version + `/stable
 		sudo usermod -a -G microk8s $USER
 		sudo microk8s status --wait-ready
+	`
+	// Raise the kubelet pod cap above the upstream default of 110. A
+	// single-node full stack (NICo + Exchange + LaunchLayer + VMaaS)
+	// runs more pods than that; observed live, the LaunchLayer CSC
+	// release stalled with "0/1 nodes are available: 1 Too many pods"
+	// while CPU and memory requests were both well under 60%.
+	installCmd += `
+		if ! grep -q -- '--max-pods=' /var/snap/microk8s/current/args/kubelet; then
+			echo '--max-pods=` + strconv.Itoa(microK8sMaxPods) + `' | sudo tee -a /var/snap/microk8s/current/args/kubelet >/dev/null
+			sudo snap restart microk8s.daemon-kubelite
+			sudo microk8s status --wait-ready
+		fi
 	`
 
 	err = session.Run(installCmd)
