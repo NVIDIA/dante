@@ -64,9 +64,9 @@ def source_files(root, relative):
         yield str(name), content
 
 
-def collect(root):
+def collect(root, roots=ROOTS):
     files = {}
-    pending = list(ROOTS)
+    pending = list(roots)
     visited = set()
     while pending:
         relative = pending.pop()
@@ -78,6 +78,31 @@ def collect(root):
             if name.endswith(".go"):
                 pending.extend(match.decode() for match in IMPORT.findall(content))
     return files
+
+
+def runtime_path(name):
+    return name in {"go.mod", "go.sum"} or name.startswith(("devices/", "pkg/", "internal/"))
+
+
+def refresh_runtime(source, destination, profile):
+    """Refresh device/SDK inputs while preserving the verified profile snapshot."""
+    manifest = json.loads((destination / "manifest.json").read_text())
+    files = {}
+    roots = {"devices/mlx5", "devices/power_reset_controller", "pkg/device", "go.mod", "go.sum"}
+    for entry in manifest["files"]:
+        name, storage = entry["path"], entry["storage"]
+        target = (destination_path(profile, storage.removeprefix("_dpf/"))
+                  if storage.startswith("_dpf/") else destination_path(destination, storage))
+        content = target.read_bytes()
+        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            raise ValueError(f"snapshot checksum mismatch: {name}")
+        if runtime_path(name):
+            if name.startswith("internal/"):
+                roots.add(str(Path(name).parent))
+        else:
+            files[name] = content
+    files.update(collect(source, roots))
+    return files, manifest
 
 
 def storage_name(name):
@@ -107,11 +132,20 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--revision", help="Full source commit of the committed archive being imported")
+    parser.add_argument("--runtime-only", action="store_true",
+                        help="Refresh devices and their runtime dependencies, preserving the current profile inputs")
     args = parser.parse_args()
     if args.revision and not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("--revision must be a full lowercase commit hash")
+    if args.runtime_only and not args.revision:
+        parser.error("--runtime-only requires --revision")
     destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_vm/assets/reference"
-    files = collect(args.source.resolve())
+    profile = destination.parents[2] / "nico_dpf/assets"
+    previous_manifest = {}
+    if args.runtime_only:
+        files, previous_manifest = refresh_runtime(args.source.resolve(), destination, profile)
+    else:
+        files = collect(args.source.resolve())
     entries = [dict(path=name, storage=storage_name(name), sha256=hashlib.sha256(content).hexdigest())
                for name, content in sorted(files.items())]
     inventory = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
@@ -120,7 +154,11 @@ def main():
         "snapshot_sha256": hashlib.sha256(inventory).hexdigest(),
         "files": entries,
     }
-    if args.revision:
+    if args.runtime_only:
+        if "source_revision" in previous_manifest:
+            manifest["source_revision"] = previous_manifest["source_revision"]
+        manifest["runtime_source_revision"] = args.revision
+    elif args.revision:
         manifest["source_revision"] = args.revision
     payloads = {storage_name(name): content for name, content in files.items()}
     payloads["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
@@ -128,7 +166,6 @@ def main():
     old_files = set()
     if previous.exists():
         old_files = {entry["storage"] for entry in json.loads(previous.read_text())["files"]}
-    profile = destination.parents[2] / "nico_dpf/assets"
     targets = {name: destination_path(profile, name.removeprefix("_dpf/"))
                if name.startswith("_dpf/") else
                destination_path(destination, name)

@@ -51,10 +51,13 @@ the recipe, declared external scripts and firmware, Packer arguments and
 binary contents, and any parent image identity. Destroy and uninstall preserve
 this directory unless `remove_vm_dir` is explicitly enabled.
 
-The DPF profile imports committed vmctl revision
-`3e02290b264c34c56db73a82aeca632aeb782750` with native direct uplinks,
+The DPF profile retains its vmctl
+`c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c` source baseline with native direct uplinks,
 stock HBN 3.4.0, the v1 DOCA flavor and unchanged vendor OVS CNI. Its DPU-agent
-container uses official MFT. The legacy non-DPF profile retains its bundled
+container uses official MFT. The VM runtime, embedded native devices and their
+SDK dependencies were refreshed together to
+`942b5e663d9559ff15d722cce1fbdae8a7a054c5`; native device packages rebuild from
+these embedded inputs. The legacy non-DPF profile retains its bundled
 hardware helpers. See [DPF preparation](../Tasks/deploy-nico.md#prepare-nico-dpf)
 for the topology and migration requirements.
 
