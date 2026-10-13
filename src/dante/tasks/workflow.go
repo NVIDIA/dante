@@ -95,6 +95,7 @@ import (
 	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_csc_resources/types"
 	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_dh_resources/types"
 	apply_launch_layer_settings "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_settings/types"
+	create_launch_layer_tenant "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launch_layer_tenant/types"
 	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launchlayer_nats_streams/types"
 	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_operator/types"
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster/types"
@@ -248,6 +249,7 @@ type TasksConfig struct {
 	ApplyCscResources                apply_csc_resources.Config                 `yaml:"apply-csc-resources"`
 	ApplyLaunchLayerDhResources      apply_launch_layer_dh_resources.Config     `yaml:"apply-launch-layer-dh-resources"`
 	ApplyLaunchLayerSettings         apply_launch_layer_settings.Config         `yaml:"apply-launch-layer-settings"`
+	CreateLaunchLayerTenant          create_launch_layer_tenant.Config          `yaml:"create-launch-layer-tenant"`
 	CreateLaunchlayerNatsStreams     create_launchlayer_nats_streams.Config     `yaml:"create-launchlayer-nats-streams"`
 	DeployCnpgOperator               deploy_cnpg_operator.Config                `yaml:"deploy-cnpg-operator"`
 	DeployCnpgSharedCluster          deploy_cnpg_shared_cluster.Config          `yaml:"deploy-cnpg-shared-cluster"`
@@ -401,6 +403,7 @@ type WorkflowResults struct {
 	ApplyCscResources                *apply_csc_resources.Result                 `yaml:"apply-csc-resources"`
 	ApplyLaunchLayerDhResources      *apply_launch_layer_dh_resources.Result     `yaml:"apply-launch-layer-dh-resources"`
 	ApplyLaunchLayerSettings         *apply_launch_layer_settings.Result         `yaml:"apply-launch-layer-settings"`
+	CreateLaunchLayerTenant          *create_launch_layer_tenant.Result          `yaml:"create-launch-layer-tenant"`
 	CreateLaunchlayerNatsStreams     *create_launchlayer_nats_streams.Result     `yaml:"create-launchlayer-nats-streams"`
 	DeployCnpgOperator               *deploy_cnpg_operator.Result                `yaml:"deploy-cnpg-operator"`
 	DeployCnpgSharedCluster          *deploy_cnpg_shared_cluster.Result          `yaml:"deploy-cnpg-shared-cluster"`

@@ -234,7 +234,7 @@ grants.append({"instance_types": [itype], "max_allocated": want})
 print(json.dumps({"max_instance_grant": grants}))
 ' "${DANTE_ORG_ID}" "${DANTE_INSTANCE_TYPE}" "${DANTE_MAX_ALLOCATED}")"
   case "$grant_update" in
-    MISSING) echo "PRECONDITION FAILED: tenant ${DANTE_ORG_ID} does not exist in tenant-mgmt ($tenant_api/v1/tenants); create the tenant first" >&2; exit 1 ;;
+    MISSING) echo "PRECONDITION FAILED: tenant ${DANTE_ORG_ID} does not exist in tenant-mgmt ($tenant_api/v1/tenants); run create-launch-layer-tenant first" >&2; exit 1 ;;
     OK) echo "tenant ${DANTE_ORG_ID} already grants ${DANTE_INSTANCE_TYPE}" ;;
     *)
       echo "tenant ${DANTE_ORG_ID}: granting ${DANTE_INSTANCE_TYPE} (max ${DANTE_MAX_ALLOCATED}): PUT $tenant_api/v1/tenants/${DANTE_ORG_ID} $grant_update"

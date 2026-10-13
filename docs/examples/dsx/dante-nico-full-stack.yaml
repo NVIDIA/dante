@@ -278,6 +278,8 @@ tasks:
   install-vmaas-host-qemu: {}
   create-vmaas-tenant-control-plane: {}
   mirror-vmaas-tenant-kubeconfig: {}
+  create-launch-layer-tenant: {}
+  deploy-vmaas-jump-server: {}
   apply-vmaas-tenant-resources: {}
   install-vmaas-tenant-sdn: {}
   provision-vmaas-tenant-worker: {}
@@ -327,11 +329,13 @@ workflows:
     - fix-nico-vpc-vni-pool
     - validate-launch-layer-csc
     - validate-launch-layer-dh
+    - create-launch-layer-tenant
     - deploy-kamaji
     - install-vmaas-host-qemu
+    - apply-vmaas-tenant-resources
     - create-vmaas-tenant-control-plane
     - mirror-vmaas-tenant-kubeconfig
-    - apply-vmaas-tenant-resources
+    - deploy-vmaas-jump-server
     - install-vmaas-tenant-sdn
     - provision-vmaas-tenant-worker
     - install-vmaas-tenant-virtualization

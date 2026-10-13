@@ -96,6 +96,7 @@ import (
 	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_csc_resources"
 	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_dh_resources"
 	apply_launch_layer_settings "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_settings"
+	create_launch_layer_tenant "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launch_layer_tenant"
 	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launchlayer_nats_streams"
 	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_operator"
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster"
@@ -341,6 +342,8 @@ var (
 		"apply-launch-layer-dh-resources": apply_launch_layer_dh_resources.InitTask,
 		// apply_launch_layer_settings.InitTask located at tasks/launch-layer/apply_launch_layer_settings/lib.go:25:1,
 		"apply-launch-layer-settings": apply_launch_layer_settings.InitTask,
+		// create_launch_layer_tenant.InitTask located at tasks/launch-layer/create_launch_layer_tenant/lib.go:25:1,
+		"create-launch-layer-tenant": create_launch_layer_tenant.InitTask,
 		// create_launchlayer_nats_streams.InitTask located at tasks/launch-layer/create_launchlayer_nats_streams/lib.go:26:1,
 		"create-launchlayer-nats-streams": create_launchlayer_nats_streams.InitTask,
 		// deploy_cnpg_operator.InitTask located at tasks/launch-layer/deploy_cnpg_operator/lib.go:25:1,
