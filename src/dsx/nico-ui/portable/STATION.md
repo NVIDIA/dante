@@ -5,13 +5,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # Conference station deployment
 
-Re-audit date: 2026-10-09, after `8fc5ab3f` (`feat(dsx): package native NVCF
-Codex connections`). This supersedes the earlier audit of the local compatibility
-adapter. The zip now packages native NVCF client setup as well as the web UI and
-DSX plugin. It does **not** install Codex, serve Qwen, or deploy NVCF.
+Re-audit date: 2026-10-12. The installer now includes a local Qwen history
+correction and a one-command HQ launch. The original server template is in use;
+client setup is described in [QWEN.md](QWEN.md). Validation history and limits
+are recorded below.
 
-The client packaging gap is closed. The deployed NVCF gateway still rejects
-native Codex tool requests, so the NVCF demo is not yet ready for a rehearsal.
+The ZIP packages client setup, the web UI and the DSX plugin. It does not install
+Codex, serve Qwen or deploy NVCF. New hardware still needs the deployment and
+coexistence rehearsal described below.
 
 ## Readiness by path
 
@@ -19,7 +20,7 @@ native Codex tool requests, so the NVCF demo is not yet ready for a rehearsal.
 | --- | --- | --- |
 | Portable web UI | Extracted-bundle tests, renewable authentication, REST proxy, terminals, Kubernetes collector, reproducible packaging | Bash, Python 3.10+, deployment URLs and service-account credentials; VM helper/SSH and kubectl when enabled |
 | Codex → Qwen | Stock CLI 0.159.3 completed a read-only shell call and returned the marker from the existing direct endpoint in this re-audit | Compatible Codex desktop and CLI, Qwen runtime/model cache, fresh custom profile, DSX connection |
-| Codex → NVCF → Qwen | Fresh extracted-bundle installation, SSH forwarding, verified TLS, credential lookup, model discovery and a plain streaming reply passed | Native gateway tool compatibility; actual Codex CLI execution currently fails before the first tool runs |
+| Codex → NVCF → Qwen | Fresh HQ installation, SSH/TLS, streaming, all ten sandbox reads and ten sequential desktop picker answers passed on Station | Stage the runtime/model and gateway; use the local history helper and repeat the desktop rehearsal |
 | All services on the new station | Not exercised on the new hardware | Architecture-compatible desktop, port allocation, GPU/memory allocation, simultaneous-use and reboot rehearsal |
 
 The live checks used a development workstation's Codex CLI against the existing
@@ -118,12 +119,12 @@ Follow [NVCF.md](NVCF.md), using a separate `nvcf.env`. Select
 `DSX_CODEX_BACKEND=nvcf`, the destination SSH host, existing deployment state
 directory and registered model. The bundle creates its own Codex home, copies a
 durable credential helper there, discovers the gateway, manages an isolated SSH
-tunnel and passes the CA to stock Codex. It does not filter tools or rewrite model
-requests. The old adapter on port `18436` and guarded backend are no longer used.
+tunnel and verifies the deployment CA. For Qwen, the local history helper
+separates host-created picker events from completed answers before forwarding
+them. It preserves tool definitions and all model output. The older tool-filtering
+adapter and guarded backend remain unused.
 
 ```bash
-bash install-codex-plugin.sh /path/to/nvcf.env
-bash launch-codex.sh /path/to/nvcf.env --check
 bash launch-codex.sh /path/to/nvcf.env
 ```
 
@@ -131,7 +132,44 @@ The packaged path still requires SSH even when Codex and the model services are
 on the same station. Configure a working SSH destination for that station and
 verify the account can read the gateway Service and deployment credential source.
 
-### P1: native Codex tool execution is still blocked by the gateway
+### Desktop re-audit: 2026-10-12
+
+The HQ installer now passes its native streaming and all-ten-question sandbox
+access checks against the Station. Actual desktop tool execution and picker
+delivery succeed; the earlier HTTP 400 failures below were not reproduced.
+
+The initial sequential picker rehearsal exposed a model-history failure: after a
+correct answer, Qwen generated `untrusted_input`, a host-delivered history entry
+that is not an available tool. Codex rejected it and Qwen sometimes repeated its
+answer or looped. Prompt guidance did not resolve this.
+
+An initial server-template workaround separated assistant answers from following
+tool calls and passed ten sequential picker questions plus three repeats. That
+custom template has been removed from the running server and from this installer.
+The original checkpoint template, model/runtime pins, GPU, context, concurrency
+and existing NVCF registration remain in use.
+
+The client-only replacement inserts a separate newline-only assistant history
+item before each matched host input event. It retains the original event, labels,
+tools and arguments. Fifteen prompt-only replays failed nine times; the structural
+client correction passed three direct and three NVCF replays of the failing history.
+The extracted HQ ZIP then passed a full stock-desktop rehearsal through the local
+helper: all ten questions in one task, followed by quota, ingestion and network
+repeats. All 13 complete turns had one answer, one complete live inspection and
+no generated unsupported calls. The quota repeat also passed after automatic
+context compaction. Tenant quotas returned two enabled tenants and grant maxima
+1/1/3/1; VM output distinguished zero deployed instances from one configured type.
+
+The Berlin/generic ZIP uses the same helper and automatic launcher installation.
+Fresh offline installation and relocation are tested; its live rehearsal remains
+pending until the actual Berlin Station and access settings are supplied.
+
+The launcher manages the local helper automatically; coworkers need no server
+patch. Follow [QWEN.md](QWEN.md) and rehearse complete desktop turns after changing
+the model or runtime. Quota and VM inventory reads also require the existing
+Station service tunnel described in [HQ.md](HQ.md).
+
+### Historical P1: gateway rejection observed on 2026-10-09
 
 A fresh profile created by the extracted installer passed its live `--check`.
 Running stock Codex CLI 0.159.3 against that exact profile then exited with code 1
@@ -188,9 +226,10 @@ demo profile. Protocol probe bodies contained only synthetic text and tool data.
 The earlier web-client tests and DANTE build passed in the first audit; those
 components were not changed by the NVCF cleanup.
 
-Actual desktop picker rendering and same-station operation remain unverified.
-The new station's hardware, Codex installation and simultaneous-use rehearsal
-are still required. Installer tests do not establish those outcomes.
+That re-audit did not verify desktop picker rendering or same-station operation.
+The October 12 desktop checks above cover the existing Station through SSH;
+the new station's hardware, Codex installation and simultaneous-use rehearsal
+remain separate checks. Installer tests do not establish those outcomes.
 
 For a new native NVCF LLM route, match the deployed gateway's routing contract,
 authentication and declared `/v1/responses` support. The documented LLM gateway
@@ -205,7 +244,7 @@ See [NVCF LLM Gateway](https://docs.nvidia.com/nvcf/dev/overview/llm-gateway).
 | Portable web UI | `18080` on loopback; check before starting |
 | DANTE Visualizer, if running | Its YAML-configured port, commonly `8888` |
 | Direct Qwen client endpoint | Existing developer client uses `18434`; confirm server-side bind |
-| Native NVCF client tunnel | Default `18435`; use distinct ports for simultaneous profiles. The former adapter port `18436` is no longer needed. |
+| Native NVCF client tunnel | Default `18435`; use distinct ports for simultaneous profiles. The local Qwen history helper uses `18436` by default; both ports are configurable. |
 | NICo REST / token endpoints | Confirm actual local service or tunnel ports; avoid duplicating existing forwards |
 
 The current Qwen container uses host networking and Docker GPU access to all

@@ -59,32 +59,32 @@ file. On upgrades, extract to a fresh directory and reuse your existing env file
 
 ## Install the Codex plugin
 
-With a recent **Codex CLI** installed and `codex` on PATH:
-
-```bash
-bash install-codex-plugin.sh
-```
-
-The installer reads the same **`demo.env`**, including `CODEX_HOME`,
-`DSX_CODEX_BIN`, and `NICO_PYTHON`. For an external config, run
-`bash install-codex-plugin.sh /path/to/demo.env`.
-
-If this computer already has a saved connection, set
-`DSX_CODEX_CONNECTION='station'` (or its name) in **demo.env**. The installer copies
-that profile into this Codex profile and selects it; existing credential sources
-stay in place. On a new computer, use `$nico-connect` once to save a connection.
-
-Then launch the demo:
+With Codex desktop installed, configure **`demo.env`** once and run:
 
 ```bash
 bash launch-codex.sh
 ```
 
+The launcher installs or updates the bundled plugin automatically. It uses a
+compatible CLI on PATH or the CLI bundled with the desktop. No separate plugin
+installation or local-helper command is needed. For an external configuration,
+run `bash launch-codex.sh /path/to/demo.env`. The prepared HQ ZIP uses
+`bash launch-hq.sh` instead and supplies its Station settings.
+
+If this computer already has a saved connection, set
+`DSX_CODEX_CONNECTION='station'` (or its name) in **demo.env**. The installer copies
+that profile into this Codex profile and selects it; existing credential sources
+stay in place. On a new computer, use `$nico-connect` in the regular Codex app
+to save a connection before launching, or use the prepared HQ ZIP.
+
 In the opened demo workspace, use **`$dsx-demo`**. The launcher prepares the ten
 questions and connection selector before the model runs. Displaying the picker
 requires no connection lookup or HTML-generation tool call. It has one **Ask this
 question** action; onboarding and REST follow-up controls have been removed.
-The launch command refreshes saved choices each time. Keep using this workspace
+The launch command refreshes saved choices each time and verifies credential
+renewal and all ten questions’ live reads in the desktop’s Codex sandbox before opening the
+window. Setup enables networking in this demo workspace while retaining
+filesystem restrictions; unrelated workspaces keep their permissions. Keep using this workspace
 for the demo; other workspaces do not have its prepared page reference.
 
 The default workspace is `CODEX_HOME/dsx-demo/workspace`. Set
@@ -99,8 +99,8 @@ profile with SSH forwarding, verified TLS and runtime authentication. Run
 `bash launch-codex.sh /path/to/nvcf.env --check` to verify the connection.
 
 Keep the extracted bundle for these launchers. The installed plugin, saved profile,
-and prepared workspace remain usable independently. Rerun the installer from a
-newer zip to update, then launch again. `bash launch-codex.sh --prepare-only`
+and prepared workspace remain usable independently. Run the launcher from a
+newer zip to update automatically. `bash launch-codex.sh --prepare-only`
 refreshes the picker without opening a window.
 
 ## Build a fresh zip

@@ -13,7 +13,7 @@ need to install Codex on their own computers. In both plans, Codex uses
 | | Plan A — DGX Station at Berlin | Plan B — DGX Station at HQ |
 | --- | --- | --- |
 | Web UI | Install from the ZIP on the Station or a connected host. | Open the organizer's hosted URL over NVIDIA VPN. |
-| Codex | Install desktop, CLI, plugin, and Station configuration on the presentation computer. | Same client installation, using the prepared HQ configuration. |
+| Codex | Install desktop and supply Station settings; the launcher installs the plugin. | Same client installation, using the prepared HQ configuration. |
 | Backend | Confirm the new Station's DSX, NVCF, Qwen, and access settings when it arrives. | Reuse the existing HQ services. |
 
 The ZIP installs the web UI and Codex integration. The Station must already have
@@ -33,25 +33,14 @@ WSL is not established by this guide.
    On Linux, follow the [Linux installation guide](https://learn.chatgpt.com/docs/linux/linux-app)
    for the computer's architecture. Set `DSX_CODEX_APP` in the demo env file if the
    app is installed outside the launcher's standard locations.
-2. Install the CLI using the [official Codex CLI installation guide](https://learn.chatgpt.com/docs/codex/cli).
-   If Node.js/npm is already installed, the installation command is:
+2. Install Python 3.10+, Bash, and OpenSSH if absent. The launcher uses a compatible
+   Codex CLI on PATH or the CLI bundled with the desktop; no separate CLI install
+   is needed when the bundled CLI supports plugins. For a custom installation,
+   set `DSX_CODEX_BIN` to the CLI executable and `DSX_CODEX_APP` to the desktop.
 
-   ```bash
-   npm install -g @openai/codex
-   ```
-
-3. In Terminal, verify the prerequisites:
-
-   ```bash
-   python3 --version
-   ssh -V
-   codex --version
-   codex plugin marketplace --help
-   ```
-
-The desktop and CLI are separate requirements. Set `DSX_CODEX_BIN` to the CLI's
-absolute path if it is not on PATH. The NVCF launcher creates a separate Codex
-profile and reads inference credentials from the Station over SSH.
+The NVCF launcher creates a separate Codex profile, reads inference credentials
+from the Station over SSH, and starts the local Qwen compatibility helper itself.
+There is no pip install, helper command, or Qwen server patch.
 
 ## Plan A — DGX Station at Berlin
 
@@ -62,14 +51,15 @@ cp demo.env.example berlin-codex.env
 nano demo.env
 nano berlin-codex.env
 bash run.sh --check
-bash install-codex-plugin.sh berlin-codex.env
-bash launch-codex.sh berlin-codex.env --check
 bash launch-codex.sh berlin-codex.env
 bash run.sh
 ```
 
 The Berlin Station is not yet available. Fill the following handoff fields from
 that machine when it is configured; HQ addresses and paths are not Berlin defaults.
+The generic ZIP includes the same automatic plugin installation, local helper,
+model check, and ten-question service checks as the HQ ZIP. Its live Berlin
+rehearsal must wait for the actual machine and connection settings.
 
 | Handoff field | Required value |
 | --- | --- |
@@ -150,17 +140,18 @@ that machine when it is configured; HQ addresses and paths are not Berlin defaul
    `DSX_CODEX_CONNECTION='berlin'` and `DSX_CODEX_CONNECTIONS_FILE` to its local
    file. The registry's credential helpers and service tunnels must work on this
    computer; copying a developer's registry alone does not install them.
-4. Install and validate:
+4. Run the single Codex entry point. It installs or updates the plugin, starts the
+   local helper and model tunnel, checks streaming inference and all ten live
+   inspections, and opens the desktop:
 
    ```bash
-   bash install-codex-plugin.sh berlin-codex.env
-   bash launch-codex.sh berlin-codex.env --check
    bash launch-codex.sh berlin-codex.env
    ```
 
-5. If no DSX connection was supplied, use `$nico-connect` once in the opened
-   Codex workspace with the Berlin access details. Close and relaunch the demo
-   window to refresh the picker after connection setup.
+5. A working saved DSX connection is required before demo launch. If the organizer
+   has not supplied one, use `$nico-connect` in the regular Codex app first, then
+   set the connection name and registry in `berlin-codex.env` and rerun the launcher.
+   Launch stops if credentials or live reads fail.
 6. Start a new task in the opened workspace, enter **`$dsx-demo`**, and select a
    question for Berlin. Confirm the model is **Qwen via NVCF — Berlin**, the
    selected connection is Berlin, and the answer includes a successful live
@@ -171,8 +162,6 @@ that machine when it is configured; HQ addresses and paths are not Berlin defaul
 ```bash
 unzip ~/Downloads/dsx-demo-hq.zip -d ~/Documents/dsx-hq
 cd ~/Documents/dsx-hq/dsx-demo
-bash setup-hq.sh
-bash launch-hq.sh --check
 bash launch-hq.sh
 ```
 
@@ -183,7 +172,7 @@ deployment settings; use the prepared HQ handoff to avoid manual configuration.
 1. Connect to **NVIDIA VPN**.
 2. Open the organizer's **hosted web UI URL**. No local web server installation
    is needed for Plan B.
-3. Install Codex desktop, CLI, Python, and OpenSSH using the instructions above.
+3. Install Codex desktop, Python, and OpenSSH using the instructions above.
 4. Extract the prepared HQ ZIP under a convenient directory such as
    `~/Documents`. Follow its **HQ.md** for the exact SSH check, setup, and launch
    commands. SSH access must be granted to the presenter; VPN access alone does
@@ -194,10 +183,16 @@ deployment settings; use the prepared HQ handoff to avoid manual configuration.
 
 ## Rehearse before handing off
 
-`launch-codex.sh --check` verifies SSH, TLS, model discovery, and a plain streaming
-answer. Then open the desktop, display `$dsx-demo`, and run an inventory question
+Every launch establishes the configured tunnels and verifies all ten prepared
+question inspections using the installed plugin inside the desktop’s Codex sandbox.
+Checks cover NICo credential renewal and inventory, LaunchLayer tenant quotas,
+and VMaaS collections; a working NICo connection alone is insufficient. Setup enables network access only for the generated demo
+workspace, preserving filesystem restrictions. A failed check stops before the
+desktop opens. Every NVCF launch also verifies a streaming answer; `--check` stops before opening Codex.
+
+In the demo workspace use its configured **Custom** permissions; an older task
+can retain a previously selected preset. Then display `$dsx-demo` and run an inventory question
 against the selected Station to rehearse the full presentation flow.
 
 Keep the extracted directory for repeat launches. On an update, extract to a
-fresh directory, preserve the selected configuration, reinstall, and rehearse
-again. The plugin and NVCF profile persist separately from the ZIP.
+fresh directory, preserve the selected configuration, and run the same launcher again. The plugin and NVCF profile persist separately from the ZIP.

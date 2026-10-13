@@ -8,8 +8,6 @@ SPDX-License-Identifier: Apache-2.0
 ```bash
 unzip ~/Downloads/dsx-demo-hq.zip -d ~/Documents/dsx-hq
 cd ~/Documents/dsx-hq/dsx-demo
-bash setup-hq.sh
-bash launch-hq.sh --check
 bash launch-hq.sh
 ```
 
@@ -19,19 +17,28 @@ connects it to the existing Station through SSH. The organizer supplies
 `hq.env` and `hq-profile-template.json` inside the ZIP. Credential values remain
 on the Station.
 
+The launcher performs setup and updates automatically, including the local
+[Qwen picker correction](QWEN.md). No server patch or separate helper command is
+required. Use `bash launch-hq.sh --check` for setup and checks without opening Codex.
+
 ## Install once
 
-1. Install the desktop application, Codex CLI, Python 3.10+, Bash, and OpenSSH
-   using [SETUP.md](SETUP.md). The CLI must support `codex plugin marketplace`.
+1. Install the desktop application, Python 3.10+, Bash, and OpenSSH using
+   [SETUP.md](SETUP.md). Setup uses a compatible CLI on PATH or the CLI bundled
+   with the desktop in a standard installation location.
 2. Arrange SSH key access with the Station administrator. Use the destination
    in `DSX_CODEX_NVCF_SSH_HOST` in `hq.env`. Connect once to verify its host key,
    then confirm `ssh -o BatchMode=yes YOUR_STATION_DESTINATION true` succeeds
    without a password prompt. Load a passphrase-protected key into your SSH agent.
-3. Download the organizer's HQ ZIP, then run the commands above. Setup installs
+3. Download and extract the organizer's HQ ZIP, then run `bash launch-hq.sh`. It installs
    the bundled DSX plugin, generates connection references using paths on your
    computer, and prepares the question picker in a separate Codex profile.
-4. `--check` verifies NICo authentication and site inventory, NVCF TLS and model
-   discovery, and a streaming response from the configured model.
+4. Every launch verifies all ten prepared question inspections inside the
+   desktop’s Codex sandbox before opening a window, including NICo credential
+   renewal, LaunchLayer quotas and VMaaS. Each service tunnel hop must be available.
+   Every launch also verifies a streaming model response; `--check` stops before opening the desktop.
+   Setup enables network access for the generated demo workspace and keeps its
+   filesystem restrictions.
 
 In the opened demo workspace, confirm the organizer's Qwen/NVCF model is selected,
 enter **`$dsx-demo`**, and press Enter. Select **station**, choose a question,
@@ -46,8 +53,9 @@ bash launch-hq.sh
 ```
 
 Keep VPN and SSH access available. Use this launcher to establish both the
-model and DSX service connections. Keep the extracted folder; rerun `setup-hq.sh`
-if you move it so the credential-helper paths are refreshed.
+model and DSX service connections. The equivalent direct command,
+`bash launch-codex.sh hq.env`, runs the same transport and sandbox checks. Keep the extracted folder. The HQ launcher refreshes installation and credential-helper paths
+on every launch, including after moving the folder or extracting an updated ZIP.
 
 After closing the demo window, stop its tunnels:
 
@@ -90,6 +98,8 @@ DSX_CODEX_NVCF_REMOTE_STATE='/opt/demo/nvcf-state'
 DSX_CODEX_NVCF_MODEL='your-registered-model-id'
 DSX_CODEX_NVCF_DISPLAY_NAME='Qwen via NVCF — HQ'
 DSX_CODEX_NVCF_LOCAL_PORT=18435
+DSX_CODEX_NVCF_HISTORY_COMPAT=1
+DSX_CODEX_NVCF_COMPAT_PORT=18436
 DSX_CODEX_NVCF_CONTEXT_WINDOW=65536
 DSX_CODEX_NVCF_NAMESPACE='dante-nvcf-stack'
 DSX_CODEX_NVCF_SERVICE='llm-api-gateway'
@@ -99,6 +109,7 @@ DSX_CODEX_CONNECTION='station'
 DSX_CODEX_CONNECTIONS_FILE='./hq-connections.json'
 DSX_CODEX_HQ_AUTH_CONFIG='/opt/demo/console/dante.yaml'
 DSX_CODEX_HQ_TOKEN_URL='http://127.0.0.1:28082/realms/nico/protocol/openid-connect/token'
+DSX_CODEX_HQ_SERVICE_UNIT='dsx-launchlayer-tunnel.service'
 NICO_PYTHON='python3'
 ```
 
@@ -109,11 +120,18 @@ All NVCF options are documented in [NVCF.md](NVCF.md).
 | --- | --- |
 | `DSX_CODEX_HQ_AUTH_CONFIG` | Absolute YAML path on the Station. Its `global.visualizer.nico_ui.development_auth` must contain the existing `client_id` and `client_secret`. |
 | `DSX_CODEX_HQ_TOKEN_URL` | Token endpoint reachable from the Station; HTTPS or HTTP on loopback. |
+| `DSX_CODEX_HQ_SERVICE_UNIT` | Existing Station systemd user service maintaining the Station-to-VM LaunchLayer/VMaaS forwards. Each launch starts it and verifies it is active before opening local tunnels. Empty only when the organizer provides another persistent service-access mechanism. |
 
 The Station's Python 3 needs PyYAML to read its existing development-auth config.
 The presenter needs permission to read that source and the NVCF credential
 source over SSH. The token helper emits only the short-lived bearer; it does
 not copy the client secret locally or include it in error output.
+
+The organizer must provision the configured user service on the Station, using
+its existing VM access and dynamic service-address discovery. Enable restart on
+failure and startup after reboot. A missing or failed unit stops the launcher
+with its exact name; successful local port binding alone does not prove that the
+Station-to-VM hop works. The sandbox checks then verify the complete API path.
 
 This handoff uses the following existing Station port layout:
 

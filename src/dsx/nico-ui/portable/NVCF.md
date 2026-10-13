@@ -7,9 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 The installer can open a separate Codex desktop using an existing NVCF deployment
 and its registered model, including Qwen. Normal Codex and direct-model instances
-remain available. The path is **stock Codex → NVCF → the configured model**.
-The Python helper prepares connectivity and credentials before launch; it never
-proxies model requests, changes tool definitions, or rewrites responses.
+remain available. Qwen uses **stock Codex → local history helper → NVCF → Qwen**.
+Other model IDs use the direct NVCF path by default. The optional helper corrects
+a picker history boundary; it preserves tool definitions and response bytes.
+No model-server configuration change is required. See [QWEN.md](QWEN.md).
 
 ## Configure and install
 
@@ -30,18 +31,25 @@ picker with saved service access, also set `DSX_CODEX_CONNECTION` and, if needed
 credentials and NVCF inference credentials are separate.
 
 ```bash
-bash install-codex-plugin.sh /path/to/nvcf.env
-bash launch-codex.sh /path/to/nvcf.env --check
 bash launch-codex.sh /path/to/nvcf.env
 ```
 
 Installation and `--prepare-only` save configuration and prepare the picker
-without contacting the station. Launch discovers the gateway and checks TLS,
-authentication and model discovery. `--check` additionally verifies a complete
-streaming `/v1/responses` answer without opening a desktop window. This checks
+without contacting the station. Setup enables network access only in the generated
+demo workspace, while retaining workspace filesystem restrictions and approval
+settings. Every launch discovers the gateway, checks TLS, authentication and model
+discovery, then runs all ten prepared question inspections inside the desktop’s
+own Codex sandbox. NICo inventory, LaunchLayer tenant quotas, and VMaaS reads
+must all succeed before the desktop opens. Failed checks name the question, service
+and original read failure. Every launch also verifies a complete streaming
+`/v1/responses` answer; `--check` stops before opening a desktop window. This checks
 connectivity, not compatibility with every Codex tool or input type. Use the
 desktop to test the NVCF team's native protocol support; backend errors are
 returned unchanged and no tools are disabled to accommodate them.
+The inference check distinguishes an interrupted or incomplete stream, an
+unexpected tool call, and a completed response missing the probe text, without
+printing the response body. A passing check does not qualify the sequential
+picker flow; see the [desktop re-audit](STATION.md#desktop-re-audit-2026-10-12).
 
 The computer needs Codex desktop, a Codex CLI with plugin support, Python 3.10+,
 Bash and OpenSSH. SSH authentication and host-key trust must already work without
@@ -50,6 +58,9 @@ access to the gateway Service, and Python 3 must be able to read the credential
 file. The deployment must already expose HTTPS `/v1/models` and `/v1/responses`,
 allow the chosen API key, and route the selected model to a ready server. This
 installer does not deploy, upgrade or patch NVCF or the model server.
+
+Qwen's local compatibility helper is installed and started automatically.
+`DSX_CODEX_NVCF_HISTORY_COMPAT=0` keeps the direct connection for diagnostics.
 
 ## Connection settings
 
@@ -62,6 +73,8 @@ installer does not deploy, upgrade or patch NVCF or the model server.
 | `DSX_CODEX_NVCF_MODEL` | Required | Exact model ID advertised by NVCF. |
 | `DSX_CODEX_NVCF_DISPLAY_NAME` | `<model ID> via NVCF` | Model-picker label. |
 | `DSX_CODEX_NVCF_LOCAL_PORT` | `18435` | Local forwarding port, bound only to `127.0.0.1`; range 1024–65535. |
+| `DSX_CODEX_NVCF_HISTORY_COMPAT` | `auto` | Enable the local history correction for model IDs containing `qwen`; `1` forces it on, `0` uses the direct path. |
+| `DSX_CODEX_NVCF_COMPAT_PORT` | `18436` | Loopback helper port, distinct from the SSH forwarding port; use a separate port for each simultaneous profile. |
 | `DSX_CODEX_NVCF_CONTEXT_WINDOW` | `65536` | Codex's context budget; must match the model server's supported capacity, minimum 4096. |
 | `DSX_CODEX_NVCF_NAMESPACE` | `dante-nvcf-stack` | Kubernetes namespace containing the gateway. |
 | `DSX_CODEX_NVCF_SERVICE` | `llm-api-gateway` | Gateway Service with a ClusterIP. |
@@ -78,7 +91,9 @@ installer does not deploy, upgrade or patch NVCF or the model server.
 - **TLS:** the helper copies the public deployment CA over SSH. Codex receives
   `CODEX_CA_CERTIFICATE` for this process only and connects to
   `https://127.0.0.1:<local port>/v1`. Certificate and hostname verification remain
-  enabled. The gateway certificate must cover `127.0.0.1` for this transport.
+  enabled. With history compatibility active, Codex connects over local loopback
+  HTTP to the helper, which verifies TLS on the gateway connection. The gateway
+  certificate must cover `127.0.0.1` for this transport.
 - **Authentication:** Codex's native provider-auth command reads the existing
   `api_key` from the station over SSH at runtime. The API key is not written to the
   profile, logs, repository or ZIP. Saved configuration contains only source
@@ -94,13 +109,15 @@ Invalid TOML or a provider field that should be a table is rejected before the
 configuration, helper or model catalog is changed. The TOML editor is bundled;
 no pip installation is needed on the destination.
 
-Close the NVCF window, then stop only its tunnel with:
+Close the NVCF window, then stop its local helper and tunnels with:
 
 ```bash
 bash launch-codex.sh /path/to/nvcf.env --stop-tunnel
 ```
 
-If the check succeeds but a desktop request fails, preserve the native NVCF error
-for the gateway team. A DSX reader's network or credential failure is a separate
-service-access issue; the desktop may require its normal approval for network
-access even while inference through NVCF works.
+A native NVCF protocol error remains a gateway issue. A sandbox, credential or
+NICo failure stops launch with a service-access error instead of opening a demo
+that cannot read live data. Existing conversations can retain old permission
+choices: use **Custom** permissions (the generated workspace configuration) in
+the demo window, rather than overriding it with another preset. No full-filesystem
+access setting is required.

@@ -56,7 +56,7 @@ def package(output, hq_config=None):
         if path.is_file():
             files["web/" + relative.as_posix()] = path.read_bytes()
     for name in ("run.sh", "demo-env.sh", "server.py", "kubernetes.py", "terminal.py", "pty_child.py", "README.md", "SETUP.md", "HQ.md", "CONFIGURATION.md", "STATION.md", "demo.env.example",
-                 "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh", "codex_nvcf.py", "NVCF.md"):
+                 "install-codex-plugin.sh", "install-codex-plugin.py", "launch-codex.sh", "codex_nvcf.py", "codex_demo_access.py", "codex_nvcf_compat.py", "QWEN.md", "NVCF.md"):
         files[name] = (ui / "portable" / name).read_bytes()
     # Always generate the editable file from the public template, never a local
     # deployment's demo.env with credentials.
@@ -103,7 +103,7 @@ def package(output, hq_config=None):
     print("Web runtime: Bash + Python 3.10+, OpenSSH for remote hosts, and kubectl where Kubernetes collection runs. Plugin installation also needs the Codex CLI.")
     print("No DANTE or deployment credentials included.")
     if hq_config is not None:
-        print("HQ settings included; run bash setup-hq.sh in the extracted bundle.")
+        print("HQ settings included; run bash launch-hq.sh to install, check and open the demo.")
 
 
 if __name__ == "__main__":

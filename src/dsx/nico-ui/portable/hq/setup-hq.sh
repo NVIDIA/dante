@@ -8,4 +8,4 @@ source "$bundle_dir/demo-env.sh"
 load_demo_env "$bundle_dir/hq.env"
 "${NICO_PYTHON:-python3}" "$bundle_dir/prepare-hq.py"
 bash "$bundle_dir/install-codex-plugin.sh" "$bundle_dir/hq.env"
-printf '%s\n' 'Next: bash launch-hq.sh --check, then bash launch-hq.sh.'
+printf '%s\n' 'HQ demo installation ready.'

@@ -7,12 +7,13 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from dsx_inspect import Inspector, health_summary
 from nico_read import ReadError
+from dsx_service_read import ServiceReader
 
 
 class Fixture:
@@ -42,6 +43,25 @@ def machine(i, **extra):
 class InspectionTests(unittest.TestCase):
     def run_topic(self, fixture, topic, **kwargs):
         return Inspector(fixture, "test", **kwargs).run(topic)
+
+    def test_service_errors_survive_the_real_reader_and_inspection_layers(self):
+        profile = {"base_url": "http://127.0.0.1:12345", "scope": "deployment", "auth": {"type": "none"}}
+        for topic in ("quotas", "vms"):
+            for error in ("Network request failed; response details withheld", "HTTP 403", "HTTP 503"):
+                with self.subTest(topic=topic, error=error), patch("dsx_service_read.http_get", side_effect=ReadError(error)):
+                    report = self.run_topic(Fixture(), topic, service_factory=lambda product, service:
+                                            ServiceReader(product, "test", service, profile))
+                self.assertFalse(report["complete"])
+                failed = [c for c in report["coverage"] if c["source"] != "nico"]
+                self.assertTrue(failed)
+                self.assertTrue(all(c["error"] == error and c["collectedRows"] == 0 for c in failed))
+
+    def test_missing_error_data_does_not_overwrite_the_original_failure(self):
+        reader = Mock()
+        reader.read.return_value = {"complete": False, "scope": "deployment", "error": "HTTP 401"}
+        report = self.run_topic(Fixture(), "quotas", service_factory=lambda *_: reader)
+        self.assertEqual(report["coverage"][-1]["error"], "HTTP 401")
+        self.assertEqual(report["data"]["tenants"]["rows"], [])
 
     def test_counts_and_alerts_include_rows_beyond_sample_and_reuse_reads(self):
         rows = [machine(i) for i in range(35)]
@@ -110,6 +130,15 @@ class InspectionTests(unittest.TestCase):
         selected = self.run_topic(fixture, "bringup")["data"]["selected"]
         self.assertEqual(selected["recordedErrorTransitions"], 2)
         self.assertEqual(selected["health"]["machinesWithAlerts"], 0)
+        self.assertEqual(selected["health"]["scope"], "selected machine only")
+        self.assertEqual(selected["health"]["machineId"], "machine-1")
+
+    def test_selected_health_summary_preserves_missing_evidence_and_unknown_freshness(self):
+        for health, expected in ((None, "Selected machine health is unavailable."),
+                                 ({"alerts": []}, "Selected machine reports 0 health alerts. No observation timestamp is reported, so health freshness is unknown.")):
+            with self.subTest(health=health):
+                selected = self.run_topic(Fixture(machine=[machine(1, health=health)]), "bringup")["data"]["selected"]
+                self.assertEqual(selected["health"]["summary"], expected)
 
     def test_tenant_identity_is_not_account_id_and_unallocated_accounts_survive(self):
         fixture = Fixture(**{"tenant/account": [{"id": "account-a", "tenantId": "tenant-a", "tenantOrg": "OrgA"},
@@ -209,6 +238,27 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(vms[0]["conditions"][0]["reason"], "ImageMissing")
         self.assertEqual(vms[0]["instance_id"], "vm-1")
         self.assertEqual(vms[0]["phase"], "PENDING")
+
+    def test_service_reports_do_not_inherit_nico_organization_or_query_sites(self):
+        def service(product, name):
+            reader = Mock()
+            reader.read.return_value = {"data": [], "complete": True, "scope": "deployment"}
+            return reader
+        for topic in ("vms", "quotas"):
+            with self.subTest(topic=topic):
+                fixture = Fixture()
+                fixture.rest = Mock(side_effect=ReadError("NICo is unavailable"))
+                fixture.observation = lambda: {"observedAt": "2026-10-12T00:00:00Z",
+                    "target": {"organization": "unrelated-provider"},
+                    "presentation": {"site_hardware": {"site-a": "unrelated hardware"}}}
+                report = self.run_topic(fixture, topic, site="unrelated-site", service_factory=service)
+                self.assertTrue(report["complete"])
+                fixture.rest.assert_not_called()
+                self.assertNotIn("sites", report)
+                self.assertNotIn("presentation", report["observation"])
+                self.assertNotIn("organization", report["observation"]["target"])
+                self.assertTrue(all(s["scope"] == "deployment" for s in report["observation"]["target"]["services"]))
+                self.assertTrue(all(c["source"] != "nico" for c in report["coverage"]))
 
     def test_named_site_resolves_once_and_ambiguous_name_is_rejected(self):
         fixture = Fixture(machine=[machine(1)])
