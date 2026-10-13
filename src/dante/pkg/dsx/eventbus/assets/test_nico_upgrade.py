@@ -81,6 +81,13 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(values, before)
         self.assertEqual(upgrade.merge_values(merged, "eventbus-config", "eventbus-secret"), merged)
 
+    def test_carries_live_site_toml_only_when_present(self):
+        toml = '[dpf.deployments.bf3]\nbfb_url = "http://nico-pxe/disk.bfb"\nsite_fabric_prefixes = ["10.124.0.0/24"]\n'
+        merged = upgrade.merge_values({}, "config", "secret", toml)
+        self.assertEqual(merged["nico-api"]["siteConfig"], {"nicoApiSiteConfig": toml})
+        self.assertNotIn("siteConfig", upgrade.merge_values({}, "config", "secret", "  \n")["nico-api"])
+        self.assertNotIn("siteConfig", upgrade.merge_values({}, "config", "secret")["nico-api"])
+
     def test_rejects_ambiguous_environment(self):
         for env in ({}, {"name": "bad"}, [{"value": "bad"}], [{"name": "X"}, {"name": "X"}]):
             with self.subTest(env=env), self.assertRaises(upgrade.GuardError):

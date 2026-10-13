@@ -61,7 +61,11 @@ def snapshot(manifests, deployments, release, namespace, revision):
     return result
 
 
-def merge_values(values, config, secret):
+def merge_values(values, config, secret, site_toml=None):
+    """Overlay for helm upgrade --reuse-values: the event-bus environment plus,
+    when the live ConfigMap still has one, the NICo site TOML the labs edit after
+    Helm (DPF bfb_url, site_fabric_prefixes); re-rendering it from the stored
+    value would silently discard those edits."""
     if not isinstance(values, dict):
         raise GuardError("Helm values must be a mapping")
     api = values.get("nico-api")
@@ -91,7 +95,10 @@ def merge_values(values, config, secret):
         seen.add(name)
         merged.append(copy.deepcopy(managed.get(name, entry)))
     merged.extend(copy.deepcopy(entry) for name, entry in managed.items() if name not in seen)
-    return {"nico-api": {"dsxExchangeEventBusConfig": config, "extraEnv": merged}}
+    overlay = {"nico-api": {"dsxExchangeEventBusConfig": config, "extraEnv": merged}}
+    if isinstance(site_toml, str) and site_toml.strip():
+        overlay["nico-api"]["siteConfig"] = {"nicoApiSiteConfig": site_toml}
+    return overlay
 
 
 def render(manifests, state, lookup):
@@ -128,7 +135,9 @@ def main():
         deployments = read_json(["microk8s", "kubectl", "-n", namespace, "get", "deployments", "-o", "json"])["items"]
         state = snapshot(manifests, deployments, release, namespace, revision)
         (work / "strategies.json").write_text(json.dumps(state))
-        values = merge_values(json.loads((work / "values.json").read_text()) or {}, os.environ["DANTE_WIRE_CONFIG"], os.environ["DANTE_NICO_EVENT_BUS_SECRET_NAME"])
+        site_file = work / "site.toml"
+        site_toml = site_file.read_text() if site_file.exists() else ""
+        values = merge_values(json.loads((work / "values.json").read_text()) or {}, os.environ["DANTE_WIRE_CONFIG"], os.environ["DANTE_NICO_EVENT_BUS_SECRET_NAME"], site_toml)
         (work / "overlay.json").write_text(json.dumps(values))
     elif mode == "render":
         state = json.loads((work / "strategies.json").read_text())
