@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/vm/internal/clients/passt"
+	"path/filepath"
 	"strings"
 
 	"github.com/nvidia/dante/src/vm/internal/action"
@@ -24,6 +26,9 @@ func (c *Live) Stop(ctx context.Context, target Target) error {
 		return &WaitError{Mode: "graceful", PIDFile: target.Runtime.PIDFile, Cause: err}
 	}
 	logging.Debug(ctx, "graceful QEMU stop completed", "machine", target.Name, "machine_id", target.ID, "pid_file", target.Runtime.PIDFile)
+	if c.Egress != nil {
+		return c.Egress.Stop(ctx, filepath.Dir(target.Runtime.QMPPath))
+	}
 	return nil
 }
 
@@ -38,6 +43,9 @@ func (c *Live) Kill(ctx context.Context, target Target) error {
 		return &WaitError{Mode: "forced", PIDFile: target.Runtime.PIDFile, Cause: err}
 	}
 	logging.Debug(ctx, "forced QEMU stop completed", "machine", target.Name, "machine_id", target.ID, "pid_file", target.Runtime.PIDFile)
+	if c.Egress != nil {
+		return c.Egress.Stop(ctx, filepath.Dir(target.Runtime.QMPPath))
+	}
 	return nil
 }
 
@@ -125,6 +133,17 @@ func (c *Live) PublishPort(ctx context.Context, target Target, forward PortForwa
 	if err := c.validateSavedProcessIdentity(ctx, target.Runtime); err != nil {
 		return err
 	}
+	if c.Egress != nil {
+		directory := filepath.Dir(target.Runtime.QMPPath)
+		managed, err := c.Egress.Managed(directory)
+		if err != nil {
+			return err
+		}
+		if managed {
+			return c.Egress.Update(ctx, directory, passtForward(forward), true)
+		}
+	}
+
 	command := fmt.Sprintf("hostfwd_add egress %s:%s:%d-:%d", forward.Protocol, forward.ListenAddress, forward.HostPort, forward.GuestPort)
 	output, err := action.DoValue(ctx, DescribeOperation(OperationPublishPort), func() (string, error) {
 		return c.monitor().HumanMonitorCommand(ctx, target.Runtime.QMPPath, command)
@@ -142,6 +161,17 @@ func (c *Live) UnpublishPort(ctx context.Context, target Target, forward PortFor
 	if err := c.validateSavedProcessIdentity(ctx, target.Runtime); err != nil {
 		return err
 	}
+	if c.Egress != nil {
+		directory := filepath.Dir(target.Runtime.QMPPath)
+		managed, err := c.Egress.Managed(directory)
+		if err != nil {
+			return err
+		}
+		if managed {
+			return c.Egress.Update(ctx, directory, passtForward(forward), false)
+		}
+	}
+
 	command := fmt.Sprintf("hostfwd_remove egress %s:%s:%d", forward.Protocol, forward.ListenAddress, forward.HostPort)
 	output, err := action.DoValue(ctx, DescribeOperation(OperationUnpublishPort), func() (string, error) {
 		return c.monitor().HumanMonitorCommand(ctx, target.Runtime.QMPPath, command)
@@ -152,6 +182,33 @@ func (c *Live) UnpublishPort(ctx context.Context, target Target, forward PortFor
 	normalized := strings.ToLower(strings.TrimSpace(output))
 	if normalized != "" && !strings.Contains(normalized, "removed") {
 		return &ForwardError{Operation: "unpublish", Forward: forward, Output: strings.TrimSpace(output), Cause: errors.New("QEMU rejected port publication removal")}
+	}
+	return nil
+}
+
+func passtForward(f PortForward) passt.Forward {
+	return passt.Forward{Protocol: f.Protocol, ListenAddress: f.ListenAddress, HostPort: f.HostPort, GuestPort: f.GuestPort}
+}
+
+// ReconcileTransport never revives networking for a dead or replaced VM.
+func (c *Live) ReconcileTransport(ctx context.Context, target Target) error {
+	if !runtimeProcessIdentityComplete(target.Runtime) {
+		return &ControlError{Operation: "recover external network", Socket: target.Runtime.QMPPath, Cause: errors.New("saved QEMU process identity is incomplete")}
+	}
+	observed, alive, err := c.observeRuntimeProcess(target.Runtime)
+	if err != nil {
+		return err
+	}
+	if !alive {
+		return nil
+	}
+	if !runtimeProcessIdentityMatches(target.Runtime, observed) {
+		return processIdentityError(target.Runtime, observed)
+	}
+	if transport, ok := c.Egress.(interface {
+		Ensure(context.Context, string) error
+	}); ok {
+		return transport.Ensure(ctx, filepath.Dir(target.Runtime.QMPPath))
 	}
 	return nil
 }

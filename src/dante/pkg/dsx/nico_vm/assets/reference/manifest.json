@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "002347cb490859bff945c76d47d44194b74a4f1b1159414eb550235e9a345fb4",
+  "snapshot_sha256": "fc5f64dec671af203b9ab5e0efc9d6112d042dc01f60b4b87f4480af20c9635f",
   "files": [
     {
       "path": "LICENSE",
@@ -15,7 +15,7 @@
     {
       "path": "devices/mlx5/cmd/mlx5-control/main.go",
       "storage": "devices/mlx5/cmd/mlx5-control/main.go.txt",
-      "sha256": "37a986d11d281d917d9b5ca09296aa1ceae50ea9d7d3e74c97e59b652f9db00c"
+      "sha256": "66e356490b6aff32ac352b5f5845e40019143a4ba56b7d287cc84530e4034800"
     },
     {
       "path": "devices/mlx5/cmd/mlx5-device-uefi/.gitignore",
@@ -63,9 +63,14 @@
       "sha256": "d3031a402f2694a0e255f0d01152129a6dfec0e323e42c6536a4da7b947365db"
     },
     {
+      "path": "devices/mlx5/control/boot.go",
+      "storage": "devices/mlx5/control/boot.go.txt",
+      "sha256": "c5383f86ebd9847c17d3365b8d2c35f52bccfe467d98d16cb90d04515510e4a3"
+    },
+    {
       "path": "devices/mlx5/control/configuration.go",
       "storage": "devices/mlx5/control/configuration.go.txt",
-      "sha256": "026987531071e9a60ac7448333a6cbd1547c244e4d2a63e5922f6b3bd3811e95"
+      "sha256": "93b5a092425c3f51748e8edf9b9eb2dc8ca64f6003dee66ea2f7de742c68d103"
     },
     {
       "path": "devices/mlx5/control/factory_mac.go",
@@ -85,7 +90,7 @@
     {
       "path": "devices/mlx5/control/nvconfig.go",
       "storage": "devices/mlx5/control/nvconfig.go.txt",
-      "sha256": "654fe32bcf2851171f54c795624de2fe6230f13ad4871dcff4079bcf56821a7c"
+      "sha256": "5454e9ca955a8387a93c8375921864e55846d4a5723d1bb3118f01681a4d9cc1"
     },
     {
       "path": "devices/mlx5/control/nvprofile.go",
@@ -100,7 +105,7 @@
     {
       "path": "devices/mlx5/control/store.go",
       "storage": "devices/mlx5/control/store.go.txt",
-      "sha256": "3ea432530a92d66cc1511aa669d1ae143400dae8346e1beb673f04d12c2a92a9"
+      "sha256": "5af2eb0ac76a140b13703852e6be7b5172cde7c0ee6ff61289d2717693a7194a"
     },
     {
       "path": "devices/mlx5/control/vpd.go",
@@ -110,22 +115,27 @@
     {
       "path": "devices/mlx5/event_timing.go",
       "storage": "devices/mlx5/event_timing.go.txt",
-      "sha256": "08dc6466a5df642973e64e00af5e9cc9a988a4aaf88d79d7bdc8632406d518f9"
+      "sha256": "1fcbccc98bdd2637d2d2678aa3eca9a01112d85b9c4b498b83b0603d78b30139"
     },
     {
       "path": "devices/mlx5/firmware/authority.go",
       "storage": "devices/mlx5/firmware/authority.go.txt",
-      "sha256": "0a3cadb9f5bbb5109c2ee08a102beb97b7ec13bbf9c451bfa7570d83efabe855"
+      "sha256": "264e5c2e00ab19680d10ff9ae1c8cc9e2847bf650808b64c72f470528644e9f3"
+    },
+    {
+      "path": "devices/mlx5/firmware/boot.go",
+      "storage": "devices/mlx5/firmware/boot.go.txt",
+      "sha256": "37da3e71713e90cd3bbc9deb34e0329ccb2ac9e3b15f12eb69639514664ce5f1"
     },
     {
       "path": "devices/mlx5/firmware/client.go",
       "storage": "devices/mlx5/firmware/client.go.txt",
-      "sha256": "76371dc44e040001ccb8ef0aaef1bc3fc2faee84d7145febf0a4a65b1aca7b87"
+      "sha256": "3c233bf9789b79e9a4e49fcdf37414b66264ca1c8fa0c343943c32276d1c56d1"
     },
     {
       "path": "devices/mlx5/firmware/local.go",
       "storage": "devices/mlx5/firmware/local.go.txt",
-      "sha256": "75dc0268bac8834c4e5d4c981d42415f882e2dd98857ca110ee9b66fd423f676"
+      "sha256": "85e74e84f7a6af50b4c9b8894ff22cc2dec84ceed70055e096624fec58722295"
     },
     {
       "path": "devices/mlx5/go.mod",
@@ -225,7 +235,7 @@
     {
       "path": "devices/mlx5/host.go",
       "storage": "devices/mlx5/host.go.txt",
-      "sha256": "dd430351fc70d5ae6bb6c510371af620b8de8fae68251bd60659725c3e4bc7ea"
+      "sha256": "8cfdc99205fd1ffadf445ed710513f9818343924e792f9f2e00f6e75bca533e5"
     },
     {
       "path": "devices/mlx5/internal/asynclog/writer.go",
@@ -273,6 +283,11 @@
       "sha256": "5f33b267570ca53bc697e922c413195e2693216ab97014e09b88e79ddb0adbd7"
     },
     {
+      "path": "devices/mlx5/internal/testdma/borrow.go",
+      "storage": "devices/mlx5/internal/testdma/borrow.go.txt",
+      "sha256": "01117187a71551d632e5611813cbdecc1b19635befd755d8bce1764dc3294a44"
+    },
+    {
       "path": "devices/mlx5/internal/testfs/filesystem.go",
       "storage": "devices/mlx5/internal/testfs/filesystem.go.txt",
       "sha256": "ad74621b254de43c21795cada8be7c61490603bed63a7d742bfa230781c46d79"
@@ -310,7 +325,7 @@
     {
       "path": "devices/mlx5/model/completion.go",
       "storage": "devices/mlx5/model/completion.go.txt",
-      "sha256": "e9622b686f8d2066a76f48cf5afa65569ce24e44cfb264fedd164aef6a5c2a8e"
+      "sha256": "8e1d71ab47242252a189603d2cf1765de607f09493a111577a18da5b4a331378"
     },
     {
       "path": "devices/mlx5/model/counters.go",
@@ -325,7 +340,7 @@
     {
       "path": "devices/mlx5/model/eq.go",
       "storage": "devices/mlx5/model/eq.go.txt",
-      "sha256": "c7e944b8af3213fc02adc54bc537a0a1121953f7ffa63ed33573b8afdbbee192"
+      "sha256": "130888f674c9e9dc90bc3d69c10641db8a9fa1e4998465b04240625d46435940"
     },
     {
       "path": "devices/mlx5/model/ethernet.go",
@@ -335,7 +350,7 @@
     {
       "path": "devices/mlx5/model/events.go",
       "storage": "devices/mlx5/model/events.go.txt",
-      "sha256": "00b7864c00087be41a63939d40246b78ebeefd1c044c1fead2ec20d95bfb74c9"
+      "sha256": "ed4aa69f79a83873d7d8ae8ed1e75be11153d34fb1ebc3433ddb4365d8a61e29"
     },
     {
       "path": "devices/mlx5/model/experimental_hws_caps.go",
@@ -360,17 +375,17 @@
     {
       "path": "devices/mlx5/model/hairpin.go",
       "storage": "devices/mlx5/model/hairpin.go.txt",
-      "sha256": "10ec121d58327d112c7795262e014adacef807022a85950e0f3b37e9ac21e49e"
+      "sha256": "891298e7c43d9e92cdb3734448632775c2c56384eec3d8bc8d3c061ee72b41e1"
     },
     {
       "path": "devices/mlx5/model/host_functions.go",
       "storage": "devices/mlx5/model/host_functions.go.txt",
-      "sha256": "5ffe6cbc28ea3c83c40fa064bdea1e699ddcb81604be5e49ca0ecc936392bfc4"
+      "sha256": "c9d84627c816f2d62a0d47fa8774a08179c31d94d8963161b69feae2f1d7d149"
     },
     {
       "path": "devices/mlx5/model/hws.go",
       "storage": "devices/mlx5/model/hws.go.txt",
-      "sha256": "eaf86f2247b4f4bc57ef9cd0c37c668ba6b74a0c2099230d9d2dd0d35bb0c33f"
+      "sha256": "1d1097a1112739727ed3711cd7b64f72b5e1e427d3431c75e19b25b072cfeead"
     },
     {
       "path": "devices/mlx5/model/hws_action_ste.go",
@@ -395,12 +410,12 @@
     {
       "path": "devices/mlx5/model/hws_gta.go",
       "storage": "devices/mlx5/model/hws_gta.go.txt",
-      "sha256": "2bc44edd2ac0805424b9aa586c77ba1130bbc0337c9b13f96ecb30c9d0967ddb"
+      "sha256": "4e155b350235cd4077a3881daa2545f97037098c9ac7a273c9b8690ffae96a6b"
     },
     {
       "path": "devices/mlx5/model/hws_header_insert.go",
       "storage": "devices/mlx5/model/hws_header_insert.go.txt",
-      "sha256": "d1d298700794591d6b6822bb5d1550b27ecc5b5be0cc2b2b84bd438b1c40ed62"
+      "sha256": "e1a3c1b9c6b2610c0dc875aa56a6b97a021abc21d946212ca5497d23d15f0aa6"
     },
     {
       "path": "devices/mlx5/model/hws_metadata_copy_pattern.go",
@@ -428,9 +443,14 @@
       "sha256": "da1a8e6b92da377ca81bd5cf91cefd91184380eb2f13f37552fe2273189f261e"
     },
     {
+      "path": "devices/mlx5/model/hws_tag_plan.go",
+      "storage": "devices/mlx5/model/hws_tag_plan.go.txt",
+      "sha256": "2631fc051fbc42e9ea6a3da2527e57920a6d35cbb077f75ec57da9b0ba793103"
+    },
+    {
       "path": "devices/mlx5/model/hws_tx.go",
       "storage": "devices/mlx5/model/hws_tx.go.txt",
-      "sha256": "8c2ea25749e845a67952a87917ee5e32d0c27846fb91a8c84abff7b098218d41"
+      "sha256": "d16a35efd261f5fb63f2c87dbadba1c21aecd041f984ab728db31daedfb6880d"
     },
     {
       "path": "devices/mlx5/model/ingress.go",
@@ -450,12 +470,12 @@
     {
       "path": "devices/mlx5/model/meter_flow.go",
       "storage": "devices/mlx5/model/meter_flow.go.txt",
-      "sha256": "af460a31730b77f7be798f38dc90bb93b42f6d233b16c201ffb8cd78b9bd84ae"
+      "sha256": "fe560bbcc70c3f0d7a1a8daa456c4bfe4dc1ce2f238c9ec636ca0c4e31485b8c"
     },
     {
       "path": "devices/mlx5/model/model.go",
       "storage": "devices/mlx5/model/model.go.txt",
-      "sha256": "6af2464ef6349414d64c4878ba8eb998fe90296e60d48d9bce687bcae07e114b"
+      "sha256": "7fa400d813326bdb717555dc6bec661cda9ca4c31f6aac1fa86eb605d71e9a1c"
     },
     {
       "path": "devices/mlx5/model/modify_header.go",
@@ -485,7 +505,7 @@
     {
       "path": "devices/mlx5/model/packet.go",
       "storage": "devices/mlx5/model/packet.go.txt",
-      "sha256": "a6c5747f2a441fab43ac27a70740b3fe4f0e4e379f19e8af7f14b4bdab67bab6"
+      "sha256": "928eea14980d66552e5ce7187a846ea06bbebe452caf44123df644febbc7beec"
     },
     {
       "path": "devices/mlx5/model/port.go",
@@ -535,7 +555,7 @@
     {
       "path": "devices/mlx5/model/sf.go",
       "storage": "devices/mlx5/model/sf.go.txt",
-      "sha256": "c3c2bd391699d52c2da8c3e7fc93609d5f3932d06a3d05b08448071411eebc7f"
+      "sha256": "c77bf14d8575c04cea5af4feff7b0f64b736bc05443d4030138839b951d0a9b1"
     },
     {
       "path": "devices/mlx5/model/sf_init_memory.go",
@@ -565,7 +585,7 @@
     {
       "path": "devices/mlx5/model/steering.go",
       "storage": "devices/mlx5/model/steering.go.txt",
-      "sha256": "9106f66217de11b9395567dc455c06dbc8885f60a96476b290cbad16d9093f48"
+      "sha256": "f9a268cd1cfa8b4f2e0ed9f118cf5373710ada82e0b82c944665e0b4b88dce7e"
     },
     {
       "path": "devices/mlx5/model/steering_owner.go",
@@ -580,7 +600,7 @@
     {
       "path": "devices/mlx5/model/switch_packet.go",
       "storage": "devices/mlx5/model/switch_packet.go.txt",
-      "sha256": "a4ec1956c3d815ec9381ac13c6f95351d56db874303f4f193f9a66390ed7e1e3"
+      "sha256": "e980a8b21464c67bfba31b23619729deb83c924297978b1c5aa858dcae7907a1"
     },
     {
       "path": "devices/mlx5/model/umem.go",
@@ -590,7 +610,7 @@
     {
       "path": "devices/mlx5/model/umr_qp.go",
       "storage": "devices/mlx5/model/umr_qp.go.txt",
-      "sha256": "b5bccd780c93d6b0fd3045bb777d63939148b167817d54971f2edc445790914c"
+      "sha256": "676b1a626fa04d16a3e99b574a41b6c14b9ea19cf96b6038458f754c9f5f22b4"
     },
     {
       "path": "devices/mlx5/model/verbs.go",
@@ -610,7 +630,7 @@
     {
       "path": "devices/mlx5/packet/bar.go",
       "storage": "devices/mlx5/packet/bar.go.txt",
-      "sha256": "642262bd229e5e894c71c6169135937a8225df894b286c9c4395ba536f8acdb2"
+      "sha256": "10bc9b866e6ab27d15c92410686818f64ab1dd1c0464efa15d747432c3ce4c47"
     },
     {
       "path": "devices/mlx5/packet/batch.go",
@@ -620,17 +640,12 @@
     {
       "path": "devices/mlx5/packet/batch_tx.go",
       "storage": "devices/mlx5/packet/batch_tx.go.txt",
-      "sha256": "bd2a5c9c0bec0c4c856df4dbec164c8cc4046a23163421250d6f0766562a47d6"
+      "sha256": "551c932b56e38686e50761feef714eb575d8c9767f0911a8df1fc392e198bd49"
     },
     {
       "path": "devices/mlx5/packet/transport.go",
       "storage": "devices/mlx5/packet/transport.go.txt",
-      "sha256": "a9b8145fcafe0ab76d8177d622127b4f1e8e033c90d283b706eec12627f875f4"
-    },
-    {
-      "path": "devices/mlx5/parameters.go",
-      "storage": "devices/mlx5/parameters.go.txt",
-      "sha256": "95956ca7ab878602980787190d90b58c32e35bf1745e85710a23bf2d6b76282a"
+      "sha256": "1662c62431aa3502cc886ccb6d054ae12fff5095519bf7cfbd4d59e47f1d7230"
     },
     {
       "path": "devices/mlx5/profiling.go",
@@ -685,12 +700,12 @@
     {
       "path": "devices/mlx5/standalone/capacity-guest.sh",
       "storage": "devices/mlx5/standalone/capacity-guest.sh",
-      "sha256": "1cc618a53a1b97d2e0d2313ac7ab905f80dc5fc3792130c535734c3f6407242b"
+      "sha256": "3e0d7b9af9d6ab8a287f132473ab72d54a99a50deeb640c75bf361b08f8391dd"
     },
     {
       "path": "devices/mlx5/standalone/capacity-test.sh",
       "storage": "devices/mlx5/standalone/capacity-test.sh",
-      "sha256": "d8e72088c294d1c101a2d4fce7a27179991d625df2a1acc8057e4456d18db85c"
+      "sha256": "b95c612a8ce1fcfcfaad8bbfb62edf660a8b81c38fc526973c862a89f9712fcf"
     },
     {
       "path": "devices/mlx5/standalone/direct-dual.yaml",
@@ -745,7 +760,7 @@
     {
       "path": "devices/mlx5/standalone/guest.sh",
       "storage": "devices/mlx5/standalone/guest.sh",
-      "sha256": "396f8eecc0701eb31a2c6289f2bd7106265b424d191f8cdea411f35a71b5e2e5"
+      "sha256": "c9ad6b14f553825d4ff2447e25da8bb87f230c6557857e2b6554b5bac989f612"
     },
     {
       "path": "devices/mlx5/standalone/identity-guest.py",
@@ -765,7 +780,7 @@
     {
       "path": "devices/mlx5/standalone/mft-actions.sh",
       "storage": "devices/mlx5/standalone/mft-actions.sh",
-      "sha256": "e95954e70503c456c0df98d4273d67b2b6c996ede1c66e540064252c5e30f81b"
+      "sha256": "bb2173731f2067deec9afb756ebbc67a66ab312475692f133b320782185c4ef6"
     },
     {
       "path": "devices/mlx5/standalone/mft-guest.sh",
@@ -780,7 +795,7 @@
     {
       "path": "devices/mlx5/standalone/mft-test.sh",
       "storage": "devices/mlx5/standalone/mft-test.sh",
-      "sha256": "11ca4d34876180acfef5d2dc69d22dace042874d750b41d8abecb7723dc00006"
+      "sha256": "1fd7178c54967d55ce7452f3527e0262c771dd46004075613d17b7734d219265"
     },
     {
       "path": "devices/mlx5/standalone/network-guest.sh",
@@ -808,6 +823,11 @@
       "sha256": "a754eca12b2200b651aea956f41b675ac97c81ad2fc827c5fea423961a68101b"
     },
     {
+      "path": "devices/mlx5/standalone/parameter-stack.py",
+      "storage": "devices/mlx5/standalone/parameter-stack.py",
+      "sha256": "f6e97d5aec9b9e7eabbabc7feb2ba9debe3c97b1acdd6530ba16b7198ca306d5"
+    },
+    {
       "path": "devices/mlx5/standalone/sf-guest-test.py",
       "storage": "devices/mlx5/standalone/sf-guest-test.py",
       "sha256": "b8753dec5df5be7d1d6cb767989c0d1883ea733ca223dad195357c60c5dd7707"
@@ -825,7 +845,7 @@
     {
       "path": "devices/mlx5/standalone/test.sh",
       "storage": "devices/mlx5/standalone/test.sh",
-      "sha256": "cdd79b7d90a1523da03abc4316996bbe87ebc559408433e303fd0bd93953135e"
+      "sha256": "c60596566faf6515357425ec10d0c3329034d0cf0ed6a65964ffd60683b77aad"
     },
     {
       "path": "devices/mlx5/standalone/traffic.py",
@@ -1695,7 +1715,7 @@
     {
       "path": "internal/devicecore/network.go",
       "storage": "internal/devicecore/network.go.txt",
-      "sha256": "d902ecb8e94ee687388343c59f99b22443386f1d24a6f4090d8605e1dc40e07c"
+      "sha256": "0c8b08c98e789bc0232fe7d57f71ba01a7700a13a2bd1ba41d774a4cfa415700"
     },
     {
       "path": "internal/devicecore/runtime.go",
@@ -1710,7 +1730,7 @@
     {
       "path": "internal/devicecore/transport/link.go",
       "storage": "internal/devicecore/transport/link.go.txt",
-      "sha256": "b9590ab339a986011fa79011fd558c189f466542842788ebcebb5f2f20fc2ab8"
+      "sha256": "93a86e37bb519a1385ba6e3eb1c75c2e763cdade82c87e5aeb48a5f4b08a7c52"
     },
     {
       "path": "internal/devicecore/transport/notifications.go",
@@ -1720,12 +1740,22 @@
     {
       "path": "internal/devicecore/transport/peers.go",
       "storage": "internal/devicecore/transport/peers.go.txt",
-      "sha256": "88fb0a75b891438e11a6f023b20197218a61c56befe513076dd8eaf91bd25057"
+      "sha256": "79de7ccad90cf071cb5b9a892d0cf4d723484b8bf5c98d19033a4c2d935671cb"
+    },
+    {
+      "path": "internal/devicecore/transport/tx_buffers.go",
+      "storage": "internal/devicecore/transport/tx_buffers.go.txt",
+      "sha256": "5a4529e1f233f04ad7ff280477ba9a5322e5ae45477750d5fec1b794fa0de554"
     },
     {
       "path": "internal/devicefs/filesystem.go",
       "storage": "internal/devicefs/filesystem.go.txt",
-      "sha256": "80863ca08f5743ba17b0682ffd92315e77cc2e6b25aba3479391db37c46a7e18"
+      "sha256": "0b68c0c654dc5e1e1dce94bc691adce92b5f3fda6cba116b38aa929aee938f81"
+    },
+    {
+      "path": "internal/devicefs/lock.go",
+      "storage": "internal/devicefs/lock.go.txt",
+      "sha256": "a7e243ecf190f11575175f6c34dcafb9ac510f0ec6e657a7f9e391ccc4741b7c"
     },
     {
       "path": "internal/deviceipc/wire.go",
@@ -2455,7 +2485,7 @@
     {
       "path": "pkg/device/filesystem.go",
       "storage": "pkg/device/filesystem.go.txt",
-      "sha256": "2d0e09fc07f93d6583a3ac7ac1adaaba21dfac5c937d4421758140bcacd3785d"
+      "sha256": "355a2b905aad2b06250daab35aa5aefcef3aa333182577413b28bde7e37c1056"
     },
     {
       "path": "pkg/device/lifecycle.go",
@@ -2490,7 +2520,7 @@
     {
       "path": "pkg/device/native/events.go",
       "storage": "pkg/device/native/events.go.txt",
-      "sha256": "31addd98d88a4b0f268e28f143546bd85b73f1dc59fd28073584bd521a8deb06"
+      "sha256": "e13d247f2d33a70b02f9ab6bb60882b1dea38908227a522f3d50fb5dedc4debe"
     },
     {
       "path": "pkg/device/native/mmio_msix.go",
@@ -2500,7 +2530,7 @@
     {
       "path": "pkg/device/native/native.go",
       "storage": "pkg/device/native/native.go.txt",
-      "sha256": "3801b50ea9fc3ef076df18809dcaab704b959993d41e4c9db57c796f07079792"
+      "sha256": "757c89cf1d361873ab98818d1b4e63d7cdd9dddce4afd000231dfa38aa71b22b"
     },
     {
       "path": "pkg/device/native/network.go",
@@ -2530,12 +2560,12 @@
     {
       "path": "pkg/device/native/setup.go",
       "storage": "pkg/device/native/setup.go.txt",
-      "sha256": "f1fe9028021a083eb2c20fd46923bd7da18a8f8e91fb6b7917e3f2ce3854937f"
+      "sha256": "c019cf6bc9784a82ce691e61b55361d76105c57dac248963596f8d9519c99ac4"
     },
     {
       "path": "pkg/device/native/sriov.go",
       "storage": "pkg/device/native/sriov.go.txt",
-      "sha256": "19aae40465735de4d5b0e2ab91d239b5a566c78e8014c3b0e263df684dfcab18"
+      "sha256": "573f5f18f5ea3245a5e1a679fb8a076462dc1d332fd0e0786de057a5e3e4dde8"
     },
     {
       "path": "pkg/device/network.go",
@@ -2543,10 +2573,21 @@
       "sha256": "93403c7a0cd7ae0996b67a24172dd29c7164c3796b3cca658ea405c5b5d24699"
     },
     {
+      "path": "pkg/device/packet_ownership.go",
+      "storage": "pkg/device/packet_ownership.go.txt",
+      "sha256": "24681a64c99797b323621d56a92ecfca09c25318dfd758db7048c6f7d5c36305"
+    },
+    {
+      "path": "pkg/device/peer_list.go",
+      "storage": "pkg/device/peer_list.go.txt",
+      "sha256": "fd46cad9d986209ee7a241ec52618fbb312c0937e6884f30b89565310d9d837d"
+    },
+    {
       "path": "scripts/require-library-kvm.sh",
       "storage": "scripts/require-library-kvm.sh",
       "sha256": "f707af39b1a238366383ab7397ad39449558f981c6c729fba66931e396e64a14"
     }
   ],
-  "source_revision": "c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c"
+  "source_revision": "c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c",
+  "runtime_source_revision": "942b5e663d9559ff15d722cce1fbdae8a7a054c5"
 }

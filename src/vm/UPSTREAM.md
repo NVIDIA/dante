@@ -5,6 +5,45 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+Refreshed the runtime and native devices on 2026-10-13 from vmctl's merged
+`main` commit `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, using a Git archive
+of that commit. The previous import's raw hashes were verified against an
+archive of `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c` before merging the
+upstream changes with DANTE's existing adaptations.
+
+`source-manifest.sha256` records 927 raw runtime inputs before module-path and
+DANTE adaptations. Its SHA-256 is
+`fdce005feb989a32cde3a757c90e332c871cf3db01e14b06b6f288955f9ea476`.
+
+The refresh includes mlx5 packet-buffer ownership and reuse, targeted peer
+wakeups, steering allocation improvements, firmware fanout and UMR queue fixes,
+boot configuration, and managed passt networking. Existing DANTE runtime
+adaptations and regression tests remain in place. Build the bundled amd64 and
+arm64 VM clients and the BMC adapter with `just nico-vm-tools-build`.
+
+The embedded reference's devices and runtime dependencies use the same new
+revision. Its profile and image-recipe inputs retain their existing bytes;
+`source_revision` identifies the profile baseline and `runtime_source_revision`
+identifies the refreshed `devices/`, `pkg/`, `internal/`, `go.mod`, and `go.sum`
+inputs. The combined manifest records 517 files with snapshot SHA-256
+`fc5f64dec671af203b9ab5e0efc9d6112d042dc01f60b4b87f4480af20c9635f`.
+Refresh or verify those runtime inputs without replacing the profile:
+
+```sh
+python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
+  --runtime-only --revision 942b5e663d9559ff15d722cce1fbdae8a7a054c5
+python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
+  --runtime-only --revision 942b5e663d9559ff15d722cce1fbdae8a7a054c5 --check
+```
+
+The runtime-only import verifies the existing manifest before changing its
+device inputs and discovers newly required SDK dependencies. Native device
+packages are rebuilt from that embedded source during deployment. Install the
+matching VM client, daemon, and devices together; local builds and unit tests
+do not establish live DPF deployment acceptance.
+
+## Previous runtime and DPF import (2026-10-08)
+
 The runtime and DPF reference are imported from vmctl's merged `main` commit
 `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c` (PR #244). The import uses an
 archive of the fetched upstream commit, not files from a development working tree.
