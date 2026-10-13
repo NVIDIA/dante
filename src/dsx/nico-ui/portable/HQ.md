@@ -141,6 +141,15 @@ This handoff uses the following existing Station port layout:
 | `52210`–`52218` | LaunchLayer/VMaaS on the corresponding ports |
 | `18931` | Existing web UI on `18815` |
 
+For a restricted presenter SSH key, allow forwarding to the **Station
+destinations** in this table: `127.0.0.1:28388`, `127.0.0.1:18815`, and
+`127.0.0.1:52210` through `127.0.0.1:52218`. Also allow the discovered NVCF gateway
+ClusterIP and API port described in [NVCF.md](NVCF.md). A key prepared only for
+the web UI may permit NICo access while rejecting the model and service forwards.
+Keep source-address restrictions and other existing key restrictions. After an
+allowlist update, stop this profile's tunnels and relaunch so new SSH sessions
+use the updated permissions.
+
 Use `http://127.0.0.1:58388` in the profile's `rest.base_url`, supply its actual
 organization, and use the forwarded ports for any configured services. The
 optional `presentation.ui_base_url` can point to the hosted URL or
@@ -148,4 +157,5 @@ optional `presentation.ui_base_url` can point to the hosted URL or
 the existing UI; it does not install or start a web server.
 
 The NVCF launcher separately discovers its gateway and manages the TLS model
-tunnel. The helpers do not proxy or rewrite model requests.
+tunnel. For Qwen, the local [history helper](QWEN.md) forwards model requests with
+the documented picker-history correction; credential helpers only renew tokens.

@@ -37,6 +37,10 @@ WSL is not established by this guide.
    Codex CLI on PATH or the CLI bundled with the desktop; no separate CLI install
    is needed when the bundled CLI supports plugins. For a custom installation,
    set `DSX_CODEX_BIN` to the CLI executable and `DSX_CODEX_APP` to the desktop.
+3. On a fresh Linux desktop account, complete any first-run keyring setup in the
+   graphical session using the presenter's own password. The launcher can finish
+   its checks while a desktop keyring dialog still blocks the window; verify the
+   actual workspace opens before handing off the computer.
 
 The NVCF launcher creates a separate Codex profile, reads inference credentials
 from the Station over SSH, and starts the local Qwen compatibility helper itself.

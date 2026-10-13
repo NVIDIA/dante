@@ -59,6 +59,14 @@ file. The deployment must already expose HTTPS `/v1/models` and `/v1/responses`,
 allow the chosen API key, and route the selected model to a ready server. This
 installer does not deploy, upgrade or patch NVCF or the model server.
 
+SSH login alone does not establish forwarding access. If the presenter key or
+SSH server restricts forwarding with `permitopen` or `PermitOpen`, the organizer
+must allow the gateway Service's actual ClusterIP and named API port. Discover
+them with the configured kubectl command, namespace and Service; the forwarding
+destination is not the presenter's local port `18435`. Recheck that allowlist if
+the Service is recreated and its ClusterIP changes. A denied forward can bind a
+local port successfully and then reset the TLS connection during `--check`.
+
 Qwen's local compatibility helper is installed and started automatically.
 `DSX_CODEX_NVCF_HISTORY_COMPAT=0` keeps the direct connection for diagnostics.
 

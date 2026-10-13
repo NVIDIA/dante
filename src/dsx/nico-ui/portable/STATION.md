@@ -5,10 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 
 # Conference station deployment
 
-Re-audit date: 2026-10-12. The installer now includes a local Qwen history
-correction and a one-command HQ launch. The original server template is in use;
-client setup is described in [QWEN.md](QWEN.md). Validation history and limits
-are recorded below.
+Re-audit date: 2026-10-13. Fresh HQ and generic client installations passed their
+live checks on Horde against the existing Station. The installer includes a
+local Qwen history correction and a one-command HQ launch; client setup is
+described in [QWEN.md](QWEN.md). Validation history and limits are recorded below.
 
 The ZIP packages client setup, the web UI and the DSX plugin. It does not install
 Codex, serve Qwen or deploy NVCF. New hardware still needs the deployment and
@@ -23,7 +23,7 @@ coexistence rehearsal described below.
 | Codex → NVCF → Qwen | Fresh HQ installation, SSH/TLS, streaming, all ten sandbox reads and ten sequential desktop picker answers passed on Station | Stage the runtime/model and gateway; use the local history helper and repeat the desktop rehearsal |
 | All services on the new station | Not exercised on the new hardware | Architecture-compatible desktop, port allocation, GPU/memory allocation, simultaneous-use and reboot rehearsal |
 
-The live checks used a development workstation's Codex CLI against the existing
+The live checks used development and Horde clients against the existing
 station, not Codex running on that station. The current station is Linux ARM64;
 the standard desktop locations and noninteractive PATH inspected there did not
 contain Codex. Confirm the shipped station's architecture and obtain the matching
@@ -131,6 +131,41 @@ bash launch-codex.sh /path/to/nvcf.env
 The packaged path still requires SSH even when Codex and the model services are
 on the same station. Configure a working SSH destination for that station and
 verify the account can read the gateway Service and deployment credential source.
+
+### Fresh client re-audit: 2026-10-13
+
+The HQ ZIP was rebuilt, copied to a fresh directory on the Ubuntu 22.04 x64
+Horde client, and run against Station using the client's existing SSH alias.
+The official desktop package `26.1007.21434`, including Codex CLI
+`0.162.0-alpha.17.2`, was installed as a prerequisite. Both `launch-hq.sh --check`
+and the desktop launch passed plugin installation, verified TLS, authenticated
+model discovery, streaming inference, and all ten sandboxed question inspections.
+All ten model-driven catalog questions then completed through the installed
+NVCF/Qwen profile, each with a complete live inspection and no reported turn or
+tool errors. These were fresh CLI sessions, not sequential desktop picker turns.
+The local suites also passed: 71 portable tests, 319 plugin tests, and 184 UI tests.
+
+The first attempt exposed a real access prerequisite: the existing Horde key
+permitted only the web API forwarding destinations. Its Station allowlist was
+extended to the discovered NVCF gateway and the documented HQ service/UI ports,
+preserving its source-address and other restrictions. Fresh SSH tunnels then
+passed. [HQ.md](HQ.md) and [NVCF.md](NVCF.md) now document this requirement.
+
+The generic ZIP was also installed into a separate profile, with independent
+model ports and a prepared Station connection, and passed the same live checks.
+It reused the established HQ service forwards; this validates the generic client
+path against Station, not the actual Berlin deployment. The fresh portable web
+runtime passed token acquisition, NICo site access, and all five Kubernetes
+collection checks using a separate validation configuration.
+
+The desktop window opened and connected to its bundled backend, but the fresh
+Linux account displayed a first-run keyring password dialog. The presenter will
+complete it separately; a full desktop picker rehearsal on Horde remains
+pending. Ubuntu 22.04 ran these checks successfully but is outside the current
+[official Linux desktop support list](https://learn.chatgpt.com/docs/linux/linux-app).
+Use a supported distribution on new presentation computers. The actual Berlin
+hardware, deployment settings, reboot, and simultaneous-use rehearsal are still
+unverified. No model server or gateway configuration was changed in this audit.
 
 ### Desktop re-audit: 2026-10-12
 
