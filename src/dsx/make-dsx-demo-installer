@@ -5,7 +5,7 @@ set -euo pipefail
 
 dsx_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${1:-}" == "--help" ]]; then
-  printf '%s\n' 'Usage: make-dsx-demo-installer [--output /path/to/dsx-demo-installer.zip]' \
+  printf '%s\n' 'Usage: make-dsx-demo-installer [--output /path/to/dsx-demo-installer.zip] [--hq-config /path/to/private/settings]' \
     'Builds the current web client and bundles the DSX Codex plugin.' \
     'Build requirements: Node.js and Python 3.9+. No npm install needed.'
   exit 0

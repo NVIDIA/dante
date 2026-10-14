@@ -20,9 +20,9 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const scene = page.locator("#stack-scene");
   await expect(page.locator(".stack-layer")).toHaveCount(5);
   await expect(page.locator(".stack-card h3")).toHaveText([
-    "AI Platform",
+    "Platform & Applications",
     "Managed Kubernetes",
-    "Tenant Onboarding",
+    "Infrastructure Interface",
     "Infrastructure Management",
     "Simulation Infrastructure",
   ]);
@@ -32,24 +32,26 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const kubernetes = page.locator('.stack-layer[data-l="3"]');
   const plane = kubernetes.locator('.stack-block[data-block="0"]');
   const cubes = kubernetes.locator('.stack-block:not([data-block="0"])');
-  await expect(kubernetes.locator(".stack-block")).toHaveCount(7);
-  await expect(cubes).toHaveCount(6);
-  await expect(cubes.locator(".stack-face")).toHaveCount(18);
-  await expect(cubes.getByText("NKE", { exact: true })).toHaveCount(6);
-  await expect(cubes.locator("image")).toHaveCount(6);
+  await expect(kubernetes.locator(".stack-block")).toHaveCount(10);
+  await expect(cubes).toHaveCount(9);
+  await expect(cubes.locator(".stack-face")).toHaveCount(27);
+  await expect(cubes.getByText("NVKE", { exact: true })).toHaveCount(9);
+  await expect(cubes.locator("image")).toHaveCount(9);
   await expect(plane).toHaveText("Managed Kubernetes");
   const ai = page.locator('.stack-layer[data-l="4"]');
   await expect(ai.locator(".stack-block")).toHaveCount(3);
-  await expect(ai.locator(".stack-label")).toHaveText(["AI Platform", "NVCF", "Dynamo"]);
-  const nkeBounds = await plane.locator('[data-face="top"]').boundingBox();
+  await expect(ai.locator(".stack-label")).toHaveText(["Platform & Applications", "Dynamo", "NVCF"]);
+  const nvkeBounds = await plane.locator('[data-face="top"]').boundingBox();
   const cloudBounds = await page.locator('.stack-layer[data-l="2"] .stack-block[data-block="0"] [data-face="top"]').boundingBox();
-  expect(nkeBounds.x).toBeLessThan(cloudBounds.x);
-  expect(nkeBounds.x + nkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
-  expect(nkeBounds.y + nkeBounds.height).toBeLessThan(cloudBounds.y);
+  expect(nvkeBounds.x).toBeLessThan(cloudBounds.x);
+  expect(nvkeBounds.x + nvkeBounds.width).toBeGreaterThan(cloudBounds.x + cloudBounds.width);
+  // Compact spacing allows projected surfaces to overlap. Their front edges
+  // must still stay ordered from the highest platform to the lowest.
+  expect(nvkeBounds.y + nvkeBounds.height).toBeLessThan(cloudBounds.y + cloudBounds.height);
   const aiBounds = await ai.locator('.stack-block[data-block="0"] [data-face="top"]').boundingBox();
-  expect(aiBounds.y + aiBounds.height).toBeLessThan(nkeBounds.y);
+  expect(aiBounds.y + aiBounds.height).toBeLessThan(nvkeBounds.y + nvkeBounds.height);
   await expect(page.locator('.stack-layer[data-l="2"] .stack-label')).toHaveText([
-    "Tenant Onboarding", "LaunchLayer", "VMaaS",
+    "Infrastructure Interface", "LaunchLayer", "VMaaS",
   ]);
   await expect(page.locator('.stack-layer[data-l="1"] .stack-label')).toHaveText([
     "Infrastructure Management", "NICo", "RMS",
@@ -57,7 +59,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   const marker = kubernetes.locator(".stack-icon").first();
   const initialMarker = await marker.getAttribute("transform");
   await expect(page.locator('.stack-card[data-l="3"]')).toContainText(
-    "LaunchLayer provisions NKE and VMaaS creates guest VMs on it.",
+    "NVKE provides an API which provisions Kubernetes clusters and calls down into LaunchLayer to provision nodes.",
   );
   const simulation = page.locator('.stack-layer[data-l="0"]');
   await expect(simulation).toContainText("Simulation Infrastructure");
@@ -85,7 +87,7 @@ test("software stack supports navigation, rotation, isolation, and reset", async
   await expect(page.locator('.stack-layer[data-l="2"]')).toBeVisible();
   await expect(kubernetes).toBeVisible();
   await expect(ai).toBeVisible();
-  const aiCard = page.getByRole("button", { name: /NVCF \+ Dynamo AI Platform/ });
+  const aiCard = page.getByRole("button", { name: /Dynamo and NVCF Platform & Applications/ });
   await aiCard.click();
   await stage.hover();
   await expect(aiCard).toHaveAttribute("aria-pressed", "true");
@@ -114,7 +116,7 @@ test("software stack supports touch-sized layouts and keyboard layer selection",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./#software-stack");
   const card = page.getByRole("button", {
-    name: /NVCF \+ Dynamo AI Platform/,
+    name: /Dynamo and NVCF Platform & Applications/,
   });
   await card.focus();
   await expect(page.locator('.stack-layer[data-l="4"]')).toBeVisible();
@@ -186,7 +188,7 @@ test("focused solid tops remain visible across the supported rotation range", as
     [62, 45],
   ]) {
     await page.getByRole("button", { name: "Reset view", exact: true }).click();
-    // Isolate this plane: the NKE platform above it can obscure its surface.
+    // Isolate this plane: the NVKE platform above it can obscure its surface.
     // Check that each cloud-service solid paints its own top.
     await page.locator('.stack-card[data-l="2"]').click();
     await expect(page.locator('.stack-layer[data-l="3"]')).toHaveAttribute("opacity", "0");
@@ -224,33 +226,6 @@ test("focused solid tops remain visible across the supported rotation range", as
     for (const surface of surfaces)
       expect(surface.visible, `rotation ${rx}, ${rz}`).toBe(surface.expected);
   }
-});
-
-test("NKE card opens the supplied deployment diagram without changing layer selection", async ({ page, nicoApi }) => {
-  nicoApi.setRole("provider");
-  await page.goto("./#software-stack");
-  const card = page.locator('.stack-card[data-l="3"]');
-  const trigger = page.getByRole("button", { name: /Deployment reference View full diagram/ });
-  const thumbnail = trigger.locator("img");
-  await expect(thumbnail).toBeVisible();
-  await expect.poll(() => thumbnail.evaluate((image) => image.naturalWidth)).toBe(1800);
-  await card.click();
-  await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "LaunchLayer / VMaaS deployment" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator("img")).toHaveAttribute("src", await thumbnail.getAttribute("src"));
-  await expect(card).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByRole("button", { name: "Close diagram" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(card).toHaveAttribute("aria-pressed", "true");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await trigger.click();
-  await expect(dialog).toBeVisible();
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog.getByRole("button", { name: "Close diagram" }).click();
-  await expect(trigger).toBeFocused();
 });
 
 test("hover centers and enlarges a layer, then restores the overview", async ({

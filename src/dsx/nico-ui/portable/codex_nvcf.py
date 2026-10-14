@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Prepare native Codex -> NVCF connections; no model traffic passes through this helper."""
+"""Prepare Codex -> NVCF connections and optional local Qwen compatibility."""
 
 import argparse
 from collections.abc import MutableMapping
@@ -43,11 +43,18 @@ def settings_from_env(env):
         raise NvcfError('Set DSX_CODEX_NVCF_MODEL to the exact registered model ID.')
     try:
         port = int(env.get('DSX_CODEX_NVCF_LOCAL_PORT') or 18435)
+        compat_port = int(env.get('DSX_CODEX_NVCF_COMPAT_PORT') or 18436)
         context = int(env.get('DSX_CODEX_NVCF_CONTEXT_WINDOW') or 65536)
     except ValueError as exc:
         raise NvcfError('NVCF local port and context window must be integers.') from exc
     if not 1024 <= port <= 65535 or context < 4096:
         raise NvcfError('NVCF local port must be 1024–65535 and context window at least 4096.')
+    compat = env.get('DSX_CODEX_NVCF_HISTORY_COMPAT') or 'auto'
+    if compat not in ('auto', '0', '1'):
+        raise NvcfError('DSX_CODEX_NVCF_HISTORY_COMPAT must be auto, 0 or 1.')
+    history_compat = compat == '1' or (compat == 'auto' and 'qwen' in model.lower())
+    if history_compat and (not 1024 <= compat_port <= 65535 or compat_port == port):
+        raise NvcfError('NVCF compatibility port must be 1024–65535 and differ from the SSH forwarding port.')
     namespace = env.get('DSX_CODEX_NVCF_NAMESPACE') or 'dante-nvcf-stack'
     service = env.get('DSX_CODEX_NVCF_SERVICE') or 'llm-api-gateway'
     service_port = env.get('DSX_CODEX_NVCF_SERVICE_PORT') or 'http'
@@ -58,6 +65,7 @@ def settings_from_env(env):
         raise NvcfError('Set DSX_CODEX_NVCF_KUBECTL to a remote executable and optional arguments.')
     return {'version': 1, 'ssh_host': host, 'remote_state': state.rstrip('/'),
             'model': model, 'local_port': port, 'context_window': context,
+            'history_compat': history_compat, 'compat_port': compat_port,
             'namespace': namespace, 'service': service, 'service_port': service_port, 'kubectl': kubectl,
             'display_name': env.get('DSX_CODEX_NVCF_DISPLAY_NAME') or model + ' via NVCF'}
 
@@ -81,6 +89,12 @@ def base_url(settings):
     return f"https://127.0.0.1:{settings['local_port']}/v1"
 
 
+def client_base_url(settings):
+    if settings.get('history_compat'):
+        return f"http://127.0.0.1:{settings['compat_port']}/v1"
+    return base_url(settings)
+
+
 def update_configuration(original, settings, model_catalog, helper, connection):
     # Loaded only for configuration updates. The copied --auth helper remains
     # standalone and does not need vendor files in the installed profile.
@@ -101,7 +115,7 @@ def update_configuration(original, settings, model_catalog, helper, connection):
                        'model_context_window': settings['context_window'],
                        'model_supports_reasoning_summaries': False})
         provider = table(table(config, 'model_providers'), 'nvcf')
-        provider.update({'name': settings['display_name'], 'base_url': base_url(settings),
+        provider.update({'name': settings['display_name'], 'base_url': client_base_url(settings),
                          'wire_api': 'responses', 'supports_websockets': False})
         # This profile uses the managed credential command, not another auth
         # source left over from an earlier provider configuration.
@@ -134,6 +148,10 @@ def configure(env):
     source = Path(__file__).resolve()
     if source != helper.resolve():
         private_write(helper, source.read_text())
+    compat_helper = state / 'codex_nvcf_compat.py'
+    compat_source = source.with_name('codex_nvcf_compat.py')
+    if compat_source != compat_helper.resolve():
+        private_write(compat_helper, compat_source.read_text())
     private_write(state / 'connection.json', json.dumps(settings, indent=2) + '\n')
     private_write(model_catalog, catalog(settings))
     if updated != original:
@@ -215,14 +233,47 @@ def connect(settings, state):
     private_write(state / 'ca.crt', ca)
 
 
-def check(settings, state, inference=False):
+def validate_inference(stream):
+    """Report safe terminal-state diagnostics without echoing model output."""
+    try:
+        events = [json.loads(line[6:]) for line in stream.splitlines() if line.startswith('data: {')]
+    except ValueError as exc:
+        raise NvcfError('Native NVCF Responses stream contained malformed event JSON.') from exc
+    terminal = [event for event in events if isinstance(event, dict) and event.get('type') in
+                ('response.completed', 'response.incomplete', 'response.failed')]
+    if not terminal:
+        raise NvcfError('Native NVCF Responses stream ended without a terminal response event.')
+    response = terminal[-1].get('response')
+    if not isinstance(response, dict):
+        raise NvcfError('Native NVCF Responses terminal event has no response object.')
+    if terminal[-1]['type'] != 'response.completed' or response.get('status') != 'completed':
+        reason = response.get('incomplete_details')
+        reason = reason.get('reason') if isinstance(reason, dict) else None
+        detail = ' (max_output_tokens)' if reason == 'max_output_tokens' else ''
+        raise NvcfError('Native NVCF Responses inference did not complete' + detail + '; response body withheld.')
+    output = response.get('output')
+    if not isinstance(output, list) or any(not isinstance(item, dict) for item in output):
+        raise NvcfError('Native NVCF Responses completed with malformed output items.')
+    if any(item.get('type') in ('function_call', 'custom_tool_call') for item in output):
+        raise NvcfError('Native NVCF Responses generated an unexpected tool call during the text-only probe.')
+    if any(not isinstance(item.get('content'), list) for item in output if item.get('type') == 'message'):
+        raise NvcfError('Native NVCF Responses completed with malformed message content.')
+    answer = ''.join(part.get('text', '') for item in output if item.get('type') == 'message'
+                     for part in item.get('content', []) if isinstance(part, dict)
+                     and part.get('type') == 'output_text' and isinstance(part.get('text'), str))
+    if 'NVCF_CONNECTED' not in answer:
+        raise NvcfError('Native NVCF Responses completed without the expected text; response body withheld.')
+
+
+def check(settings, state, inference=False, through_compat=False):
     token = credential(settings)
     context = ssl.create_default_context(cafile=str(state / 'ca.crt'))
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                         urllib.request.HTTPSHandler(context=context))
 
     def request(path, body=None):
-        req = urllib.request.Request(base_url(settings) + path,
+        endpoint = client_base_url(settings) if through_compat else base_url(settings)
+        req = urllib.request.Request(endpoint + path,
                                      data=None if body is None else json.dumps(body).encode(),
                                      headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
         try:
@@ -236,16 +287,12 @@ def check(settings, state, inference=False):
     models = json.loads(request('/models'))
     if settings['model'] not in [entry.get('id') for entry in models.get('data', [])]:
         raise NvcfError('The configured model is not advertised by NVCF.')
-    print('PASS: SSH transport, verified TLS, authenticated NVCF model discovery.')
+    print('PASS: authenticated NVCF model discovery through the local helper.' if through_compat else
+          'PASS: SSH transport, verified TLS, authenticated NVCF model discovery.')
     if inference:
         stream = request('/responses', {'model': settings['model'], 'input': 'Reply with NVCF_CONNECTED.',
                                        'stream': True, 'max_output_tokens': 256, 'reasoning': {'effort': 'low'}})
-        events = [json.loads(line[6:]) for line in stream.splitlines() if line.startswith('data: {')]
-        completed = [event['response'] for event in events if event.get('type') == 'response.completed']
-        answer = ''.join(part.get('text', '') for item in (completed[-1].get('output', []) if completed else [])
-                         if item.get('type') == 'message' for part in item.get('content', []))
-        if not completed or completed[-1].get('status') != 'completed' or 'NVCF_CONNECTED' not in answer:
-            raise NvcfError('Native NVCF Responses streaming did not complete with the expected text.')
+        validate_inference(stream)
         print('PASS: native streaming response through NVCF to the configured model.')
         print('This connectivity check does not establish support for every Codex tool or input type.')
 

@@ -364,3 +364,13 @@ to use it. `DSX_CODEX_BIN` selects the CLI; `DSX_CODEX_APP` selects the desktop.
 Neither setting starts a model server or creates an SSH tunnel.
 If no connections are saved, use `$nico-connect` once and relaunch. API credentials
 in the web app's configuration are not automatically copied into a Codex profile.
+
+The generated demo workspace has a trusted `.codex/config.toml` with
+`workspace-write` filesystem isolation and network access for SSH credential
+renewal and REST reads. These permissions apply only to that workspace. Every
+launch runs every prepared question inspection through the desktop’s bundled
+app-server sandbox and stops if authentication or required collections fail,
+including LaunchLayer quotas and VMaaS. Failures identify the affected question
+and service without replacing transport errors with response-shape errors.
+`--check` performs the same checks without opening a window; for NVCF it also
+checks a native streaming model response. `--prepare-only` remains offline.

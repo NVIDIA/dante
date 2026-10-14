@@ -24,6 +24,10 @@ A direct `$nico-onboarding` invocation begins the separate guide at Step 1.
 Ordinary question requests carry the same concise-answer contract in the picker
 and benchmark: up to 180 words of prose plus necessary inventory tables (350 for
 an explicit deep dive), with requested facts and material limits preserved.
+Rehearse several questions in the same desktop conversation: a CLI prompt does
+not exercise the host's picker handoff history. Inspect the complete turn after
+the answer; an invented call to the host's `untrusted_input` history marker and
+an extra "no question received" response are failures even if the live read passed.
 Catalog `skills` overrides select the specific workflow when product names alone
 would load unrelated skills. Question text and requested inventory remain unchanged.
 
@@ -60,6 +64,21 @@ Complete [connection setup](../skills/nico/references/connections.md)
 before rehearsal. Verify metadata and inventory through the saved REST connection
 in a fresh subprocess, using its renewable credential source. Verify any configured
 LaunchLayer and VMaaS endpoints through their respective REST readers.
+
+Check the actual read path for every prepared question before presenting:
+
+```sh
+python3 scripts/dsx_demo.py --connection booth --check-access
+```
+
+The command returns per-question coverage and exits nonzero if any required read
+is incomplete. It exercises the catalog's inspection topics, including quotas and
+VMs, and continues checking other questions after a read failure. It preserves
+the original sanitized transport, authentication, or contract error. An empty
+result after a failed request is not an empty live inventory. The portable
+launcher runs this check inside the desktop sandbox before opening a window;
+`--check` runs it without opening the desktop. It does not repair service access
+or validate the model's answer quality.
 
 Run an initial snapshot, then diagnose the specific instance once it exists:
 

@@ -107,13 +107,13 @@ class Inspector:
             valid = all(isinstance(row, dict) for row in data)
         if not valid:
             result = {**result, "data": [] if collection else {}, "complete": False,
-                      "error": "Unexpected response shape; coverage unknown"}
+                      "error": result.get("error") or "Unexpected response shape; coverage unknown"}
         # A site-filtered response must not silently include another site's rows.
         if collection and query.get("siteId") and any(row.get("siteId") != query["siteId"] for row in result["data"]):
             result = {**result, "data": [r for r in result["data"] if r.get("siteId") == query["siteId"]],
                       "complete": False, "error": "Site filter mismatch; coverage unknown"}
         record = {"source": source, "path": path, "query": query, "complete": result.get("complete") is True,
-                  "collectedRows": len(result["data"]) if collection else 1,
+                  "collectedRows": len(result["data"]) if collection else int(valid),
                   "pagesFetched": result.get("pages", 0), "elapsedMs": round((time.monotonic() - started) * 1000)}
         record.update(fields(result, "error", "scope", "pagination", "page", "limit", "total"))
         if "query" in result:
@@ -248,7 +248,8 @@ class Inspector:
                                                   "node_name", "kubevirt_namespace", "kubevirt_vm_name", "vm_profile", "vpc_id") for v in vms], 100),
                 "images": sample([fields(i, "name", "status", "spec") for i in images]),
                 "vmTypes": vm_types,
-                "scopeNote": "VM services keep their saved scope; NICo site selection does not filter virtual instances."}
+                "scopeNote": "VM services keep their saved scope; NICo site selection does not filter virtual instances.",
+                "inventoryMeaning": "virtualInstances are deployed VMs. vmTypes are configured types, which can exist with no deployed VMs. Zero virtual instances means there are no per-instance provisioning states or readiness conditions to list; report configured VM types separately."}
 
     def quotas(self):
         tenants = self.service("launchlayer", "tenant-mgmt", "/v1/tenants")
@@ -336,7 +337,14 @@ class Inspector:
                   "historyNewestFirst": sample(sorted(history, key=timestamp, reverse=True), 30),
                   "recordedErrorTransitions": sum(status(r).lower() in ERROR_STATES for r in history) if history_report.get("complete") else None}
         if kind == "machine":
-            result["health"] = health_summary([row])
+            result["health"] = {"machineId": row["id"], "scope": "selected machine only",
+                                **health_summary([row])}
+            if result["health"]["missingHealth"]:
+                result["health"]["summary"] = "Selected machine health is unavailable."
+            else:
+                result["health"]["summary"] = f"Selected machine reports {len(row['health']['alerts'])} health alerts."
+                if result["health"]["healthWithoutTimestamp"]:
+                    result["health"]["summary"] += " No observation timestamp is reported, so health freshness is unknown."
             result["latestRecordedStage"] = fields(max(history, key=timestamp), "status", "message", "created") if history else None
         return result
 
@@ -366,7 +374,9 @@ class Inspector:
 
     def run(self, topic):
         started = time.monotonic()
-        self.resolve_sites()
+        service_only = topic in ("vms", "quotas")
+        if not service_only:
+            self.resolve_sites()
         data = getattr(self, topic)()
         guide_path = Path(__file__).parents[1] / "skills/nico/references/inspection-guides.json"
         guide = json.loads(guide_path.read_text())[topic]
@@ -386,7 +396,14 @@ class Inspector:
             response_format = ("Output the supplied workflow bullets with their embedded links, then end with exactly:\n\n"
                                "**Live data**\n\n- " + guide["liveSummary"])
         observation = fields(self.reader.observation(), "observedAt", "target", "visibility", "presentation")
-        return {"topic": topic, "observation": observation, "sites": self.site_rows,
+        if service_only:
+            # NICo's organization and sites are not the identity/scope of DSX
+            # service tenants or VMs. Do not attach unrelated provider inventory.
+            observation = fields(observation, "observedAt", "visibility")
+            observation["target"] = {"connection": self.connection, "services": [
+                fields(c, "source", "scope", "query") for c in self.coverage]}
+        return {"topic": topic, "observation": observation,
+                **({} if service_only else {"sites": self.site_rows}),
                 "complete": complete, "coverage": self.coverage,
                 "data": data, "guidance": guide, "elapsedMs": round((time.monotonic() - started) * 1000),
                 "interpretation": "Use task-specific counts in data. Coverage counts describe raw source collections. Qualify incomplete reads or omitted requested rows; never infer absence from partial data.",

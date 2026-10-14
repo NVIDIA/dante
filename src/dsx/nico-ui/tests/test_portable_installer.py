@@ -119,6 +119,84 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertFalse((self.profile / "dsx-demo").exists())
         self.assertEqual(self.config.read_bytes(), original)
 
+    def test_generic_nvcf_launcher_installs_helper_without_separate_setup(self):
+        demo_home = self.root / 'berlin demo profile'
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('DSX_CODEX_BACKEND=nvcf\n'
+                         'DSX_CODEX_NVCF_HOME=' + shlex.quote(str(demo_home)) + '\n'
+                         'DSX_CODEX_NVCF_SSH_HOST=operator@future-station.example.com\n'
+                         'DSX_CODEX_NVCF_REMOTE_STATE=/opt/demo/nvcf\n'
+                         'DSX_CODEX_NVCF_MODEL=qwen-demo\n')
+        # Berlin's destination is not assigned. Preparation must remain offline,
+        # and work from an extracted generic ZIP without an earlier install step.
+        for relocate in (False, True):
+            if relocate:
+                moved = self.root / 'relocated bundle'
+                self.bundle.rename(moved)
+                self.bundle = moved
+            result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), '--prepare-only'],
+                                    cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Installed dsx-codex-plugin@dsx-demo', result.stdout)
+            self.assertNotIn('Run bash launch-codex.sh', result.stdout)
+            profile = demo_home / 'codex'
+            self.assertIn('http://127.0.0.1:18436/v1', (profile / 'config.toml').read_text())
+            self.assertEqual((profile / 'dsx-demo/nvcf/codex_nvcf_compat.py').read_bytes(),
+                             (self.bundle / 'codex_nvcf_compat.py').read_bytes())
+            self.assertTrue((profile / 'dsx-demo/workspace/dsx-demo-picker.html').is_file())
+
+    def test_hq_zip_installs_and_relocates_without_deployment_credentials(self):
+        settings = self.root / 'private settings'
+        settings.mkdir()
+        hq_home = self.root / 'hq profile'
+        (settings / 'hq.env').write_text(
+            'DSX_CODEX_BACKEND=nvcf\n'
+            'DSX_CODEX_NVCF_HOME=' + shlex.quote(str(hq_home)) + '\n'
+            'DSX_CODEX_NVCF_SSH_HOST=operator@station.example.com\n'
+            'DSX_CODEX_NVCF_REMOTE_STATE=/opt/demo/nvcf\n'
+            'DSX_CODEX_NVCF_MODEL=example-model\n'
+            'DSX_CODEX_HQ_AUTH_CONFIG=/opt/demo/console/dante.yaml\n'
+            'DSX_CODEX_HQ_TOKEN_URL=http://127.0.0.1:28082/token\n'
+            'DSX_CODEX_CONNECTION=station\n'
+            'DSX_CODEX_CONNECTIONS_FILE=./hq-connections.json\n'
+            'DSX_CODEX_BIN=' + shlex.quote(CODEX) + '\n')
+        (settings / 'hq-profile-template.json').write_text(json.dumps({
+            'rest': {'base_url': 'http://127.0.0.1:58388', 'org': 'demo'}}))
+        (settings / 'credentials.json').write_text('Do not distribute this file')
+        (settings / 'hq-connections.json').write_text('Do not distribute generated state')
+        archive = self.root / 'hq.zip'
+        packager.package(archive, settings)
+        original_archive = archive.read_bytes()
+        packager.package(archive, settings)
+        self.assertEqual(archive.read_bytes(), original_archive)
+        with zipfile.ZipFile(archive) as zipped:
+            self.assertNotIn('dsx-demo/credentials.json', zipped.namelist())
+            self.assertNotIn('dsx-demo/hq-connections.json', zipped.namelist())
+            self.assertEqual((zipped.getinfo('dsx-demo/hq.env').external_attr >> 16) & 0o777, 0o600)
+            zipped.extractall(self.root / 'hq extracted')
+        bundle = self.root / 'hq extracted/dsx-demo'
+        for destination in (bundle, self.root / 'moved hq bundle'):
+            if destination != bundle:
+                bundle.rename(destination)
+            result = subprocess.run(['bash', str(destination / 'setup-hq.sh')],
+                                    env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            registry = json.loads((hq_home / 'codex/dsx-demo/connections.json').read_text())
+            command = registry['connections']['station']['auth']['command']
+            self.assertEqual(command[1:], [str(destination / 'hq-token.py'),
+                                           str(destination / 'hq-auth-source.json')])
+            source = json.loads((destination / 'hq-auth-source.json').read_text())
+            self.assertEqual(source['ssh_host'], 'operator@station.example.com')
+            self.assertEqual(source['auth_config'], '/opt/demo/console/dante.yaml')
+            self.assertTrue((hq_home / 'codex/dsx-demo/workspace/dsx-demo-picker.html').is_file())
+
+    def test_hq_settings_symlinks_are_not_packaged(self):
+        settings = self.root / 'private settings'
+        settings.mkdir()
+        (settings / 'hq.env').symlink_to(self.config)
+        with self.assertRaisesRegex(SystemExit, 'regular hq.env'):
+            packager.package(self.root / 'hq.zip', settings)
+
     def test_zip_prepares_isolated_native_nvcf_profile_without_ssh(self):
         try:
             import tomllib
@@ -194,6 +272,30 @@ class CodexInstallerTests(unittest.TestCase):
         self.assertEqual([item['name'] for item in payload()['connections']], ['new-lab', 'station'])
         self.assertNotIn('onboarding', payload())
         self.assertTrue(all('followups' not in item for item in payload()['questions']))
+
+    @unittest.skipUnless(Path('/usr/lib/chatgpt/resources/codex').is_file(), 'Linux desktop backend required')
+    def test_regular_launch_blocks_desktop_when_sandboxed_credentials_fail(self):
+        source = self.root / 'saved-connections.json'
+        profile = {'rest': {'base_url': 'http://127.0.0.1:18388', 'org': 'demo'},
+                   'auth': {'type': 'token_command', 'command': [sys.executable, '-c', 'raise SystemExit(1)']}}
+        source.write_text(json.dumps({'version': 1, 'default': 'station', 'connections': {'station': profile}}))
+        app = self.root / 'desktop/ChatGPT'
+        (app.parent / 'resources').mkdir(parents=True)
+        (app.parent / 'resources/codex').symlink_to('/usr/lib/chatgpt/resources/codex')
+        marker = self.root / 'desktop-was-opened'
+        app.write_text('#!/bin/sh\ntouch ' + shlex.quote(str(marker)) + '\n')
+        app.chmod(0o700)
+        with (self.bundle / 'demo.env').open('a') as stream:
+            stream.write('DSX_CODEX_CONNECTION=station\nDSX_CODEX_CONNECTIONS_FILE=' + shlex.quote(str(source)) + '\n'
+                         'DSX_CODEX_APP=' + shlex.quote(str(app)) + '\n')
+        self.install()
+        for args in ([], ['--check']):
+            result = subprocess.run(['bash', str(self.bundle / 'launch-codex.sh'), *args],
+                                    env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Demo question access failed inside the Codex sandbox', result.stderr)
+            self.assertIn('Credential source failed', result.stderr)
+            self.assertFalse(marker.exists())
 
     def test_existing_plugin_from_another_marketplace_is_preserved(self):
         source = self.root / "existing marketplace"

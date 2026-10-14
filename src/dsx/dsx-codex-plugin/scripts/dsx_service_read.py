@@ -161,6 +161,9 @@ class ServiceReader:
             'pages': 0, 'complete': False, 'requests': [],
             'contract': 'bundled snapshot; runtime version match unverified',
         }
+        if collection:
+            # Failed first reads still have a collection result, never missing data.
+            evidence.update(data=[], returned=0)
         items = []
         seen = set()
         total = None
@@ -187,7 +190,7 @@ class ServiceReader:
                 if paginated and isinstance(body, dict) and key in body and page_items is None and type(body.get('total')) is int and body['total'] == 0:
                     page_items = []
                     evidence['compatibility_notes'] = ['Service returned a null metering list with total=0; treated as empty']
-                if not isinstance(page_items, list):
+                if not isinstance(page_items, list) or any(not isinstance(item, dict) for item in page_items):
                     raise ReadError('Collection response does not match the bundled contract; coverage unknown')
                 if len(items) + len(page_items) > MAX_ITEMS:
                     raise ReadError('Collection exceeded the item bound; coverage incomplete')
