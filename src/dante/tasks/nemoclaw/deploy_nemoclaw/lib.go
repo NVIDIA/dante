@@ -1257,6 +1257,7 @@ func (t Task) buildDeployScript() string {
 	script.WriteString("OPENCLAW_OTEL_PULL_IMAGE=" + boolToShell(t.conf.OpenClawOTELCollectorPullImage, true) + "\n")
 	script.WriteString("OPENCLAW_OTEL_COLLECTOR_CONFIG_B64=" + shellQuote(openClawOTELCollectorConfigB64) + "\n")
 	script.WriteString("OPENCLAW_PROVIDER_TIMEOUT_SECONDS=" + strconv.Itoa(t.openClawProviderTimeoutSeconds()) + "\n")
+	script.WriteString("OPENCLAW_CONTEXT_WINDOW=" + strconv.Itoa(t.conf.OpenClawContextWindow) + "\n")
 	if t.hermesDashboardEnabled() {
 		script.WriteString("NEMOCLAW_HERMES_DASHBOARD_VALUE=1\n")
 	} else {
@@ -2392,6 +2393,17 @@ import sys
 p=Path(sys.argv[1]);s=p.read_text()
 marker='// DANTE: resolve rebuild catalogs using the installed source identity.'
 if marker in s: raise SystemExit(0)
+# Current upstream already resolves the installed source revision. Preserve its
+# implementation and managed-image validation instead of applying the old patch.
+upstream='''      const catalogRevision =
+        qualificationRevision ??
+        (liveCatalog ? null : installedManagedImageCatalogRevision(process.env, rootDir));'''
+if (s.count(upstream) == 1 and
+    s.count('        ...(catalogRevision ? { catalogRevision } : {}),') == 1 and
+    '  installedManagedImageCatalogRevision,\n' in s and
+    'policy: "require-managed"' in s):
+    print(' - upstream already resolves rebuild catalogs using the installed source identity')
+    raise SystemExit(0)
 a='  liveE2eManagedImageCatalog,\n'
 b='    const qualificationRevision = liveE2eManagedImageRevision(process.env);\n'
 c='        ...(qualificationRevision ? { catalogRevision: qualificationRevision } : {}),'
@@ -2669,6 +2681,9 @@ if os.environ.get("DANTE_OPENCLAW_INFERENCE_PROVIDER") == "ollama":
     endpoint_url = ""
 preferred_api = (os.environ.get("DANTE_OPENCLAW_INFERENCE_PREFERRED_API") or "").strip()
 timeout_raw = (os.environ.get("DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS") or "").strip()
+context_window = int(os.environ.get("DANTE_OPENCLAW_CONTEXT_WINDOW") or "0")
+if context_window < 0:
+    raise ValueError("OpenClaw context window must be non-negative")
 
 def normalized_openai_base_url(raw):
     if not raw:
@@ -2753,7 +2768,10 @@ if model_id:
     if "cost" not in model or not isinstance(model.get("cost"), dict):
         model["cost"] = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
         patched = True
-    if "contextWindow" not in model:
+    if context_window > 0 and model.get("contextWindow") != context_window:
+        model["contextWindow"] = context_window
+        patched = True
+    elif "contextWindow" not in model:
         model["contextWindow"] = 262144
         patched = True
     if "maxTokens" not in model:
@@ -2812,6 +2830,7 @@ PY
     -e DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL="$NEMOCLAW_ENDPOINT_URL_VALUE" \
     -e DANTE_OPENCLAW_INFERENCE_PREFERRED_API="${NEMOCLAW_PREFERRED_API_VALUE:-}" \
     -e DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS="${OPENCLAW_PROVIDER_TIMEOUT_SECONDS:-0}" \
+    -e DANTE_OPENCLAW_CONTEXT_WINDOW="${OPENCLAW_CONTEXT_WINDOW:-0}" \
     "$container_id" python3 -c "$patch_script"
   patch_status="$?"
   set -e

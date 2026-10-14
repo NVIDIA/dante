@@ -460,6 +460,7 @@ test("site failures identify dependent collections and retain independently disc
   assert.deepEqual(resources.loadWarnings.map(({ resource, dependency, status, message }) => ({ resource, dependency, status, message })), [
     { resource: "sites", dependency: undefined, status: 503, message: "site page unavailable" },
     { resource: "racks", dependency: "sites", status: 503, message: "Only 1 returned or independently discovered site scope(s) could be queried because the site collection was unavailable or partial" },
+    { resource: "trays", dependency: "sites", status: 503, message: "Only 1 returned or independently discovered site scope(s) could be queried because the site collection was unavailable or partial" },
     { resource: "taskRuns", dependency: "sites", status: 503, message: "Only 1 returned or independently discovered site scope(s) could be queried because the site collection was unavailable or partial" }
   ]);
 });
@@ -939,16 +940,25 @@ test("onboarding helpers use canonical Expected Machine, IP Block, and Operating
   ]);
 });
 
-test("dashboard loads Expected Machines from the canonical collection", async () => {
-  let expectedMachineRequest;
+test("dashboard loads every Expected Machine with stable ordering across bulk-created pages", async () => {
+  const expectedMachineRequests = [];
+  const expectedMachines = Array.from({ length: 350 }, (_, index) => ({
+    id: `expected-${index + 1}`, siteId: "site-1", created: "2026-10-01T19:41:40.000Z"
+  }));
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       if (requestURL.pathname.endsWith("/expected-machine")) {
-        expectedMachineRequest = requestURL;
-        return new Response('[{"id":"expected-1","siteId":"site-1"}]');
+        expectedMachineRequests.push(requestURL);
+        const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
+        const pageSize = Number(requestURL.searchParams.get("pageSize"));
+        const stable = requestURL.searchParams.get("orderBy") === "BMC_MAC_ADDRESS_ASC";
+        const offset = (pageNumber - 1) * pageSize - (!stable && pageNumber === 4 ? 1 : 0);
+        return new Response(JSON.stringify(expectedMachines.slice(offset, offset + pageSize)), {
+          headers: { "X-Pagination": JSON.stringify({ pageNumber, pageSize, total: expectedMachines.length }) }
+        });
       }
       return new Response("[]");
     }
@@ -956,10 +966,14 @@ test("dashboard loads Expected Machines from the canonical collection", async ()
 
   const resources = await client.loadDashboardResources();
 
-  assert.deepEqual(resources.expectedMachines, [{ id: "expected-1", siteId: "site-1" }]);
-  assert.equal(expectedMachineRequest.pathname, "/proxy/nico-rest/v2/org/test-org/nico/expected-machine");
-  assert.equal(expectedMachineRequest.searchParams.get("pageSize"), "100");
-  assert.equal(expectedMachineRequest.searchParams.get("pageNumber"), "1");
+  assert.deepEqual(resources.expectedMachines, expectedMachines);
+  assert.equal(resources.loadWarnings.some((warning) => warning.resource === "expectedMachines"), false);
+  assert.deepEqual(expectedMachineRequests.map((url) => url.searchParams.get("pageNumber")), ["1", "2", "3", "4"]);
+  for (const request of expectedMachineRequests) {
+    assert.equal(request.pathname, "/proxy/nico-rest/v2/org/test-org/nico/expected-machine");
+    assert.equal(request.searchParams.get("pageSize"), "100");
+    assert.equal(request.searchParams.get("orderBy"), "BMC_MAC_ADDRESS_ASC");
+  }
 });
 
 test("network and fabric helpers use canonical CRUD endpoints and preserve request bodies", async () => {

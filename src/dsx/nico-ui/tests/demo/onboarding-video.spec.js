@@ -169,7 +169,7 @@ async function installDemoChrome(page, showIntro = true) {
       intro.innerHTML = `<div>
         <h1>NICo end-to-end onboarding</h1>
         <p><strong>Docs-driven UI reconstruction:</strong> the current infra-controller REST onboarding order, expressed as one guided experience.</p>
-        <p>We will create every core resource from the provider root IP Block and Expected Machine through tenant capacity, both network address-space branches, reusable boot and fabric resources, and a running Instance.</p>
+        <p>We will create every core resource from the provider root IP Block and Expected Machine through tenant capacity, both network address-space branches, a reusable boot definition, and a running Instance.</p>
         <p>The browser uses NICo's production HTTP client against a deterministic API fixture. A dual-role API identity changes Provider/Tenant perspective within the same <strong>acme-corp</strong> organization. This is a product walkthrough—not evidence of live machine, network, or fabric reconciliation.</p>
       </div>`;
       document.body.append(intro);
@@ -320,44 +320,18 @@ test("records the complete NICo onboarding walkthrough", async ({ page, nicoApi 
   const tenantBlock = nicoApi.state.ipBlocks.find((block) => block.id === networkAllocation.allocationConstraints[0].derivedResourceId);
   await closeDetails(page, 1900);
 
-  await markChapter(page, "TENANT", "Begin the tenant workload", "Return to the Tenant perspective; optional fabric defaults must exist before a VPC references them.");
+  await markChapter(page, "TENANT", "Begin the tenant workload", "Return to the Tenant perspective to create the VPC and address space.");
   await page.getByLabel("Operator view").selectOption("tenant");
   await pause(page, 1500);
 
-  await openStep(page, "infiniband", "Create partition", {
-    number: "OPTIONAL", title: "Create the InfiniBand partition", detail: "Fabric resources precede any Instance interface that references them."
-  });
-  dialog = workflowDialog(page, "Create InfiniBand partition");
-  await typeSlow(page, control(dialog, "name"), "Acme training fabric");
-  await typeSlow(page, control(dialog, "description"), "Physical InfiniBand partition for GPU workers", 22);
-  await choose(page, control(dialog, "siteId"), "site-a");
-  await fillVisible(page, control(dialog, "labels"), '{"tenant":"acme-corp","purpose":"training"}');
-  await submitSlow(page, dialog, "Create partition", 1400);
-  const infiniband = nicoApi.state.infinibandPartitions.find((partition) => partition.name === "Acme training fabric");
-  await expect.poll(() => infiniband.status).toBe("Ready");
-  await closeDetails(page, 1500);
-
-  await openStep(page, "nvlink", "Create partition", {
-    number: "OPTIONAL", title: "Create the NVLink logical partition", detail: "Create it before a VPC that selects it as the default GPU fabric."
-  });
-  dialog = workflowDialog(page, "Create NVLink logical partition");
-  await typeSlow(page, control(dialog, "name"), "Acme NVLink island");
-  await typeSlow(page, control(dialog, "description"), "Logical GPU fabric partition for Acme", 24);
-  await choose(page, control(dialog, "siteId"), "site-a");
-  await submitSlow(page, dialog, "Create partition", 1400);
-  const nvLink = nicoApi.state.nvLinkLogicalPartitions.find((partition) => partition.name === "Acme NVLink island");
-  await expect.poll(() => nvLink.status).toBe("Ready");
-  await closeDetails(page, 1600);
-
   await openStep(page, "vpc", "Create VPC", {
-    number: "10 / 13", title: "Create the FNN VPC", detail: "Native networking uses VPC Prefix address space and the NVLink default."
+    number: "10 / 13", title: "Create the FNN VPC", detail: "Native networking uses VPC Prefix address space."
   });
   dialog = workflowDialog(page, "Create VPC");
   await typeSlow(page, control(dialog, "name"), "acme-prod-fnn");
   await typeSlow(page, control(dialog, "description"), "Native production network for Acme GPU workers", 22);
   await choose(page, control(dialog, "siteId"), "site-a");
   await choose(page, control(dialog, "networkVirtualizationType"), "FNN");
-  await choose(page, control(dialog, "nvLinkLogicalPartitionId"), nvLink.id);
   await fillVisible(page, control(dialog, "labels"), '{"environment":"production","network":"native"}');
   await submitSlow(page, dialog, "Create VPC", 1400);
   const fnnVpc = nicoApi.state.vpcs.find((vpc) => vpc.name === "acme-prod-fnn");
@@ -419,7 +393,7 @@ test("records the complete NICo onboarding walkthrough", async ({ page, nicoApi 
   const operatingSystem = nicoApi.state.operatingSystems.find((os) => os.name === "Acme Ubuntu 24.04 GPU");
 
   await openStep(page, "instance", "Launch instance", {
-    number: "13 / 13", title: "Launch the tenant Instance", detail: "Compute, native address space, boot definition, and both fabrics converge here."
+    number: "13 / 13", title: "Launch the tenant Instance", detail: "Compute, native address space, and the boot definition converge here."
   });
   dialog = workflowDialog(page, "Create instance");
   await typeSlow(page, control(dialog, "name"), "acme-worker-01");
@@ -430,17 +404,6 @@ test("records the complete NICo onboarding walkthrough", async ({ page, nicoApi 
   await choose(page, control(dialog, "vpcId"), fnnVpc.id);
   await choose(page, control(dialog, "operatingSystemId"), operatingSystem.id);
   await fillVisible(page, control(dialog, "interfaces"), JSON.stringify([{ vpcPrefixId: vpcPrefix.id, isPhysical: true }], null, 2));
-  await fillVisible(page, control(dialog, "infinibandInterfaces"), JSON.stringify([{
-    partitionId: infiniband.id,
-    device: "MT2910 Family [ConnectX-7]",
-    vendor: "NVIDIA",
-    deviceInstance: 0,
-    isPhysical: true
-  }], null, 2));
-  await fillVisible(page, control(dialog, "nvLinkInterfaces"), JSON.stringify([{
-    nvLinkLogicalPartitionId: nvLink.id,
-    deviceInstance: 0
-  }], null, 2));
   await fillVisible(page, control(dialog, "labels"), '{"environment":"production","owner":"acme-platform"}');
   await fillVisible(page, control(dialog, "userData"), "#cloud-config\nwrite_files:\n  - path: /etc/acme-onboarded\n    content: ready");
   await control(dialog, "phoneHomeEnabled").check();

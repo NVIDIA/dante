@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "VMaaS"
+  short_description: "Explain VMaaS REST APIs and provisioning readiness"
+  default_prompt: "Use $vmaas to explain VM provisioning APIs, provide their OpenAPI schemas, and distinguish API availability from VM readiness."

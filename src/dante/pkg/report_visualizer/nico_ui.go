@@ -77,6 +77,11 @@ func validateNICoUIConfig(conf tasks.VisualizerNICoUIConfig) error {
 	if conf.Path == "/" || strings.HasPrefix(conf.Path, "/proxy/") {
 		return fmt.Errorf("NICo UI path must be a dedicated non-proxy path")
 	}
+	for site, access := range conf.SSHAccess {
+		if strings.TrimSpace(site) == "" || strings.TrimSpace(access.Host) == "" || strings.HasPrefix(access.Host, "-") || strings.ContainsAny(access.Host, " \t\r\n\x00") || strings.ContainsAny(access.VMCommand+access.ProxyJump, "\r\n\x00") {
+			return fmt.Errorf("NICo UI SSH access requires a site ID, a valid SSH host and single-line helper and jump-host settings")
+		}
+	}
 	return nil
 }
 
@@ -111,6 +116,7 @@ func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 	kubernetesStatus := conf.KubernetesStatus != nil && *conf.KubernetesStatus
 	developmentAuth := conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled
 	document, err := json.Marshal(map[string]any{
+		"sshAccess":               conf.SSHAccess,
 		"dataMode":                conf.DataMode,
 		"organization":            conf.Organization,
 		"nicoApiBasePath":         conf.NICoAPIBasePath,

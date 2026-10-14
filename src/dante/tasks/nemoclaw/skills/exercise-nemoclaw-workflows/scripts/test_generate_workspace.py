@@ -17,6 +17,17 @@ from generate_workspace import (
 )
 
 
+class ContextWindowTest(unittest.TestCase):
+    def test_vllm_context_tracks_runtime_override(self):
+        profile = dict(PROFILES["spark2"], vllm_max_model_len=32768)
+        self.assertEqual(provider_config_for_profile("vllm", profile)["openclaw_context_window"], 32768)
+
+    def test_nim_context_matches_generated_runtime(self):
+        for profile in PROFILES.values():
+            expected = 131072 if profile["is_csp"] else 65536
+            self.assertEqual(provider_config_for_profile("nim", profile)["openclaw_context_window"], expected)
+
+
 class OllamaRequestControlsTest(unittest.TestCase):
     def test_default_model_preserves_literal_none_on_direct_target_only(self):
         config = provider_config_for_profile("ollama", PROFILES["spark2"])

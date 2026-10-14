@@ -147,8 +147,20 @@
       return joinURL(this.basePath, `v2/org/${encodeURIComponent(this.organization)}/nico/${path}`);
     }
 
-    initializeOrganization(options = {}) {
-      return this.request("GET", this.organizationPath("service-account/current"), options).then(parseServiceAccount);
+    async initializeOrganization(options = {}) {
+      const token = await this.tokenProvider();
+      const key = JSON.stringify([this.basePath, this.organization, token]);
+      if (this.organizationInitialization?.key === key) return this.organizationInitialization.promise;
+
+      const initialization = { key };
+      initialization.promise = this.requestWithMetadataAndToken(
+        "GET", this.organizationPath("service-account/current"), options, token
+      ).then(({ payload }) => parseServiceAccount(payload)).catch((error) => {
+        if (this.organizationInitialization === initialization) this.organizationInitialization = null;
+        throw error;
+      });
+      this.organizationInitialization = initialization;
+      return initialization.promise;
     }
 
     getCurrentInfrastructureProvider(options = {}) {
@@ -163,10 +175,9 @@
       return this.request("GET", this.organizationPath("tenant/current/stats"), options);
     }
 
-    async requestWithMetadata(method, path, options = {}) {
+    async requestWithMetadataAndToken(method, path, options, token) {
       const headers = new Headers(options.headers || {});
       headers.set("Accept", "application/json");
-      const token = await this.tokenProvider();
       if (token) headers.set("Authorization", token.startsWith("Bearer ") ? token : `Bearer ${token}`);
       let body;
       if (options.body !== undefined) {
@@ -185,6 +196,11 @@
       return { payload, headers: response.headers };
     }
 
+    async requestWithMetadata(method, path, options = {}) {
+      const token = await this.tokenProvider();
+      return this.requestWithMetadataAndToken(method, path, options, token);
+    }
+
     async request(method, path, options = {}) {
       const result = await this.requestWithMetadata(method, path, options);
       return result.payload;
@@ -195,6 +211,9 @@
     }
 
     async listAll(resource, query = {}) {
+      // Bulk-created expected machines can share timestamps. The API's default
+      // ordering can then overlap page boundaries; use hardware identity order.
+      if (resource === "expectedMachines" && !query.orderBy) query = { ...query, orderBy: "BMC_MAC_ADDRESS_ASC" };
       return this.listAllAtPath(this.resourcePath(resource), query, resource);
     }
 
@@ -645,7 +664,7 @@
       return this.get("operatingSystems", operatingSystemId, query);
     }
 
-    async loadDashboardResources() {
+    async loadDashboardResources({ canReadHardware = () => false } = {}) {
       const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "networkSecurityGroups", "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances", "operatingSystems", "expectedMachines", "machines", "sshKeyGroups", "activity"];
       const warnings = [];
       const isRoleAbsence = (error) => error?.status === 403 || error?.status === 404;
@@ -653,7 +672,7 @@
         const status = error?.status || 0;
         const message = status === 403 ? "Forbidden for the current API authorization context" : error?.body?.message || error?.message;
         warnings.push({ resource, status, message });
-        [...initialNames, "racks", "taskRuns"].forEach((name) => warnings.push({
+        [...initialNames, "racks", "trays", "taskRuns"].forEach((name) => warnings.push({
           resource: name,
           dependency,
           status,
@@ -662,6 +681,7 @@
         return {
           ...Object.fromEntries(initialNames.map((name) => [name, []])),
           racks: [],
+          trays: [],
           taskRuns: [],
           serviceAccount: context.serviceAccount || null,
           currentProvider: null,
@@ -790,24 +810,29 @@
         const scopeMessage = siteIds.length
           ? `Only ${siteIds.length} returned or independently discovered site scope(s) could be queried because the site collection was unavailable or partial`
           : "Collection was not attempted because the site collection failed and no site IDs were available from other resources";
-        ["racks", "taskRuns"].forEach((resource) => warnings.push({
+        ["racks", "trays", "taskRuns"].forEach((resource) => warnings.push({
           resource,
           dependency: "sites",
           status: siteCollectionWarning.status,
           message: scopeMessage
         }));
       }
+      const hardwareAccess = await canReadHardware(resources);
       const siteScoped = await Promise.all(siteIds.map(async (siteId) => {
-        const [racks, taskRuns] = await Promise.all([
+        const site = sites.find((item) => siteIdentifier(item) === siteId);
+        const canReadTrays = Boolean(hardwareAccess && currentProvider?.id && site?.infrastructureProviderId === currentProvider.id && site?.capabilities?.flow === true);
+        const [racks, taskRuns, trays] = await Promise.all([
           loadCollection("racks", { siteId, includeComponents: true, pageSize: defaultPageSize }, { siteId }),
-          loadCollection("taskRuns", { siteId, pageSize: defaultPageSize }, { siteId })
+          loadCollection("taskRuns", { siteId, pageSize: defaultPageSize }, { siteId }),
+          canReadTrays ? loadCollection("trays", { siteId, pageSize: defaultPageSize }, { siteId }) : Promise.resolve([])
         ]);
         const preserveSiteScope = (item) => item && typeof item === "object" && !item.siteId
           ? { ...item, siteId }
           : item;
-        return { racks: racks.map(preserveSiteScope), taskRuns: taskRuns.map(preserveSiteScope) };
+        return { racks: racks.map(preserveSiteScope), taskRuns: taskRuns.map(preserveSiteScope), trays: trays.map(preserveSiteScope) };
       }));
       resources.racks = siteScoped.flatMap((entry) => entry.racks);
+      resources.trays = siteScoped.flatMap((entry) => entry.trays);
       resources.taskRuns = siteScoped.flatMap((entry) => entry.taskRuns);
       return resources;
     }

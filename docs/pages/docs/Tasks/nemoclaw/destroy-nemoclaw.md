@@ -13,6 +13,9 @@ unit contains the upstream NemoClaw ownership marker. It disables root lingering
 only when the deploy task recorded that it enabled it; pre-existing root
 lingering and unrelated service units are preserved.
 
+When sudo requires a password, DANTE authenticates before executing cleanup
+commands so scripts supplied through standard input remain intact.
+
 Before uninstalling npm packages, teardown removes recognized upstream installer
 wrappers for `nemoclaw`, `nemoclaw-acp`, `nemohermes`, and `nemo-deepagents` from
 the SSH user's and root's `~/.local/bin`. This also removes dangling wrappers

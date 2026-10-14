@@ -25,6 +25,16 @@ function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 
+function validateCapabilityDeviceTypes(capabilities = []) {
+  const index = capabilities.findIndex((capability) => capability.deviceType != null
+    && !((capability.type === "Network" && capability.deviceType === "DPU")
+      || (capability.type === "GPU" && capability.deviceType === "NVLink")));
+  return index < 0 ? null : { status: 400, body: {
+    message: "Error validating Instance Type request data",
+    data: { [`machineCapabilities.${index}.deviceType`]: `Unsupported Device Type specified for ${capabilities[index].type} Capability ${capabilities[index].deviceType}` }
+  } };
+}
+
 function routingProfileOverridesResponse(value = {}) {
   return Object.fromEntries(ROUTING_PROFILE_OVERRIDE_FIELDS.map((field) => [
     field,
@@ -851,6 +861,9 @@ class NicoMockApi {
     this.statusHistoryFailureStatuses = new Map();
     this.authorizationRoles = null;
     this.developmentAuthEnabled = true;
+    this.sshAccess = {};
+    this.terminalEnabled = false;
+    this.serverAuthEnabled = false;
     this.organization = "test-org";
     this.serviceAccountMode = false;
     this.nextId = 1;
@@ -928,6 +941,10 @@ class NicoMockApi {
           kubernetesApiBasePath: "/proxy/nico-k8s/",
           kubernetesStatusEnabled: false,
           developmentAuthEnabled: this.developmentAuthEnabled,
+          sshAccess: this.sshAccess,
+          terminalEnabled: this.terminalEnabled,
+          serverAuthEnabled: this.serverAuthEnabled,
+          terminalPath: "/terminal",
           bearerTokenStorageKey: "nico.jwt",
           ...(Array.isArray(this.authorizationRoles) ? { authorizationRoles: this.authorizationRoles } : {}),
           instancePollIntervalMs: 50,
@@ -2110,6 +2127,8 @@ class NicoMockApi {
     if (method === "GET") return { body: this.state.instanceTypes };
     if (method !== "POST") return this.methodNotAllowed();
     if (!this.isProviderAdmin()) return this.forbidden();
+    const capabilityError = validateCapabilityDeviceTypes(body?.machineCapabilities);
+    if (capabilityError) return capabilityError;
     const instanceType = {
       id: `instance-type-e2e-${this.nextId++}`,
       ...clone(body || {}),
@@ -2196,6 +2215,8 @@ class NicoMockApi {
     if (method === "GET") return { body: this.advanceTransition("instanceType", this.state.instanceTypes[index]) };
     if (!this.isProviderAdmin()) return this.forbidden();
     if (method === "PATCH") {
+      const capabilityError = validateCapabilityDeviceTypes(body?.machineCapabilities);
+      if (capabilityError) return capabilityError;
       this.state.instanceTypes[index] = { ...this.state.instanceTypes[index], ...clone(body || {}), id, status: "Pending", updated: FIXED_TIME };
       this.resourceTransitions.set(this.transitionKey("instanceType", id), [...this.instanceTypeUpdateTransitions]);
       return { body: this.state.instanceTypes[index] };

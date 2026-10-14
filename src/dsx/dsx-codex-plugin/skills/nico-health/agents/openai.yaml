@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Health"
+  short_description: "Explain NICo health with evidence and next actions"
+  default_prompt: "Use $nico-health to inspect my NICo environment and explain readiness issues with evidence."

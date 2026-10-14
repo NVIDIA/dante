@@ -1,0 +1,2015 @@
+components:
+  schemas:
+    httpproblem.Problem:
+      properties:
+        detail:
+          type: string
+        instance:
+          type: string
+        status:
+          type: integer
+        title:
+          type: string
+        type:
+          type: string
+      type: object
+    models.DPUReference:
+      properties:
+        machine_id:
+          type: string
+        serial_number:
+          type: string
+      required:
+      - machine_id
+      - serial_number
+      type: object
+    models.DetailedHealthResponse:
+      properties:
+        last_checked:
+          description: Timestamp of the health check
+          format: date-time
+          type: string
+        services:
+          additionalProperties:
+            $ref: '#/components/schemas/models.ServiceHealthResponse'
+          description: service_name -> service health
+          type: object
+        status:
+          description: Overall status
+          enum:
+          - healthy
+          - degraded
+          - unhealthy
+          type: string
+      required:
+      - last_checked
+      - services
+      - status
+      type: object
+    models.ErrorResponse:
+      description: Standard error response structure for API failures.
+      properties:
+        code:
+          example: 400
+          format: int32
+          type: integer
+        error:
+          example: Bad Request
+          maxLength: 200
+          type: string
+        message:
+          example: detailed error message
+          maxLength: 500
+          type: string
+      type: object
+    models.ExpectedAsset:
+      description: Expected asset entry with hardware identifiers and metadata (machine-shaped
+        for inventory_type=machine)
+      properties:
+        asset_type:
+          description: 'AssetType matches inventory_type vocabulary: machine, powershelf,
+            switch.'
+          enum:
+          - machine
+          - powershelf
+          - switch
+          example: machine
+          type: string
+        bmc_mac_address:
+          example: 00:1A:2B:3C:4D:5E
+          maxLength: 17
+          type: string
+        chassis_serial_number:
+          example: SN12345ABC
+          maxLength: 100
+          type: string
+        created:
+          example: "2023-01-01T00:00:00Z"
+          type: string
+        fallback_dpu_serial_numbers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        id:
+          example: em-12345
+          maxLength: 100
+          type: string
+        json_description:
+          description: JsonDescription is sanitized inventory-backend expected-asset
+            JSON. Sensitive fields are stripped. Omitted on list responses.
+          type: object
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        machine_id:
+          description: MachineID is set when this expected record is linked to a discovered
+            machine (omitted when unset).
+          example: machine-123
+          maxLength: 100
+          type: string
+        updated:
+          example: "2023-01-01T00:00:00Z"
+          type: string
+      type: object
+    models.ExpectedAssetBatchCreateRequest:
+      description: 'POST /v1/inventory/batch JSON body: items only. asset_type must
+        be a required query parameter on the same request (not in this JSON). There
+        is no default: omitted or blank asset_type yields HTTP 400.'
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/models.ExpectedAssetCreateRequest'
+          type: array
+          uniqueItems: false
+      type: object
+    models.ExpectedAssetBatchDeleteRequest:
+      description: 'DELETE /v1/inventory/batch JSON body: ids only. asset_type must
+        be a required query parameter on the same request (not in this JSON). There
+        is no default: omitted or blank asset_type yields HTTP 400.'
+      properties:
+        ids:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      type: object
+    models.ExpectedAssetBatchPatchRequest:
+      description: 'PATCH /v1/inventory/batch JSON body: items only. asset_type must
+        be supplied as a required query parameter on the same request (never in this
+        JSON). There is no default: omitted or blank asset_type yields HTTP 400.'
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/models.ExpectedAssetUpdateRequest'
+          type: array
+          uniqueItems: false
+      type: object
+    models.ExpectedAssetBatchResponse:
+      description: 200 JSON for POST (batch create), PATCH (batch update), and DELETE
+        (batch delete) on /v1/inventory/batch. Field `succeeded` is the list of resource
+        ids for successful operations (create/update/delete, depending on the route),
+        typically in request order. Field `failed` is the count of failed operations.
+        Per-item failure messages are not returned; they are logged server-side only.
+      properties:
+        failed:
+          description: Failed is the count of failed operations (integer). Not a list
+            of per-item failures.
+          example: 2
+          type: integer
+        succeeded:
+          description: Succeeded lists ids returned by the backend for each successful
+            row (empty slice when none succeeded).
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      type: object
+    models.ExpectedAssetCreateRequest:
+      description: Request body for POST /v1/inventory (create expected asset). asset_type
+        is a required query parameter (not in the body); omitting it yields HTTP 400.
+      properties:
+        bmc_mac_address:
+          example: 00:1A:2B:3C:4D:5E
+          type: string
+        chassis_serial_number:
+          example: SN12345ABC
+          type: string
+        fallback_dpu_serial_numbers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+      type: object
+    models.ExpectedAssetListResponse:
+      description: List response for expected assets.
+      properties:
+        assets:
+          items:
+            $ref: '#/components/schemas/models.ExpectedAsset'
+          type: array
+          uniqueItems: false
+      type: object
+    models.ExpectedAssetUpdateRequest:
+      description: Partial update body. For PATCH /v1/inventory, id is required in
+        the body. For each entry in PATCH /v1/inventory/batch items, id is required.
+      properties:
+        bmc_mac_address:
+          type: string
+        chassis_serial_number:
+          type: string
+        fallback_dpu_serial_numbers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        id:
+          example: em-12345
+          maxLength: 100
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+      type: object
+    models.Host:
+      description: Entry in the host system with metadata and status. GET /v1/hosts
+        and GET /v1/hosts/{host_id} always return status and ip_address (may be empty
+        when not yet available from the backend). json_description is sanitized provisioning-backend
+        host JSON (omitted on list responses; present on GET by id). Sensitive fields
+        are stripped.
+      properties:
+        created_at:
+          example: "2023-01-01T00:00:00Z"
+          type: string
+        id:
+          example: server-123
+          maxLength: 100
+          type: string
+        ip_address:
+          example: 192.0.2.10
+          type: string
+        json_description:
+          type: object
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        machine_id:
+          example: machine-123
+          maxLength: 100
+          type: string
+        name:
+          example: host-1704067200-a1b2c3d4
+          maxLength: 100
+          type: string
+        network_security_group_id:
+          description: NetworkSecurityGroupID is the NICO NSG currently attached to
+            the instance (omitted when unset).
+          example: nsg-abc-123
+          maxLength: 100
+          type: string
+        spectrum_x_attachments_applied:
+          description: SpectrumXAttachmentsApplied is how many physical SPX attachments
+            NICo create included (0 or 8).
+          type: integer
+        spectrum_x_attachments_message:
+          description: SpectrumXAttachmentsMessage is set when attachments were requested
+            but not applied.
+          type: string
+        status:
+          example: Running
+          maxLength: 50
+          type: string
+        updated_at:
+          example: "2023-01-01T00:00:00Z"
+          type: string
+        vpc_id:
+          description: VpcID is the primary VPC id from the provisioning backend (omitted
+            when unset).
+          example: vpc-abc-123
+          maxLength: 100
+          type: string
+      required:
+      - id
+      type: object
+    models.HostListResponse:
+      description: List response for host entries.
+      properties:
+        entries:
+          items:
+            $ref: '#/components/schemas/models.Host'
+          type: array
+          uniqueItems: false
+      type: object
+    models.HostPatchRequest:
+      description: Partial update for a provisioned host. Currently supports security_groups
+        only.
+      properties:
+        security_groups:
+          description: |-
+            SecurityGroups are shared SG/NICO NSG UUIDs. The first is attached;
+            an empty list detaches any current NSG.
+            Omitted leaves the current attachment unchanged.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      type: object
+    models.HostProvisionResponse:
+      description: Response for host provisioning operations with status tracking.
+      properties:
+        host_id:
+          example: host-123
+          maxLength: 100
+          type: string
+        host_os_profile:
+          description: |-
+            HostOSProfile is the "<name>:<version>" of the host OS profile recorded on
+            the host. Omitted when the host carries no profile label (for example
+            backends that discard instance labels).
+          example: nke:2025.11.01
+          maxLength: 255
+          type: string
+        host_type:
+          example: host-123-ubuntu-22.04-gpu
+          maxLength: 200
+          type: string
+        spectrum_x_attachments_applied:
+          description: SpectrumXAttachmentsApplied is how many physical SPX attachments
+            NICo create included (0 or 8).
+          type: integer
+        spectrum_x_attachments_message:
+          description: SpectrumXAttachmentsMessage is set when attachments were requested
+            but not applied.
+          type: string
+        status:
+          $ref: '#/components/schemas/models.HostProvisionStatus'
+      type: object
+    models.HostProvisionStatus:
+      description: Host provisioning status information with phase, message, and timestamps.
+      properties:
+        completed_at:
+          example: "2025-11-07T12:30:00Z"
+          type: string
+        message:
+          example: Host provisioning initiated successfully
+          type: string
+        phase:
+          example: provisioning
+          maxLength: 50
+          type: string
+        started_at:
+          example: "2025-11-07T12:00:00Z"
+          type: string
+      type: object
+    models.HostRequest:
+      description: Payload for creating new host entries with hardware specifications.
+      properties:
+        host_os_profile:
+          description: |-
+            HostOSProfile names an entry in the host_os_profiles settings registry to
+            provision from, as "<name>" (latest active version) or "<name>:<version>"
+            (pinned). Required on create.
+          example: nke:2025.11.01
+          maxLength: 255
+          pattern: ^[A-Za-z0-9._-]+(?::[A-Za-z0-9._:-]+)?$
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          description: Labels are merged onto the NICO instance at create.
+          type: object
+        machine_id:
+          example: machine-123
+          maxLength: 100
+          type: string
+        profile_args:
+          type: object
+        security_groups:
+          description: SecurityGroups are shared SG/NICO NSG UUIDs; inventory attaches
+            the first on create.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        spectrum_x_attachment_count:
+          description: SpectrumXAttachmentCount requests physical Spectrum-X VRNIC
+            attachments at NICo create (0 or 8).
+          type: integer
+        ssh_authorized_keys:
+          description: |-
+            SSHAuthorizedKeys are optional tenant-supplied SSH public keys (and,
+            for CA-based auth, a "cert-authority <ca-key>" line) appended to the
+            authorized_keys read from SSHCredentialsSecret. Additive only - never
+            replaces Secret-sourced credentials.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        ssh_credentials_secret:
+          description: |-
+            SSHCredentialsSecret is the name of a Secret in the control-plane namespace with
+            username and either password or privateKey (authorized_keys optional). When omitted,
+            inventory uses baremetalnode-ssh-secret (assumed pre-created).
+          example: bmi-ssh-instance-123
+          maxLength: 253
+          type: string
+        vpc_id:
+          description: VPC to provision the host into; overrides the provisioning
+            backend default when set.
+          example: 550e8400-e29b-41d4-a716-446655440000
+          maxLength: 100
+          type: string
+        vpc_prefix_ids:
+          description: VPC prefix slice(s) for network interfaces; only the first
+            non-empty entry is used for bare metal.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+      - host_os_profile
+      - machine_id
+      type: object
+    models.InventorySyncResponse:
+      properties:
+        message:
+          type: string
+        request_id:
+          example: 42
+          type: integer
+        result:
+          $ref: '#/components/schemas/models.InventorySyncResult'
+      type: object
+    models.InventorySyncResult:
+      enum:
+      - accepted
+      - already_running
+      type: string
+      x-enum-varnames:
+      - InventorySyncAccepted
+      - InventorySyncAlreadyRunning
+    models.InventorySyncStatusResponse:
+      properties:
+        last_error:
+          type: string
+        observed_request_id:
+          type: integer
+        phase:
+          type: string
+        processed_count:
+          type: integer
+        request_id:
+          type: integer
+        requested_at:
+          type: string
+        run_finished_at:
+          type: string
+        run_started_at:
+          type: string
+        total_count:
+          type: integer
+      type: object
+    models.Machine:
+      properties:
+        bmc_mac_address:
+          type: string
+        capabilities:
+          description: |-
+            Capabilities lists accelerator roles present on the machine: "GPU" and/or "DPU" when applicable.
+            CPU is implicit for all machines and is not listed. Empty or omitted means no discrete GPU and no DPU (cpu-only profile for accelerators).
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        cpu_cores:
+          description: |-
+            CPUCores, MemoryGBytes, and GPUs are always present as JSON numbers (default 0).
+            Clients must not treat omission as "unknown"; missing/unavailable capacity is 0.
+            Intentional for shard-allocation; other inventory consumers should treat 0 the same way.
+          type: integer
+        created:
+          type: string
+        gpus:
+          type: integer
+        host_id:
+          description: Always show, null when no host/instance created
+          type: string
+        id:
+          type: string
+        json_description:
+          description: JsonDescription is sanitized inventory-backend machine JSON.
+            Sensitive fields are stripped. Omitted on list responses.
+          type: object
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        memory_gbytes:
+          type: integer
+        name:
+          type: string
+        primary_dpu:
+          $ref: '#/components/schemas/models.DPUReference'
+        product_name:
+          type: string
+        serial_number:
+          type: string
+        status:
+          type: string
+        updated:
+          type: string
+        vendor:
+          type: string
+      type: object
+    models.MachineListResponse:
+      properties:
+        machines:
+          items:
+            $ref: '#/components/schemas/models.Machine'
+          type: array
+          uniqueItems: false
+      type: object
+    models.ServiceHealthResponse:
+      properties:
+        details:
+          additionalProperties:
+            type: string
+          description: client_name -> status (healthy/unhealthy)
+          type: object
+        last_checked:
+          description: Timestamp of the health check
+          format: date-time
+          type: string
+        status:
+          description: healthy, degraded, unhealthy
+          enum:
+          - healthy
+          - degraded
+          - unhealthy
+          type: string
+      required:
+      - details
+      - last_checked
+      - status
+      type: object
+  securitySchemes:
+    BearerAuth:
+      description: 'JWT Bearer token (format: "Bearer <token>"). Validated and enforced
+        by the Envoy proxy sidecar before requests reach this service.'
+      in: header
+      name: Authorization
+      type: apiKey
+externalDocs:
+  description: ""
+  url: ""
+info:
+  description: Authentication (401), authorization (403), and rate limiting (429)
+    on protected endpoints are enforced by the Envoy proxy sidecar before requests
+    reach this service; the service itself does not validate JWTs or enforce rate
+    limits.
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  title: Inventory Service API
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /v1/hosts:
+    get:
+      description: List host entries. Hosts from every VPC on the site are returned
+        unless vpc_id scopes the list. Supports json or ndjson response formats.
+      operationId: listHosts
+      parameters:
+      - description: Filter by instance name (exact match, server-side)
+        in: query
+        name: name
+        schema:
+          type: string
+      - description: 'Scope the list to one VPC (default: all VPCs on the site)'
+        in: query
+        name: vpc_id
+        schema:
+          type: string
+      - description: 'Response format: ''json'' or ''ndjson'' (streams all matching
+          hosts).'
+        in: query
+        name: format
+        schema:
+          default: json
+          enum:
+          - json
+          - ndjson
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.HostListResponse'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/models.HostListResponse'
+          description: Hosts retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Hosts integration not configured
+      security:
+      - BearerAuth: []
+      summary: List host entries
+      tags:
+      - Hosts
+    post:
+      description: Provision a bare metal host into a machine. If the machine already
+        has a healthy instance (with IP, not in error state), the API returns the
+        existing host response (idempotent behavior). Re-provisioning occurs only
+        when needed (no instance, error state, or no IP). ssh_credentials_secret is
+        optional and defaults to baremetalnode-ssh-secret in the control-plane namespace
+        (assumed pre-created). host_os_profile is required and selects a registered
+        host_os_profiles entry. Provisioning covers imaging only; cluster join is
+        performed by the BareMetalInstance reconciler.
+      operationId: createHost
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.HostRequest'
+              description: Host provisioning request payload with server specifications
+              summary: body
+        description: Host provisioning request payload with server specifications
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.HostProvisionResponse'
+          description: Host provisioning response (new or existing instance).
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or validation errors.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Machine not found in the provisioning backend.
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Machine not ready for provisioning. When the machine exists
+            but is not Ready, the problem body includes the machine_status extension
+            member (the NICo machine status, e.g. Initializing, Error, Decommissioned).
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Site IP pool exhausted or hosts integration not configured
+      security:
+      - BearerAuth: []
+      summary: Provision host
+      tags:
+      - Hosts
+  /v1/hosts/{host_id}:
+    delete:
+      description: Delete a single host entry by host ID (default) or by name (with
+        by_name=true). When by_name=true, the host_id parameter should contain the
+        host name.
+      operationId: deleteHost
+      parameters:
+      - description: Host ID (default) or host name (when by_name=true)
+        in: path
+        name: host_id
+        required: true
+        schema:
+          type: string
+      - description: 'Set to true to delete by name instead of ID (default: false)'
+        in: query
+        name: by_name
+        schema:
+          type: boolean
+      responses:
+        "204":
+          description: Host deleted successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or host ID parameter.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Host not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Hosts integration not configured
+      security:
+      - BearerAuth: []
+      summary: Delete host entry
+      tags:
+      - Hosts
+    get:
+      description: Get a single host entry by host ID (default) or by name (with by_name=true).
+        When by_name=true, the host_id parameter should contain the host name.
+      operationId: getHost
+      parameters:
+      - description: Host ID (default) or host name (when by_name=true)
+        in: path
+        name: host_id
+        required: true
+        schema:
+          type: string
+      - description: 'Set to true to get by name instead of ID (default: false)'
+        in: query
+        name: by_name
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.Host'
+          description: Host retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or host ID parameter.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Host not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Hosts integration not configured
+      security:
+      - BearerAuth: []
+      summary: Get host entry
+      tags:
+      - Hosts
+    patch:
+      description: 'Partially update a provisioned host. Currently supports security_groups:
+        the first shared SG/NICO NSG UUID is attached; an empty list detaches any
+        current NSG.'
+      operationId: patchHost
+      parameters:
+      - description: Host ID
+        in: path
+        name: host_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.HostPatchRequest'
+              description: Partial host update
+              summary: body
+        description: Partial host update
+        required: true
+      responses:
+        "204":
+          description: Host updated.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or validation errors.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Host or network security group not found.
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Hosts integration not configured
+      security:
+      - BearerAuth: []
+      summary: Patch host
+      tags:
+      - Hosts
+  /v1/inventory:
+    get:
+      description: Returns expected inventory resources from the control plane. Query
+        asset_type is required (machine, powershelf, or switch). Powershelf and switch
+        are reserved (not implemented yet). Supports json or ndjson response formats.
+      operationId: listInventory
+      parameters:
+      - description: Expected asset class
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      - description: 'Filter by fleet partition: gpu, storage, or control. Case-insensitive.'
+        in: query
+        name: fleet_role
+        schema:
+          enum:
+          - gpu
+          - storage
+          - control
+          type: string
+      - description: 'Response format: json or ndjson (streams all matching expected
+          assets for asset_type).'
+        in: query
+        name: format
+        schema:
+          default: json
+          enum:
+          - json
+          - ndjson
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAssetListResponse'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAssetListResponse'
+          description: Expected inventory resources retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: List expected inventory resources
+      tags:
+      - Inventory
+    patch:
+      description: Partial update of a declared expected inventory resource; body
+        must include id and at least one field to change.
+      operationId: updateInventory
+      parameters:
+      - description: Expected asset class
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.ExpectedAssetUpdateRequest'
+              description: Resource id plus fields to update
+              summary: body
+        description: Resource id plus fields to update
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAsset'
+          description: Expected inventory resource updated successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Expected inventory resource not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Update an expected inventory resource
+      tags:
+      - Inventory
+    post:
+      description: Creates a declared expected inventory record (e.g. expected machine).
+      operationId: createInventory
+      parameters:
+      - description: Expected asset class
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.ExpectedAssetCreateRequest'
+              description: Create payload
+              summary: body
+        description: Create payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAsset'
+          description: Expected inventory resource created successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Asset with this ID already exists.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Create an expected inventory resource
+      tags:
+      - Inventory
+  /v1/inventory/{id}:
+    delete:
+      description: Removes a declared expected inventory resource by ID.
+      operationId: deleteInventory
+      parameters:
+      - description: Expected inventory resource ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Expected asset class
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      responses:
+        "204":
+          description: Expected inventory resource removed successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request - missing or invalid ID.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Expected inventory resource not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Delete an expected inventory resource
+      tags:
+      - Inventory
+    get:
+      description: Returns one expected inventory resource (identifiers, labels, metadata)
+        by resource ID.
+      operationId: getInventory
+      parameters:
+      - description: Expected inventory resource ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Expected asset class
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAsset'
+          description: Expected inventory resource retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid resource ID.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Expected inventory resource not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Get an expected inventory resource
+      tags:
+      - Inventory
+  /v1/inventory/batch:
+    delete:
+      description: Remove many expected hardware records in a single request when
+        you already know their identifiers.
+      operationId: batchDeleteInventory
+      parameters:
+      - description: Required. Expected asset class (query only)
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.ExpectedAssetBatchDeleteRequest'
+              description: ids only
+              summary: body
+        description: ids only
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAssetBatchResponse'
+          description: Batch delete results per item.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Batch delete expected inventory resources
+      tags:
+      - Inventory batch
+    patch:
+      description: Apply the same kind of field changes to many expected hardware
+        records at once instead of patching each one separately.
+      operationId: batchUpdateInventory
+      parameters:
+      - description: Required. Expected asset class (query only)
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.ExpectedAssetBatchPatchRequest'
+              description: 'items: ExpectedAssetUpdateRequest per row'
+              summary: body
+        description: 'items: ExpectedAssetUpdateRequest per row'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAssetBatchResponse'
+          description: Batch update results per item.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Batch update expected inventory resources
+      tags:
+      - Inventory batch
+    post:
+      description: Register many expected hardware records in one request, for example
+        when onboarding a fleet or importing from another system.
+      operationId: batchCreateInventory
+      parameters:
+      - description: Required. Expected asset class (query only)
+        in: query
+        name: asset_type
+        required: true
+        schema:
+          enum:
+          - machine
+          - powershelf
+          - switch
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/models.ExpectedAssetBatchCreateRequest'
+              description: 'items: create payloads'
+              summary: body
+        description: 'items: create payloads'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ExpectedAssetBatchResponse'
+          description: Batch create results per item.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not implemented for this asset type.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Batch create expected inventory resources
+      tags:
+      - Inventory batch
+  /v1/inventory/sync:
+    get:
+      description: Returns the current phase, request counters, and short status for
+        the in-flight or last completed expected-inventory refresh. 404 if the InventorySync
+        resource does not exist yet (no sync has been run). Response body uses snake_case
+        JSON keys (request_id, requested_at, etc.), same convention as other inventory
+        endpoints.
+      operationId: getInventorySync
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.InventorySyncStatusResponse'
+          description: Current inventory sync status.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: No sync has been run yet.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Get inventory sync status
+      tags:
+      - Inventory sync
+    post:
+      description: Requests a new full refresh of expected inventory when no refresh
+        is already in progress. Returns 409 if a refresh is still running.
+      operationId: triggerInventorySync
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.InventorySyncResponse'
+          description: Sync request accepted.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: A sync is already in progress.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Inventory service not configured
+      security:
+      - BearerAuth: []
+      summary: Trigger expected-inventory sync
+      tags:
+      - Inventory sync
+  /v1/machines:
+    get:
+      description: List available bare-metal machine types from the hardware catalog
+        with filtering options. Supports json or ndjson response formats.
+      operationId: listMachines
+      parameters:
+      - description: 'Filter by machine capability: GPU, DPU, or CPU-ONLY (CPU-ONLY
+          = no GPU in capabilities; DPU does not exclude). Case-insensitive.'
+        in: query
+        name: capability
+        schema:
+          enum:
+          - GPU
+          - DPU
+          - CPU-ONLY
+          type: string
+      - description: 'Filter by provisioned status: true (has host), false (no host/unprovisioned)'
+        in: query
+        name: provisioned
+        schema:
+          type: boolean
+      - description: 'Filter by fleet partition: gpu, storage, or control. Case-insensitive.'
+        in: query
+        name: fleet_role
+        schema:
+          enum:
+          - gpu
+          - storage
+          - control
+          type: string
+      - description: 'Response format: json or ndjson (streams all matching machines
+          with the same filters).'
+        in: query
+        name: format
+        schema:
+          default: json
+          enum:
+          - json
+          - ndjson
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.MachineListResponse'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/models.MachineListResponse'
+          description: Bare-metal machines retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid request format or query parameters.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Machines service not configured
+      security:
+      - BearerAuth: []
+      summary: List discovered bare-metal machines
+      tags:
+      - Machines
+  /v1/machines/{id}:
+    get:
+      description: Get detailed information about a specific bare-metal machine by
+        its ID, including DMI data and BMC info.
+      operationId: getMachine
+      parameters:
+      - description: Machine ID (UUID)
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.Machine'
+          description: Machine details retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Invalid machine ID format.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Machine not found.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal server error occurred while processing request.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Service unavailable - Machines service not configured
+      security:
+      - BearerAuth: []
+      summary: Get a specific bare-metal machine
+      tags:
+      - Machines
+  /v1/status:
+    get:
+      description: Provides detailed service status with dependency connection information
+        for debugging (always returns 200 OK).
+      operationId: getStatus
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.DetailedHealthResponse'
+          description: Service status with client details (always returns 200 for
+            debugging).
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+      security:
+      - BearerAuth: []
+      summary: Detailed status check
+      tags:
+      - Status
+servers:
+- url: /
+tags:
+- description: Read-only view of bare-metal machines discovered from the upstream
+    hardware source.
+  name: Machines
+- description: CRUD for expected-inventory records. asset_type is required; PATCH
+    identifies the record by id in the request body.
+  name: Inventory
+- description: Bulk create, update, or delete expected-inventory records in a single
+    round trip.
+  name: Inventory batch
+- description: Trigger and monitor a full refresh of expected inventory from the authoritative
+    hardware source.
+  name: Inventory sync
+- description: 'Bare-metal provisioning lifecycle: provision, list, get, and deprovision
+    hosts.'
+  name: Hosts
+- description: Service health and observability endpoints.
+  name: Status

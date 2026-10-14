@@ -25,6 +25,10 @@ operations; and the managed compute, DPU, and fabric infrastructure.
 
 [![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
 
+The [DSX Codex plugin](src/dsx/dsx-codex-plugin/README.md) adds NICo inspection,
+readiness diagnostics, reusable connections, guided onboarding, and public-source
+guidance for RMS, LaunchLayer, and VMaaS to Codex.
+
 ### NemoClaw: End-to-End Operationalization
 
 DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
@@ -186,6 +190,22 @@ Participation in project spaces is governed by the
 DANTE is licensed under the [Apache License 2.0](LICENSE). Third-party
 components and separately licensed files are documented in
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).
+
+The browser terminal bundles MIT-licensed xterm.js and its fit addon. Their licenses
+are in [the UI vendor directory](src/dsx/nico-ui/vendor/xterm-LICENSE) and
+[addon-fit-LICENSE](src/dsx/nico-ui/vendor/addon-fit-LICENSE), with identical
+[xterm.js](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/xterm-LICENSE) and
+[fit addon](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/addon-fit-LICENSE)
+licenses beside the embedded copies. The portable server also bundles
+MIT-licensed [wsproto](src/dsx/nico-ui/portable/vendor/wsproto/LICENSE) and
+[h11](src/dsx/nico-ui/portable/vendor/h11/LICENSE).
+The portable Codex configuration helper bundles MIT-licensed
+[tomlkit](src/dsx/nico-ui/portable/vendor/tomlkit/LICENSE) to preserve TOML
+formatting and comments when updating profiles.
+
+The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
+[Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside
+this repository.
 
 The NICo DPF assets from vmctl under
 [`src/dante/pkg/dsx/nico_dpf/assets/reference`](src/dante/pkg/dsx/nico_dpf/assets/reference)

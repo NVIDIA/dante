@@ -142,3 +142,12 @@ test("disabled Kubernetes status is not requested during initialization or reloa
   assert.equal(refreshed.kubernetesComponents.length, 0);
   assert.equal(refreshed.kubernetesStatus.enabled, false);
 });
+
+test("portable server identity refreshes its observed authorization without browser JWTs", async () => {
+  const app = await bootstrap({ config: { serverAuthEnabled: true, kubernetesStatusEnabled: false },
+    nicoResponses: [{ testRoles: ["PROVIDER_ADMIN", "TENANT_ADMIN"] }, { testRoles: ["TENANT_ADMIN"] }] });
+  assert.deepEqual(Array.from(app.options.authorizationRoles), ["PROVIDER_ADMIN", "TENANT_ADMIN"]);
+  app.setRoles(["PROVIDER_VIEWER"]); // Stale browser credentials must be ignored in server auth mode.
+  await app.options.reloadNICoResources();
+  assert.deepEqual(Array.from(app.options.authorizationRoles), ["TENANT_ADMIN"]);
+});

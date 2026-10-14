@@ -470,6 +470,7 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
         model = str(profile.get("vllm_model", VLLM_MODEL))
         provider_config.update(
             inference_model=model,
+            openclaw_context_window=int(profile.get("vllm_max_model_len", 65536)),
             hermes_aiperf_model=model,
             aiperf_tokenizer=model,
             aiperf_tokenizer_models=[model],
@@ -482,6 +483,7 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
     model = nim_settings["model"]
     tokenizer = nim_settings["tokenizer"]
     provider_config["inference_model"] = model
+    provider_config["openclaw_context_window"] = 131072 if profile["is_csp"] else 65536
     provider_config["hermes_aiperf_model"] = model
     provider_config["aiperf_tokenizer"] = tokenizer
     provider_config["aiperf_tokenizer_models"] = [
@@ -905,6 +907,7 @@ def render_tasks(
     inference_model: {inference_model}
     inference_endpoint_url: {inference_endpoint_url}{inference_preferred_api_block}{ollama_require_tools_block}
     openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}
+    openclaw_context_window: {provider_config.get("openclaw_context_window", 0)}
     openclaw_cli_admin_policy: "managed-local-cli"
     openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
@@ -1128,6 +1131,7 @@ def render_deploy_nemoclaw_step_config(
         f"inference_model: {quote(str(provider_config['inference_model']))}",
         f"inference_endpoint_url: {quote(str(provider_config['inference_endpoint_url']))}",
         f"openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}",
+        f"openclaw_context_window: {provider_config.get('openclaw_context_window', 0)}",
     ]
     if "ollama_require_tools" in provider_config:
         lines.append(f"ollama_require_tools: {str(provider_config['ollama_require_tools']).lower()}")

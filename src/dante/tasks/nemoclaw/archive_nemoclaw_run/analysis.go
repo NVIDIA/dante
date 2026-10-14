@@ -330,12 +330,12 @@ func analyzeCell(bundleDir string, metrics, run map[string]any) map[string]any {
 	raw := map[string]any{}
 	var rawError error
 	if !ok {
-		rawError = fmt.Errorf("Raw AIPerf export has no safe archive-relative path.")
+		rawError = fmt.Errorf("raw AIPerf export has no safe archive-relative path")
 	} else {
 		var err error
 		raw, err = readLocalJSONMap(filepath.Join(bundleDir, relative))
 		if err != nil {
-			rawError = fmt.Errorf("Raw AIPerf JSON export is missing or unreadable.")
+			rawError = fmt.Errorf("raw AIPerf JSON export is missing or unreadable")
 		}
 	}
 	return analyzeRawCell(metrics, run, raw, relative, rawError)

@@ -9,7 +9,7 @@
   "use strict";
 
   const perspectives = Object.freeze(["provider", "tenant", "read-only"]);
-  const views = Object.freeze(["overview", "onboarding", "hardware", "platform", "sites", "machines", "tenants", "instances", "network", "operations", "configuration"]);
+  const views = Object.freeze(["software-stack", "overview", "onboarding", "hardware", "platform", "sites", "machines", "tenants", "instances", "network", "configuration"]);
   const resourceDefinitions = Object.freeze(Object.fromEntries(Object.entries({
     site: { view: "sites", collection: "sites" },
     machine: { view: "machines", collection: "machines" },
@@ -22,8 +22,6 @@
     vpcPrefix: { view: "network", collection: "vpcPrefixes" },
     infinibandPartition: { view: "network", collection: "infinibandPartitions" },
     nvLinkLogicalPartition: { view: "network", collection: "nvLinkLogicalPartitions" },
-    task: { view: "operations", collection: "taskRuns" },
-    repair: { view: "operations", collection: "repairs" },
     component: { view: "platform", collection: "kubernetesComponents" },
     os: { view: "configuration", collection: "operatingSystems" },
     ssh: { view: "configuration", collection: "sshKeyGroups" },

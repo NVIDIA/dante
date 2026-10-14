@@ -1786,6 +1786,26 @@ import {
 	assert.NilError(t, err)
 	assert.Equal(t, strings.Count(string(data), "// DANTE: resolve rebuild catalogs"), 1)
 	assert.Assert(t, strings.Contains(string(data), `policy: "require-managed"`))
+	// Upstream now implements the same source-revision resolution itself.
+	upstream := `import {
+  installedManagedImageCatalogRevision,
+  liveE2eManagedImageCatalog,
+} from "./preparation";
+    const qualificationRevision = liveE2eManagedImageRevision(process.env);
+      const rootDir = options.rootDir ?? REPOSITORY_ROOT;
+      const catalogRevision =
+        qualificationRevision ??
+        (liveCatalog ? null : installedManagedImageCatalogRevision(process.env, rootDir));
+        policy: "require-managed",
+        ...(catalogRevision ? { catalogRevision } : {}),
+`
+	assert.NilError(t, os.WriteFile(path, []byte(upstream), 0644))
+	cmd = exec.Command("bash", "-c", "set -eu\nINSTALL_DIR=$1\n"+function+"\npatch_nemoclaw_rebuild_catalog_revision\npatch_nemoclaw_rebuild_catalog_revision", "test", root)
+	output, err = cmd.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	data, err = os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Equal(t, string(data), upstream)
 	// Unknown upstream layouts must fail without partially overwriting source.
 	assert.NilError(t, os.WriteFile(path, []byte("unexpected upstream shape"), 0644))
 	cmd = exec.Command("bash", "-c", "set -eu\nINSTALL_DIR=$1\n"+function+"\npatch_nemoclaw_rebuild_catalog_revision", "test", root)
@@ -1802,4 +1822,49 @@ func TestRestartApprovalTimeoutPreservesExplicitZero(t *testing.T) {
 		assert.Assert(t, strings.Contains(task.buildDeployScript(), fmt.Sprintf("OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS=%d\n", timeout)))
 	}
 	assert.Equal(t, (Task{}).openClawRestartApprovalTimeoutSeconds(), 300)
+}
+
+func TestInferenceContextWindowMatchesConfiguredRuntime(t *testing.T) {
+	for _, value := range []string{"0", "65536", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "openclaw.json")
+			original := []byte(`{"models":{"providers":{"inference":{"models":[{"id":"target-model","contextWindow":262144},{"id":"other-model","contextWindow":131072}]}}}}`)
+			assert.NilError(t, os.WriteFile(path, original, 0600))
+			task := Task{conf: types.Config{OpenClawContextWindow: 65536}}
+			script := task.buildDeployScript()
+			assert.Assert(t, strings.Contains(script, "OPENCLAW_CONTEXT_WINDOW=65536"))
+			start := strings.Index(script, "patch_openclaw_inference_provider_config() {")
+			python := strings.SplitN(strings.SplitN(script[start:], "<<'PY'\n", 2)[1], "\nPY\n", 2)[0]
+			python = strings.ReplaceAll(python, "/sandbox/.openclaw", root)
+			cmd := exec.Command("python3", "-c", python)
+			cmd.Env = append(os.Environ(), "DANTE_OPENCLAW_INFERENCE_MODEL=target-model", "DANTE_OPENCLAW_CONTEXT_WINDOW="+value)
+			output, err := cmd.CombinedOutput()
+			data, readErr := os.ReadFile(path)
+			assert.NilError(t, readErr)
+			if value == "-1" {
+				assert.Assert(t, err != nil)
+				assert.Equal(t, string(data), string(original))
+				return
+			}
+			assert.NilError(t, err, string(output))
+			var config struct {
+				Models struct {
+					Providers map[string]struct {
+						Models []struct {
+							ContextWindow int `json:"contextWindow"`
+						} `json:"models"`
+					} `json:"providers"`
+				} `json:"models"`
+			}
+			assert.NilError(t, json.Unmarshal(data, &config))
+			expected := 262144
+			if value != "0" {
+				expected = 65536
+			}
+			models := config.Models.Providers["inference"].Models
+			assert.Equal(t, models[0].ContextWindow, expected)
+			assert.Equal(t, models[1].ContextWindow, 131072)
+		})
+	}
 }

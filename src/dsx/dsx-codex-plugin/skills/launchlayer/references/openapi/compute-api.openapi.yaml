@@ -1,0 +1,674 @@
+components:
+  schemas:
+    httpproblem.Problem:
+      properties:
+        detail:
+          type: string
+        instance:
+          type: string
+        status:
+          type: integer
+        title:
+          type: string
+        type:
+          type: string
+      type: object
+    models.ComputeRequest:
+      properties:
+        created_at:
+          type: string
+        data:
+          type: object
+        events:
+          description: Events is the append-only event history, populated on single-request
+            reads
+          items:
+            $ref: '#/components/schemas/models.ComputeRequestEvent'
+          type: array
+          uniqueItems: false
+        org_id:
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+          type: string
+        request_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/models.RequestStatus'
+        updated_at:
+          type: string
+      required:
+      - org_id
+      - request_id
+      type: object
+    models.ComputeRequestEvent:
+      properties:
+        created_at:
+          type: string
+        event_id:
+          description: EventID is monotonically increasing per table; it orders the
+            history
+          type: integer
+        params:
+          description: Params are the interpolation values for the message identified
+            by Reason
+          type: object
+        reason:
+          description: Reason is the machine-readable i18n message key for this event
+          type: string
+        request_id:
+          type: string
+        status_after:
+          description: |-
+            StatusAfter is the request status immediately after this event was recorded.
+            Non-transition events repeat the current status.
+          enum:
+          - PENDING
+          - COMPLETED
+          - FAILED
+          type: string
+      type: object
+    models.ComputeRequestResponse:
+      properties:
+        request_id:
+          description: RequestID is the unique identifier for the accepted request
+          type: string
+        status:
+          $ref: '#/components/schemas/models.RequestStatus'
+      type: object
+    models.CreateComputeRequest:
+      properties:
+        block_device_mapping:
+          description: BlockDeviceMapping is the list of block device IDs to attach
+            (optional)
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        fulfillment_strategy:
+          description: FulfillmentStrategy determines how instance allocation is handled
+            (required)
+          enum:
+          - BEST_EFFORT
+          - ALL_OR_NOTHING
+          - WAIT_FOR_RESOURCE
+          type: string
+        host_os_profile:
+          description: |-
+            HostOSProfile selects a settings host_os_profiles entry to provision bare metal from,
+            as "<name>" or "<name>:<version>" (optional, ignored for VM instance types)
+          type: string
+        instance_type:
+          description: InstanceType is the type of instance to launch (required)
+          type: string
+        num_instances:
+          description: NumInstances is the number of instances to launch (required)
+          type: integer
+        owner:
+          $ref: '#/components/schemas/models.Owner'
+        security_groups:
+          $ref: '#/components/schemas/models.SecurityGroups'
+        ssh_public_key:
+          description: SSHPublicKey is the public key for SSH access (optional)
+          type: string
+        ssh_trusted_user_ca_keys:
+          description: SSHTrustedUserCAKeys is the user CA keys for SSH access (optional).
+          type: string
+        user_data:
+          description: UserData is custom user data exposed in the instance during
+            initialization (optional, 64KB limit)
+          maxLength: 65536
+          type: string
+        vm_profile:
+          description: |-
+            VMProfile selects a settings vm_profiles entry to provision a VM from,
+            as "<name>" or "<name>:<version>" (optional, ignored for bare-metal instance types)
+          type: string
+        vpc_id:
+          description: VPCID is the VPC to launch the instance in (required)
+          type: string
+      required:
+      - fulfillment_strategy
+      - instance_type
+      - num_instances
+      - owner
+      - security_groups
+      - vpc_id
+      type: object
+    models.DeleteInstancesRequest:
+      properties:
+        instance_ids:
+          description: InstanceIDs is the list of instance IDs to delete (required,
+            at least one)
+          items:
+            type: string
+          minItems: 1
+          type: array
+          uniqueItems: false
+      required:
+      - instance_ids
+      type: object
+    models.DeleteInstancesResponse:
+      properties:
+        status:
+          example: accepted
+          type: string
+      type: object
+    models.Instance:
+      properties:
+        block_device_mapping:
+          description: BlockDeviceMapping is the list of block device IDs attached
+            to the instance
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        created_at:
+          description: CreatedAt is the timestamp when the instance was created
+          type: string
+        events:
+          description: Events is the append-only event history, populated on single-instance
+            reads
+          items:
+            $ref: '#/components/schemas/models.InstanceStatusEvent'
+          type: array
+          uniqueItems: false
+        instance_id:
+          description: InstanceID is the unique identifier for the instance
+          type: string
+        instance_type:
+          description: InstanceType is the type of instance
+          type: string
+        ip_addresses:
+          description: IPAddresses is the list of IP addresses assigned to the instance
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        machine_id:
+          description: |-
+            MachineID is the stable inventory identifier of the bare-metal machine
+            assigned to the instance; empty for virtual instances.
+          example: fm100ht...
+          type: string
+        owner:
+          $ref: '#/components/schemas/models.Owner'
+        rack_id:
+          description: RackID is the ID of the rack where the instance is located
+          example: rack1
+          type: string
+        request_id:
+          description: RequestID is the ID of the request that created this instance
+          type: string
+        security_groups:
+          $ref: '#/components/schemas/models.SecurityGroups'
+        status:
+          description: Status is the current lifecycle status (CREATED, PENDING, RUNNING,
+            TERMINATING, TERMINATED, FAILED)
+          enum:
+          - CREATED
+          - PENDING
+          - RUNNING
+          - TERMINATING
+          - TERMINATED
+          - FAILED
+          type: string
+        updated_at:
+          description: UpdatedAt is the timestamp when the instance was last updated
+          type: string
+        vpc_id:
+          description: VPCID is the VPC the instance was launched in
+          type: string
+      type: object
+    models.InstanceStatusEvent:
+      properties:
+        created_at:
+          type: string
+        event_id:
+          description: EventID is monotonically increasing per table; it orders the
+            history
+          type: integer
+        instance_id:
+          type: string
+        params:
+          description: Params are the interpolation values for the message identified
+            by Reason
+          type: object
+        reason:
+          description: Reason is the machine-readable i18n message key for this event
+          type: string
+        status_after:
+          description: |-
+            StatusAfter is the instance status immediately after this event was recorded.
+            Non-transition events repeat the current status.
+          enum:
+          - CREATED
+          - PENDING
+          - RUNNING
+          - TERMINATING
+          - TERMINATED
+          - FAILED
+          type: string
+      type: object
+    models.ListComputeResponse:
+      properties:
+        requests:
+          items:
+            $ref: '#/components/schemas/models.ComputeRequest'
+          type: array
+          uniqueItems: false
+      type: object
+    models.ListInstancesResponse:
+      properties:
+        instances:
+          description: Instances is the list of instance records
+          items:
+            $ref: '#/components/schemas/models.Instance'
+          type: array
+          uniqueItems: false
+      type: object
+    models.Owner:
+      description: Owner is the owner information (required)
+      properties:
+        org_id:
+          example: org-123
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+          type: string
+        user_id:
+          description: UserID is the user ID (required)
+          example: user-456
+          type: string
+        username:
+          description: Username is the username (required)
+          example: john.doe
+          type: string
+      required:
+      - org_id
+      - user_id
+      - username
+      type: object
+    models.RequestStatus:
+      description: Status is the current status of the request
+      enum:
+      - PENDING
+      - COMPLETED
+      - FAILED
+      type: string
+      x-enum-varnames:
+      - RequestStatusPending
+      - RequestStatusCompleted
+      - RequestStatusFailed
+    models.SecurityGroups:
+      description: SecurityGroups contains the security group settings (required)
+      properties:
+        gpu_network_interface:
+          description: GPUNetworkInterface is the list of security groups for GPU-paired
+            network cards
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        primary_network_interface:
+          description: PrimaryNetworkInterface is the list of security groups for
+            the primary interface
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      type: object
+    models.UpdateInstanceRequest:
+      properties:
+        security_groups:
+          $ref: '#/components/schemas/models.SecurityGroups'
+      required:
+      - security_groups
+      type: object
+    models.UpdateInstanceResponse:
+      properties:
+        status:
+          example: accepted
+          type: string
+      type: object
+externalDocs:
+  description: ""
+  url: ""
+info:
+  description: Compute API for managing compute instances.
+  title: Compute API
+  version: "1.0"
+openapi: 3.1.0
+paths:
+  /healthz:
+    get:
+      description: Returns OK if the service is healthy
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: OK
+        "500":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Internal Server Error
+      summary: Health check
+      tags:
+      - health
+  /v1/instances:
+    delete:
+      description: Enqueue a delete request for one or more compute instances by their
+        IDs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/models.DeleteInstancesRequest'
+                description: Instance deletion payload
+                summary: body
+        description: Instance deletion payload
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.DeleteInstancesResponse'
+          description: Accepted
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Conflict
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: Delete instances
+      tags:
+      - instances
+    get:
+      description: List compute instances filtered by organization, request ID, VPC
+        ID, and status
+      parameters:
+      - description: Organization ID
+        in: query
+        name: org_id
+        required: true
+        schema:
+          type: string
+      - description: Request ID
+        in: query
+        name: request_id
+        schema:
+          type: string
+      - description: VPC ID
+        in: query
+        name: vpc_id
+        schema:
+          type: string
+      - description: Instance status
+        in: query
+        name: status
+        schema:
+          enum:
+          - CREATED
+          - PENDING
+          - RUNNING
+          - TERMINATING
+          - TERMINATED
+          - FAILED
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ListInstancesResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: List instances
+      tags:
+      - instances
+  /v1/instances/{instance_id}:
+    get:
+      description: Retrieve a compute instance by its ID
+      parameters:
+      - description: Instance ID
+        in: path
+        name: instance_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.Instance'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: Get an instance
+      tags:
+      - instances
+    put:
+      description: Enqueue an update to a compute instance's security groups. Applied
+        asynchronously.
+      parameters:
+      - description: Instance ID
+        in: path
+        name: instance_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/models.UpdateInstanceRequest'
+                description: Instance update payload
+                summary: body
+        description: Instance update payload
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.UpdateInstanceResponse'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: Update an instance
+      tags:
+      - instances
+  /v1/requests:
+    get:
+      description: List requests filtered by organization and VPC ID
+      parameters:
+      - description: Organization ID
+        in: query
+        name: org_id
+        required: true
+        schema:
+          type: string
+      - description: VPC ID
+        in: query
+        name: vpc_id
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ListComputeResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: List requests
+      tags:
+      - requests
+    post:
+      description: Create a compute request for one or more instances with the specified
+        configuration
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/models.CreateComputeRequest'
+                description: Instance creation payload
+                summary: body
+        description: Instance creation payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ComputeRequestResponse'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Gateway
+      summary: Create a compute request
+      tags:
+      - instances
+  /v1/requests/{request_id}:
+    get:
+      description: Retrieve a request by its ID
+      parameters:
+      - description: Request ID
+        in: path
+        name: request_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ComputeRequest'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/httpproblem.Problem'
+          description: Internal Server Error
+      summary: Get a request
+      tags:
+      - requests
+servers:
+- url: /

@@ -29,7 +29,7 @@ func TestNICoUIIsServedDirectlyByVisualizer(t *testing.T) {
 	server.server.Handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/nico-ui/", nil))
 	assert.Equal(t, page.Code, http.StatusOK)
 	assert.Equal(t, page.Header().Get("Cache-Control"), "no-store")
-	assert.Assert(t, strings.Contains(page.Body.String(), "NICo Control Plane"))
+	assert.Assert(t, strings.Contains(page.Body.String(), "NVIDIA DSX"))
 
 	config := httptest.NewRecorder()
 	server.server.Handler.ServeHTTP(config, httptest.NewRequest(http.MethodGet, "/nico-ui/config.js", nil))
@@ -84,4 +84,25 @@ func TestNICoUIURLUsesVisualizerEndpoint(t *testing.T) {
 		NICoUI: tasks.VisualizerNICoUIConfig{Path: "/nico-ui/"},
 	}}}
 	assert.Equal(t, NICoUIURL(conf), "http://127.0.0.1:8888/nico-ui/")
+}
+
+func TestNICoUIExposesSSHAccessProfile(t *testing.T) {
+	conf := NormalizeNICoUIConfig(tasks.VisualizerNICoUIConfig{
+		SSHAccess: map[string]tasks.VisualizerNICoSSHAccess{
+			"site-a": {Host: "operator@bastion.example.com", VMCommand: "/opt/demo/vm"},
+		},
+	})
+	assert.NilError(t, validateNICoUIConfig(conf))
+	response := httptest.NewRecorder()
+	nicoUIConfigHandler(conf).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/nico-ui/config.js", nil))
+	assert.Assert(t, strings.Contains(response.Body.String(), `"sshAccess":{"site-a":{"host":"operator@bastion.example.com","vmCommand":"/opt/demo/vm"}}`))
+	for _, invalid := range []tasks.VisualizerNICoSSHAccess{
+		{},
+		{Host: "-oProxyCommand=bad"},
+		{Host: "operator@host with spaces"},
+		{Host: "operator@host", VMCommand: "vm\nsecond-command"},
+	} {
+		conf.SSHAccess["site-a"] = invalid
+		assert.ErrorContains(t, validateNICoUIConfig(conf), "SSH access requires")
+	}
 }

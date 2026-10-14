@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Hardware inventory and lifecycle
 
-The **Hardware** navigation item uses the existing versioned NICo REST API.
+The hardware sections within **Infrastructure** use the existing versioned NICo REST API.
 Requests are relative to `/v2/org/{org}/nico/` through the configured REST
 proxy. RMS is one configurable backend of NICo Core. No RMS endpoint, database, browser
 credential store, or additional DANTE proxy is involved.
@@ -16,11 +16,22 @@ version remain visible; a missing endpoint is not treated as empty inventory.
 
 ## Resources
 
-The workspace groups resources under **Expected inventory**, **Observed
-hardware**, and **Operations**. Each group has resource tabs with keyboard
+The workspace groups resources under **Machines**, **Racks & equipment**,
+**Operations**, and **Registrations**. Machines includes expected records before
+discovery and reconciles them with discovered hosts. Registrations retains the
+full expected inventory editor and batch actions. Each group has resource tabs with keyboard
 arrow navigation. Record names open a detail drawer; edits and hardware actions
 open a focused dialog with a fixed action bar. Escape closes the active dialog
 and restores focus. Close the dialog before changing sites or resources.
+
+Machine, rack, and tray rows also offer **View summary** in a dedicated column.
+Summaries use grouped label/value cards, with firmware and power first. Rack
+summaries show the distinct firmware versions returned on their components and
+individual component cards linking to tray details. A missing rack-wide version
+stays Not reported even when its components report versions. Rack and tray
+summaries load the canonical detail endpoint and retain the expandable JSON
+response below the cards and operations. Registration summaries describe expected
+hardware without implying that it has been discovered.
 
 Inventory forms group identity and placement fields, with optional credentials
 and advanced settings in expandable sections. Bulk actions and NVLink-domain

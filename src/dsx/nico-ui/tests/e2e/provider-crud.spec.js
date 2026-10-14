@@ -217,6 +217,31 @@ test.describe("provider CRUD workflows", () => {
     await expect(resource(page, "allocation", allocation.id)).toHaveCount(0);
   });
 
+  test("instance type forms omit blank device types and preserve valid enums on create and update", async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "provider");
+    await navigateTo(page, "tenants");
+    await workflowAction(page, "create-instance-type").click();
+    let dialog = workflowDialog(page, "Create instance type");
+    const capabilities = [
+      { type: "Network", name: "ConnectX", count: 1, deviceType: "" },
+      { type: "Network", name: "BlueField", count: 1, deviceType: "DPU" },
+      { type: "GPU", name: "H100", count: 4, deviceType: "NVLink" }
+    ];
+    const expected = [{ type: "Network", name: "ConnectX", count: 1 }, ...capabilities.slice(1)];
+    await control(dialog, "name").fill("e2e.network.capabilities");
+    await control(dialog, "siteId").selectOption("site-a");
+    await control(dialog, "machineCapabilities").fill(JSON.stringify(capabilities));
+    await submit(dialog, "Create instance type");
+    expect(nicoApi.lastRequest("POST", "instance/type").body.machineCapabilities).toEqual(expected);
+    const instanceType = nicoApi.state.instanceTypes.find((item) => item.name === "e2e.network.capabilities");
+    await workflowAction(page, "edit-instance-type").click();
+    dialog = workflowDialog(page, "Edit instance type");
+    capabilities[0].deviceType = "  ";
+    await control(dialog, "machineCapabilities").fill(JSON.stringify(capabilities));
+    await submit(dialog, "Save instance type");
+    expect(nicoApi.lastRequest("PATCH", `instance/type/${instanceType.id}`).body.machineCapabilities).toEqual(expected);
+  });
+
   test("creates and updates an instance type and manages machine associations", async ({ page, nicoApi }) => {
     await openMockNICo(page, nicoApi, "provider");
     await navigateTo(page, "tenants");

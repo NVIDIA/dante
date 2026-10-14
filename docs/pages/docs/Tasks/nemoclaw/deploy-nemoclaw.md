@@ -204,6 +204,7 @@ Leave `agent_name` unset or set to `openclaw` for the normal OpenClaw install pa
 | `openclaw_cli_admin_policy` | string | `manual` | No | `manual` waits for operator-reviewed CLI grants. `managed-local-cli` authorizes native approval of the exact required `operator.admin` request for the sandbox primary CLI after verifying its device ID and public key. Generated workspaces explicitly select `managed-local-cli`. Browser, unrelated-device, and unexpected-scope requests are excluded. |
 | `openclaw_restart_approval_timeout_seconds` | integer | `300` | No | Maximum wait for a pending native restart scope upgrade. Range: `0`–`300`; `0` disables waiting. Manual mode retries every 5 seconds without granting access. |
 | `openclaw_provider_timeout_seconds` | integer | `300` | No | Timeout written to OpenClaw's generated inference provider config after install. Keep this above the cold-start latency of slow local or self-hosted providers |
+| `openclaw_context_window` | integer | `0` | No | Effective inference model context limit. Set this to the serving runtime's `max_model_len`, for example `65536`, so OpenClaw compacts before exceeding the backend limit. Zero preserves the installed setting |
 | `public_dashboard_forward` | boolean | `false` | No | Legacy escape hatch. If true, pass the host dashboard origin into the upstream installer and record a host-facing dashboard URL for `validate-nemoclaw`. The preferred path is the Dante Visualizer proxy, which does not require the OpenClaw dashboard to bind `0.0.0.0` |
 | `agent_name` | string | `"openclaw"` | No | Agent runtime passed to the installer as `NEMOCLAW_AGENT`. Leave unset or use `openclaw` for the default OpenClaw path; use `hermes` only when intentionally onboarding the Hermes agent |
 | `hermes_dashboard_enabled` | boolean | `false` | No | With `agent_name: hermes`, set `NEMOCLAW_HERMES_DASHBOARD=1` before onboarding so NemoClaw builds and forwards the native Hermes dashboard |
@@ -312,6 +313,7 @@ tasks:
     inference_provider: "vllm"
     inference_model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
     inference_endpoint_url: "http://host.openshell.internal:8000/v1"
+    openclaw_context_window: 8192
 
   validate-nemoclaw:
     sandbox_name: "nemoclaw"
@@ -517,7 +519,7 @@ DANTE applies its `default-runtime: runc` repair with a validated Docker configu
 
 OpenClaw configuration updates use the NemoClaw native gateway restart command, which coordinates the supervisor handoff and waits for readiness. DANTE does not terminate gateway processes directly.
 
-For source-branch installs, DANTE aligns the upstream rebuild image-catalog lookup with the verified installed source revision. Managed-image contract and digest validation remain required.
+For source-branch installs, DANTE aligns the upstream rebuild image-catalog lookup with the verified installed source revision. Upstream versions that already implement this resolution are preserved without patching. Managed-image contract and digest validation remain required.
 
 DANTE batches OpenClaw configuration changes before requesting one native restart and waits for `/readyz` before proceeding.
 

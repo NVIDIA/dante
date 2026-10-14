@@ -1,0 +1,134 @@
+{
+  "tenants": {
+    "workflow": [
+      "Prepare provider access and tenant membership in the identity provider; initialize their identities under their respective credentials if needed.",
+      "The provider creates a Tenant Account by inviting the tenant organization. The tenant accepts that invitation, changing the account from Invited to Ready.",
+      "Grant compute and network allocations separately at each intended site. One Tenant maps to one organization; a Tenant Account is its relationship with a provider."
+    ],
+    "interpretation": "Join by tenantId, not account.id. Accounts without allocations remain in the result. An empty allocation list means none only when allocation coverage is complete.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/tenant-management"
+    ],
+    "presentation": "End with one short bullet per tenant: organization, account status and site allocation counts. Include accounts without allocations.",
+    "sourceTitle": "NICo tenant management"
+  },
+  "network": {
+    "workflow": [
+      "The provider grants one or more network allocations from a site IP block. Each allocation derives a tenant IP block contained within its parent range.",
+      "The tenant creates a VPC and waits for Ready, then prepares addressing for that network type: FNN uses VPC Prefixes, ETHERNET_VIRTUALIZER uses subnets, FLAT uses autoNetwork.",
+      "Prepare instance interfaces for the chosen network. Site block creation versus automatic fabric inventory depends on the deployed release."
+    ],
+    "interpretation": "A tenant can have multiple network allocations. Classify allocations by their IPBlock constraints, never their names. Show parent and derived ranges separately. Manager labels identify the reported higher-level org; they do not establish that service's inventory or readiness. Coverage here is NICo networking only. Use networkAllocationCount for network allocations; the raw allocation coverage count includes compute allocations too.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/tenant-management#creating-vpcs-and-tenant-networks"
+    ],
+    "presentation": "End with compact allocations (site/name, parent-to-tenant CIDR, status) and VPCs (site/name, prefix, network type/status). Use networkAllocationCount. Parent ranges contain derived ranges.",
+    "sourceTitle": "NICo tenant networks"
+  },
+  "capacity": {
+    "workflow": [
+      "The provider ingests machines, verifies Ready and tenant usability, associates them with an Instance Type, and grants compute and network allocations to an accepted Tenant Account.",
+      "The tenant prepares a Ready VPC and the appropriate prefix/subnet, selects an OS/image and boot configuration, then requests an instance by type.",
+      "Follow provisioning through guest boot. A Ready type needs backing machines and grants to provide capacity; type names and capacity are site-scoped."
+    ],
+    "interpretation": "Type availability, machine readiness, compute grants, and machines currently hosting instances are separate facts. A Ready type with zero associated machines does not prove usable capacity. Compute grants are only InstanceType allocation constraints; IPBlock constraints are network grants. Aggregate machine counts include all pages, even when the detail sample is limited. Types are site-scoped; identical names at different sites do not make them one shared type. isUsableByTenant is an eligibility signal, not tenant/guest network reachability. Use explicit machineCount, typedMachineCount, untypedMachineCount and computeGrantCount rather than summing sampled detail rows.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/tenant-management#launching-an-instance"
+    ],
+    "presentation": "End with one row per site/type: type and status, machine states/occupancy, tenant compute grant. Show each site’s untyped-machine count once in a separate row, not repeated for each type. Four columns suffice.",
+    "sourceTitle": "Launching an instance"
+  },
+  "vms": {
+    "workflow": [
+      "Enable the tenant and grant pooled instance allowance in LaunchLayer. These quota grants and NICo physical capacity allocations are independent controls.",
+      "Choose a VM instance type/profile, registered VM image and virtualized VPC, with the required host virtualization and controllers available.",
+      "Submit the VM request through LaunchLayer. Follow the resulting VMaaS virtual instance through provisioning and readiness conditions to guest boot."
+    ],
+    "interpretation": "The helper reads actual virtual instances, VM images, and VM type settings. Empty complete VM inventory proves no VMs visible in that service scope, not broken provisioning. A configured VM type does not prove its image or host/controller dependencies are ready. NICo physical instances are not VMs. A successful empty VM-image response means the image API responded with zero images, not that the service is undeployed. Compute API request creation and compute-provisioning resource observation are distinct interfaces. No additional bare-metal request inventory is needed to list virtual instances. vmTypeCount counts only computeForm=vm. Raw settings coverage also includes bare-metal types; otherComputeTypeCount gives that separate count.",
+    "references": [
+      "https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service"
+    ],
+    "presentation": "Cite the public DSX IaaS architecture as context. End with virtual instances and their type/status. If empty, one bullet gives VM count, registered image count and configured VM types.",
+    "sourceTitle": "DSX IaaS architecture context"
+  },
+  "quotas": {
+    "workflow": [
+      "Set each tenant’s LaunchLayer instance grants. Each grant is one shared maximum across its listed instance types; the tenant must be enabled.",
+      "Read the tenant, adjust the intended pools, and submit the complete replacement grant array, preserving every other grant you want to keep; then verify.",
+      "These application-level quota grants are separate from NICo provider capacity allocations. They set ceilings rather than measuring usage."
+    ],
+    "interpretation": "Show every tenant and every returned grant, including disabled tenants and tenants with no grants. Configured limits do not measure current usage or remaining headroom. Do not read unrelated instance inventory or global defaults to report explicit per-tenant limits.",
+    "references": [
+      "https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service"
+    ],
+    "presentation": "The public link supplies DSX IaaS architecture context; quota semantics come from the bundled Tenant Management contract. End with all tenants/grants, enabled status and Configured maximum (pooled). Use serviceScope for scope.",
+    "sourceTitle": "DSX IaaS architecture context"
+  },
+  "ingestion": {
+    "workflow": [
+      "Register an Expected Machine at the intended site with its BMC MAC, chassis serial and available first-contact credentials.",
+      "Ensure BMC DHCP forwarding and site access so NICo can discover it. NICo proceeds through the applicable preingestion, DPU provisioning, host initialization and validation phases.",
+      "Before assigning compute capacity, verify Machine status is Ready and tenant usability is true. InUse machines have completed bring-up but are occupied."
+    ],
+    "interpretation": "Registrations are correlated to machines by site and actual machineId or unique chassis serial. Equal collection counts alone do not prove identity matches. Ready and InUse both indicate machines that have completed bring-up; distinguish the occupied machines. Report unmatched registrations and partial coverage explicitly. Summarize large healthy groups; identify progressing/error/unmatched records.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ingesting-hosts-rest-api"
+    ],
+    "presentation": "End with one compact by-site table: registered, Ready, InUse, progressing, error, unmatched. Identify exceptions only. Hardware classification comes only from explicit presentation labels.",
+    "sourceTitle": "Host ingestion"
+  },
+  "maintenance": {
+    "workflow": [
+      "In RMS, inventory component firmware versions and select compatible vendor artifacts and target nodes.",
+      "Coordinate with affected tenants, drain workloads and schedule the disruptive maintenance window before submitting updates.",
+      "Follow parent and child job results, including business failures; verify resulting firmware versions and NICo/host health before returning capacity to service."
+    ],
+    "interpretation": "The live NICo join identifies hosted instances and their tenants before planning. It does not report installed firmware or a live RMS job. Empty/Ready machines are potential candidates, not proof of disruption-free maintenance. The plugin has no RMS live REST reader; use the bundled maintenance guide for this general workflow. This identifies machines hosting visible NICo instances, not every possible workload. Firmware may disrupt any target, including an empty machine; never call occupied machines the only machines that could be disrupted.",
+    "references": [
+      "https://docs.nvidia.com/rms/documentation/operations/firmware/"
+    ],
+    "presentation": "End with only occupied machine hostname, site, instance and tenant in one compact table. Scope is workload impact for the requested maintenance plan.",
+    "sourceTitle": "RMS firmware operations"
+  },
+  "bringup": {
+    "workflow": [
+      "Register the Expected Machine with BMC MAC, chassis serial and credential sources; working BMC networking lets the site discover and identify the hardware.",
+      "Discovery and preingestion establish hardware identity. Applicable DPU pairing/provisioning and host initialization prepare the machine; exact phases depend on hardware and site policy.",
+      "Validation and configured trust gates establish readiness. Verify Ready and tenant usability before allocating compute capacity.",
+      "Tenant OS imaging and boot happen later, during instance provisioning with the selected OS/image, boot configuration and network. Track instance readiness and guest boot separately from the machine bring-up record.",
+      "Use the machine’s recorded state history and messages to locate a stall or error. A later Ready entry shows recovery, not its cause or whether an operator intervened."
+    ],
+    "interpretation": "Use exactly the selected machine: an active bring-up candidate, or the most recently created machine if none are active. The ordered history is recorded evidence, not a complete low-level imaging log. Show timestamps, current status/stage and reported errors. A later Ready entry shows recovery, not its cause or whether an operator intervened. Raw diagnostic endpoints are unnecessary when returned history and health answer the question.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ingesting-hosts-rest-api"
+    ],
+    "presentation": "End with the selected machine, current stage/reported errors and a short state-history table with absolute timestamps. A recovery records the outcome, not the cause. Keep the deep-dive phases in the answer bullets. recordedErrorTransitions counts Error state records, not distinct health alerts; use that distinction in the summary.",
+    "sourceTitle": "Host ingestion"
+  },
+  "health": {
+    "workflow": [
+      "Monitor site connectivity and status, machine and instance states, and reported machine health alerts.",
+      "For an anomaly, inspect the affected resource’s history and relevant network or OS dependencies to determine impact and the next diagnostic step.",
+      "Track guest and application health through their own telemetry. When comparing changes, retain observation time and scope."
+    ],
+    "interpretation": "All collected machine rows contribute to counts and alerts. Missing health is unknown. Health without a timestamp is reported current inventory evidence with unknown freshness, not a proven fresh probe. Do not inspect old errors when current inventory satisfies the health question; do not infer an automatic recovery cause. This report covers the requested NICo sites, machines and instances. Answer now when coverage is complete. Do not expand into LaunchLayer, VMaaS, images or controller checks unless the user explicitly requests those services.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/monitoring-and-health"
+    ],
+    "presentation": "End with a compact per-site table: site connectivity/status, machine and instance states, machine health issues. Put missing health freshness in the affected health cell.",
+    "sourceTitle": "Monitoring and health"
+  },
+  "failures": {
+    "workflow": [
+      "Triage the current state and tenant impact; identify the affected site and machine or instance.",
+      "Collect resource IDs, observed time, status history, health alerts, relevant dependency state, failed request details and reproducible symptoms for the support ticket.",
+      "Separate observed facts from suspected causes and escalate through the configured support process."
+    ],
+    "interpretation": "If currentErrorCount is zero and machine/instance coverage is complete, confirm no current Error/Failed resources and stop. Do not investigate historical failures to manufacture a ticket example. Otherwise use the one selected failing resource and returned history/health; unknown or partial evidence must remain qualified. This report covers the requested NICo sites, machines and instances. Answer now when coverage is complete. Do not expand into LaunchLayer, VMaaS, images or controller checks unless the user explicitly requests those services.",
+    "references": [
+      "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/playbooks/stuck-objects/overview-and-general-troubleshooting"
+    ],
+    "presentation": "End with the selected current failing resource and diagnostics. When none fail, a single bullet with machineCount and instanceCount confirms no current Error/Failed resources.",
+    "sourceTitle": "Troubleshooting"
+  }
+}

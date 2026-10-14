@@ -10,6 +10,23 @@ const embeddedOutput = path.resolve(root, "../../dante/pkg/report_visualizer/nic
 const files = [
   "index.html",
   "app.js",
+  "terminal.js",
+  "terminal.css",
+  "vendor/xterm.js",
+  "vendor/xterm.css",
+  "vendor/xterm-LICENSE",
+  "vendor/addon-fit.js",
+  "vendor/addon-fit-LICENSE",
+  "vendor/kubernetes-logo.svg",
+  "vendor/kubernetes-logo.svg.license",
+  "vendor/kubernetes-LICENSE",
+  "vendor/kubernetes-logo-LICENSE",
+  "vendor/SOURCES.txt",
+  "assets/launchlayer-vmaas-deployment.png",
+  "onboarding-defaults.js",
+  "onboarding-bulk.js",
+  "software-stack.js",
+  "software-stack.css",
   "routes.js",
   "hardware.js",
   "hardware-view.js",
@@ -20,7 +37,8 @@ const files = [
   "api/nico-client.js",
   "api/kubernetes-status-client.js",
   "adapters/view-models.js",
-  "adapters/hardware-models.js"
+  "adapters/hardware-models.js",
+  "adapters/infrastructure-models.js"
 ];
 
 function replaceDirectory(target) {
