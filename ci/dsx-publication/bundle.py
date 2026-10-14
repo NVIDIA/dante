@@ -13,12 +13,16 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from types import SimpleNamespace
 
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("vmctl_artifacts", HERE / "vmctl-artifacts.py")
 VMCTL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(VMCTL)
+SPEC = importlib.util.spec_from_file_location("partial_bundle", HERE / "partial-bundle.py")
+PARTIAL = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PARTIAL)
 MEDIA_TYPE = "application/vnd.nvidia.dante.bundle.v1+json"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 VM_IMAGE_NAMES = {"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
@@ -353,6 +357,9 @@ def main():
         write_json(args.output, data)
         return
     expected = identity(args.repository, args.tag, args.source_sha, args.tooling_sha)
+    selected = PARTIAL.selection(os.environ.get("DSX_COMPONENTS", "all"))
+    partial = selected["components"] != ["all"]
+    core = SimpleNamespace(**globals())
     output = Path(args.output)
     if args.command == "reserve":
         source = Path(args.source)
@@ -360,17 +367,24 @@ def main():
         timeout = os.environ.get("DSX_TIMEOUT", "120")
         if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 120:
             raise ValueError("timeout_minutes must be an integer from 1 to 120")
+        if partial:
+            expected = PARTIAL.reserve(core, expected, source, registry, selected,
+                                       os.environ.get("DSX_BASE_BUNDLE", "latest"), output)
         write_json(output, expected)
         registry.publish_json(args.repository + "/dsx-bundle-inputs:" + args.tag, output)
+        PARTIAL.emit_outputs(selected)
     else:
         # An old successful output must not survive a failed retry.
         write_json(output, dict(expected, complete=False))
+        if partial:
+            expected = PARTIAL.finalize_identity(core, args.source, expected, selected)
         # Confirm the reservation before advertising a complete bundle.
         with tempfile.TemporaryDirectory() as temporary:
             reservation = Path(temporary) / "inputs.json"
             write_json(reservation, expected)
             registry.publish_json(args.repository + "/dsx-bundle-inputs:" + args.tag, reservation)
-            manifest = assemble(args.source, expected, registry)
+            manifest = (PARTIAL.assemble(core, args.source, expected, registry, selected) if partial
+                        else assemble(args.source, expected, registry))
             candidate = Path(temporary) / "bundle.json"
             write_json(candidate, manifest)
             digest = registry.publish_json(args.repository + "/dsx-bundles:" + args.tag, candidate)

@@ -131,6 +131,51 @@ class PublicationTests(unittest.TestCase):
             prepare_workspace.prepare("images", self.source, destination, "images-unknown", "nvcr.io/test/images")
         self.assertFalse(destination.exists())
 
+    def test_partial_image_selection_intersects_and_keeps_source_profiles(self):
+        template_path = self.source / "docs/examples/dsx/images/dante.yaml"
+        template_path.write_text((SCRIPTS.parents[1] / "docs/examples/dsx/images/dante.yaml").read_text())
+        original = yaml.safe_load(template_path.read_text())
+        for groups, expected in (
+            ("launch-layer", [("base", ["launch-layer"])]),
+            ("nico,vm-support", [("base", ["nico", "vm-support"]), ("ci-nico", ["nico", "vm-support"])]),
+            ("simulators,rms-tests", [("base", ["simulators", "rms-tests"]), ("rms-release", ["simulators"])]),
+            ("launch-layer,simulators", [("base", ["launch-layer", "simulators"]), ("rms-release", ["simulators"])]),
+        ):
+            with self.subTest(groups=groups):
+                destination = self.root / groups
+                path = prepare_workspace.prepare("images", self.source, destination, "images-publish-all",
+                                                 "nvcr.io/test/images", groups=groups)
+                config = yaml.safe_load(path.read_text())
+                steps = config["workflows"]["images-publish-all"]
+                self.assertEqual([(Path(step["config"]["work_dir"]).name, step["config"]["groups"])
+                                  for step in steps], expected)
+                self.assertEqual(config["tasks"]["publish-dsx-images"]["sources"],
+                                 original["tasks"]["publish-dsx-images"]["sources"])
+                for step in steps:
+                    name = Path(step["config"]["work_dir"]).name
+                    previous = next(item for item in original["workflows"]["images-publish-all"]
+                                    if Path(item["config"]["work_dir"]).name == name)
+                    self.assertEqual(step["config"].get("sources"), previous["config"].get("sources"))
+
+    def test_partial_chart_selection_does_not_select_unrelated_groups(self):
+        path = self.source / "docs/examples/dsx/charts/dante.yaml"
+        path.write_text((SCRIPTS.parents[1] / "docs/examples/dsx/charts/dante.yaml").read_text())
+        prepared = prepare_workspace.prepare("charts", self.source, self.root / "selected-charts", "charts-inventory",
+                                             "oci://nvcr.io/test/charts", groups="launch-layer,vmaas")
+        selected = yaml.safe_load(prepared.read_text())["workflows"]["charts-inventory"]
+        self.assertEqual(selected[0]["config"]["groups"], ["launch-layer", "vmaas"])
+
+    def test_unknown_duplicate_and_empty_intersection_groups_fail_without_workspace(self):
+        for groups in ("vmaas", "launch-layer,", "nico,nico", "unknown"):
+            with self.subTest(groups=groups), self.assertRaises(ValueError):
+                prepare_workspace.prepare("images", self.source, self.root / "invalid-groups", "images-publish",
+                                          "nvcr.io/test/images", groups=groups)
+        self.assertFalse((self.root / "invalid-groups").exists())
+        config = {"tasks": {"publish-dsx-images": {"groups": ["nico"]}},
+                  "workflows": {"selected": ["publish-dsx-images"]}}
+        with self.assertRaisesRegex(ValueError, "no source profiles"):
+            prepare_workspace.select_groups(config, "images", "selected", "launch-layer")
+
     def make_mocks(self):
         self.mock_bin = self.root / "mock-bin"
         self.mock_bin.mkdir()
@@ -250,7 +295,7 @@ class PublicationTests(unittest.TestCase):
                          "registry-retry.py", "helm-ngc-retry.sh"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
             (scripts / "prepare-builder.sh").write_text(
-                'prepare_vm_binary() { :; }\n'
+                'prepare_vm_binary() { [[ ${DSX_TEST_FORBID_VM:-false} != true ]]; }\n'
                 'prepare_builder() { builder "$@"; builder_created=true; }\n')
             native = self.root / "native-images.json"
             native.write_text(json.dumps({"version": 1, "complete": True, "publisher_commit": "a" * 40,
@@ -286,6 +331,19 @@ class PublicationTests(unittest.TestCase):
         adapter = json.loads((root / "reports/publisher-adapter.json").read_text())
         self.assertEqual(adapter["publisher_commit"], "a" * 40)
         self.assertTrue(adapter["complete"])
+
+    def test_partial_launch_layer_skips_native_metadata_and_vm_setup(self):
+        path = self.source / "docs/examples/dsx/images/dante.yaml"
+        config = yaml.safe_load(path.read_text())
+        config["workflows"]["images-publish-all"] = config["workflows"]["images-publish"]
+        path.write_text(yaml.safe_dump(config))
+        result, _, root = self.run_job("images", "images-publish-all", stub_builder=True,
+                                      DSX_IMAGE_GROUPS="launch-layer", DSX_BUILD_VM_IMAGES="false",
+                                      DSX_BUILD_NATIVE="false", DSX_TEST_FORBID_VM="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((root / "bin/docker").exists())
+        selected = yaml.safe_load((root / "dante.yaml").read_text())["workflows"]["images-publish-all"]
+        self.assertEqual(selected[0]["config"]["groups"], ["launch-layer"])
 
     def test_chart_keys_are_scoped_and_cleanup_preserves_failure_status(self):
         result, events, root = self.run_job("charts", "charts-publish", DSX_TEST_PUBLISH_EXIT="19")

@@ -4,12 +4,45 @@
 """Relocate publication profiles without importing the deployment generator."""
 
 import argparse
+import copy
 from pathlib import Path
 
 import yaml
 
 
-def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64", builder=""):
+GROUPS = {
+    "images": ("launch-layer", "exchange", "nico", "simulators", "rms-tests", "vm-support"),
+    "charts": ("launch-layer", "exchange", "vmaas", "nico", "nico-dpf", "rms"),
+}
+
+
+def select_groups(config, mode, workflow, groups):
+    """Intersect every source profile; an empty group list would select all."""
+    if not groups:
+        return
+    selected = [group.strip() for group in groups.split(",")]
+    if (any(group not in GROUPS[mode] for group in selected)
+            or len(selected) != len(set(selected))):
+        raise ValueError(f"Invalid {mode} publication groups: {groups}")
+    task_name = f"publish-dsx-{mode}"
+    task = config["tasks"][task_name]
+    steps = []
+    for entry in config["workflows"][workflow]:
+        step = {"name": entry} if isinstance(entry, str) else copy.deepcopy(entry)
+        if step.get("name") != task_name:
+            raise ValueError(f"Selected workflow may contain only {task_name} tasks")
+        settings = step.setdefault("config", {})
+        effective = settings.get("groups", task.get("groups")) or GROUPS[mode]
+        intersection = [group for group in effective if group in selected]
+        if intersection:
+            settings["groups"] = intersection
+            steps.append(step)
+    if not steps:
+        raise ValueError("Selected publication groups have no source profiles")
+    config["workflows"][workflow] = steps
+
+
+def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64", builder="", groups=""):
     source = Path(source).resolve()
     run_dir = Path(run_dir).resolve()
     template = source / "docs/examples/dsx" / mode / "dante.yaml"
@@ -18,6 +51,7 @@ def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64",
     config = yaml.safe_load(text)
     if workflow not in config.get("workflows", {}):
         raise ValueError(f"Publisher source does not define workflow {workflow!r}")
+    select_groups(config, mode, workflow, groups)
     task = config["tasks"][f"publish-dsx-{mode}"]
     registry = "image_registry" if mode == "images" else "chart_registry"
     config["global"][registry]["repository"] = repository
@@ -44,5 +78,6 @@ if __name__ == "__main__":
     parser.add_argument("repository")
     parser.add_argument("--platform", default="linux/arm64")
     parser.add_argument("--builder", default="")
+    parser.add_argument("--groups", default="", help="Comma-separated groups; omitted preserves the full workflow")
     args = parser.parse_args()
     prepare(**vars(args))
