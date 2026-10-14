@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "fc5f64dec671af203b9ab5e0efc9d6112d042dc01f60b4b87f4480af20c9635f",
+  "snapshot_sha256": "ea54b712c6f03f046a3dc87796feaed54874b039bf216d078f7281da22a47f14",
   "files": [
     {
       "path": "LICENSE",
@@ -1670,7 +1670,7 @@
     {
       "path": "examples/nico-local-dpf/vm.yaml",
       "storage": "_dpf/vm.yaml",
-      "sha256": "7a19962650daffe8286f024d07de7cfb42b0701c39a15bd1f6ef557af64ef1f4"
+      "sha256": "63b3261a345f4edc9cf59aeac8ada5c62ab58effd0aa4f17c2db1980eaf478fb"
     },
     {
       "path": "go.mod",
