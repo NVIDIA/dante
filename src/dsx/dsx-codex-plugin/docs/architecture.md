@@ -203,7 +203,9 @@ Expected Machines by site plus machine ID or unique serial. Diagnostics select o
 resource; a complete inventory without current failures ends the failure inspection.
 Missing health, timestamps, source coverage and display omissions remain explicit.
 VM/quotas topics compose the existing service readers with their saved scopes;
-the helper introduces no endpoints, writes, or connection overrides. Curated
+they omit NICo organization/site context and do not query NICo site inventory.
+Service tenant identities and VM visibility must not inherit provider scope.
+The helper introduces no endpoints, writes, or connection overrides. Curated
 topic explanations live in `inspection-guides.json`; API/execution details remain
 in references. At most one focused follow-up phase fills missing requested facts.
 `nico_read.py batch` remains available for raw related collections. Reader stdout

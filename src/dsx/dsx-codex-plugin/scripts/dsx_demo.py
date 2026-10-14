@@ -92,6 +92,33 @@ def read_questions(path):
     return data
 
 
+def check_access(suite, connection=None, site=None):
+    """Exercise each prepared question's actual read path without a model call."""
+    from dsx_inspect import Inspector
+    from nico_read import Reader, ReadError, load_connection
+
+    try:
+        name, profile = load_connection(connection)
+    except ReadError as error:
+        return {"connection": connection, "complete": False, "checks": [
+            {"question": q["id"], "topic": q.get("inspection"), "complete": False, "error": str(error)}
+            for q in suite["questions"]]}
+    reader = Reader(profile)
+    checks = []
+    for question in suite["questions"]:
+        topic = question.get("inspection")
+        if not topic:
+            raise ValueError("Access checks require an inspection topic for every question")
+        check = {"question": question["id"], "topic": topic, "complete": False}
+        try:
+            report = Inspector(reader, name, site).run(topic)
+            check.update(complete=report["complete"], coverage=report["coverage"])
+        except ReadError as error:
+            check["error"] = str(error)
+        checks.append(check)
+    return {"connection": name, "complete": all(c["complete"] for c in checks), "checks": checks}
+
+
 def target_scope(connection=None, site=None):
     if connection is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", connection):
         raise ValueError("Invalid saved connection name")
@@ -271,6 +298,7 @@ def main(argv=None):
     parser.add_argument("--prepare-workspace", type=Path, help="Prepare HTML and workspace instructions before opening Codex")
     parser.add_argument("--connections-file", type=Path, help="Saved registry to read during preparation")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--check-access", action="store_true", help="Read every question's live dependencies; exit nonzero on incomplete coverage")
     args = parser.parse_args(argv)
     try:
         if args.prepare_workspace:
@@ -279,12 +307,16 @@ def main(argv=None):
             return 0
         suite = read_questions(args.questions)
         target_scope(args.connection, args.site)
+        if args.check_access:
+            report = check_access(suite, args.connection, args.site)
+            print(json.dumps(report, indent=2))
+            return 0 if report["complete"] else 1
         if args.list:
             for question in suite["questions"]:
                 print(question["id"] + ": " + question["question"])
             return 0
         if args.output is None:
-            parser.error("--output is required unless --list is supplied")
+            parser.error("--output is required unless --list or --check-access is supplied")
         output = args.output.expanduser().resolve()
         if output.is_relative_to(PLUGIN_ROOT):
             raise ValueError("--output must be outside the plugin source/cache")

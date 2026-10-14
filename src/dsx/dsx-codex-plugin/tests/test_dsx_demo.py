@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -24,6 +25,31 @@ spec.loader.exec_module(demo)
 class DemoTests(unittest.TestCase):
     def setUp(self):
         self.suite = demo.read_questions(ROOT / demo.CATALOG)
+
+    def test_access_check_runs_every_question_and_retains_independent_failures(self):
+        from nico_read import ReadError
+        calls = []
+        def inspect(topic):
+            calls.append(topic)
+            if topic == "quotas":
+                raise ReadError("HTTP 403")
+            return {"complete": topic != "vms", "coverage": [{"source": topic, "complete": topic != "vms"}]}
+        with patch("nico_read.load_connection", return_value=("lab", {})), patch("dsx_inspect.Inspector") as inspector:
+            inspector.return_value.run.side_effect = inspect
+            report = demo.check_access(self.suite, "lab")
+        self.assertEqual(calls, [q["inspection"] for q in self.suite["questions"]])
+        self.assertFalse(report["complete"])
+        self.assertEqual([c["topic"] for c in report["checks"] if not c["complete"]], ["vms", "quotas"])
+        self.assertEqual(report["checks"][4]["error"], "HTTP 403")
+        self.assertTrue(report["checks"][-1]["complete"])
+
+    def test_access_check_rejects_missing_connection_without_claiming_empty_inventory(self):
+        from nico_read import ReadError
+        with patch("nico_read.load_connection", side_effect=ReadError("Selected connection does not exist")):
+            report = demo.check_access(self.suite, "missing")
+        self.assertFalse(report["complete"])
+        self.assertEqual(len(report["checks"]), 10)
+        self.assertTrue(all(c["error"] == "Selected connection does not exist" for c in report["checks"]))
 
     def test_picker_preserves_all_ten_benchmark_questions(self):
         self.assertEqual(10, len(self.suite["questions"]))

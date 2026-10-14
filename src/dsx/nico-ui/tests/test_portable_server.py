@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -298,6 +299,11 @@ class PortableServerTests(unittest.TestCase):
             (tools / name).symlink_to(executable)
         env_file = self.bundle / "demo.env"
         import shlex
+        # The developer may already be serving the demo on its default port.
+        # Let the OS select a spare port for this independent packaged check.
+        with socket.socket() as available:
+            available.bind(('127.0.0.1', 0))
+            self.env['NICO_UI_PORT'] = str(available.getsockname()[1])
         env_file.write_text("\n".join(f"{name}={shlex.quote(value)}" for name, value in self.env.items()) + "\n")
         result = subprocess.run([shutil.which("bash"), str(extracted / "run.sh"), str(env_file), "--check"],
                                 cwd=self.bundle, env={"PATH": str(tools)}, capture_output=True, text=True, timeout=10)

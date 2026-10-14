@@ -99,6 +99,24 @@ class ServiceReadTests(unittest.TestCase):
             self.assertFalse(result['complete'])
             self.assertIn('contract', result['error'])
 
+    def test_first_page_failure_retains_empty_data_and_original_cause(self):
+        with patch.object(client, 'http_get', side_effect=client.ReadError('HTTP 503')):
+            result = self.reader().read('/v1/tenants', all_pages=True)
+        self.assertFalse(result['complete'])
+        self.assertEqual(result['data'], [])
+        self.assertEqual(result['returned'], 0)
+        self.assertEqual(result['pages'], 0)
+        self.assertEqual(result['error'], 'HTTP 503')
+        self.assertEqual(result['requests'][0]['error'], 'HTTP 503')
+
+    def test_malformed_collection_members_are_incomplete_without_crashing_projections(self):
+        for rows in ([None], ['tenant'], [3], [{'org_id': 'a'}, []]):
+            with self.subTest(rows=rows), patch.object(client, 'http_get', return_value={'data': rows}):
+                result = self.reader().read('/v1/tenants', all_pages=True)
+            self.assertFalse(result['complete'])
+            self.assertEqual(result['data'], [])
+            self.assertIn('contract', result['error'])
+
     def test_pagination_complete_single_page_partial_and_failure(self):
         pages = [{'page': 1, 'limit': 1, 'total': 2, 'vm_metering': [{'id': 1}]},
                  {'page': 2, 'limit': 1, 'total': 2, 'vm_metering': [{'id': 2}]}]

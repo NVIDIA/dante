@@ -32,6 +32,31 @@ spec.loader.exec_module(nvcf)
 
 
 class NvcfTests(unittest.TestCase):
+    def test_inference_probe_distinguishes_failures_without_echoing_content(self):
+        def stream(kind, response):
+            return 'data: ' + json.dumps({'type': kind, 'response': response}) + '\n\ndata: [DONE]\n'
+
+        message = {'type': 'message', 'content': [{'type': 'output_text', 'text': 'NVCF_CONNECTED'}]}
+        nvcf.validate_inference(stream('response.completed', {'status': 'completed', 'output': [message]}))
+        cases = [
+            ('data: [DONE]\n', 'without a terminal'),
+            ('data: {invalid}\n', 'malformed event JSON'),
+            (stream('response.incomplete', {'status': 'incomplete', 'output': [message],
+                                           'incomplete_details': {'reason': 'max_output_tokens'}}), 'max_output_tokens'),
+            (stream('response.failed', {'status': 'failed', 'error': {'message': 'PRIVATE_CANARY'}}), 'did not complete'),
+            (stream('response.completed', {'status': 'completed', 'output': [
+                {'type': 'message', 'content': [{'type': 'output_text', 'text': 'PRIVATE_CANARY'}]}]}), 'without the expected text'),
+            (stream('response.completed', {'status': 'completed', 'output': [message,
+                {'type': 'function_call', 'name': 'untrusted_input', 'arguments': 'PRIVATE_CANARY'}]}), 'unexpected tool call'),
+            (stream('response.completed', {'status': 'completed', 'output': [
+                {'type': 'message', 'content': None}]}), 'malformed message content'),
+        ]
+        for content, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic), self.assertRaises(nvcf.NvcfError) as caught:
+                nvcf.validate_inference(content)
+            self.assertIn(diagnostic, str(caught.exception))
+            self.assertNotIn('PRIVATE_CANARY', str(caught.exception))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -77,6 +102,19 @@ class NvcfTests(unittest.TestCase):
         self.assertEqual(provider['auth']['args'], [str(state / 'codex_nvcf.py'), '--auth', str(state / 'connection.json')])
         for path in state.iterdir():
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_qwen_compatibility_is_automatic_optional_and_local(self):
+        settings = nvcf.settings_from_env(dict(self.env, DSX_CODEX_NVCF_MODEL='qwen3.8-27b'))
+        self.assertTrue(settings['history_compat'])
+        self.assertEqual(nvcf.client_base_url(settings), 'http://127.0.0.1:18436/v1')
+        self.assertEqual(nvcf.base_url(settings), 'https://127.0.0.1:18435/v1')
+        direct = nvcf.settings_from_env(dict(self.env, DSX_CODEX_NVCF_MODEL='qwen3.8-27b',
+                                            DSX_CODEX_NVCF_HISTORY_COMPAT='0'))
+        self.assertEqual(nvcf.client_base_url(direct), nvcf.base_url(direct))
+        for updates in [{'DSX_CODEX_NVCF_HISTORY_COMPAT': 'invalid'},
+                        {'DSX_CODEX_NVCF_HISTORY_COMPAT': '1', 'DSX_CODEX_NVCF_COMPAT_PORT': '18435'}]:
+            with self.assertRaises(nvcf.NvcfError):
+                nvcf.settings_from_env(dict(self.env, **updates))
 
     def test_configuration_updates_valid_toml_layouts_without_duplicate_settings(self):
         cases = (
