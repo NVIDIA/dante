@@ -338,6 +338,13 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.assertTrue((example/"cni-image/export-stock.sh").is_file())
         native = json.loads((self.runtime/"native-doca-spec.json").read_text())
         self.assertEqual(native, yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"])
+        vf_counts = {parameter.split("=", 1)[1]
+                     for entry in native["nvconfig"] for parameter in entry["parameters"]
+                     if parameter.startswith("NUM_OF_VFS=")}
+        self.assertEqual(len(vf_counts), 1)
+        for number in range(1, 4):
+            self.assertEqual({stack["devices"][f"mlx5nic-{number}"]["parameters"]["num_vfs"]},
+                             vf_counts)
 
     def test_devices_compile_against_dante_embedded_sdk(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)

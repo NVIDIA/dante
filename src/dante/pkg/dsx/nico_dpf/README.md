@@ -33,6 +33,10 @@ host/DPU pair. Each DPU has two PCI functions (`0000:03:00.0` and
 `0000:03:00.1`) attached directly to the two ToR uplink networks. Virtio boot
 links are isolated from those uplinks. The host observes board power; the DPU
 chip attachment ensures it is on. Both BMCs retain their explicit power targets.
+Each shared mlx5 device sets `num_vfs: "16"` to match the bundled DPF flavor's
+`NUM_OF_VFS=16`. The device owns this setting and rejects conflicting
+`mlxconfig` writes; omitting it selects the device default of two VFs and blocks
+the flavor's NVConfig provisioning step.
 The recipes install pinned vendor driver, DOCA and MFT packages. The retired
 `mft_arm64_package_path` and `mft_host_package_path` settings must be removed
 from older workspaces.
