@@ -1,0 +1,30 @@
+{
+  "name": "dsx-codex-plugin",
+  "version": "0.1.0+codex.20261009195354",
+  "description": "Inspect and provision NICo through REST APIs, query LaunchLayer and VMaaS REST services, and explain DSX workflows using documentation and API schemas.",
+  "author": {
+    "name": "DANTE contributors"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DSX",
+    "shortDescription": "Operate NICo and explore RMS, LaunchLayer, and VMaaS.",
+    "longDescription": "Use Codex to inspect NICo, LaunchLayer, and VMaaS through saved REST connections, explain infrastructure workflows with relevant live examples, and guide authorized NICo provisioning and selected tenant instance release for repeatable onboarding demos. Use REST API calls for all service access. Explore documented RMS firmware operations and product API contracts. Commands are provided on request; changes follow the user\u2019s selected settings and authorization.",
+    "developerName": "DANTE contributors",
+    "category": "Productivity",
+    "capabilities": [],
+    "defaultPrompt": [
+      "Show the DSX demo questions and guided onboarding picker.",
+      "Show the state of my NICo environment and explain anything that needs attention.",
+      "Investigate why my NICo instance is not Ready.",
+      "Guide me through NICo onboarding, reusing existing resources and verifying each step.",
+      "Resume my saved NICo onboarding run and show the next unsatisfied step.",
+      "List allocated NICo tenant instances and let me choose one to release for another onboarding demo.",
+      "Explain RMS firmware jobs and link the public API schema.",
+      "Show the Launch Layer REST APIs and provide their OpenAPI schemas.",
+      "Show VMaaS virtual-instance and VM-image APIs and explain provisioning readiness."
+    ]
+  },
+  "repository": "https://github.com/NVIDIA/dante",
+  "license": "Apache-2.0"
+}

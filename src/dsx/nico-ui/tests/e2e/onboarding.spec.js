@@ -58,6 +58,9 @@ test("guides provider and tenant through a complete onboarding dependency chain"
   await navigateTo(page, "onboarding");
   await expect(page.getByRole("heading", { name: "Guided onboarding", exact: true })).toBeVisible();
   await expect(page.locator("[data-onboarding-phase]")).toHaveCount(3);
+  await expect(page.locator(".onboarding-step-index")).toHaveText(Array.from({ length: 13 }, (_, index) => String(index + 1)));
+  await expect(onboardingStep(page, "infiniband")).toHaveCount(0);
+  await expect(onboardingStep(page, "nvlink")).toHaveCount(0);
   await expect(onboardingStep(page, "site")).toContainText("Completed");
 
   await onboardingStep(page, "ip-block").getByRole("button", { name: "Create IP Block" }).click();
@@ -167,31 +170,11 @@ test("guides provider and tenant through a complete onboarding dependency chain"
 
   await page.getByLabel("Operator view").selectOption("tenant");
 
-  await onboardingStep(page, "infiniband").getByRole("button", { name: "Create partition" }).click();
-  dialog = workflowDialog(page, "Create InfiniBand partition");
-  await control(dialog, "name").fill("Acme training fabric");
-  await control(dialog, "siteId").selectOption("site-a");
-  await control(dialog, "labels").fill('{"tenant":"acme-corp","purpose":"training"}');
-  await submit(dialog, "Create partition");
-  const infiniband = nicoApi.state.infinibandPartitions.find((partition) => partition.name === "Acme training fabric");
-  await expect.poll(() => infiniband.status).toBe("Ready");
-  await closeDetails(page);
-
-  await onboardingStep(page, "nvlink").getByRole("button", { name: "Create partition" }).click();
-  dialog = workflowDialog(page, "Create NVLink logical partition");
-  await control(dialog, "name").fill("Acme NVLink island");
-  await control(dialog, "siteId").selectOption("site-a");
-  await submit(dialog, "Create partition");
-  const nvLink = nicoApi.state.nvLinkLogicalPartitions.find((partition) => partition.name === "Acme NVLink island");
-  await expect.poll(() => nvLink.status).toBe("Ready");
-  await closeDetails(page);
-
   await onboardingStep(page, "vpc").getByRole("button", { name: "Create VPC" }).click();
   dialog = workflowDialog(page, "Create VPC");
   await control(dialog, "name").fill("acme-prod-fnn");
   await control(dialog, "siteId").selectOption("site-a");
   await control(dialog, "networkVirtualizationType").selectOption("FNN");
-  await control(dialog, "nvLinkLogicalPartitionId").selectOption(nvLink.id);
   await submit(dialog, "Create VPC");
   const fnnVpc = nicoApi.state.vpcs.find((candidate) => candidate.name === "acme-prod-fnn");
   await expect.poll(() => fnnVpc.status).toBe("Ready");
@@ -251,17 +234,6 @@ test("guides provider and tenant through a complete onboarding dependency chain"
   await control(dialog, "vpcId").selectOption(fnnVpc.id);
   await control(dialog, "operatingSystemId").selectOption(operatingSystem.id);
   await control(dialog, "interfaces").fill(JSON.stringify([{ vpcPrefixId: vpcPrefix.id, isPhysical: true }]));
-  await control(dialog, "infinibandInterfaces").fill(JSON.stringify([{
-    partitionId: infiniband.id,
-    device: "MT2910 Family [ConnectX-7]",
-    vendor: "NVIDIA",
-    deviceInstance: 0,
-    isPhysical: true
-  }]));
-  await control(dialog, "nvLinkInterfaces").fill(JSON.stringify([{
-    nvLinkLogicalPartitionId: nvLink.id,
-    deviceInstance: 0
-  }]));
   await control(dialog, "labels").fill('{"environment":"production","owner":"acme-platform"}');
   await control(dialog, "phoneHomeEnabled").check();
   await submit(dialog, "Launch instance");
@@ -411,4 +383,113 @@ test("creates and converges an Expected Machine for a targeted Tenant admin", as
   await expect.poll(() => created.machineId).not.toBeNull();
   await expect(onboardingStep(page, "expected-machine")).toContainText("Completed");
   await expect(onboardingStep(page, "machine-discovery")).toContainText("Completed");
+});
+
+for (const nativeNetworking of [true, false]) {
+  test(`creates every onboarding resource without typing (${nativeNetworking ? "FNN" : "Ethernet"})`, async ({ page, nicoApi }) => {
+    prepareEmptyOnboarding(nicoApi);
+    nicoApi.state.sites.find((site) => site.id === "site-a").capabilities.nativeNetworking = nativeNetworking;
+    await openMockNICo(page, nicoApi, "provider");
+    await navigateTo(page, "onboarding");
+    const create = async (step, action, title = action, submitLabel = action) => {
+      await closeDetails(page);
+      await onboardingStep(page, step).getByRole("button", { name: action, exact: true }).click();
+      const dialog = workflowDialog(page, title);
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => dialog.locator("form").evaluate((form) => form.checkValidity())).toBe(true);
+      await submit(dialog, submitLabel);
+      if (action !== "Invite tenant" && step !== "instance") await expect(onboardingStep(page, step)).toContainText("Completed");
+    };
+    await create("ip-block", "Create IP Block", "Create provider root IP Block");
+    expect(nicoApi.state.ipBlocks[0]).toMatchObject({ prefix: "10.60.0.0", prefixLength: 16, tenantId: null });
+    await create("expected-machine", "Add expected machine");
+    await expect.poll(() => nicoApi.state.expectedMachines[0]?.machineId).toBeTruthy();
+    await expect(onboardingStep(page, "machine-discovery")).toContainText("Completed");
+    await create("tenant-account", "Invite tenant", "Create tenant account", "Create invitation");
+    await page.getByLabel("Operator view").selectOption("tenant");
+    await create("tenant-account", "Accept invitation", "Accept tenant account invitation");
+    await page.getByLabel("Operator view").selectOption("provider");
+    await create("instance-type", "Create instance type");
+    await create("machine-association", "Associate machines");
+    await create("compute-allocation", "Create compute allocation");
+    await create("network-allocation", "Create network allocation");
+    const compute = nicoApi.state.allocations.find((item) => item.name === "dsx-demo-compute-allocation-1");
+    const network = nicoApi.state.allocations.find((item) => item.name === "dsx-demo-network-allocation-1");
+    expect(compute.allocationConstraints[0]).toMatchObject({ resourceTypeId: nicoApi.state.instanceTypes[0].id, constraintValue: 1 });
+    expect(network.allocationConstraints[0]).toMatchObject({ resourceTypeId: nicoApi.state.ipBlocks[0].id, constraintValue: 24 });
+    await page.getByLabel("Operator view").selectOption("tenant");
+    await create("vpc", "Create VPC");
+    await create("address-space", "Create address space");
+    await create("operating-system", "Register OS", "Register raw iPXE operating system");
+    expect(nicoApi.lastRequest("POST", "operating-system").body).toMatchObject({ ipxeScript: "#!ipxe\nexit", phoneHomeEnabled: false });
+    await create("instance", "Launch instance", "Create instance");
+    const instance = nicoApi.state.instances.find((item) => item.name === "dsx-demo-worker-1");
+    await expect.poll(() => instance?.status).toBe("Ready");
+    const createdVpc = nicoApi.state.vpcs.find((item) => item.name === "dsx-demo-vpc-1");
+    const addressSpace = (nativeNetworking ? nicoApi.state.vpcPrefixes : nicoApi.state.subnets)[0];
+    expect(instance).toMatchObject({ vpcId: createdVpc.id, operatingSystemId: nicoApi.state.operatingSystems[0].id,
+      instanceTypeId: nicoApi.state.instanceTypes[0].id });
+    expect(instance.interfaces[0]).toMatchObject({ [nativeNetworking ? "vpcPrefixId" : "subnetId"]: addressSpace.id });
+    expect(instance.infinibandInterfaces).toEqual([]);
+    expect(instance.nvLinkInterfaces).toEqual([]);
+    expect(createdVpc.nvLinkLogicalPartitionId).toBeFalsy();
+    await closeDetails(page);
+    await navigateTo(page, "onboarding");
+    await expect(page.locator(".onboarding-progress")).toContainText("13 / 13");
+  });
+}
+
+test("keeps onboarding defaults editable and avoids duplicate names and root networks", async ({ page, nicoApi }) => {
+  prepareEmptyOnboarding(nicoApi);
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  await onboardingStep(page, "ip-block").getByRole("button", { name: "Create IP Block" }).click();
+  let dialog = workflowDialog(page, "Create provider root IP Block");
+  await submit(dialog, "Create IP Block");
+  await onboardingStep(page, "ip-block").getByRole("button", { name: "Create IP Block" }).click();
+  dialog = workflowDialog(page, "Create provider root IP Block");
+  await expect(control(dialog, "name")).toHaveValue("dsx-demo-overlay-2");
+  await expect(control(dialog, "prefix")).toHaveValue("10.61.0.0");
+  await control(dialog, "name").fill("custom-overlay");
+  await control(dialog, "prefix").fill("10.99.0.0");
+  await control(dialog, "prefixLength").fill("20");
+  await submit(dialog, "Create IP Block");
+  expect(nicoApi.state.ipBlocks.find((item) => item.name === "custom-overlay")).toMatchObject({ prefix: "10.99.0.0", prefixLength: 20 });
+  await navigateTo(page, "tenants");
+  await page.locator('[data-workflow-action="create-instance-type"]').first().click();
+  await expect(control(workflowDialog(page, "Create instance type"), "name")).toHaveValue("");
+});
+
+test("preserves edited onboarding interfaces when dependent selectors change", async ({ page, nicoApi }) => {
+  await openMockNICo(page, nicoApi, "tenant");
+  await navigateTo(page, "onboarding");
+  await onboardingStep(page, "instance").getByRole("button", { name: "Launch instance" }).click();
+  const dialog = workflowDialog(page, "Create instance");
+  await expect(control(dialog, "instanceTypeId")).not.toHaveValue("");
+  await expect(control(dialog, "operatingSystemId")).not.toHaveValue("");
+  const customInterfaces = '[{"subnetId":"subnet-a","isPhysical":true}]';
+  await control(dialog, "interfaces").fill(customInterfaces);
+  await control(dialog, "infinibandInterfaces").fill("[]");
+  await control(dialog, "instanceTypeId").selectOption("instance-type-a");
+  await control(dialog, "vpcId").selectOption("vpc-a");
+  await expect(control(dialog, "interfaces")).toHaveValue(customInterfaces);
+  await expect(control(dialog, "infinibandInterfaces")).toHaveValue("[]");
+});
+
+test("associates the machine used for the suggested instance type when names sort differently", async ({ page, nicoApi }) => {
+  const source = structuredClone(nicoApi.state.machines[0]);
+  prepareEmptyOnboarding(nicoApi);
+  Object.assign(source, { id: "machine-z", controllerMachineId: "machine-z", instanceTypeId: null, instanceId: null, isAssigned: false, status: "Ready" });
+  nicoApi.state.machines = [source, { ...structuredClone(source), id: "machine-a", controllerMachineId: "machine-a", machineCapabilities: [] }];
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  await onboardingStep(page, "instance-type").getByRole("button", { name: "Create instance type" }).click();
+  await submit(workflowDialog(page, "Create instance type"), "Create instance type");
+  await expect(onboardingStep(page, "instance-type")).toContainText("Completed");
+  await onboardingStep(page, "machine-association").getByRole("button", { name: "Associate machines" }).click();
+  const dialog = workflowDialog(page, "Associate machines");
+  await expect(control(dialog, "machineIds")).toHaveValues(["machine-z"]);
+  await submit(dialog, "Associate machines");
+  await expect(onboardingStep(page, "machine-association")).toContainText("Completed");
+  expect(nicoApi.state.machineAssociations[0].machineId).toBe("machine-z");
 });

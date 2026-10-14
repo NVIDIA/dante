@@ -55,7 +55,7 @@
       return;
     }
 
-    const tokenProvider = () => config.developmentAuthEnabled
+    const tokenProvider = () => config.developmentAuthEnabled || config.serverAuthEnabled
       ? ""
       : sessionStorage.getItem(config.bearerTokenStorageKey || "nico.jwt") || "";
     const nicoClient = new window.NICO_API.NicoApiClient({
@@ -65,7 +65,7 @@
     });
     const resolveAuthorizationRoles = async (resources) => {
       const roles = jwtRoles(await tokenProvider());
-      if (!roles.length && config.developmentAuthEnabled === true) {
+      if (!roles.length && (config.developmentAuthEnabled === true || config.serverAuthEnabled === true)) {
         roles.push(...window.NICO_APP.developmentAuthorizationRoles(config, resources));
       }
       return roles;
@@ -81,7 +81,9 @@
         : Promise.resolve(null);
       let rawNICoResources;
       try {
-        rawNICoResources = await nicoClient.loadDashboardResources();
+        rawNICoResources = await nicoClient.loadDashboardResources({
+          canReadHardware: async (resources) => (await resolveAuthorizationRoles(resources)).some((role) => String(role).toUpperCase().endsWith("PROVIDER_ADMIN"))
+        });
       } catch (error) {
         if (!allowNICoFailure) throw error;
         const status = error.status || 0;
@@ -154,12 +156,7 @@
       ...config,
       nicoClient,
       authorizationRoles,
-      reloadNICoResources: loadResources,
-      loadTaskRunDetail: async (id, siteId, options = {}) => {
-        const detail = await nicoClient.getTaskRunDetail(id, siteId, options);
-        if (!detail || typeof detail !== "object" || Array.isArray(detail)) return detail;
-        return window.NICO_ADAPTERS.adaptTaskRun({ ...detail, siteId: detail?.siteId || siteId });
-      }
+      reloadNICoResources: loadResources
     });
   } catch (error) {
     showFatalError(error);

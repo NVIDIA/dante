@@ -1,0 +1,81 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// This command is compiled inside a private copy of the selected vmctl module.
+// cache.go is copied from that module with only its package name adapted, so
+// cacheKey remains identical to host setup for the same packages/environment.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+
+	"github.com/nvidia/dante/src/vm/internal/artifactbundle"
+	"github.com/nvidia/dante/src/vm/internal/artifactcache"
+	"github.com/nvidia/dante/src/vm/internal/clients/qemu/native"
+	"github.com/nvidia/dante/src/vm/internal/nativeqemu"
+	"github.com/nvidia/dante/src/vm/internal/ociregistry"
+)
+
+func run(ctx context.Context) error {
+	if len(os.Args) != 4 {
+		return fmt.Errorf("usage: native-qemu-publish WORK REPOSITORY REPORT")
+	}
+	work, repository, report := os.Args[1], os.Args[2], os.Args[3]
+	key, err := cacheKey(ctx, nativeqemu.Root)
+	if err != nil {
+		return err
+	}
+	prefix := filepath.Join(nativeqemu.Root, key)
+	destination := filepath.Join(work, "native-qemu-root")
+	directory := filepath.Join(destination, prefix)
+	bundles := artifactbundle.Client{Config: artifactcache.Config{Repository: repository, Publish: true}, Keychain: ociregistry.RequestKeychain{}}
+	found, err := bundles.Restore(ctx, "native-qemu", key, directory)
+	if err != nil {
+		return err
+	}
+	builder := native.Builder{Stdout: os.Stdout, Stderr: os.Stderr}
+	if !found {
+		if err := os.MkdirAll(destination, 0755); err != nil {
+			return err
+		}
+		if err := builder.Build(ctx, prefix, destination); err != nil {
+			return err
+		}
+	}
+	// This only queries native device properties; it creates no VM and needs
+	// neither KVM, host services, network devices nor privileged installation.
+	if err := builder.Verify(ctx, directory); err != nil {
+		return err
+	}
+	if err := bundles.Push(ctx, "native-qemu", key, directory); err != nil {
+		return err
+	}
+	metadata := map[string]any{
+		"kind": "native-qemu", "input_key": "sha256:" + key,
+		"platform": "linux/" + runtime.GOARCH, "qemu_version": native.QEMUVersion,
+		"install_prefix": prefix, "directory": directory,
+		"guest_architectures": []string{"amd64", "arm64"}, "verified": true,
+		"reuse_constraint": "Requires the same host packages, build environment and install prefix as vmctl host setup",
+	}
+	data, err := json.MarshalIndent(metadata, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(report, append(data, '\n'), 0644)
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

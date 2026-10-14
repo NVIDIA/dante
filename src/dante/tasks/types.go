@@ -254,6 +254,13 @@ type VisualizerNICoUIConfig struct {
 	KubernetesStatus      *bool                               `yaml:"kubernetes_status" default:"true" helptext:"Enable the separate read-only Kubernetes workload status view"`
 	KubernetesAPIBasePath string                              `yaml:"kubernetes_api_base_path" default:"/proxy/nico-k8s/" helptext:"Same-origin Visualizer route used for read-only Kubernetes status requests"`
 	DevelopmentAuth       VisualizerNICoDevelopmentAuthConfig `yaml:"development_auth" helptext:"Optional DANTE-managed development identity for NICo REST API requests"`
+	SSHAccess             map[string]VisualizerNICoSSHAccess  `yaml:"ssh_access" helptext:"Public VM helper connection profiles keyed by NICo site ID; VM names are resolved from live expected-machine registrations"`
+}
+
+type VisualizerNICoSSHAccess struct {
+	Host      string `yaml:"host" json:"host" helptext:"User@host or SSH alias for the host running the VM helper; public browser configuration"`
+	VMCommand string `yaml:"vm_command" json:"vmCommand" helptext:"VM helper executable path on that host; defaults to vm from PATH when omitted"`
+	ProxyJump string `yaml:"proxy_jump" json:"proxyJump,omitempty" helptext:"Optional comma-separated SSH jump hosts passed to ssh -J"`
 }
 
 // VisualizerNICoDevelopmentAuthConfig enables a server-side development

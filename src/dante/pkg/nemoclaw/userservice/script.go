@@ -9,10 +9,11 @@ package userservice
 const SudoScript = `
 sudo_cmd() {
   if [ -n "$SUDO_PASSWORD" ]; then
-    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus "$@"
-  else
-    sudo -n env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus "$@"
+    # Authenticate separately so the command retains its original stdin (for
+    # example, a Python script supplied by a heredoc during boot recovery).
+    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' -v || return $?
   fi
+  sudo -n env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus "$@"
 }
 `
 

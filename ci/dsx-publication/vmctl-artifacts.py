@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Publish immutable bundle aliases for the vmctl artifact catalog."""
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import struct
+
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+
+# Reuse the existing conservative distinction between missing and denied tags.
+_spec = importlib.util.spec_from_file_location("native_cache", Path(__file__).with_name("docker-native-cache.py"))
+_cache = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_cache)
+_tag_spec = importlib.util.spec_from_file_location("bundle_tags", Path(__file__).with_name("bundle-tags.py"))
+TAGS = importlib.util.module_from_spec(_tag_spec)
+_tag_spec.loader.exec_module(TAGS)
+
+
+def validate(repository, tag):
+    if not re.fullmatch(r"nvcr\.io/[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)?", repository):
+        raise ValueError("Select an NGC organization or organization/team repository")
+    TAGS.validate_tag(tag)
+
+
+def key_hex(value):
+    key = value.removeprefix("sha256:")
+    if not HEX.fullmatch(key):
+        raise ValueError("vmctl artifact requires a SHA-256 input key")
+    return key
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_build(root, repository, architecture):
+    if architecture not in ("amd64", "arm64"):
+        raise ValueError("A native Linux build architecture is required")
+    outputs = []
+    for path in sorted((root / "bin").rglob("*")):
+        if not path.is_file():
+            continue
+        target = path.parent.name.removeprefix("linux-") if path.parent.name.startswith("linux-") else architecture
+        expected = {"amd64": 62, "arm64": 183}[target]
+        with path.open("rb") as stream:
+            header = stream.read(20)
+        if path.is_symlink() or len(header) < 20 or header[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", header, 18)[0] != expected:
+            raise ValueError("Unexpected executable architecture: " + str(path))
+        outputs.append({"path": str(path.relative_to(root)), "architecture": target, "sha256": file_digest(path)})
+    digests = {(root / f"reports/{name}.digest").read_text().strip() for name in ("mlx5", "power_reset_controller")}
+    devices = [entry for entry in json.loads((root / "reports/devices.json").read_text()) if entry["digest"] in digests]
+    if len(devices) != 2:
+        raise ValueError("Both native device packages must be built")
+    for entry in devices:
+        metadata = entry["metadata"]
+        key_hex(metadata["build_input_hash"])
+        if metadata["platform"]["architecture"] != architecture:
+            raise ValueError("Native device architecture does not match its build host")
+        library = root / "state/device-packages" / key_hex(entry["digest"]) / "device.so"
+        with library.open("rb") as stream:
+            header = stream.read(20)
+        if (library.is_symlink() or "sha256:" + file_digest(library) != metadata["library"]["digest"]
+                or len(header) < 20 or header[:6] != b"\x7fELF\x02\x01"
+                or struct.unpack_from("<H", header, 18)[0] != {"amd64": 62, "arm64": 183}[architecture]):
+            raise ValueError("Native device digest or architecture is invalid")
+    report = {"registry": repository, "publication_enabled": True, "host_architecture": architecture,
+              "devices": devices, "executables": outputs}
+    (root / "reports/build.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+def inventory(root, repository, tag):
+    validate(repository, tag)
+    build = json.loads((root / "reports/build.json").read_text())
+    if build.get("registry") != repository or build.get("publication_enabled") is not True:
+        raise ValueError("vmctl build report does not confirm publication to this registry")
+    host_arch = build.get("host_architecture")
+    if host_arch not in ("amd64", "arm64"):
+        raise ValueError("vmctl build report requires a native host architecture")
+    result = []
+
+    def add(kind, key, **fields):
+        name = f"{repository}/vmctl-{kind}"
+        original_tag = "inputs-" + key_hex(key)
+        canonical = name + ":" + original_tag
+        result.append({"kind": kind, "input_key": "sha256:" + key_hex(key),
+                       "canonical_reference": canonical,
+                       "reference": name + ":" + TAGS.image_tag(original_tag, tag), **fields})
+
+    devices = build.get("devices", [])
+    if len(devices) != 2:
+        raise ValueError("Both native device packages are required")
+    names = set()
+    for device in devices:
+        metadata = device["metadata"]
+        if metadata["platform"]["architecture"] != host_arch or not DIGEST.fullmatch(device["digest"]):
+            raise ValueError("Native device package metadata is invalid")
+        names.add(metadata["name"])
+        add("devices", metadata["build_input_hash"], name=metadata["name"],
+            platform="linux/" + host_arch, expected_digest=device["digest"])
+    if len(names) != 2:
+        raise ValueError("Native device packages must be distinct")
+
+    outputs = {}
+    cli = None
+    cli_outputs = []
+    for executable in build.get("executables", []):
+        path = executable["path"]
+        if path in ("bin/vm", "bin/vm-library"):
+            cli_outputs.append(executable)
+            if path == "bin/vm":
+                cli = executable
+        elif re.fullmatch(r"bin/linux-(arm64|amd64)/[a-z0-9-]+", path):
+            outputs.setdefault(executable["sha256"], []).append(executable)
+        else:
+            raise ValueError("Unexpected executable in vmctl build report")
+        local = root / path
+        if local.is_symlink() or file_digest(local) != executable["sha256"]:
+            raise ValueError("Executable does not match the verified build report")
+    if (cli is None or cli["architecture"] != host_arch
+            or {entry["path"] for entry in cli_outputs} != {"bin/vm", "bin/vm-library"}
+            or any(entry["architecture"] != host_arch for entry in cli_outputs)):
+        raise ValueError("Verified host-native vmctl executable is required")
+    if {item["architecture"] for entries in outputs.values() for item in entries} != {"arm64", "amd64"}:
+        raise ValueError("Both ARM64 and AMD64 helpers are required")
+    matched = set()
+    for directory in sorted((root / "state/dante-helper-cache").iterdir()):
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError("Unexpected helper cache entry")
+        # helper-cache.sh uses the complete `vm artifacts key` output as the
+        # directory name, including its sha256: prefix.
+        key = key_hex(directory.name)
+        binary = directory / "binary"
+        checksum = directory / "content.sha256"
+        if binary.is_symlink() or checksum.is_symlink():
+            raise ValueError("Helper cache files must not be symlinks")
+        digest = file_digest(binary)
+        if checksum.read_text().strip() != digest or digest not in outputs:
+            raise ValueError("Helper cache entry does not match a verified executable")
+        matched.add(digest)
+        add("helpers", key, executables=outputs[digest])
+    if matched != set(outputs):
+        raise ValueError("Some helpers have no published cache artifact")
+    add("cli", (root / "reports/cli-key").read_text().strip(), name="vm", platform="linux/" + host_arch, executable=cli, executables=cli_outputs)
+    runtime = json.loads((root / "reports/native-qemu.json").read_text())
+    if runtime.get("verified") is not True or runtime.get("platform") != "linux/" + host_arch:
+        raise ValueError("Verified host-native QEMU runtime is required")
+    runtime.pop("directory", None)
+    key = runtime.pop("input_key")
+    runtime.pop("kind", None)
+    add("native-qemu", key, **runtime)
+    if host_arch == "amd64":
+        disks = json.loads((root / "reports/blank-disks.json").read_text())
+        if {disk["name"] for disk in disks} != {"legacy-blank-host", "legacy-dpu-target", "dpf-dpu-target", "dpf-host-amd64", "dpf-host-arm64"}:
+            raise ValueError("The complete standalone blank-disk catalog is required")
+        for disk in disks:
+            disk = dict(disk)
+            key = disk.pop("input_key")
+            add("images", key, **disk)
+    canonical = [entry["canonical_reference"] for entry in result]
+    if len(set(canonical)) != len(canonical):
+        raise ValueError("Duplicate vmctl artifact reference")
+    return result
+
+
+class Registry:
+    def __init__(self, authfile):
+        self.authfile = str(authfile)
+
+    def resolve(self, reference):
+        # Fetch and hash the actual bytes, avoiding mutable-tag races between a
+        # descriptor lookup and the subsequent copy. OCI custom artifact types
+        # are supported by ORAS, including native-device package configs.
+        result = subprocess.run(["oras", "manifest", "fetch", "--output", "-", "--registry-config", self.authfile,
+                                 reference], capture_output=True, check=False)
+        if result.returncode:
+            message = result.stderr.decode(errors="replace")
+            # ORAS normalizes a manifest GET's HTTP 404 to ErrNotFound.
+            # Match that exact reference and operation; a generic "not found"
+            # could instead be a missing credential helper or another failure.
+            missing = f'failed to fetch the content of "{reference}": {reference}: not found'
+            missing_messages = {prefix + missing for prefix in ("", "Error: ", "Error response from registry: ")}
+            if message.strip() in missing_messages or _cache.confirmed_missing(message):
+                return None
+            raise RuntimeError(f"Cannot inspect vmctl artifact {reference}: {message.strip()}")
+        if json.loads(result.stdout).get("schemaVersion") != 2:
+            raise ValueError("Artifact has an unsupported registry manifest")
+        return "sha256:" + hashlib.sha256(result.stdout).hexdigest()
+
+    def alias(self, entry):
+        source = entry["canonical_reference"]
+        digest = self.resolve(source)
+        if digest is None:
+            raise ValueError(f"Build did not publish {source}")
+        if entry.get("expected_digest", digest) != digest:
+            raise ValueError("Published device differs from its verified build report")
+        destination = entry["reference"]
+        existing = self.resolve(destination)
+        if existing is not None and existing != digest:
+            raise ValueError(f"Bundle artifact tag already contains different content: {destination}")
+        pinned = source.rsplit(":", 1)[0] + "@" + digest
+        if existing is None:
+            subprocess.run(["oras", "cp", "--from-registry-config", self.authfile,
+                            "--to-registry-config", self.authfile, pinned, destination], check=True)
+        if self.resolve(destination) != digest:
+            raise ValueError(f"Bundle artifact alias failed digest verification: {destination}")
+        return {**entry, "digest": digest, "source": pinned}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("validate")
+    check.add_argument("repository")
+    check.add_argument("tag")
+    verify = commands.add_parser("verify")
+    for name in ("root", "repository", "architecture"):
+        verify.add_argument(name)
+    publish = commands.add_parser("publish")
+    for name in ("root", "repository", "tag", "publisher_commit", "authfile", "output"):
+        publish.add_argument(name)
+    args = parser.parse_args()
+    if args.command == "verify":
+        verify_build(Path(args.root), args.repository, args.architecture)
+        return
+    validate(args.repository, args.tag)
+    if args.command == "validate":
+        return
+    if not re.fullmatch(r"[0-9a-f]{40}", args.publisher_commit):
+        raise ValueError("Publisher must be resolved to a full commit")
+    entries = inventory(Path(args.root), args.repository, args.tag)
+    registry = Registry(args.authfile)
+    artifacts = [registry.alias(entry) for entry in entries]
+    report = {"version": 1, "complete": True, "publisher_commit": args.publisher_commit,
+              "repository": args.repository, "bundle_tag": args.tag, "artifacts": artifacts,
+              "scope": "shared-runner-vmctl", "architecture": json.loads((Path(args.root) / "reports/build.json").read_text())["host_architecture"],
+              "excluded": [{"kind": "provisioned-vm-disks", "reason": "Blank disks are included. Provisioned OS/scenario recipes require parent images, deployment inputs and guest execution; their KVM/vsock capabilities and TCG runtime are not guaranteed on shared runners"},
+                           {"kind": "boot-firmware", "reason": "vmctl supports importing prebuilt firmware; this source provides no standalone firmware source/build catalog. Native QEMU includes its upstream runtime firmware files"}]}
+    Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

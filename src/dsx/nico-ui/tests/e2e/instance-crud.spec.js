@@ -16,6 +16,163 @@ const {
 } = require("./support/ui");
 
 test.describe("tenant instance CRUD and lifecycle", () => {
+  test("opens the launch modal before inventory loads, then fills fresh defaults", async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "tenant");
+    await navigateTo(page, "instances");
+    let release;
+    const inventoryGate = new Promise((resolve) => { release = resolve; });
+    await page.route("**/nico/site?*", async (route) => {
+      await inventoryGate;
+      await route.fallback();
+    });
+    nicoApi.state.instances.find((instance) => instance.id === "instance-a").name = "dsx-demo-worker-1";
+    await workflowAction(page, "create-instance").click();
+    const dialog = workflowDialog(page, "Create instance");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute("aria-busy", "true");
+    await expect(dialog.getByRole("status")).toContainText("Loading launch options");
+    await expect(dialog.getByRole("button", { name: "Launch instance", exact: true })).toBeDisabled();
+    await expect(dialog.locator("form")).toHaveCount(0);
+    await expect(dialog.locator(".workflow-spinner")).toHaveCSS("animation-name", "workflow-spin");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(dialog.locator(".workflow-spinner")).toHaveCSS("animation-name", "none");
+    release();
+    await expect(dialog).toHaveAttribute("aria-busy", "false");
+    await expect(control(dialog, "name")).toHaveValue("dsx-demo-worker-2");
+    await expect(control(dialog, "name")).toBeFocused();
+    await expect(control(dialog, "operatingSystemId")).toHaveValue("os-a");
+    await expect(dialog.getByRole("button", { name: "Launch instance", exact: true })).toBeEnabled();
+    expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(0);
+  });
+
+  for (const dismissal of ["Cancel", "Escape"]) {
+    test(`respects ${dismissal} while launch options are loading`, async ({ page, nicoApi }) => {
+      await openMockNICo(page, nicoApi, "tenant");
+      await navigateTo(page, "instances");
+      let release;
+      const inventoryGate = new Promise((resolve) => { release = resolve; });
+      await page.route("**/nico/site?*", async (route) => {
+        await inventoryGate;
+        await route.fallback();
+      });
+      nicoApi.state.instances.find((instance) => instance.id === "instance-a").name = "Refreshed instance";
+      await workflowAction(page, "create-instance").click();
+      const dialog = workflowDialog(page, "Create instance");
+      await expect(dialog).toHaveAttribute("aria-busy", "true");
+      if (dismissal === "Escape") await page.keyboard.press("Escape");
+      else await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      if (dismissal === "Cancel") {
+        await workflowAction(page, "batch-create-instances").click();
+        await expect(workflowDialog(page, "Create instance batch")).toBeVisible();
+      }
+      release();
+      await expect(resource(page, "instance", "instance-a")).toContainText("Refreshed instance");
+      await expect(page.locator('[data-workflow="create-instance"]')).toHaveCount(0);
+      if (dismissal === "Cancel") await expect(workflowDialog(page, "Create instance batch")).toBeVisible();
+      else await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(0);
+    });
+  }
+
+  for (const network of ["ETHERNET_VIRTUALIZER", "FNN", "FLAT"]) {
+    test(`launches from Instances without editing the ${network} defaults`, async ({ page, nicoApi }) => {
+      nicoApi.state.instances.find((instance) => instance.id === "instance-a").name = "dsx-demo-worker-1";
+      nicoApi.state.vpcs.find((vpc) => vpc.id === "vpc-a").networkVirtualizationType = network;
+      if (network !== "ETHERNET_VIRTUALIZER") {
+        nicoApi.state.subnets = nicoApi.state.subnets.filter((subnet) => subnet.vpcId !== "vpc-a");
+      }
+      if (network === "FNN") nicoApi.state.vpcPrefixes[0].vpcId = "vpc-a";
+      await openMockNICo(page, nicoApi, "tenant");
+      await navigateTo(page, "instances");
+      await workflowAction(page, "create-instance").click();
+      const dialog = workflowDialog(page, "Create instance");
+      await expect(control(dialog, "name")).toHaveValue("dsx-demo-worker-2");
+      await expect(control(dialog, "instanceTypeId")).toHaveValue("instance-type-a");
+      await expect(control(dialog, "operatingSystemId")).toHaveValue("os-a");
+      expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(0);
+      await submit(dialog, "Launch instance");
+      expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(1);
+      const payload = nicoApi.lastRequest("POST", "instance").body;
+      expect(payload).toMatchObject({
+        name: "dsx-demo-worker-2", tenantId: "tenant-a", vpcId: "vpc-a",
+        instanceTypeId: "instance-type-a", operatingSystemId: "os-a",
+        autoNetwork: network === "FLAT",
+        interfaces: network === "FLAT" ? [] : network === "FNN"
+          ? [{ vpcPrefixId: "vpc-prefix-primary-a", isPhysical: true }]
+          : [{ subnetId: "subnet-a", isPhysical: true }]
+      });
+      expect(payload).not.toHaveProperty("machineId");
+      const created = nicoApi.state.instances.find((instance) => instance.name === "dsx-demo-worker-2");
+      await expect(resource(page, "instance", created.id)).toContainText("dsx-demo-worker-2");
+    });
+  }
+
+  test("prefills a healthy targeted machine when allocated instance types have no capacity", async ({ page, nicoApi }) => {
+    nicoApi.state.instanceTypes[0].allocationStats.maxAllocatable = 0;
+    await openMockNICo(page, nicoApi, "tenant");
+    await navigateTo(page, "instances");
+    await workflowAction(page, "create-instance").click();
+    const dialog = workflowDialog(page, "Create instance");
+    await expect(control(dialog, "instanceTypeId")).toHaveValue("");
+    await expect(control(dialog, "machineId")).toHaveValue("machine-free");
+    await expect(control(dialog, "allowUnhealthyMachine")).not.toBeChecked();
+    await submit(dialog, "Launch instance");
+    const payload = nicoApi.lastRequest("POST", "instance").body;
+    expect(payload.machineId).toBe("machine-free");
+    expect(payload).not.toHaveProperty("instanceTypeId");
+    expect(payload).not.toHaveProperty("allowUnhealthyMachine");
+  });
+
+  test("deletes from the instance row without removing the demo foundation", async ({ page, nicoApi }) => {
+    const retainedCollections = ["tenantAccounts", "allocations", "vpcs", "subnets", "vpcPrefixes", "operatingSystems", "instanceTypes", "machines", "expectedMachines", "infinibandPartitions", "nvLinkLogicalPartitions"];
+    const retained = Object.fromEntries(retainedCollections.map((name) => [name, structuredClone(nicoApi.state[name])]));
+    await openMockNICo(page, nicoApi, "tenant");
+    await navigateTo(page, "instances");
+    const row = resource(page, "instance", "instance-a");
+    const deleteButton = row.getByRole("button", { name: "Delete alpha-worker-01", exact: true });
+    await expect(deleteButton).toBeInViewport();
+    await deleteButton.focus();
+    await deleteButton.press("Enter");
+    let dialog = workflowDialog(page, "Delete instance");
+    await expect(dialog).toContainText("alpha-worker-01");
+    await expect(dialog).toContainText("Keeps the tenant relationship");
+    await expect(dialog).toContainText("Ready");
+    await expect(dialog.locator("input, select, textarea")).toHaveCount(0);
+    await expect(page.getByLabel("Resource detail")).toHaveAttribute("aria-hidden", "true");
+    expect(nicoApi.matchingRequests("DELETE", "instance/instance-a")).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(nicoApi.requests.filter(({ method }) => method === "DELETE")).toHaveLength(0);
+
+    await deleteButton.click();
+    dialog = workflowDialog(page, "Delete instance");
+    await submit(dialog, "Delete instance");
+    await expect(row).toContainText("Terminating");
+    await expect(row.getByRole("button", { name: "Delete alpha-worker-01", exact: true })).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    await expectTotal(page, "instance-total", 0);
+    expect(nicoApi.requests.filter(({ method }) => method === "DELETE")).toEqual([
+      expect.objectContaining({ path: "instance/instance-a", body: undefined })
+    ]);
+    for (const name of retainedCollections) expect(nicoApi.state[name]).toEqual(retained[name]);
+  });
+
+  test("does not offer row deletion in provider view or for terminating instances", async ({ page, nicoApi }) => {
+    nicoApi.setSession({ role: "provider", organization: "combined-org", serviceAccountMode: true });
+    await page.goto("./");
+    await navigateTo(page, "instances");
+    await expect(page.getByLabel("Operator view")).toHaveValue("provider");
+    await expect(workflowAction(page, "release-instance")).toHaveCount(0);
+
+    nicoApi.state.instances.find((instance) => instance.id === "instance-a").status = "Terminating";
+    await page.reload();
+    await page.getByLabel("Operator view").selectOption("tenant");
+    await navigateTo(page, "instances");
+    await expect(resource(page, "instance", "instance-a")).toContainText("Terminating");
+    await expect(workflowAction(page, "release-instance")).toHaveCount(0);
+  });
+
   test("shows detail, status history, and related machine and allocation navigation", async ({ page, nicoApi }) => {
     await openMockNICo(page, nicoApi, "tenant");
     await navigateTo(page, "instances");
@@ -67,7 +224,10 @@ test.describe("tenant instance CRUD and lifecycle", () => {
       phoneHomeEnabled: false,
       autoNetwork: false,
       interfaces: [{ subnetId: "subnet-a", isPhysical: true }],
-      infinibandInterfaces: [],
+      infinibandInterfaces: [{
+        partitionId: "ib-partition-a", device: "MT2910 Family [ConnectX-7]",
+        vendor: "NVIDIA", deviceInstance: 0, isPhysical: true
+      }],
       dpuExtensionServiceDeployments: [],
       sshKeyGroupIds: [],
       secondaryVpcIds: [],

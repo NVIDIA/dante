@@ -8,16 +8,24 @@ SPDX-License-Identifier: Apache-2.0
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Local styles provide the base UI; optional CDN styles must not block startup. -->
     <link
       rel="stylesheet"
       href="https://webassets.nvidia.com/kaizen-ui-foundations/1.7.0/base-external.css"
+      media="print"
+      onload="this.media='all'"
     />
     <link
       rel="stylesheet"
       href="https://webassets.nvidia.com/kaizen-ui-foundations/1.7.0/components.css"
+      media="print"
+      onload="this.media='all'"
     />
     <link rel="stylesheet" href="./v2.css" />
-    <title>NICo Control Plane</title>
+    <link rel="stylesheet" href="./software-stack.css" />
+    <link rel="stylesheet" href="./vendor/xterm.css" />
+    <link rel="stylesheet" href="./terminal.css" />
+    <title>NVIDIA DSX</title>
     <style>
       :root {
         --nico-green: #76b900;
@@ -128,9 +136,9 @@ SPDX-License-Identifier: Apache-2.0
       .sidebar { min-height: 0; overflow-y: auto; background: var(--nico-sidebar); color: #f5f6f7; border-right: 1px solid #292e34; padding: 14px 10px; }
       .site-card { margin: 0 2px 14px; padding: 11px 12px; border: 1px solid #343a41; border-radius: 5px; background: #171a1e; }
       .site-label { color: #8d97a1; font-size: 10px; text-transform: uppercase; letter-spacing: .11em; }
-      .site-select-row { display: flex; align-items: center; gap: 9px; margin-top: 6px; }
-      .site-select-row .icon { color: var(--nico-green); }
-      .site-select { flex: 1; min-width: 0; appearance: none; color: #fff; background: transparent; border: 0; outline: 0; font-weight: 600; }
+      .site-select-row { position: relative; display: flex; align-items: center; margin-top: 6px; }
+      .site-select-row .icon { position: absolute; left: 8px; color: var(--nico-green); pointer-events: none; }
+      .site-select { flex: 1; min-width: 0; padding-left: 32px; }
       .site-meta { display: flex; gap: 7px; align-items: center; margin-top: 8px; color: #9aa3ad; font-size: 11px; }
       .nav-section-label { padding: 9px 12px 5px; color: #69737e; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
       .nav-item { width: 100%; min-height: 38px; display: flex; align-items: center; gap: 11px; padding: 8px 11px; border: 0; border-radius: 4px; background: transparent; color: #c7cdd4; text-align: left; cursor: pointer; }
@@ -302,6 +310,7 @@ SPDX-License-Identifier: Apache-2.0
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9M7.1 5.8a8 8 0 1 0 9.8 0"/></symbol>
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
@@ -313,7 +322,7 @@ SPDX-License-Identifier: Apache-2.0
         <div class="brand">
           <div class="brand-mark">N</div>
           <div class="brand-copy">
-            <div class="brand-name">NVIDIA <span>NICo</span></div>
+            <div class="brand-name">NVIDIA <span>DSX</span></div>
             <div class="brand-subtitle">Infrastructure control plane</div>
           </div>
         </div>
@@ -361,9 +370,16 @@ SPDX-License-Identifier: Apache-2.0
     <script src="./api/kubernetes-status-client.js"></script>
     <script src="./adapters/view-models.js"></script>
     <script src="./adapters/hardware-models.js"></script>
+    <script src="./adapters/infrastructure-models.js"></script>
     <script src="./hardware-view.js"></script>
     <script src="./hardware.js"></script>
     <script src="./routes.js"></script>
+    <script src="./software-stack.js"></script>
+    <script src="./onboarding-defaults.js"></script>
+    <script src="./onboarding-bulk.js"></script>
+    <script src="./vendor/xterm.js"></script>
+    <script src="./vendor/addon-fit.js"></script>
+    <script src="./terminal.js"></script>
     <script src="./app.js"></script>
     <script src="./bootstrap.js"></script>
   </body>

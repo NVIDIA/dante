@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "NICo"
+  short_description: "Inspect, diagnose, and act on NICo infrastructure"
+  default_prompt: "Use $nico to show my infrastructure state and explain anything that needs attention."

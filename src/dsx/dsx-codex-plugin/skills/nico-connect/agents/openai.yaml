@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Connections"
+  short_description: "Manage saved plugin connections and REST access"
+  default_prompt: "Use $nico-connect to add my NICo deployment as a saved plugin connection and verify access."

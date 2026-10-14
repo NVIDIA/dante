@@ -446,9 +446,9 @@ test.describe("role and tenancy boundaries", () => {
     await expect(page.getByLabel("Resource detail")).toContainText("Aggregate healthUnknown");
     await expect(page.getByLabel("Resource detail")).not.toContainText("PROVIDER-ONLY-HEALTH");
     await page.getByRole("button", { name: "Close details" }).click();
-    await page.locator('.nav-item[data-view="operations"]').click();
+    await navigateTo(page, "overview");
     await expect(page.getByText("PROVIDER-ONLY-HEALTH", { exact: false })).toHaveCount(0);
-    await expect(page.getByRole("table", { name: "Machine health findings" })).toContainText("No health findings were derived from returned machines");
+    await expect(page.locator('.nav-item[data-view="operations"]')).toHaveCount(0);
     await expect(page.getByLabel("Inventory site scope").locator('option[value="site-default-targeted"]')).toHaveCount(1);
     await page.getByLabel("Inventory site scope").selectOption("site-default-targeted");
 

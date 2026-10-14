@@ -88,3 +88,42 @@ sudo() { printf '%s\n' "$*"; cat >/dev/null; }
 		assert.Assert(t, strings.Contains(string(output), "env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus systemctl --user daemon-reload"))
 	}
 }
+
+func TestSudoCommandsPreserveStdin(t *testing.T) {
+	for _, password := range []string{"", "test-password"} {
+		cmd := exec.Command("bash", "-c", `set -eu
+SUDO_PASSWORD=$1
+sudo() {
+  if [ "$1" = -S ]; then
+    read -r supplied_password
+    [ "$supplied_password" = "$SUDO_PASSWORD" ]
+    return
+  fi
+  [ "$1" = -n ]
+  shift
+  "$@"
+}
+`+SudoScript+`
+sudo_cmd bash -s <<'SCRIPT'
+printf 'script input preserved\n'
+SCRIPT
+`, "test", password)
+		output, err := cmd.CombinedOutput()
+		assert.NilError(t, err, string(output))
+		assert.Equal(t, string(output), "script input preserved\n")
+	}
+}
+
+func TestSudoAuthenticationFailureStopsCommand(t *testing.T) {
+	cmd := exec.Command("bash", "-c", `set -eu
+SUDO_PASSWORD=test-password
+sudo() {
+  if [ "$1" = -S ]; then cat >/dev/null; return 42; fi
+  printf 'command must not run\n'
+}
+`+SudoScript+"\nsudo_cmd true")
+	output, err := cmd.CombinedOutput()
+	assert.Assert(t, err != nil)
+	assert.Equal(t, cmd.ProcessState.ExitCode(), 42)
+	assert.Equal(t, string(output), "")
+}
