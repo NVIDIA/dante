@@ -26,6 +26,20 @@ WATCH_FORCE_GRACE_SECONDS = 10
 EXPECTED_JOBS = {"prepare", "native-amd64", "images", "charts", "vmctl-amd64", "vmctl-arm64", "bundle"}
 
 
+def publication_jobs(jobs):
+    """Account for a matrix skipped before GitHub expands its job names."""
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        name = job.get("name", "")
+        if name in EXPECTED_JOBS:
+            yield job
+        elif (job.get("status") == "completed" and job.get("conclusion") == "skipped"
+              and re.fullmatch(r"vmctl(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", name)):
+            for architecture in ("amd64", "arm64"):
+                yield dict(job, name="vmctl-" + architecture)
+
+
 def minutes(value):
     if not re.fullmatch(r"[1-9][0-9]{0,2}", str(value)) or not 1 <= int(value) <= 120:
         raise ValueError("timeout_minutes must be an integer from 1 to 120")
@@ -104,17 +118,18 @@ class GitHub:
 
     def earlier_successes(self):
         # Re-run failed jobs does not execute already successful prerequisites.
-        # They remain valid for this source-pinned attempt, but failed/skipped
-        # jobs must be observed in the new attempt before they count as done.
+        # They remain valid for this source-pinned attempt, as do jobs skipped
+        # by its immutable component selection. Failed jobs must run again.
         results = {}
         for attempt in range(self.attempt - 1, 0, -1):
-            for job in self.jobs(attempt):
+            for job in publication_jobs(self.jobs(attempt)):
                 name = job.get("name")
                 if name in EXPECTED_JOBS and name not in results:
                     results[name] = job
             if EXPECTED_JOBS <= results.keys():
                 break
-        return [job for job in results.values() if job.get("status") == "completed" and job.get("conclusion") == "success"]
+        return [job for job in results.values() if job.get("status") == "completed"
+                and job.get("conclusion") in ("success", "skipped")]
 
     def cancel(self, force=False):
         self.request("/force-cancel" if force else "/cancel", "POST")
@@ -258,9 +273,9 @@ def run_command(command, stage, deadline, reserve=WORK_RESERVE_SECONDS,
 
 
 def work_complete(jobs, earlier=()):
-    selected = {job.get("name"): job for job in earlier if isinstance(job, dict) and job.get("name") in EXPECTED_JOBS
-                and job.get("status") == "completed" and job.get("conclusion") == "success"}
-    current = {job.get("name"): job for job in jobs if isinstance(job, dict) and job.get("name") in EXPECTED_JOBS}
+    selected = {job["name"]: job for job in publication_jobs(earlier)
+                if job.get("status") == "completed" and job.get("conclusion") in ("success", "skipped")}
+    current = {job["name"]: job for job in publication_jobs(jobs)}
     # The finalizer must have reached a terminal state in this attempt. This
     # prevents a gap while dependent jobs are being created from looking done.
     if "bundle" not in current:
@@ -304,10 +319,12 @@ def watch(environment, poll_seconds=15):
             complete = False
         if complete:
             print("[budget] All publication jobs finished; deadline monitor stopped", flush=True)
-            latest = {job["name"]: job for job in [*earlier, *current]}
+            latest = {job["name"]: job for job in publication_jobs([*earlier, *current])}
             # GitHub's Re-run failed jobs must include this independent monitor.
             # A successful monitor on a failed bundle would otherwise be reused.
-            return 0 if all(latest[name].get("conclusion") == "success" for name in EXPECTED_JOBS) else 1
+            successful = all(latest[name].get("conclusion") in ("success", "skipped") for name in EXPECTED_JOBS)
+            successful = successful and all(latest[name].get("conclusion") == "success" for name in ("prepare", "bundle"))
+            return 0 if successful else 1
         now = time.time()
         if now >= force_at:
             # A monitor that starts after the deadline still cancels immediately.

@@ -312,11 +312,103 @@ still be reused by the new run.
 | --- | --- | --- |
 | `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |
 | `source_ref` | `dev` | Source branch, tag or commit; resolved to one commit for all jobs. |
+| `launch_layer` | Checked (`true`) | Publish Launch Layer service images and charts; retains normal build-cache reuse. |
+| `vmaas` | Checked (`true`) | Publish VMaaS charts and the shared Launch Layer images and charts. |
+| `exchange` | Checked (`true`) | Publish Exchange images and charts. |
+| `nico` | Checked (`true`) | Publish NICo/VM-support images, NICo/DPF charts, VM disks, and runtime. |
+| `rms` | Checked (`true`) | Publish RMS/simulator images and charts. |
+| `vmctl` | Checked (`true`) | Publish vmctl artifacts for both architectures. |
+| `base_bundle` | `latest` | For partial publication, an exact completed bundle tag in the destination repository, or the latest eligible successful bundle run. Ignored when all six component checkboxes are checked. |
 | `repository` | `nvcr.io/0494871591892252/devtech-core` | NGC organization/team parent for every artifact family. |
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
 | `timeout_minutes` | `120` | Shared budget for the entire run attempt, from 1–120 minutes. |
+
+### Publish selected components
+
+Leaving all six component checkboxes checked retains the full publication
+behavior. Uncheck the components to inherit from a base bundle; at least one
+checkbox must remain checked. A partial publication
+starts from a completed base bundle, replaces only the selected components,
+and publishes a new complete bundle manifest. Unselected build jobs are skipped.
+The scope names describe publication groups rather than individual deployment
+task names:
+
+| Selection | Published from the selected source |
+| --- | --- |
+| `launch-layer` | All 16 CSC/DH service images, including the VMaaS controllers, and Launch Layer charts and dependencies. |
+| `vmaas` | The shared Launch Layer service images and charts, plus the VMaaS charts and dependencies. |
+| `exchange` | Exchange application images and charts. |
+| `nico` | NICo and VM-support images across applicable source profiles, NICo/DPF charts, and the six provisioned NICo VM disks and runtime. Includes the native AMD64 prerequisite job. |
+| `rms` | Simulator and RMS test images across applicable profiles, plus RMS charts. |
+| `vmctl` | Both architectures' vmctl executables, device packages, helpers, firmware, native QEMU runtimes, and standalone blank-disk artifacts. |
+
+After establishing a compatible full bundle, update Launch Layer using the
+latest successful bundle as the base:
+
+```bash
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
+  -f source_ref=dev -f tag=bundle-2.0.14 \
+  -f launch_layer=true -f vmaas=false -f exchange=false \
+  -f nico=false -f rms=false -f vmctl=false -f base_bundle=latest
+```
+
+Or republish Launch Layer and vmctl together using an explicit base and its
+known-compatible publisher source:
+
+```bash
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
+  -f source_ref=69af3be7d9a0b0e310f66b43dd0dc3e5a82e636c -f tag=bundle-2.0.15 \
+  -f launch_layer=true -f vmaas=false -f exchange=false \
+  -f nico=false -f rms=false -f vmctl=true -f base_bundle=bundle-2.0.13
+```
+
+In GitHub's **Run workflow** form, each component is a separate checkbox.
+All are checked by default. For example, leave only `launch_layer` and `nico`
+checked to update those two scopes. VMaaS shares Launch Layer services, so
+checking `vmaas` also publishes those shared images and charts even if
+`launch_layer` is unchecked. CLI and API callers should explicitly set each
+unselected checkbox to `false`; omitted inputs retain their checked defaults.
+The earlier comma-separated `components` dispatch input is replaced by these
+boolean inputs. All six checked is recorded as `all` in the publication plan;
+partial plans retain the existing component scope names shown above.
+Selecting a component does not force a cold rebuild: verified canonical
+artifacts remain reusable. `source_ref` supplies the checked-in source pins
+for selected components; `latest` selects the **base bundle**, not newer
+upstream component releases.
+
+`latest` searches successful runs of this workflow, newest run first, for a
+complete schema-2 manifest in the selected NGC repository. It can use runs
+from any workflow branch. Missing or expired GitHub report artifacts and
+other destinations are skipped. If discovery finds no eligible report, use
+an exact tag; registry bundles remain usable after their GitHub reports expire.
+Authentication, network, and malformed-manifest errors stop discovery rather
+than silently choosing an older candidate.
+
+Preparation resolves the base tag to an immutable NGC manifest digest and
+reserves it with the component selection, publisher commit, and tooling commit.
+Retries use that reserved base even if a newer successful bundle appears.
+Changing the base, component selection, or source/tooling requires a new tag.
+
+Inherited application images and chart packages retain their exact references
+and digests. Inherited vmctl and VM disk/cache artifacts receive aliases under
+the new tag, pointing to the same verified OCI content; no disks or executables
+are rebuilt for that operation. A partial bundle can therefore contain chart
+and image versions bearing older bundle suffixes. Consume the exact references
+in its manifest. The manifest records the base digest and per-component producer
+provenance, including when partial bundles are composed repeatedly.
+
+Before publication, source compatibility checks reject changes to the recipes,
+helper inputs, and artifact interfaces of inherited VM components. The error
+identifies the additional `nico` or `vmctl` scope required, or users can choose
+`all`. Alternatively, select a source commit compatible with the base. Changes
+to the selected vmctl CLI are allowed when the inherited NICo
+disk contract remains unchanged. These conservative input checks do not replace
+deployment testing of new component versions. Shared chart ownership is retained;
+if an update would make a shared top-level chart selection ambiguous, select all
+its owning components. Every inherited and newly published artifact is verified
+before the new complete bundle is advertised.
 
 The consolidated workflow measures its budget from GitHub's `run_started_at`
 for the current attempt. Prerequisites, source builds and publication share
