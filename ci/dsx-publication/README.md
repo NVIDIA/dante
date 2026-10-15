@@ -177,7 +177,7 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
-| `timeout_minutes` | `600` | Timeout for each build job, 1–1440 minutes. |
+| `timeout_minutes` | `120` | Timeout for each build job, 1–1440 minutes. |
 
 Use the same secrets and source access described above. Each runner must have
 passwordless sudo and enough disk space for its builds. Registry credentials
