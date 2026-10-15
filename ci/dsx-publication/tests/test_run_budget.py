@@ -118,6 +118,40 @@ class RunBudgetTests(unittest.TestCase):
         api.cancel.assert_not_called()
         sleep.assert_not_called()
 
+    def test_partial_bundle_skips_optional_jobs_and_unexpanded_matrix(self):
+        for matrix_name in ("vmctl", "vmctl-", "vmctl-${{ matrix.architecture }}"):
+            with self.subTest(matrix=matrix_name):
+                jobs = [{"name": name, "status": "completed", "conclusion": "success"}
+                        for name in ("prepare", "images", "charts", "bundle")]
+                jobs += [{"name": name, "status": "completed", "conclusion": "skipped"}
+                         for name in ("native-amd64", matrix_name)]
+                self.assertTrue(BUDGET.work_complete(jobs))
+                api = mock.Mock(run=123, attempt=2)
+                api.metadata.return_value = metadata(time.time())
+                api.earlier_successes.return_value = []
+                api.jobs.return_value = jobs
+                with mock.patch.object(BUDGET, "GitHub", return_value=api):
+                    self.assertEqual(BUDGET.watch(environment()), 0)
+                api.cancel.assert_not_called()
+
+    def test_skipped_finalizer_is_failure_and_unfinished_matrix_is_not_complete(self):
+        jobs = [{"name": name, "status": "completed", "conclusion": "skipped"}
+                for name in BUDGET.EXPECTED_JOBS]
+        api = mock.Mock(run=123, attempt=2)
+        api.metadata.return_value = metadata(time.time())
+        api.earlier_successes.return_value = []
+        api.jobs.return_value = jobs
+        with mock.patch.object(BUDGET, "GitHub", return_value=api):
+            self.assertEqual(BUDGET.watch(environment()), 1)
+        partial = [job for job in jobs if not job["name"].startswith("vmctl-")]
+        self.assertFalse(BUDGET.work_complete(partial + [{"name": "vmctl", "status": "queued"}]))
+
+    def test_partial_rerun_retains_prior_intentional_skips(self):
+        earlier = [{"name": name, "status": "completed", "conclusion": "success" if name == "prepare" else "skipped"}
+                   for name in BUDGET.EXPECTED_JOBS - {"images", "bundle"}]
+        current = [{"name": name, "status": "completed", "conclusion": "success"} for name in ("images", "bundle")]
+        self.assertTrue(BUDGET.work_complete(current, earlier))
+
     def test_watcher_cancels_then_forces_only_unfinished_run(self):
         env = environment()
         api = mock.Mock(run=123, attempt=2)

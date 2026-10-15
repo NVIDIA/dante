@@ -21,7 +21,7 @@ source_dir=$(cd -- "$source_dir" && pwd)
 # Every full image publication includes provisioned VM disks and their runtime.
 # Validate required tools before publication. Native container disk access is
 # checked only on a VM component cache miss, before actual provisioning.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
   # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
   source "$script_dir/build-nico-vm-bundle.sh"
   DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}" native)
@@ -39,7 +39,7 @@ mkdir -m 700 "$run_dir/auth"
 builder="dante-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 builder_created=false
 agent_started=false
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
   # Set the outer owner's value explicitly; the sourced build helper also
   # supports a standalone owner inside its own subshell.
   # shellcheck disable=SC2031
@@ -137,8 +137,11 @@ export PATH="$run_dir/bin:/usr/local/lib/dante-publication/bin:$PATH"
 printf -v GIT_SSH_COMMAND '%q' "$run_dir/bin/ssh"
 export GIT_SSH_COMMAND
 
+selected_groups=${DSX_IMAGE_GROUPS:-}
+[[ $command_mode != charts ]] || selected_groups=${DSX_CHART_GROUPS:-}
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
-  "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder"
+  "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder" \
+  --groups "$selected_groups"
 
 publisher_build_flags=(-o "$run_dir/bin/publish")
 if [[ $command_mode == images ]]; then
@@ -173,18 +176,18 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
   # shellcheck source=ci/dsx-publication/prepare-builder.sh
   source "$script_dir/prepare-builder.sh"
-  if [[ $mode == images ]]; then
+  if [[ $mode == images && ( -z $selected_groups || ,$selected_groups, == *,vm-support,* ) ]]; then
     prepare_vm_binary "$source_dir" "$run_dir"
   fi
   architecture=arm64
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"
   native_builder_image=''
-  if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+  if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
     python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json"
     native_builder_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pinned_image"])' "$run_dir/reports/native-builder.json")
   fi
-  if [[ $mode == images && $DSX_WORKFLOW != images-publish-rms-release ]]; then
+  if [[ $mode == images && $DSX_WORKFLOW != images-publish-rms-release && ${DSX_BUILD_NATIVE:-true} == true ]]; then
     : "${DSX_NATIVE_IMAGES:?Native amd64 image metadata is required}"
     python3 "$script_dir/docker-native-cache.py" --validate "$DSX_NATIVE_IMAGES" \
       "$source_sha" "$DSX_WORKFLOW" "$DSX_REPOSITORY"
@@ -219,7 +222,7 @@ fi
 
 # The same full build sequence serves both the consolidated tagged bundle and
 # the individual image workflow. Targeted publications remain independent.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all ]]; then
+if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
   build_nico_vm_bundle "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" \
     "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}" "$native_builder_image"
 fi
