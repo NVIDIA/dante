@@ -14,10 +14,30 @@ on:
         description: "Publisher source; resolved once to an immutable commit for every job."
         type: string
         default: dev
-      components:
-        description: "Rebuild all, or comma-separated launch-layer,vmaas,exchange,nico,rms,vmctl."
-        type: string
-        default: all
+      launch_layer:
+        description: "Rebuild Launch Layer (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      vmaas:
+        description: "Rebuild VMaaS (includes shared Launch Layer services)."
+        type: boolean
+        default: true
+      exchange:
+        description: "Rebuild Exchange (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      nico:
+        description: "Rebuild NICo, including VM images and runtime."
+        type: boolean
+        default: true
+      rms:
+        description: "Rebuild RMS (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      vmctl:
+        description: "Rebuild vmctl for both architectures."
+        type: boolean
+        default: true
       base_bundle:
         description: "For selected components: completed bundle tag to inherit, or latest."
         type: string
@@ -56,7 +76,6 @@ env:
   DSX_BUNDLE_TAG: ${{ inputs.tag }}
   DSX_REPOSITORY: ${{ inputs.repository }}
   DSX_TIMEOUT: ${{ inputs.timeout_minutes }}
-  DSX_COMPONENTS: ${{ inputs.components }}
   DSX_BASE_BUNDLE: ${{ inputs.base_bundle }}
 
 jobs:
@@ -65,6 +84,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      components: ${{ steps.selection.outputs.components }}
       build_images: ${{ steps.source.outputs.build_images }}
       build_charts: ${{ steps.source.outputs.build_charts }}
       build_native: ${{ steps.source.outputs.build_native }}
@@ -82,11 +102,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
+      - name: Resolve component checkboxes
+        id: selection
+        env:
+          DSX_COMPONENT_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 workflow-tools/ci/dsx-publication/select-bundle-components.py
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_ref }}
           path: publisher
-          fetch-depth: ${{ inputs.components == 'all' && 1 || 0 }}
+          fetch-depth: ${{ steps.selection.outputs.fetch_depth }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -99,7 +124,7 @@ jobs:
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
           DSX_TIMEOUT: ${{ inputs.timeout_minutes }}
-          DSX_COMPONENTS: ${{ inputs.components }}
+          DSX_COMPONENTS: ${{ steps.selection.outputs.components }}
           DSX_BASE_BUNDLE: ${{ inputs.base_bundle }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -410,6 +435,7 @@ jobs:
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
           DSX_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          DSX_COMPONENTS: ${{ needs.prepare.outputs.components }}
         shell: bash
         run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage finalize --reserve-seconds 30 -- bash workflow-tools/ci/dsx-publication/run-bundle.sh finalize "$RUNNER_TEMP/dsx-bundle-reports"
       - name: Upload bundle manifest

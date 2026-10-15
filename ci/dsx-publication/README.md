@@ -312,8 +312,13 @@ still be reused by the new run.
 | --- | --- | --- |
 | `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |
 | `source_ref` | `dev` | Source branch, tag or commit; resolved to one commit for all jobs. |
-| `components` | `all` | `all`, or a comma-separated selection of `launch-layer`, `vmaas`, `exchange`, `nico`, `rms`, and `vmctl`. Selected components retain normal build-cache reuse. |
-| `base_bundle` | `latest` | For partial publication, an exact completed bundle tag in the destination repository, or the latest eligible successful bundle run. Ignored for `components=all`. |
+| `launch_layer` | Checked (`true`) | Publish Launch Layer service images and charts; retains normal build-cache reuse. |
+| `vmaas` | Checked (`true`) | Publish VMaaS charts and the shared Launch Layer images and charts. |
+| `exchange` | Checked (`true`) | Publish Exchange images and charts. |
+| `nico` | Checked (`true`) | Publish NICo/VM-support images, NICo/DPF charts, VM disks, and runtime. |
+| `rms` | Checked (`true`) | Publish RMS/simulator images and charts. |
+| `vmctl` | Checked (`true`) | Publish vmctl artifacts for both architectures. |
+| `base_bundle` | `latest` | For partial publication, an exact completed bundle tag in the destination repository, or the latest eligible successful bundle run. Ignored when all six component checkboxes are checked. |
 | `repository` | `nvcr.io/0494871591892252/devtech-core` | NGC organization/team parent for every artifact family. |
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
@@ -322,7 +327,9 @@ still be reused by the new run.
 
 ### Publish selected components
 
-`components=all` retains the full publication behavior. A partial publication
+Leaving all six component checkboxes checked retains the full publication
+behavior. Uncheck the components to inherit from a base bundle; at least one
+checkbox must remain checked. A partial publication
 starts from a completed base bundle, replaces only the selected components,
 and publishes a new complete bundle manifest. Unselected build jobs are skipped.
 The scope names describe publication groups rather than individual deployment
@@ -343,7 +350,8 @@ latest successful bundle as the base:
 ```bash
 gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=dev -f tag=bundle-2.0.14 \
-  -f components=launch-layer -f base_bundle=latest
+  -f launch_layer=true -f vmaas=false -f exchange=false \
+  -f nico=false -f rms=false -f vmctl=false -f base_bundle=latest
 ```
 
 Or republish Launch Layer and vmctl together using an explicit base and its
@@ -352,11 +360,19 @@ known-compatible publisher source:
 ```bash
 gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
   -f source_ref=69af3be7d9a0b0e310f66b43dd0dc3e5a82e636c -f tag=bundle-2.0.15 \
-  -f components=launch-layer,vmctl -f base_bundle=bundle-2.0.13
+  -f launch_layer=true -f vmaas=false -f exchange=false \
+  -f nico=false -f rms=false -f vmctl=true -f base_bundle=bundle-2.0.13
 ```
 
-In GitHub's **Run workflow** form, enter the same component names in the
-`components` field. `all` cannot be combined with individual selections.
+In GitHub's **Run workflow** form, each component is a separate checkbox.
+All are checked by default. For example, leave only `launch_layer` and `nico`
+checked to update those two scopes. VMaaS shares Launch Layer services, so
+checking `vmaas` also publishes those shared images and charts even if
+`launch_layer` is unchecked. CLI and API callers should explicitly set each
+unselected checkbox to `false`; omitted inputs retain their checked defaults.
+The earlier comma-separated `components` dispatch input is replaced by these
+boolean inputs. All six checked is recorded as `all` in the publication plan;
+partial plans retain the existing component scope names shown above.
 Selecting a component does not force a cold rebuild: verified canonical
 artifacts remain reusable. `source_ref` supplies the checked-in source pins
 for selected components; `latest` selects the **base bundle**, not newer
