@@ -33,7 +33,7 @@ on:
       timeout_minutes:
         description: "Per-build timeout, from 1 to 1440 minutes."
         type: string
-        default: "600"
+        default: "120"
 
 permissions:
   contents: read
