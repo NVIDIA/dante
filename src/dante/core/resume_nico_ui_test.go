@@ -23,6 +23,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	openapitypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_openapi/types"
 	resttypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_rest/types"
+	flowtypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
 	deploynico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	"gotest.tools/v3/assert"
 )
@@ -175,6 +176,36 @@ func TestExecuteTasksResumeRestoresNICoUITransport(t *testing.T) {
 	for _, endpoint := range endpoints {
 		assert.NilError(t, resumedNICoEndpointReady(endpoint))
 	}
+}
+
+func TestResumeNICoUIFromMachineFlowWithoutRESTResult(t *testing.T) {
+	conf, results, ssh := resumeUIFixture(t)
+	calls := useResumeUIConnection(t, ssh)
+	results.DeployNico.DeployNicoRest = nil
+	results.DeployNico.ExerciseNicoMachineFlow = &flowtypes.Result{Passed: true}
+	assert.NilError(t, restoreResumedNICoUI(conf, results))
+	assert.Equal(t, *calls, 2)
+	endpoints, err := resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 5)
+	for _, endpoint := range endpoints {
+		assert.NilError(t, resumedNICoEndpointReady(endpoint))
+	}
+	assert.Assert(t, results.DeployNico.DeployNicoRest == nil, "reconnection must not invent deployment evidence")
+	results.DeployNico.ExerciseNicoMachineFlow.Passed = false
+	endpoints, err = resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 1, "failed flow does not prove local REST endpoints exist")
+	results.DeployNico.ExerciseNicoMachineFlow.Passed = true
+	conf.Tasks.DeployNico.ExerciseNicoMachineFlow.APIBaseURL = "https://external.example"
+	endpoints, err = resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 1, "external REST does not prove local endpoints exist")
+	conf.Tasks.DeployNico.ExerciseNicoMachineFlow.APIBaseURL = ""
+	conf.Tasks.DeployNico.ExerciseNicoMachineFlow.APITokenURL = "https://external.example/token"
+	endpoints, err = resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 1, "external authentication does not prove local Keycloak exists")
 }
 
 func TestResumeNICoUIRespectsDisabledAndUndeployedEndpoints(t *testing.T) {
