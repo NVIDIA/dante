@@ -140,3 +140,17 @@ Run NICo source/DPF service builds and `install-nico-vm-prereqs` first. The latt
 owns VM host package installation and daemon setup. SSH, usable Docker/Buildx
 and source-repository credentials must already work. Dry-run validates inputs
 and records the plan without connecting or creating artifacts.
+
+## Optional HTTP registry lookup
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `registry_insecure` | `false` | Permit HTTP manifest lookup only for the host in `image_registry.repository`. Docker daemon trust must already allow that registry; other hosts retain normal TLS behavior. |
+
+For an explicitly selected local registry, add the following to this task configuration:
+
+```yaml
+registry_insecure: true
+image_registry:
+  repository: lab-host:5000/nico
+```

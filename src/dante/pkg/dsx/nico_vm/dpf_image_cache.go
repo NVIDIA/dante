@@ -16,6 +16,7 @@ import (
 // DPFBuildSupportImagesRequest selects reusable DPF containers, independently of
 // modeled hardware and generated boot artifacts.
 type DPFBuildSupportImagesRequest struct {
+	RegistryInsecure bool
 	WorkingDirectory string
 	Registry         string
 	Tag              string
@@ -130,6 +131,9 @@ func (c Client) buildDPFSupportImages(req DPFBuildSupportImagesRequest) ([]strin
 	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
 	if err != nil {
 		return nil, err
+	}
+	if req.RegistryInsecure {
+		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
 	}
 	env["DANTE_DPF_SOURCE"] = target
 	env["DANTE_DPF_SUPPORT_REGISTRY"] = req.Registry

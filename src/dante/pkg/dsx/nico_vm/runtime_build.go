@@ -104,6 +104,9 @@ func vmRuntimeBuildEnvironment(req vmtypes.RuntimeBuildConfig) (map[string]strin
 	if err != nil {
 		return nil, err
 	}
+	if req.RegistryInsecure != nil && *req.RegistryInsecure {
+		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
+	}
 	enabled := req.ArtifactCache != nil && *req.ArtifactCache
 	publish := enabled && req.ImageRegistry.ArtifactPublish != nil && *req.ImageRegistry.ArtifactPublish
 	env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] = strconv.FormatBool(publish)
