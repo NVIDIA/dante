@@ -76,6 +76,10 @@ func (c Client) VerifyVMBundleSelection(config vmtypes.BundleConfig, working, as
 }
 
 func publishVMBundle(config vmtypes.BundleConfig, working, snapshot string) (string, error) {
+	return NewLocalClient().publishVMBundle(config, working, snapshot)
+}
+
+func (c Client) publishVMBundle(config vmtypes.BundleConfig, working, snapshot string) (string, error) {
 	if config.Reference == "" {
 		return "", nil
 	}
@@ -83,7 +87,7 @@ func publishVMBundle(config vmtypes.BundleConfig, working, snapshot string) (str
 		return "", err
 	}
 	script := "python3 " + shellQuote(path.Join(snapshot, "dante/vm_bundle.py")) + " publish " + shellQuote(working) + " " + shellQuote(config.Reference) + " " + strconv.FormatBool(config.PlainHTTP != nil && *config.PlainHTTP)
-	output, err := localScript(script, nil)
+	output, err := c.run(script)
 	if err != nil {
 		return "", err
 	}
