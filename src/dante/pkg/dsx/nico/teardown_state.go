@@ -25,7 +25,9 @@ func (c Client) RESTNamespaceAbsent(ctx context.Context, microk8s bool) (bool, e
 	if useMicroK8s {
 		cluster = kube.NewMicroK8sRemote(c.sshClient, danteexec.DefaultExecMode == "dry-run")
 	}
-	return restNamespaceAbsent(ctx, cluster, useMicroK8s)
+	// The selected cluster backend owns the absence check even when an explicit
+	// kubeconfig selects ordinary kubectl instead of MicroK8s' bundled command.
+	return restNamespaceAbsent(ctx, cluster, microk8s)
 }
 
 func restNamespaceAbsent(ctx context.Context, cluster *kube.Client, microk8s bool) (bool, error) {
