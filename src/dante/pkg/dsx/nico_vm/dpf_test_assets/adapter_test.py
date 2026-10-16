@@ -477,6 +477,37 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
                 pxe.reconcile()
             self.assertEqual(len(patches), 1)
 
+    def test_pxe_source_only_artifacts_share_the_parent_volume(self):
+        state = module("k8s_state")
+        with mock.patch.dict(sys.modules, {"k8s_state": state}):
+            pxe = module("pxe_artifacts")
+        local = {"name": "nico-local-boot-artifacts", "mountPath": "/forge-boot-artifacts"}
+        deployment = {"metadata": {"annotations": {"meta.helm.sh/release-name": "nico"}},
+            "spec": {"template": {"spec": {
+                "volumes": [{"name": "nico-local-boot-artifacts", "emptyDir": {}}],
+                "initContainers": [{"name": "nico-local-pxe-artifacts", "volumeMounts": [copy.deepcopy(local)]}],
+                "containers": [{"name": name, "volumeMounts": [copy.deepcopy(local)]}
+                               for name in ['nico-pxe', 'nico-local-pxe-http-80']]}}}}
+        calls = []
+        def kube(*args):
+            calls.append(args)
+            return json.dumps(deployment) if args[0] == 'get' else ''
+        with mock.patch.object(pxe, 'kube', side_effect=kube), \
+             mock.patch.dict(os.environ, {'DANTE_DPF_RUNTIME': str(self.runtime)}):
+            pxe.reconcile()
+            pxe.reconcile()
+            self.assertFalse(any(args[0] == 'patch' for args in calls))
+            self.assertEqual(sum(args[:2] == ('rollout', 'status') for args in calls), 2)
+            for mounts in [[], [dict(local, name='foreign')], [dict(local, subPath='other')],
+                           [dict(local, subPathExpr='other')],
+                           [local, {'name': 'foreign', 'mountPath': pxe.ROOT}],
+                           [local, {'name': 'foreign', 'mountPath': pxe.ROOT + '/aarch64'}]]:
+                with self.subTest(mounts=mounts):
+                    deployment['spec']['template']['spec']['containers'][0]['volumeMounts'] = mounts
+                    with self.assertRaisesRegex(ValueError, 'unrelated volume'):
+                        pxe.reconcile()
+            self.assertFalse(any(args[0] == 'patch' for args in calls))
+
     def test_pxe_dns_uses_routed_service_and_oob(self):
         state = module("k8s_state")
         with mock.patch.dict(sys.modules, {"k8s_state": state}):
