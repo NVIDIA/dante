@@ -122,7 +122,10 @@ func vmRuntimeBuildEnvironment(req vmtypes.RuntimeBuildConfig) (map[string]strin
 		for _, key := range []string{"DANTE_DPF_CNI_CACHE_IMAGE", "DANTE_DPF_PXE_STATIC_CACHE_IMAGE", "DANTE_DPF_PXE_FINAL_CACHE_IMAGE"} {
 			env[key] = ""
 		}
+		// Disable helper restores as well as publication.
+		env["DANTE_VM_ARTIFACT_REGISTRY"] = ""
 		env["DANTE_VM_ARTIFACT_PUBLISH"] = "false"
+		env["DANTE_VM_ARTIFACT_TAG"] = ""
 	}
 	return env, nil
 }
