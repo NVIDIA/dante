@@ -49,14 +49,14 @@ def selection(value):
         raise ValueError("components must be a nonempty, comma-separated list without duplicates")
     if parts == ["all"]:
         return {"components": ["all"], "image_groups": [], "chart_groups": [],
-                **{"build_" + name: True for name in ("images", "charts", "native", "vm_images", "vmctl")}}
+                **{"build_" + name: True for name in ("images", "charts", "native", "vm_images", "vmctl", "rms")}}
     if any(part not in COMPONENTS for part in parts):
         raise ValueError("Choose all, or one or more of: " + ", ".join(COMPONENTS))
     images = set().union(*(COMPONENTS[part][0] for part in parts))
     charts = set().union(*(COMPONENTS[part][1] for part in parts))
     return {"components": sorted(parts), "image_groups": sorted(images), "chart_groups": sorted(charts),
             "build_images": bool(images), "build_charts": bool(charts), "build_native": "nico" in parts,
-            "build_vm_images": "nico" in parts, "build_vmctl": "vmctl" in parts}
+            "build_rms": "rms" in parts, "build_vm_images": "nico" in parts, "build_vmctl": "vmctl" in parts}
 
 
 def emit_outputs(plan):
