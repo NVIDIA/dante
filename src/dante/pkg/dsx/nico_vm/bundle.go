@@ -75,10 +75,6 @@ func (c Client) VerifyVMBundleSelection(config vmtypes.BundleConfig, working, as
 	return err
 }
 
-func publishVMBundle(config vmtypes.BundleConfig, working, snapshot string) (string, error) {
-	return NewLocalClient().publishVMBundle(config, working, snapshot)
-}
-
 func (c Client) publishVMBundle(config vmtypes.BundleConfig, working, snapshot string) (string, error) {
 	if config.Reference == "" {
 		return "", nil
