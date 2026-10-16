@@ -4,21 +4,19 @@
 package nico_vm
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"runtime"
 	"strconv"
 	"strings"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 type DPFBuildPXEImagesRequest struct {
+	VMBinaryPath         string
 	WorkingDirectory     string
 	SourcePath           string
 	ScoutBinaryPath      string
@@ -85,6 +83,10 @@ func DPFPXEImageInventory(req DPFBuildPXEImagesRequest) ([]cachetypes.ImageSpec,
 // DPFBuildPXEImages produces container artifacts only. Final installation media is
 // added only from supplied exported VM images; no VM is created or booted.
 func DPFBuildPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) {
+	return NewLocalClient().buildDPFPXEImages(req)
+}
+
+func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) {
 	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
 		return nil, err
 	}
@@ -104,7 +106,7 @@ func DPFBuildPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := imagecache.AuthenticateLocal(req.ImageRegistry); err != nil {
+	if err := c.authenticateBuildRegistry(req.ImageRegistry); err != nil {
 		return nil, err
 	}
 	archive, digest, err := DPFArchive()
@@ -112,17 +114,19 @@ func DPFBuildPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) 
 		return nil, err
 	}
 	snapshot := path.Join(req.WorkingDirectory, "sources", digest)
-	stage := danteexec.Command("bash", "-c", StageArchiveCommand(snapshot))
-	stage.Stdin = bytes.NewReader(archive)
-	stage.Stdout = os.Stdout
-	stage.Stderr = os.Stderr
-	if err = stage.Run(); err != nil {
+	if err := c.stageBuildArchive(snapshot, archive); err != nil {
 		return nil, err
 	}
 	runtimeDir := path.Join(req.WorkingDirectory, "pxe-build", digest)
-	vmBinary := strings.TrimSpace(os.Getenv("VM_BIN"))
+	vmBinary := req.VMBinaryPath
+	if vmBinary == "" && c.local {
+		vmBinary = strings.TrimSpace(os.Getenv("VM_BIN"))
+		if vmBinary == "" {
+			vmBinary = bundledVMBinaryPathForArchitecture(runtime.GOARCH)
+		}
+	}
 	if vmBinary == "" {
-		vmBinary = bundledVMBinaryPathForArchitecture(runtime.GOARCH)
+		return nil, fmt.Errorf("remote PXE build requires vm_binary_path")
 	}
 	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
 	if err != nil {
@@ -143,20 +147,9 @@ func DPFBuildPXEImages(req DPFBuildPXEImagesRequest) (map[string]string, error) 
 	} {
 		env[key] = value
 	}
-	command := danteexec.Command("bash", path.Join(snapshot, "dante/build-pxe-images.sh"))
-	if danteexec.DefaultExecMode != "dry-run" {
-		command.Env = os.Environ()
-		for key, value := range env {
-			command.Env = append(command.Env, key+"="+value)
-		}
-	}
-	var output bytes.Buffer
-	combined := io.MultiWriter(&output, os.Stdout)
-	command.Stdout = combined
-	command.Stderr = combined
-	err = command.Run()
+	output, err := c.runWithEnv("bash "+shellQuote(path.Join(snapshot, "dante/build-pxe-images.sh")), env)
 	refs := map[string]string{}
-	for _, line := range strings.Split(output.String(), "\n") {
+	for _, line := range strings.Split(output, "\n") {
 		if marker, ok := strings.CutPrefix(line, "DANTE_DPF_PXE_IMAGE="); ok {
 			key, ref, ok := strings.Cut(marker, " ")
 			if ok {

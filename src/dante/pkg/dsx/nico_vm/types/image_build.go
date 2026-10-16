@@ -6,7 +6,9 @@ package types
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type ImageBuildConfig struct {
-	WorkingDirectory   string            `yaml:"working_directory" path:"true" helptext:"Dedicated local VM image workspace"`
+	BuildSupportImages *bool             `yaml:"build_support_images" default:"false" helptext:"Build and publish missing BMC, CNI and PXE builder inputs on the selected build host before building VM disks"`
+	Local              *bool             `yaml:"local" default:"true" helptext:"Run on the DANTE runner; false executes on the configured SSH target with target-local paths"`
+	WorkingDirectory   string            `yaml:"working_directory" path:"true" helptext:"Dedicated VM image workspace on the selected build host"`
 	SourcePath         string            `yaml:"source_path" path:"true" helptext:"Pinned NICo source checkout used by the embedded VM recipes"`
 	VMBinaryPath       string            `yaml:"vm_binary_path" path:"true" helptext:"DANTE vm executable for the native build host"`
 	ScoutBinaryPath    string            `yaml:"scout_binary_path" path:"true" helptext:"ARM64 forge-scout extracted from the published build-artifacts container"`
