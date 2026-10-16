@@ -4,6 +4,8 @@ package nico_lab
 
 import (
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -61,5 +63,71 @@ func TestSimulatorBuildPatchRequiresHashBeforeConnecting(t *testing.T) {
 	}
 	if !strings.HasSuffix(result.StratumImage, "-patch"+strings.Repeat("c", 12)) || result.StratumPatchSHA256 != r.StratumPatchSHA256 {
 		t.Fatalf("patch provenance missing: %+v", result)
+	}
+}
+
+// Exercise repository-rule Git access with a real local mirror. Build commands
+// are replaced so this regression test never compiles or contacts a registry.
+func TestSimulatorBuildScopesPrivateDependencyGitConfig(t *testing.T) {
+	dir := t.TempDir()
+	origin := filepath.Join(dir, "origin")
+	if err := os.Mkdir(origin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outputGuardGit(t, origin, "init")
+	for name, content := range map[string]string{".bazelversion": "9.2.0\n", "Dockerfile": "FROM scratch AS builder\n"} {
+		if err := os.WriteFile(filepath.Join(origin, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outputGuardGit(t, origin, "add", ".")
+	outputGuardGit(t, origin, "commit", "-m", "fixture")
+	revision := strings.TrimSpace(outputGuardGit(t, origin, "rev-parse", "HEAD"))
+	config := filepath.Join(dir, "private gitconfig")
+	outputGuardGit(t, origin, "config", "--file", config, "url.file://"+origin+".insteadOf", "https://private.invalid/dependency")
+	bashEnv := filepath.Join(dir, "bash-env")
+	if err := os.WriteFile(bashEnv, []byte(`
+uname() { if [ "$1" = -s ]; then echo Linux; else echo aarch64; fi; }
+docker() { :; }
+mold() { :; }
+timeout() { if [ "$1" = -k ]; then shift 2; fi; shift; "$@"; }
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bazel := filepath.Join(dir, "bazel")
+	if err := os.WriteFile(bazel, []byte(`#!/bin/bash
+set -eu
+if [ "$1" = --version ]; then echo 'bazel 9.2.0'; exit; fi
+repo_config=
+for arg in "$@"; do
+ case "$arg" in --repo_env=GIT_CONFIG_GLOBAL=*) repo_config="${arg#--repo_env=GIT_CONFIG_GLOBAL=}" ;; esac
+done
+[ -n "$repo_config" ] && [ "$repo_config" = "$GIT_CONFIG_GLOBAL" ]
+# Model Bazel's isolated repository environment, accepting only explicit inputs.
+env -i PATH="$PATH" GIT_CONFIG_GLOBAL="$repo_config" git ls-remote https://private.invalid/dependency HEAD >"$SIMULATOR_MIRROR_TRACE"
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(dir, "trace")
+	t.Setenv("BASH_ENV", bashEnv)
+	t.Setenv("SIMULATOR_MIRROR_TRACE", trace)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "unchanged-host-config"))
+	previous := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "standard"
+	t.Cleanup(func() { danteexec.DefaultExecMode = previous })
+	_, err := NewLocalClient().BuildSimulatorImages(SimulatorBuildRequest{
+		SourceRoot: filepath.Join(dir, "checkouts"), StratumRepository: origin, RMSRepository: origin,
+		StratumRevision: revision, RMSRevision: revision, Registry: "localhost:5000/test",
+		BazelPath: bazel, GitConfigPath: config, Jobs: 1, TimeoutSeconds: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil || !strings.Contains(string(data), revision) {
+		t.Fatalf("mirror lookup failed: %s, %v", data, err)
+	}
+	if os.Getenv("GIT_CONFIG_GLOBAL") != filepath.Join(dir, "unchanged-host-config") {
+		t.Fatal("changed caller Git configuration")
 	}
 }
