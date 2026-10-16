@@ -93,6 +93,10 @@ These top-level keys are what most operators change. All are optional.
 | `vm_lifecycle` | boolean | `true` | Run `install-nico-vm-prereqs`, `deploy-nico-vms`, and `exercise-nico-machine-flow`. Set `false` when the host cannot provide `/dev/kvm` and `/dev/vhost-vsock`; the managed-host VM fleet is then not validated. |
 | `recreate_hosts` | boolean | `false` | Run `recreate-nico-hosts` after `deploy-nico-vms`. Requires `vm_lifecycle: true` (task initialization fails otherwise) and reuses the `deploy-nico-vms` block for the VM topology. |
 | `hardware_validation` | boolean | `false` | Run `validate-nico-hardware` after the VM lifecycle stages. |
+| `build-nico-vm-images.enabled` | boolean | `false` | Build native VM disks after VM prerequisites; requires DPF and VM lifecycles. |
+| `build-nico-vm-runtime.enabled` | boolean | `false` | Build VM runtime artifacts after VM disks and before DPF preparation. |
+| `deploy-rms.enabled` | boolean | `false` | Deploy RMS after cluster prerequisites and before NICo releases. |
+| `deploy-stratum-sim.enabled` | boolean | `false` | Deploy StratumSIM after RMS and before NICo releases. |
 
 The top-level `dpf_lifecycle.enabled` flag decides whether the DPF preparation
 stage runs at all. It is independent of the `dpf` blocks nested inside
@@ -132,18 +136,21 @@ always-run stages then execute and the task returns every error.
 8. `prepare-nico-lab-config`
 9. `configure-nico`
 10. DPF preparation — only with `dpf_lifecycle.enabled`:
-    `install-nico-vm-prereqs` (only when `vm_lifecycle` is also enabled), then
+    `install-nico-vm-prereqs` (only when `vm_lifecycle` is also enabled),
+    optionally `build-nico-vm-images` then `build-nico-vm-runtime`, and finally
     `prepare-nico-dpf`
 11. `deploy-nico-prerequisites`
-12. NICo releases: `deploy-nico-core`, `deploy-nico-rest`,
+12. Optional services: `deploy-rms`, then `deploy-stratum-sim`, each selected
+    with its own `enabled: true`
+13. NICo releases: `deploy-nico-core`, `deploy-nico-rest`,
     `deploy-nico-openapi`, `deploy-nico-flow`, `deploy-nico-site-agent`
-13. Simulator site — only with `simulator_site_lifecycle.enabled`:
+14. Simulator site — only with `simulator_site_lifecycle.enabled`:
     `register-nico-simulator-site`, then `import-nico-expected-inventory`
-14. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
+15. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
     (unless it already ran in step 10), `deploy-nico-vms`,
     `recreate-nico-hosts` (only with `recreate_hosts`), then
     `exercise-nico-machine-flow`
-15. `validate-nico-hardware` — only with `hardware_validation`
+16. `validate-nico-hardware` — only with `hardware_validation`
 
 Always run, in this order, after the sequence completes or fails. Each runs
 regardless of the others' outcome:
@@ -1390,28 +1397,59 @@ run analysis.
 In `dry-run` mode, each stage records its intended commands and a planned
 result through the internal clients without changing the host or cluster.
 
-## Optional source-build preparation boundary
+## Optional source-build stages
 
-| Parameter | Default | Description |
-|---|---|---|
-| `stop_after` | empty | Set to `install-nico-vm-prereqs` to complete source/image/cluster/configuration and VM host preparation, then return successfully before DPF preparation or release deployment. Requires `dpf_lifecycle.enabled: true`, `vm_lifecycle: true` and an enabled prerequisite-install stage. Other values are rejected. |
+`deploy-nico` can build VM artifacts and deploy RMS/StratumSIM inside one
+invocation. All four stages are disabled by default. Existing standalone
+tasks remain available for independent workflows.
 
-An empty value preserves the full existing lifecycle. Diagnostics still follow
-their configured skip settings; preparation-only invocations should skip final
-stack diagnostics. Use this boundary to run VM image and runtime build tasks before a second
-`deploy-nico` invocation. The workflow engine can resume that invocation using
-`deploy-nico#2`.
+| Stage | Position | Additional parameter | Default | Other parameters |
+| --- | --- | --- | --- | --- |
+| `build-nico-vm-images` | After `install-nico-vm-prereqs`, before DPF preparation | `enabled` (boolean) | `false` | [All VM image-build parameters](build-nico-vm-images.md) |
+| `build-nico-vm-runtime` | After VM image builds, before DPF preparation | `enabled` (boolean) | `false` | [All runtime-build parameters](build-nico-vm-runtime.md) |
+| `deploy-rms` | After cluster prerequisites, before NICo releases | `enabled` (boolean) | `false` | [All RMS parameters](deploy-rms.md) |
+| `deploy-stratum-sim` | After RMS, before NICo releases | `enabled` (boolean) | `false` | [All StratumSIM parameters](deploy-stratum-sim.md) |
+
+VM build stages require `dpf_lifecycle.enabled: true` and `vm_lifecycle: true`.
+Each uses its own configuration; `local: false` selects the configured SSH
+host and interprets paths there. Both VM stages must use the prepared VM
+workspace. The RMS/StratumSIM stages use explicit image settings when supplied,
+otherwise they consume `build-nico-simulator-images` results from earlier in
+the same invocation. The services retain their existing `skip` settings.
+
+Results are recorded under `deploy-nico` with the corresponding stage names.
+A stage failure stops subsequent deployment stages; existing diagnostic and
+analysis stages still follow their configured skip settings. Resume restarts
+the task from its first enabled stage, without a special partial-success mode.
+
+For example, given a configured DPF deployment and prepared source checkout:
 
 ```yaml
+tasks:
+  deploy-nico:
+    dpf_lifecycle: {enabled: true}
+    vm_lifecycle: true
+    build-nico-vm-images:
+      enabled: true
+      local: false
+      working_directory: /home/lab/nico/vm
+      source_path: /home/lab/nico/infra-controller
+      vm_binary_path: /home/lab/nico/vm/bin/vm
+      scout_binary_path: /home/lab/nico/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
+      registry: nvcr.io/0494871591892252/devtech-core
+      image_tag: 956544eb66ab86b60df9452d9ec649a711f82304
+      image_registry:
+        repository: nvcr.io/0494871591892252/devtech-core
+    build-nico-vm-runtime:
+      enabled: true
+      local: false
+      working_directory: /home/lab/nico/vm
+      image_registry:
+        repository: nvcr.io/0494871591892252/devtech-core
 workflows:
-  prepare-nico-host:
-    - name: deploy-nico
-      config:
-        stop_after: install-nico-vm-prereqs
-        diagnose-nico: {skip: true}
-        validate-nico: {skip: true}
-        analyze-nico-run: {skip: true}
+  deploy:
+    - deploy-nico
 ```
 
-The base task must enable `dpf_lifecycle` and `vm_lifecycle` and configure
-its prerequisite-install stage for the target host.
+See the [source-stack workspace](../../../examples/dsx/NICO_SOURCE_STACK_WORKSPACE.md)
+for the complete generated profile including RMS, StratumSIM and host preparation.
