@@ -6,6 +6,10 @@ package deploy_nico
 import (
 	"errors"
 	"fmt"
+	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_images"
+	build_nico_vm_runtime "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_runtime"
+	deploy_rms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_rms"
+	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_stratum_sim"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -55,7 +59,7 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
-	if err := validatePreparationBoundary(conf); err != nil {
+	if err := validateArtifactBuildStages(conf); err != nil {
 		return nil, err
 	}
 	if conf.DeployNicoVms.Bundle.Reference != "" {
@@ -85,6 +89,11 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 		conf.ValidateNicoBuildHost.Commands = append(conf.ValidateNicoBuildHost.Commands, "skopeo")
 	}
 	conf.BuildNicoSimulatorImages.ImageRegistry = conf.BuildNicoSimulatorImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.BuildNicoVmImages.ImageRegistry = conf.BuildNicoVmImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.BuildNicoVmRuntime.ImageRegistry = conf.BuildNicoVmRuntime.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.DeployRms.ImageRegistry = conf.DeployRms.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.DeployStratumSim.ImageRegistry = conf.DeployStratumSim.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.DeployRms.ChartRegistry = conf.DeployRms.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.DeployNicoVms.ImageRegistry = conf.DeployNicoVms.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	conf.PrepareNicoDpf.ImageRegistry = conf.PrepareNicoDpf.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	switch strings.TrimSpace(conf.ClusterBackend) {
@@ -109,15 +118,9 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 
 func (t Task) GetName() string { return TaskName }
 
-func validatePreparationBoundary(conf types.Config) error {
-	if conf.StopAfter == "" {
-		return nil
-	}
-	if conf.StopAfter != "install-nico-vm-prereqs" {
-		return fmt.Errorf("deploy-nico stop_after must be empty or install-nico-vm-prereqs")
-	}
-	if !enabled(conf.DPFLifecycle.Enabled) || !enabled(conf.VMLifecycle) || enabled(conf.InstallNicoVmPrereqs.Skip) {
-		return fmt.Errorf("stop_after install-nico-vm-prereqs requires dpf_lifecycle, vm_lifecycle and an enabled install-nico-vm-prereqs stage")
+func validateArtifactBuildStages(conf types.Config) error {
+	if (enabled(conf.BuildNicoVmImages.Enabled) || enabled(conf.BuildNicoVmRuntime.Enabled)) && (!enabled(conf.DPFLifecycle.Enabled) || !enabled(conf.VMLifecycle)) {
+		return fmt.Errorf("VM artifact build stages require dpf_lifecycle.enabled and vm_lifecycle")
 	}
 	return nil
 }
@@ -182,8 +185,11 @@ func (t Task) deploy(sr *stages.Results) error {
 			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
 				return err
 			}
-			if c.StopAfter == "install-nico-vm-prereqs" {
-				return nil
+			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, c.BuildNicoVmImages, sr); err != nil {
+				return err
+			}
+			if _, err := timedStage("build-nico-vm-runtime", build_nico_vm_runtime.Run, w, c.BuildNicoVmRuntime, sr); err != nil {
+				return err
 			}
 		}
 		if _, err := timedStage("prepare-nico-dpf", prepare_nico_dpf.Run, w, c.PrepareNicoDpf, sr); err != nil {
@@ -191,6 +197,12 @@ func (t Task) deploy(sr *stages.Results) error {
 		}
 	}
 	if _, err := timedStage("deploy-nico-prerequisites", deploy_nico_prerequisites.Run, w, c.DeployNicoPrerequisites, sr); err != nil {
+		return err
+	}
+	if _, err := timedStage("deploy-rms", deploy_rms.Run, w, c.DeployRms, sr); err != nil {
+		return err
+	}
+	if _, err := timedStage("deploy-stratum-sim", deploy_stratum_sim.Run, w, c.DeployStratumSim, sr); err != nil {
 		return err
 	}
 	if err := t.deployReleases(sr); err != nil {
