@@ -4,21 +4,19 @@
 package nico_vm
 
 import (
-	"bytes"
 	"encoding/base64"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
-	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 // DPFBuildSupportImagesRequest selects reusable DPF containers, independently of
 // modeled hardware and generated boot artifacts.
 type DPFBuildSupportImagesRequest struct {
+	RegistryInsecure bool
 	WorkingDirectory string
 	Registry         string
 	Tag              string
@@ -109,13 +107,17 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 // DPFBuildSupportImages builds the pinned patched BMC and unchanged vendor OVS CNI.
 // It runs on the current Linux build host and never provisions or boots VMs.
 func DPFBuildSupportImages(req DPFBuildSupportImagesRequest) ([]string, error) {
+	return NewLocalClient().buildDPFSupportImages(req)
+}
+
+func (c Client) buildDPFSupportImages(req DPFBuildSupportImagesRequest) ([]string, error) {
 	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
 		return nil, err
 	}
 	if req.Registry == "" {
 		return nil, fmt.Errorf("DPF support images require a staging registry prefix")
 	}
-	if err := imagecache.AuthenticateLocal(req.ImageRegistry); err != nil {
+	if err := c.authenticateBuildRegistry(req.ImageRegistry); err != nil {
 		return nil, err
 	}
 	archive, digest, err := DPFArchive()
@@ -123,30 +125,20 @@ func DPFBuildSupportImages(req DPFBuildSupportImagesRequest) ([]string, error) {
 		return nil, err
 	}
 	target := path.Join(req.WorkingDirectory, "sources", digest)
-	stage := danteexec.Command("bash", "-c", StageArchiveCommand(target))
-	stage.Stdin = bytes.NewReader(archive)
-	stage.Stdout = os.Stdout
-	stage.Stderr = os.Stderr
-	if err = stage.Run(); err != nil {
+	if err := c.stageBuildArchive(target, archive); err != nil {
 		return nil, err
 	}
 	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
 	if err != nil {
 		return nil, err
 	}
+	if req.RegistryInsecure {
+		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
+	}
 	env["DANTE_DPF_SOURCE"] = target
 	env["DANTE_DPF_SUPPORT_REGISTRY"] = req.Registry
 	script := fmt.Sprintf("set -euo pipefail\nbash %s\n", shellQuote(path.Join(target, "dante/build-support-images.sh")))
-	command := danteexec.Command("bash", "-c", script)
-	if danteexec.DefaultExecMode != "dry-run" {
-		command.Env = os.Environ()
-		for k, v := range env {
-			command.Env = append(command.Env, k+"="+v)
-		}
-	}
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	if err = command.Run(); err != nil {
+	if _, err = c.runWithEnv(script, env); err != nil {
 		return nil, err
 	}
 	specs, err := DPFSupportImageInventory(req)

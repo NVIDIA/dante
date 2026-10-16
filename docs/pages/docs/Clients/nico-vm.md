@@ -312,11 +312,15 @@ components. This protects the recursive uninstall and content-addressed asset
 replacement operations from broad targets. The `vm` executable is always
 scoped to `<working_directory>/bin/vm`.
 
-## Local image tasks
+## Image build tasks
 
-`BuildVMImages` runs the embedded ARM64 VM recipes on the DANTE runner using
-published BMC and Scout inputs. It owns the build workspace and uses the
-configured vm executable without deploying Kubernetes or starting the lab.
+`BuildVMImages` runs the embedded ARM64 VM recipes on the selected Linux ARM64
+build host using published BMC and Scout inputs. `NewLocalClient` and the
+package-level function preserve runner-local builds; `NewClient` executes on
+its SSH target with target-local paths. The task selects SSH with `local: false`.
+Optional `build_support_images: true` prepares missing BMC, CNI and PXE builder
+inputs first. The client owns the build workspace and uses the configured vm
+executable without deploying Kubernetes or starting the lab.
 `PublishVMImages` independently publishes existing disks to explicit OCI
 references and refuses to replace different content at an existing tag.
 Both operations validate their configuration and record planned actions before
@@ -335,6 +339,9 @@ After a completed modeled-DPU teardown, preparation verifies the retained runtim
 `BuildVMRuntime` consumes the owned workspace from `BuildVMImages`. It builds
 host proxies and installer media without rebuilding disks or changing Kubernetes.
 Its client implements dry-run before authentication, staging, or tool execution.
+It uses the same local/SSH selection as `BuildVMImages`; authentication, archive
+staging, packaging and optional bundle publication all execute on that host.
+A failed SSH connection never falls back to runner-local execution.
 It requires a published PXE builder and keeps cache publication disabled.
 
 The runtime receipt covers the native deployment stack, helpers, boot media,
