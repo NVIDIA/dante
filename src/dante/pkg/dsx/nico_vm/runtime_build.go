@@ -3,16 +3,12 @@
 package nico_vm
 
 import (
-	"bytes"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
@@ -20,6 +16,10 @@ import (
 // BuildVMRuntime packages simulation artifacts from an existing disk build.
 // It never rebuilds disks, starts machines, or contacts Kubernetes.
 func BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult, error) {
+	return NewLocalClient().BuildVMRuntime(req)
+}
+
+func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult, error) {
 	result := vmtypes.RuntimeBuildResult{}
 	if err := ValidateVMBundle(req.Bundle, true); err != nil {
 		return result, err
@@ -35,7 +35,7 @@ func BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult,
 	if danteexec.DefaultExecMode == "dry-run" {
 		return result, danteexec.RecordActionEvent("build NICo VM runtime artifacts", map[string]any{"working_directory": req.WorkingDirectory, "build_vm_disks": false, "deploy": false})
 	}
-	if err := imagecache.AuthenticateLocal(req.ImageRegistry); err != nil {
+	if err := c.authenticateBuildRegistry(req.ImageRegistry); err != nil {
 		return result, err
 	}
 	archive, digest, err := DPFArchive()
@@ -43,11 +43,7 @@ func BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult,
 		return result, err
 	}
 	snapshot := filepath.Join(req.WorkingDirectory, "dpf/snapshots", digest)
-	stage := danteexec.Command("bash", "-c", StageArchiveCommand(snapshot))
-	stage.Stdin = bytes.NewReader(archive)
-	stage.Stdout = os.Stdout
-	stage.Stderr = os.Stderr
-	if err = stage.Run(); err != nil {
+	if err := c.stageBuildArchive(snapshot, archive); err != nil {
 		return result, err
 	}
 	env, err := vmRuntimeBuildEnvironment(req)
@@ -85,24 +81,17 @@ if [[ -n ${DANTE_DPF_CNI_CACHE_IMAGE:-} ]]; then
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-ovs-cni %%s\n' "$DANTE_DPF_CNI_CACHE_IMAGE"
 fi
 `, shellQuote(req.WorkingDirectory), shellQuote(snapshot))
-	cmd := danteexec.Command("bash", "-c", script)
-	cmd.Env = os.Environ()
-	for k, v := range env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
-	var output bytes.Buffer
-	cmd.Stdout = io.MultiWriter(&output, os.Stdout)
-	cmd.Stderr = os.Stderr
-	if err = cmd.Run(); err != nil {
+	output, err := c.runWithEnv(script, env)
+	if err != nil {
 		return result, err
 	}
 	if env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] == "true" {
-		result.CacheImages, err = runtimeCacheReferences(output.String(), env)
+		result.CacheImages, err = runtimeCacheReferences(output, env)
 		if err != nil {
 			return result, err
 		}
 	}
-	result.BundleReference, err = publishVMBundle(req.Bundle, req.WorkingDirectory, snapshot)
+	result.BundleReference, err = c.publishVMBundle(req.Bundle, req.WorkingDirectory, snapshot)
 	if err != nil {
 		return result, err
 	}

@@ -65,3 +65,24 @@ without creating directories or running tools.
 The DSX image publication action includes this task in `images-publish-all`.
 See the [full build bundle](https://github.com/NVIDIA/dante/blob/dev/ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
 for runner prerequisites, task order, and publication scope.
+
+## Optional remote execution
+
+| Parameter | Default | Description |
+|---|---|---|
+| `local` | `true` | Preserve runner-local execution. Set `false` to run through global SSH configuration, with every path interpreted on the target. |
+
+```yaml
+tasks:
+  build-nico-vm-runtime:
+    local: false
+    working_directory: /home/lab/nico/vm
+    image_registry:
+      repository: nvcr.io/0494871591892252/devtech-core
+    artifact_cache: false
+```
+
+Use the same target and workspace as `build-nico-vm-images`. Authentication,
+archive staging, runtime packaging and optional bundle publication run on that
+target. A failed SSH connection never falls back to local execution. Existing
+configurations that omit `local` retain their behavior.
