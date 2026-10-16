@@ -1449,6 +1449,3 @@ workflows:
   deploy:
     - deploy-nico
 ```
-
-See the [source-stack workspace](../../../examples/dsx/NICO_SOURCE_STACK_WORKSPACE.md)
-for the complete generated profile including RMS, StratumSIM and host preparation.
