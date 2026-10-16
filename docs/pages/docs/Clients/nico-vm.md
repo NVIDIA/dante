@@ -27,6 +27,14 @@ The client owns lifecycle operations plus one-shot Machine-flow phases:
 | `ObserveDPUAgent` | Performs one immediate DPU service, admin-network, active-root certificate-chain, and agent-produced DHCP configuration observation. |
 | `ObserveHostBoot` | Performs one immediate host readiness-marker and Linux boot-ID observation. |
 
+The modeled-DPF ToR uses 32 of vmctl's 33 managed NIC slots: 30 DPU-facing
+ports (15 pairs), one fabric uplink, and one admin attachment for the Launch
+Layer services gateway. The unused DPU-16 port pair is omitted, leaving one
+spare slot. All six uplinks for the three modeled DPUs remain connected.
+The guest boot configuration and native topology verifier use the same port
+selection. Rebuild the fabric image and recreate the prepared VM workspace
+to adopt this topology; existing VM disks and running machines are unchanged.
+
 ## Embedded assets
 
 Only source inputs are embedded: shell orchestration, Packer HCL, Kubernetes
