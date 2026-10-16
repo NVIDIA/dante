@@ -26,7 +26,7 @@
       "lib/common/sp15_oidc.py": "5da1b792292561e112a14f2d0c20058724b51c9acc613b097db98c0ac52c4e57",
       "tests/unit/test_instance_network_model.py": "2fb248c5c7bb0a67e863d1fcdfb5523dde01c1b62fcaf03c455e7a386ab958ce"
     },
-    "patch_template_sha256": "987abbbd92118383dde4236cf34d857d81b27dfcaaafb08a8fbd6ccf58a36208"
+    "patch_template_sha256": "e91c6b08193b76f35d044a7a77581588a236e96c68bda6db7224ccd8f468162e"
   },
   "nico_cli": {
     "repository": "https://github.com/dsx-ai-factory/infra-controller.git",
