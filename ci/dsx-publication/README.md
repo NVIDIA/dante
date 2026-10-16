@@ -58,6 +58,21 @@ invalid manifests, wrong architectures and digest conflicts still fail.
 Confirmed missing artifacts keep their existing cache-miss/build behavior.
 The job timeout still applies, and cancellation stops further retries.
 
+When the bundle selects `rms`, simulator and RMS test images are built on both
+native AMD64 and ARM64 runners, including every selected RMS source profile.
+The AMD64 RMS job is independent of the NICo native-image job, so RMS-only
+publication also builds both architectures. Each worker uses architecture-specific
+`-multiarch-v1-amd64` or `-multiarch-v1-arm64` cache tags; existing single-platform
+cache tags are left untouched.
+
+Before completing the bundle, finalization verifies both workers' source identity,
+manifest digests, and image-config architectures, then publishes a single OCI image
+index per bundle image. Exact registry overrides in the bundle select these
+multi-platform tags, allowing Docker and Kubernetes to choose the deployment
+machine's architecture. Missing architectures, mismatched source profiles, and
+conflicting existing tags fail publication. Bundles that inherit RMS from a base
+retain that base's platform support; select `rms=true` to rebuild both architectures.
+
 Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
 `linux-amd64-cpu4` runner by default. The image catalog contains both ARM64 and
 amd64 image targets; the primary publication platform is ARM64.
@@ -341,7 +356,7 @@ task names:
 | `vmaas` | The shared Launch Layer service images and charts, plus the VMaaS charts and dependencies. |
 | `exchange` | Exchange application images and charts. |
 | `nico` | NICo and VM-support images across applicable source profiles, NICo/DPF charts, and the six provisioned NICo VM disks and runtime. Includes the native AMD64 prerequisite job. |
-| `rms` | Simulator and RMS test images across applicable profiles, plus RMS charts. |
+| `rms` | AMD64 and ARM64 simulator and RMS test images across applicable profiles, plus RMS charts. |
 | `vmctl` | Both architectures' vmctl executables, device packages, helpers, firmware, native QEMU runtimes, and standalone blank-disk artifacts. |
 
 After establishing a compatible full bundle, update Launch Layer using the

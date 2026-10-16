@@ -44,7 +44,8 @@ class RegistryRetryTests(unittest.TestCase):
             self.assertFalse(RETRY.transient(message), message)
 
     def test_only_registry_operations_with_actual_ngc_references_are_eligible(self):
-        for command in (COMMAND, ["docker", "pull", "nvcr.io/example/image:v1"],
+        for command in (COMMAND, ["oras", "manifest", "push", "nvcr.io/example/image:bundle", "index.json"],
+                        ["docker", "pull", "nvcr.io/example/image:v1"],
                         ["oras", "tag", "--registry-config", "/scoped/auth", "nvcr.io/example/image@sha256:" + "a" * 64, "bundle-new"],
                         ["docker", "--config", "/scoped", "login", "nvcr.io", "--password-stdin"],
                         ["helm", "push", "chart.tgz", "oci://nvcr.io/example/team"],
