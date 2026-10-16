@@ -311,6 +311,39 @@ def configure_pxe_startup(source):
                     'for deployment in nico-dhcp nico-bmc-proxy nico-local-dhcp-relay; do', 2)
 
 
+def configure_tor_ports(source, stack):
+    """Reserve an admin NIC and a spare slot within vmctl's 33-slot capacity."""
+    tor = stack["vms"]["nico-local-dpf-tor"]
+    retired = {
+        "nico-local-dpf-uplink-16": "52:54:00:30:00:10",
+        "nico-local-dpf-uplink-16b": "52:54:00:30:00:20",
+    }
+    for network, mac in retired.items():
+        matches = [nic for nic in tor["nics"] if nic.get("network") == network]
+        if matches != [{"network": network, "mac": mac}]:
+            raise ValueError("unexpected ToR port to retire: " + network)
+    def uses_retired_network(value):
+        if isinstance(value, dict):
+            return value.get("network") in retired or any(uses_retired_network(v) for v in value.values())
+        if isinstance(value, list):
+            return any(uses_retired_network(v) for v in value)
+        return False
+    consumers = [vm for name, vm in stack["vms"].items() if name != "nico-local-dpf-tor"]
+    if uses_retired_network(consumers) or uses_retired_network(stack.get("devices", {})):
+        raise ValueError("cannot retire a connected ToR DPU port")
+    tor["nics"] = [nic for nic in tor["nics"] if nic["network"] not in retired]
+    tor["nics"].append({"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"})
+    if len(tor["nics"]) != 32 or tor.get("max_nic_slots") != 33:
+        raise ValueError("DANTE ToR requires 32 NICs and one spare slot")
+    for network in retired:
+        del stack["networks"][network]
+    # Adapt the copied guest recipe and verifier, preserving raw upstream inputs.
+    example = source / "examples/nico-local-dpf"
+    replace_checked(example / "fabric/first-boot.sh", "seq 1 16", "seq 1 15")
+    replace_checked(example / "fabric/first-boot.sh", "awk -v count=16", "awk -v count=15")
+    replace_checked(example / "dpu/native-stack.jq", "range(1;17)", "range(1;16)")
+
+
 def prepare(runtime, snapshot, config):
     ipaddress.IPv4Network(config["pod_cidr"], strict=True)
     if (runtime / "config.json").exists():
@@ -329,10 +362,7 @@ def prepare(runtime, snapshot, config):
     spec.loader.exec_module(renderer)
     stack = renderer.render(3)
     configure_native_device_image(source, stack)
-    # Reserve an admin attachment for the opt-in LaunchLayer services gateway.
-    # The upstream ToR already carries the fabric link; reserve a distinct MAC.
-    stack["vms"]["nico-local-dpf-tor"]["nics"].append({
-        "network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"})
+    configure_tor_ports(source, stack)
     # DANTE's DPF enrollment profile does not deploy nested VMaaS guests.
     # Keep ordinary host KVM and the workflow-owned firmware, rather than
     # importing the standalone example's optional EL2/VMaaS prerequisites.
