@@ -55,6 +55,12 @@ func TestRuntimeCacheEnvironmentPublicationIsExplicit(t *testing.T) {
 			if (env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] == "true") != (mode.enabled && mode.publish) {
 				t.Fatalf("publication policy: %+v", env)
 			}
+			if (env["DANTE_VM_ARTIFACT_REGISTRY"] != "") != mode.enabled {
+				t.Fatalf("helper restore policy: %+v", env)
+			}
+			if (env["DANTE_VM_ARTIFACT_PUBLISH"] == "true") != (mode.enabled && mode.publish) {
+				t.Fatalf("helper publication policy: %+v", env)
+			}
 		})
 	}
 }
@@ -82,5 +88,22 @@ func TestRuntimeReadOnlyCacheSkipsPublication(t *testing.T) {
 		if err != nil || strings.Contains(string(output), "unexpected-docker") {
 			t.Fatalf("%s unexpectedly published: %v %s", test.function, err, output)
 		}
+	}
+}
+
+func TestRuntimeSourceBuildClearsInheritedArtifactTag(t *testing.T) {
+	disabled := false
+	env, err := vmRuntimeBuildEnvironment(vmtypes.RuntimeBuildConfig{
+		ArtifactCache: &disabled,
+		ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team", ArtifactTag: "bundle-1.0.3"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["DANTE_VM_ARTIFACT_REGISTRY"] != "" || env["DANTE_VM_ARTIFACT_TAG"] != "" || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" {
+		t.Fatalf("disabled artifact cache still selects a helper registry: %+v", env)
+	}
+	if env["DANTE_DPF_PXE_BUILDER_CACHE_IMAGE"] == "" {
+		t.Fatal("source builds still require the selected PXE builder container")
 	}
 }
