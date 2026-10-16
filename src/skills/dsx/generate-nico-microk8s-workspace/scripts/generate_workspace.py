@@ -1026,7 +1026,7 @@ def workspace_plugins():
     import importlib
     import importlib.util
     plugins = []
-    for name in ("stratumsim",):
+    for name in ("stratumsim", "source_stack"):
         entrypoint = Path(__file__).resolve().parent / name / "__init__.py"
         if not entrypoint.is_file():
             continue

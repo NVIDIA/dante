@@ -596,3 +596,22 @@ Verify:
 
 Report the generated paths and list any unresolved placeholders. Never print
 SSH passwords, tokens, certificates, or kubeconfig credential data.
+
+## Source-built NICo, RMS, StratumSIM and DPF
+
+Use `--source-stack` for the combined ARM64 stack without Exchange, Launch Layer
+or VMaaS. Read `docs/examples/dsx/NICO_SOURCE_STACK_WORKSPACE.md`. This opt-in
+profile overlays `docs/examples/dsx/nico-source-stack/overlay.yaml` on the canonical DPF
+configuration and preserves the three-file workspace contract. It requires
+PyYAML, immutable RMS/Stratum commits and an existing equipment dataset.
+
+Unlike the existing-cluster `--dpf` profile, it installs MicroK8s and enables the
+existing NICo prerequisite installer's DPF path. It does not also run standalone
+`deploy-dpf`. Its first `deploy-nico` invocation uses the explicit
+`stop_after: install-nico-vm-prereqs` preparation boundary with the complete VM
+lifecycle selected. Two existing VM build tasks then run with `local: false` on
+the target. The final invocation resumes deployment using earlier results and
+skips the completed preparation stages, including VM prerequisite installation.
+This deliberate phase boundary is specific to the source-stack profile; do not
+apply it to existing normal or DPF workflows. Do not change default behavior or
+claim live success from generation, rendering, or dry-run evidence.
