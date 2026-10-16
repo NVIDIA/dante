@@ -55,6 +55,9 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
+	if err := validatePreparationBoundary(conf); err != nil {
+		return nil, err
+	}
 	if conf.DeployNicoVms.Bundle.Reference != "" {
 		if conf.PrepareNicoDpf.Bundle.Reference != "" && conf.PrepareNicoDpf.Bundle.Reference != conf.DeployNicoVms.Bundle.Reference {
 			return nil, fmt.Errorf("prepare-nico-dpf and deploy-nico-vms must select the same VM bundle")
@@ -105,6 +108,19 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 }
 
 func (t Task) GetName() string { return TaskName }
+
+func validatePreparationBoundary(conf types.Config) error {
+	if conf.StopAfter == "" {
+		return nil
+	}
+	if conf.StopAfter != "install-nico-vm-prereqs" {
+		return fmt.Errorf("deploy-nico stop_after must be empty or install-nico-vm-prereqs")
+	}
+	if !enabled(conf.DPFLifecycle.Enabled) || !enabled(conf.VMLifecycle) || enabled(conf.InstallNicoVmPrereqs.Skip) {
+		return fmt.Errorf("stop_after install-nico-vm-prereqs requires dpf_lifecycle, vm_lifecycle and an enabled install-nico-vm-prereqs stage")
+	}
+	return nil
+}
 
 // Run executes the deploy stages in dependency order. diagnose-nico,
 // validate-nico, and analyze-nico-run always run afterwards, even when an
@@ -165,6 +181,9 @@ func (t Task) deploy(sr *stages.Results) error {
 		if enabled(c.VMLifecycle) {
 			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
 				return err
+			}
+			if c.StopAfter == "install-nico-vm-prereqs" {
+				return nil
 			}
 		}
 		if _, err := timedStage("prepare-nico-dpf", prepare_nico_dpf.Run, w, c.PrepareNicoDpf, sr); err != nil {
