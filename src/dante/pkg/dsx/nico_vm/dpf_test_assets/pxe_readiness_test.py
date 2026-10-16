@@ -133,6 +133,7 @@ class PXEReadinessTest(unittest.TestCase):
         self.assertEqual(http[0][1][-1], 'http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/'+'a'*64+'/disk.bfb')
         self.assertIn('nico-pxe-external.nico-system.svc.cluster.local:8080:10.152.183.20:8080',http[0][1])
         self.assertEqual(http[1][1][-1], 'http://192.168.49.201:8080/public/blobs/internal/aarch64/ipxe.efi')
+        self.assertIn('192.168.49.201:8080:10.152.183.20:8080', http[1][1])
         for _,args in http:
             self.assertIn('--head',args)
             self.assertNotIn('--location',args)
@@ -174,6 +175,24 @@ class PXEReadinessTest(unittest.TestCase):
         urls=[args[-1] for kind,args in self.calls() if kind=='curl']
         self.assertEqual(len(urls),3)
         self.assertTrue(urls[2].endswith('/x86_64/ipxe.efi'))
+
+    def test_routed_boot_origin_is_checked_through_the_service_before_tor_start(self):
+        self.variables['NICO_LOCAL_PXE_ADMIN_ORIGIN']='http://192.168.51.201:8080'
+        self.variables['NICO_LOCAL_HOST_ARCH']='x86_64'
+        result = self.run_attach('--prepare-control-plane')
+        self.assertEqual(result.returncode,0,result.stderr)
+        boot = [args for kind,args in self.calls() if kind == 'curl' and args[-1].endswith('/ipxe.efi')]
+        self.assertEqual(len(boot),2)
+        for args in boot:
+            self.assertIn('192.168.51.201:8080:10.152.183.20:8080', args)
+            self.assertTrue(args[-1].startswith('http://192.168.51.201:8080/'))
+
+    def test_external_boot_url_is_not_redirected_to_the_local_pxe_service(self):
+        self.variables['NICO_LOCAL_ARM_PXE_BOOT_URL']='http://external.example:8080/custom.efi'
+        result = self.run_attach('--prepare-control-plane')
+        self.assertEqual(result.returncode,0,result.stderr)
+        args = next(args for kind,args in self.calls() if kind == 'curl' and args[-1].endswith('/custom.efi'))
+        self.assertNotIn('--connect-to', args)
 
 
 if __name__ == '__main__':

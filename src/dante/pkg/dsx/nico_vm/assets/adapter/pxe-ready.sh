@@ -23,11 +23,11 @@ bfb_url=$origin/layers/$digest/disk.bfb
 # The host may not use cluster DNS. Preserve the real HTTP Host and URL while
 # connecting to the selected service's ClusterIP, as Kubernetes clients do.
 service_host=nico-pxe-external.nico-system.svc.cluster.local
+service_ip=$(kube get service/nico-pxe-external -n nico-system -o jsonpath='{.spec.clusterIP}')
+case "$service_ip" in ''|None|*[!0-9.]*) echo 'PXE service requires an IPv4 ClusterIP' >&2; exit 1 ;; esac
 connect_to=
 case "$bfb_url" in
   "http://$service_host:8080/"*)
-    service_ip=$(kube get service/nico-pxe-external -n nico-system -o jsonpath='{.spec.clusterIP}')
-    case "$service_ip" in ''|None|*[!0-9.]*) echo 'PXE service requires an IPv4 ClusterIP' >&2; exit 1 ;; esac
     connect_to=$service_host:8080:$service_ip:8080
     ;;
 esac
@@ -62,6 +62,25 @@ python3 "${DANTE_DPF_ASSET_DIRECTORY:-$DANTE_DPF_SOURCE}/dante/pxe_artifacts.py"
 kube scale deployment/nico-pxe -n nico-system --replicas=1 >/dev/null
 kube rollout status deployment/nico-pxe -n nico-system --timeout=8m
 probe "$bfb_url" "$connect_to"
-probe "$arm_url"
-if [ "$NICO_LOCAL_HOST_ARCH" = x86_64 ]; then probe "$x86_url"; fi
+
+# The modeled ToR supplies the admin route only after VM startup. Check the
+# configured PXE origin's exact Host/path through its Service before discovery;
+# the later stack verification still checks guest routing and boot behavior.
+# Explicit boot URLs outside that origin retain their direct connectivity check.
+probe_bootloader() {
+    url=$1
+    route=
+    admin_origin=${NICO_LOCAL_PXE_ADMIN_ORIGIN:-}
+    admin_origin=${admin_origin%/}
+    case "$admin_origin" in
+      http://*:8080)
+        case "$url" in
+          "$admin_origin/"*) route=${admin_origin#http://}:$service_ip:8080 ;;
+        esac
+        ;;
+    esac
+    probe "$url" "$route"
+}
+probe_bootloader "$arm_url"
+if [ "$NICO_LOCAL_HOST_ARCH" = x86_64 ]; then probe_bootloader "$x86_url"; fi
 echo 'PXE serves the selected BFB and bootloader URLs before NICo startup'
