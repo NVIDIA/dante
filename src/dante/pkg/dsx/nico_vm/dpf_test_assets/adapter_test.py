@@ -278,6 +278,75 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             self.assertIn('? "60m"', recipe)
             self.assertIn('? "20m" : "5m"', recipe)
 
+    def test_tor_port_reservation_rejects_connected_or_unexpected_ports(self):
+        configure = module("configure")
+        renderer = importlib.util.spec_from_file_location("renderer", SNAPSHOT / "examples/nico-local-dpf/render-stack.py")
+        rendered = importlib.util.module_from_spec(renderer)
+        renderer.loader.exec_module(rendered)
+        for changed in ("connected", "wrong-mac"):
+            with self.subTest(changed=changed):
+                stack = rendered.render(3)
+                if changed == "connected":
+                    stack["vms"]["nico-local-dpf-dpu-1"]["nics"].append({"network": "nico-local-dpf-uplink-16"})
+                else:
+                    stack["vms"]["nico-local-dpf-tor"]["nics"][-2]["mac"] = "00:00:00:00:00:00"
+                with self.assertRaisesRegex(ValueError, "connected|unexpected"):
+                    configure.configure_tor_ports(SNAPSHOT, stack)
+
+    def test_tor_boot_configures_retained_ports_and_rejects_missing_active_port(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        fabric = self.runtime / "source/examples/nico-local-dpf/fabric"
+        work = self.runtime / "boot-test"
+        work.mkdir()
+        binary = work / "bin"
+        binary.mkdir()
+        log = work / "calls"
+        marker = work / "ready"
+        config = work / "frr.conf"
+        for name in ("ip", "systemctl", "vtysh", "install", "configure-port", "cluster-nat"):
+            command = binary / name
+            command.write_text('''#!/usr/bin/env python3
+import os,sys,shutil
+from pathlib import Path
+name=Path(sys.argv[0]).name
+with open(os.environ['CALLS'],'a') as f: f.write(name+' '+' '.join(sys.argv[1:])+'\\n')
+if name=='configure-port' and sys.argv[1]==os.environ.get('FAIL_PORT'): sys.exit(19)
+if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
+''')
+            command.chmod(0o755)
+        script = (fabric / "first-boot.sh").read_text()
+        for old, new in {
+            '/run/nico-fabric-ready': str(marker),
+            '/usr/local/libexec/vm-tor-configure-port': str(binary / 'configure-port'),
+            '/usr/local/libexec/nico-local-cluster-nat': str(binary / 'cluster-nat'),
+            '/usr/local/libexec/nico-local-fabric-peers.awk': str(fabric / 'peers.awk'),
+            '/etc/frr/frr.conf': str(config),
+        }.items():
+            script = script.replace(old, new)
+        boot = work / 'boot.sh'
+        boot.write_text(script)
+        for fail in ('', 'dpu15b'):
+            with self.subTest(fail=fail):
+                config.write_text((fabric / 'frr.conf').read_text())
+                log.write_text('')
+                marker.touch()
+                result = subprocess.run(['sh', str(boot)], env={**os.environ,
+                    'PATH': str(binary)+os.pathsep+os.environ['PATH'], 'CALLS': str(log),
+                    'FAIL_PORT': fail}, capture_output=True, text=True, timeout=10)
+                calls = log.read_text().splitlines()
+                if fail:
+                    self.assertEqual(result.returncode, 19, result.stderr)
+                    self.assertFalse(marker.exists())
+                    self.assertNotIn('systemctl restart frr', calls)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(marker.exists())
+                    ports = [line.split()[1] for line in calls if line.startswith('configure-port ')]
+                    self.assertEqual(ports, [f'dpu{n}{suffix}' for n in range(1,16)
+                                            for suffix in ('','b')] + ['cp-uplink'])
+                    self.assertIn(' neighbor dpu15b interface peer-group DPUS', config.read_text())
+                    self.assertNotIn(' neighbor dpu16', config.read_text())
+
     def test_native_hardware_wiring_and_build_dependencies(self):
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -289,9 +358,13 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.assertEqual(tor_nics, [
             {"network": f"nico-local-dpf-uplink-{number}{suffix}",
              "mac": f"52:54:00:30:00:{number + offset:02x}"}
-            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 17)
+            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 16)
         ] + [{"network": "nico-local-dpf-fabric", "mac": "52:54:00:30:00:fe"},
              {"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"}])
+        self.assertEqual(len(tor_nics), 32)
+        self.assertEqual(stack["vms"]["nico-local-dpf-tor"]["max_nic_slots"] - len(tor_nics), 1)
+        for name in ("nico-local-dpf-uplink-16", "nico-local-dpf-uplink-16b"):
+            self.assertNotIn(name, stack["networks"])
         for definition in stack["devices"].values():
             build = Path(definition["build"])
             self.assertTrue(build.is_dir())
@@ -877,7 +950,7 @@ else: sys.exit(99)
                 vm=runtime/"vm"
                 machines = [{'name': 'nico-local-dpf-tor', 'nics': [
                     {'network_name': network} for network in
-                    [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,17) for suffix in ('','b')]
+                    [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,16) for suffix in ('','b')]
                     + ['nico-local-dpf-fabric','nico-local-dpf-admin']]}]
                 for n in range(1,4):
                     machines.append({'name': f'nico-local-dpf-dpu-{n}',
@@ -887,7 +960,7 @@ else: sys.exit(99)
                                     for port in ('dpu','dpu-b')]})
                 vm.write_text("#!/bin/sh\ncat >/dev/null\ncat <<'JSON'\n"+json.dumps({'machines':machines})+"\nJSON\n");vm.chmod(0o755)
                 (example/'dpu').mkdir()
-                shutil.copyfile(SNAPSHOT/'examples/nico-local-dpf/dpu/native-stack.jq', example/'dpu/native-stack.jq')
+                (example/'dpu/native-stack.jq').write_text((SNAPSHOT/'examples/nico-local-dpf/dpu/native-stack.jq').read_text().replace('range(1;17)', 'range(1;16)'))
                 (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport DANTE_DPF_RUNTIME="{runtime}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
                 with (runtime/"environment").open("a") as stream:
                     items = [{'spec': {'dpuDeviceName': 'device-02-00-00-01-00-01'}}] if enrolled else []
