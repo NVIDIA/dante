@@ -17,6 +17,7 @@ type SimulatorBuildRequest struct {
 	BuildFleetNetwork                                                                                               bool
 	SourceRoot, StratumRepository, StratumRevision, RMSRepository, RMSRevision, Registry, BazelPath, BazelCachePath string
 	StratumPatchPath, StratumPatchSHA256                                                                            string
+	GitConfigPath                                                                                                   string
 	Jobs, TimeoutSeconds                                                                                            int
 }
 type SimulatorBuildResult struct {
@@ -104,6 +105,12 @@ trap 'cd "${root}/stratum"; git apply -R "${patch_file}"' EXIT
 	if r.BazelCachePath == "" {
 		r.BazelCachePath = path.Join(r.SourceRoot, ".dante-simulator-build/bazel-cache")
 	}
+	buildEnvironment := map[string]string{}
+	bazelRepositoryEnvironment := ""
+	if r.GitConfigPath != "" {
+		buildEnvironment["GIT_CONFIG_GLOBAL"] = r.GitConfigPath
+		bazelRepositoryEnvironment = "--repo_env=" + shellQuote("GIT_CONFIG_GLOBAL="+r.GitConfigPath)
+	}
 	script := fmt.Sprintf(`
 root=%s
 bazel=%s
@@ -118,7 +125,7 @@ command -v mold >/dev/null
 cd "${root}/stratum"
 %s
 [ "$("${bazel}" --version | awk '{print $2}')" = "$(cat .bazelversion)" ] || { echo 'Bazel version must match the source .bazelversion' >&2; exit 1; }
-dante_bazel_with_public_registry_auth timeout -k 30 %d "${bazel}" --output_user_root="${bazel_cache}" build --config=release --jobs=%d "//bazel/images:stratumsim_image_oci_tarball_linux_${architecture}"
+dante_bazel_with_public_registry_auth timeout -k 30 %d "${bazel}" --output_user_root="${bazel_cache}" build --config=release --jobs=%d %s "//bazel/images:stratumsim_image_oci_tarball_linux_${architecture}"
 docker load -i "bazel-bin/bazel/images/stratumsim_image_load_linux_${architecture}/tarball.tar"
 # A successful link/package does not prove the native executable can start.
 timeout -k 5 30 docker run --rm --pull never --network none --entrypoint /stratumsim "stratumsim-${architecture}:latest" --version
@@ -134,7 +141,7 @@ timeout -k 30 %d docker build --network=host --target release -f "${build_dir}/R
 docker push %s
 %s
 fi
-`, shellQuote(r.SourceRoot), shellQuote(r.BazelPath), shellQuote(r.BazelCachePath), shellBool(buildStratum), patchScript, r.TimeoutSeconds, r.Jobs, shellQuote(result.StratumImage), shellQuote(result.StratumImage), simulatorPublish(r, "stratumsim", result.StratumImage), shellBool(buildRMS), r.Jobs, r.TimeoutSeconds, shellQuote(r.RMSRevision), shellQuote(r.RMSRevision[:12]), shellQuote(result.RMSImage), shellQuote(result.RMSImage), simulatorPublish(r, "rms", result.RMSImage))
+`, shellQuote(r.SourceRoot), shellQuote(r.BazelPath), shellQuote(r.BazelCachePath), shellBool(buildStratum), patchScript, r.TimeoutSeconds, r.Jobs, bazelRepositoryEnvironment, shellQuote(result.StratumImage), shellQuote(result.StratumImage), simulatorPublish(r, "stratumsim", result.StratumImage), shellBool(buildRMS), r.Jobs, r.TimeoutSeconds, shellQuote(r.RMSRevision), shellQuote(r.RMSRevision[:12]), shellQuote(result.RMSImage), shellQuote(result.RMSImage), simulatorPublish(r, "rms", result.RMSImage))
 	if buildNetwork {
 		script += fmt.Sprintf(`
 cat >"${build_dir}/FleetNetwork.Dockerfile" <<'DANTE_FACTORY_NETWORK_DOCKERFILE'
@@ -148,7 +155,7 @@ docker push %s
 		script += simulatorPublish(r, "nico-fleet-network", result.NetworkImage)
 	}
 	script = imagecache.ShellHelpers() + imagecache.BazelPublicRegistryShellHelper() + "\n" + script
-	if _, err := c.run(script); err != nil {
+	if _, err := c.runWithEnv(script, buildEnvironment); err != nil {
 		return result, fmt.Errorf("build simulator images: %w", err)
 	}
 	return result, nil
