@@ -72,10 +72,10 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 		return result, err
 	}
 	if req.BuildSupportImages != nil && *req.BuildSupportImages {
-		if _, err := c.buildDPFSupportImages(DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry}); err != nil {
+		if _, err := c.buildDPFSupportImages(DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure}); err != nil {
 			return result, err
 		}
-		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, Architecture: "arm64", BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
+		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure, Architecture: "arm64", BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
 			return result, err
 		}
 	}
@@ -95,6 +95,9 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	env, err := vmImageBuildEnvironment(req.ImageRegistry, artifactCache)
 	if err != nil {
 		return result, err
+	}
+	if req.RegistryInsecure != nil && *req.RegistryInsecure {
+		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
 	}
 	env["DANTE_DPF_CONFIG"] = string(encoded)
 	env["DANTE_DPF_VM_IMAGES_ONLY"] = "true"
