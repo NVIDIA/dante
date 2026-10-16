@@ -6,6 +6,7 @@ package types
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type ImageBuildConfig struct {
+	RegistryInsecure   *bool             `yaml:"registry_insecure" default:"false" helptext:"Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured"`
 	BuildSupportImages *bool             `yaml:"build_support_images" default:"false" helptext:"Build and publish missing BMC, CNI and PXE builder inputs on the selected build host before building VM disks"`
 	Local              *bool             `yaml:"local" default:"true" helptext:"Run on the DANTE runner; false executes on the configured SSH target with target-local paths"`
 	WorkingDirectory   string            `yaml:"working_directory" path:"true" helptext:"Dedicated VM image workspace on the selected build host"`
