@@ -86,3 +86,17 @@ Use the same target and workspace as `build-nico-vm-images`. Authentication,
 archive staging, runtime packaging and optional bundle publication run on that
 target. A failed SSH connection never falls back to local execution. Existing
 configurations that omit `local` retain their behavior.
+
+## Optional HTTP registry lookup
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `registry_insecure` | `false` | Permit HTTP manifest lookup only for the host in `image_registry.repository`. Docker daemon trust must already allow that registry; other hosts retain normal TLS behavior. |
+
+For an explicitly selected local registry, add the following to this task configuration:
+
+```yaml
+registry_insecure: true
+image_registry:
+  repository: lab-host:5000/nico
+```

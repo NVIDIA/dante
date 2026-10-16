@@ -9,6 +9,8 @@ import (
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
 	build_nico_simulator_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_simulator_images/types"
+	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_images/types"
+	build_nico_vm_runtime "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_runtime/types"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/configure_nico_registry_trust/types"
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/deploy_nico_registry/types"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_build_host/types"
@@ -25,6 +27,8 @@ import (
 	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_openapi/types"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_rest/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_site_agent/types"
+	deploy_rms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_rms/types"
+	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_stratum_sim/types"
 	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/import_nico_expected_inventory/types"
 	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/register_nico_simulator_site/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/source/checkout_nico_source/types"
@@ -48,6 +52,10 @@ const (
 // stage. Each nested block uses the yaml key of the former standalone task, so
 // existing per-task configuration moves under deploy-nico unchanged.
 type Config struct {
+	DeployStratumSim       deploy_stratum_sim.Config    `yaml:"deploy-stratum-sim" helptext:"Optional deploy-stratum-sim stage; disabled unless enabled is true"`
+	DeployRms              deploy_rms.Config            `yaml:"deploy-rms" helptext:"Optional deploy-rms stage; disabled unless enabled is true"`
+	BuildNicoVmRuntime     build_nico_vm_runtime.Config `yaml:"build-nico-vm-runtime" helptext:"Optional build-nico-vm-runtime stage; disabled unless enabled is true"`
+	BuildNicoVmImages      build_nico_vm_images.Config  `yaml:"build-nico-vm-images" helptext:"Optional build-nico-vm-images stage; disabled unless enabled is true"`
 	ChartRegistry          charttypes.Config            `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry          cachetypes.Config            `yaml:"image_registry" helptext:"Published container cache inherited by NICo stages; defaults to global.image_registry"`
 	ClusterBackend         string                       `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend for the NICo control plane: microk8s (deploy-nico-microk8s, then export-nico-kubeconfig) or k3s (deploy-nico-k3s, then configure-nico-registry-trust)"`
@@ -104,6 +112,10 @@ type SimulatorSiteLifecycleConfig struct {
 // workflow. Skipped stages retain earlier outputs across deploy-nico invocations;
 // a nil field means the stage has not produced a result.
 type Result struct {
+	DeployStratumSim            *deploy_stratum_sim.Result             `yaml:"deploy-stratum-sim"`
+	DeployRms                   *deploy_rms.Result                     `yaml:"deploy-rms"`
+	BuildNicoVmRuntime          *build_nico_vm_runtime.Result          `yaml:"build-nico-vm-runtime"`
+	BuildNicoVmImages           *build_nico_vm_images.Result           `yaml:"build-nico-vm-images"`
 	CheckoutNicoSource          *checkout_nico_source.Result           `yaml:"checkout-nico-source"`
 	ValidateNicoBuildHost       *validate_nico_build_host.Result       `yaml:"validate-nico-build-host"`
 	DeployNicoRegistry          *deploy_nico_registry.Result           `yaml:"deploy-nico-registry"`
