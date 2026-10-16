@@ -4,6 +4,8 @@
 // Package imagecache shares strict registry lookup between local and SSH builds.
 package imagecache
 
+import "strings"
+
 // ShellHelpers returns Bash functions using the builder's normal Docker
 // credentials. Status 3 is reserved for a confirmed missing manifest. In
 // particular, authorization denials and a missing architecture are fatal.
@@ -164,3 +166,19 @@ dante_publish_cached_image() {
   dante_registry_transfer docker push "$image" || return $?
 }
 `
+
+// ShellHelpersForInsecureRegistry keeps normal TLS behavior for every other host.
+// Callers must opt in through configuration; this does not alter Docker daemon trust.
+func ShellHelpersForInsecureRegistry(host string) string {
+	quoted := "'" + strings.ReplaceAll(host, "'", "'\"'\"'") + "'"
+	inspect := `
+dante_registry_inspect_selected() {
+ if [[ "${1%%/*}" == ` + quoted + ` ]]; then
+   docker manifest inspect --insecure "$1"
+ else
+   docker manifest inspect "$1"
+ fi
+}
+`
+	return inspect + strings.Replace(shellHelpers, `docker manifest inspect "$image"`, `dante_registry_inspect_selected "$image"`, 1)
+}

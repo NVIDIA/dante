@@ -16,6 +16,7 @@ import (
 )
 
 type DPFBuildPXEImagesRequest struct {
+	RegistryInsecure     bool
 	VMBinaryPath         string
 	WorkingDirectory     string
 	SourcePath           string
@@ -131,6 +132,9 @@ func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]stri
 	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
 	if err != nil {
 		return nil, err
+	}
+	if req.RegistryInsecure {
+		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
 	}
 	for key, value := range map[string]string{
 		"VM_BIN": vmBinary, "VM_STATE_DIR": path.Join(req.WorkingDirectory, "state"),
