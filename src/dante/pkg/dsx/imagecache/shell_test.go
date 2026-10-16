@@ -393,3 +393,17 @@ fi
 		t.Fatal(err)
 	}
 }
+
+func TestHTTPManifestLookupIsRestrictedToSelectedRegistry(t *testing.T) {
+	for _, test := range []struct{ image, want string }{
+		{"spark:5000/nico:v1", "manifest inspect --insecure spark:5000/nico:v1"},
+		{"nvcr.io/team/nico:v1", "manifest inspect nvcr.io/team/nico:v1"},
+		{"spark:50001/nico:v1", "manifest inspect spark:50001/nico:v1"},
+	} {
+		script := ShellHelpersForInsecureRegistry("spark:5000") + "\ndocker() { printf '%s\\n' \"$*\"; }; dante_registry_inspect_selected " + test.image
+		output, err := exec.Command("bash", "-c", script).CombinedOutput()
+		if err != nil || strings.TrimSpace(string(output)) != test.want {
+			t.Fatalf("%s: %s %v", test.image, output, err)
+		}
+	}
+}
