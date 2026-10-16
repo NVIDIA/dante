@@ -326,6 +326,7 @@ the plan without cloning, compiling, or pushing.
 | `build_fleet_network` | boolean | `false` | Also build and publish the Python/iproute2 runtime consumed by `connect-nico-simulator-fleet` |
 | `stratum_patch_path` | string | — | Optional build-host patch path applied only during the build |
 | `stratum_patch_sha256` | string | — | Required SHA256 for the optional patch; included in the image tag and result |
+| `git_config_path` | string | — | Optional build-host Git config for private dependency mirrors. Scoped to the build and passed to Bazel repository rules; does not change host Git defaults. |
 | `bazel_cache_path` | string | — | Optional build-host Bazel cache directory |
 | `skip` | boolean | `false` | Skip simulator source builds |
 | `source_root` | string | — | Remote parent directory for clean stratum and nv-rms checkouts |
