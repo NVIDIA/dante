@@ -5,6 +5,7 @@ package build_nico_simulator_images
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type Config struct {
+	GitConfigPath      string            `yaml:"git_config_path" helptext:"Optional build-host Git config for private dependency mirrors; scoped to the build and forwarded to Bazel repository rules"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
 	BuildFleetNetwork  *bool             `yaml:"build_fleet_network" default:"false" helptext:"Also build and publish the Python/iproute2 runtime used by connect-nico-simulator-fleet"`
 	StratumPatchPath   string            `yaml:"stratum_patch_path" helptext:"Optional build-host patch path applied only during the build"`
