@@ -44,7 +44,10 @@ func Explicit(host string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return hostname == "localhost" || net.ParseIP(hostname) != nil || strings.Contains(hostname, "."), nil
+	// A port makes a short DNS name an explicit registry, too.
+	_, port, portErr := net.SplitHostPort(host)
+	withPort := portErr == nil && hostname != "" && port != ""
+	return hostname == "localhost" || net.ParseIP(hostname) != nil || strings.Contains(hostname, ".") || withPort, nil
 }
 
 func Loopback(host string) (bool, error) {
