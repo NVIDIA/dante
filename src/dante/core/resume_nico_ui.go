@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -140,7 +141,20 @@ func resumedNICoEndpointPlan(conf tasks.WorkflowConfig, results tasks.WorkflowRe
 			}})
 		}
 	}
-	if deployed := results.DeployNico.DeployNicoRest; deployed != nil {
+	deployed := results.DeployNico.DeployNicoRest
+	// A failed orchestrator invocation is not a completed workflow boundary.
+	// A later invocation can skip its already-installed REST release, leaving
+	// no REST result in the checkpoint. A successful machine flow using the
+	// default private endpoints also proves that REST and Keycloak exist.
+	// Only reconnect existing services; never recreate deployment results or
+	// remote helpers. Explicit external API endpoints do not prove local ones.
+	flow := results.DeployNico.ExerciseNicoMachineFlow
+	flowConfig := conf.Tasks.DeployNico.ExerciseNicoMachineFlow
+	ui := report_visualizer.NormalizeNICoUIConfig(v.NICoUI)
+	flowEndpoints := deployed == nil && flow != nil && flow.Passed &&
+		ui.Enabled != nil && *ui.Enabled &&
+		strings.TrimSpace(flowConfig.APIBaseURL) == "" && strings.TrimSpace(flowConfig.APITokenURL) == ""
+	if deployed != nil || flowEndpoints {
 		for _, endpoint := range []struct {
 			name  string
 			proxy tasks.VisualizerHTTPProxyConfig
@@ -151,12 +165,11 @@ func resumedNICoEndpointPlan(conf tasks.WorkflowConfig, results tasks.WorkflowRe
 		} {
 			// This result is written only when the deployed stage actually enabled
 			// Keycloak forwarding, including any workflow invocation overrides.
-			if endpoint.name == "NICo Keycloak" && deployed.KeycloakURL == "" {
+			if endpoint.name == "NICo Keycloak" && deployed != nil && deployed.KeycloakURL == "" {
 				continue
 			}
 			add(endpoint.name, endpoint.proxy, "127.0.0.1", endpoint.proxy.RemotePort)
 		}
-		ui := report_visualizer.NormalizeNICoUIConfig(v.NICoUI)
 		if ui.Enabled != nil && *ui.Enabled && ui.KubernetesStatus != nil && *ui.KubernetesStatus {
 			proxy := report_visualizer.NormalizeNICoKubernetesProxyConfig(v.NICoK8sProxy)
 			// deploy-nico-rest binds the managed-host status proxy to LocalPort.
