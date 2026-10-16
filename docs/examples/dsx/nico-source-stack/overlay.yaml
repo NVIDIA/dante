@@ -32,7 +32,6 @@ tasks:
     deploy-nico-microk8s:
       install_if_missing: true
     prepare-nico-lab-config:
-      # Match the modeled DPF routed service network, including PXE .201.
       metallb_internal_range: 192.168.51.200-192.168.51.220
       metallb_external_range: 192.168.51.221-192.168.51.230
       rms:
@@ -50,44 +49,49 @@ tasks:
         host_memory_mib: HOST_MEMORY_MIB
     exercise-nico-machine-flow:
       discovery_timeout_seconds: 1800
-  build-nico-vm-images:
-    local: false
-    build_support_images: true
-    registry_insecure: true
-    working_directory: SOURCE_ROOT/vm
-    source_path: SOURCE_ROOT/infra-controller
-    vm_binary_path: SOURCE_ROOT/vm/bin/vm
-    scout_binary_path: SOURCE_ROOT/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
-    registry: TARGET_HOST:5000/nico
-    image_tag: NICO_REVISION
-    image_registry:
-      repository: TARGET_HOST:5000/nico
-    accelerator: auto
-    rebuild: false
-    setup_daemon: false
-    artifact_cache: false
-  build-nico-vm-runtime:
-    local: false
-    registry_insecure: true
-    working_directory: SOURCE_ROOT/vm
-    image_registry:
-      repository: TARGET_HOST:5000/nico
-    artifact_cache: false
-  deploy-rms:
-    namespace: rack-manager
-    release: rack-manager
-    chart_path: SOURCE_ROOT/simulator-sources/nv-rms/helm
-    database_mode: memory
-    insecure: true
-    wait_timeout_seconds: 1800
-  deploy-stratum-sim:
-    namespace: stratumsim
-    name: stratumsim
-    endpoint_mode: pod-ports
-    build_image: false
-    dataset_file: equipment.yaml
-    racks: ['*']
-    timeout_seconds: 1800
+    build-nico-vm-images:
+      enabled: true
+      local: false
+      build_support_images: true
+      registry_insecure: true
+      working_directory: SOURCE_ROOT/vm
+      source_path: SOURCE_ROOT/infra-controller
+      vm_binary_path: SOURCE_ROOT/vm/bin/vm
+      scout_binary_path: SOURCE_ROOT/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
+      registry: TARGET_HOST:5000/nico
+      image_tag: NICO_REVISION
+      image_registry:
+        repository: TARGET_HOST:5000/nico
+      accelerator: auto
+      rebuild: false
+      setup_daemon: false
+      artifact_cache: false
+    build-nico-vm-runtime:
+      enabled: true
+      local: false
+      registry_insecure: true
+      working_directory: SOURCE_ROOT/vm
+      image_registry:
+        repository: TARGET_HOST:5000/nico
+      artifact_cache: false
+    deploy-rms:
+      enabled: true
+      namespace: rack-manager
+      release: rack-manager
+      chart_path: SOURCE_ROOT/simulator-sources/nv-rms/helm
+      database_mode: memory
+      insecure: true
+      wait_timeout_seconds: 1800
+    deploy-stratum-sim:
+      enabled: true
+      namespace: stratumsim
+      name: stratumsim
+      endpoint_mode: pod-ports
+      build_image: false
+      dataset_file: equipment.yaml
+      racks:
+      - '*'
+      timeout_seconds: 1800
   destroy-rms:
     namespace: rack-manager
     release: rack-manager
@@ -99,30 +103,8 @@ tasks:
     skip_if_microk8s_absent: true
 workflows:
   deploy-nico-microk8s:
-    - name: deploy-nico
-      config:
-        stop_after: install-nico-vm-prereqs
-        export-nico-kubeconfig: {skip: true}
-        diagnose-nico: {skip: true}
-        validate-nico: {skip: true}
-        analyze-nico-run: {skip: true}
-    - build-nico-vm-images
-    - build-nico-vm-runtime
-    - deploy-rms
-    - deploy-stratum-sim
-    - name: deploy-nico
-      config:
-        stop_after: ''
-        checkout-nico-source: {skip: true}
-        validate-nico-build-host: {skip: true}
-        deploy-nico-registry: {skip: true}
-        build-nico-images: {skip: true}
-        build-nico-simulator-images: {skip: true}
-        deploy-nico-microk8s: {skip: true}
-        prepare-nico-lab-config: {skip: true}
-        configure-nico: {skip: true}
-        install-nico-vm-prereqs: {skip: true}
+  - deploy-nico
   destroy-nico-microk8s:
-    - destroy-nico
-    - destroy-rms
-    - destroy-stratum-sim
+  - destroy-nico
+  - destroy-rms
+  - destroy-stratum-sim

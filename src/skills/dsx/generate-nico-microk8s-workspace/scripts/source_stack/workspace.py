@@ -89,7 +89,6 @@ def generate(args):
         bootstrap = readme.split('## Prepare a new Ubuntu 22.04 or 24.04 target host\n', 1)[1].split('## Run DANTE on Spark itself\n', 1)[0]
         bootstrap = bootstrap.replace('DPF uses an existing single-node MicroK8s cluster. The generated workflow\nsets `install_if_missing: false`; prepare the cluster before deployment.', 'This source-stack workflow installs MicroK8s with `install_if_missing: true`.')
         run_guidance = readme.split('## Run the workflows\n', 1)[1].split('### Standalone DPF deployment\n', 1)[0]
-        run_guidance = run_guidance.replace('and each workflow here contains only `deploy-nico` or\n`destroy-nico`, so resume reruns that task from its first stage.', 'and resume reruns the recorded task. Use `deploy-nico#2` to identify the\nsecond NICo invocation; each NICo invocation restarts from its first enabled stage.')
         readme = notes + '\n\n## Prepare a new Ubuntu 22.04 or 24.04 target host\n' + bootstrap + '\n## Run the workflows\n' + run_guidance
         dataset = args.source_stack_dataset.read_bytes()
     output.mkdir(parents=True, exist_ok=True)

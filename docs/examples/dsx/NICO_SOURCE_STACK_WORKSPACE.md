@@ -16,16 +16,25 @@ version and mold. Git access to all pinned sources and private build dependencie
 must work on that target. Credentials remain outside the YAML. This generator
 does not transfer dirty local source trees or private credentials.
 
-## Task sequence
+## Deployment sequence
 
-| Step | Existing task | Operation |
-|---|---|---|
-| 1 | `deploy-nico` | Checkout, validate host, registry, build/push NICo and simulator images, MicroK8s, lab configuration, VM prerequisites; stop before DPF preparation |
-| 2 | `build-nico-vm-images` | On the SSH target, prepare missing BMC/CNI/PXE container inputs and build native VM disks |
-| 3 | `build-nico-vm-runtime` | On the SSH target, build vmctl helpers and installer media |
-| 4 | `deploy-rms` | Deploy the image produced in step 1 |
-| 5 | `deploy-stratum-sim` | Deploy the image produced in step 1 with the supplied equipment dataset |
-| 6 | `deploy-nico` | Prepare modeled DPF, run the existing NICo prerequisite installer including DPF controllers/operator/manifests, deploy NICo releases and modeled VMs, exercise onboarding and collect diagnostics |
+The deploy workflow invokes `deploy-nico` once. Its optional internal stages
+run in dependency order; each records its own result and a failure stops the
+remaining deployment stages.
+
+| Order | Stage | Operation |
+| --- | --- | --- |
+| 1 | Existing source, image, cluster, configuration and host preparation | Build NICo/simulator images, prepare MicroK8s and install VM prerequisites |
+| 2 | `build-nico-vm-images` | Prepare missing BMC/CNI/PXE inputs and build native VM disks on the SSH target |
+| 3 | `build-nico-vm-runtime` | Build helpers and installer media on the same target |
+| 4 | `prepare-nico-dpf`, `deploy-nico-prerequisites` | Bind prepared artifacts and install cluster/DPF prerequisites |
+| 5 | `deploy-rms`, `deploy-stratum-sim` | Deploy the images built earlier in this invocation |
+| 6 | Existing NICo releases, modeled VMs and machine flow | Complete NICo/DPF deployment and onboarding |
+| 7 | Existing diagnostics and analysis | Report the completed deployment or its failure |
+
+The four optional build/service stages use `enabled: true` under `deploy-nico`
+in this profile. They default to disabled in other workflows. No successful
+early return or second deployment invocation is required.
 
 The NICo source must support the DPF path in `helm-prereqs/setup.sh` and its
 `NICO_DPF_DPU_INTERFACE` / `NICO_DPF_DPU_CLUSTER_VIP` settings. This path owns DPF
@@ -60,8 +69,8 @@ admin attachment. This uses 32 of vmctl's 33 slots, leaving one spare. The
 two unused ports are removed while preparing the copied topology and fabric
 configuration; no vmctl changes or profile-specific admin opt-out are needed.
 
-The preparation invocation suppresses final deployment diagnostics. The final
-invocation retains the canonical DPF diagnostics and analysis; the generic
+The single deployment invocation retains the canonical DPF diagnostics and
+analysis; the generic
 `validate-nico` stage remains disabled as in the DPF template. Local tests and
 dry runs do not establish live stack health.
 
@@ -122,8 +131,9 @@ The output uses the canonical deploy, destroy and combined YAML filenames.
 Use deploy-only to keep the stack running; the combined workflow tears it down.
 Cleanup retains the DPF profile's cluster, registry, images, source and runtime
 policy and removes RMS/StratumSIM after NICo. Review the generated YAML before
-execution. On resume, existing task results are retained across the two
-`deploy-nico` invocations; `deploy-nico#2` selects the final deployment boundary.
+execution. Resume selects `deploy-nico`; it starts from its first enabled stage.
+Retained stage results remain available when an operator explicitly disables
+already completed stages. This is not automatic stage-level checkpointing.
 
 An interrupted DPF attachment records the Kubernetes fields it changed. If a
 later Helm rollout changes those resources, attachment resume will refuse the

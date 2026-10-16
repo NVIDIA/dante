@@ -33,15 +33,16 @@ class SourceStackTests(unittest.TestCase):
             self.assertEqual(len(files),4) # three workflows and the equipment dataset
             deploy=yaml.safe_load((p/'dante-deploy-nico-microk8s.yaml').read_text())
             tasks=deploy['tasks']
-            self.assertEqual(set(tasks),{'deploy-nico','build-nico-vm-images','build-nico-vm-runtime','deploy-rms','deploy-stratum-sim'})
+            self.assertEqual(set(tasks),{'deploy-nico'})
             steps=deploy['workflows']['deploy-nico-microk8s']
-            self.assertEqual([x if isinstance(x,str) else x['name'] for x in steps],['deploy-nico','build-nico-vm-images','build-nico-vm-runtime','deploy-rms','deploy-stratum-sim','deploy-nico'])
-            self.assertEqual(steps[0]['config']['stop_after'],'install-nico-vm-prereqs')
-            self.assertEqual(steps[-1]['config']['stop_after'],'')
-            self.assertFalse(tasks['build-nico-vm-images']['local'])
-            self.assertFalse(tasks['build-nico-vm-runtime']['local'])
-            self.assertTrue(tasks['build-nico-vm-images']['build_support_images'])
-            self.assertEqual(tasks['deploy-stratum-sim']['endpoint_mode'], 'pod-ports')
+            self.assertEqual(steps, ['deploy-nico'])
+            self.assertNotIn('stop_after', tasks['deploy-nico'])
+            for name in ['build-nico-vm-images', 'build-nico-vm-runtime', 'deploy-rms', 'deploy-stratum-sim']:
+                self.assertTrue(tasks['deploy-nico'][name]['enabled'])
+            self.assertFalse(tasks['deploy-nico']['build-nico-vm-images']['local'])
+            self.assertFalse(tasks['deploy-nico']['build-nico-vm-runtime']['local'])
+            self.assertTrue(tasks['deploy-nico']['build-nico-vm-images']['build_support_images'])
+            self.assertEqual(tasks['deploy-nico']['deploy-stratum-sim']['endpoint_mode'], 'pod-ports')
             self.assertNotIn('tor_admin_attachment', tasks['deploy-nico']['deploy-nico-vms']['dpf'])
             self.assertEqual(tasks['deploy-nico']['exercise-nico-machine-flow']['discovery_timeout_seconds'], 1800)
             lab = tasks['deploy-nico']['prepare-nico-lab-config']
@@ -51,7 +52,7 @@ class SourceStackTests(unittest.TestCase):
             # The published service charts and deployment binding must agree.
             self.assertEqual(tasks['deploy-nico']['build-nico-images']['dpf']['chart_version'], '1.0.0')
             self.assertEqual(tasks['deploy-nico']['prepare-nico-dpf']['dpf']['chart_version'], '1.0.0')
-            self.assertEqual(tasks['build-nico-vm-images']['working_directory'],tasks['deploy-nico']['install-nico-vm-prereqs']['working_directory'])
+            self.assertEqual(tasks['deploy-nico']['build-nico-vm-images']['working_directory'],tasks['deploy-nico']['install-nico-vm-prereqs']['working_directory'])
             self.assertEqual(tasks['deploy-nico']['deploy-nico-prerequisites']['environment']['NICO_SKIP_DPF'],'false')
             self.assertEqual(deploy['global']['image_registry'],{})
             self.assertEqual(tasks['deploy-nico']['build-nico-images']['image_registry'],{})

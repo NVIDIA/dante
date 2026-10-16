@@ -607,11 +607,9 @@ PyYAML, immutable RMS/Stratum commits and an existing equipment dataset.
 
 Unlike the existing-cluster `--dpf` profile, it installs MicroK8s and enables the
 existing NICo prerequisite installer's DPF path. It does not also run standalone
-`deploy-dpf`. Its first `deploy-nico` invocation uses the explicit
-`stop_after: install-nico-vm-prereqs` preparation boundary with the complete VM
-lifecycle selected. Two existing VM build tasks then run with `local: false` on
-the target. The final invocation resumes deployment using earlier results and
-skips the completed preparation stages, including VM prerequisite installation.
-This deliberate phase boundary is specific to the source-stack profile; do not
-apply it to existing normal or DPF workflows. Do not change default behavior or
+`deploy-dpf`. The workflow invokes `deploy-nico` once, enabling its internal
+VM image/runtime build and RMS/StratumSIM deployment stages. VM builds run
+with `local: false` after VM prerequisites and before DPF preparation. The
+services deploy after cluster prerequisites and before NICo releases. Keep
+all four optional stages disabled by default outside this profile. Do not
 claim live success from generation, rendering, or dry-run evidence.
