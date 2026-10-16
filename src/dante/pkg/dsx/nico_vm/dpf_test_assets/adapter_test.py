@@ -75,6 +75,11 @@ class AdapterTests(unittest.TestCase):
         routing = module("routed-services")
         environment = {"DANTE_DPF_SOURCE":str(SNAPSHOT), "DANTE_DPF_RUNTIME":"/owned/runtime",
                        "VM_BIN":"vm-fixture", "KUBECTL_BIN":"kube-fixture", "KUBECONFIG":"config"}
+        original_read_text = Path.read_text
+        def read_text(path, *args, **kwargs):
+            if path == Path("/proc/sys/net/ipv4/ip_forward"):
+                return "1"
+            return original_read_text(path, *args, **kwargs)
         for invalid in ("bridge", "dry-run", "transit", None):
             calls = []
             def run(*args, **kwargs):
@@ -90,7 +95,9 @@ class AdapterTests(unittest.TestCase):
                 if "--dry-run=server" in args and invalid == "dry-run":
                     raise subprocess.CalledProcessError(1, args)
                 return ""
-            with self.subTest(invalid=invalid), mock.patch.dict(os.environ, environment), mock.patch.object(routing, "run", side_effect=run):
+            with (self.subTest(invalid=invalid), mock.patch.dict(os.environ, environment),
+                  mock.patch.object(routing, "run", side_effect=run),
+                  mock.patch.object(Path, "read_text", read_text)):
                 if invalid:
                     with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                         routing.main("setup")
@@ -419,6 +426,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual({stack["devices"][f"mlx5nic-{number}"]["parameters"]["num_vfs"]},
                              vf_counts)
 
+    @unittest.skipUnless(sys.platform == "linux", "embedded native device SDK requires Linux headers and ABI")
     def test_devices_compile_against_dante_embedded_sdk(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         sdk = os.environ["DANTE_TEST_DEVICE_SDK"]

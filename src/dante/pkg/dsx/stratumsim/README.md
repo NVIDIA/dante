@@ -71,6 +71,10 @@ Small wiring points deliberately remain in the host application:
 - `deploy_nico/stages/config/prepare_nico_lab_config/types` embeds the plugin's
   dependency-free config type. The stage calls `lab.Apply`; both flags disabled
   leaves the request unchanged.
+- `deploy_nico/stages/simulator/deploy_stratum_sim` composes the equipment
+  client into the optional NICo deployment stage, records its endpoints and
+  prepares image pull secrets. Simulator lifecycle behavior remains in this
+  package; the stage is disabled by default.
 - `deploy_nico/stages/validate/validate_nico` invokes the plugin's report,
   endpoint-recovery and lifecycle scoping hooks. Without simulator results
   these hooks are no-ops.
@@ -100,7 +104,9 @@ rejects direct dependencies from this plugin onto the VM lifecycle client.
    generator skill's StratumSIM reference/entry and plugin-specific configuration
    example test (`pkg/config/nico_stratumsim_examples_test.go`).
 3. Remove the lab config embedding/`lab.Apply` wiring and the validation hook
-   calls/imports listed above. Update the simulator-fleet integration test's
+   calls/imports listed above. Remove the optional
+   `deploy_nico/stages/simulator/deploy_stratum_sim` stage and its orchestrator,
+   config and result wiring. Update the simulator-fleet integration test's
    equipment result fixture if that result type is removed. Keep generic NICo
    readiness and VM behavior.
 4. Remove the StratumSIM Visualizer config field, core forwarding and proxy
