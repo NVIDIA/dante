@@ -31,12 +31,16 @@ if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_I
   }
 fi
 run_dir="$RUNNER_TEMP/dante-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+if [[ ${DSX_RMS_AMD64:-false} == true ]]; then run_dir+="-rms-amd64"; fi
 # Source files must retain normal build permissions. Restrict authentication
 # separately so container build users can still read copied source inputs.
 mkdir -m 755 "$run_dir"
 mkdir -m 755 "$run_dir/reports" "$run_dir/bin"
 mkdir -m 700 "$run_dir/auth"
 builder="dante-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+if [[ ${DSX_RMS_AMD64:-false} == true ]]; then
+  builder+="-rms-amd64"
+fi
 builder_created=false
 agent_started=false
 if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
@@ -156,6 +160,9 @@ fi
 )
 
 if [[ -n ${DSX_BUNDLE_TAG:-} && $command_mode == images ]]; then
+  if [[ ${DSX_RMS_MULTIARCH:-false} == true ]]; then
+    python3 "$script_dir/rms-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+  fi
   python3 "$script_dir/bundle-images.py" --prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
 fi
 
@@ -179,7 +186,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   if [[ $mode == images && ( -z $selected_groups || ,$selected_groups, == *,vm-support,* ) ]]; then
     prepare_vm_binary "$source_dir" "$run_dir"
   fi
-  architecture=arm64
+  architecture=${DSX_IMAGE_PLATFORM:-linux/arm64}
+  architecture=${architecture#linux/}
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"
   native_builder_image=''
