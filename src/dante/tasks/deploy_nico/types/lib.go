@@ -48,6 +48,7 @@ const (
 // stage. Each nested block uses the yaml key of the former standalone task, so
 // existing per-task configuration moves under deploy-nico unchanged.
 type Config struct {
+	StopAfter              string                       `yaml:"stop_after" helptext:"Optional successful preparation boundary: install-nico-vm-prereqs; empty runs the full selected lifecycle"`
 	ChartRegistry          charttypes.Config            `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry          cachetypes.Config            `yaml:"image_registry" helptext:"Published container cache inherited by NICo stages; defaults to global.image_registry"`
 	ClusterBackend         string                       `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend for the NICo control plane: microk8s (deploy-nico-microk8s, then export-nico-kubeconfig) or k3s (deploy-nico-k3s, then configure-nico-registry-trust)"`
