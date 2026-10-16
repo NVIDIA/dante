@@ -2,11 +2,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # build-nico-vm-images
 
-Build the embedded native ARM64 NICo DPF VM disks on the DANTE runner. This task
+Build the embedded native ARM64 NICo DPF VM disks on the DANTE runner by default,
+or on the configured SSH target with `local: false`. This task
 uses the imported and adapted VM recipes, compiles their helper binaries, builds
 the pinned mlx5 UEFI option ROM and native device packages, and exports flattened DPU and host `.vmi` files.
 It does not start the lab, install MicroK8s, or build service containers.
-The BMC container must already be published; a cache miss fails without a build.
+By default the BMC container must already be published; a cache miss fails
+without a build. Explicit `build_support_images: true` prepares missing support
+containers first; it does not build the NICo application service stack.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
@@ -107,3 +110,32 @@ without this file need another explicit artifact build before deployment.
 The DSX image publication action includes this task in `images-publish-all`.
 See the [full build bundle](https://github.com/NVIDIA/dante/blob/dev/ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
 for runner prerequisites, task order, and publication scope.
+
+## Optional remote source preparation
+
+| Parameter | Default | Description |
+|---|---|---|
+| `local` | `true` | Preserve runner-local builds. Set `false` to use global SSH configuration; all configured paths then refer to that target, which must be Linux ARM64. No fallback to local execution occurs. |
+| `build_support_images` | `false` | Before building disks, build/publish missing BMC, stock CNI and PXE builder container inputs using existing package clients and `image_registry`. The default retains the published-input-only behavior. |
+
+```yaml
+tasks:
+  build-nico-vm-images:
+    local: false
+    build_support_images: true
+    working_directory: /home/lab/nico/vm
+    source_path: /home/lab/nico/infra-controller
+    vm_binary_path: /home/lab/nico/vm/bin/vm
+    scout_binary_path: /home/lab/nico/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
+    registry: nvcr.io/0494871591892252/devtech-core
+    image_tag: 956544eb66ab86b60df9452d9ec649a711f82304
+    image_registry:
+      repository: nvcr.io/0494871591892252/devtech-core
+    setup_daemon: false
+    rebuild: false
+```
+
+Run NICo source/DPF service builds and `install-nico-vm-prereqs` first. The latter
+owns VM host package installation and daemon setup. SSH, usable Docker/Buildx
+and source-repository credentials must already work. Dry-run validates inputs
+and records the plan without connecting or creating artifacts.
