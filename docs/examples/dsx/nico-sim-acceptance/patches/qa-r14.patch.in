@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 diff --git a/conftest.py b/conftest.py
 index cc665af664e25bbbc02a08de15298306f1a77084..615039e2d77b6e4d7dfa406255468d993ae10975 100644
 --- a/conftest.py
