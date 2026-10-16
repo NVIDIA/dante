@@ -1388,3 +1388,29 @@ run analysis.
 
 In `dry-run` mode, each stage records its intended commands and a planned
 result through the internal clients without changing the host or cluster.
+
+## Optional source-build preparation boundary
+
+| Parameter | Default | Description |
+|---|---|---|
+| `stop_after` | empty | Set to `install-nico-vm-prereqs` to complete source/image/cluster/configuration and VM host preparation, then return successfully before DPF preparation or release deployment. Requires `dpf_lifecycle.enabled: true`, `vm_lifecycle: true` and an enabled prerequisite-install stage. Other values are rejected. |
+
+An empty value preserves the full existing lifecycle. Diagnostics still follow
+their configured skip settings; preparation-only invocations should skip final
+stack diagnostics. Use this boundary to run VM image and runtime build tasks before a second
+`deploy-nico` invocation. The workflow engine can resume that invocation using
+`deploy-nico#2`.
+
+```yaml
+workflows:
+  prepare-nico-host:
+    - name: deploy-nico
+      config:
+        stop_after: install-nico-vm-prereqs
+        diagnose-nico: {skip: true}
+        validate-nico: {skip: true}
+        analyze-nico-run: {skip: true}
+```
+
+The base task must enable `dpf_lifecycle` and `vm_lifecycle` and configure
+its prerequisite-install stage for the target host.
