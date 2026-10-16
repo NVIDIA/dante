@@ -72,3 +72,26 @@ func TestRESTNamespaceAbsenceDryRunAndCancellation(t *testing.T) {
 		t.Fatalf("cancelled read: absent=%v err=%v", absent, err)
 	}
 }
+
+type teardownProbeExit int
+
+func (e teardownProbeExit) Error() string   { return "filesystem probe returned false" }
+func (e teardownProbeExit) ExitStatus() int { return int(e) }
+
+func TestRESTNamespaceAbsentBeforeMicroK8sInstallationWithExplicitKubeconfig(t *testing.T) {
+	client := kube.NewWithRunner(teardownStateRunner(func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+		if len(args) != 3 || args[0] != "test" {
+			t.Fatalf("absent MicroK8s must not invoke kubectl or pass kubeconfig: %v", args)
+		}
+		switch args[2] {
+		case "/snap/microk8s", "/var/snap/microk8s":
+			return nil, teardownProbeExit(1)
+		default:
+			return nil, nil
+		}
+	}), "/home/user/.kube/config", false)
+	absent, err := restNamespaceAbsent(context.Background(), client, true)
+	if !absent || err != nil {
+		t.Fatalf("fresh MicroK8s host: absent=%v error=%v", absent, err)
+	}
+}
