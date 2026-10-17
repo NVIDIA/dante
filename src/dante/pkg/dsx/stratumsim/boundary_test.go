@@ -31,6 +31,7 @@ func TestPluginDependencyBoundary(t *testing.T) {
 		"tasks/workflow.go":                                                    true,
 		"tasks/deploy_nico/stages/config/prepare_nico_lab_config/lib.go":       true,
 		"tasks/deploy_nico/stages/config/prepare_nico_lab_config/types/lib.go": true,
+		"tasks/deploy_nico/stages/simulator/deploy_stratum_sim/lib.go":         true,
 		"tasks/deploy_nico/stages/validate/validate_nico/lib.go":               true,
 		"tasks/deploy_nico/stages/validate/validate_nico/api.go":               true,
 		"pkg/report_visualizer/lib.go":                                         true,

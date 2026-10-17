@@ -132,10 +132,11 @@ Include /etc/ssh/ssh_config
 EOF
 cat > "$run_dir/bin/ssh" <<'SH'
 #!/usr/bin/env bash
-exec "$DSX_REAL_SSH" -F "$DSX_SSH_CONFIG" "$@"
+exec python3 "$DSX_SSH_RETRY" "$DSX_REAL_SSH" -F "$DSX_SSH_CONFIG" "$@"
 SH
 chmod 700 "$run_dir/bin/ssh"
-export DSX_REAL_SSH="$real_ssh" DSX_SSH_CONFIG="$run_dir/auth/ssh-config"
+install -m 700 "$script_dir/source-ssh.py" "$run_dir/bin/source-ssh.py"
+export DSX_REAL_SSH="$real_ssh" DSX_SSH_CONFIG="$run_dir/auth/ssh-config" DSX_SSH_RETRY="$run_dir/bin/source-ssh.py"
 export PATH="$run_dir/bin:/usr/local/lib/dante-publication/bin:$PATH"
 # Git must also use strict trust if the machine had a custom GIT_SSH_COMMAND.
 printf -v GIT_SSH_COMMAND '%q' "$run_dir/bin/ssh"

@@ -146,6 +146,54 @@ class RunBudgetTests(unittest.TestCase):
         partial = [job for job in jobs if not job["name"].startswith("vmctl-")]
         self.assertFalse(BUDGET.work_complete(partial + [{"name": "vmctl", "status": "queued"}]))
 
+    def test_image_matrix_names_and_optional_amd64_are_monitored(self):
+        jobs = [{"name": {"images": "images-arm64", "native-amd64": "nico-prerequisites-amd64"}.get(name, name),
+                 "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS]
+        self.assertTrue(BUDGET.work_complete(jobs))  # RMS was not selected.
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                pending = {"name": "images-amd64", "status": status, "conclusion": ""}
+                self.assertFalse(BUDGET.work_complete([*jobs, pending]))
+                skipped = [dict(job, conclusion="skipped") if job["name"] == "bundle" else job for job in jobs]
+                self.assertFalse(BUDGET.work_complete([*skipped, pending]))
+        self.assertTrue(BUDGET.work_complete([*jobs, {"name": "images-amd64", "status": "completed", "conclusion": "success"}]))
+
+    def test_skipped_image_matrix_does_not_require_an_amd64_entry(self):
+        jobs = [{"name": name, "status": "completed", "conclusion": "success"}
+                for name in BUDGET.EXPECTED_JOBS - {"images"}]
+        for name in ("images", "images-", "images-${{ matrix.architecture }}"):
+            with self.subTest(name=name):
+                self.assertTrue(BUDGET.work_complete([*jobs, {"name": name, "status": "completed", "conclusion": "skipped"}]))
+                self.assertFalse(BUDGET.work_complete([*jobs, {"name": name, "status": "queued", "conclusion": ""}]))
+
+    def test_failed_amd64_image_entry_fails_monitor(self):
+        api = mock.Mock(run=123, attempt=2)
+        api.metadata.return_value = metadata(time.time())
+        api.earlier_successes.return_value = []
+        api.jobs.return_value = [{"name": name, "status": "completed", "conclusion": "success"}
+                                for name in BUDGET.EXPECTED_JOBS]
+        api.jobs.return_value.append({"name": "images-amd64", "status": "completed", "conclusion": "failure"})
+        with mock.patch.object(BUDGET, "GitHub", return_value=api):
+            self.assertEqual(BUDGET.watch(environment()), 1)
+        api.cancel.assert_not_called()
+
+    def test_image_matrix_rerun_preserves_success_and_replaces_active_entry(self):
+        earlier = [{"name": {"images": "images-arm64", "native-amd64": "nico-prerequisites-amd64"}.get(name, name),
+                    "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS]
+        earlier.append({"name": "images-amd64", "status": "completed", "conclusion": "success"})
+        current = [{"name": "bundle", "status": "completed", "conclusion": "skipped"},
+                   {"name": "images-amd64", "status": "in_progress", "conclusion": ""}]
+        self.assertFalse(BUDGET.work_complete(current, earlier))
+        self.assertTrue(BUDGET.work_complete([dict(job, status="completed", conclusion="success") for job in current], earlier))
+
+    def test_prior_lookup_finds_optional_matrix_success_from_older_attempt(self):
+        api = BUDGET.GitHub(dict(environment(), GITHUB_RUN_ATTEMPT="3"))
+        recent = [{"name": name, "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS]
+        older = {"name": "images-amd64", "status": "completed", "conclusion": "success"}
+        with mock.patch.object(api, "jobs", side_effect=[recent, [older]]) as jobs:
+            self.assertIn(older, api.earlier_successes())
+        self.assertEqual(jobs.call_args_list, [mock.call(2), mock.call(1)])
+
     def test_partial_rerun_retains_prior_intentional_skips(self):
         earlier = [{"name": name, "status": "completed", "conclusion": "success" if name == "prepare" else "skipped"}
                    for name in BUDGET.EXPECTED_JOBS - {"images", "bundle"}]

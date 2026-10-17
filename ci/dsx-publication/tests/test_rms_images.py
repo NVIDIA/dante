@@ -159,11 +159,20 @@ class RMSPublicationTests(unittest.TestCase):
         self.assertFalse(partial.selection("nico")["build_rms"])
         workflow = yaml.safe_load((HERE.parents[1] / ".github/workflows/dante-dsx-bundle.yml").read_text())
         jobs = workflow["jobs"]
-        self.assertIn("rms-amd64", jobs["bundle"]["needs"])
-        self.assertIn("build_rms", jobs["rms-amd64"]["if"])
-        step = next(s for s in jobs["rms-amd64"]["steps"] if s.get("name") == "Publish RMS AMD64 leaves")
-        self.assertEqual(step["env"]["DSX_IMAGE_PLATFORM"], "linux/amd64")
-        self.assertEqual(step["env"]["DSX_IMAGE_GROUPS"], "simulators,rms-tests")
+        self.assertNotIn("rms-amd64", jobs)
+        self.assertIn("images", jobs["bundle"]["needs"])
+        images = jobs["images"]
+        self.assertFalse(images["strategy"]["fail-fast"])
+        self.assertIn("build_rms", images["strategy"]["matrix"]["architecture"])
+        self.assertIn("needs.native-amd64.result == 'skipped'", images["if"])
+        self.assertIn("matrix.architecture", images["name"])
+        self.assertIn("inputs.arm64_runner", images["runs-on"])
+        self.assertIn("inputs.amd64_runner", images["runs-on"])
+        step = next(s for s in images["steps"] if "DSX_IMAGE_PLATFORM" in s.get("env", {}))
+        self.assertEqual(step["env"]["DSX_IMAGE_PLATFORM"], "linux/${{ matrix.architecture }}")
+        self.assertIn("simulators,rms-tests", step["env"]["DSX_IMAGE_GROUPS"])
+        self.assertIn("needs.prepare.outputs.image_groups", step["env"]["DSX_IMAGE_GROUPS"])
+
 
 
 class RegistryTests(unittest.TestCase):

@@ -24,6 +24,8 @@ STOP_GRACE_SECONDS = 10
 WATCH_CANCEL_GRACE_SECONDS = 30
 WATCH_FORCE_GRACE_SECONDS = 10
 EXPECTED_JOBS = {"prepare", "native-amd64", "images", "charts", "vmctl-amd64", "vmctl-arm64", "bundle"}
+KNOWN_JOBS = EXPECTED_JOBS | {"images-amd64"}
+JOB_ALIASES = {"nico-prerequisites-amd64": "native-amd64", "images-arm64": "images"}
 
 
 def publication_jobs(jobs):
@@ -31,9 +33,12 @@ def publication_jobs(jobs):
     for job in jobs:
         if not isinstance(job, dict):
             continue
-        name = job.get("name", "")
-        if name in EXPECTED_JOBS:
-            yield job
+        name = JOB_ALIASES.get(job.get("name", ""), job.get("name", ""))
+        if name in KNOWN_JOBS:
+            yield dict(job, name=name)
+        elif (job.get("status") == "completed" and job.get("conclusion") == "skipped"
+              and re.fullmatch(r"images(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", name)):
+            yield dict(job, name="images")
         elif (job.get("status") == "completed" and job.get("conclusion") == "skipped"
               and re.fullmatch(r"vmctl(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", name)):
             for architecture in ("amd64", "arm64"):
@@ -124,9 +129,9 @@ class GitHub:
         for attempt in range(self.attempt - 1, 0, -1):
             for job in publication_jobs(self.jobs(attempt)):
                 name = job.get("name")
-                if name in EXPECTED_JOBS and name not in results:
+                if name in KNOWN_JOBS and name not in results:
                     results[name] = job
-            if EXPECTED_JOBS <= results.keys():
+            if KNOWN_JOBS <= results.keys():
                 break
         return [job for job in results.values() if job.get("status") == "completed"
                 and job.get("conclusion") in ("success", "skipped")]
@@ -281,7 +286,9 @@ def work_complete(jobs, earlier=()):
     if "bundle" not in current:
         return False
     selected.update(current)
-    return EXPECTED_JOBS <= selected.keys() and all(selected[name].get("status") == "completed" for name in EXPECTED_JOBS)
+    # AMD64 is absent when RMS is not selected. Once observed, its status must
+    # still be checked even if the finalizer has already been skipped.
+    return EXPECTED_JOBS <= selected.keys() and all(job.get("status") == "completed" for job in selected.values())
 
 
 def watch(environment, poll_seconds=15):
@@ -322,7 +329,7 @@ def watch(environment, poll_seconds=15):
             latest = {job["name"]: job for job in publication_jobs([*earlier, *current])}
             # GitHub's Re-run failed jobs must include this independent monitor.
             # A successful monitor on a failed bundle would otherwise be reused.
-            successful = all(latest[name].get("conclusion") in ("success", "skipped") for name in EXPECTED_JOBS)
+            successful = all(job.get("conclusion") in ("success", "skipped") for job in latest.values())
             successful = successful and all(latest[name].get("conclusion") == "success" for name in ("prepare", "bundle"))
             return 0 if successful else 1
         now = time.time()
