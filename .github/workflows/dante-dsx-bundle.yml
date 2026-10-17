@@ -141,6 +141,7 @@ jobs:
           retention-days: 14
           overwrite: true
   native-amd64:
+    name: nico-prerequisites-amd64
     needs: prepare
     if: ${{ needs.prepare.outputs.build_native == 'true' }}
     runs-on: ${{ inputs.amd64_runner }}
@@ -180,7 +181,7 @@ jobs:
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
             python3 -m pip install PyYAML==6.0.3
           '
-      - name: Publish native-amd64
+      - name: Publish NICo AMD64 prerequisites
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
           DSX_WORKFLOW: images-publish-all
@@ -197,75 +198,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
           overwrite: true
-  rms-amd64:
-    needs: prepare
-    if: ${{ needs.prepare.outputs.build_rms == 'true' }}
-    runs-on: ${{ inputs.amd64_runner }}
-    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Check out workflow tooling
-        uses: actions/checkout@v4
-        with:
-          path: workflow-tools
-          persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
-      - name: Check out pinned publisher
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: publisher
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: publisher/src/dante/go.mod
-          cache-dependency-path: |
-            publisher/src/dante/go.sum
-            publisher/src/vm/go.sum
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
-        with:
-          version: 1.3.4
-      - name: Install publication prerequisites
-        run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage rms-prerequisites -- bash -euo pipefail -c '
-            bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
-            python3 -m pip install PyYAML==6.0.3
-          '
-      - name: Publish RMS AMD64 leaves
-        env:
-          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
-          DSX_WORKFLOW: images-publish-all
-          DSX_IMAGE_GROUPS: simulators,rms-tests
-          DSX_IMAGE_PLATFORM: linux/amd64
-          DSX_BUILD_NATIVE: "false"
-          DSX_BUILD_VM_IMAGES: "false"
-          DSX_RMS_MULTIARCH: "true"
-          DSX_RMS_AMD64: "true"
-          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
-          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage rms-amd64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
-      - name: Upload RMS AMD64 reports
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dsx-bundle-rms-amd64-${{ github.run_id }}
-          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}-rms-amd64/reports
-          if-no-files-found: warn
-          retention-days: 14
-          overwrite: true
   images:
+    name: images-${{ matrix.architecture }}
     needs: [prepare, native-amd64]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.build_images == 'true' && (needs.native-amd64.result == 'success' || needs.native-amd64.result == 'skipped') }}
-    runs-on: ${{ inputs.arm64_runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: ${{ fromJSON(needs.prepare.outputs.build_rms == 'true' && '["arm64","amd64"]' || '["arm64"]') }}
+    runs-on: ${{ matrix.architecture == 'arm64' && inputs.arm64_runner || inputs.amd64_runner }}
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
     defaults:
       run:
@@ -301,7 +242,7 @@ jobs:
           version: 1.3.4
       - name: Install publication prerequisites
         env:
-          DSX_BUILD_VM_IMAGES: ${{ needs.prepare.outputs.build_vm_images }}
+          DSX_BUILD_VM_IMAGES: ${{ matrix.architecture == 'arm64' && needs.prepare.outputs.build_vm_images || 'false' }}
         run: |
           # The budgeted child shell reads the job environment.
           # shellcheck disable=SC2016
@@ -315,30 +256,31 @@ jobs:
             fi
           '
       - name: Retrieve native image digests
-        if: ${{ needs.native-amd64.result == 'success' }}
+        if: ${{ matrix.architecture == 'arm64' && needs.native-amd64.result == 'success' }}
         uses: actions/download-artifact@v4
         with:
           name: dsx-bundle-native-amd64-${{ github.run_id }}
           path: ${{ runner.temp }}/dsx-native-images
-      - name: Publish selected containers and VM images
+      - name: Publish ${{ matrix.architecture }} images
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
           DSX_WORKFLOW: images-publish-all
-          DSX_IMAGE_GROUPS: ${{ needs.prepare.outputs.image_groups }}
-          DSX_BUILD_VM_IMAGES: ${{ needs.prepare.outputs.build_vm_images }}
-          DSX_BUILD_NATIVE: ${{ needs.prepare.outputs.build_native }}
+          DSX_IMAGE_GROUPS: ${{ matrix.architecture == 'amd64' && 'simulators,rms-tests' || needs.prepare.outputs.image_groups }}
+          DSX_BUILD_VM_IMAGES: ${{ matrix.architecture == 'arm64' && needs.prepare.outputs.build_vm_images || 'false' }}
+          DSX_BUILD_NATIVE: ${{ matrix.architecture == 'arm64' && needs.prepare.outputs.build_native || 'false' }}
           DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
           DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
           DSX_RMS_MULTIARCH: ${{ needs.prepare.outputs.build_rms }}
-          DSX_IMAGE_PLATFORM: linux/arm64
-          DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage images -- bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
+          DSX_IMAGE_PLATFORM: linux/${{ matrix.architecture }}
+          DSX_RMS_AMD64: ${{ matrix.architecture == 'amd64' }}
+          DSX_NATIVE_IMAGES: ${{ matrix.architecture == 'arm64' && needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
+        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage images-${{ matrix.architecture }} -- bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
       - name: Upload images reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: dsx-bundle-images-${{ github.run_id }}
-          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          name: dsx-bundle-${{ matrix.architecture == 'amd64' && 'rms-amd64' || 'images' }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}${{ matrix.architecture == 'amd64' && '-rms-amd64' || '' }}/reports
           if-no-files-found: warn
           retention-days: 14
           overwrite: true
@@ -473,7 +415,7 @@ jobs:
           retention-days: 14
           overwrite: true
   bundle:
-    needs: [prepare, native-amd64, rms-amd64, images, charts, vmctl]
+    needs: [prepare, native-amd64, images, charts, vmctl]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

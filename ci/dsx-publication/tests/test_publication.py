@@ -188,6 +188,8 @@ class PublicationTests(unittest.TestCase):
             with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
                 stream.write(json.dumps({'tool': 'publish', 'credentials': {k: bool(os.getenv(k)) for k in keys}}) + '\\n')
             root = pathlib.Path(sys.argv[sys.argv.index('--workspace') + 1])
+            if os.environ.get('DSX_TEST_CHECK_SSH') == '1':
+                subprocess.run(['ssh', 'git@source.example', "git-upload-pack 'project.git'"], check=True)
             if os.environ.get('DSX_TEST_CHECK_HELM') == '1':
                 # Source builds deliberately replace Docker's NVCR credentials
                 # for public bases. Helm must retain its separate private store.
@@ -238,6 +240,8 @@ class PublicationTests(unittest.TestCase):
                 event['docker_anonymous'] = json.loads(docker.read_text())['auths']['nvcr.io'] == {}
             if tool == 'ssh-add':
                 event['key_received'] = bool(sys.stdin.read().strip())
+            if tool == 'ssh':
+                event['config'] = pathlib.Path(args[args.index('-F') + 1]).read_text()
             with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
                 stream.write(json.dumps(event) + '\\n')
             if tool == 'git':
@@ -292,7 +296,7 @@ class PublicationTests(unittest.TestCase):
             scripts = self.root / "job-scripts"
             scripts.mkdir()
             for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py",
-                         "registry-retry.py", "helm-ngc-retry.sh"):
+                         "registry-retry.py", "helm-ngc-retry.sh", "source-ssh.py"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
             (scripts / "prepare-builder.sh").write_text(
                 'prepare_vm_binary() { [[ ${DSX_TEST_FORBID_VM:-false} != true ]]; }\n'
@@ -344,6 +348,16 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse((root / "bin/docker").exists())
         selected = yaml.safe_load((root / "dante.yaml").read_text())["workflows"]["images-publish-all"]
         self.assertEqual(selected[0]["config"]["groups"], ["launch-layer"])
+
+    def test_source_ssh_wrapper_preserves_strict_scoped_trust(self):
+        result, events, root = self.run_job("images", "images-inventory-all", DSX_TEST_CHECK_SSH="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ssh = next(event for event in events if event["tool"] == "ssh")
+        self.assertEqual(ssh["args"], ["-F", str(root / "auth/ssh-config"),
+                                       "git@source.example", "git-upload-pack 'project.git'"])
+        self.assertIn("StrictHostKeyChecking yes", ssh["config"])
+        self.assertIn("BatchMode yes", ssh["config"])
+        self.assertIn(str(root / "auth/known_hosts"), ssh["config"])
 
     def test_chart_keys_are_scoped_and_cleanup_preserves_failure_status(self):
         result, events, root = self.run_job("charts", "charts-publish", DSX_TEST_PUBLISH_EXIT="19")
