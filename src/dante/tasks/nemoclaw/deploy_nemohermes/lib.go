@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw_metrics"
+	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	deploy_nemoclaw "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nemoclaw"
@@ -161,6 +161,7 @@ func (t Task) runHermesInstaller(r tasks.WorkflowResults) (tasks.WorkflowResults
 func (t Task) nemoclawInstallerConfig() deploy_nemoclaw_types.Config {
 	hermesDashboardEnabled := boolValue(t.conf.HermesDashboardEnabled, true)
 	return deploy_nemoclaw_types.Config{
+		BootRecovery:            t.conf.BootRecovery,
 		Hostname:                t.conf.Hostname,
 		User:                    t.conf.User,
 		SudoPassword:            t.conf.SudoPassword,

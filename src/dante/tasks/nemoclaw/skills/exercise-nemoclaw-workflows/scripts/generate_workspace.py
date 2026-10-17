@@ -14,28 +14,30 @@ from pathlib import Path
 
 AIPERF_DIGEST = (
     "nvcr.io/nvidia/ai-dynamo/aiperf"
-    "@sha256:ddb78491f2dce4bba56da5fc2dacf07fcf0ccafa6d988746effb6c9d9cd9c187"
+    "@sha256:3f384faff67d7135653c00b274744e7be7c1fe25d9d61a8e5b17ad740aa4812b"
 )
-AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
-NEMOCLAW_REPO_REF = "v0.0.77"
-VLLM_IMAGE = "vllm/vllm-openai:nightly"
-OLLAMA_MODEL = "nemotron-3-nano:30b"
-OLLAMA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-OLLAMA_MODEL_URL = "https://ollama.com/library/nemotron-3-nano/tags"
+AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
+NEMOCLAW_REPO_REF = "main"
+VLLM_IMAGE = "vllm/vllm-openai:v0.27.1"
+OLLAMA_MODEL = "nemotron-3.5-lightning:30b"
+OLLAMA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+OLLAMA_MODEL_URL = "https://ollama.com/library/nemotron-3.5-lightning"
 CSP_OLLAMA_MODEL = "nemotron-3-nano:4b"
 CSP_OLLAMA_TOKENIZER = "gpt2"
 CSP_VLLM_GPU_MEMORY_UTILIZATION = 0.90
 CSP_VLLM_MAX_MODEL_LEN = 8192
+CSP_VLLM_MODEL = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+CSP_NIM_MODEL = "nvidia/nvidia-nemotron-nano-9b-v2"
 CSP_NIM_IMAGE = "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2:1.12.2"
 CSP_NIM_MODEL_URL = "https://docs.nvidia.com/nim/large-language-models/1.15.0/models.html"
 OPENCLAW_PROVIDER_TIMEOUT_SECONDS = 300
-VLLM_MODEL = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-VLLM_MODEL_URL = "https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-VLLM_RECIPE_URL = "https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-NIM_SPARK_MODEL = "nvidia/nvidia-nemotron-nano-9b-v2"
-NIM_SPARK_IMAGE = "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
-NIM_SPARK_TOKENIZER = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-NIM_SPARK_MODEL_URL = "https://catalog.ngc.nvidia.com/orgs/nim/teams/nvidia/containers/nvidia-nemotron-nano-9b-v2-dgx-spark/tags?version=1.0.0-variant"
+VLLM_MODEL = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+VLLM_MODEL_URL = "https://huggingface.co/" + VLLM_MODEL
+VLLM_RECIPE_URL = VLLM_MODEL_URL + "#1x-dgx-spark-gb10"
+NIM_SPARK_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NIM_SPARK_IMAGE = "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
+NIM_SPARK_TOKENIZER = VLLM_MODEL
+NIM_SPARK_MODEL_URL = "https://catalog.ngc.nvidia.com/orgs/nim/teams/nvidia/containers/nemotron-3.5-lightning-30b-a3b"
 NIM_ULTRA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 NIM_ULTRA_IMAGE = "nvcr.io/nim/nvidia/nemotron-3-ultra-550b-a55b:2.0.5-variant"
 NIM_ULTRA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4"
@@ -82,7 +84,7 @@ TASK_COMMENTS = {
     "agent-eval": "# Runs deterministic agent task-efficacy scenarios and publishes quality metrics.",
     "validate-nemo-deep-code": "# Validates NemoClaw Deep Code prompts through dcode inside the OpenShell sandbox and records perf metrics.",
     "aiperf": "# Runs AIPerf through the selected agent API and direct runtime API, then publishes metrics.",
-    "archive-nemoclaw-run": "# Archives the current NemoClaw run bundle for later analysis and completeness checks.",
+    "archive-nemoclaw-run": "# Archives evidence and generates the deterministic NemoClaw analysis report.",
 }
 
 PROFILES = {
@@ -102,7 +104,7 @@ PROFILES = {
         "nim_model": NIM_SPARK_MODEL,
         "nim_tokenizer": NIM_SPARK_TOKENIZER,
         "nim_model_url": NIM_SPARK_MODEL_URL,
-        "nim_model_label": "Nemotron Nano 9B v2 DGX Spark",
+        "nim_model_label": "Nemotron 3.5 Lightning DGX Spark",
         "aiperf_image": AIPERF_TAG,
         "is_csp": False,
     },
@@ -122,7 +124,7 @@ PROFILES = {
         "nim_model": NIM_SPARK_MODEL,
         "nim_tokenizer": NIM_SPARK_TOKENIZER,
         "nim_model_url": NIM_SPARK_MODEL_URL,
-        "nim_model_label": "Nemotron Nano 9B v2 DGX Spark",
+        "nim_model_label": "Nemotron 3.5 Lightning DGX Spark",
         "aiperf_image": AIPERF_TAG,
         "is_csp": False,
     },
@@ -147,9 +149,11 @@ PROFILES = {
         "ollama_tokenizer": CSP_OLLAMA_TOKENIZER,
         "vllm_gpu_memory_utilization": CSP_VLLM_GPU_MEMORY_UTILIZATION,
         "vllm_max_model_len": CSP_VLLM_MAX_MODEL_LEN,
+        "vllm_model": CSP_VLLM_MODEL,
+        "vllm_image": "vllm/vllm-openai:nightly",
         "nim_image": CSP_NIM_IMAGE,
-        "nim_model": NIM_SPARK_MODEL,
-        "nim_tokenizer": NIM_SPARK_TOKENIZER,
+        "nim_model": CSP_NIM_MODEL,
+        "nim_tokenizer": CSP_VLLM_MODEL,
         "nim_model_url": CSP_NIM_MODEL_URL,
         "nim_model_label": "Nemotron Nano 9B v2 A10G",
         "nim_container_env": {
@@ -163,12 +167,22 @@ PROFILES = {
 for profile in PROFILES.values():
     profile.setdefault("block_on_exit", "always")
     profile.setdefault("aws_profile", "default")
+    if not profile["is_csp"]:
+        profile["nim_use_host_ipc"] = True
+        profile["nim_container_env"] = {
+            "NIM_PASSTHROUGH_ARGS": (
+                "--reasoning-parser nemotron_v3 --enable-auto-tool-choice "
+                "--tool-call-parser qwen3_coder --gpu-memory-utilization 0.75 "
+                "--max-model-len 65536 --max-num-seqs 8 "
+                "--default-chat-template-kwargs '{\"enable_thinking\":false}'"
+            ),
+        }
 
 LOCAL_PROVIDER_CONFIGS = {
     "ollama": {
         "inference_provider": "ollama",
         "inference_model": OLLAMA_MODEL,
-        "inference_endpoint_url": "http://host.openshell.internal:11434",
+        "inference_endpoint_url": "http://127.0.0.1:11434",
         "ollama_require_tools": False,
         "direct_target_name": "ollama-direct",
         "direct_aiperf_base_url": "http://127.0.0.1:11434/v1",
@@ -280,7 +294,9 @@ AIPERF_PROFILES = {
         "label": "demo smoke",
         "concurrency": [1],
         "input_tokens": [32],
-        "output_tokens": [16],
+        # Agent requests can emit tool-call JSON before answering. A 16-token
+        # cap can truncate that JSON and make OpenClaw reject the response.
+        "output_tokens": [128],
         "request_count": 1,
         "warmup_requests": 0,
         "timeout_seconds": 300,
@@ -442,6 +458,23 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
         provider_config["hermes_aiperf_model"] = model
         provider_config["aiperf_tokenizer"] = tokenizer
         provider_config["aiperf_tokenizer_models"] = [model]
+        # Ollama's OpenAI endpoint consumes max_tokens, not AIPerf's default
+        # max_completion_tokens. Keep the benchmark output cap effective.
+        provider_config["direct_extra_args"] = ["--use-legacy-max-tokens"]
+        if model == OLLAMA_MODEL:
+            # AIPerf 0.8 can coerce even JSON extra-input strings to null.
+            # Inject the literal string after AIPerf serializes its request.
+            provider_config["direct_request_body_overrides"] = {"reasoning_effort": "none"}
+        return provider_config
+    if provider == "vllm":
+        model = str(profile.get("vllm_model", VLLM_MODEL))
+        provider_config.update(
+            inference_model=model,
+            openclaw_context_window=int(profile.get("vllm_max_model_len", 65536)),
+            hermes_aiperf_model=model,
+            aiperf_tokenizer=model,
+            aiperf_tokenizer_models=[model],
+        )
         return provider_config
     if provider != "nim":
         return provider_config
@@ -450,6 +483,7 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
     model = nim_settings["model"]
     tokenizer = nim_settings["tokenizer"]
     provider_config["inference_model"] = model
+    provider_config["openclaw_context_window"] = 131072 if profile["is_csp"] else 65536
     provider_config["hermes_aiperf_model"] = model
     provider_config["aiperf_tokenizer"] = tokenizer
     provider_config["aiperf_tokenizer_models"] = [
@@ -519,7 +553,8 @@ def render_aiperf_direct_target(provider_config: dict[str, object]) -> str:
     extra_args = provider_config.get("direct_extra_args")
     if extra_args:
         target += "\n        extra_args:\n" + render_string_list([str(arg) for arg in extra_args], 10)
-    request_body_overrides = provider_config.get("request_body_overrides")
+    request_body_overrides = dict(provider_config.get("request_body_overrides") or {})
+    request_body_overrides.update(provider_config.get("direct_request_body_overrides") or {})
     if isinstance(request_body_overrides, dict) and request_body_overrides:
         target += "\n        request_body_overrides:\n" + render_request_body_overrides(request_body_overrides, 10)
     return target
@@ -655,7 +690,7 @@ def render_header(profile: dict[str, object]) -> str:
   block_on_exit: {quote(str(profile["block_on_exit"]))}
   visualizer:
     enabled: true
-    host: "127.0.0.1"
+    host: "0.0.0.0"
     port: {profile["visualizer_port"]}
     theme: "light"
     openclaw_proxy:
@@ -782,6 +817,17 @@ def render_tasks(
     dashboard_port = 18789
     provider_config = provider_config_for_profile(provider, profile)
     ollama_model = str(provider_config_for_profile("ollama", profile)["inference_model"])
+    vllm_model = str(provider_config_for_profile("vllm", profile)["inference_model"])
+    vllm_image = str(profile.get("vllm_image", VLLM_IMAGE))
+    vllm_model_args = '      mamba_ssm_cache_dtype: "float32"'
+    if vllm_model == VLLM_MODEL:
+        vllm_model_args = '''      moe_backend: "marlin"
+      kv_cache_dtype: "fp8"
+      mamba_backend: "flashinfer"
+      mamba_cache_mode: "align"
+      reasoning_parser: "nemotron_v3"
+      default_chat_template_kwargs:
+        enable_thinking: false'''
     vllm_gpu_memory_utilization = float(profile.get("vllm_gpu_memory_utilization", 0.80))
     vllm_max_model_len = int(profile.get("vllm_max_model_len", 65536))
     agent_config = AGENT_CONFIGS[agent]
@@ -851,7 +897,8 @@ def render_tasks(
     user: {user}
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: {repo_ref}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     sandbox_gpu: false
@@ -860,6 +907,9 @@ def render_tasks(
     inference_model: {inference_model}
     inference_endpoint_url: {inference_endpoint_url}{inference_preferred_api_block}{ollama_require_tools_block}
     openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}
+    openclaw_context_window: {provider_config.get("openclaw_context_window", 0)}
+    openclaw_cli_admin_policy: "managed-local-cli"
+    openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
     public_dashboard_forward: false
@@ -869,7 +919,8 @@ def render_tasks(
     user: {user}
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: {repo_ref}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
@@ -901,18 +952,22 @@ def render_tasks(
     hermes_dashboard_port: 9119
     public_dashboard_forward: false
     validation_timeout_seconds: 300
+    reboot_before_validation: false
+    reboot_timeout_seconds: 1800
     keep_dashboard_forward: true
     nemoclaw_credentials_file: ".nemoclaw_env"
 
 {section_comment("destroy-nemoclaw")}  destroy-nemoclaw:
     hostname: {host}
     user: {user}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     dashboard_port: {dashboard_port}
-    remove_install_dir: true
+    remove_install_dir: false
     remove_related_docker_artifacts: true
+    remove_docker_images: false
+    purge_cache: false
     remove_docker_group_membership: false
 
 {section_comment("destroy-nemohermes")}  destroy-nemohermes:
@@ -921,6 +976,7 @@ def render_tasks(
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
+    purge_cache: false
     destroy_command: ""
 
 {section_comment("deploy-ollama")}  deploy-ollama:
@@ -929,7 +985,7 @@ def render_tasks(
     image: "ollama/ollama:latest"
     container_name: "ollama"
     volume_name: "ollama"
-    listen_host: "0.0.0.0"
+    listen_host: "127.0.0.1"
     port: 11434
     preload_models:
       - "{ollama_model}"
@@ -947,14 +1003,14 @@ def render_tasks(
 {section_comment("deploy-vllm")}  deploy-vllm:
     hostname: {host}
     user: {user}
-    image: "{VLLM_IMAGE}"
+    image: "{vllm_image}"
     container_name: "vllm"
     cache_volume_name: "vllm-huggingface"
     listen_host: "0.0.0.0"
     port: 8000
     vllm_args:
-      model: "{VLLM_MODEL}"
-      served_model_name: "{VLLM_MODEL}"
+      model: "{vllm_model}"
+      served_model_name: "{vllm_model}"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: {vllm_gpu_memory_utilization:.2f}
@@ -963,7 +1019,7 @@ def render_tasks(
       max_num_batched_tokens: 4096
       enable_chunked_prefill: true
       enable_prefix_caching: true
-      mamba_ssm_cache_dtype: "float32"
+{vllm_model_args}
       enable_auto_tool_choice: true
       tool_call_parser: "qwen3_coder"
     use_gpus: true
@@ -1075,6 +1131,7 @@ def render_deploy_nemoclaw_step_config(
         f"inference_model: {quote(str(provider_config['inference_model']))}",
         f"inference_endpoint_url: {quote(str(provider_config['inference_endpoint_url']))}",
         f"openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}",
+        f"openclaw_context_window: {provider_config.get('openclaw_context_window', 0)}",
     ]
     if "ollama_require_tools" in provider_config:
         lines.append(f"ollama_require_tools: {str(provider_config['ollama_require_tools']).lower()}")
@@ -1241,10 +1298,11 @@ def render_all_destroy_workflow(
         steps.append("    - name: archive-nemoclaw-run")
         steps.append("    - name: deprovision-nemoclaw-vm")
     else:
+        steps.append("    - name: archive-nemoclaw-run")
         for _provider, (_deploy_runtime, destroy_runtime) in PROVIDER_RUNTIME_TASKS.items():
             steps.append(f"    - name: {destroy_runtime}")
         steps.append(f"    - name: {destroy_task}")
-        steps.append("    - name: archive-nemoclaw-run")
+        steps.append(render_purge_workflow(name, ["archive-nemoclaw-run", *[pair[1] for pair in PROVIDER_RUNTIME_TASKS.values()], destroy_task], agent))
     return "\n".join(steps)
 
 
@@ -1301,21 +1359,25 @@ def render_deep_code_workflow(profile: dict[str, object], provider: str) -> str:
 
 
 def render_deep_code_destroy_workflow(profile: dict[str, object], provider: str) -> str:
-    steps = ["destroy-nemoclaw", "archive-nemoclaw-run"]
+    steps = ["destroy-nemoclaw"]
     if provider_has_runtime(provider):
         _deploy_runtime, destroy_runtime = provider_runtime_tasks(provider)
         steps = [destroy_runtime, *steps]
+    steps.insert(0, "archive-nemoclaw-run")
     workflow_name = provider_deep_code_destroy_workflow_name(provider)
     steps = workflow_steps_for_profile(
         profile,
         workflow_name,
         steps,
     )
-    return "\n".join([
+    rendered = [
         "",
         f"  # {provider.upper()} Nemo Deep Code cleanup workflow",
         render_workflow(workflow_name, steps),
-    ])
+    ]
+    if not profile["is_csp"]:
+        rendered.append(render_purge_workflow(workflow_name, steps, "nemoclaw"))
+    return "\n".join(rendered)
 
 
 def workflow_steps_for_profile(profile: dict[str, object], name: str, steps: list[str]) -> list[str]:
@@ -1333,7 +1395,7 @@ def workflows_for_provider_agent(provider: str, agent: str) -> list[tuple[str, l
     deploy_name = provider_agent_workflow_name(provider, agent)
     destroy_name = provider_agent_destroy_workflow_name(provider, agent)
     deploy_steps = []
-    destroy_steps = []
+    destroy_steps = ["archive-nemoclaw-run"]
     if provider_has_runtime(provider):
         deploy_runtime, destroy_runtime = provider_runtime_tasks(provider)
         deploy_steps.append(deploy_runtime)
@@ -1346,10 +1408,7 @@ def workflows_for_provider_agent(provider: str, agent: str) -> list[tuple[str, l
         "aiperf",
         "archive-nemoclaw-run",
     ])
-    destroy_steps.extend([
-        str(agent_config["destroy_task"]),
-        "archive-nemoclaw-run",
-    ])
+    destroy_steps.append(str(agent_config["destroy_task"]))
     return [(deploy_name, deploy_steps), (destroy_name, destroy_steps)]
 
 
@@ -1385,11 +1444,25 @@ def provider_deep_code_destroy_workflow_name(provider: str) -> str:
     return f"destroy-nemo-deep-code-with-{provider}"
 
 
+def render_purge_workflow(destroy_name: str, steps: list[str], agent: str) -> str:
+    """An explicit purge of agent assets; provider model volumes stay opt-in."""
+    name = "purge" if destroy_name == "destroy" else destroy_name.replace("destroy-", "purge-", 1)
+    lines = ["", f"  {name}:"]
+    for step in steps:
+        lines.append(f"    - name: {step}")
+        if step == AGENT_CONFIGS[agent]["destroy_task"]:
+            lines.extend(["      config:", "        purge_cache: true"])
+    return "\n".join(lines)
+
+
 def render_workflows(profile: dict[str, object], provider: str, agent: str) -> str:
     rendered = ["workflows:"]
     rendered.append(f"  # {provider.upper()} {agent} workflows")
     workflows = workflows_for_provider_agent(provider, agent)
     rendered.extend(render_workflow(name, workflow_steps_for_profile(profile, name, steps)) for name, steps in workflows)
+    if not profile["is_csp"]:
+        destroy_name, destroy_steps = workflows[1]
+        rendered.append(render_purge_workflow(destroy_name, destroy_steps, agent))
     if agent == "nemoclaw":
         rendered.append(render_deep_code_workflow(profile, provider))
         rendered.append(render_deep_code_destroy_workflow(profile, provider))
@@ -1473,7 +1546,7 @@ set -euo pipefail
 umask 077
 
 # Sourced by dry-run snapshot generation and user-invoked deploy/destroy workflows.
-WORKSPACE=${1:-ci/workspaces/nemoclaw_scheduled}
+WORKSPACE=${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
 
 mkdir -p "${WORKSPACE}"
 chmod 700 "${WORKSPACE}"
@@ -1558,7 +1631,7 @@ run_dante {config_file} {workflow}{resume_arg}
 ```"""
 
 
-def render_dante_runner_helper(*, workspace_name: str, container_name: str, include_aws_config: bool) -> str:
+def render_dante_runner_helper(*, workspace_name: str, container_name: str, include_aws_config: bool, visualizer_port: int) -> str:
     aws_config_mount = ""
     iac_mount = ""
     repo_export = ""
@@ -1575,9 +1648,8 @@ def render_dante_runner_helper(*, workspace_name: str, container_name: str, incl
     return f"""## Manual Run Helper
 
 Source this helper in the shell where you run manual workflows. Keep one active
-DANTE container per workspace name. `DANTE_GLOBAL_BLOCKONEXIT=never` is set on
-every run; keep the visualizer and report browser available with a separate
-persistent `dante visualize` container after the workflow finishes.
+DANTE container per workspace name. The workspace keeps Dante running after
+execution so its Visualizer and reports remain available on the published port.
 
 ```bash
 export WORKSPACE="$HOME/{workspace_name}"
@@ -1597,8 +1669,7 @@ run_dante_exec () {{
 {repo_check}  mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \\
     --name {container_name} \\
-    --network=host \\
-    -e DANTE_GLOBAL_BLOCKONEXIT=never \\
+    --publish 127.0.0.1:{visualizer_port}:{visualizer_port} \\
 {aws_config_mount}{iac_mount}    --mount type=bind,source="$WORKSPACE",target=/workspace \\
     --env-file "$WORKSPACE/.env" \\
     --env-file "$WORKSPACE/.nemoclaw_env" \\
@@ -1681,6 +1752,11 @@ normal deploy, validate, `agent-eval`, AIPerf, and archive flow, but use the
 demo configs with a smoke-sized AIPerf profile instead of the full comparison
 profile. DeepCode demos use the same provider-specific demo NemoClaw configs,
 but run `validate-nemo-deep-code` instead of `agent-eval` and AIPerf.
+
+Every archive step automatically generates `analysis/perf-summary.html` and
+`analysis/perf-summary.json` for the Visualizer, retaining separate provider
+passes. No AI agent or extra reporting command is required. The report records
+archive-time state; consult `engine/report.json` for final cleanup outcomes.
 
 Provider-specific demo configs are generated for Ollama, vLLM, and NIM. The
 older `dante-demo-nemoclaw.yaml` and `dante-demo-nemohermes.yaml` filenames
@@ -1790,6 +1866,7 @@ def render_readme(profile_name: str, profile: dict[str, object], aiperf_profile_
     aiperf_profile_label = str(AIPERF_PROFILES[aiperf_profile_name]["label"])
     nim_settings = nim_profile_settings(profile)
     ollama_model = str(provider_config_for_profile("ollama", profile)["inference_model"])
+    vllm_model = str(provider_config_for_profile("vllm", profile)["inference_model"])
     nim_env = nim_container_env(profile)
     nim_env_note = ""
     if nim_env:
@@ -1840,6 +1917,24 @@ successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=True, resume=True)}
 
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
+
 Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
 <task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
 than once. The selected task reruns from its beginning and must be idempotent.
@@ -1853,10 +1948,21 @@ runtime conflicts, and ends by deprovisioning the EC2 VM:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=True)}
 
-To resume the latest interrupted all-provider OpenClaw/NemoClaw run, use the
-same command with `--resume`:
+To retry the recorded task in the latest interrupted all-provider
+OpenClaw/NemoClaw run, use `--resume` only after restoring the required local
+tunnels in the replacement runner's network namespace:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=True, resume=True)}
+
+To have Dante recreate the forwards instead, use:
+
+```bash
+run_dante dante-all-nemoclaw.yaml deploy-nemoclaw-all \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This rewinds to the initial connect task and reruns **all subsequent provider
+passes**, including providers that previously succeeded.
 
 If an all-provider OpenClaw run is interrupted and the CSP VM should be
 archived and deprovisioned, run:
@@ -1959,6 +2065,24 @@ successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=False, resume=True)}
 
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
+
 Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
 <task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
 than once. The selected task reruns from its beginning and must be idempotent.
@@ -1971,10 +2095,21 @@ state between passes, and leaves the Spark VM intact:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=False)}
 
-To resume the latest interrupted all-provider OpenClaw/NemoClaw run, use the
-same command with `--resume`:
+To retry the recorded task in the latest interrupted all-provider
+OpenClaw/NemoClaw run, use `--resume` only after restoring the required local
+tunnels in the replacement runner's network namespace:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=False, resume=True)}
+
+To have Dante recreate the forwards instead, use:
+
+```bash
+run_dante dante-all-nemoclaw.yaml deploy-nemoclaw-all \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This rewinds to the initial connect task and reruns **all subsequent provider
+passes**, including providers that previously succeeded.
 
 If an all-provider OpenClaw run is interrupted and cleanup is needed, run:
 
@@ -2012,12 +2147,28 @@ root can return HTTP 404 and is not a browser UI.
 
 Target: {target}
 
+AIPerf image: `{profile["aiperf_image"]}` (default release 0.13.0).
+
 Container name: `{container_name}`. Use this same name for NemoClaw/OpenClaw,
 NemoHermes, custom task sequences, and destroy workflows in this workspace.
 
 This workspace is generated by
 `src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py`.
 {secrets_note}
+
+Destroy archives evidence first and removes deployment state, credentials and pairing.
+On Spark, it keeps provider model volumes, agent images, a cleaned Git checkout and
+installer downloads under `/var/cache/dante/nemoclaw`. Use the matching `purge-` workflow
+instead of `destroy-` to also delete agent images, checkout and installer downloads.
+Purge does not remove provider model volumes or prune shared BuildKit caches. CSP destroy
+deprovisions the VM, including its caches. Redeploy still checks for updates and runs
+upstream security checks; caching does not imply offline operation.
+
+NemoClaw source: `NVIDIA/NemoClaw`, ref `{profile["nemoclaw_repo_ref"]}`. Each
+deploy checks out that ref again and installs from the selected source checkout.
+The resolved commit is printed in the deploy log and saved as
+`NEMOCLAW_SOURCE_REVISION` in the remote state directory
+(`~/.dante/nemoclaw/deploy.env` by default).
 
 ## Reproduce This Workspace
 
@@ -2086,6 +2237,7 @@ bash "$HOME/nemoclaw_workspace_csp/credentials.sh" "$HOME/nemoclaw_workspace_csp
 
 ## Runtime Defaults
 
+- Generated OpenClaw deployments set `openclaw_cli_admin_policy: "managed-local-cli"`. Running this configuration authorizes the required `operator.admin` grant for the verified primary CLI identity inside the managed sandbox, including a fresh identity after destroy. DANTE matches the device ID and public key, approves only the exact native request, and records the decision without credentials. Browser, unrelated-device, and unexpected-scope requests are excluded. Set the policy to `manual` for operator-reviewed grants.
 - Provider configs are split by runtime and agent. Use
   `dante-ollama-nemoclaw.yaml`, `dante-vllm-nemoclaw.yaml`, and
   `dante-nim-nemoclaw.yaml` for OpenClaw/NemoClaw runs; use
@@ -2096,8 +2248,8 @@ bash "$HOME/nemoclaw_workspace_csp/credentials.sh" "$HOME/nemoclaw_workspace_csp
   `dante-all-nemoclaw.yaml` for the continuous OpenClaw all-provider workflow
   and `dante-all-nemohermes.yaml` for the continuous Hermes all-provider
   workflow.
-- Ollama: `{ollama_model}` on `http://host.openshell.internal:11434` for NemoClaw/OpenClaw and `http://127.0.0.1:11434` for host-side checks ({OLLAMA_MODEL_URL})
-- vLLM: `{VLLM_MODEL}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks ({VLLM_MODEL_URL}). Generated vLLM configs use a Spark-sized Nemotron Nano model so demo workflows can complete without overloading the host.
+- Ollama: `{ollama_model}` on host loopback `http://127.0.0.1:11434`; NemoClaw owns authenticated sandbox proxy access (https://ollama.com/library/{ollama_model.split(":")[0]})
+- vLLM: `{vllm_model}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks (https://huggingface.co/{vllm_model}). Spark uses Nemotron 3.5 Lightning with the published ARM64 vLLM recipe; the 24 GB A10G CSP profile retains its smaller model. Spark vLLM/NIM defaults disable thinking in the chat template so short smoke requests have a visible answer; callers may explicitly enable thinking with an adequate output budget.
 - The `deploy-nim` task intentionally has no built-in image or model default. Every NIM workspace YAML must set both `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name`; keep `nim_served_model_name`, agent inference models, and AIPerf targets aligned with that selection. This generator owns those profile-specific values.
 - NIM: `{nim_settings["model"]}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks; generated NIM configs set `nim_served_model_name: "{nim_settings["model"]}"` so NIM exposes the same model alias used by OpenClaw and AIPerf ({nim_settings["model_url"]})
 - Hosted NVIDIA: `{NIM_ULTRA_MODEL}` through `{NVIDIA_HOSTED_BASE_URL}` with `NVIDIA_API_KEY`
@@ -2125,7 +2277,7 @@ commands below:
 docker build --progress=plain -t dante-local-run -f Dockerfile.dante .
 ```
 
-{render_dante_runner_helper(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
+{render_dante_runner_helper(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]), visualizer_port=int(profile["visualizer_port"]))}
 {render_demo_workflows_section(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
 {render_hosted_workflows_section(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
 {run_notes}

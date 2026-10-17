@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
@@ -185,6 +186,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 	}
 
+	if remoteExtracted {
+		if err := t.applyDeploymentProvenance(bundleDir, manifest); err != nil {
+			warnings = append(warnings, err.Error())
+			log.Warn("Could not resolve archived deployment provenance", "error", err)
+		}
+		if err := writeJSON(filepath.Join(bundleDir, "manifest.json"), manifest); err != nil {
+			return r, err
+		}
+	}
+
 	if err := writeRuntimeSummary(bundleDir); err != nil {
 		warnings = append(warnings, err.Error())
 		log.Warn("Failed to write derived runtime summary", "error", err)
@@ -213,6 +224,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Redaction:           boolValue(t.conf.RedactSecrets, true),
 	})); err != nil {
 		return r, err
+	}
+	if err := RegenerateAnalysis(bundleDir); err != nil {
+		return r, fmt.Errorf("generate deterministic NemoClaw analysis: %w", err)
 	}
 
 	result := &types.Result{
@@ -325,6 +339,48 @@ func (t Task) buildManifest(r tasks.WorkflowResults, runID, bundleDir string, ex
 	return manifest
 }
 
+// Deployment metrics capture the resolved configuration of this provider pass,
+// unlike workflow defaults or accumulated results from earlier provider passes.
+func (t Task) applyDeploymentProvenance(bundleDir string, manifest map[string]any) error {
+	agent := stringMapValue(manifest, "agent")
+	metricsName := "deploy-nemoclaw-metrics.json"
+	if agent == "nemohermes" {
+		metricsName = "deploy-nemohermes-metrics.json"
+	} else if agent != "openclaw" {
+		return nil
+	}
+	relative := filepath.Join("deploy", metricsName)
+	metrics, err := readOptionalLocalJSONMap(filepath.Join(bundleDir, relative))
+	if err != nil {
+		return err
+	}
+	if stringMapValue(metrics, "status") != "success" {
+		return nil
+	}
+	if name := stringMapValue(mapValue(metrics, "sandbox"), "name"); name != "" && name != stringMapValue(manifest, "sandbox_name") {
+		return fmt.Errorf("archived deployment sandbox %q does not match this archive", name)
+	}
+	inference := mapValue(metrics, "inference")
+	provider := stringMapValue(inference, "selected_provider")
+	model := stringMapValue(inference, "model")
+	if provider == "" || model == "" {
+		return nil
+	}
+	manifest["inference_provenance"] = map[string]any{
+		"provider": provider,
+		"model":    model,
+		"source":   filepath.ToSlash(relative),
+		"status":   "success",
+	}
+	if strings.TrimSpace(t.conf.Backend) == "" {
+		manifest["backend"] = provider
+	}
+	if strings.TrimSpace(t.conf.Model) == "" {
+		manifest["model"] = model
+	}
+	return nil
+}
+
 func (t Task) buildTimeline(r tasks.WorkflowResults, exportedStats []byte) []timelineEvent {
 	events := make([]timelineEvent, 0)
 	lifecycle := lifecycleOccurrencesByTask(exportedStats)
@@ -363,7 +419,7 @@ func (t Task) buildTimeline(r tasks.WorkflowResults, exportedStats []byte) []tim
 			continue
 		}
 		status := "configured"
-		if taskResultPresent(name, r) {
+		if occurrenceIndexes[name] == 1 && taskResultPresent(name, r) {
 			status = "completed"
 		}
 		if name == TaskName {
@@ -465,6 +521,7 @@ func (t Task) buildRemoteArchiveScript(r tasks.WorkflowResults) string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(sandbox.LookupScript)
 	script.WriteString("STATE_DIR_RAW=" + shellQuote(t.conf.StateDir) + "\n")
 	script.WriteString("AIPERF_ARTIFACT_DIR_RAW=" + shellQuote(t.conf.AIPerfArtifactDir) + "\n")
 	script.WriteString("SANDBOX_NAME=" + shellQuote(sandboxName) + "\n")
@@ -472,6 +529,7 @@ func (t Task) buildRemoteArchiveScript(r tasks.WorkflowResults) string {
 	script.WriteString("INCLUDE_DOCKER_LOGS=" + includeDockerLogs + "\n")
 	script.WriteString(fmt.Sprintf("MAX_AIPERF_ARTIFACT_MB=%d\n", maxAIPerfMB))
 	script.WriteString("CONTAINER_NAMES=(" + containerArray + ")\n")
+	script.WriteString("ARCHIVE_AGENT=" + shellQuote(t.agent(r)) + "\n")
 	script.WriteString(fmt.Sprintf("BEGIN_MARKER=%s\n", shellQuote(archiveBeginMarker)))
 	script.WriteString(fmt.Sprintf("END_MARKER=%s\n", shellQuote(archiveEndMarker)))
 	script.WriteString(`
@@ -620,9 +678,9 @@ capture_openclaw_gateway_artifacts() {
   fi
 
   local container_id
-  container_id="$(docker_cmd ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id_with_docker "$sandbox_name" docker_cmd 2>"$ARCHIVE_ROOT/telemetry/sandbox-discovery.stderr" || true)"
   if [ -z "$container_id" ]; then
-    warn "skipped OpenClaw gateway log capture because no running OpenShell sandbox container matched openshell-${sandbox_name}-"
+    warn "skipped OpenClaw gateway log capture because no unique running OpenShell sandbox matched ${sandbox_name}; see telemetry/sandbox-discovery.stderr"
     capture_cmd runtime/openclaw/sandbox-containers.txt docker_cmd ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Image}}'
     return
   fi
@@ -634,13 +692,49 @@ capture_openclaw_gateway_artifacts() {
   capture_cmd runtime/openclaw/processes.txt docker_cmd exec "$container_id" sh -c 'ps -ef | grep -E "[o]penclaw|[g]ateway" || true'
   capture_cmd runtime/openclaw/gateway-pid.txt docker_cmd exec "$container_id" sh -c 'cat /tmp/gateway.pid 2>/dev/null || true'
 
-  if ! docker_cmd exec "$container_id" sh -c 'test -f /tmp/gateway.log' >/dev/null 2>&1; then
-    warn "OpenClaw gateway log /tmp/gateway.log was not present in sandbox ${sandbox_name}"
-    return
+  local log_path log_name captured=false
+  # Current native startup still writes /tmp/gateway.log and mirrors it into
+  # the persistent state volume. Preserve both current and pre-restart history.
+  for log_path in /tmp/gateway.log /sandbox/.openclaw/logs/gateway-persistent.log; do
+    if ! docker_cmd exec "$container_id" test -f "$log_path" >/dev/null 2>&1; then
+      continue
+    fi
+    log_name="${log_path##*/}"
+    if docker_cmd exec "$container_id" cat "$log_path" >"$ARCHIVE_ROOT/runtime/openclaw/$log_name" 2>"$ARCHIVE_ROOT/runtime/openclaw/${log_name}-capture.stderr"; then
+      captured=true
+    else
+      warn "failed to copy OpenClaw gateway log ${log_path} from sandbox ${sandbox_name}"
+    fi
+  done
+  if [ "$captured" != true ]; then
+    warn "no readable OpenClaw gateway logs were present in sandbox ${sandbox_name}"
   fi
-  if ! docker_cmd exec "$container_id" sh -c 'cat /tmp/gateway.log' >"$ARCHIVE_ROOT/runtime/openclaw/gateway.log" 2>"$ARCHIVE_ROOT/runtime/openclaw/gateway-log-capture.stderr"; then
-    warn "failed to copy OpenClaw gateway log from sandbox ${sandbox_name}"
-  fi
+}
+
+selected_runtime_container() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$STATE_DIR" "$ARCHIVE_AGENT" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+state = Path(sys.argv[1])
+agent = sys.argv[2]
+metric_file = {"openclaw": "deploy-nemoclaw-metrics.json", "nemohermes": "deploy-nemohermes-metrics.json"}.get(agent)
+if not metric_file:
+    raise SystemExit(0)
+try:
+    metrics = json.loads((state / metric_file).read_text())
+    provider = metrics.get("inference", {}).get("selected_provider")
+    if provider not in {"ollama", "vllm", "nim"}:
+        raise SystemExit(0)
+    name = (state / provider / "container-name").read_text().strip()
+except (OSError, ValueError, AttributeError):
+    raise SystemExit(0)
+if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+    print(name)
+PY
 }
 
 STATE_DIR="$(expand_path "$STATE_DIR_RAW" "$HOME/.dante/nemoclaw")"
@@ -667,6 +761,17 @@ capture_json_lines_array runtime/docker-ps.json docker_cmd ps -a --no-trunc --fo
 capture_cmd runtime/docker-images.txt docker_cmd images --digests
 capture_cmd runtime/docker-volumes.txt docker_cmd volume ls
 capture_openclaw_gateway_artifacts "$SANDBOX_NAME"
+
+# A resumed workflow may use an existing provider without a deploy-runtime
+# result. Recover only that selected provider's task-owned container name.
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  found=false
+  for existing in "${CONTAINER_NAMES[@]}"; do
+    [ "$existing" != "$name" ] || found=true
+  done
+  [ "$found" = true ] || CONTAINER_NAMES+=("$name")
+done < <(selected_runtime_container)
 
 for name in "${CONTAINER_NAMES[@]}"; do
   [ -n "$name" ] || continue
@@ -800,22 +905,17 @@ func (t Task) model(r tasks.WorkflowResults) string {
 	if strings.TrimSpace(t.conf.Model) != "" {
 		return strings.TrimSpace(t.conf.Model)
 	}
-	if r.DeployNim != nil && strings.TrimSpace(r.DeployNim.ModelName) != "" {
+	backend := t.backend(r)
+	if backend == "nim" && r.DeployNim != nil && strings.TrimSpace(r.DeployNim.ModelName) != "" {
 		return r.DeployNim.ModelName
 	}
-	if r.DeployVllm != nil {
+	if backend == "vllm" && r.DeployVllm != nil {
 		if value := stringMapValue(r.DeployVllm.VLLMArgs, "model"); value != "" {
 			return value
 		}
 	}
-	if r.DeployOllama != nil && len(r.DeployOllama.PreloadModels) > 0 {
+	if backend == "ollama" && r.DeployOllama != nil && len(r.DeployOllama.PreloadModels) > 0 {
 		return r.DeployOllama.PreloadModels[0]
-	}
-	if r.DeployNemoclaw != nil && strings.TrimSpace(t.workflowConf.Tasks.DeployNemoclaw.InferenceModel) != "" {
-		return strings.TrimSpace(t.workflowConf.Tasks.DeployNemoclaw.InferenceModel)
-	}
-	if r.DeployNemohermes != nil && strings.TrimSpace(t.workflowConf.Tasks.DeployNemohermes.InferenceModel) != "" {
-		return strings.TrimSpace(t.workflowConf.Tasks.DeployNemohermes.InferenceModel)
 	}
 	return ""
 }
@@ -1384,7 +1484,7 @@ func writeAIPerfAnalysis(bundleDir string, manifest map[string]any) error {
 		return nil
 	}
 
-	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	createdAt := stringMapValue(manifest, "created_at")
 	runID := stringMapValue(manifest, "run_id")
 	label := nemoClawAnalysisLabel(manifest)
 	title := fmt.Sprintf("%s NemoClaw Perf Analysis", label)
@@ -1522,7 +1622,9 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 		}
 		status := stringMapValue(run, "status")
 		if status == "" {
-			if intMapValue(run, "exit_code") == 0 {
+			if run["exit_code"] == nil {
+				status = "unknown"
+			} else if intMapValue(run, "exit_code") == 0 {
 				status = "success"
 			} else {
 				status = "failed"
@@ -1555,7 +1657,7 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 			"input_tokens_mean":      run["input_tokens_mean"],
 			"output_tokens_mean":     run["output_tokens_mean"],
 		}))
-		seenTargets[target] = true
+		seenTargets[stringMapValue(run, "provider")+"|"+target] = true
 	}
 
 	for _, item := range anySlice(metrics["targets"]) {
@@ -1564,7 +1666,7 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 			continue
 		}
 		name := stringMapValue(target, "name")
-		if name == "" || seenTargets[name] {
+		if name == "" || seenTargets[stringMapValue(target, "provider")+"|"+name] {
 			continue
 		}
 		rows = append(rows, compactMap(map[string]any{
@@ -1712,7 +1814,7 @@ func writeNemoDeepCodeAnalysis(bundleDir string, manifest map[string]any) error 
 		return err
 	}
 
-	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	createdAt := stringMapValue(manifest, "created_at")
 	runID := stringMapValue(manifest, "run_id")
 	label := nemoDeepCodeAnalysisLabel(manifest)
 	title := fmt.Sprintf("%s Nemo Deep Code Perf Analysis", label)
@@ -2075,9 +2177,9 @@ func boolMapValue(values map[string]any, key string) bool {
 
 func statusClass(status string) string {
 	switch strings.ToLower(status) {
-	case "success", "ok", "passed":
+	case "success", "ok", "passed", "valid":
 		return "success"
-	case "warning", "not run":
+	case "warning", "not run", "limited", "unknown":
 		return "warning"
 	default:
 		return "failed"

@@ -18,17 +18,18 @@ type Result struct {
 // Config contains the controls for deploying NemoHermes on an SSH-reachable
 // host.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
+	BootRecovery *bool `yaml:"boot_recovery" default:"true" helptext:"Enable DANTE systemd boot recovery using the native NemoClaw sandbox start command; requires Linux systemd"`
+	Skip         *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
 
 	Hostname     string `yaml:"hostname" helptext:"Hostname or IP address of the NemoClaw host to configure"`
 	User         string `yaml:"user" helptext:"SSH username used to connect to the NemoClaw host"`
 	SudoPassword string `yaml:"sudo_password" envalias:"NEMOCLAW_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password override for the NemoClaw host. If omitted, the task falls back to ssh.password"`
 
 	RepoURL                 string `yaml:"repo_url" default:"https://github.com/NVIDIA/NemoClaw.git" helptext:"Git URL used to clone NemoClaw onto the remote host before onboarding the Hermes agent"`
-	NemoclawRepoRef         string `yaml:"nemoclaw_repo_ref" default:"latest" helptext:"Git branch, tag, or commit to checkout after cloning NemoClaw"`
+	NemoclawRepoRef         string `yaml:"nemoclaw_repo_ref" default:"main" helptext:"Git branch, tag, or commit to checkout after cloning NemoClaw"`
 	NemoclawCredentialsFile string `yaml:"nemoclaw_credentials_file" path:"true" helptext:"Optional path to a workspace-local env file containing provider credentials that Dante writes to both ~/.nemoclaw/credentials.json and ~/.openclaw/credentials.json on the remote host before install.sh runs"`
 
-	InstallDir     string `yaml:"install_dir" default:"/tmp/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante recreates this directory on each deploy run"`
+	InstallDir     string `yaml:"install_dir" default:"/var/lib/dante/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante refreshes tracked source on each deploy while preserving installed build artifacts until upstream rebuilds them"`
 	StateDir       string `yaml:"state_dir" default:"~/.dante/nemoclaw" helptext:"Remote directory used to store task-managed NemoHermes state and metrics"`
 	SandboxName    string `yaml:"sandbox_name" helptext:"NemoHermes/NemoClaw sandbox name. If omitted, Dante uses a preceding deploy-nemoclaw result when available, otherwise nemoclaw"`
 	DeploymentName string `yaml:"deployment_name" default:"nemohermes" helptext:"Logical NemoHermes deployment name passed to the default CLI forms"`

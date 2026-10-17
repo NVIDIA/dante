@@ -19,6 +19,53 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestChatSmokeUsesConfiguredTimeoutForBothTransports(t *testing.T) {
+	task := Task{conf: types.Config{ValidationTimeoutSeconds: 237}}
+	script := task.buildValidateScript()
+	timeoutStart := strings.Index(script, "VALIDATION_TIMEOUT_SECONDS=")
+	assert.Assert(t, timeoutStart >= 0)
+	timeoutLine := strings.SplitN(script[timeoutStart:], "\n", 2)[0]
+	functionStart := strings.Index(script, "sandbox_curl_chat() {")
+	assert.Assert(t, functionStart >= 0)
+	functionEnd := strings.Index(script[functionStart:], "\n}\n")
+	assert.Assert(t, functionEnd > 0)
+	sandboxFunction := script[functionStart : functionStart+functionEnd+3]
+	hostStart := strings.Index(script, `candidate_response="$(curl --max-time`)
+	assert.Assert(t, hostStart >= 0)
+	hostEnd := strings.Index(script[hostStart:], `2>&1 || true)"`)
+	assert.Assert(t, hostEnd > 0)
+	hostCommand := script[hostStart : hostStart+hostEnd+len(`2>&1 || true)"`)]
+
+	for _, transport := range []string{"host-forward", "sandbox-local"} {
+		t.Run(transport, func(t *testing.T) {
+			root := t.TempDir()
+			argsPath := filepath.Join(root, "curl-args.txt")
+			assert.NilError(t, os.WriteFile(filepath.Join(root, "curl"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CURL_ARGS_FILE\"\nprintf 'OPENCLAW_OK\\n'\n"), 0755))
+			setup := "set -eu\n" + timeoutLine + `
+SANDBOX_NAME=nemoclaw
+openclaw_token=fixture-token
+candidate_url=http://127.0.0.1:18789/v1/chat/completions
+sandbox_container_id() { printf 'fixture-container\n'; }
+sandbox_network_exec() { shift; "$@"; }
+`
+			command := hostCommand
+			if transport == "sandbox-local" {
+				command = sandboxFunction + "\nsandbox_curl_chat /v1/chat/completions"
+			}
+			cmd := exec.Command("bash", "-c", setup+command)
+			cmd.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			args, err := os.ReadFile(argsPath)
+			assert.NilError(t, err)
+			assert.Assert(t, strings.HasPrefix(string(args), "--max-time\n237\n-fsS\n"), string(args))
+			assert.Assert(t, strings.Contains(string(args), "http://127.0.0.1:18789/v1/chat/completions\n"))
+			assert.Assert(t, strings.Contains(string(args), `"max_tokens":8`))
+			assert.Assert(t, strings.Contains(string(args), `"reasoning_effort":"none"`))
+		})
+	}
+}
+
 func TestTask_GetName(t *testing.T) {
 	task := Task{}
 	assert.Equal(t, task.GetName(), TaskName)
@@ -71,12 +118,11 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		"openclaw_api_route_status_ok()",
 		"openclaw_api_route_probe()",
 		"openclaw_api_route_summary()",
-		"/v1/models is not ready",
-		"sandbox-local OpenClaw gateway answered HTTP and JSON /v1/models",
+		"OpenClaw gateway already answers the JSON API",
 		"OpenShell CLI resolved via $OPENSHELL_CLI_MODE path: $OPENSHELL_CLI_BIN",
 		"trying Docker-based sandbox validation",
 		"sandbox '$SANDBOX_NAME' was not found through OpenShell or Docker after deploy",
-		"docker exec -d -u sandbox -e HOME=/sandbox -w /sandbox \"$container_id\"",
+		"openclaw gateway restart --safe --skip-deferral --json",
 		"start_docker_dashboard_proxy()",
 		"start_openshell_dashboard_forward()",
 		"start_container_dashboard_bridge()",
@@ -92,7 +138,7 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		"sandbox_curl_get()",
 		"write_openai_chat_probe()",
 		`"model":"openclaw/default"`,
-		`curl --max-time 30 -fsS`,
+		`curl --max-time "$VALIDATION_TIMEOUT_SECONDS" -fsS`,
 		`"max_tokens":8`,
 		`"reasoning_effort":"none"`,
 		"resolve_direct_backend_base_url()",
@@ -129,7 +175,7 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		})
 	}
 
-	unexpectedFragments := []string{"sudo_cmd openshell"}
+	unexpectedFragments := []string{"kill \"$gateway_pid\"", "exec openclaw gateway run"}
 	for index, fragment := range unexpectedFragments {
 		fragment := fragment
 		t.Run(fmt.Sprintf("omits_%02d", index), func(t *testing.T) {
@@ -354,4 +400,60 @@ func TestDashboardURLsForHermesUseAPIBaseWithoutVisualizerProxy(t *testing.T) {
 
 	assert.Equal(t, dashboardURL, "http://127.0.0.1:18789/")
 	assert.Equal(t, dashboardLinkURL, "http://127.0.0.1:18789/")
+}
+
+func TestReadinessUsesOpenShellPhaseRatherThanRunningContainer(t *testing.T) {
+	script := (Task{}).buildValidateScript()
+	start := strings.Index(script, "ready=0\n")
+	end := strings.Index(script[start:], `log_detail "sandbox '$SANDBOX_NAME' is Ready"`)
+	check := script[start : start+end]
+	for _, phase := range []string{"Ready", "Error"} {
+		t.Run(phase, func(t *testing.T) {
+			mock := `set -eu
+SANDBOX_NAME=nemoclaw
+VALIDATION_TIMEOUT_SECONDS=1
+OPENSHELL_CLI_MODE=sudo
+openshell_has_sandbox=true
+openshell_cmd() { printf '\033[2mPhase:\033[0m \033[32m%s\033[0m\n' "$1_PHASE"; }
+sandbox_container_id() { echo container; }
+docker_sandbox_running() { return 0; }
+log_detail() { :; }
+sleep() { :; }
+fail_validation() { exit 1; }
+`
+			mock = strings.ReplaceAll(mock, "$1_PHASE", phase)
+			output, err := exec.Command("bash", "-c", mock+check).CombinedOutput()
+			if phase == "Ready" {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+		})
+	}
+}
+
+func TestNativeForwardUsesRecoveryWithoutReplacingListener(t *testing.T) {
+	script := (Task{}).buildValidateScript()
+	start := strings.Index(script, "start_dashboard_forward() {")
+	end := strings.Index(script[start:], "\nstart_openclaw_gateway_in_sandbox()")
+	function := script[start : start+end]
+	for _, status := range []string{"0", "1"} {
+		t.Run(status, func(t *testing.T) {
+			mock := `set -eu
+sandbox_container_id() { echo container; }
+sudo_cmd() { echo openshell; }
+resolve_nemoclaw_cli() { return 0; }
+nemoclaw_cmd() { [ "$*" = "sandbox recover nemoclaw" ] || exit 98; return ` + status + `; }
+probe_dashboard_forward() { return 0; }
+stop_dashboard_forward() { exit 99; }
+`
+			cmd := exec.Command("bash", "-c", mock+function+"\nstart_dashboard_forward 127.0.0.1:18789 nemoclaw 18789\n[ \"$dashboard_forward_method\" = native-openshell-forward ]")
+			output, err := cmd.CombinedOutput()
+			if status == "0" {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+		})
+	}
 }

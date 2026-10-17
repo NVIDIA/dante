@@ -4,14 +4,32 @@
 package aiperf
 
 import (
+	"context"
 	"encoding/base64"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/aiperf/types"
 	"gotest.tools/v3/assert"
 )
+
+func TestHeaderProxyForwardsSSEBeforeUpstreamCompletes(t *testing.T) {
+	script := (&Task{}).buildBenchmarkScript()
+	parts := strings.SplitN(script, "python3 - <<'PY'\n", 2)
+	assert.Equal(t, len(parts), 2)
+	python := strings.SplitN(parts[1], "\nPY\n", 2)[0]
+	path := filepath.Join(t.TempDir(), "benchmark.py")
+	assert.NilError(t, os.WriteFile(path, []byte(python), 0600))
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "python3", "testdata/header_proxy_streaming.py", path).CombinedOutput()
+	assert.NilError(t, err, string(output))
+}
 
 func TestTask_GetName(t *testing.T) {
 	task := Task{}
@@ -48,7 +66,7 @@ func TestApplySSHDefaultsAndStaticDefaults(t *testing.T) {
 	assert.Equal(t, task.conf.StateDir, "~/.dante/nemoclaw")
 	assert.Equal(t, task.conf.ArtifactDir, "~/.dante/nemoclaw/aiperf/artifacts")
 	assert.Equal(t, task.conf.Runner, "docker")
-	assert.Equal(t, task.conf.ContainerImage, "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0")
+	assert.Equal(t, task.conf.ContainerImage, "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0")
 	assert.Equal(t, *task.conf.PullContainerImage, true)
 	assert.Equal(t, *task.conf.ContainerUseGPUs, true)
 	assert.Equal(t, task.conf.AIPerfBinary, "aiperf")

@@ -4,7 +4,9 @@
 package destroy_nemoclaw
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,7 +131,7 @@ func TestApplySSHDefaults(t *testing.T) {
 	assert.Equal(t, task.conf.Hostname, "spark-host")
 	assert.Equal(t, task.conf.User, "spark-user")
 	assert.Equal(t, task.conf.SudoPassword, "")
-	assert.Equal(t, task.conf.InstallDir, "/tmp/nemoclaw")
+	assert.Equal(t, task.conf.InstallDir, "/var/lib/dante/nemoclaw")
 	assert.Equal(t, task.conf.StateDir, "~/.dante/nemoclaw")
 }
 
@@ -175,9 +177,9 @@ func TestResolveHostnameFallsBackToProvisionPublicIP(t *testing.T) {
 }
 
 func TestNormalizeRemoteInstallDir(t *testing.T) {
-	assert.Equal(t, normalizeRemoteInstallDir(""), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/tmp/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir(""), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/var/lib/dante/nemoclaw")
 }
 
 func TestNormalizeRemoteStateDir(t *testing.T) {
@@ -192,7 +194,7 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 			Hostname:                     "spark-host",
 			User:                         "spark-user",
 			SudoPassword:                 "secret",
-			InstallDir:                   "/tmp/nemoclaw",
+			InstallDir:                   "/var/lib/dante/nemoclaw",
 			StateDir:                     "~/.dante/nemoclaw",
 			SandboxName:                  "nemoclaw",
 			DashboardPort:                18789,
@@ -205,7 +207,7 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 	script := task.buildDestroyScript()
 
 	assert.Assert(t, strings.Contains(script, "log_step \"Stopping local tunnel and proxy processes\""))
-	assert.Assert(t, strings.Contains(script, "sudo -n \"$@\""))
+	assert.Assert(t, strings.Contains(script, "sudo -n env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus \"$@\""))
 	assert.Assert(t, strings.Contains(script, "DASHBOARD_PORT_CONFIG=18789"))
 	assert.Assert(t, strings.Contains(script, "read_dashboard_port_from_env()"))
 	assert.Assert(t, strings.Contains(script, "read_inference_proxy_from_env()"))
@@ -228,16 +230,19 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"stop stale OpenShell gateway processes\" sudo_cmd pkill -f \"[o]penshell-gateway\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"stop stale NemoClaw onboarding processes\" sudo_cmd pkill -f \"node /usr/bin/nemoclaw onboard\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"stop stale NemoHermes forward processes\" sudo_cmd pkill -f \"[h]ermes-${SANDBOX_NAME}-[0-9]+[.]forward[.]pid[.]js\""))
-	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"stop stale Ollama auth proxy processes\" sudo_cmd pkill -f \"[o]llama-auth-proxy[.]js\""))
+	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"stop stale Ollama auth proxy processes\" sudo_cmd pkill -f \"[o]llama-auth-proxy[.](js|mts)( |$)\""))
 	assert.Assert(t, strings.Contains(script, "pkill -f \"openshell ssh-proxy"))
 	assert.Assert(t, strings.Contains(script, "pkill -f \"[h]ermes-${SANDBOX_NAME}-[0-9]+[.]forward[.]pid[.]js\""))
-	assert.Assert(t, strings.Contains(script, "pkill -f \"[o]llama-auth-proxy[.]js\""))
+	assert.Assert(t, strings.Contains(script, "pkill -f \"[o]llama-auth-proxy[.](js|mts)( |$)\""))
 	assert.Assert(t, strings.Contains(script, "export PATH=\"$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH\""))
 	assert.Assert(t, strings.Contains(script, "openshell sandbox delete \"$SANDBOX_NAME\""))
 	assert.Assert(t, strings.Contains(script, "openshell gateway destroy -g \"$SANDBOX_NAME\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete root-owned sandbox '$SANDBOX_NAME'\" sudo_cmd openshell sandbox delete \"$SANDBOX_NAME\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"destroy root-owned gateway '$SANDBOX_NAME'\" sudo_cmd openshell gateway destroy -g \"$SANDBOX_NAME\""))
 	assert.Assert(t, strings.Contains(script, "npm uninstall -g nemoclaw"))
+	cleanupIndex := strings.Index(script, `cleanup_nemoclaw_host_cli_wrappers "$HOME/.local/bin" /root/.local/bin`)
+	assert.Assert(t, cleanupIndex >= 0)
+	assert.Assert(t, cleanupIndex < strings.Index(script, "npm unlink -g nemoclaw"))
 	assert.Assert(t, strings.Contains(script, "run_cleanup \"remove /root/.nemoclaw\" sudo_cmd rm -rf /root/.nemoclaw"))
 	assert.Assert(t, strings.Contains(script, "run_cleanup \"remove /root/.config/openshell\" sudo_cmd rm -rf /root/.config/openshell"))
 	assert.Assert(t, strings.Contains(script, "run_cleanup \"remove /root/.config/nemoclaw\" sudo_cmd rm -rf /root/.config/nemoclaw"))
@@ -247,10 +252,10 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "run_cleanup \"remove NemoClaw temp build directories\" sudo_cmd find /tmp -maxdepth 1 -type d -name 'nemoclaw-build-*' -exec rm -rf {} +"))
 	assert.Assert(t, strings.Contains(script, "docker volume ls"))
 	assert.Assert(t, strings.Contains(script, "docker network ls"))
-	assert.Assert(t, strings.Contains(script, "systemctl restart docker"))
-	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/tmp/nemoclaw'"))
+	assert.Assert(t, strings.Contains(script, "systemctl reload docker"))
+	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/var/lib/dante/nemoclaw'"))
 	assert.Assert(t, strings.Contains(script, "STATE_DIR='~/.dante/nemoclaw'"))
-	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf \"$INSTALL_DIR\""))
+	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf -- \"$INSTALL_DIR\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete provider '$provider'\" openshell provider delete \"$provider\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete root-owned provider '$provider'\" sudo_cmd openshell provider delete \"$provider\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"npm unlink global nemoclaw package\" sudo_cmd npm unlink -g nemoclaw"))
@@ -272,7 +277,7 @@ func TestBuildDestroyScriptIsBashSyntaxValid(t *testing.T) {
 			Hostname:                     "spark-host",
 			User:                         "spark-user",
 			SudoPassword:                 "secret",
-			InstallDir:                   "/tmp/nemoclaw",
+			InstallDir:                   "/var/lib/dante/nemoclaw",
 			StateDir:                     "~/.dante/nemoclaw",
 			SandboxName:                  "nemoclaw",
 			DashboardPort:                18789,
@@ -290,4 +295,42 @@ func TestBuildDestroyScriptIsBashSyntaxValid(t *testing.T) {
 
 func boolPtr(v bool) *bool {
 	return &v
+}
+
+func TestDockerCleanupRetainsImagesUntilPurge(t *testing.T) {
+	for _, purge := range []string{"false", "true"} {
+		t.Run(purge, func(t *testing.T) {
+			body := (Task{}).buildDestroyScript()
+			start := strings.Index(body, `if { [ "$REMOVE_DOCKER_ARTIFACTS"`)
+			end := strings.Index(body[start:], `log_step "Restoring Docker daemon configuration"`) + start
+			calls := filepath.Join(t.TempDir(), "docker-calls")
+			mock := `
+log_step() { :; }
+docker() {
+  case "$1 $2" in
+    'info ') return 0 ;;
+    'ps -a') printf 'agent-container nemoclaw:build openshell-default\nregistry-container registry:2 nico-registry\n' ;;
+    'images --format') printf 'agent-image nemoclaw:build\nregistry-image registry:2\n' ;;
+    'volume ls') printf 'openshell-state\nollama\nnim-cache\n' ;;
+    'network ls') printf 'agent-network openshell-network\nother-network bridge\n' ;;
+    *) printf '%s\n' "$*" >> "$CALL_LOG" ;;
+  esac
+}
+`
+			cmd := exec.Command("bash", "-e", "-c", mock+body[start:end])
+			cmd.Env = append(os.Environ(), "PURGE_CACHE="+purge, "REMOVE_DOCKER_ARTIFACTS=true", "REMOVE_DOCKER_IMAGES=false", "CALL_LOG="+calls)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			data, err := os.ReadFile(calls)
+			assert.NilError(t, err)
+			got := string(data)
+			assert.Assert(t, strings.Contains(got, "rm -f agent-container"), got)
+			assert.Assert(t, strings.Contains(got, "volume rm -f openshell-state"), got)
+			assert.Assert(t, strings.Contains(got, "network rm agent-network"), got)
+			assert.Equal(t, strings.Contains(got, "rmi -f agent-image"), purge == "true", got)
+			for _, unrelated := range []string{"registry", "ollama", "nim-cache", "other-network", "prune"} {
+				assert.Assert(t, !strings.Contains(got, unrelated), got)
+			}
+		})
+	}
 }

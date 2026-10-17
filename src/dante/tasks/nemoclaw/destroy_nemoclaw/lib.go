@@ -8,6 +8,11 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/cache"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/hostcli"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/recovery"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/destroy_nemoclaw/types"
@@ -16,7 +21,7 @@ import (
 const (
 	TaskName          = "destroy-nemoclaw"
 	Description       = "Removes a NemoClaw install from an SSH-reachable host and restores host state captured by deploy-nemoclaw"
-	defaultInstallDir = "/tmp/nemoclaw"
+	defaultInstallDir = "/var/lib/dante/nemoclaw"
 	defaultStateDir   = "~/.dante/nemoclaw"
 )
 
@@ -112,7 +117,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		InstallDir:           normalizeRemoteInstallDir(t.conf.InstallDir),
 		StateDir:             normalizeRemoteStateDir(t.conf.StateDir),
 		SandboxName:          t.conf.SandboxName,
-		RemovedInstallDir:    boolValue(t.conf.RemoveInstallDir, true),
+		RemovedInstallDir:    boolValue(t.conf.RemoveInstallDir, false) || boolValue(t.conf.PurgeCache, false),
 		RestoredDockerDaemon: true,
 	}
 	return r, nil
@@ -157,6 +162,12 @@ func (t Task) buildDestroyScript() string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(userservice.SudoScript)
+	script.WriteString(userservice.LifecycleScript)
+	script.WriteString(recovery.Script)
+	script.WriteString(hostcli.CleanupScript)
+	script.WriteString(cache.LifecycleScript)
+	script.WriteString(dockerdaemon.ReloadScript)
 	// Destroy follows the same serialized-config pattern as deploy so the
 	// destructive remote flow is fully transparent in the generated shell.
 	script.WriteString("STATE_DIR=" + shellQuote(normalizeRemoteStateDir(t.conf.StateDir)) + "\n")
@@ -165,17 +176,12 @@ func (t Task) buildDestroyScript() string {
 	script.WriteString("DASHBOARD_PORT_CONFIG=" + fmt.Sprintf("%d", t.conf.DashboardPort) + "\n")
 	script.WriteString("TARGET_USER=" + shellQuote(t.conf.User) + "\n")
 	script.WriteString("SUDO_PASSWORD=" + shellQuote(t.conf.SudoPassword) + "\n")
-	script.WriteString("REMOVE_INSTALL_DIR=" + boolToShell(t.conf.RemoveInstallDir, true) + "\n")
+	script.WriteString("REMOVE_INSTALL_DIR=" + boolToShell(t.conf.RemoveInstallDir, false) + "\n")
 	script.WriteString("REMOVE_DOCKER_ARTIFACTS=" + boolToShell(t.conf.RemoveRelatedDockerArtifacts, true) + "\n")
+	script.WriteString("REMOVE_DOCKER_IMAGES=" + boolToShell(t.conf.RemoveDockerImages, false) + "\n")
+	script.WriteString("PURGE_CACHE=" + boolToShell(t.conf.PurgeCache, false) + "\n")
 	script.WriteString("REMOVE_DOCKER_GROUP=" + boolToShell(t.conf.RemoveDockerGroupMembership, false) + "\n")
 	script.WriteString(`
-sudo_cmd() {
-  if [ -n "$SUDO_PASSWORD" ]; then
-    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' "$@"
-  else
-    sudo -n "$@"
-  fi
-}
 
 log_step() {
   printf '\n==> %s\n' "$1"
@@ -252,7 +258,7 @@ read_inference_proxy_from_env() {
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 STATE_DIR="$(expand_path "$STATE_DIR" "$HOME/.dante/nemoclaw")"
-INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/tmp/nemoclaw")"
+INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/var/lib/dante/nemoclaw")"
 DASHBOARD_PORT=18789
 INFERENCE_PROXY_ENABLED=false
 INFERENCE_PROXY_PORT=0
@@ -275,6 +281,13 @@ printf 'Dashboard forward port: %s\n' "$DASHBOARD_PORT"
 if [ "$INFERENCE_PROXY_ENABLED" = "true" ] && [ "${INFERENCE_PROXY_PORT:-0}" -gt 0 ]; then
   printf 'Inference proxy port: %s\n' "$INFERENCE_PROXY_PORT"
 fi
+
+log_step "Removing DANTE boot recovery before teardown"
+if [ -d /run/systemd/system ]; then
+  dante_boot_recovery remove "$SANDBOX_NAME"
+fi
+log_step "Stopping managed NemoClaw gateway service"
+stop_nemoclaw_user_service
 
 log_step "Stopping local tunnel and proxy processes"
 run_cleanup_quiet "stop root-owned openshell forward on port $DASHBOARD_PORT" sudo_cmd openshell forward stop "$DASHBOARD_PORT"
@@ -314,11 +327,11 @@ run_cleanup_quiet "stop stale dashboard ssh forwards" sudo_cmd pkill -f "ssh .* 
 run_cleanup_quiet "stop stale OpenShell gateway processes" sudo_cmd pkill -f "[o]penshell-gateway"
 run_cleanup_quiet "stop stale NemoClaw onboarding processes" sudo_cmd pkill -f "node /usr/bin/nemoclaw onboard"
 run_cleanup_quiet "stop stale NemoHermes forward processes" sudo_cmd pkill -f "[h]ermes-${SANDBOX_NAME}-[0-9]+[.]forward[.]pid[.]js"
-run_cleanup_quiet "stop stale Ollama auth proxy processes" sudo_cmd pkill -f "[o]llama-auth-proxy[.]js"
+run_cleanup_quiet "stop stale Ollama auth proxy processes" sudo_cmd pkill -f "[o]llama-auth-proxy[.](js|mts)( |$)"
 pkill -f "openshell ssh-proxy.*$SANDBOX_NAME" >/dev/null 2>&1 || true
 pkill -f "ssh .* -L (127[.]0[.]0[.]1|0[.]0[.]0[.]0):[0-9]+:127[.]0[.]0[.]1:[0-9]+ .*openshell-${SANDBOX_NAME}" >/dev/null 2>&1 || true
 pkill -f "[h]ermes-${SANDBOX_NAME}-[0-9]+[.]forward[.]pid[.]js" >/dev/null 2>&1 || true
-pkill -f "[o]llama-auth-proxy[.]js" >/dev/null 2>&1 || true
+pkill -f "[o]llama-auth-proxy[.](js|mts)( |$)" >/dev/null 2>&1 || true
 
 log_step "Deleting sandbox and gateway"
 if command -v openshell >/dev/null 2>&1; then
@@ -347,6 +360,7 @@ for provider in nvidia-nim vllm-local ollama-local nvidia-ncp nim-local; do
 done
 
 log_step "Uninstalling host CLI packages"
+cleanup_nemoclaw_host_cli_wrappers "$HOME/.local/bin" /root/.local/bin
 if command -v npm >/dev/null 2>&1; then
   run_cleanup_quiet "npm unlink global nemoclaw package" sudo_cmd npm unlink -g nemoclaw
   run_cleanup_quiet "npm uninstall global nemoclaw package" sudo_cmd npm uninstall -g nemoclaw
@@ -367,7 +381,7 @@ run_cleanup "remove /root/.cache/nemoclaw" sudo_cmd rm -rf /root/.cache/nemoclaw
 run_cleanup "remove /root/.cache/openclaw" sudo_cmd rm -rf /root/.cache/openclaw
 run_cleanup "remove NemoClaw temp build directories" sudo_cmd find /tmp -maxdepth 1 -type d -name 'nemoclaw-build-*' -exec rm -rf {} +
 
-if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+if { [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] || [ "$PURGE_CACHE" = "true" ]; } && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   # Restrict Docker cleanup to artifacts whose names/images clearly belong to
   # NemoClaw/OpenClaw/OpenShell so destroy avoids becoming a generic host prune.
   log_step "Removing Docker containers"
@@ -385,6 +399,7 @@ if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 
     docker rm -f "$container_id" >/dev/null 2>&1 || true
   done
 
+  if [ "$REMOVE_DOCKER_IMAGES" = true ] || [ "$PURGE_CACHE" = true ]; then
   log_step "Removing Docker images"
   docker images --format '{{.ID}} {{.Repository}}:{{.Tag}}' | awk '
     BEGIN { IGNORECASE=1 }
@@ -399,6 +414,8 @@ if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 
     printf ' - remove image %s\n' "$image_id"
     docker rmi -f "$image_id" >/dev/null 2>&1 || true
   done
+
+  fi
 
   log_step "Removing Docker volumes and networks"
   docker volume ls --format '{{.Name}}' | awk '
@@ -429,25 +446,12 @@ if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 
 fi
 
 log_step "Restoring Docker daemon configuration"
-restored_docker=false
-# deploy_nemoclaw snapshots daemon state before it runs setup-spark.sh. Destroy
-# restores that exact pre-task state rather than trying to infer a safe daemon
-# config from whatever the host currently looks like.
 if [ -f "$STATE_DIR/docker-daemon.before.json" ]; then
-  printf ' - restore /etc/docker/daemon.json from snapshot\n'
-  sudo_cmd cp "$STATE_DIR/docker-daemon.before.json" /etc/docker/daemon.json
-  restored_docker=true
+  apply_docker_config "$STATE_DIR/docker-daemon.before.json"
 elif [ -f "$STATE_DIR/docker-daemon.was-absent" ]; then
-  printf ' - remove /etc/docker/daemon.json because it was absent before deploy\n'
-  sudo_cmd rm -f /etc/docker/daemon.json
-  restored_docker=true
+  apply_docker_config absent
 else
   printf ' - no docker daemon snapshot found, skipping restore\n'
-fi
-
-if [ "$restored_docker" = "true" ]; then
-  printf ' - restart docker service\n'
-  sudo_cmd systemctl restart docker
 fi
 
 if [ "$REMOVE_DOCKER_GROUP" = "true" ] && [ -f "$STATE_DIR/docker-group.added" ]; then
@@ -455,10 +459,11 @@ if [ "$REMOVE_DOCKER_GROUP" = "true" ] && [ -f "$STATE_DIR/docker-group.added" ]
   run_cleanup "remove user '$TARGET_USER' from docker group" sudo_cmd gpasswd -d "$TARGET_USER" docker
 fi
 
-if [ "$REMOVE_INSTALL_DIR" = "true" ]; then
-  log_step "Removing NemoClaw checkout"
-  run_cleanup "remove install dir '$INSTALL_DIR'" sudo_cmd rm -rf "$INSTALL_DIR"
-fi
+log_step "Cleaning checkout and installer downloads"
+clean_nemoclaw_checkout
+clean_nemoclaw_download_cache
+
+restore_nemoclaw_user_service
 
 log_step "Removing task state"
 run_cleanup "remove state dir '$STATE_DIR'" rm -rf "$STATE_DIR"

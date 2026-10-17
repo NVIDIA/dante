@@ -9,6 +9,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
 	"io"
 	"net"
 	"net/http"
@@ -157,14 +158,14 @@ func NewServer(conf Config) (Server, error) {
 		workspaceDir:    conf.WorkspaceDir,
 		currentReportID: currentReportID,
 	})
-	openClawProxy := NormalizeOpenClawProxyConfig(conf.OpenClawProxy)
+	openClawProxy := dashboard.NormalizeOpenClawProxyConfig(conf.OpenClawProxy)
 	if openClawProxy.Enabled == nil || *openClawProxy.Enabled {
-		registerOpenClawProxyHandlers(m, openClawProxy)
+		dashboard.RegisterOpenClawProxyHandlers(m, openClawProxy)
 	}
-	hermesProxy := NormalizeHermesProxyConfig(conf.HermesProxy)
+	hermesProxy := dashboard.NormalizeHermesProxyConfig(conf.HermesProxy)
 	hermesProxyEnabled := hermesProxy.Enabled == nil || *hermesProxy.Enabled
 	if hermesProxyEnabled {
-		registerHermesProxyHandlers(m, hermesProxy)
+		dashboard.RegisterHermesProxyHandlers(m, hermesProxy)
 	}
 	openAPIProxy := NormalizeOpenAPIProxyConfig(conf.OpenAPIProxy)
 	if openAPIProxy.Enabled != nil && *openAPIProxy.Enabled {
@@ -233,10 +234,10 @@ func NewServer(conf Config) (Server, error) {
 
 	handler := http.Handler(m)
 	if openClawProxy.Enabled == nil || *openClawProxy.Enabled {
-		handler = newOpenClawRelativePathFallbackHandler(handler, openClawProxy)
+		handler = dashboard.NewOpenClawRelativePathFallbackHandler(handler, openClawProxy)
 	}
 	if hermesProxyEnabled {
-		handler = newHermesRelativePathFallbackHandler(handler, hermesProxy)
+		handler = dashboard.NewHermesRelativePathFallbackHandler(handler, hermesProxy)
 	}
 
 	svr := &http.Server{

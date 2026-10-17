@@ -21,17 +21,18 @@ type Result struct {
 // the task can inherit sane defaults without duplicating them in every
 // workspace file.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
+	BootRecovery *bool `yaml:"boot_recovery" default:"true" helptext:"Enable DANTE systemd boot recovery using the native NemoClaw sandbox start command; requires Linux systemd"`
+	Skip         *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
 
 	Hostname     string `yaml:"hostname" helptext:"Hostname or IP address of the NemoClaw host to configure"`
 	User         string `yaml:"user" helptext:"SSH username used to connect to the NemoClaw host"`
 	SudoPassword string `yaml:"sudo_password" envalias:"NEMOCLAW_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password override for the NemoClaw host. If omitted, the task falls back to ssh.password"`
 
 	RepoURL                 string `yaml:"repo_url" default:"https://github.com/NVIDIA/NemoClaw.git" helptext:"Git URL used to clone NemoClaw onto the remote host"`
-	NemoclawRepoRef         string `yaml:"nemoclaw_repo_ref" default:"latest" helptext:"Git branch, tag, or commit to checkout after cloning NemoClaw"`
+	NemoclawRepoRef         string `yaml:"nemoclaw_repo_ref" default:"main" helptext:"Git branch, tag, or commit to checkout after cloning NemoClaw"`
 	NemoclawCredentialsFile string `yaml:"nemoclaw_credentials_file" path:"true" helptext:"Optional path to a workspace-local env file containing provider credentials that Dante writes to both ~/.nemoclaw/credentials.json and ~/.openclaw/credentials.json on the remote host before install.sh runs"`
 
-	InstallDir string `yaml:"install_dir" default:"/tmp/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante recreates this directory on each deploy run"`
+	InstallDir string `yaml:"install_dir" default:"/var/lib/dante/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante refreshes tracked source on each deploy while preserving installed build artifacts until upstream rebuilds them"`
 	StateDir   string `yaml:"state_dir" default:"~/.dante/nemoclaw" helptext:"Remote directory used to store task-managed backup files and cleanup markers"`
 
 	SandboxName           string `yaml:"sandbox_name" default:"my-assistant" helptext:"Sandbox name supplied to nemoclaw onboard"`
@@ -55,18 +56,21 @@ type Config struct {
 
 	PublicDashboardForward *bool `yaml:"public_dashboard_forward,omitempty" default:"false" helptext:"If true, pass the host dashboard origin into the NemoClaw installer and record a public dashboard URL for validate-nemoclaw. validate-nemoclaw owns creating and checking any persistent dashboard forward"`
 
-	OpenClawOTELEnabled                *bool    `yaml:"openclaw_otel_enabled,omitempty" default:"true" helptext:"If true, start the host-side OTEL collector and pass NEMOCLAW_OPENCLAW_OTEL=1 to NemoClaw onboarding so OpenClaw emits diagnostics-otel traces"`
-	OpenClawOTELEndpoint               string   `yaml:"openclaw_otel_endpoint" default:"http://host.openshell.internal:4318" helptext:"OTLP/HTTP endpoint passed as NEMOCLAW_OPENCLAW_OTEL_ENDPOINT. Use host.openshell.internal so the OpenShell sandbox reaches the host-side collector started by this task"`
-	OpenClawOTELServiceName            string   `yaml:"openclaw_otel_service_name" default:"openclaw-gateway" helptext:"Service name passed as NEMOCLAW_OPENCLAW_OTEL_SERVICE_NAME for OpenClaw diagnostics traces"`
-	OpenClawOTELSampleRate             *float64 `yaml:"openclaw_otel_sample_rate" default:"1.0" helptext:"Trace sample rate passed as NEMOCLAW_OPENCLAW_OTEL_SAMPLE_RATE. Use 1.0 for benchmark diagnostics"`
-	OpenClawOTELCollectorOutputDir     string   `yaml:"openclaw_otel_output_dir" default:"~/.dante/nemoclaw/otel" helptext:"Remote directory mounted into the task-managed OTEL collector and archived by archive-nemoclaw-run"`
-	OpenClawOTELCollectorImage         string   `yaml:"openclaw_otel_collector_image" default:"otel/opentelemetry-collector-contrib@sha256:125bdbeb7590cc1952c5b3430ecf14063568980c2c93d5b38676cc0446ed8108" helptext:"OpenTelemetry Collector Contrib container image used for the file exporter"`
-	OpenClawOTELCollectorContainerName string   `yaml:"openclaw_otel_collector_container_name" default:"openclaw-otel-collector" helptext:"Docker container name used for the task-managed OpenClaw OTEL collector"`
-	OpenClawOTELCollectorListenHost    string   `yaml:"openclaw_otel_listen_host" default:"0.0.0.0" helptext:"Host interface where the OTLP/HTTP collector is published. Use 0.0.0.0 so OpenShell host.openshell.internal can reach it"`
-	OpenClawOTELCollectorListenPort    int      `yaml:"openclaw_otel_listen_port" default:"4318" helptext:"Host TCP port published to the OTLP/HTTP receiver inside the collector"`
-	OpenClawOTELTracesFile             string   `yaml:"openclaw_otel_traces_file" default:"openclaw-traces.jsonl" helptext:"File name under openclaw_otel_output_dir where the collector writes OpenClaw OTLP trace exports"`
-	OpenClawOTELCollectorPullImage     *bool    `yaml:"openclaw_otel_pull_image,omitempty" default:"true" helptext:"If true, pull the configured OTEL collector image before starting the container"`
-	OpenClawProviderTimeoutSeconds     int      `yaml:"openclaw_provider_timeout_seconds" default:"300" helptext:"Timeout in seconds written to OpenClaw's generated inference provider config after install. Increase for slow local or self-hosted providers"`
+	OpenClawOTELEnabled                   *bool    `yaml:"openclaw_otel_enabled,omitempty" default:"true" helptext:"If true, start the host-side OTEL collector and pass NEMOCLAW_OPENCLAW_OTEL=1 to NemoClaw onboarding so OpenClaw emits diagnostics-otel traces"`
+	OpenClawOTELEndpoint                  string   `yaml:"openclaw_otel_endpoint" default:"http://host.openshell.internal:4318" helptext:"OTLP/HTTP endpoint passed as NEMOCLAW_OPENCLAW_OTEL_ENDPOINT. Use host.openshell.internal so the OpenShell sandbox reaches the host-side collector started by this task"`
+	OpenClawOTELServiceName               string   `yaml:"openclaw_otel_service_name" default:"openclaw-gateway" helptext:"Service name passed as NEMOCLAW_OPENCLAW_OTEL_SERVICE_NAME for OpenClaw diagnostics traces"`
+	OpenClawOTELSampleRate                *float64 `yaml:"openclaw_otel_sample_rate" default:"1.0" helptext:"Trace sample rate passed as NEMOCLAW_OPENCLAW_OTEL_SAMPLE_RATE. Use 1.0 for benchmark diagnostics"`
+	OpenClawOTELCollectorOutputDir        string   `yaml:"openclaw_otel_output_dir" default:"~/.dante/nemoclaw/otel" helptext:"Remote directory mounted into the task-managed OTEL collector and archived by archive-nemoclaw-run"`
+	OpenClawOTELCollectorImage            string   `yaml:"openclaw_otel_collector_image" default:"otel/opentelemetry-collector-contrib@sha256:125bdbeb7590cc1952c5b3430ecf14063568980c2c93d5b38676cc0446ed8108" helptext:"OpenTelemetry Collector Contrib container image used for the file exporter"`
+	OpenClawOTELCollectorContainerName    string   `yaml:"openclaw_otel_collector_container_name" default:"openclaw-otel-collector" helptext:"Docker container name used for the task-managed OpenClaw OTEL collector"`
+	OpenClawOTELCollectorListenHost       string   `yaml:"openclaw_otel_listen_host" default:"0.0.0.0" helptext:"Host interface where the OTLP/HTTP collector is published. Use 0.0.0.0 so OpenShell host.openshell.internal can reach it"`
+	OpenClawOTELCollectorListenPort       int      `yaml:"openclaw_otel_listen_port" default:"4318" helptext:"Host TCP port published to the OTLP/HTTP receiver inside the collector"`
+	OpenClawOTELTracesFile                string   `yaml:"openclaw_otel_traces_file" default:"openclaw-traces.jsonl" helptext:"File name under openclaw_otel_output_dir where the collector writes OpenClaw OTLP trace exports"`
+	OpenClawOTELCollectorPullImage        *bool    `yaml:"openclaw_otel_pull_image,omitempty" default:"true" helptext:"If true, pull the configured OTEL collector image before starting the container"`
+	OpenClawCLIAdminPolicy                string   `yaml:"openclaw_cli_admin_policy" default:"manual" helptext:"OpenClaw CLI admin policy: manual waits for operator approval; managed-local-cli authorizes native operator.admin approval only for the verified sandbox primary CLI identity and public key. Browser and unrelated device requests remain unapproved"`
+	OpenClawRestartApprovalTimeoutSeconds *int     `yaml:"openclaw_restart_approval_timeout_seconds" default:"300" helptext:"Seconds to wait when native OpenClaw restart reports scope upgrade pending approval; 0 disables waiting, maximum 300. Automatic approval requires openclaw_cli_admin_policy=managed-local-cli"`
+	OpenClawProviderTimeoutSeconds        int      `yaml:"openclaw_provider_timeout_seconds" default:"300" helptext:"Timeout in seconds written to OpenClaw's generated inference provider config after install. Increase for slow local or self-hosted providers"`
+	OpenClawContextWindow                 int      `yaml:"openclaw_context_window" default:"0" helptext:"Effective context limit in tokens for the OpenClaw inference model. Match the serving runtime limit so compaction runs before context overflow. Zero preserves the installed model setting"`
 
 	AgentName              string `yaml:"agent_name" default:"openclaw" helptext:"Agent runtime to onboard through the NemoClaw installer. Leave empty or use openclaw for the default OpenClaw agent; use hermes for NemoHermes"`
 	HermesDashboardEnabled *bool  `yaml:"hermes_dashboard_enabled,omitempty" default:"false" helptext:"If true with agent_name=hermes, set NEMOCLAW_HERMES_DASHBOARD=1 before onboarding so NemoClaw builds and forwards the native Hermes dashboard"`

@@ -28,5 +28,6 @@ type Config struct {
 	StateDir       string `yaml:"state_dir" default:"~/.dante/nemoclaw" helptext:"Remote directory used to find task-managed NemoHermes/NemoClaw state"`
 	SandboxName    string `yaml:"sandbox_name" helptext:"Existing NemoClaw sandbox containing the NemoHermes deployment. If omitted, Dante uses a preceding deploy-nemohermes or deploy-nemoclaw result when available, otherwise nemoclaw"`
 	DeploymentName string `yaml:"deployment_name" default:"nemohermes" helptext:"Logical NemoHermes deployment name recorded in task results"`
+	PurgeCache     *bool  `yaml:"purge_cache" default:"false" helptext:"Purge NemoClaw images, checkout and installer downloads when using the default cleanup; unavailable with destroy_command"`
 	DestroyCommand string `yaml:"destroy_command" helptext:"Optional shell command executed on the remote host instead of the default NemoClaw destroy flow. The command can reference SANDBOX_NAME, NEMOHERMES_DEPLOYMENT_NAME, and STATE_DIR"`
 }

@@ -35,7 +35,7 @@ type Config struct {
 	Image         string            `yaml:"image" default:"ollama/ollama:latest" helptext:"Ollama container image to pull and run"`
 	ContainerName string            `yaml:"container_name" default:"ollama" helptext:"Docker container name used for the Ollama service"`
 	VolumeName    string            `yaml:"volume_name" default:"ollama" helptext:"Docker volume mounted at /root/.ollama to persist Ollama data"`
-	ListenHost    string            `yaml:"listen_host" default:"0.0.0.0" helptext:"Host interface used for the Docker port publish"`
+	ListenHost    string            `yaml:"listen_host" default:"127.0.0.1" helptext:"Host interface used for the Docker port publish"`
 	Port          int               `yaml:"port" default:"11434" helptext:"Host TCP port published to the Ollama API port inside the container"`
 	OllamaArgs    map[string]any    `yaml:"ollama_args" helptext:"Provider-native Ollama serve CLI arguments rendered opaquely as --key value pairs. Keys may use snake_case or kebab-case; true renders as a flag, false and empty values are omitted"`
 	ContainerEnv  map[string]string `yaml:"container_env" helptext:"Environment variables injected into the Ollama container as docker run -e KEY=VALUE pairs, for example OLLAMA_CONTEXT_LENGTH to raise the default model context window"`
