@@ -58,10 +58,17 @@ invalid manifests, wrong architectures and digest conflicts still fail.
 Confirmed missing artifacts keep their existing cache-miss/build behavior.
 The job timeout still applies, and cancellation stops further retries.
 
-When the bundle selects `rms`, simulator and RMS test images are built on both
-native AMD64 and ARM64 runners, including every selected RMS source profile.
-The AMD64 RMS job is independent of the NICo native-image job, so RMS-only
-publication also builds both architectures. Each worker uses architecture-specific
+Bundle image publication uses one `images` job with architecture matrix entries
+shown as `images-arm64` and `images-amd64`. The ARM64 entry publishes all selected
+image groups and any selected VM disks. When `rms` is selected, the AMD64 entry
+publishes its simulator and RMS test images, including every selected RMS source
+profile. RMS-only publication also schedules both entries. Each entry runs on its
+matching native runner.
+
+The separate `nico-prerequisites-amd64` job supplies NICo's native prerequisites
+when NICo is selected. Both image entries wait for it to succeed or be skipped.
+A failure in one image entry does not cancel the other, but prevents bundle
+finalization. Each worker uses architecture-specific
 `-multiarch-v1-amd64` or `-multiarch-v1-arm64` cache tags; existing single-platform
 cache tags are left untouched.
 
@@ -87,7 +94,16 @@ The runners need space for source checkouts, Docker layers, Bazel caches, Rust
 build outputs, and boot artifacts. The preflight requires at least 150 GiB
 free on the workspace and Docker filesystems. Builds of missing components must
 reach the pinned source repositories and language/package mirrors. Cache hits
-reuse NGC images without checking out those private sources. Private
+reuse NGC images without checking out those private sources.
+
+Both native image runners need source access on cache misses. Successful cached
+publication does not verify that access.
+Source SSH retries DNS lookup failures up to five times with 2, 4, 8 and 16
+second delays. It preserves strict host verification and retries only failures
+before a connection is established. Authentication, host-key and transfer
+failures are returned immediately; source builds are never replayed. Persistent
+DNS failures still require recovery of the runner's source connectivity.
+
 NVIDIA GitLab sources use SSH port 12051 and require network access and an
 authorized source identity. These access rights are separate from the NGC key.
 

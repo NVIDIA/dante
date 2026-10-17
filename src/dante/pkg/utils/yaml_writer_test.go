@@ -55,3 +55,59 @@ slice:
 	t.Log("GOT: \n", string(out))
 	assert.DeepEqual(t, string(out), target)
 }
+
+func TestYamlMarshalCommentsNestedPointers(t *testing.T) {
+	type child struct {
+		Value string `yaml:"value" helptext:"nested value"`
+	}
+	type config struct {
+		Child *child             `yaml:"child" helptext:"optional child"`
+		Map   *map[string]string `yaml:"map" helptext:"optional map"`
+	}
+	values := map[string]string{"key": "value"}
+	populated := config{Child: &child{Value: "configured"}, Map: &values}
+	want := "# optional child\nchild:\n    # nested value\n    value: configured\n" +
+		"# optional map\nmap:\n    key: value\n"
+	for name, value := range map[string]any{"literal": populated, "pointer": &populated} {
+		t.Run(name, func(t *testing.T) {
+			out, err := RenderWorkflowConfig(value)
+			assert.NilError(t, err)
+			assert.Equal(t, string(out), want)
+		})
+	}
+	t.Run("nil fields", func(t *testing.T) {
+		out, err := RenderWorkflowConfig(config{})
+		assert.NilError(t, err)
+		assert.Equal(t, string(out), "# optional child\nchild: null\n# optional map\nmap: null\n")
+	})
+}
+
+func TestYamlMarshalCommentsMappingKeysAndTagOptions(t *testing.T) {
+	type child struct {
+		Value string `yaml:"value,omitempty" helptext:"nested value"`
+	}
+	type config struct {
+		Enabled *bool  `yaml:"enabled" helptext:"optional flag"`
+		Child   *child `yaml:"child,omitempty" helptext:"optional child"`
+		Flow    child  `yaml:"flow,flow" helptext:"flow child"`
+		Hidden  string `yaml:"-" helptext:"hidden field"`
+	}
+	out, err := RenderWorkflowConfig(config{
+		Child: &child{Value: "configured"},
+		Flow:  child{Value: "flow value"},
+	})
+	assert.NilError(t, err)
+	// The nullable scalar must not supply the type for the following mapping.
+	// Tag options and flow style must still preserve each nested field's comment.
+	assert.Equal(t, string(out), `# optional flag
+enabled: null
+# optional child
+child:
+    # nested value
+    value: configured
+# flow child
+flow: {
+    # nested value
+    value: flow value}
+`)
+}

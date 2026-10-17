@@ -39,52 +39,31 @@ func RenderWorkflowConfig(config interface{}) (rawContent []byte, err error) {
 }
 
 func addHeadComment(r reflect.Type, n *yaml.Node) *yaml.Node {
-	// Only take the first element on each line
-	// This is the key that line - the rest are just values
-	lastLine := -1
-	lastKey := ""
-	for _, c := range n.Content {
-		if c.Line <= lastLine {
+	// Mapping content alternates keys and values. Source line numbers are not
+	// reliable field boundaries, particularly for flow mappings and omitted fields.
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		key, value := n.Content[i], n.Content[i+1]
+		field, ok := findCorrectField(r, key.Value)
+		if !ok {
 			continue
 		}
-		lastLine = c.Line
-
-		switch c.Kind {
-		case yaml.MappingNode:
-			nr, ok := findCorrectField(r, lastKey)
-			if !ok {
-				continue
-			}
-			addHeadComment(nr.Type, c)
-		case yaml.SequenceNode:
-			// sequence nodes are for lists
-			fallthrough
-		case yaml.ScalarNode:
-			nr, ok := findCorrectField(r, c.Value)
-			if !ok {
-				continue
-			}
-			ht := nr.Tag.Get("helptext")
-			c.HeadComment = WrapLine(ht)
-			lastKey = c.Value
-		case yaml.DocumentNode:
-			fallthrough
-		case yaml.AliasNode:
-			continue
-		default:
-			// Node kind not understood - support may be required
-			// Note: cannot log here due to import cycle with log package
+		key.HeadComment = WrapLine(field.Tag.Get("helptext"))
+		if value.Kind == yaml.MappingNode {
+			addHeadComment(field.Type, value)
 		}
 	}
 	return n
 }
 
 func findCorrectField(r reflect.Type, fieldKey string) (reflect.StructField, bool) {
+	for r.Kind() == reflect.Pointer {
+		r = r.Elem()
+	}
 	switch r.Kind() {
 	case reflect.Struct:
 		for i := 0; i < r.NumField(); i++ {
 			f := r.Field(i)
-			y := f.Tag.Get("yaml")
+			y, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 			if y == "" {
 				y = strings.ToLower(f.Name)
 			}
