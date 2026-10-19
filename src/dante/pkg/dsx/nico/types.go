@@ -257,6 +257,9 @@ type RESTRequest struct {
 // RESTEndpointForwardRequest describes loopback-only Kubernetes service
 // forwards created on the remote NICo host for DANTE's Visualizer proxy.
 type RESTEndpointForwardRequest struct {
+	// Nil preserves the Visualizer defaults; false excludes the service entirely.
+	RESTEnabled         *bool
+	TemporalEnabled     *bool
 	RESTPort            int
 	RESTNamespace       string
 	RESTService         string
