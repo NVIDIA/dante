@@ -61,26 +61,15 @@ func (c Client) StartRESTEndpointForwards(req RESTEndpointForwardRequest) error 
 	}
 	req = normalizeRESTEndpointForwardRequest(req)
 	specs := restEndpointForwardSpecs(req)
-	for name, port := range map[string]int{
-		"REST": req.RESTPort, "Temporal": req.TemporalPort, "Keycloak": req.KeycloakPort,
-	} {
-		if port < 1 || port > 65535 {
+	for _, spec := range specs {
+		name := map[string]string{"nico-rest": "REST", "temporal": "Temporal", "keycloak": "Keycloak"}[spec.name]
+		if spec.localPort < 1 || spec.localPort > 65535 {
 			return fmt.Errorf("NICo %s endpoint forward port must be between 1 and 65535", name)
 		}
-	}
-	for name, endpoint := range map[string]struct {
-		namespace string
-		service   string
-		port      int
-	}{
-		"REST":     {req.RESTNamespace, req.RESTService, req.RESTServicePort},
-		"Temporal": {req.TemporalNamespace, req.TemporalService, req.TemporalServicePort},
-		"Keycloak": {req.KeycloakNamespace, req.KeycloakService, req.KeycloakServicePort},
-	} {
-		if strings.TrimSpace(endpoint.namespace) == "" || strings.TrimSpace(endpoint.service) == "" {
+		if strings.TrimSpace(spec.namespace) == "" || strings.TrimSpace(strings.TrimPrefix(spec.resource, "svc/")) == "" {
 			return fmt.Errorf("NICo %s endpoint namespace and service must be non-empty", name)
 		}
-		if endpoint.port < 1 || endpoint.port > 65535 {
+		if spec.servicePort < 1 || spec.servicePort > 65535 {
 			return fmt.Errorf("NICo %s Kubernetes service port must be between 1 and 65535", name)
 		}
 	}
@@ -196,21 +185,20 @@ func normalizeRESTEndpointForwardRequest(req RESTEndpointForwardRequest) RESTEnd
 }
 
 func restEndpointForwardSpecs(req RESTEndpointForwardRequest) []endpointForwardSpec {
-	specs := []endpointForwardSpec{
-		{
-			name:        "nico-rest",
-			localPort:   req.RESTPort,
-			namespace:   req.RESTNamespace,
-			resource:    "svc/" + req.RESTService,
+	specs := make([]endpointForwardSpec, 0, 3)
+	if req.RESTEnabled == nil || *req.RESTEnabled {
+		specs = append(specs, endpointForwardSpec{
+			name: "nico-rest", localPort: req.RESTPort,
+			namespace: req.RESTNamespace, resource: "svc/" + req.RESTService,
 			servicePort: req.RESTServicePort,
-		},
-		{
-			name:        "temporal",
-			localPort:   req.TemporalPort,
-			namespace:   req.TemporalNamespace,
-			resource:    "svc/" + req.TemporalService,
+		})
+	}
+	if req.TemporalEnabled == nil || *req.TemporalEnabled {
+		specs = append(specs, endpointForwardSpec{
+			name: "temporal", localPort: req.TemporalPort,
+			namespace: req.TemporalNamespace, resource: "svc/" + req.TemporalService,
 			servicePort: req.TemporalServicePort,
-		},
+		})
 	}
 	if req.KeycloakEnabled {
 		specs = append(specs, endpointForwardSpec{
