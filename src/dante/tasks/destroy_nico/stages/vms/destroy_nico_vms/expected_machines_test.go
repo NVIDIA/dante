@@ -4,6 +4,7 @@
 package destroy_nico_vms
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"testing"
 
 	dntypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
@@ -44,5 +45,45 @@ func TestExpectedMachineCleanupDryRun(t *testing.T) {
 	}
 	if len(removed) != 2 || removed[0] != "expected-1" || removed[1] != "expected-2" {
 		t.Fatalf("removed Expected Machines = %v", removed)
+	}
+}
+
+func TestCleanupForwardsRequireOnlyImplicitAPIEndpoints(t *testing.T) {
+	for _, test := range []struct {
+		name, baseURL, tokenURL string
+		rest, keycloak          bool
+	}{
+		{"both implicit", "", "", true, true},
+		{"explicit REST", "https://rest.example.test", "", false, true},
+		{"explicit token", "", "https://auth.example.test/token", true, false},
+		{"both explicit", "https://rest.example.test", "https://auth.example.test/token", false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			task := stage{conf: types.Config{APIBaseURL: test.baseURL, APITokenURL: test.tokenURL,
+				APIClientID: "test-client", APIClientSecret: "test-secret", APIOrganization: "test-org"}}
+			_, request, endpoints, err := task.cleanupMachineFlowRequest(nico.OpenAPIContract{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if request.TemporalEnabled == nil || *request.TemporalEnabled {
+				t.Fatal("cleanup must explicitly exclude Temporal")
+			}
+			if request.RESTEnabled == nil || *request.RESTEnabled != test.rest {
+				t.Fatal("REST selection does not match explicit URL configuration")
+			}
+			if request.KeycloakEnabled != test.keycloak {
+				t.Fatal("Keycloak selection does not match explicit URL configuration")
+			}
+			want := 0
+			if test.rest {
+				want++
+			}
+			if test.keycloak {
+				want++
+			}
+			if len(endpoints) != want {
+				t.Fatalf("got %d local endpoints, want %d", len(endpoints), want)
+			}
+		})
 	}
 }
