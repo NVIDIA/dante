@@ -326,22 +326,42 @@ class NativeImageTests(unittest.TestCase):
                 BUILDER.backing_files(runner, plan()["builder_image"], parent)
 
     def test_execution_never_commits_incomplete_output_and_cleans_container(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); p = root / "plan.json"; p.write_text(json.dumps(plan()))
-            parent = root / "parent.qcow2"; parent.write_bytes(b"parent")
-            runner = mock.Mock(); runner.run.side_effect = ["aarch64", RuntimeError("provisioning failed")]
-            with mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
-                 mock.patch.object(BUILDER, "source_image", return_value=parent), \
-                 mock.patch.object(BUILDER, "backing_files", return_value=[parent]), \
-                 mock.patch.object(BUILDER, "Runner", return_value=runner), \
-                 mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)) as cleanup:
-                with self.assertRaisesRegex(RuntimeError, "provisioning"):
-                    BUILDER.execute(p)
-            self.assertFalse((root / "output/dpu/dpu.qcow2").exists())
-            self.assertTrue(any(c.args[0][:3] == ["docker", "rm", "--force"] for c in cleanup.call_args_list))
-            command = runner.run.call_args.args[0]
-            self.assertIn("--privileged", command)
-            self.assertNotIn("/var/run/docker.sock", " ".join(command))
+        for host, architecture in (("x86_64", "amd64"), ("aarch64", "arm64")):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp); p = root / "plan.json"; p.write_text(json.dumps(plan()))
+                parent = root / "parent.qcow2"; parent.write_bytes(b"parent")
+                runner = mock.Mock(); runner.run.side_effect = [host, RuntimeError("provisioning failed")]
+                with mock.patch.object(BUILDER.platform, "machine", return_value=host), \
+                     mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                     mock.patch.object(BUILDER, "source_image", return_value=parent), \
+                     mock.patch.object(BUILDER, "backing_files", return_value=[parent]), \
+                     mock.patch.object(BUILDER, "Runner", return_value=runner), \
+                     mock.patch.object(BUILDER.subprocess, "run", return_value=mock.Mock(returncode=0)) as cleanup:
+                    with self.assertRaisesRegex(RuntimeError, "provisioning"):
+                        BUILDER.execute(p)
+                self.assertFalse((root / "output/dpu/dpu.qcow2").exists())
+                self.assertTrue(any(c.args[0][:3] == ["docker", "rm", "--force"] for c in cleanup.call_args_list))
+                command = runner.run.call_args.args[0]
+                self.assertEqual(command[command.index("--platform") + 1], "linux/" + architecture)
+                self.assertIn("--privileged", command)
+                self.assertNotIn("/var/run/docker.sock", " ".join(command))
+
+    def test_execution_rejects_mismatched_docker_host_before_source_or_output_access(self):
+        for host, docker in (("x86_64", "aarch64"), ("aarch64", "x86_64")):
+            with self.subTest(host=host, docker=docker), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                p = root / "plan.json"; p.write_text(json.dumps(plan()))
+                runner = mock.Mock(); runner.run.return_value = docker
+                with mock.patch.object(BUILDER.platform, "machine", return_value=host), \
+                     mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                     mock.patch.object(BUILDER, "Runner", return_value=runner), \
+                     mock.patch.object(BUILDER, "source_image") as source:
+                    with self.assertRaisesRegex(ValueError, "matching Docker host architecture"):
+                        BUILDER.execute(p)
+                runner.run.assert_called_once_with(["docker", "info", "--format", "{{.Architecture}}"],
+                                                   capture=True, timeout=30)
+                source.assert_not_called()
+                self.assertFalse((root / "output").exists())
 
     def test_forced_rebuild_replaces_output_only_after_success(self):
         for failure in (None, "provision", "receipt", "missing", "rebase", "timeout", "cancel"):
@@ -380,7 +400,8 @@ class NativeImageTests(unittest.TestCase):
                     return ""
 
                 runner.run.side_effect = run
-                with mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                with mock.patch.object(BUILDER.platform, "machine", return_value="aarch64"), \
+                     mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
                      mock.patch.object(BUILDER, "source_image", return_value=parent), \
                      mock.patch.object(BUILDER, "backing_files", return_value=[parent]), \
                      mock.patch.object(BUILDER, "Runner", return_value=runner), \
@@ -416,7 +437,8 @@ class NativeImageTests(unittest.TestCase):
                         chain.append(output)
                 expected = {"ordinary": "already exists", "directory": "regular file", "symlink": "escapes recipe"}.get(kind, "aliases a source")
                 runner = mock.Mock(); runner.run.return_value = "aarch64"
-                with mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
+                with mock.patch.object(BUILDER.platform, "machine", return_value="aarch64"), \
+                     mock.patch.object(BUILDER.Path, "cwd", return_value=root), \
                      mock.patch.object(BUILDER, "source_image", return_value=parent), \
                      mock.patch.object(BUILDER, "backing_files", return_value=chain), \
                      mock.patch.object(BUILDER, "Runner", return_value=runner):
@@ -449,7 +471,16 @@ else:
 """)
             docker.chmod(0o755)
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"], TEST_NATIVE_ROOT=str(root))
-            process = subprocess.Popen([sys.executable, str(SPEC.origin), "plan.json"], cwd=root, env=env,
+            # The isolated CLI process must use the same ARM host as its Docker
+            # fixture, independently of the architecture running this test.
+            launch = """
+import runpy, sys
+from unittest import mock
+sys.argv = sys.argv[1:]
+with mock.patch('platform.machine', return_value='aarch64'):
+    runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+            process = subprocess.Popen([sys.executable, "-c", launch, str(SPEC.origin), "plan.json"], cwd=root, env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 deadline = time.monotonic() + 10

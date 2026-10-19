@@ -283,7 +283,8 @@ out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(b"native-artifact-f
         # Exercise actual Packer, its generated command, and execute()/CLI.
         # Only Docker's disk producer is replaced: no guest, image pull, or
         # Docker daemon is needed to validate this repeated-output boundary.
-        recipe = ADAPTER.RECIPES[0]
+        architecture = EXECUTOR.native_architecture()
+        recipe = "library/roots/ubuntu-26.04-" + architecture + "/build"
         directory = self.root / recipe
         parent = self.root / "source.qcow2"
         parent.write_bytes(b"source disk fixture")
@@ -312,16 +313,20 @@ build {
         bin_dir.mkdir()
         docker = bin_dir / "docker"
         docker.write_text("#!" + sys.executable + "\n" + '''
-import json, os, pathlib, sys
+import json, os, pathlib, platform, sys
 args = sys.argv[1:]
 if args[0] == "info":
-    print("aarch64")
+    # The disk producer is fake; production still validates that Docker and
+    # the caller have the same native architecture on ARM and AMD runners.
+    print(platform.machine())
 elif args[0] == "rm":
     pass
 elif args[0] == "run" and args[args.index("--entrypoint") + 1] == "qemu-img":
     assert args[-5:-1] == ["info", "--output=json", "-f", "qcow2"]
     print(json.dumps({"format": "qcow2"}))
 elif args[0] == "run" and args[args.index("--entrypoint") + 1] == "/bin/bash":
+    architecture = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[platform.machine()]
+    assert args[args.index("--platform") + 1] == "linux/" + architecture
     mounts = [args[i + 1] for i, value in enumerate(args) if value == "--mount"]
     work = next(pathlib.Path(value.split("src=", 1)[1].split(",", 1)[0])
                 for value in mounts if value.endswith(",dst=/work"))
