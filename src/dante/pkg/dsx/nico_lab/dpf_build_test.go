@@ -159,7 +159,11 @@ func TestDPFBuildCommands(t *testing.T) {
 				}
 				name := filepath.Join(root, file)
 				assert.NilError(t, os.MkdirAll(filepath.Dir(name), 0o755))
-				assert.NilError(t, os.WriteFile(name, []byte("NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n"), 0o644))
+				content := "NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n"
+				if file == "dev/docker/Dockerfile.pxe-build-container" {
+					content = "FROM ubuntu:24.04\nRUN set -eu; \\\n\tln -sf /usr/bin/ld.lld /usr/x86_64-linux-gnu/bin/ld.lld; \\\n\ttrue\n"
+				}
+				assert.NilError(t, os.WriteFile(name, []byte(content), 0o644))
 			}
 
 			if scenario.native {

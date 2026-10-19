@@ -43,6 +43,12 @@ digest. It skips x86 boot generation only when both verified packaging variants
 are available. Final multi-platform tags are assembled with both architectures.
 Registry authentication, network, digest, and architecture errors fail the run.
 
+For uncached NICo PXE compiler images, both build paths prepare a copy of the
+pinned upstream Dockerfile that creates the x86 linker directory before adding
+its `ld.lld` symlink. Native AMD64 packages do not create that directory. The
+same preparation supports ARM64 hosts and older selected publisher revisions
+without changing their source checkout or invalidating completed image caches.
+
 Transient registry failures receive up to five attempts, with waits of 2, 4,
 8, and 16 seconds between attempts (30 seconds of backoff in total). This
 covers shared container-cache inspection, pulls and pushes, and publication

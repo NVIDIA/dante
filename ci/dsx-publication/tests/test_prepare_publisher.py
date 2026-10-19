@@ -142,9 +142,10 @@ class PublisherPreparationTests(unittest.TestCase):
         self.client.parent.mkdir(parents=True)
         self.client.write_text(SUPPORTED_SOURCE)
         for relative, text in ((publisher.CATALOG_FILE, CATALOG_SOURCE), (publisher.CACHE_FILE, CACHE_SOURCE),
+                               (publisher.PXE_FILE, (ROOT.parents[1] / publisher.PXE_FILE).read_text()),
                                (publisher.BMC_IDENTITY_FILE, "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             path = self.source / relative
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         (self.run / "reports").mkdir(parents=True)
         (self.run / "reports/source.json").write_text(json.dumps({"publisher_commit": "a" * 40}))
@@ -160,8 +161,8 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertEqual(data["publisher_commit"], "a" * 40)
         self.assertEqual(data["files"][0]["source_sha256"], hashlib.sha256(original).hexdigest())
         self.assertEqual(data["files"][0]["compiled_sha256"], hashlib.sha256(replacement).hexdigest())
-        self.assertEqual(len(data["files"]), 3)
-        self.assertEqual(len(overlay["Replace"]), 3)
+        self.assertEqual(len(data["files"]), 4)
+        self.assertEqual(len(overlay["Replace"]), 4)
         self.assertEqual(self.client.read_bytes(), original)
         self.assertNotEqual(replacement, original)
         self.assertEqual(subprocess.run(["gofmt"], input=replacement, capture_output=True, check=True).stdout,
@@ -175,7 +176,7 @@ class PublisherPreparationTests(unittest.TestCase):
         # dev carries the publisher itself. Test its real execution boundaries
         # as well as fixtures, so source refactors cannot strand publication CI.
         repository = ROOT.parents[1]
-        paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE)
+        paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE, publisher.PXE_FILE)
         if not all((repository / relative).is_file() for relative in paths):
             self.skipTest("This workflow checkout does not contain the DSX publisher sources")
         originals = {relative: (repository / relative).read_bytes() for relative in paths}
@@ -195,9 +196,27 @@ class PublisherPreparationTests(unittest.TestCase):
         overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
         report = json.loads((self.run / "reports/publisher-adapter.json").read_text())
         self.assertTrue(report["fail_fast"])
-        self.assertEqual(len(overlay), 5)
+        self.assertEqual(len(overlay), 6)
         for relative in (publisher.BATCH_FILE, publisher.CATALOG_CONFIG_FILE):
             self.assertEqual((repository / relative).read_bytes(), Path(overlay[str(repository / relative)]).read_bytes())
+
+    def test_historical_pxe_renderer_gets_recipe_fix_without_new_embed_files(self):
+        original = (ROOT / "tests/fixtures/pxe-build-3eb.go").read_bytes()
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         "383773f35e63cc7951b98f74c81fc5036d6de086e6e1e14b72eb15225bfa9fdb")
+        source = self.source / publisher.PXE_FILE
+        source.write_bytes(original)
+        self.assertFalse((self.source / publisher.PXE_HELPER).exists())
+        overlay = json.loads(publisher.prepare(self.source, self.run).read_text())["Replace"]
+        compiled = Path(overlay[str(source)]).read_text()
+        self.assertIn('var pxeBuilderAdapter = "', compiled)
+        self.assertNotIn("//go:embed assets/pxe/prepare-builder.py", compiled)
+        self.assertIn("mkdir -p /usr/x86_64-linux-gnu/bin", compiled)
+        self.assertIn('--file "${root}/target/dante-pxe/Dockerfile.pxe-build-container"', compiled)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertFalse((self.source / publisher.PXE_HELPER).exists())
+        with self.assertRaisesRegex(ValueError, "Unsupported PXE publisher renderer"):
+            publisher.transform_pxe(original.decode().replace("docker buildx build", "other-builder build"))
 
     def test_bundle_only_overlay_blocks_private_builds_without_changing_checkout(self):
         repository = ROOT.parents[1]
@@ -205,7 +224,7 @@ class PublisherPreparationTests(unittest.TestCase):
         original = (repository / relative).read_bytes()
         overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True,
                                                require_private_images=True).read_text())["Replace"]
-        self.assertEqual(len(overlay), 6)
+        self.assertEqual(len(overlay), 7)
         transformed = Path(overlay[str(repository / relative)]).read_bytes()
         self.assertIn(b"private source builds are disabled for bundle workers", transformed)
         self.assertEqual((repository / relative).read_bytes(), original)

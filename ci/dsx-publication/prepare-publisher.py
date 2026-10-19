@@ -19,6 +19,10 @@ CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
 BMC_IDENTITY_FILE = Path("src/dante/pkg/dsx/nico_vm/bmc_image_identity.go")
 CATALOG_CONFIG_FILE = Path("src/dante/pkg/dsx/imagecatalog/types/config.go")
 BATCH_FILE = Path("src/dante/scripts/publish_dsx_images/main.go")
+PXE_FILE = Path("src/dante/pkg/dsx/nico_lab/pxe_build.go")
+PXE_HELPER = Path("src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py")
+# Reviewed PXE renderer used by source_ref=3eb2fc9411906dfa68b9651f3d8cb3e16d137ce5.
+PXE_SOURCE_SHA256 = "383773f35e63cc7951b98f74c81fc5036d6de086e6e1e14b72eb15225bfa9fdb"
 ADAPTER = "cache-first-publisher-v3"
 # The reviewed executor first used by 5a2c377e already uses files. Preserve that
 # exact function in sources that also support the BMC identity contract below;
@@ -235,6 +239,19 @@ def format_go(content):
     return subprocess.run(["gofmt"], input=content.encode(), capture_output=True, check=True).stdout
 
 
+def transform_pxe(content):
+    """Carry the reviewed recipe fix into old publishers without new embed files."""
+    repository = Path(__file__).resolve().parents[2]
+    renderer = (repository / PXE_FILE).read_text()
+    if content != renderer and hashlib.sha256(content.encode()).hexdigest() != PXE_SOURCE_SHA256:
+        raise ValueError("Unsupported PXE publisher renderer; review the selected source revision")
+    # Go's selected historical checkout does not contain the new embedded file.
+    # Put its exact reviewed bytes in the overlay instead of editing the checkout.
+    return format_go(replace_exact(renderer, "//go:embed assets/pxe/prepare-builder.py\nvar pxeBuilderAdapter string",
+                                   "var pxeBuilderAdapter = " + json.dumps((repository / PXE_HELPER).read_text()),
+                                   "PXE builder adapter"))
+
+
 def transform_catalog(content):
     if "func cachedPublicationGroup(" in content:
         raise ValueError("Publisher source already defines the cache-first adapter; review this source revision")
@@ -337,7 +354,8 @@ def prepare(source, run_dir, fail_fast=False, require_private_images=False):
     if run_dir.is_relative_to(source):
         raise ValueError("Publisher adapter output must be outside the selected source checkout")
     catalog_transform = (lambda content: transform_catalog(transform_fail_fast(content, "catalog").decode())) if fail_fast else transform_catalog
-    transforms = [(SOURCE_FILE, transform), (CATALOG_FILE, catalog_transform), (CACHE_FILE, transform_cache)]
+    transforms = [(SOURCE_FILE, transform), (CATALOG_FILE, catalog_transform), (CACHE_FILE, transform_cache),
+                  (PXE_FILE, transform_pxe)]
     if fail_fast:
         transforms.extend(((CATALOG_CONFIG_FILE, lambda content: transform_fail_fast(content, "config")),
                            (BATCH_FILE, lambda content: transform_fail_fast(content, "batch"))))

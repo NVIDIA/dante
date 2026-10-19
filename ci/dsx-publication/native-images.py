@@ -184,8 +184,14 @@ def build_profile(source_dir, run_dir, profile, known, metadata, registry, real_
         shutil.copyfile(cargo_wrapper, wrapper_dir / "cargo")
         (wrapper_dir / "cargo").chmod(0o700)
         builder = f"{CACHE.STAGING}/nico-pxe-builder:{profile['tag']}-amd64"
+        helper_path = SCRIPT_DIR.parents[1] / "src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py"
+        spec = importlib.util.spec_from_file_location("prepare_pxe_builder", helper_path)
+        pxe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pxe)
+        recipe = pxe.write_recipe(checkout / "dev/docker/Dockerfile.pxe-build-container",
+                                  checkout / "target/dante-pxe/Dockerfile.pxe-build-container")
         public("docker", "buildx", "build", "--platform", "linux/amd64", "--load", "--file",
-               str(checkout / "dev/docker/Dockerfile.pxe-build-container"), "--tag", builder,
+               str(recipe), "--tag", builder,
                str(checkout / "dev/docker"))
         environment.update(DANTE_NICO_PXE_SOURCE=str(checkout), DANTE_NICO_PXE_BUILDER=builder,
                            DANTE_NICO_HOST_CARGO=shutil.which("cargo") or "")

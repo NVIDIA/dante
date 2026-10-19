@@ -19,8 +19,9 @@ class PrivatePublicationLifecycleTests(unittest.TestCase):
 
     def run_mode(self, mode, import_exit=0):
         env = self.make_mocks()
-        scripts = self.root / "scripts"
+        scripts = self.root / "tooling/ci/dsx-publication"
         shutil.copytree(lifecycle.SCRIPTS, scripts, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        lifecycle.stage_pxe_tooling(scripts.parents[1])
         for name in ("multiarch-images.py", "private-images.py", "bundle-images.py"):
             (scripts / name).write_text(self.python_script('''
                 import json, os, pathlib, sys
