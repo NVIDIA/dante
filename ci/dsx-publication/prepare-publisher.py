@@ -17,6 +17,8 @@ SOURCE_FILE = Path("src/dante/pkg/dsx/nico_lab/client.go")
 CATALOG_FILE = Path("src/dante/pkg/dsx/imagecatalog/client.go")
 CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
 BMC_IDENTITY_FILE = Path("src/dante/pkg/dsx/nico_vm/bmc_image_identity.go")
+CATALOG_CONFIG_FILE = Path("src/dante/pkg/dsx/imagecatalog/types/config.go")
+BATCH_FILE = Path("src/dante/scripts/publish_dsx_images/main.go")
 ADAPTER = "cache-first-publisher-v3"
 # The reviewed executor first used by 5a2c377e already uses files. Preserve that
 # exact function in sources that also support the BMC identity contract below;
@@ -272,11 +274,73 @@ def transform(content):
     return format_go(content + SCRIPT_HELPER)
 
 
-def prepare(source, run_dir):
+def transform_fail_fast(content, kind):
+    """Apply only failure-control changes to older pinned publisher sources."""
+    supported = {
+        "config": ('yaml:"fail_fast"', ('*bool', 'default:"false"')),
+        "catalog": ("stopAfterGroup :=", ('stopAfterGroup := err != nil && enabled(c.FailFast, false)',
+                                          'result.Images[index].Status = "skipped"', 'if stopAfterGroup {\n\t\t\tbreak\n\t\t}')),
+        "batch": ('flags.Bool("fail-fast"', ('settings[index].FailFast = failFast',
+                                            'profileFailed := publicationErr != nil', 'profileFailed = true',
+                                            'if profileFailed && selection.FailFast != nil && *selection.FailFast {\n\t\t\tbreak\n\t\t}')),
+    }
+    if kind not in supported:
+        raise ValueError("Unknown fail-fast adapter target")
+    marker, required = supported[kind]
+    if marker in content:
+        if any(fragment not in content for fragment in required):
+            raise ValueError(f"Unsupported existing fail-fast {kind}; review the selected source revision")
+        return format_go(content)
+    if kind == "config":
+        if 'yaml:"fail_fast"' not in content:
+            content = replace_exact(content, "type Config struct {", 'type Config struct {\n'
+                                    '\tFailFast *bool `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group or profile"`',
+                                    "image catalog config")
+    elif kind == "catalog":
+        if "stopAfterGroup :=" not in content:
+            content = replace_exact(content, "\tfor _, group := range c.Groups {\n\t\tif err := ctx.Err();",
+                                    "\tfor groupIndex, group := range c.Groups {\n\t\tif err := ctx.Err();", "image publication group loop")
+            anchor = '\t\t\tfmt.Fprintf(os.Stderr, "DSX group %s failed: %v\\n", group, err)\n\t\t}'
+            content = replace_exact(content, anchor, anchor + '''
+\t\tstopAfterGroup := err != nil && enabled(c.FailFast, false)
+\t\tif stopAfterGroup {
+\t\t\tfor _, skipped := range c.Groups[groupIndex+1:] {
+\t\t\t\tfor index := range result.Images {
+\t\t\t\t\tif result.Images[index].Group == skipped { result.Images[index].Status = "skipped" }
+\t\t\t\t}
+\t\t\t}
+\t\t}''', "image publication failure reporting")
+            anchor = '\t}\n\tresult.Complete = len(failures) == 0'
+            content = replace_exact(content, anchor, '\t\tif stopAfterGroup { break }\n' + anchor,
+                                    "image publication completion")
+    elif kind == "batch":
+        if 'flags.Bool("fail-fast"' not in content:
+            content = replace_exact(content, '\tif err := flags.Parse(args); err != nil {',
+                                    '\tfailFast := flags.Bool("fail-fast", false, "Stop after the first failed image group or publication profile")\n'
+                                    '\tif err := flags.Parse(args); err != nil {', "batch flags")
+            anchor = '\t\tsettings[index] = invocation.Tasks.PublishDsxImages'
+            content = replace_exact(content, anchor, anchor + '\n\t\tif *failFast { settings[index].FailFast = failFast }', "batch settings")
+            anchor = '\t\tmergeResult(&result, profile, index+1, len(settings) > 1)'
+            content = replace_exact(content, anchor, '\t\tprofileFailed := publicationErr != nil\n' + anchor, "batch result")
+            anchor = '\t\t\tif err := writeReport(profileReportPath(reportPath, index+1), profile); err != nil {'
+            content = replace_exact(content, anchor, anchor + '\n\t\t\t\tprofileFailed = true', "batch profile report")
+            anchor = '\t\tif err := writeAggregate(progress); err != nil {\n\t\t\treturn errors.Join(append(failures, err)...)\n\t\t}'
+            content = replace_exact(content, anchor, anchor + '\n\t\tif profileFailed && selection.FailFast != nil && *selection.FailFast { break }',
+                                    "batch progress report")
+    else:
+        raise ValueError("Unknown fail-fast adapter target")
+    return format_go(content)
+
+
+def prepare(source, run_dir, fail_fast=False):
     source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
     if run_dir.is_relative_to(source):
         raise ValueError("Publisher adapter output must be outside the selected source checkout")
-    transforms = ((SOURCE_FILE, transform), (CATALOG_FILE, transform_catalog), (CACHE_FILE, transform_cache))
+    catalog_transform = (lambda content: transform_catalog(transform_fail_fast(content, "catalog").decode())) if fail_fast else transform_catalog
+    transforms = [(SOURCE_FILE, transform), (CATALOG_FILE, catalog_transform), (CACHE_FILE, transform_cache)]
+    if fail_fast:
+        transforms.extend(((CATALOG_CONFIG_FILE, lambda content: transform_fail_fast(content, "config")),
+                           (BATCH_FILE, lambda content: transform_fail_fast(content, "batch"))))
     for relative, _ in transforms:
         target = source / relative
         if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(source):
@@ -307,7 +371,7 @@ def prepare(source, run_dir):
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     report = {"schema_version": 1, "complete": True, "publisher_commit": commit,
               "adapter": ADAPTER, "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              "files": files}
+              "fail_fast": fail_fast, "files": files}
     (run_dir / "reports/publisher-adapter.json").write_text(json.dumps(report, indent=2) + "\n")
     return overlay
 
@@ -325,5 +389,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("run_dir")
+    parser.add_argument("--fail-fast", action="store_true", help="Add failure control to older pinned bundle publishers")
     arguments = parser.parse_args()
-    print(prepare(arguments.source, arguments.run_dir))
+    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast))

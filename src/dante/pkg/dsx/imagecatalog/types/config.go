@@ -30,6 +30,7 @@ type Config struct {
 	BFBKernelVersion     string            `yaml:"bfb_kernel_version" helptext:"Optional Ubuntu kernel version for physical BFB Scout and loader builds; empty preserves upstream kernel selection"`
 	ReuseBuilder         *bool             `yaml:"reuse_builder" default:"false" helptext:"Use the existing Buildx builder without recreating it; operator supplies working nodes, registry access and DNS"`
 	InventoryOnly        *bool             `yaml:"inventory_only" default:"false" helptext:"Resolve and report all image references without accessing registries or building"`
+	FailFast             *bool             `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group; the batch publisher also stops subsequent profiles"`
 	IncludeDPF           *bool             `yaml:"include_dpf" default:"true" helptext:"Include the NICo DPF service containers and required build artifact"`
 	IncludeMachineATron  *bool             `yaml:"include_machine_a_tron" default:"true" helptext:"Include machine-a-tron"`
 	IncludePXE           *bool             `yaml:"include_pxe" default:"false" helptext:"Include generated PXE containers; requires the specified VM artifact inputs"`

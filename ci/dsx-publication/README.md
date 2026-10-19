@@ -107,6 +107,17 @@ reuse NGC images without checking out those private sources.
 
 Both native image runners need source access on cache misses. Successful cached
 publication does not verify that access.
+Before starting bundle source builds, a preflight checks the canonical image
+metadata and tests read access to SSH repositories needed by missing images.
+Fully cached private images do not require source connectivity. Failures are
+recorded in `source-preflight.json` and stop the stage before compilation.
+Bundle publication also stops after the first failed group or profile, preserving
+completed image caches and an incomplete failure report. The separate publisher
+retains its default independent-group behavior unless `fail_fast: true` or
+`--fail-fast` is selected. The tooling adapter supports this option for older
+pinned publisher sources, so operational fixes do not require changing source
+pins and invalidating their native image caches.
+
 Source SSH retries DNS lookup failures up to five times with 2, 4, 8 and 16
 second delays. It preserves strict host verification and retries only failures
 before a connection is established. Authentication, host-key and transfer
@@ -242,8 +253,8 @@ building VM disks on a cache miss. A completed VM component cache hit skips
 that container startup and disk provisioning. Bulk filesystem updates use native
 loop mounts; libguestfs handles disk inspection, resizing and GRUB updates. The standalone
 native task retains the slower libguestfs tar-transfer fallback for hosts
-without usable loop devices. The consolidated workflow retains its shared
-120-minute budget.
+without usable loop devices. The consolidated workflow uses a shared
+360-minute budget by default.
 
 The builder environment is cached in NGC at
 `nico-vm-native-builder:inputs-<digest>`, with its selected native platform and Dockerfile
@@ -363,7 +374,7 @@ still be reused by the new run.
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
-| `timeout_minutes` | `120` | Shared budget for the entire run attempt, from 1–120 minutes. |
+| `timeout_minutes` | `360` | Shared budget for the entire run attempt, from 1–360 minutes. |
 
 ### Publish selected components
 
@@ -452,7 +463,7 @@ before the new complete bundle is advertised.
 
 The consolidated workflow measures its budget from GitHub's `run_started_at`
 for the current attempt. Prerequisites, source builds and publication share
-that deadline across jobs; a later job does not get another two hours. Long shell
+that deadline across jobs; a later job does not get a fresh budget. Long shell
 steps stop their process groups before the deadline, normally reserving three
 minutes for cleanup, report uploads and final verification. The finalizer has
 a shorter reserve. Reserves scale down for shorter requested budgets.
@@ -464,6 +475,10 @@ retries temporary GitHub API failures and requests cancellation if it can no
 longer monitor progress. Near the deadline it requests cancellation, then
 force-cancels if jobs remain unfinished. GitHub runner availability and API
 availability still govern when remote cancellation takes effect.
+The monitor's job timeout is 360 minutes, within GitHub-hosted runners'
+[six-hour job limit](https://docs.github.com/en/actions/reference/limits).
+Its shared deadline still starts at the attempt's `run_started_at`, so queue
+time and setup consume the selected budget rather than extending it.
 
 **Re-run failed jobs** receives a fresh budget for the new attempt and reuses
 successful prerequisite jobs and canonical NGC artifacts. Source/tooling pins
@@ -472,10 +487,12 @@ publication, never a completed bundle manifest. The standalone image workflow
 keeps its existing 600-minute default and the chart workflow its existing
 120-minute limit.
 
-The two-hour cutoff is enforced by the workflow; successful end-to-end
-publication with all caches empty has not yet been measured within two hours.
-Native provisioning removes the full-guest TCG package/driver bottleneck, but
-source builds, downloads and registry throughput still affect completion time.
+The six-hour default allows more time for cold source builds across both
+architectures and the subsequent VM profiles. Completion with all caches empty
+has not yet been measured within that budget. Native provisioning removes the
+full-guest TCG package/driver bottleneck, but source builds, downloads and
+registry throughput still affect completion time. Smaller budgets remain
+available for targeted or cached publications.
 
 Use the same secrets and source access described above. Each runner must have
 passwordless sudo and enough disk space for its builds. Registry credentials

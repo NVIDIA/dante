@@ -16,6 +16,8 @@ import time
 import unittest
 from unittest import mock
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("run_budget", ROOT / "run-budget.py")
@@ -41,17 +43,28 @@ class RunBudgetTests(unittest.TestCase):
         response = metadata(2000)
         response["created_at"] = "1970-01-01T00:00:01Z"
         self.assertEqual(BUDGET.attempt_budget(response, 123, 2, "120"), (2000, 9200))
+        self.assertEqual(BUDGET.attempt_budget(response, 123, 2, "360"), (2000, 23600))
         for changed in (dict(response, id=456), dict(response, run_attempt=1),
                         dict(response, run_started_at="invalid"), dict(response, run_started_at="2026-01-01T00:00:00")):
             with self.subTest(metadata=changed), self.assertRaises(ValueError):
                 BUDGET.attempt_budget(changed, 123, 2, "60")
 
     def test_minute_input_is_bounded_and_strict(self):
-        for accepted in ("1", "30", "60", "61", "100", "120"):
+        for accepted in ("1", "30", "60", "61", "100", "120", "121", "359", "360"):
             self.assertEqual(BUDGET.minutes(accepted), int(accepted))
-        for rejected in ("0", "121", "600", "01", "0120", "1.5", " 120", "120\n", "1e1"):
-            with self.subTest(value=rejected), self.assertRaisesRegex(ValueError, "1 to 120"):
+        for rejected in ("0", "361", "600", "01", "0360", "1.5", " 360", "360\n", "1e1"):
+            with self.subTest(value=rejected), self.assertRaisesRegex(ValueError, "1 to 360"):
                 BUDGET.minutes(rejected)
+
+    def test_workflow_default_and_monitor_support_the_full_shared_budget(self):
+        workflow = yaml.safe_load((ROOT.parents[1] / ".github/workflows/dante-dsx-bundle.yml").read_text())
+        dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
+        default = dispatch["inputs"]["timeout_minutes"]["default"]
+        self.assertEqual(default, "360")
+        self.assertEqual(BUDGET.minutes(default), 360)
+        monitor = workflow["jobs"]["deadline"]
+        self.assertEqual(monitor["runs-on"], "ubuntu-24.04")
+        self.assertEqual(monitor["timeout-minutes"], 360)
 
     def test_init_replaces_stale_deadline_on_rerun_and_exports_no_token(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -61,7 +74,7 @@ class RunBudgetTests(unittest.TestCase):
             with mock.patch.object(BUDGET.GitHub, "metadata", return_value=metadata(1000)), \
                     mock.patch.object(BUDGET.time, "time", return_value=1100):
                 self.assertEqual(BUDGET.initialize(env), 0)
-            self.assertEqual(output.read_text(), "DSX_RUN_STARTED_AT=1000.000000\nDSX_RUN_DEADLINE=8200.000000\nDSX_RUN_ATTEMPT=2\n")
+            self.assertEqual(output.read_text(), "DSX_RUN_STARTED_AT=1000.000000\nDSX_RUN_DEADLINE=22600.000000\nDSX_RUN_ATTEMPT=2\n")
             self.assertNotIn(env["GH_TOKEN"], output.read_text())
 
     def test_init_expired_attempt_does_not_export_budget(self):
@@ -74,8 +87,9 @@ class RunBudgetTests(unittest.TestCase):
 
     def test_stale_and_invalid_exported_deadlines_rejected(self):
         self.assertEqual(BUDGET.selected_deadline(dict(environment(1000), DSX_RUN_DEADLINE="8200")), 8200)
+        self.assertEqual(BUDGET.selected_deadline(dict(environment(1000), DSX_RUN_DEADLINE="22600")), 22600)
         for change in ({"DSX_RUN_ATTEMPT": "1"}, {"DSX_RUN_DEADLINE": "nan"},
-                       {"DSX_RUN_STARTED_AT": "1000", "DSX_RUN_DEADLINE": "8201"},
+                       {"DSX_RUN_STARTED_AT": "1000", "DSX_RUN_DEADLINE": "22601"},
                        {"DSX_RUN_DEADLINE": "999999999999999"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 BUDGET.selected_deadline(dict(environment(), **change))
@@ -213,6 +227,24 @@ class RunBudgetTests(unittest.TestCase):
                 mock.patch.object(BUDGET.time, "sleep", side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
             self.assertEqual(BUDGET.watch(env), 124)
         self.assertEqual(api.cancel.call_args_list, [mock.call(), mock.call(force=True)])
+
+    def test_delayed_monitor_keeps_attempt_deadline_with_default_six_hour_budget(self):
+        env = environment()
+        env.pop("DSX_TIMEOUT")
+        api = mock.Mock(run=123, attempt=2)
+        api.metadata.return_value = metadata(1000)
+        api.earlier_successes.return_value = []
+        api.jobs.return_value = [{"name": "images-arm64", "status": "in_progress"}]
+        # An hour spent queuing/setup must not become an extra hour of builds.
+        clock = [4600]
+        cancellations = []
+        api.cancel.side_effect = lambda **kwargs: cancellations.append((clock[0], kwargs.get("force", False)))
+        with mock.patch.object(BUDGET, "GitHub", return_value=api), \
+                mock.patch.object(BUDGET.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(BUDGET.time, "sleep", side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            self.assertEqual(BUDGET.watch(env, poll_seconds=1800), 124)
+        self.assertEqual(cancellations, [(22570, False), (22590, True)])
+        self.assertLess(clock[0] - 4600, 360 * 60)
 
     def test_monitor_failure_requests_cancellation_instead_of_leaving_jobs_running(self):
         api = mock.Mock(run=123, attempt=2)

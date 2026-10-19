@@ -190,6 +190,65 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertEqual({item["path"]: item["source_sha256"] for item in report["files"]},
                          {path.as_posix(): hashlib.sha256(value).hexdigest() for path, value in originals.items()})
 
+    def test_fail_fast_overlay_accepts_current_publisher_without_changing_recipes(self):
+        repository = ROOT.parents[1]
+        overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
+        report = json.loads((self.run / "reports/publisher-adapter.json").read_text())
+        self.assertTrue(report["fail_fast"])
+        self.assertEqual(len(overlay), 5)
+        for relative in (publisher.BATCH_FILE, publisher.CATALOG_CONFIG_FILE):
+            self.assertEqual((repository / relative).read_bytes(), Path(overlay[str(repository / relative)]).read_bytes())
+
+    def test_older_batch_gets_failure_control_and_keeps_report_before_stop(self):
+        original = '''package main
+func run() {
+\tif err := flags.Parse(args); err != nil { return err }
+\tfor index, selection := range settings {
+\t\tsettings[index] = invocation.Tasks.PublishDsxImages
+\t\tmergeResult(&result, profile, index+1, len(settings) > 1)
+\t\tif len(settings) > 1 {
+\t\t\tif err := writeReport(profileReportPath(reportPath, index+1), profile); err != nil {
+\t\t\t\tfailures = append(failures, err)
+\t\t\t}
+\t\t}
+\t\tif err := writeAggregate(progress); err != nil {
+\t\t\treturn errors.Join(append(failures, err)...)
+\t\t}
+\t}
+}
+'''
+        adapted = publisher.transform_fail_fast(original, "batch").decode()
+        self.assertIn('flags.Bool("fail-fast", false,', adapted)
+        self.assertIn('settings[index].FailFast = failFast', adapted)
+        self.assertLess(adapted.index('writeAggregate(progress)'), adapted.index('if profileFailed &&'))
+        self.assertEqual(adapted.encode(), publisher.transform_fail_fast(adapted, "batch"))
+        with self.assertRaisesRegex(ValueError, "Unsupported batch progress report"):
+            publisher.transform_fail_fast(original.replace('writeAggregate(progress)', 'writeAggregate(other)'), "batch")
+        with self.assertRaisesRegex(ValueError, "Unsupported existing fail-fast"):
+            publisher.transform_fail_fast(adapted.replace('settings[index].FailFast = failFast', '// missing propagation'), "batch")
+
+    def test_older_catalog_stops_after_recording_the_failed_group(self):
+        original = '''package imagecatalog
+func Publish() {
+\tfor _, group := range c.Groups {
+\t\tif err := ctx.Err(); err != nil { break }
+\t\terr := publishGroup(group)
+\t\tif err != nil {
+\t\t\tfmt.Fprintf(os.Stderr, "DSX group %s failed: %v\\n", group, err)
+\t\t}
+\t\twritePublicationResult(c.WorkDir, result)
+\t}
+\tresult.Complete = len(failures) == 0
+}
+'''
+        adapted = publisher.transform_fail_fast(original, "catalog").decode()
+        self.assertIn('enabled(c.FailFast, false)', adapted)
+        self.assertIn('result.Images[index].Status = "skipped"', adapted)
+        self.assertLess(adapted.index('writePublicationResult'), adapted.index('if stopAfterGroup {\n\t\t\tbreak'))
+        self.assertEqual(adapted.encode(), publisher.transform_fail_fast(adapted, "catalog"))
+        config = publisher.transform_fail_fast('package types\ntype Config struct {\n}\n', "config").decode()
+        self.assertIn('yaml:"fail_fast" default:"false"', config)
+
     def test_unknown_or_ambiguous_source_shapes_fail_before_producing_build_inputs(self):
         original = self.client.read_text()
         for old, _ in publisher.REPLACEMENTS:

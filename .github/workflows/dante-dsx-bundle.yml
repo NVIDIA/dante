@@ -59,9 +59,9 @@ on:
         type: string
         default: linux-amd64-cpu4
       timeout_minutes:
-        description: "Total run-attempt budget, including all jobs; 1–120 minutes."
+        description: "Total run-attempt budget, including all jobs; 1–360 minutes."
         type: string
-        default: "120"
+        default: "360"
 
 permissions:
   contents: read
@@ -607,7 +607,9 @@ jobs:
     # Keep cancellation permission away from publisher source and build jobs.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # The shared deadline starts before this job, so setup consumes its budget.
+    # Keep this monitor within GitHub-hosted runners' six-hour job limit.
+    timeout-minutes: 360
     permissions:
       contents: read
       actions: write

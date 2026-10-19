@@ -268,8 +268,9 @@ func Inventory(config types.Config) ([]types.Image, error) {
 	return images, nil
 }
 
-// Publish continues independent groups after a failure and reports incomplete
-// publication as an error. Existing remote tags are never intentionally replaced.
+// Publish continues independent groups after a failure unless FailFast is set,
+// and reports incomplete publication as an error. Existing remote tags are never
+// intentionally replaced.
 func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 	c, err := normalize(config)
 	if err != nil {
@@ -303,8 +304,12 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		writeErr := writePublicationResult(c.WorkDir, result)
 		return result, errors.Join(fmt.Errorf("authenticate DSX image registry: %w", err), writeErr)
 	}
+	return publishGroups(ctx, c, result, publishGroup)
+}
+
+func publishGroups(ctx context.Context, c types.Config, result types.Result, publish func(context.Context, types.Config, string, *types.Result) error) (types.Result, error) {
 	var failures []error
-	for _, group := range c.Groups {
+	for groupIndex, group := range c.Groups {
 		if err := ctx.Err(); err != nil {
 			failures = append(failures, err)
 			result.Failures["context"] = err.Error()
@@ -322,7 +327,7 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		}
 		fmt.Fprintf(os.Stdout, "Publishing DSX image group %s\n", group)
 		groupCtx, cancel := context.WithTimeout(ctx, time.Duration(c.TimeoutSeconds)*time.Second)
-		err := publishGroup(groupCtx, c, group, &result)
+		err := publish(groupCtx, c, group, &result)
 		if err == nil {
 			err = groupCtx.Err()
 		}
@@ -347,6 +352,16 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 			failures = append(failures, fmt.Errorf("%s: %w", group, err))
 			fmt.Fprintf(os.Stderr, "DSX group %s failed: %v\n", group, err)
 		}
+		stopAfterGroup := err != nil && enabled(c.FailFast, false)
+		if stopAfterGroup {
+			for _, skipped := range c.Groups[groupIndex+1:] {
+				for index := range result.Images {
+					if result.Images[index].Group == skipped {
+						result.Images[index].Status = "skipped"
+					}
+				}
+			}
+		}
 		if err := writePublicationResult(c.WorkDir, result); err != nil {
 			failures = append(failures, err)
 			result.Failures["publication-report"] = err.Error()
@@ -355,6 +370,9 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		if ctx.Err() != nil {
 			failures = append(failures, ctx.Err())
 			result.Failures["context"] = ctx.Err().Error()
+			break
+		}
+		if stopAfterGroup {
 			break
 		}
 	}

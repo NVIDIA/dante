@@ -407,14 +407,22 @@ class CommandTests(unittest.TestCase):
     def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
         publisher_files(self.root)
         registry = mock.Mock()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "121"}):
-            with self.assertRaisesRegex(ValueError, "timeout_minutes"):
+        for timeout in ("0", "361", "600", "0360", "360\n"):
+            with self.subTest(timeout=timeout), mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": timeout}):
+                with self.assertRaisesRegex(ValueError, "1 to 360"):
+                    self.invoke("reserve", registry)
+                registry.publish_json.assert_not_called()
+                self.assertFalse(self.output.exists())
+        for timeout in ("1", "120", "121", "360", None):
+            with self.subTest(timeout=timeout), mock.patch.dict(bundle.os.environ):
+                if timeout is None:
+                    bundle.os.environ.pop("DSX_TIMEOUT", None)
+                else:
+                    bundle.os.environ["DSX_TIMEOUT"] = timeout
+                registry.reset_mock()
                 self.invoke("reserve", registry)
-        registry.publish_json.assert_not_called()
-        with mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": "120"}):
-            self.invoke("reserve", registry)
-        self.assertEqual(json.loads(self.output.read_text()), EXPECTED3)
-        self.assertEqual(registry.publish_json.call_args.args[0], REPOSITORY + "/dsx-bundle-inputs:test")
+                self.assertEqual(json.loads(self.output.read_text()), EXPECTED3)
+                registry.publish_json.assert_called_once_with(REPOSITORY + "/dsx-bundle-inputs:test", self.output)
 
     def test_finalize_promotes_complete_marker_only_after_registry_success(self):
         write_reports(self.root, component_reports3())

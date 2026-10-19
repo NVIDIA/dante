@@ -37,6 +37,7 @@ inputs described below.
 | `image_registry.images.<key>.path` | Original image name | Image repository name relative to the base repository; see the key-to-name mapping below. |
 | `image_registry.images.<key>.tag` | known version, then `0.0.1` | Explicit version for one image. |
 | `inventory_only` | `false` | Resolve and report the catalog without publishing images. |
+| `fail_fast` | `false` | Stop after the first failed image group. The batch command also stops later profiles when the failing profile enables this option. Completed publications and failure reports are retained. |
 | `platform` | `linux/arm64` | Native builder platform. Individual image targets are reported separately in the inventory. |
 | `single_platform` | `false` | Build runnable catalog containers only for the selected native platform. Used by each consolidated bundle worker before their outputs are joined into verified AMD64/ARM64 indexes; ARM DPU data payloads retain their target architecture. |
 | `work_dir` | `/var/tmp/dante-dsx-images` | Builder checkout and working directory. |
@@ -407,10 +408,15 @@ Before any profile runs, it replaces an earlier aggregate report with an
 incomplete result containing the selected workflow and ordered profile IDs,
 work directories, groups and configured source revisions. An interruption
 during publication cannot leave a previous successful result looking current.
-Multi-profile runs continue independent profiles after a build failure, write
+By default, multi-profile runs continue independent profiles after a build failure, write
 individual reports as `image-publication-01.json`, `-02.json`, and `-03.json`, and
 deduplicate exact image references in the combined report. Verified images remain
 available even if another profile fails.
+Set `fail_fast: true` on the publication task to stop after a failed group, or
+pass `--fail-fast` to the batch command to enable this behavior for every profile.
+Later groups are reported as `skipped`; the failing profile and combined report
+remain incomplete, and later profiles are not started. Inventory and dry-run
+still report the full selected catalog.
 During a real build, the catalog also atomically updates
 `<work_dir>/publication.json` before work starts, while groups are publishing,
 after each group, and at completion. The all-source workflow uses `base`,

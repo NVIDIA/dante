@@ -509,9 +509,9 @@ def main():
     if args.command == "reserve":
         source = Path(args.source)
         validate_publisher(source)
-        timeout = os.environ.get("DSX_TIMEOUT", "120")
-        if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 120:
-            raise ValueError("timeout_minutes must be an integer from 1 to 120")
+        timeout = os.environ.get("DSX_TIMEOUT", "360")
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 360:
+            raise ValueError("timeout_minutes must be an integer from 1 to 360")
         if partial:
             expected = PARTIAL.reserve(core, expected, source, registry, selected,
                                        os.environ.get("DSX_BASE_BUNDLE", "latest"), output)

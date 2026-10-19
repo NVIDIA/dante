@@ -19,6 +19,8 @@ import urllib.parse
 import urllib.request
 
 
+DEFAULT_MINUTES = 360
+MAX_MINUTES = 360
 WORK_RESERVE_SECONDS = 180
 STOP_GRACE_SECONDS = 10
 WATCH_CANCEL_GRACE_SECONDS = 30
@@ -48,8 +50,8 @@ def publication_jobs(jobs):
 
 
 def minutes(value):
-    if not re.fullmatch(r"[1-9][0-9]{0,2}", str(value)) or not 1 <= int(value) <= 120:
-        raise ValueError("timeout_minutes must be an integer from 1 to 120")
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", str(value)) or not 1 <= int(value) <= MAX_MINUTES:
+        raise ValueError(f"timeout_minutes must be an integer from 1 to {MAX_MINUTES}")
     return int(value)
 
 
@@ -158,7 +160,7 @@ def attempt_budget(metadata, run, attempt, budget_minutes):
 
 def initialize(environment):
     api = GitHub(environment)
-    start, deadline = attempt_budget(api.metadata(), api.run, api.attempt, environment.get("DSX_TIMEOUT", "120"))
+    start, deadline = attempt_budget(api.metadata(), api.run, api.attempt, environment.get("DSX_TIMEOUT", str(DEFAULT_MINUTES)))
     if start > time.time() + 60:
         raise ValueError("GitHub run start is ahead of this runner's clock")
     if deadline <= time.time():
@@ -177,7 +179,7 @@ def selected_deadline(environment):
     try:
         deadline = float(environment["DSX_RUN_DEADLINE"])
         start = float(environment["DSX_RUN_STARTED_AT"])
-        if not math.isfinite(start) or not math.isfinite(deadline) or not 0 < deadline - start <= 7200:
+        if not math.isfinite(start) or not math.isfinite(deadline) or not 0 < deadline - start <= MAX_MINUTES * 60:
             raise ValueError("invalid deadline")
     except (KeyError, ValueError):
         raise ValueError("Bundle run deadline is missing or invalid") from None
@@ -296,7 +298,7 @@ def work_complete(jobs, earlier=()):
 def watch(environment, poll_seconds=15):
     api = GitHub(environment)
     try:
-        _, deadline = attempt_budget(api.metadata(), api.run, api.attempt, environment.get("DSX_TIMEOUT", "120"))
+        _, deadline = attempt_budget(api.metadata(), api.run, api.attempt, environment.get("DSX_TIMEOUT", str(DEFAULT_MINUTES)))
     except ValueError:
         api.cancel()
         raise

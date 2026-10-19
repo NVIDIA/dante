@@ -147,15 +147,18 @@ selected_groups=${DSX_IMAGE_GROUPS:-}
 [[ $command_mode != charts ]] || selected_groups=${DSX_CHART_GROUPS:-}
 workspace_options=()
 if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then workspace_options+=(--single-platform); fi
+if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then workspace_options+=(--fail-fast); fi
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
   "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder" \
   --groups "$selected_groups" "${workspace_options[@]}"
 
 publisher_build_flags=(-o "$run_dir/bin/publish")
+publisher_options=()
 if [[ $command_mode == images ]]; then
   # Keep the selected checkout intact while applying publication-tooling fixes
   # to the publisher binary, including support for large generated scripts.
-  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir"
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then publisher_options+=(--fail-fast); fi
+  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir" "${publisher_options[@]}"
   publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
 fi
 (
@@ -183,6 +186,9 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
     printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
   fi
   unset registry_key
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then
+    python3 "$script_dir/source-preflight.py" "$run_dir" "$DOCKER_CONFIG/config.json"
+  fi
   # Buck2 is installed from the selected private source only if a build misses.
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
   # shellcheck source=ci/dsx-publication/prepare-builder.sh
@@ -237,7 +243,7 @@ elif [[ $mode == charts ]]; then
   fi
 else
   unset registry_key launchlayer_key exchange_key
-  "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
+  "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW" "${publisher_options[@]}"
   if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
     python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
   fi

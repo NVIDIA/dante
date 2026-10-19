@@ -91,11 +91,12 @@ runs ARM guest provisioning under an AMD64 executor. AMD64 runtime preparation
 also consumes the verified x86 boot artifacts from the container publication.
 Each profile has separate disk aliases and a host-specific runtime payload.
 
-The consolidated publication action limits each run attempt to 120 minutes,
-including dependent jobs. A deadline failure leaves the bundle incomplete and
-retains published caches for the next attempt. Successful cold-build duration
-depends on runner capacity, package downloads and registry throughput; a time
-limit alone is not evidence that a cold build fits within two hours.
+The consolidated publication action defaults to a 360-minute budget for each
+run attempt, including dependent jobs; `timeout_minutes` accepts 1–360 minutes.
+A deadline failure leaves the bundle incomplete and retains published caches
+for the next attempt. Successful cold-build duration depends on runner capacity,
+package downloads and registry throughput; completion with all caches empty has
+not yet been measured within the six-hour budget.
 
 When `image_registry.vm_images` selects all six immutable VM references for the host profile
 from a compatible bundle, the adapter pulls those disks and prepares native

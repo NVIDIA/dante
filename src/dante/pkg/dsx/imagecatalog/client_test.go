@@ -425,6 +425,8 @@ func TestInventoryAndDryRunHaveNoBuildSideEffects(t *testing.T) {
 			config.Groups = []string{"exchange"}
 			inventory := !dryRun
 			config.InventoryOnly = &inventory
+			failFast := true
+			config.FailFast = &failFast
 			result, err := Publish(context.Background(), config)
 			if err != nil {
 				t.Fatal(err)
