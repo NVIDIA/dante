@@ -8,6 +8,10 @@ Build simulation runtime helpers and installer media from an existing
 compiles the proxy and installer helpers, packages PXE media, stages the unchanged
 vendor CNI image, and publishes the hardware chart and media to the workspace's
 local staging registry. It does not rebuild VM disks or deploy Kubernetes resources.
+Proxy helpers and PXE containers match the host architecture. DPU firmware
+installers and the CNI inside the ARM64 DPU guests retain their ARM64 architecture.
+Publication checks the ELF architecture of each runtime executable and records
+separate host profiles so an AMD64 deployment cannot select an ARM64 host payload.
 
 The PXE builder container must already be published. A missing builder fails
 without a container build fallback. By default, runtime outputs remain in the
@@ -22,7 +26,7 @@ records verified, decorated aliases for deployment.
 | --- | --- | --- |
 | `working_directory` | required | Existing, inactive, owned `build-nico-vm-images` workspace on the runner. |
 | `image_registry` | global registry | Published PXE builder and cache sources. Includes `repository`, `tag`, `images`, `artifact_tag`, `artifact_publish`, and `vm_images`. The builder must already exist; PXE/CNI overrides retain their input digest suffixes. |
-| `bundle.reference` | empty | Publish one complete ARM64 VM bundle to this explicit OCI repository and tag after the build. For example, `nvcr.io/0494871591892252/devtech-core/nico-vm-bundle:v1`. Empty disables bundle publication. |
+| `bundle.reference` | empty | Publish one complete VM bundle for the current AMD64 or ARM64 host to this explicit OCI repository and tag after the build. For example, `nvcr.io/0494871591892252/devtech-core/nico-vm-bundle:v1`. Empty disables bundle publication. |
 | `bundle.plain_http` | `false` | Allow an explicitly trusted local HTTP registry for bundle publication. |
 | `artifact_cache` | `false` | Reuse input-addressed PXE/CNI and vmctl artifacts. Registry writes additionally require `image_registry.artifact_publish: true`. |
 

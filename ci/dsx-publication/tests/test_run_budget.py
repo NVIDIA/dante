@@ -122,9 +122,9 @@ class RunBudgetTests(unittest.TestCase):
         for matrix_name in ("vmctl", "vmctl-", "vmctl-${{ matrix.architecture }}"):
             with self.subTest(matrix=matrix_name):
                 jobs = [{"name": name, "status": "completed", "conclusion": "success"}
-                        for name in ("prepare", "images", "charts", "bundle")]
+                        for name in ("prepare", "images", "images-amd64", "charts", "bundle")]
                 jobs += [{"name": name, "status": "completed", "conclusion": "skipped"}
-                         for name in ("native-amd64", matrix_name)]
+                         for name in ("native-amd64", "vm-images-arm64", "vm-images-amd64", matrix_name)]
                 self.assertTrue(BUDGET.work_complete(jobs))
                 api = mock.Mock(run=123, attempt=2)
                 api.metadata.return_value = metadata(time.time())
@@ -146,10 +146,11 @@ class RunBudgetTests(unittest.TestCase):
         partial = [job for job in jobs if not job["name"].startswith("vmctl-")]
         self.assertFalse(BUDGET.work_complete(partial + [{"name": "vmctl", "status": "queued"}]))
 
-    def test_image_matrix_names_and_optional_amd64_are_monitored(self):
+    def test_both_image_matrix_entries_are_required_and_monitored(self):
         jobs = [{"name": {"images": "images-arm64", "native-amd64": "nico-prerequisites-amd64"}.get(name, name),
                  "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS]
-        self.assertTrue(BUDGET.work_complete(jobs))  # RMS was not selected.
+        self.assertTrue(BUDGET.work_complete(jobs))
+        self.assertFalse(BUDGET.work_complete([job for job in jobs if job["name"] != "images-amd64"]))
         for status in ("queued", "in_progress"):
             with self.subTest(status=status):
                 pending = {"name": "images-amd64", "status": status, "conclusion": ""}
@@ -160,7 +161,7 @@ class RunBudgetTests(unittest.TestCase):
 
     def test_skipped_image_matrix_does_not_require_an_amd64_entry(self):
         jobs = [{"name": name, "status": "completed", "conclusion": "success"}
-                for name in BUDGET.EXPECTED_JOBS - {"images"}]
+                for name in BUDGET.EXPECTED_JOBS - {"images", "images-amd64"}]
         for name in ("images", "images-", "images-${{ matrix.architecture }}"):
             with self.subTest(name=name):
                 self.assertTrue(BUDGET.work_complete([*jobs, {"name": name, "status": "completed", "conclusion": "skipped"}]))
@@ -186,9 +187,9 @@ class RunBudgetTests(unittest.TestCase):
         self.assertFalse(BUDGET.work_complete(current, earlier))
         self.assertTrue(BUDGET.work_complete([dict(job, status="completed", conclusion="success") for job in current], earlier))
 
-    def test_prior_lookup_finds_optional_matrix_success_from_older_attempt(self):
+    def test_prior_lookup_finds_missing_matrix_success_from_older_attempt(self):
         api = BUDGET.GitHub(dict(environment(), GITHUB_RUN_ATTEMPT="3"))
-        recent = [{"name": name, "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS]
+        recent = [{"name": name, "status": "completed", "conclusion": "success"} for name in BUDGET.EXPECTED_JOBS - {"images-amd64"}]
         older = {"name": "images-amd64", "status": "completed", "conclusion": "success"}
         with mock.patch.object(api, "jobs", side_effect=[recent, [older]]) as jobs:
             self.assertIn(older, api.earlier_successes())

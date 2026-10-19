@@ -55,7 +55,7 @@ class NativeRecipeTests(unittest.TestCase):
         self.recipes = original_recipes()
         for recipe, content in self.recipes.items():
             path = self.root / recipe / "Image.pkr.hcl"
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
         (self.root / "dante").mkdir()
         for name in ADAPTER.IMPLEMENTATIONS:
@@ -68,7 +68,7 @@ class NativeRecipeTests(unittest.TestCase):
                       "examples/nico-local-dpf/host", "examples/nico-local-dpf/dpu-target")
         for recipe, content in original_recipes(additional).items():
             path = self.root / recipe / "Image.pkr.hcl"
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
         modules = {}
         for name in ("configure", "configure-vm-cache"):
@@ -92,7 +92,7 @@ class NativeRecipeTests(unittest.TestCase):
         dpu = (self.root / "examples/nico-local-dpf/dpu/Image.pkr.hcl").read_text()
         self.assertIn("/usr/local/libexec/vm-library-authorize-key", dpu)
 
-    def test_all_eight_preserve_metadata_and_ordered_provisioning(self):
+    def test_all_host_and_guest_recipes_preserve_metadata_and_ordered_provisioning(self):
         ADAPTER.configure(self.root, IMAGE)
         for recipe, original in self.recipes.items():
             with self.subTest(recipe=recipe):

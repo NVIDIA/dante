@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Restore a complete ARM64 NICo disk bundle without running its Packer recipes."""
+"""Restore a complete host-specific NICo disk bundle without running its Packer recipes."""
 import copy
 import json
 import os
@@ -24,11 +24,20 @@ TAGS = {
 }
 
 
+def tags_for(architecture):
+    if architecture not in ("amd64", "arm64"):
+        raise ValueError("published NICo VM images require an AMD64 or ARM64 host")
+    tags = dict(TAGS)
+    if architecture == "amd64":
+        tags.pop("bmc-arm64")
+        tags["bmc-amd64"] = "nico-local/bmc-x86_64"
+    return tags
+
+
 def selection(raw, architecture):
     images = json.loads(raw)
-    if architecture != "arm64":
-        raise ValueError("published NICo VM images require an ARM64 host")
-    if not isinstance(images, dict) or set(images) != set(TAGS):
+    tags = tags_for(architecture)
+    if not isinstance(images, dict) or set(images) != set(tags):
         raise ValueError("published NICo VM images must contain the complete six-image catalog")
     for reference in images.values():
         if not isinstance(reference, str) or not re.fullmatch(
@@ -37,31 +46,33 @@ def selection(raw, architecture):
     return images
 
 
-def prepared_stack(stack):
+def prepared_stack(stack, architecture="arm64"):
     result = copy.deepcopy(stack)
     if result.get("version") != "0.6" or not result.get("name") or not result.get("vms"):
         raise ValueError("published NICo VM images require a native stack version 0.6")
     for machine in result["vms"].values():
         image = machine.get("image")
         tag = image.get("tag") if isinstance(image, dict) else image
-        if tag not in TAGS.values():
+        if tag not in tags_for(architecture).values():
             raise ValueError("stack image is outside the published NICo VM catalog: " + str(tag))
         machine["image"] = tag
     return result
 
 
-def restore(source, runtime, images):
+def restore(source, runtime, images, architecture="arm64"):
     stack_path = source / "examples/nico-local-dpf/vm.yaml"
-    stack = prepared_stack(yaml.safe_load(stack_path.read_text()))
+    tags = tags_for(architecture)
+    stack = prepared_stack(yaml.safe_load(stack_path.read_text()), architecture)
     vm = [os.environ["VM_BIN"], "--state-dir", os.environ["VM_STATE_DIR"]]
-    for name, tag in TAGS.items():
+    for name, tag in tags.items():
         subprocess.run(vm + ["image", "pull", images[name], "--tag", tag], check=True)
     catalog = json.loads(subprocess.check_output(vm + ["image", "list", "--json"], text=True))
     current = {image["tag"]: image for image in catalog if image.get("current")}
-    for tag in TAGS.values():
+    for name, tag in tags.items():
         image = current.get(tag, {})
-        if image.get("arch") != "aarch64" or not image.get("managed"):
-            raise ValueError("published NICo image is not a managed ARM64 disk: " + tag)
+        expected = "aarch64" if name in ("dpu-os", "dpu-target") or architecture == "arm64" else "x86_64"
+        if image.get("arch") != expected or not image.get("managed"):
+            raise ValueError("published NICo image has the wrong guest architecture: " + tag)
     # Keep the original stack name and native devices. Only remove disk recipes,
     # so vm stack build prepares device/firmware packages without rebuilding VMs.
     with tempfile.NamedTemporaryFile(mode="w", prefix=".bundle-vm-", suffix=".yaml",
@@ -83,4 +94,4 @@ def restore(source, runtime, images):
 
 if __name__ == "__main__":
     selected = selection(os.environ["DANTE_VM_IMAGES_JSON"], os.environ["NICO_LOCAL_IMAGE_ARCH"])
-    restore(Path(sys.argv[1]), Path(sys.argv[2]), selected)
+    restore(Path(sys.argv[1]), Path(sys.argv[2]), selected, os.environ["NICO_LOCAL_IMAGE_ARCH"])

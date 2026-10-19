@@ -72,6 +72,8 @@ TOML
   # Binfmt remains available for COPY/package-install steps. Heavy amd64 Rust
   # compilation is supplied by the native job and intercepted by our adapter.
   export BUILDX_BUILDER="$builder"
+  # Native workers publish single manifests; finalization owns the verified OCI index.
+  export BUILDX_NO_DEFAULT_ATTESTATIONS=1
   docker buildx inspect --bootstrap "$builder"
   docker buildx inspect --bootstrap default
 }

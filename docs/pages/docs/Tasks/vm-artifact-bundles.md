@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # VM artifact bundles
 
-Select one OCI reference for the complete ARM64 NICo VM artifact set. A v1 bundle
+Select one OCI reference for the complete NICo VM artifact set matching the
+AMD64 or ARM64 deployment host. DPU guests remain ARM64 in both profiles. A v1 bundle
 contains the source snapshot used to configure the simulator, Scout, runtime
 helpers, boot media, firmware for every VM, the CNI package, and installation
 metadata. Its manifest pins all six VM disks, six native device packages, the

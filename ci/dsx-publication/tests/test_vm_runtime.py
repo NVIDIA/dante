@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import struct
 import tarfile
 import tempfile
 import unittest
@@ -23,7 +24,7 @@ def digest(number):
     return "sha256:" + format(number, "064x")
 
 
-def fixture(root):
+def fixture(root, architecture="arm64"):
     working = root / "build/vms"
     runtime, cache = working / "dpf/runtime", working / "dpf/cache"
     for path in (runtime, cache):
@@ -38,7 +39,11 @@ def fixture(root):
             (runtime / category).symlink_to(target, target_is_directory=True)
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("portable bytes: " + name)
+        if name.startswith("bin/") or name in ("boot-artifacts/nico-local-tftpd", "boot-artifacts/firmware-installer", "boot-artifacts/host-firmware-installer"):
+            machine = 183 if architecture == "arm64" or name.endswith("firmware-installer") else 62
+            path.write_bytes(b"\x7fELF\x02\x01" + b"\0" * 12 + struct.pack("<H", machine))
+        else:
+            path.write_text("portable bytes: " + name)
         receipts[name] = M.VMCTL.file_digest(path)
     (runtime / "config.json").write_text('private host config and credentials')
     (runtime / "environment").write_text('PRIVATE_TOKEN=do-not-package')
@@ -47,11 +52,12 @@ def fixture(root):
     state.mkdir()
     (state / "id_ed25519").write_text('private-key-not-in-payload')
     images, local, wanted = [], [], []
-    for index, (name, image) in enumerate(M.VM_IMAGES.items(), 1):
-        reference = REPO + "/nico-vm-" + name + ":" + M.TAGS.image_tag("v1", TAG)
+    for index, (name, image) in enumerate(M.vm_image_names(architecture).items(), 1):
+        reference = M.image_destination(REPO, name, TAG, architecture)
+        guest_arch = M.image_architecture(name, architecture)
         build_input = {"hash": digest(index), "manifest": {"schema": "vm.image.build-input/v1", "inputs": []}}
-        images.append({"image": image, "reference": reference, "digest": digest(index + 10), "vm_hash": digest(index + 20), "architecture": "arm64", "build_input": build_input})
-        local.append({"tag": image, "hash": digest(index + 20), "arch": "aarch64", "current": True, "build_input": build_input})
+        images.append({"image": image, "reference": reference, "digest": digest(index + 10), "vm_hash": digest(index + 20), "architecture": guest_arch, "build_input": build_input})
+        local.append({"tag": image, "hash": digest(index + 20), "arch": "aarch64" if guest_arch == "arm64" else "x86_64", "current": True, "build_input": build_input})
         wanted.append({"image": image, "destination": reference})
     # An intermediate parent must also get a bundle alias.
     local.append({"tag": "ubuntu26.04-native", "hash": digest(80), "arch": "aarch64", "current": True, "build_input": {"hash": digest(81)}})
@@ -59,7 +65,7 @@ def fixture(root):
     report = {"report_version": 2, "complete": True, "planned": False, "error": "", "nico_source_revision": "b" * 40,
               "vm_images": images, "runtime": {"complete": True, "working_directory": str(working), "receipt_path": str(runtime / "runtime-artifacts.json"), "cache_images": refs}, "image_state_directory": str(state)}
     config = {"global": {"image_registry": {"repository": REPO, "artifact_publish": True}},
-              "tasks": {"publish-nico-vm-images": {"images": wanted}, "build-nico-vm-images": {"image_tag": "b" * 40}}}
+              "tasks": {"publish-nico-vm-images": {"images": wanted}, "build-nico-vm-images": {"image_tag": "b" * 40, "architecture": architecture}}}
     (root / "reports").mkdir()
     M.write_json(root / "reports/build-bundle.json", report)
     M.write_json(root / "reports/source.json", {"bundle_tag": TAG, "publisher_commit": "c" * 40})
@@ -68,6 +74,28 @@ def fixture(root):
 
 
 class RuntimePublicationTest(unittest.TestCase):
+    def test_amd_profile_keeps_arm_dpu_disks_and_cni_with_native_host_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report, config, local, directory, cache = fixture(Path(directory).resolve(), "amd64")
+            sources = M.payload_sources(directory, cache)
+            M.verify_payload_architecture(sources, "amd64")
+            with self.assertRaisesRegex(ValueError, "wrong host or DPU architecture"):
+                M.verify_payload_architecture(sources, "arm64")
+            images = M.vm_inventory(report, config, REPO, TAG)
+            self.assertEqual({entry["name"]: entry["architecture"] for entry in images},
+                             {name: "arm64" if name in ("dpu-os", "dpu-target") else "amd64"
+                              for name in M.vm_image_names("amd64")})
+            self.assertTrue(all(":v2-amd64-" in entry["reference"] for entry in images))
+            entries = M.cache_inventory(local, images, REPO, TAG)
+            self.assertEqual({entry["architecture"] for entry in entries}, {"arm64", "amd64"})
+            runtime, _ = M.runtime_inventory(report["runtime"]["cache_images"], REPO, TAG, "amd64")
+            self.assertEqual({entry["key"]: entry["platform"] for entry in runtime},
+                             {key: "linux/arm64" if key == "nico-dpf-ovs-cni" else "linux/amd64"
+                              for key in M.RUNTIME_INPUTS})
+            report["vm_images"][0]["architecture"] = "arm64"
+            with self.assertRaises(ValueError):
+                M.vm_inventory(report, config, REPO, TAG)
+
     def test_all_six_images_require_exact_bundle_and_build_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             report, config, _, _, _ = fixture(Path(directory).resolve())
@@ -130,7 +158,7 @@ class RuntimePublicationTest(unittest.TestCase):
     def canonical_inputs(self, report, config, tag=TAG):
         images = M.vm_inventory(report, config, REPO, TAG)
         for index, image in enumerate(images, 1):
-            image["reference"] = REPO + "/nico-vm-" + image["name"] + ":" + M.TAGS.image_tag("v1", tag)
+            image["reference"] = REPO + "/nico-vm-" + image["name"] + ":" + M.TAGS.image_tag("v2-arm64", tag)
             image["cache_reference"] = REPO + "/vmctl-images:" + M.TAGS.image_tag("inputs-" + image["input_key"], tag)
             image["cache_digest"] = digest(100 + index)
         runtime, _ = M.runtime_inventory(report["runtime"]["cache_images"], REPO, tag)

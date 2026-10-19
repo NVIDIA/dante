@@ -130,10 +130,12 @@ func TestDPFAgentUsesPinnedVendorMFT(t *testing.T) {
 func TestDPFBuildCommands(t *testing.T) {
 	for _, scenario := range []struct {
 		name, failTool, missing, target string
-		enabled, insecure               bool
+		enabled, insecure, native       bool
 	}{
 		{name: "http", enabled: true, insecure: true},
 		{name: "https", enabled: true},
+		{name: "native-amd64", enabled: true, native: true},
+		{name: "native-amd64-compiler-fails", enabled: true, native: true, failTool: "compiler"},
 		{name: "arm-modeled-firmware", enabled: true, target: "images-arm64"},
 		{name: "x86-host-pxe", enabled: true, target: "images-all"},
 		{name: "disabled"},
@@ -158,6 +160,16 @@ func TestDPFBuildCommands(t *testing.T) {
 				name := filepath.Join(root, file)
 				assert.NilError(t, os.MkdirAll(filepath.Dir(name), 0o755))
 				assert.NilError(t, os.WriteFile(name, []byte("NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n"), 0o644))
+			}
+
+			if scenario.native {
+				for name, text := range map[string]string{
+					"carbide-fmds":         "FROM runtime\nCOPY target/aarch64-unknown-linux-gnu/release/carbide-fmds /usr/bin/\n",
+					"otelcol-contrib":      "RUN GOARCH=arm64 go build\nCOPY /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1\n",
+					"transceiver-exporter": "FROM --platform=linux/arm64 runtime\nRUN curl release-linux-arm64.tar.gz\n",
+				} {
+					assert.NilError(t, os.WriteFile(filepath.Join(root, "bluefield/containers", name, "Dockerfile"), []byte(text), 0644))
+				}
 			}
 			for _, chart := range dpfServiceCharts {
 				name := filepath.Join(root, "bluefield/charts", chart, "Chart.yaml")
@@ -246,6 +258,10 @@ if [[ $tool == helm && ${1:-} == push ]]; then
   done
 fi
 `
+
+			if scenario.native {
+				fake = strings.NewReplacer("target-arm64-local", "target-amd64-local", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "aarch64-linux-gnu-strip", "strip", "/bluefield/containers/carbide-fmds/Dockerfile", "/containers/carbide-fmds/Dockerfile").Replace(fake)
+			}
 			for _, tool := range []string{"docker", "make", "helm", "sleep"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte(fake), 0o755))
 			}
@@ -257,6 +273,8 @@ fi
 			if req.Target == "images-arm64" {
 				architecture = "arm64"
 			}
+			req.SinglePlatform = scenario.native
+			req.Architecture = architecture
 			assert.NilError(t, normalizeDPFBuild(&req))
 			script := renderBuildImagesCommands(req, root, req.BuilderName, "registry.example", architecture, buildImagesMakeArgs(req, architecture))
 			command := exec.Command("bash", "-c", script)
@@ -305,6 +323,17 @@ fi
 			}
 			if scenario.failTool == "compiler" || scenario.failTool == "strip" || scenario.failTool == "version" || scenario.failTool == "libraries" {
 				assert.Assert(t, !strings.Contains(text, "helm push") && !strings.Contains(text, "--target dpu-agent"))
+				return
+			}
+
+			if scenario.native {
+				assert.Assert(t, strings.Contains(text, "cargo build --locked --release --target=x86_64-unknown-linux-gnu"))
+				assert.Assert(t, !strings.Contains(text, "--bin forge-scout"))
+				assert.Assert(t, strings.Contains(text, "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig"))
+				for _, image := range dpfServiceImages {
+					assert.Assert(t, strings.Contains(text, "--platform linux/amd64 --push"))
+					assert.Assert(t, strings.Contains(text, "--tag registry.example/nico/"+image+":test-dpf"))
+				}
 				return
 			}
 			for _, image := range dpfServiceImages {

@@ -25,7 +25,7 @@ source_sha=${DSX_SOURCE_SHA:-}
 if [[ $mode == reserve ]]; then source_sha=$(git -C "$source_dir" rev-parse HEAD); fi
 tooling_sha=$(git -C "$script_dir" rev-parse HEAD)
 if [[ $mode == finalize ]]; then
-  python3 "$script_dir/rms-images.py" merge "$source_dir" "$DSX_REPOSITORY" "$DSX_BUNDLE_TAG" "$source_sha" "$authfile"
+  python3 "$script_dir/multiarch-images.py" merge "$source_dir" "$DSX_REPOSITORY" "$DSX_BUNDLE_TAG" "$source_sha" "$authfile"
 fi
 python3 "$script_dir/bundle.py" "$mode" "$source_dir" "$DSX_REPOSITORY" "$DSX_BUNDLE_TAG" \
   "$source_sha" "$tooling_sha" "$authfile" "$run_dir/reports/bundle.json"

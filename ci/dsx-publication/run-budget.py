@@ -23,8 +23,9 @@ WORK_RESERVE_SECONDS = 180
 STOP_GRACE_SECONDS = 10
 WATCH_CANCEL_GRACE_SECONDS = 30
 WATCH_FORCE_GRACE_SECONDS = 10
-EXPECTED_JOBS = {"prepare", "native-amd64", "images", "charts", "vmctl-amd64", "vmctl-arm64", "bundle"}
-KNOWN_JOBS = EXPECTED_JOBS | {"images-amd64"}
+EXPECTED_JOBS = {"prepare", "native-amd64", "images", "images-amd64", "vm-images-arm64", "vm-images-amd64",
+                 "charts", "vmctl-amd64", "vmctl-arm64", "bundle"}
+KNOWN_JOBS = EXPECTED_JOBS
 JOB_ALIASES = {"nico-prerequisites-amd64": "native-amd64", "images-arm64": "images"}
 
 
@@ -34,11 +35,12 @@ def publication_jobs(jobs):
         if not isinstance(job, dict):
             continue
         name = JOB_ALIASES.get(job.get("name", ""), job.get("name", ""))
-        if name in KNOWN_JOBS:
-            yield dict(job, name=name)
-        elif (job.get("status") == "completed" and job.get("conclusion") == "skipped"
-              and re.fullmatch(r"images(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", name)):
+        if (job.get("status") == "completed" and job.get("conclusion") == "skipped"
+                and re.fullmatch(r"images(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", job.get("name", ""))):
             yield dict(job, name="images")
+            yield dict(job, name="images-amd64")
+        elif name in KNOWN_JOBS:
+            yield dict(job, name=name)
         elif (job.get("status") == "completed" and job.get("conclusion") == "skipped"
               and re.fullmatch(r"vmctl(?:-|\s*-?\s*\$\{\{\s*matrix\.architecture\s*\}\})?", name)):
             for architecture in ("amd64", "arm64"):
@@ -286,8 +288,8 @@ def work_complete(jobs, earlier=()):
     if "bundle" not in current:
         return False
     selected.update(current)
-    # AMD64 is absent when RMS is not selected. Once observed, its status must
-    # still be checked even if the finalizer has already been skipped.
+    # Both native image workers and VM host jobs must be terminal, including
+    # explicit skips; a failed prerequisite must not hide an active sibling.
     return EXPECTED_JOBS <= selected.keys() and all(job.get("status") == "completed" for job in selected.values())
 
 

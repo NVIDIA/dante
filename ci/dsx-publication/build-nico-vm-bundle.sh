@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# Native provisioning runs ARM64 packages on the runner CPU. Packer still owns
+# Native provisioning runs matching guest packages on the runner CPU. Packer owns
 # recipe evaluation and vmctl owns cache identities and parent relationships.
 set -euo pipefail
 
@@ -41,9 +41,10 @@ PY
 }
 
 preflight_nico_vm_images() {
-  local source_dir=$1 policy=${2:-auto} provisioner=${3:-packer} selected
-  [[ $(uname -s) == Linux && $(uname -m) == aarch64 && $(id -u) != 0 ]] || {
-    echo 'The NICo ARM64 VM image profile requires a non-root Linux ARM64 runner.' >&2; return 1;
+  local source_dir=$1 policy=${2:-auto} provisioner=${3:-packer} selected architecture=${DSX_VM_ARCH:-arm64} machine
+  case $architecture in arm64) machine=aarch64 ;; amd64) machine=x86_64 ;; *) return 1 ;; esac
+  [[ $(uname -s) == Linux && $(uname -m) == "$machine" && $(id -u) != 0 ]] || {
+    echo 'The NICo VM image profile requires a non-root matching native Linux runner.' >&2; return 1;
   }
   for tool in packer qemu-system-aarch64 qemu-img aarch64-linux-gnu-gcc xorriso flock; do
     command -v "$tool" >/dev/null || { echo "Missing VM image build tool: $tool" >&2; return 1; }
@@ -51,13 +52,21 @@ preflight_nico_vm_images() {
   [[ -r /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ]] || {
     echo 'Install qemu-efi-aarch64 before building the VM images.' >&2; return 1;
   }
+  if [[ $architecture == amd64 ]]; then
+    for tool in qemu-system-x86_64 x86_64-linux-gnu-gcc; do
+      command -v "$tool" >/dev/null || { echo "Missing AMD64 VM image build tool: $tool" >&2; return 1; }
+    done
+    [[ -r /usr/share/ovmf/OVMF.fd ]] || {
+      echo 'Install ovmf before building the AMD64 VM images.' >&2; return 1;
+    }
+  fi
   if [[ $provisioner == native ]]; then
     python3 -c 'import hcl2' || { echo 'Native image recipes require python-hcl2==7.3.1.' >&2; return 1; }
     [[ -f $source_dir/src/dante/pkg/dsx/nico_vm/assets/adapter/native-image-builder.py ]] || {
-      echo 'Select a source_ref with native ARM64 VM provisioning support.' >&2; return 1;
+      echo 'Select a source_ref with native VM provisioning support.' >&2; return 1;
     }
     command -v docker >/dev/null || return 1
-    printf 'VM image provisioner: native ARM64 (no guest CPU emulation)\n' >&2
+    printf 'VM image provisioner: native host architecture (no guest CPU emulation)\n' >&2
     # Stable transport-only recipe values; the native backend ignores them.
     printf 'tcg\n'
     return
@@ -68,12 +77,12 @@ preflight_nico_vm_images() {
 }
 
 preflight_native_vm_container() {
-  local image=$1
+  local image=$1 architecture=${DSX_VM_ARCH:-arm64}
   # Run only when provisioning is required. A verified component-cache hit
   # needs registry access, without any guest-disk mounting capability.
   docker run --rm --network none --privileged --label "io.dante.native-owner=$DANTE_VM_NATIVE_OWNER" \
-    --entrypoint /bin/bash "$image" -euc '
-    test "$(uname -m)" = aarch64
+    --env "DANTE_NATIVE_ARCH=$architecture" --entrypoint /bin/bash "$image" -euc '
+    case "$DANTE_NATIVE_ARCH:$(uname -m)" in arm64:aarch64|amd64:x86_64) ;; *) exit 1 ;; esac
     mount --make-rprivate /
     mount -t tmpfs tmpfs /tmp
     chroot / /bin/true
@@ -84,7 +93,7 @@ preflight_native_vm_container() {
     mkfs.ext4 -F -q /tmp/native-loop-probe.img
     mkdir /tmp/native-loop-probe
     mount -o loop /tmp/native-loop-probe.img /tmp/native-loop-probe || {
-      echo "This runner cannot mount native VM disks; select an ARM64 runner with privileged loop-device support." >&2
+      echo "This runner cannot mount native VM disks; select a native runner with privileged loop-device support." >&2
       exit 1
     }
     umount /tmp/native-loop-probe
@@ -101,7 +110,7 @@ build_nico_vm_bundle() (
   fi
   nico_script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
   python3 "$nico_script_dir/prepare-bundle.py" "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_builder" \
-    --accelerator "$nico_accelerator" --bundle-tag "$nico_tag" --native-builder-image "$nico_native_builder" > "$nico_run_dir/bundle-source.txt"
+    --accelerator "$nico_accelerator" --bundle-tag "$nico_tag" --native-builder-image "$nico_native_builder" --architecture "${DSX_VM_ARCH:-arm64}" > "$nico_run_dir/bundle-source.txt"
   mapfile -t nico_bundle_source < "$nico_run_dir/bundle-source.txt"
   if [[ -n $nico_tag && -n $nico_native_builder ]]; then
     if python3 "$nico_script_dir/vm-component-cache.py" restore "$nico_source_dir" "$nico_run_dir" "$nico_repository" "$nico_tag" "$DOCKER_CONFIG/config.json"; then

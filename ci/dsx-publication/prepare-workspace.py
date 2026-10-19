@@ -42,7 +42,7 @@ def select_groups(config, mode, workflow, groups):
     config["workflows"][workflow] = steps
 
 
-def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64", builder="", groups=""):
+def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64", builder="", groups="", single_platform=False):
     source = Path(source).resolve()
     run_dir = Path(run_dir).resolve()
     template = source / "docs/examples/dsx" / mode / "dante.yaml"
@@ -59,6 +59,7 @@ def prepare(mode, source, run_dir, workflow, repository, platform="linux/arm64",
         task.update(
             dante_source_path=str(source),
             platform=platform,
+            single_platform=single_platform,
             builder_name=builder,
             reuse_builder=True,
             packaging_builder_name="default",
@@ -79,5 +80,6 @@ if __name__ == "__main__":
     parser.add_argument("--platform", default="linux/arm64")
     parser.add_argument("--builder", default="")
     parser.add_argument("--groups", default="", help="Comma-separated groups; omitted preserves the full workflow")
+    parser.add_argument("--single-platform", action="store_true", help="Build native leaves for verified multi-architecture bundle assembly")
     args = parser.parse_args()
     prepare(**vars(args))

@@ -54,6 +54,30 @@ def base_manifest():
             **{field: vm[field] for field in ("vm_images", "vm_runtime", "vm_image_cache")}, "excluded": {"vmctl": []}}
 
 
+def base_manifest3():
+    """A complete native base for current reservation and inheritance tests."""
+    base = base_manifest()
+    base["schema_version"] = 3
+    del base["vm_profile"]
+    for item in base["images"]:
+        item["platform"] = "linux/amd64,linux/arm64"
+        item["architecture_sources"] = {
+            arch: item["reference"].rsplit(":", 1)[0] + "@" + item["digest"]
+            for arch in ("amd64", "arm64")}
+        item["architecture_publication_references"] = {
+            arch: item["reference"] for arch in ("amd64", "arm64")}
+    fields = ("vm_images", "vm_runtime", "vm_image_cache")
+    base["vm_profiles"] = {}
+    for arch in ("amd64", "arm64"):
+        report = vm_report("old", arch)
+        base["vm_profiles"][arch] = {
+            field: report[field] for field in (*fields, "host_architecture", "nico_source_revision", "runtime_image_registry")}
+    for field in fields:
+        base[field] = list({item["reference"]: item for profile in base["vm_profiles"].values()
+                            for item in profile[field]}.values())
+    return base
+
+
 class Registry:
     def __init__(self, base):
         self.base = copy.deepcopy(base)

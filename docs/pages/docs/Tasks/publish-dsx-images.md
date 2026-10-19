@@ -38,6 +38,7 @@ inputs described below.
 | `image_registry.images.<key>.tag` | known version, then `0.0.1` | Explicit version for one image. |
 | `inventory_only` | `false` | Resolve and report the catalog without publishing images. |
 | `platform` | `linux/arm64` | Native builder platform. Individual image targets are reported separately in the inventory. |
+| `single_platform` | `false` | Build runnable catalog containers only for the selected native platform. Used by each consolidated bundle worker before their outputs are joined into verified AMD64/ARM64 indexes; ARM DPU data payloads retain their target architecture. |
 | `work_dir` | `/var/tmp/dante-dsx-images` | Builder checkout and working directory. |
 | `dante_source_path` | workspace selection | Dante repository root for embedded test and VM support builds. The example resolves `../../../..` relative to its workspace. |
 | `chart_registry` | Global setting | Optional pristine chart cache used by the NICo DPF build; see [publish-dsx-charts](publish-dsx-charts.md). |

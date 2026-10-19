@@ -29,6 +29,19 @@ DISKS = {'host-blank': 'nico-local-dpf/host', 'host-os': 'nico-local-dpf/host-os
 OUTPUTS = ('bin', 'boot-artifacts', 'install-images', 'cni')
 
 
+def host_architecture():
+    architecture = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}.get(platform.machine())
+    if architecture is None:
+        raise ValueError("NICo VM bundles require an AMD64 or ARM64 host")
+    return architecture
+
+
+def disk_tags(architecture):
+    if architecture not in ("amd64", "arm64"):
+        raise ValueError("unsupported VM bundle host architecture")
+    return dict(DISKS, bmc="nico-local/bmc-x86_64" if architecture == "amd64" else DISKS["bmc"])
+
+
 def run(*args):
     return subprocess.check_output(list(map(str, args)), text=True).strip()
 
@@ -79,7 +92,7 @@ def blob(layout, data):
     return {'digest': digest, 'size': len(data)}
 
 
-def write_layout(payload, layout):
+def write_layout(payload, layout, architecture="arm64"):
     layout.mkdir()
     (layout / 'oci-layout').write_text('{"imageLayoutVersion":"1.0.0"}')
     archive = layout / 'layer.tar'
@@ -95,7 +108,7 @@ def write_layout(payload, layout):
                     tar.addfile(info, stream)
     digest = sha(archive)
     layer = {'mediaType': 'application/vnd.oci.image.layer.v1.tar', 'digest': digest, 'size': archive.stat().st_size}
-    config = blob(layout, json.dumps({'architecture': 'arm64', 'os': 'linux',
+    config = blob(layout, json.dumps({'architecture': architecture, 'os': 'linux',
                                     'rootfs': {'type': 'layers', 'diff_ids': [digest]},
                                     'config': {'Labels': {'io.dante.bundle.schema': SCHEMA}}}).encode())
     config['mediaType'] = 'application/vnd.oci.image.config.v1+json'
@@ -157,8 +170,7 @@ def publish(working, reference, plain_http):
         raise ValueError('bundle publication requires a complete inactive build workspace')
     load_module(Path(__file__).with_name('runtime_artifacts.py')).main('check', runtime)
     config = json.loads((runtime / 'config.json').read_text())
-    if platform.machine() not in ('aarch64', 'arm64'):
-        raise ValueError('v1 NICo VM bundles currently require ARM64')
+    architecture = host_architecture()
     vm = [working / 'bin/vm', '--state-dir', working / 'state']
     with tempfile.TemporaryDirectory(prefix='dante-vm-bundle-') as temporary:
         root = Path(temporary)
@@ -181,14 +193,16 @@ def publish(working, reference, plain_http):
                 shutil.copyfile(original, target)
                 firmware[str(relative)] = sha(target)
         disks = {}
-        for name, tag in DISKS.items():
+        for name, tag in disk_tags(architecture).items():
             destination = namespace + '/disks/' + name + ':' + sha(runtime / 'runtime-artifacts.json').split(':')[1]
             digest = run(*vm, 'image', 'push', tag, destination)
             if not DIGEST.fullmatch(digest):
                 raise ValueError('VM publication returned no digest')
             pinned = repository(destination) + '@' + digest
             metadata = json.loads(run(*vm, 'image', 'inspect', pinned))
-            if metadata.get('manifest_digest') != digest or metadata.get('arch') not in ('aarch64', 'arm64') or not DIGEST.fullmatch(metadata.get('vm_hash', '')):
+            expected_arch = 'arm64' if name in ('dpu-os', 'dpu-target') else architecture
+            actual_arch = {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64', 'amd64': 'amd64'}.get(metadata.get('arch'))
+            if metadata.get('manifest_digest') != digest or actual_arch != expected_arch or not DIGEST.fullmatch(metadata.get('vm_hash', '')):
                 raise ValueError('published VM disk has inconsistent identity or architecture')
             disks[name] = pinned
         devices = {}
@@ -220,16 +234,16 @@ def publish(working, reference, plain_http):
             destination = namespace + '/runtime-' + str(number) + ':' + digest.split(':')[1]
             copy_oci('docker://' + pinned, 'docker://' + destination, True, plain_http)
             containers[source[len(prefix) + 1:]] = repository(destination) + '@' + digest
-        manifest = {'schema': SCHEMA, 'architecture': 'arm64', 'config': config, 'disks': disks,
+        manifest = {'schema': SCHEMA, 'architecture': architecture, 'config': config, 'disks': disks,
                     'devices': devices, 'containers': containers, 'firmware': firmware}
         (payload / 'bundle.json').write_text(json.dumps(manifest, sort_keys=True))
-        write_layout(payload, root / 'oci')
+        write_layout(payload, root / 'oci', architecture)
         copy_oci('oci:' + str(root / 'oci'), 'docker://' + reference, False, plain_http)
         print('DANTE_VM_BUNDLE=' + resolve(reference, plain_http))
 
 
 def validate_manifest(manifest):
-    if manifest.get('schema') != SCHEMA or manifest.get('architecture') != 'arm64':
+    if manifest.get('schema') != SCHEMA or manifest.get('architecture') not in ('amd64', 'arm64'):
         raise ValueError('unsupported VM bundle schema or architecture')
     if set(manifest.get('disks', {})) != set(DISKS):
         raise ValueError('VM bundle is missing disks')
@@ -264,8 +278,7 @@ def restore(working, reference, plain_http, requested):
             raise ValueError('existing runtime uses different artifacts; destroy it before selecting a bundle')
         load_module(Path(__file__).with_name('runtime_artifacts.py')).main('check', runtime)
         return
-    if platform.machine() not in ('aarch64', 'arm64'):
-        raise ValueError('v1 NICo VM bundles require ARM64')
+    architecture = host_architecture()
     with tempfile.TemporaryDirectory(prefix='dante-vm-bundle-') as temporary:
         root = Path(temporary)
         copy_oci('docker://' + pinned, 'oci:' + str(root / 'oci'), plain_http, False)
@@ -274,6 +287,8 @@ def restore(working, reference, plain_http, requested):
         unpack_layout(root / 'oci', payload)
         manifest = json.loads((payload / 'bundle.json').read_text())
         validate_manifest(manifest)
+        if manifest['architecture'] != architecture:
+            raise ValueError('VM bundle architecture differs from the deployment host')
         for field in ('image_tag', 'chart_version'):
             if requested[field] != manifest['config'][field]:
                 raise ValueError(field + ' differs from the selected VM bundle')
@@ -305,7 +320,7 @@ def restore(working, reference, plain_http, requested):
                 target.unlink()
             shutil.copyfile(source, target)
         vm = [working / 'bin/vm', '--state-dir', working / 'state']
-        for name, tag in DISKS.items():
+        for name, tag in disk_tags(architecture).items():
             run(*vm, 'image', 'pull', manifest['disks'][name], '--tag', tag)
         for suffix, source in manifest['containers'].items():
             copy_oci('docker://' + source, 'docker://' + requested['registry'] + '/' + suffix, plain_http, True)

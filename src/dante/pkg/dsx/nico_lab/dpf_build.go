@@ -13,7 +13,11 @@ var dpfAgentChartAdapter = dpf.AgentChartAdapter
 var dpfBuildxRetryScript = dpf.BuildxRetryScript
 
 func dpfBuildRequest(req BuildImagesRequest) dpf.BuildRequest {
-	return dpf.BuildRequest{SourcePath: req.SourcePath, SourceRevision: req.SourceRevision,
+	architecture := ""
+	if req.SinglePlatform {
+		architecture = req.Architecture
+	}
+	return dpf.BuildRequest{RuntimeArchitecture: architecture, SourcePath: req.SourcePath, SourceRevision: req.SourceRevision,
 		Registry: req.Registry, Tag: req.Tag, BuilderName: req.BuilderName,
 		RegistryInsecure: req.RegistryInsecure, DPFChartVersion: req.DPFChartVersion,
 		DPFBuildVersion: req.DPFBuildVersion, ChartRegistry: req.ChartRegistry}

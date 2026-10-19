@@ -33,32 +33,33 @@ def inputs():
                                  "manifest_sha256": format(index, "064x")} for index, version in enumerate(("24.04", "26.04"), 1)}}
 
 
-def report(tag=TAG):
+def report(tag=TAG, architecture="arm64"):
     images, caches = [], []
     cloud_arguments = [{"name": "vm_cache_remote_input_" + str(index),
                         "hash": "sha256:" + M.sha((entry["ubuntu_image_checksum"][5:] + "\nsha256:" + entry["manifest_sha256"]).encode())}
                        for index, entry in enumerate(inputs()["cloud"].values())]
-    for index, (name, local) in enumerate(M.R.VM_IMAGES.items(), 1):
+    for index, (name, local) in enumerate(M.R.vm_image_names(architecture).items(), 1):
         key = format(index, "064x")
         provenance = {"hash": digest(index), "manifest": {"schema": "vm.image.build-input/v1", "inputs": [], "arguments": cloud_arguments}}
         cache = {"name": local, "input_key": key, "vm_hash": digest(index + 20), "build_input": provenance,
+                 "architecture": M.R.image_architecture(name, architecture),
                  "reference": REPO + "/vmctl-images:" + M.R.TAGS.image_tag("inputs-" + key, tag),
                  "canonical_reference": REPO + "/vmctl-images:inputs-" + key, "digest": digest(index + 30)}
         caches.append(cache)
         images.append({"name": name, "image": local, "input_key": key, "build_input": provenance,
-                       "architecture": "arm64", "vm_hash": cache["vm_hash"], "digest": digest(index + 10),
-                       "reference": REPO + "/nico-vm-" + name + ":" + M.R.TAGS.image_tag("v1", tag),
+                       "architecture": M.R.image_architecture(name, architecture), "vm_hash": cache["vm_hash"], "digest": digest(index + 10),
+                       "reference": M.R.image_destination(REPO, name, tag, architecture),
                        "cache_reference": cache["reference"], "cache_digest": cache["digest"]})
     refs = {key: REPO + "/runtime:" + key + "-inputs" + "f" * width for key, width in M.R.RUNTIME_INPUTS.items()}
-    runtime, selections = M.R.runtime_inventory(refs, REPO, tag)
+    runtime, selections = M.R.runtime_inventory(refs, REPO, tag, architecture)
     for index, entry in enumerate(runtime):
         entry["digest"] = digest(100 + index)
     content = format(200, "064x")
-    runtime.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/arm64", "input_key": content,
+    runtime.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/" + architecture, "input_key": content,
                     "digest": digest(201), "canonical_reference": REPO + "/nico-vm-runtime:inputs-" + content,
                     "reference": REPO + "/nico-vm-runtime:" + M.R.TAGS.image_tag("inputs-" + content, tag),
                     "files": {name: format(202, "064x") for name in M.B.RUNTIME_FILES}})
-    return {"version": 1, "complete": True, "publisher_commit": COMMIT, "repository": REPO, "bundle_tag": tag,
+    return {"version": 1, "complete": True, "host_architecture": architecture, "publisher_commit": COMMIT, "repository": REPO, "bundle_tag": tag,
             "nico_source_revision": REVISION, "runtime_image_registry": selections,
             "vm_images": images, "vm_image_cache": caches, "vm_runtime": runtime}
 
@@ -154,6 +155,25 @@ class HelperToolchainTests(unittest.TestCase):
 
 
 class ComponentCacheTests(unittest.TestCase):
+    def test_amd_component_retains_mixed_guest_architectures_and_cannot_restore_on_arm(self):
+        native_inputs = dict(inputs(), host_architecture="amd64")
+        data = M.cache_value(native_inputs, report(architecture="amd64"))
+        projected = M.project(data["component"], "next.2")
+        self.assertEqual(projected["host_architecture"], "amd64")
+        self.assertEqual({entry["name"]: entry["architecture"] for entry in projected["vm_images"]},
+                         {name: M.R.image_architecture(name, "amd64") for name in M.R.vm_image_names("amd64")})
+        self.assertEqual(data["component"], M.canonical_report(projected))
+        # Even an inconsistent cache envelope with the expected lookup key may
+        # not smuggle the other host's component into its publication profile.
+        wrong = M.cache_value(inputs(), report(architecture="amd64"))
+        registry = FakeRegistry(wrong)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(M, "input_identity", return_value=inputs()), patch.object(M, "Registry", return_value=registry):
+                with self.assertRaisesRegex(ValueError, "different publisher inputs"):
+                    M.run("restore", root, root, REPO, "next.2", "auth")
+        self.assertEqual(registry.aliases, [])
+
     def test_canonical_report_and_complete_payload_are_tag_independent(self):
         first, second = report(), report("Release_" + "z" * 120)
         self.assertEqual(M.canonical_report(first), M.canonical_report(second))

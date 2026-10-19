@@ -58,31 +58,40 @@ invalid manifests, wrong architectures and digest conflicts still fail.
 Confirmed missing artifacts keep their existing cache-miss/build behavior.
 The job timeout still applies, and cancellation stops further retries.
 
-Bundle image publication uses one `images` job with architecture matrix entries
-shown as `images-arm64` and `images-amd64`. The ARM64 entry publishes all selected
-image groups and any selected VM disks. When `rms` is selected, the AMD64 entry
-publishes its simulator and RMS test images, including every selected RMS source
-profile. RMS-only publication also schedules both entries. Each entry runs on its
-matching native runner.
-
-The separate `nico-prerequisites-amd64` job supplies NICo's native prerequisites
-when NICo is selected. Both image entries wait for it to succeed or be skipped.
+Bundle image publication uses one `images` job with native matrix entries
+`images-arm64` and `images-amd64`. Both publish every selected image group:
+NICo, VM support, RMS, LaunchLayer, VMaaS and Exchange, across all selected
+source profiles. The `nico-prerequisites-amd64` job prepares x86 boot content
+when required. Both image entries wait for that job to succeed or be skipped.
 A failure in one image entry does not cancel the other, but prevents bundle
-finalization. Each worker uses architecture-specific
-`-multiarch-v1-amd64` or `-multiarch-v1-arm64` cache tags; existing single-platform
-cache tags are left untouched.
+finalization.
 
-Before completing the bundle, finalization verifies both workers' source identity,
-manifest digests, and image-config architectures, then publishes a single OCI image
-index per bundle image. Exact registry overrides in the bundle select these
-multi-platform tags, allowing Docker and Kubernetes to choose the deployment
-machine's architecture. Missing architectures, mismatched source profiles, and
-conflicting existing tags fail publication. Bundles that inherit RMS from a base
-retain that base's platform support; select `rms=true` to rebuild both architectures.
+Workers use architecture-specific, input-addressed `multiarch-v2` cache tags.
+Finalization verifies both workers' source identities, manifest digests and
+actual image-config architectures before publishing a shared OCI index for
+every runnable container. Docker and Kubernetes select the appropriate leaf.
+The two explicitly typed ARM guest payloads (`nico-dpf-build-artifacts` and
+`nico-vm-arm64-binaries`) contain DPU build data and remain ARM64. They are not
+host runtime containers.
+
+OVS CNI is compiled for both architectures from the same pinned public
+`NVIDIA/doca-platform` v26.4.0 source. The original vendor image is ARM-only.
+Exact bundle configuration records `dpf_cni_source: public-v26.4.0` so runtime
+cache lookup uses the matching source recipe.
+
+VM disks and runtime payloads run in separate `vm-images-arm64` and
+`vm-images-amd64` jobs. Each provisions native host, fabric and BMC disks.
+The AMD64 job waits for and reuses the verified ARM64 DPU disks; modeled DPUs
+remain ARM64 on either host. Both jobs are required for a complete bundle.
+
+Partial publication can inherit only components that already satisfy these
+architecture requirements. An older ARM-only base must rebuild the affected
+components before it can become a schema 3 bundle.
 
 Image inventory runs use GitHub's `ubuntu-24.04` runner. Charts use the shared
 `linux-amd64-cpu4` runner by default. The image catalog contains both ARM64 and
-amd64 image targets; the primary publication platform is ARM64.
+AMD64 image targets. The standalone image workflow defaults to ARM64; the
+consolidated bundle always schedules both architectures.
 
 The workflows install Go and Python and the required publication tools.
 Image builds need Docker with Buildx 0.14 or later, Skopeo, Helm 3, Bazelisk,
@@ -222,8 +231,8 @@ standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
 The runner must be native ARM64 Linux with passwordless sudo, Docker, at least
 300 GiB free on both workspace and Docker filesystems, QEMU/ARM firmware,
 Packer, and an ARM64 compiler. `install-prerequisites.sh vm-images` installs
-the missing tools. Both full publication workflows use native ARM64 disk
-provisioning: package installation and driver/DKMS compilation run directly on
+the missing tools. The standalone image workflow uses ARM64; the consolidated bundle uses both
+native host architectures. During disk provisioning, package installation and driver/DKMS compilation run directly on
 the runner CPU inside an isolated builder container, rather than inside a full
 TCG guest. Packer still evaluates the reviewed recipes, and vmctl retains their
 parent relationships and build-input cache identities. Small disk-tool
@@ -237,7 +246,7 @@ without usable loop devices. The consolidated workflow retains its shared
 120-minute budget.
 
 The builder environment is cached in NGC at
-`nico-vm-native-builder:inputs-<digest>`, with its ARM64 platform and Dockerfile
+`nico-vm-native-builder:inputs-<digest>`, with its selected native platform and Dockerfile
 identity verified before reuse. Builds select its immutable digest and preserve
 the required driver provisioning. A new bundle tag does not force a builder or
 VM disk rebuild. Older source revisions without the native backend fail the
@@ -308,8 +317,8 @@ builds native packages for both runner architectures.
 
 **Dante DSX bundle publication** (`dante-dsx-bundle.yml`) gathers all configured
 DSX image profiles, the complete chart catalog, and the native vmctl catalog
-for both shared runner architectures, plus the six ARM64 NICo VM images and
-their runtime, into NGC. It reuses existing component
+for both shared runner architectures, plus a complete six-disk NICo VM profile
+and runtime for each host architecture, into NGC. It reuses existing component
 versions, builds missing artifacts, then publishes verified aliases under the
 requested bundle tag. The existing individual image and chart workflows remain
 available.
@@ -410,7 +419,7 @@ for selected components; `latest` selects the **base bundle**, not newer
 upstream component releases.
 
 `latest` searches successful runs of this workflow, newest run first, for a
-complete schema-2 manifest in the selected NGC repository. It can use runs
+complete schema-2 or schema-3 manifest in the selected NGC repository. It can use runs
 from any workflow branch. Missing or expired GitHub report artifacts and
 other destinations are skipped. If discovery finds no eligible report, use
 an exact tag; registry bundles remain usable after their GitHub reports expire.
@@ -476,16 +485,12 @@ services or change the runner's host QEMU installation.
 
 The bundle contains:
 
-- Every concrete image in `images-publish-all`: base, CI NICo and RMS release.
-  Each version retains its identity and gains the suffix, for example
-  `v2.9.0-demo-20261006`. Builds and cache lookups use the original catalog
-  versions, so choosing a new bundle tag does not force source rebuilds.
-  Fully cached image groups skip source checkout and compilation. A group with
-  missing images uses its existing cache-aware source build. After publication
-  succeeds, the workflow copies each verified image by digest to its bundle
-  alias. Content-derived DPF images also retain the
-  publisher's build-input hash; the manifest records both the canonical build
-  reference and the aliases Dante needs to resolve the selected bundle.
+- Every runnable container in `images-publish-all`: base, CI NICo and RMS
+  release profiles, each with AMD64 and ARM64 leaves under one verified index.
+  Cache identities include the pinned publisher, source inputs, image key and
+  architecture. A new bundle tag reuses those leaves. The manifest retains both
+  native leaf digests and the common index, including content-derived aliases
+  required by DPF consumers.
 - Every chart from `charts-inventory`, including the dependency closure and
   source variants. Chart names and `appVersion` remain unchanged. The suffix
   is part of the chart's semantic version, before build metadata:
@@ -509,15 +514,15 @@ The bundle contains:
   guest architectures. The amd64 job builds these with pinned Packer and QEMU
   disk tools; they do not boot guests or require KVM.
 
-- Six ARM64 NICo VM disks: `host-blank`, `host-os`, `dpu-target`, `dpu-os`,
-  `fabric`, and `bmc-arm64`. Their destinations are `nico-vm-<name>` with the
-  bundle suffix. The local BMC recipe name is `nico-local/bmc-aarch64`.
-  Build-input caches are reused first, including parent images, and missing
-  disks are provisioned by the native ARM64 backend.
-- DPF static PXE, final installation-image containers, the CNI image, and a
-  verified portable runtime payload containing helpers, installer media and
-  installation metadata. Host-bound configuration, credentials and VM state
-  are not part of that payload. Runtime aliases preserve their input hashes.
+- Six NICo VM disks per host profile: `host-blank`, `host-os`, `dpu-target`,
+  `dpu-os`, `fabric`, and `bmc-<host-architecture>`. Host, fabric and BMC disks
+  match the selected native host. Both profiles share the same ARM64 DPU disk
+  digests. Destinations use `nico-vm-<name>:v2-<host-architecture>-<bundle-tag>`
+  (subject to the tag-length rules below). Build-input caches are reused first.
+- Native DPF static PXE and installation-image containers, plus a verified
+  runtime payload for each host architecture. CNI and DPU installer helpers
+  inside the modeled DPU guests remain ARM64. Host-bound configuration,
+  credentials and VM state are excluded. Runtime aliases preserve input hashes.
 
 Externally supplied system/board firmware and the separate legacy generated
 PXE family remain excluded; the modeled DPF PXE runtime is included. The
@@ -542,9 +547,10 @@ identical immutable artifacts are reused, and conflicting aliases fail.
 Native amd64 image digests are bound to the source, workflow, repository and
 bundle suffix before the ARM64 job can use them.
 
-New publications use manifest schema 2. The final job requires successful image,
-chart and both vmctl jobs, all six named VM disks, their build-cache aliases,
-and the complete runtime catalog. Missing or failed VM/runtime publication
+New publications use manifest schema 3. The final job requires both image
+workers, charts, both vmctl jobs and both VM host jobs. Every host profile must
+contain all six named VM disks, their build-cache aliases and its complete
+runtime catalog. Missing or failed VM/runtime publication
 prevents bundle completion. It verifies all reported registry digests and publishes the completed manifest at:
 
 ```text
@@ -652,3 +658,10 @@ when the deployment profile matches the VM build's NICo source revision.
 Different profiles keep their own build path and receive a compatibility
 notice; do not silently substitute disks built from another source. This
 explicit disk selection also avoids a TCG-versus-KVM build-cache key mismatch.
+
+Schema 3 additionally requires a deployment host architecture. Supply
+`configure-bundle.py --architecture amd64` or `--architecture arm64`, or pass a
+verified `--vmctl-directory` receipt from which it can determine the host.
+Conflicting selections fail. The configurator selects that host's VM/runtime
+profile while retaining shared multi-platform container references. Legacy
+schema 2 VM selections support only ARM64 hosts.

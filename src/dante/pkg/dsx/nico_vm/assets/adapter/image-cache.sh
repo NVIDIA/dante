@@ -20,9 +20,10 @@ dante_dpf_pull_public_cni() (
 
 dante_dpf_restore_cni() {
   local output=$1 status container digest image id
+  local platform=linux/${DANTE_DPF_CNI_ARCH:-arm64}
   [[ -n ${DANTE_DPF_CNI_CACHE_IMAGE:-} ]] || return 3
-  if dante_pull_cached_image "$DANTE_DPF_CNI_CACHE_IMAGE" linux/arm64; then
-    container=$(docker create --platform linux/arm64 "$DANTE_DPF_CNI_CACHE_IMAGE" /bin/true) || return 1
+  if dante_pull_cached_image "$DANTE_DPF_CNI_CACHE_IMAGE" "$platform"; then
+    container=$(docker create --platform "$platform" "$DANTE_DPF_CNI_CACHE_IMAGE" /bin/true) || return 1
     docker cp "$container:/ovs" "$output/ovs" || { docker rm "$container" >/dev/null; return 1; }
     docker rm "$container" >/dev/null || return 1
     digest=$(sha256sum "$output/ovs") || return 1
@@ -49,6 +50,10 @@ dante_dpf_publish_cni() {
 
 # Export with isolated anonymous pull credentials; the vendor bytes stay intact.
 dante_dpf_export_stock_cni() (
+  if [[ ${DANTE_DPF_CNI_SOURCE:-vendor} == public-v26.4.0 ]]; then
+    DANTE_DPF_CNI_ARCH=${DANTE_DPF_CNI_ARCH:-arm64} bash "$DANTE_DPF_SOURCE/dante/build-native-cni.sh" "$1"
+    exit $?
+  fi
   local anonymous_config
   anonymous_config=$(mktemp -d) || return 1
   trap 'rm -rf -- "$anonymous_config"' EXIT

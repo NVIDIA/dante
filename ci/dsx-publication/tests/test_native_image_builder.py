@@ -238,6 +238,20 @@ class NativeImageTests(unittest.TestCase):
                     self.fail("Unexpected successful inspection")
             self.assertEqual(cleanup.call_args.args[0], ["guestfish", "--remote", "exit"])
 
+    def test_native_guest_architecture_must_match_host_before_mounting(self):
+        for host, guest in (("x86_64", "aarch64"), ("aarch64", "x86_64")):
+            runner = mock.Mock()
+            runner.run.side_effect = ["GUESTFISH_PID=123; export GUESTFISH_PID", "", "", "/dev/sda1", guest]
+            with self.subTest(host=host, guest=guest), \
+                 mock.patch.object(BUILDER.platform, "machine", return_value=host), \
+                 mock.patch.object(BUILDER.subprocess, "run") as cleanup:
+                with self.assertRaisesRegex(ValueError, "match the provisioning host"):
+                    with BUILDER.Guest(runner, Path("disk")):
+                        self.fail("Cross-architecture chroot was allowed")
+                self.assertEqual(cleanup.call_args.args[0], ["guestfish", "--remote", "exit"])
+        self.assertEqual(BUILDER.native_architecture("x86_64"), "amd64")
+        self.assertEqual(BUILDER.native_architecture("aarch64"), "arm64")
+
     def test_native_loop_failure_unmounts_partitions_and_releases_device(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "root"; root.mkdir()

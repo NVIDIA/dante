@@ -62,3 +62,19 @@ func dpfCNIReference(reference, digest string) string {
 	}
 	return reference[:separator+1] + tag + "-inputs" + digest
 }
+
+// Both native leaves use the same pinned public source and recipe identity.
+// Platform is enforced by publication; runtime guest extraction still chooses ARM.
+func dpfNativeCNIInputDigest(adapter fs.FS) (string, error) {
+	h := sha256.New()
+	_, _ = fmt.Fprint(h, "dante-native-ovs-cni-v1\x00")
+	for _, name := range []string{"assets/adapter/build-native-cni.sh", "assets/adapter/image-cache.sh"} {
+		content, err := fs.ReadFile(adapter, name)
+		if err != nil {
+			return "", fmt.Errorf("read native CNI input %s: %w", name, err)
+		}
+		_, _ = fmt.Fprintf(h, "%d:%s%d:", len(name), name, len(content))
+		_, _ = h.Write(content)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}

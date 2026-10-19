@@ -116,18 +116,31 @@ def prepare(root, workflow, bundle_tag):
     # artifacts before building misses. Only the deployment plan selects aliases.
     validate(root, workflow, bundle_tag)
     plan = inventory(root, workflow, bundle_tag, "bundle-image-inventory.json", planned=True)
+    native_path = root / "reports/multiarch-image-plan.json"
+    native = json.loads(native_path.read_text()) if native_path.exists() else None
+    if native:
+        for field in ("publisher_commit", "repository", "bundle_tag", "workflow"):
+            if native.get(field) != plan[field]:
+                raise ValueError("Native image preparation belongs to different bundle inputs")
+        if len(native["profiles"]) != len(plan["profiles"]):
+            raise ValueError("Native image preparation changed the selected profiles")
     original = yaml.safe_load((root / "dante.yaml").read_text())
     selected = original["workflows"][workflow]
     if len(selected) != len(plan["profiles"]):
         raise ValueError("Publisher inventory profile count differs from the selected workflow")
     steps = []
-    for entry, profile in zip(selected, plan["profiles"]):
+    for index, (entry, profile) in enumerate(zip(selected, plan["profiles"])):
         step = {"name": entry} if isinstance(entry, str) else copy.deepcopy(entry)
         work_dir = step.get("config", {}).get("work_dir", original["tasks"]["publish-dsx-images"].get("work_dir", ""))
         profile["name"] = Path(work_dir).name if work_dir else profile["id"]
         registry = step.setdefault("config", {}).setdefault("image_registry", {})
         overrides = registry.setdefault("images", {})
         for image in profile["images"]:
+            if native:
+                identity = native["profiles"][index]["images"].get(image["key"])
+                if not identity:
+                    raise ValueError("Native image preparation is missing an image identity")
+                image["multiarch"] = copy.deepcopy(identity)
             prefix, tag = image["source_reference"].rsplit(":", 1)
             selected_tag = TAGS.image_tag(tag, bundle_tag)
             adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
@@ -146,6 +159,8 @@ def prepare(root, workflow, bundle_tag):
         # Export the exact raw alias selections used by Dante, including adapted
         # service tags whose content identity is appended by the resolver.
         profile["image_registry"] = {"repository": plan["repository"], "images": copy.deepcopy(overrides)}
+        if native:
+            profile["image_registry"]["dpf_cni_source"] = "public-v26.4.0"
         steps.append(step)
     verification = copy.deepcopy(original)
     verification["workflows"][workflow] = steps
@@ -194,6 +209,8 @@ def publish(root, workflow, bundle_tag, authfile):
                 raise ValueError("Bundle image build plan has an invalid final alias")
             image.update({key: original[key] for key in ("source_reference", "original_reference", "reference",
                                                         "publication_reference", "canonical_reference")})
+            if "multiarch" in original:
+                image["multiarch"] = copy.deepcopy(original["multiarch"])
         actual["image_registry"] = expected["image_registry"]
         actual["name"] = expected["name"]
     aliases, destinations = {}, {}

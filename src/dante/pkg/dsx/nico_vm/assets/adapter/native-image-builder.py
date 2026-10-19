@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Execute an evaluated, reviewed Packer plan using native ARM64 provisioning.
+"""Execute an evaluated, reviewed Packer plan using native host-architecture provisioning.
 
 libguestfs transfers filesystem metadata; package installation and compilation
 run in a native chroot. The source disk is read-only and output is atomic.
@@ -36,6 +36,14 @@ IMAGE = re.compile(r"(?:sha256:|[A-Za-z0-9][A-Za-z0-9./:_-]*@sha256:)[0-9a-f]{64
 SOURCE_KEYS = {"iso_url", "iso_checksum", "disk_size", "output_directory", "vm_name",
                "use_backing_file", "format", "ssh_username", "cd_content"}
 TAR_OPTIONS = ["--numeric-owner", "--xattrs", "--xattrs-include=*", "--acls", "--sparse"]
+
+
+def native_architecture(machine=None):
+    value = machine if machine is not None else platform.machine()
+    try:
+        return {"arm64": "arm64", "aarch64": "arm64", "amd64": "amd64", "x86_64": "amd64"}[value]
+    except KeyError:
+        raise ValueError("Native image provisioning requires Linux AMD64 or ARM64") from None
 
 
 class Cancelled(BaseException):
@@ -183,8 +191,8 @@ class Guest:
             roots = self.call("inspect-os").splitlines()
             if len(roots) != 1:
                 raise ValueError("Native disk must contain one Linux root")
-            if self.call("inspect-get-arch", roots[0]) != "aarch64":
-                raise ValueError("Native disk must contain ARM64 Linux")
+            if native_architecture(self.call("inspect-get-arch", roots[0])) != native_architecture():
+                raise ValueError("Native disk architecture must match the provisioning host")
             self.mounts = dict(line.split(": ", 1) for line in self.call("inspect-get-mountpoints", roots[0]).splitlines())
             if "/" not in self.mounts:
                 raise ValueError("Guest has no root mount")
@@ -388,7 +396,7 @@ def prepare_script(value, recipe=""):
     # This wait observes the build boot, not a required image side effect.
     value = re.sub(r"(?m)^([ \t]*)(?:sudo\s+)?cloud-init status --wait[ \t]*$",
                    r"\1: # No cloud-init daemon runs during native provisioning", value)
-    if recipe == "library/network/tor/arm64/build":
+    if recipe in ("library/network/tor/arm64/build", "library/network/tor/amd64/build"):
         runtime_check = "sysctl -p /etc/sysctl.d/90-vm-tor-forwarding.conf\nsystemctl restart frr\nsystemctl is-active --quiet frr\nvtysh -c 'show version'"
         if value.count(runtime_check) != 1:
             raise ValueError("ToR offline provisioning contract changed")
@@ -573,8 +581,8 @@ def export_disk(disk, work):
 
 
 def inside(plan_path):
-    if platform.system() != "Linux" or platform.machine() not in ("aarch64", "arm64") or os.geteuid() != 0:
-        raise ValueError("Native image executor must run as root on Linux ARM64")
+    if platform.system() != "Linux" or platform.machine() not in ("aarch64", "arm64", "x86_64", "amd64") or os.geteuid() != 0:
+        raise ValueError("Native image executor must run as root on Linux AMD64 or ARM64")
     plan = json.loads(plan_path.read_text())
     runner = Runner(int(os.environ.get("DANTE_NATIVE_IMAGE_TIMEOUT_SECONDS", "3300")))
     source = Path(urllib.parse.unquote(urllib.parse.urlsplit(plan["source"]["iso_url"]).path))
@@ -721,8 +729,9 @@ def execute(plan_path, encoded=False, force=False):
     recipe = Path.cwd().resolve()
     plan = load_plan(plan_path, encoded)
     runner = Runner()
-    if runner.run(["docker", "info", "--format", "{{.Architecture}}"], capture=True, timeout=30) not in ("aarch64", "arm64"):
-        raise ValueError("Native image builds require a Linux ARM64 Docker host")
+    architecture = native_architecture()
+    if native_architecture(runner.run(["docker", "info", "--format", "{{.Architecture}}"], capture=True, timeout=30)) != architecture:
+        raise ValueError("Native image builds require a matching Docker host architecture")
     output = recipe / plan["source"]["output_directory"] / plan["source"]["vm_name"]
     if not output.resolve().is_relative_to(recipe) or output.is_symlink():
         raise ValueError("Native image output escapes recipe")
@@ -760,7 +769,7 @@ def execute(plan_path, encoded=False, force=False):
         for name in ("native-image-builder.py", "native-image-container.sh"):
             shutil.copy2(Path(__file__).with_name(name), tools / name)
         name = "dante-native-" + uuid.uuid4().hex
-        command = ["docker", "run", "--rm", "--name", name, *owner_labels(), "--platform", "linux/arm64", "--privileged",
+        command = ["docker", "run", "--rm", "--name", name, *owner_labels(), "--platform", "linux/" + architecture, "--privileged",
                    "--mount", f"type=bind,src={work},dst=/work",
                    "--mount", f"type=bind,src={tools},dst=/tool,readonly"]
         for layer in chain:

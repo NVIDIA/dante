@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # build-nico-vm-images
 
-Build the embedded native ARM64 NICo DPF VM disks on the DANTE runner by default,
+Build the embedded NICo DPF VM disks for an AMD64 or ARM64 host on the DANTE runner by default,
 or on the configured SSH target with `local: false`. This task
 uses the imported and adapted VM recipes, compiles their helper binaries, builds
 the pinned mlx5 UEFI option ROM and native device packages, and exports flattened DPU and host `.vmi` files.
@@ -14,6 +14,8 @@ containers first; it does not build the NICo application service stack.
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `working_directory` | required | Dedicated local build workspace and VM state. |
+| `architecture` | Build host | Native host architecture, `amd64` or `arm64`; it must match the selected Linux runner. |
+| `shared_dpu_images` | Empty | Immutable `dpu-os` and `dpu-target` ARM64 disk references. Required for native AMD64 builds; the publication workflow supplies the matching completed ARM64 profile. |
 | `source_path` | required | Prepared NICo checkout matching the selected image revision. |
 | `vm_binary_path` | required | DANTE-built vm executable for the native runner. |
 | `scout_binary_path` | required | ARM64 Scout extracted from the matching published build-artifacts container. |
@@ -21,7 +23,7 @@ containers first; it does not build the NICo application service stack.
 | `image_tag` | required | Pinned NICo image revision. |
 | `image_registry` | global registry | Published BMC container source (NVCR by default). |
 | `accelerator` | `auto` | Probe KVM by creating an empty VM; fall back to TCG software emulation when unavailable. Set `kvm` to require hardware acceleration or `tcg` to avoid KVM. |
-| `image_builder` | `packer` | `packer` provisions booted guests over SSH. `native` provisions the reviewed ARM64 disk recipes in a privileged ARM64 container without emulating package installation or compilation. |
+| `image_builder` | `packer` | `packer` provisions booted guests over SSH. `native` provisions the reviewed host-architecture disk recipes in a matching privileged container without emulating package installation or compilation. |
 | `native_builder_image` | Empty | Required for `image_builder: native`. Immutable Docker `repository@sha256:digest` reference, or a local `sha256:image-id`. Builder contents and provisioning sources participate in the VM cache identity. |
 | `artifact_cache` | `false` | Honor `image_registry` portable artifact cache settings. Use with `rebuild: false` for cache reuse; publication additionally requires `image_registry.artifact_publish: true`. |
 | `setup_daemon` | `false` | Install/restart the user VM daemon with the selected DANTE binary and configure ARM KVM affinity. Use on a prepared build host with no running workloads. |
@@ -53,7 +55,7 @@ and run:
 dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --workflow build-vm-images
 ```
 
-Prepare a Linux ARM64 runner with a matching DANTE vm daemon,
+Prepare a Linux AMD64 or ARM64 runner with a matching DANTE vm daemon,
 QEMU and ARM firmware, Packer, Go, an ARM64 C compiler, Python/PyYAML,
 Docker, Skopeo, and the VM recipe prerequisites. Run `pull-dsx-images` first to
 extract Scout and mirror its published BMC input. These are independent tasks;
@@ -69,7 +71,7 @@ for guest SSH readiness and 20 minutes for shutdown under TCG. These settings do
 not relax the KVM requirements for deploying a running NICo lab.
 
 Bundle publication selects `image_builder: native` and prepares a cached,
-digest-pinned ARM64 builder automatically. Native provisioning also requires
+digest-pinned builder for each native host automatically. Native provisioning also requires
 `python-hcl2==7.3.1` on the runner and privileged Docker access. Packer evaluates
 the original recipe expressions; vmctl retains its input validation, parent
 relationships and registry cache. Package installation and driver compilation
@@ -81,13 +83,21 @@ Its small appliance can use TCG when KVM is unavailable. Required OFED/MFT drive
 remain part of the DPU image. This mode does not start a deployment or require
 host vsock.
 
+AMD64 publication builds host, fabric and BMC disks natively and restores the
+matching ARM64 profile's two DPU disks by immutable digest. DPU software, Scout,
+firmware installers and the CNI used inside those guests remain ARM64. The native
+executor verifies the filesystem architecture before entering a chroot and never
+runs ARM guest provisioning under an AMD64 executor. AMD64 runtime preparation
+also consumes the verified x86 boot artifacts from the container publication.
+Each profile has separate disk aliases and a host-specific runtime payload.
+
 The consolidated publication action limits each run attempt to 120 minutes,
 including dependent jobs. A deadline failure leaves the bundle incomplete and
 retains published caches for the next attempt. Successful cold-build duration
 depends on runner capacity, package downloads and registry throughput; a time
 limit alone is not evidence that a cold build fits within two hours.
 
-When `image_registry.vm_images` selects all six immutable ARM64 VM references
+When `image_registry.vm_images` selects all six immutable VM references for the host profile
 from a compatible bundle, the adapter pulls those disks and prepares native
 device/firmware packages without rerunning the disk recipes. It still exports the
 host/DPU `.vmi` files and writes the prepared deployment stack.
@@ -115,7 +125,7 @@ for runner prerequisites, task order, and publication scope.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `local` | `true` | Preserve runner-local builds. Set `false` to use global SSH configuration; all configured paths then refer to that target, which must be Linux ARM64. No fallback to local execution occurs. |
+| `local` | `true` | Preserve runner-local builds. Set `false` to use global SSH configuration; all configured paths then refer to that target, which must use the selected Linux host architecture. No fallback to local execution occurs. |
 | `build_support_images` | `false` | Before building disks, build/publish missing BMC, stock CNI and PXE builder container inputs using existing package clients and `image_registry`. The default retains the published-input-only behavior. |
 
 ```yaml

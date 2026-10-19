@@ -130,7 +130,7 @@ variable "vm_cpu_model" {
             if count != 1 or re.search(r'variable\s+"' + variable + '"', text):
                 raise ValueError("VM image accelerator recipe contract changed: " + str(recipe))
         recipe.write_text(text + variables)
-    recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64")]
+    recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64", "ubuntu-26.04-amd64")]
     recipes += ["library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"]
     for directory in recipes:
         recipe = source / directory / "Image.pkr.hcl"

@@ -40,6 +40,12 @@ if [[ -n ${DANTE_VM_IMAGES_JSON:-} && $DANTE_VM_IMAGES_JSON != '{}' ]]; then
   fi
   exit 0
 fi
+shared_dpu=false
+shared_dpu_images=${DANTE_VM_SHARED_DPU_IMAGES_JSON:-null}
+if [[ $shared_dpu_images != null && $shared_dpu_images != '{}' ]]; then
+  python3 "$source_root/dante/shared-dpu-images.py" "$source_root"
+  shared_dpu=true
+fi
 build_binary() {
   local architecture=$1 name=$2
   dante_vm_build_helper "$architecture" "$runtime/inputs/$name" "$example/src/$name"
@@ -60,6 +66,13 @@ native_image() {
   printf 'Completed VM image in %s seconds: %s\n' "$((SECONDS - image_started))" "$*"
 }
 arm_image() {
+  if [[ $shared_dpu == true ]]; then
+    # The pair was pulled and inspected before any native image build. The
+    # shared disks contain their complete parent layers; never provision ARM
+    # userspace inside the AMD64 native executor.
+    case "$2" in library/ubuntu-24.04-arm64:latest|library/dpu:latest|nico-local-dpf/dpu-os|nico-local-dpf/dpu-target) return 0 ;; esac
+    echo 'Unrecognized shared DPU recipe' >&2; return 1
+  fi
   if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then native_image "$@"
   else "$VM_BIN" --state-dir "$VM_STATE_DIR" image build "$@"; fi
 }
