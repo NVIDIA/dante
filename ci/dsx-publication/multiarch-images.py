@@ -29,7 +29,7 @@ CORE = helper("bundle")
 GROUPS = {"launch-layer", "exchange", "simulators", "rms-tests", "nico", "vm-support"}
 ARCHITECTURES = ("amd64", "arm64")
 GUEST_PAYLOADS = {"nico-dpf-build-artifacts", "nico-vm-arm64-binaries"}
-ADAPTED = {"nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server", "nico-dpf-ovs-cni"}
+ADAPTED = BUNDLE.DPF_SERVICE_KEYS | {"nico-dpf-ovs-cni"}
 INDEX_TYPE = "application/vnd.oci.image.index.v1+json"
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}

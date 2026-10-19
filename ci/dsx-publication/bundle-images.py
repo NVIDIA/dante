@@ -22,6 +22,11 @@ _spec.loader.exec_module(artifacts)
 TAGS = artifacts.TAGS
 IMAGE_TAG = TAGS.IMAGE_TAG
 MAX_WORKERS = 4
+# The native AMD64 recipes adapt all five services; ARM64 adapts only the
+# forge pair. Only tags with a recipe suffix need special alias handling.
+DPF_SERVICE_KEYS = {"nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server",
+                    "nico-dpf-carbide-fmds", "nico-dpf-otelcol-contrib",
+                    "nico-dpf-transceiver-exporter"}
 
 
 def suffixed_reference(reference, bundle_tag):
@@ -144,7 +149,7 @@ def prepare(root, workflow, bundle_tag):
             prefix, tag = image["source_reference"].rsplit(":", 1)
             selected_tag = TAGS.image_tag(tag, bundle_tag)
             adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
-            if adapted and image["key"] in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"):
+            if adapted and image["key"] in DPF_SERVICE_KEYS:
                 selected_tag = TAGS.image_tag(adapted[1], bundle_tag, limit=52)
                 publication = prefix + ":" + selected_tag + "-dpf-" + adapted[2]
             elif image["key"] == "nico-dpf-ovs-cni" and (cni := re.fullmatch(r"(.+)-inputs([0-9a-f]{64})", tag)):
@@ -179,7 +184,8 @@ def prepare(root, workflow, bundle_tag):
         wanted = {(image["key"], image.get("platform", ""), image["publication_reference"]) for image in expected["images"]}
         found = {(image["key"], image.get("platform", ""), image["reference"]) for image in actual["images"]}
         if wanted != found:
-            raise ValueError("Publisher resolved unexpected bundle image versions; update bundle preparation for this source")
+            raise ValueError("Publisher resolved unexpected bundle image versions; "
+                             f"missing={sorted(wanted - found)!r}; unexpected={sorted(found - wanted)!r}")
     plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
     (root / "reports/bundle-image-build-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     return plan

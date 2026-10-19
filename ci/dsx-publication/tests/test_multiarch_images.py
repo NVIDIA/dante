@@ -24,6 +24,21 @@ COMMIT = "a" * 40
 TAG = "bundle-3.0.0"
 WORKFLOW = "images-publish-all"
 DIGEST = "sha256:" + "b" * 64
+DPF_SERVICES = (
+    "nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server",
+    "nico-dpf-carbide-fmds", "nico-dpf-otelcol-contrib", "nico-dpf-transceiver-exporter",
+)
+ARM_ADAPTED_SERVICES = {"nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"}
+CNI = "nico-dpf-ovs-cni"
+
+
+def resolver_suffix(key, architecture):
+    digest = ("a" if architecture == "arm64" else "b") * 64
+    if key == CNI:
+        return "-inputs" + digest
+    if key in DPF_SERVICES and (architecture == "amd64" or key in ARM_ADAPTED_SERVICES):
+        return "-dpf-" + digest
+    return ""
 
 
 def leaf(architecture, key, group, profile, suffix=""):
@@ -54,9 +69,8 @@ def report(architecture):
             profile["images"].append(leaf(architecture, group + "-service", group, profile))
         for stem in ("nico-buildcontainer", "nico-runtime-container"):
             profile["images"].append(leaf(architecture, stem + "-" + architecture, "nico", profile))
-        for key in sorted(multi.ADAPTED):
-            suffix = ("-inputs" if key.endswith("ovs-cni") else "-dpf-") + ("a" if architecture == "arm64" else "b") * 64
-            profile["images"].append(leaf(architecture, key, "vm-support", profile, suffix))
+        for key in (*DPF_SERVICES, CNI):
+            profile["images"].append(leaf(architecture, key, "vm-support", profile, resolver_suffix(key, architecture)))
         if architecture == "arm64":
             for key in sorted(multi.GUEST_PAYLOADS):
                 image = leaf(architecture, key, "nico" if key == "nico-dpf-build-artifacts" else "vm-support", profile)
@@ -81,13 +95,13 @@ class MultiarchPublicationTests(unittest.TestCase):
         self.registry.leaf.side_effect = lambda ref, digest, arch: {"digest": digest, "platform": {"os": "linux", "architecture": arch}}
         self.registry.publish_index.return_value = DIGEST
 
-    def merge(self):
+    def merge(self, tag=TAG):
         for arch, data in self.reports.items():
             path = self.root / f"dsx-bundle-images-{arch}-1/bundle-images.json"
             path.parent.mkdir(exist_ok=True)
             path.write_text(json.dumps(data))
         with mock.patch.dict(os.environ, {"DSX_COMPONENTS": "all"}):
-            multi.merge(self.root, REPOSITORY, TAG, COMMIT, "auth", self.registry)
+            multi.merge(self.root, REPOSITORY, tag, COMMIT, "auth", self.registry)
         return json.loads(self.path.read_text())
 
     def test_every_group_joins_both_architectures_and_preserves_exact_lookup_keys(self):
@@ -123,11 +137,14 @@ class MultiarchPublicationTests(unittest.TestCase):
         combined = self.merge()
         published = {call.args[0] for call in self.registry.publish_index.call_args_list}
         for image in combined["profiles"][0]["images"]:
-            if image["key"] in multi.ADAPTED:
+            if image["key"] in (*DPF_SERVICES, CNI):
                 aliases = image["architecture_publication_references"]
                 self.assertNotEqual(aliases["amd64"], aliases["arm64"])
                 self.assertTrue(aliases["amd64"].endswith("b" * 64))
-                self.assertTrue(aliases["arm64"].endswith("a" * 64))
+                if suffix := resolver_suffix(image["key"], "arm64"):
+                    self.assertTrue(aliases["arm64"].endswith(suffix))
+                else:
+                    self.assertEqual(aliases["arm64"], image["reference"])
                 self.assertTrue(set(aliases.values()) <= published)
                 self.assertTrue(all(len(ref.rsplit(":", 1)[1]) <= 128 for ref in aliases.values()))
 
@@ -148,6 +165,15 @@ class MultiarchPublicationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.merge()
                 self.registry.publish_index.assert_not_called()
+
+    def test_unknown_service_cannot_claim_a_dpf_resolver_suffix(self):
+        for architecture in ("amd64", "arm64"):
+            data = report(architecture)
+            profile = data["profiles"][0]
+            profile["images"].append(leaf(architecture, "nico-dpf-unknown-service", "vm-support", profile,
+                                           "-dpf-" + "f" * 64))
+            with self.subTest(architecture=architecture), self.assertRaisesRegex(ValueError, "invalid identity"):
+                multi.entries(data, architecture, REPOSITORY, TAG)
 
     def test_wrong_actual_architecture_blocks_every_index(self):
         self.registry.leaf.side_effect = ValueError("wrong architecture")
@@ -192,46 +218,67 @@ class MultiarchPublicationTests(unittest.TestCase):
             self.assertEqual(value, metadata["arm64"][arm_key])
 
     def test_real_preparation_and_alias_publication_keep_native_identity(self):
-        for arch in multi.ARCHITECTURES:
-            root = self.root / arch
-            (root / "reports").mkdir(parents=True)
-            config = {"global": {"image_registry": {"repository": REPOSITORY}},
-                      "tasks": {"publish-dsx-images": {}},
-                      "workflows": {WORKFLOW: [{"name": "publish-dsx-images", "config": {"work_dir": "/tmp/base"}}]}}
-            (root / "dante.yaml").write_text(yaml.safe_dump(config))
-            (root / "reports/source.json").write_text(json.dumps({"workflow": WORKFLOW, "bundle_tag": TAG,
-                                                                   "publisher_commit": COMMIT}))
+        for number, tag in enumerate((TAG, "Release_" + "a" * 120)):
+            for arch in ("amd64", "arm64"):
+                with self.subTest(architecture=arch, tag=tag):
+                    root = self.root / str(number) / arch
+                    (root / "reports").mkdir(parents=True)
+                    config = {"global": {"image_registry": {"repository": REPOSITORY}},
+                              "tasks": {"publish-dsx-images": {}},
+                              "workflows": {WORKFLOW: [{"name": "publish-dsx-images", "config": {"work_dir": "/tmp/base"}}]}}
+                    (root / "dante.yaml").write_text(yaml.safe_dump(config))
+                    (root / "reports/source.json").write_text(json.dumps({"workflow": WORKFLOW, "bundle_tag": tag,
+                                                                           "publisher_commit": COMMIT}))
+                    keys = ("mono-service", *DPF_SERVICES, CNI, "nico-buildcontainer-" + arch)
 
-            def publisher(arguments, **kwargs):
-                selected = yaml.safe_load((root / arguments[arguments.index("--config") + 1]).read_text())
-                overrides = selected["workflows"][WORKFLOW][0]["config"].get("image_registry", {}).get("images", {})
-                images = []
-                for key in ("mono-service", "nico-dpf-forge-dpu-agent", "nico-buildcontainer-" + arch):
-                    choice = overrides.get(key, {"path": key, "tag": "original"})
-                    reference = REPOSITORY + "/" + choice["path"] + ":" + choice["tag"]
-                    if key == "nico-dpf-forge-dpu-agent":
-                        reference += "-dpf-" + ("a" if arch == "arm64" else "b") * 64
-                    images.append({"key": key, "group": "nico", "reference": reference,
-                                   "platform": "linux/" + arch, "source": {"Revision": "a" * 40}, "status": "planned"})
-                output = Path(arguments[arguments.index("--report") + 1])
-                output.write_text(json.dumps({"workflow": WORKFLOW, "planned": True,
-                    "profiles": [{"groups": ["nico"], "source_revisions": {"nico": "a" * 40}}], "images": images}))
+                    def publisher(arguments, **kwargs):
+                        selected = yaml.safe_load((root / arguments[arguments.index("--config") + 1]).read_text())
+                        overrides = selected["workflows"][WORKFLOW][0]["config"].get("image_registry", {}).get("images", {})
+                        images = []
+                        for key in keys:
+                            choice = overrides.get(key, {"path": key, "tag": "original"})
+                            reference = REPOSITORY + "/" + choice["path"] + ":" + choice["tag"] + resolver_suffix(key, arch)
+                            images.append({"key": key, "group": "nico", "reference": reference,
+                                           "platform": "linux/" + arch, "source": {"Revision": COMMIT}, "status": "planned"})
+                        output = Path(arguments[arguments.index("--report") + 1])
+                        output.write_text(json.dumps({"workflow": WORKFLOW, "planned": True,
+                            "profiles": [{"groups": ["nico"], "source_revisions": {"nico": COMMIT}}], "images": images}))
 
-            with mock.patch.object(multi.BUNDLE.subprocess, "run", side_effect=publisher):
-                multi.prepare(root, WORKFLOW, TAG)
-                plan = multi.BUNDLE.prepare(root, WORKFLOW, TAG)
-            completed = {"workflow": WORKFLOW, "complete": True, "planned": False,
-                         "profiles": [{"groups": ["nico"], "source_revisions": {"nico": "a" * 40}}], "images": []}
-            for image in plan["profiles"][0]["images"]:
-                completed["images"].append(dict(image, reference=image["canonical_reference"], status="available"))
-            (root / "reports/image-publication.json").write_text(json.dumps(completed))
-            with mock.patch.object(multi.BUNDLE.artifacts, "Registry") as registry:
-                registry.return_value.alias.side_effect = lambda entry: {"digest": DIGEST,
-                    "source": entry["canonical_reference"].rsplit(":", 1)[0] + "@" + DIGEST}
-                published = multi.BUNDLE.publish(root, WORKFLOW, TAG, "auth")
-            actual = multi.entries(published, arch, REPOSITORY, TAG)
-            self.assertEqual(len(actual), 3)
-            self.assertTrue(all(image["multiarch"]["inputs"]["publisher_commit"] == COMMIT for image in actual.values()))
+                    with mock.patch.object(multi.BUNDLE.subprocess, "run", side_effect=publisher):
+                        multi.prepare(root, WORKFLOW, tag)
+                        plan = multi.BUNDLE.prepare(root, WORKFLOW, tag)
+                    completed = {"workflow": WORKFLOW, "complete": True, "planned": False,
+                                 "profiles": [{"groups": ["nico"], "source_revisions": {"nico": COMMIT}}], "images": []}
+                    for image in plan["profiles"][0]["images"]:
+                        completed["images"].append(dict(image, reference=image["canonical_reference"], status="available"))
+                    (root / "reports/image-publication.json").write_text(json.dumps(completed))
+                    with mock.patch.object(multi.BUNDLE.artifacts, "Registry") as registry:
+                        registry.return_value.alias.side_effect = lambda entry: {"digest": DIGEST,
+                            "source": entry["canonical_reference"].rsplit(":", 1)[0] + "@" + DIGEST}
+                        published = multi.BUNDLE.publish(root, WORKFLOW, tag, "auth")
+                    actual = multi.entries(published, arch, REPOSITORY, tag)
+                    self.assertEqual({image["key"] for image in actual.values()}, set(keys))
+                    self.assertTrue(all(image["multiarch"]["inputs"]["publisher_commit"] == COMMIT for image in actual.values()))
+                    for image in actual.values():
+                        choice = published["profiles"][0]["image_registry"]["images"][image["key"]]
+                        raw = REPOSITORY + "/" + choice["path"] + ":" + choice["tag"]
+                        self.assertEqual(image["publication_reference"], raw + resolver_suffix(image["key"], arch))
+                        self.assertTrue(all(len(image[field].rsplit(":", 1)[1]) <= 128
+                                            for field in ("reference", "publication_reference", "canonical_reference")))
+                    self.reports[arch] = published
+            self.registry.publish_index.reset_mock()
+            combined = self.merge(tag)
+            multi.CORE.validate_image_architectures(combined)
+            published_indexes = {call.args[0] for call in self.registry.publish_index.call_args_list}
+            services = {image["key"]: image for image in combined["profiles"][0]["images"]}
+            for key in (*DPF_SERVICES, CNI):
+                image = services[key]
+                self.assertEqual(image["platform"], "linux/amd64,linux/arm64")
+                for arch in ("amd64", "arm64"):
+                    alias = image["architecture_publication_references"][arch]
+                    self.assertEqual(alias, image["reference"] + resolver_suffix(key, arch))
+                    self.assertIn(alias, published_indexes)
+                    self.assertLessEqual(len(alias.rsplit(":", 1)[1]), 128)
 
 
 class RegistryTests(unittest.TestCase):
