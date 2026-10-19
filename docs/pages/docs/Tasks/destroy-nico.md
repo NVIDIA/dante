@@ -219,6 +219,10 @@ exact configured Site, which is useful for an isolated test Site when no deploy
 result is available. Deletes accept `204` and `404`, so repeated cleanup is
 safe.
 
+Deregistration requires REST and Keycloak only; Temporal does not need to be
+available. Each explicit `api_base_url` or `api_token_url` bypasses its
+corresponding managed forward.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo Expected Machine deregistration |
@@ -245,6 +249,8 @@ exported networks, destroys the VM stack, removes the user daemon, and
 restores owned lingering. Expected Machine deletion fails closed before VM
 destruction; later cleanup phases are best effort and all failures are
 reported. The VM working directory is retained unless `remove_vm_dir: true`.
+Expected Machine cleanup requires REST and Keycloak only, and does not start a
+Temporal forward. Explicit API and token URLs bypass their corresponding forwards.
 
 With `dpf_lifecycle.enabled` (and `dpf.enabled` in this block), it runs after
 `destroy-nico-prerequisites`, because DPF cleanup requires the

@@ -175,3 +175,47 @@ func TestEndpointForwardFailureStreakBacksOffAcrossRapidExitsAndResetsAfterStabl
 	failureStreak = endpointForwardFailureStreak(failureStreak, 30*time.Second, conf)
 	assert.Equal(t, failureStreak, 1)
 }
+
+func TestRESTEndpointForwardSelection(t *testing.T) {
+	enabled, disabled := true, false
+	for _, test := range []struct {
+		name    string
+		request RESTEndpointForwardRequest
+		want    []string
+	}{
+		{"legacy", RESTEndpointForwardRequest{}, []string{"nico-rest", "temporal"}},
+		{"visualizer", RESTEndpointForwardRequest{KeycloakEnabled: true}, []string{"nico-rest", "temporal", "keycloak"}},
+		{"cleanup", RESTEndpointForwardRequest{TemporalEnabled: &disabled, KeycloakEnabled: true}, []string{"nico-rest", "keycloak"}},
+		{"explicit token URL", RESTEndpointForwardRequest{TemporalEnabled: &disabled}, []string{"nico-rest"}},
+		{"explicit REST URL", RESTEndpointForwardRequest{RESTEnabled: &disabled, TemporalEnabled: &disabled, KeycloakEnabled: true}, []string{"keycloak"}},
+		{"explicit URLs", RESTEndpointForwardRequest{RESTEnabled: &disabled, TemporalEnabled: &disabled}, []string{}},
+		{"explicit Temporal", RESTEndpointForwardRequest{RESTEnabled: &disabled, TemporalEnabled: &enabled}, []string{"temporal"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			specs := restEndpointForwardSpecs(normalizeRESTEndpointForwardRequest(test.request))
+			names := make([]string, 0, len(specs))
+			for _, spec := range specs {
+				names = append(names, spec.name)
+			}
+			assert.DeepEqual(t, names, test.want)
+		})
+	}
+}
+
+func TestCleanupEndpointForwardsIgnoreDisabledServices(t *testing.T) {
+	previous := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = previous })
+	disabled := false
+	client := NewRemoteClient(nil, "")
+	req := RESTEndpointForwardRequest{
+		TemporalEnabled: &disabled, TemporalPort: -1, TemporalServicePort: -1,
+		KeycloakEnabled: true,
+	}
+	assert.NilError(t, client.StartRESTEndpointForwards(req))
+	req.RESTPort = -1
+	assert.ErrorContains(t, client.StartRESTEndpointForwards(req), "REST endpoint forward port")
+	req.RESTPort = 0
+	req.KeycloakPort = -1
+	assert.ErrorContains(t, client.StartRESTEndpointForwards(req), "Keycloak endpoint forward port")
+}

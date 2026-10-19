@@ -102,9 +102,12 @@ func (t stage) cleanupMachineFlowRequest(contract nico.OpenAPIContract) (nico.Ma
 		Organization: organization, OpenAPISpec: contract.Document,
 		OpenAPISource: contract.Path, OpenAPIRevision: contract.Revision,
 	}
+	restEnabled := strings.TrimSpace(t.conf.APIBaseURL) == ""
+	temporalEnabled := false
 	forwardRequest := nico.RESTEndpointForwardRequest{
-		RESTPort: restProxy.LocalPort, TemporalPort: report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy).LocalPort,
-		KeycloakPort: keycloakProxy.LocalPort, KeycloakEnabled: true,
+		RESTEnabled: &restEnabled, RESTPort: restProxy.LocalPort,
+		TemporalEnabled: &temporalEnabled,
+		KeycloakPort:    keycloakProxy.LocalPort, KeycloakEnabled: strings.TrimSpace(t.conf.APITokenURL) == "",
 	}
 	return request, forwardRequest, endpoints, nil
 }
