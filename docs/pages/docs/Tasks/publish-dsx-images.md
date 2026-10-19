@@ -23,6 +23,12 @@ directories. `images-inventory-all` resolves their combined references without
 accessing a registry. Generated disk-dependent artifacts still need the explicit
 inputs described below.
 
+The consolidated bundle workflow imports private Launch Layer and Stratum
+images from NGC and builds missing public-source images. Its native workers
+check the selected private seeds for both AMD64 and ARM64 before publishing
+image groups. Missing or invalid seeds fail the bundle; private GitLab source
+builds are performed separately with the procedure below.
+
 ## Parameters
 
 | Parameter | Default | Description |
@@ -348,6 +354,65 @@ also keeps packaging on the main builder. Actions validates a nonempty packaging
 builder with `docker buildx inspect --bootstrap` before publication.
 
 ## Run
+
+### Seed private images for bundles
+
+Use `ci/dsx-publication/publish-private-images.sh` on one native Linux AMD64
+host and one native Linux ARM64 host, with the same selected publisher checkout.
+Both hosts need authorized private GitLab access on SSH port 12051, Docker,
+NGC read/write access, and at least 150 GiB free on the workspace and Docker
+filesystems. The wrapper accepts these arguments:
+
+| Argument | Meaning |
+| --- | --- |
+| `SOURCE_DIRECTORY` | Publisher checkout with the source pins to seed; select the same commit on both hosts and for the bundle. |
+| `NGC_REPOSITORY` | Bundle destination in `nvcr.io/organization/team` form. |
+
+Install Go matching `src/dante/go.mod` and Python 3.12, then prepare the
+remaining dependencies from the tooling checkout. The installer supports
+Ubuntu 24.04:
+
+```bash
+bash ci/dsx-publication/install-prerequisites.sh images
+python3.12 -m venv /tmp/dante-private-images-venv
+source /tmp/dante-private-images-venv/bin/activate
+python3 -m pip install PyYAML==6.0.3
+```
+
+Provide `DSX_NVCR_KEY` through your normal secret mechanism. Use an existing
+authorized SSH identity/agent and trusted host keys, or set `DSX_BUILD_SSH_KEY`
+and `DSX_BUILD_KNOWN_HOSTS`. Run this on each host, replacing `"$PWD"` with the
+absolute publisher source path when it differs from the tooling checkout:
+
+```bash
+bash ci/dsx-publication/publish-private-images.sh "$PWD" \
+  nvcr.io/0494871591892252/devtech-core
+```
+
+The wrapper selects the host's native architecture and publishes the
+`launch-layer`, `simulators` and `rms-tests` groups. The current source catalog
+requires 19 private images per architecture: 16 Launch Layer services, the
+Stratum runtime and Rust builder, and the RMS test device environment. Public
+companion images in those groups may also build. No charts, VM artifacts, or
+complete bundle are published by this command.
+
+Private seed tags use the `prebuilt-v1` source/recipe contract. They encode the
+source identity and architecture independently of the bundling Dante commit,
+and must retain their original digest. A recipe change with unchanged source
+selection requires a reviewed bump to `CONTRACT_VERSION` in
+`ci/dsx-publication/private-images.py` and new seeds on both architectures;
+do not overwrite the existing tags.
+
+The printed reports directory is retained on success and failure.
+`image-publication.json` describes the current host's result, and
+`private-image-requirements.json` lists seed references for both architectures.
+Scoped credentials and disposable build directories are removed on exit.
+The internal inventory tag `private-images` does not publish or reserve a
+complete bundle tag. After both seed publications succeed, the normal bundle
+workflow imports and verifies their immutable digests without private source
+access or a source-build fallback.
+
+### Publish the standalone catalog
 
 Start from `docs/examples/dsx/images/dante.yaml`, review the source revisions and
 run on the Linux Docker builder with private Git access. Source builds also

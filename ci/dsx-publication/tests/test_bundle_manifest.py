@@ -151,6 +151,16 @@ class AssemblyTests(unittest.TestCase):
         self.assertNotIn("generated-dpf-pxe", report["excluded"]["images"])
         self.assertIn("generated-pxe", report["excluded"]["images"])
 
+    def test_complete_manifest_retains_original_private_import_evidence(self):
+        from test_private_image_provenance import worker_report
+        reports = component_reports3()
+        imports = worker_report("arm64")["private_image_imports"]
+        reports["dsx-bundle-images-joined-1/bundle-images.json"]["private_image_imports"] = imports
+        write_reports(self.root, reports)
+        result = bundle.assemble(self.root, EXPECTED3, self.registry)
+        self.assertEqual(result["private_image_imports"], imports)
+        self.assertIsNot(result["private_image_imports"], imports)
+
     def test_both_native_vmctl_reports_required_and_architectures_match(self):
         reports = component_reports()
         arm_path = "dsx-bundle-vmctl-arm64-1/vmctl-arm64.json"

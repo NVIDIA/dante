@@ -199,6 +199,21 @@ class PublisherPreparationTests(unittest.TestCase):
         for relative in (publisher.BATCH_FILE, publisher.CATALOG_CONFIG_FILE):
             self.assertEqual((repository / relative).read_bytes(), Path(overlay[str(repository / relative)]).read_bytes())
 
+    def test_bundle_only_overlay_blocks_private_builds_without_changing_checkout(self):
+        repository = ROOT.parents[1]
+        relative = Path("src/dante/pkg/dsx/imagecache/shell.go")
+        original = (repository / relative).read_bytes()
+        overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True,
+                                               require_private_images=True).read_text())["Replace"]
+        self.assertEqual(len(overlay), 6)
+        transformed = Path(overlay[str(repository / relative)]).read_bytes()
+        self.assertIn(b"private source builds are disabled for bundle workers", transformed)
+        self.assertEqual((repository / relative).read_bytes(), original)
+        subprocess.run(["gofmt"], input=transformed, capture_output=True, check=True)
+        self.assertTrue(json.loads((self.run / "reports/publisher-adapter.json").read_text())["require_private_images"])
+        manual = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
+        self.assertNotIn(str(repository / relative), manual)
+
     def test_older_batch_gets_failure_control_and_keeps_report_before_stop(self):
         original = '''package main
 func run() {

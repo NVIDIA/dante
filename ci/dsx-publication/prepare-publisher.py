@@ -332,7 +332,7 @@ def transform_fail_fast(content, kind):
     return format_go(content)
 
 
-def prepare(source, run_dir, fail_fast=False):
+def prepare(source, run_dir, fail_fast=False, require_private_images=False):
     source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
     if run_dir.is_relative_to(source):
         raise ValueError("Publisher adapter output must be outside the selected source checkout")
@@ -341,6 +341,11 @@ def prepare(source, run_dir, fail_fast=False):
     if fail_fast:
         transforms.extend(((CATALOG_CONFIG_FILE, lambda content: transform_fail_fast(content, "config")),
                            (BATCH_FILE, lambda content: transform_fail_fast(content, "batch"))))
+    if require_private_images:
+        spec = importlib.util.spec_from_file_location("require_private_images", Path(__file__).with_name("require-private-images.py"))
+        private = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(private)
+        transforms.append((Path(private.SHELL_FILE), lambda content: private.transform(content).encode()))
     for relative, _ in transforms:
         target = source / relative
         if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(source):
@@ -371,7 +376,7 @@ def prepare(source, run_dir, fail_fast=False):
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     report = {"schema_version": 1, "complete": True, "publisher_commit": commit,
               "adapter": ADAPTER, "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              "fail_fast": fail_fast, "files": files}
+              "fail_fast": fail_fast, "require_private_images": require_private_images, "files": files}
     (run_dir / "reports/publisher-adapter.json").write_text(json.dumps(report, indent=2) + "\n")
     return overlay
 
@@ -390,5 +395,6 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("run_dir")
     parser.add_argument("--fail-fast", action="store_true", help="Add failure control to older pinned bundle publishers")
+    parser.add_argument("--require-private-images", action="store_true", help="Disable private source builds in bundle workers")
     arguments = parser.parse_args()
-    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast))
+    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast, arguments.require_private_images))

@@ -47,6 +47,10 @@ def identity(image, profile, commit, architecture):
     key = logical_key(image["key"], architecture)
     inputs = {"version": 2, "key": key, "group": image["group"], "publisher_commit": commit,
               "source": image["source"], "source_revisions": profile.get("source_revisions", {})}
+    if key in BUNDLE.PRIVATE.PRIVATE_KEYS:
+        # Manual source publications have their own immutable cache namespace;
+        # never collide with earlier source-built leaves or another contract.
+        inputs["private_image_contract"] = BUNDLE.PRIVATE.CONTRACT_VERSION
     digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return {"inputs": inputs, "digest": digest,
             "kind": "guest-build-payload" if key in GUEST_PAYLOADS else "container"}
@@ -65,6 +69,7 @@ def prepare(root, workflow, tag):
     path.write_text(yaml.safe_dump(config, sort_keys=False))
     BUNDLE.validate(root, workflow, tag)
     plan = BUNDLE.inventory(root, workflow, tag, "bundle-image-inventory.json", planned=True, suffix=False)
+    CORE.write_json(root / "reports/private-image-requirements.json", helper("private-images").requirements(plan))
     steps = config["workflows"][workflow]
     if len(steps) != len(plan["profiles"]):
         raise ValueError("Native publication inventory changed the selected profiles")
@@ -198,6 +203,12 @@ def merge(root, repository, tag, commit, authfile, registry=None):
     guests = {key for key, image in arm.items() if image["multiarch"]["kind"] == "guest-build-payload"}
     if not amd or arm.keys() - guests != amd.keys():
         raise ValueError("Publication requires matching complete profiles for both architectures")
+    # Imported private images are shared immutable inputs. Compare the complete
+    # verified lock, not just its label, before publishing any joined indexes.
+    private_inputs = {arch: BUNDLE.PRIVATE.validate_imports(reports[arch].get("private_image_imports"), reports[arch])
+                      for arch in ARCHITECTURES}
+    if private_inputs["amd64"] != private_inputs["arm64"]:
+        raise ValueError("Native image workers imported different private source images")
     registry = registry or Registry(authfile)
     pairs, selections, leaves = {}, {}, {}
     # Check every pair and every actual OCI config before publishing any indexes.
@@ -232,6 +243,12 @@ def merge(root, repository, tag, commit, authfile, registry=None):
         values = executor.map(lambda ref: registry.publish_index(ref, [verified[leaf] for leaf in pairs[ref]]), pairs)
         digests = dict(zip(pairs, values))
     primary = copy.deepcopy(reports["arm64"])
+    if private_inputs["arm64"] is not None:
+        imported = {image["identity"]: image for image in primary["private_image_imports"]["images"]}
+        for image in reports["amd64"]["private_image_imports"]["images"]:
+            imported[image["identity"]]["destinations"].extend(copy.deepcopy(image["destinations"]))
+        for image in imported.values():
+            image["destinations"].sort(key=lambda destination: (destination["profile"], destination["platform"], destination["reference"]))
     for profile in primary["profiles"]:
         images = []
         overrides = {}

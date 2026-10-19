@@ -452,6 +452,8 @@ def assemble(root, expected, registry):
                                         for report in vmctl_reports for item in report.get("excluded", [])
                                         if not isinstance(item, dict) or item.get("kind") != "provisioned-vm-disks"})],
                             "images": ["generated-pxe"]})
+    if "private_image_imports" in images:
+        result["private_image_imports"] = stable_metadata(images["private_image_imports"])
     artifacts = [entry for report in vmctl_reports for entry in report["artifacts"]]
     groups = [("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts),
               *((field, vm_data[field]) for field in ("vm_images", "vm_runtime", "vm_image_cache"))]

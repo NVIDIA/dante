@@ -3,17 +3,26 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 set +x
-mode=${1:?Usage: run-publication.sh images|charts|native|vm-images SOURCE_DIRECTORY}
+mode=${1:?Usage: run-publication.sh images|charts|native|vm-images|private-images SOURCE_DIRECTORY}
 source_dir=${2:?Publisher source directory is required}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 case "$mode:${DSX_WORKFLOW:-}" in
-  images:images-inventory*|images:images-publish*|native:images-publish*|vm-images:images-publish-all|charts:charts-inventory|charts:charts-publish) ;;
+  images:images-inventory*|images:images-publish*|native:images-publish*|vm-images:images-publish-all|private-images:images-publish-all|charts:charts-inventory|charts:charts-publish) ;;
   *) echo 'Select a publication workflow for the requested artifact type.' >&2; exit 2 ;;
 esac
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${DSX_REPOSITORY:?}"
 [[ $GITHUB_RUN_ID =~ ^[0-9]+$ && $GITHUB_RUN_ATTEMPT =~ ^[0-9]+$ ]] || exit 2
 command_mode=$mode
-[[ $mode != native && $mode != vm-images ]] || command_mode=images
+[[ $mode != native && $mode != vm-images && $mode != private-images ]] || command_mode=images
+if [[ $mode == private-images ]]; then
+  # This tag identifies inventory reports only; this mode never publishes a bundle.
+  export DSX_MULTIARCH=true DSX_BUNDLE_TAG=private-images
+  export DSX_IMAGE_GROUPS=launch-layer,simulators,rms-tests
+fi
+if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} && ${DSX_MULTIARCH:-false} != true ]]; then
+  echo 'Bundle image workers require DSX_MULTIARCH=true and a native DSX_IMAGE_PLATFORM.' >&2
+  exit 2
+fi
 [[ -f $source_dir/src/dante/scripts/publish_dsx_$command_mode/main.go ]] || {
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
@@ -147,18 +156,20 @@ selected_groups=${DSX_IMAGE_GROUPS:-}
 [[ $command_mode != charts ]] || selected_groups=${DSX_CHART_GROUPS:-}
 workspace_options=()
 if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then workspace_options+=(--single-platform); fi
-if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then workspace_options+=(--fail-fast); fi
+if [[ $mode == private-images || ( $mode == images && -n ${DSX_BUNDLE_TAG:-} ) ]]; then workspace_options+=(--fail-fast); fi
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
   "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder" \
   --groups "$selected_groups" "${workspace_options[@]}"
 
 publisher_build_flags=(-o "$run_dir/bin/publish")
 publisher_options=()
+adapter_options=()
 if [[ $command_mode == images ]]; then
   # Keep the selected checkout intact while applying publication-tooling fixes
   # to the publisher binary, including support for large generated scripts.
-  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then publisher_options+=(--fail-fast); fi
-  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir" "${publisher_options[@]}"
+  if [[ $mode == private-images || ( $mode == images && -n ${DSX_BUNDLE_TAG:-} ) ]]; then publisher_options+=(--fail-fast); fi
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then adapter_options+=(--require-private-images); fi
+  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir" "${publisher_options[@]}" "${adapter_options[@]}"
   publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
 fi
 (
@@ -166,7 +177,10 @@ fi
   go build "${publisher_build_flags[@]}" "./scripts/publish_dsx_$command_mode"
 )
 
-if [[ -n ${DSX_BUNDLE_TAG:-} && $mode == images ]]; then
+if [[ $mode == private-images ]]; then
+  python3 "$script_dir/multiarch-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+  python3 "$script_dir/private-images.py" prepare-manual "$run_dir" "$DSX_WORKFLOW"
+elif [[ -n ${DSX_BUNDLE_TAG:-} && $mode == images ]]; then
   if [[ ${DSX_MULTIARCH:-false} == true ]]; then
     python3 "$script_dir/multiarch-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
   fi
@@ -187,7 +201,7 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   fi
   unset registry_key
   if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then
-    python3 "$script_dir/source-preflight.py" "$run_dir" "$DOCKER_CONFIG/config.json"
+    python3 "$script_dir/private-images.py" import "$run_dir" "$DOCKER_CONFIG/config.json"
   fi
   # Buck2 is installed from the selected private source only if a build misses.
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
@@ -244,7 +258,7 @@ elif [[ $mode == charts ]]; then
 else
   unset registry_key launchlayer_key exchange_key
   "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW" "${publisher_options[@]}"
-  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then
     python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
   fi
 fi

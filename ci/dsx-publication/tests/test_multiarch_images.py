@@ -84,6 +84,35 @@ def report(architecture):
             "images": [image for profile in profiles for image in profile["images"]]}
 
 
+class MultiarchPrivateIdentityTests(unittest.TestCase):
+    def test_private_contract_migrates_only_private_native_destinations(self):
+        profile = {"source_revisions": {"launch-layer": "v1.2.3"}}
+        for key, group, private in (("mono-settings", "launch-layer", True),
+                                    ("stratumsim", "simulators", True),
+                                    ("stratumsim-rust-builder", "simulators", True),
+                                    ("rms-test-device-environment", "rms-tests", True),
+                                    ("rms", "rms-tests", False),
+                                    ("nico-buildcontainer-amd64", "nico", False)):
+            with self.subTest(key=key):
+                image = {"key": key, "group": group, "source": {"Revision": "a" * 40}}
+                legacy = {"version": 2, "key": "nico-buildcontainer" if key == "nico-buildcontainer-amd64" else key,
+                          "group": group, "publisher_commit": COMMIT, "source": image["source"],
+                          "source_revisions": profile["source_revisions"]}
+                legacy_digest = hashlib.sha256(json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                current = multi.identity(image, profile, COMMIT, "amd64")
+                with mock.patch.object(multi.BUNDLE.PRIVATE, "CONTRACT_VERSION", 2):
+                    next_contract = multi.identity(image, profile, COMMIT, "amd64")
+                if private:
+                    self.assertEqual(current["inputs"]["private_image_contract"], 1)
+                    self.assertNotEqual(current["digest"], legacy_digest)
+                    self.assertNotEqual(current["digest"], next_contract["digest"])
+                    self.assertEqual(current, multi.identity(image, profile, COMMIT, "arm64"))
+                else:
+                    self.assertEqual(current["inputs"], legacy)
+                    self.assertEqual(current["digest"], legacy_digest)
+                    self.assertEqual(current, next_contract)
+
+
 class MultiarchPublicationTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

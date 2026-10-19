@@ -268,8 +268,6 @@ jobs:
           DSX_IMAGE_GROUPS: ${{ needs.prepare.outputs.image_groups }}
           DSX_BUILD_VM_IMAGES: 'false'
           DSX_BUILD_NATIVE: ${{ needs.prepare.outputs.build_native }}
-          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
-          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
           DSX_MULTIARCH: 'true'
           DSX_IMAGE_PLATFORM: linux/${{ matrix.architecture }}
           DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}

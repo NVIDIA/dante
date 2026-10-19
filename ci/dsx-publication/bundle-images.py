@@ -19,6 +19,9 @@ import yaml
 _spec = importlib.util.spec_from_file_location("bundle_artifacts", Path(__file__).with_name("vmctl-artifacts.py"))
 artifacts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(artifacts)
+_private_spec = importlib.util.spec_from_file_location("bundle_private_images", Path(__file__).with_name("private-images.py"))
+PRIVATE = importlib.util.module_from_spec(_private_spec)
+_private_spec.loader.exec_module(PRIVATE)
 TAGS = artifacts.TAGS
 IMAGE_TAG = TAGS.IMAGE_TAG
 MAX_WORKERS = 4
@@ -219,6 +222,16 @@ def publish(root, workflow, bundle_tag, authfile):
                 image["multiarch"] = copy.deepcopy(original["multiarch"])
         actual["image_registry"] = expected["image_registry"]
         actual["name"] = expected["name"]
+    imports_path = root / "reports/private-image-imports.json"
+    imports = json.loads(imports_path.read_text()) if imports_path.exists() else None
+    PRIVATE.validate_imports(imports, plan)
+    private_digests = {}
+    if imports is not None:
+        plan["private_image_imports"] = copy.deepcopy(imports)
+        for image in imports["images"]:
+            for destination in image["destinations"]:
+                architecture = destination["platform"].removeprefix("linux/")
+                private_digests[destination["reference"]] = image["platforms"][architecture]["digest"]
     aliases, destinations = {}, {}
     for profile in plan["profiles"]:
         for image in profile["images"]:
@@ -235,7 +248,12 @@ def publish(root, workflow, bundle_tag, authfile):
     registry = artifacts.Registry(authfile)
     def publish_image(image):
         source = image["canonical_reference"]
-        result = registry.alias({"canonical_reference": source, "reference": image["reference"]})
+        entry = {"canonical_reference": source, "reference": image["reference"]}
+        if source in private_digests:
+            entry["expected_digest"] = private_digests[source]
+        result = registry.alias(entry)
+        if source in private_digests and result["digest"] != private_digests[source]:
+            raise ValueError("Bundle private image differs from its verified imported source")
         # Adapted DPF/CNI resolvers append their input hash to a raw selected tag.
         # Publish that runtime-compatible alias too, after canonical publication,
         # and require it to retain the exact same digest as the bundle alias.

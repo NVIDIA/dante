@@ -55,7 +55,8 @@ transport failures such as connection resets or timeouts. In particular, an
 NGC `proxy_auth` 503 is retried even when Docker describes it as a failure to
 authorize. Actual authorization denials, certificate validation errors,
 invalid manifests, wrong architectures and digest conflicts still fail.
-Confirmed missing artifacts keep their existing cache-miss/build behavior.
+Confirmed missing artifacts keep their existing cache-miss/build behavior,
+except private-source images in bundles, which must already exist in NGC.
 The job timeout still applies, and cancellation stops further retries.
 
 Bundle image publication uses one `images` job with native matrix entries
@@ -101,17 +102,18 @@ sudo prompt.
 
 The runners need space for source checkouts, Docker layers, Bazel caches, Rust
 build outputs, and boot artifacts. The preflight requires at least 150 GiB
-free on the workspace and Docker filesystems. Builds of missing components must
-reach the pinned source repositories and language/package mirrors. Cache hits
-reuse NGC images without checking out those private sources.
+free on the workspace and Docker filesystems. Builds of missing public-source
+components must reach their pinned repositories and language/package mirrors.
 
-Both native image runners need source access on cache misses. Successful cached
-publication does not verify that access.
-Before starting bundle source builds, a preflight checks the canonical image
-metadata and tests read access to SSH repositories needed by missing images.
-Fully cached private images do not require source connectivity. Failures are
-recorded in `source-preflight.json` and stop the stage before compilation.
-Bundle publication also stops after the first failed group or profile, preserving
+Bundle publication imports private Launch Layer and Stratum images exclusively
+from NGC. Each native image worker verifies the selected private images for
+**both AMD64 and ARM64** before publishing its image groups. A missing image,
+wrong architecture or conflicting digest fails immediately, with no fallback
+to cloning private GitLab sources. The initial seeds must be published from
+connected hosts using the manual procedure below. The requirements and import
+reports record the exact source selections and immutable digests used.
+
+Bundle publication stops after the first failed group or profile, preserving
 completed image caches and an incomplete failure report. The separate publisher
 retains its default independent-group behavior unless `fail_fast: true` or
 `--fail-fast` is selected. The tooling adapter supports this option for older
@@ -124,8 +126,9 @@ before a connection is established. Authentication, host-key and transfer
 failures are returned immediately; source builds are never replayed. Persistent
 DNS failures still require recovery of the runner's source connectivity.
 
-NVIDIA GitLab sources use SSH port 12051 and require network access and an
-authorized source identity. These access rights are separate from the NGC key.
+Manual private-image builds use NVIDIA GitLab SSH port 12051 and require
+network access and an authorized source identity. These access rights are
+separate from the NGC key; bundle workers importing those images need NGC access.
 
 ## Secrets and variables
 
@@ -134,8 +137,8 @@ Configure these under **Settings → Secrets and variables → Actions**.
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `DSX_NVCR_KEY` | Secret | NGC API key with read/write access to the destination organization/team. The default is `nvcr.io/0494871591892252/devtech-core`; charts use the corresponding OCI repository. |
-| `DSX_BUILD_SSH_KEY` | Optional secret | SSH private key authorized for private source repositories. Omit when the selected runner already supplies the necessary SSH identity/agent. |
-| `DSX_BUILD_KNOWN_HOSTS` | Optional secret | Trusted SSH host-key entries for source servers. Include the `[gitlab-master.nvidia.com]:12051` entry when using that source. Omit when the runner already has the required host trust. |
+| `DSX_BUILD_SSH_KEY` | Optional secret | SSH private key for source builds, including manual private-image seeding. Omit when the builder already supplies the necessary SSH identity/agent. Private-image imports in bundle jobs do not use this key. |
+| `DSX_BUILD_KNOWN_HOSTS` | Optional secret | Trusted SSH host-key entries for source builds. Include `[gitlab-master.nvidia.com]:12051` for manual private-image seeding. Omit when the builder already has the required host trust. |
 | `NGC_LAUNCHLAYER_API_KEY` | Optional secret | Entitlement for original private Launch Layer chart downloads when the required packages are unavailable in the destination. |
 | `NGC_EXCHANGE_API_KEY` | Optional secret | Entitlement for original private Exchange chart downloads when needed. |
 
@@ -153,6 +156,65 @@ runner VMs are ephemeral; reuse across runs comes from artifacts already
 published to NGC. API keys are excluded from the Go compiler environment; chart
 keys are supplied only to the chart publisher. SSH connections use strict
 host-key verification.
+
+## Seed private images from connected hosts
+
+Run this procedure once on a native Linux AMD64 host and once on a native Linux
+ARM64 host with the same selected publisher source. Both hosts need authorized
+GitLab access, NGC read/write access, Docker access, and the disk space described
+above. These builds establish the private images that bundle jobs subsequently
+import. The wrapper derives its platform from the host; it does not cross-build.
+
+| Argument | Meaning |
+| --- | --- |
+| `SOURCE_DIRECTORY` | Publisher checkout containing the source pins to seed. Use the same source commit on both hosts and for the subsequent bundle. |
+| `NGC_REPOSITORY` | Destination `nvcr.io/organization/team` used by the subsequent bundle. |
+
+Install Go matching the selected publisher's `src/dante/go.mod` and Python 3.12.
+The dependency installer supports Ubuntu 24.04. From the tooling checkout,
+install the remaining dependencies and create a Python environment:
+
+```bash
+bash ci/dsx-publication/install-prerequisites.sh images
+python3.12 -m venv /tmp/dante-private-images-venv
+source /tmp/dante-private-images-venv/bin/activate
+python3 -m pip install PyYAML==6.0.3
+```
+
+Supply `DSX_NVCR_KEY` through your normal secret mechanism. Configure an
+authorized SSH agent/identity and trusted `known_hosts`, or provide the optional
+`DSX_BUILD_SSH_KEY` and `DSX_BUILD_KNOWN_HOSTS` variables described above. Then
+publish from the desired source checkout, using an absolute path if it differs
+from the tooling checkout:
+
+```bash
+bash ci/dsx-publication/publish-private-images.sh "$PWD" \
+  nvcr.io/0494871591892252/devtech-core
+```
+
+The wrapper publishes the `launch-layer`, `simulators` and `rms-tests` groups
+across the selected source profiles. The current catalog has 19 private seeds
+per architecture: 16 Launch Layer services, the Stratum runtime and Rust
+builder, and the RMS test device environment. Public companion images in
+those groups may also build. This command publishes no charts, VM artifacts,
+or complete bundle. Its internal `private-images` inventory tag does not
+reserve or publish a bundle tag.
+
+Private seed references use the `prebuilt-v1` contract: image key, exact source
+identity and native architecture determine a stable tag independently of the
+bundle's Dante tooling commit. An existing tag must retain its digest. If a
+private build recipe changes while the selected source identity stays the same,
+bump `CONTRACT_VERSION` in `private-images.py` in a reviewed change and seed both
+architectures under the new contract before publishing bundles. Do not overwrite
+existing seed tags with changed content.
+
+Each invocation uses a separate temporary workspace and prints its retained
+reports directory, including on failure. `image-publication.json` records that
+host's result; `private-image-requirements.json` lists the selected seed
+references for both architectures. Scoped authentication and disposable build
+directories are removed on exit. Keep the reports for provenance and retry a
+failed seed publication after correcting its cause; verified images remain
+reusable.
 
 ## Workflow inputs
 
@@ -197,8 +259,9 @@ gh workflow run dante-dsx-charts.yml --repo NVIDIA/dante --ref main \
   -f workflow=charts-inventory
 ```
 
-Once the shared runners have source access and the NGC secret is
-available, choose `images-publish-all` to publish images. Choose
+For standalone image source builds, provide source access and the NGC secret,
+then choose `images-publish-all`. Complete bundles instead require the private
+seeds described above and public-source access on their workers. Choose
 `charts-publish` to publish charts. Download the reports from each run's
 **Artifacts** section to inspect its inventory and publication results.
 
@@ -210,7 +273,8 @@ BMC cache tags include a full hash of their source repository and commit,
 runtime patch, and build recipe. A patch change therefore selects a new image
 even when the upstream commit stays unchanged. Before accepting a cached BMC,
 publication verifies its architecture, source revision, and runtime-patch
-labels. Missing images are built; conflicting or missing labels fail before
+labels. Missing public-source images are built; private bundle images must be
+importable from their seed references. Conflicting or missing labels fail before
 the image is added to a bundle. Explicit image/tag overrides remain exact and
 must pass the same checks.
 
@@ -363,7 +427,7 @@ still be reused by the new run.
 | --- | --- | --- |
 | `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |
 | `source_ref` | `dev` | Source branch, tag or commit; resolved to one commit for all jobs. |
-| `launch_layer` | Checked (`true`) | Publish Launch Layer service images and charts; retains normal build-cache reuse. |
+| `launch_layer` | Checked (`true`) | Import prepublished Launch Layer service images from NGC and publish its charts. |
 | `vmaas` | Checked (`true`) | Publish VMaaS charts and the shared Launch Layer images and charts. |
 | `exchange` | Checked (`true`) | Publish Exchange images and charts. |
 | `nico` | Checked (`true`) | Publish NICo/VM-support images, NICo/DPF charts, VM disks, and runtime. |
@@ -494,7 +558,8 @@ full-guest TCG package/driver bottleneck, but source builds, downloads and
 registry throughput still affect completion time. Smaller budgets remain
 available for targeted or cached publications.
 
-Use the same secrets and source access described above. Each runner must have
+Use the same secrets and public-source access described above, and seed the
+selected private images for both architectures first. Each runner must have
 passwordless sudo and enough disk space for its builds. Registry credentials
 are temporary and removed on exit. ORAS 1.3.4 handles both multi-platform images
 and vmctl's custom OCI artifact formats. The two vmctl jobs do not install

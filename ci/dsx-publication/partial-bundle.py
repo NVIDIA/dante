@@ -300,6 +300,44 @@ def inherited_aliases(core, result, base, registry, selected):
         raise ValueError("Inherited alias publication changed an artifact digest")
 
 
+def private_image_provenance(manifest):
+    """Retain original verified reports while identifying their active groups."""
+    if "private_image_import_provenance" in manifest:
+        records = copy.deepcopy(manifest["private_image_import_provenance"])
+    elif "private_image_imports" in manifest:
+        imports = manifest["private_image_imports"]
+        records = [{"groups": sorted({image["group"] for image in imports["images"]}), "imports": copy.deepcopy(imports)}]
+    else:
+        return []
+    if not isinstance(records, list):
+        raise ValueError("Private image provenance must contain original import reports")
+    seen = set()
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("imports"), dict):
+            raise ValueError("Private image provenance has an invalid import report")
+        imports, groups = record["imports"], record.get("groups")
+        available = {image["group"] for image in imports.get("images", [])}
+        if (imports.get("complete") is not True or not isinstance(groups, list)
+                or any(not isinstance(group, str) for group in groups)
+                or len(set(groups)) != len(groups) or not set(groups) <= available or seen & set(groups)):
+            raise ValueError("Private image provenance has invalid or overlapping active groups")
+        seen.update(groups)
+    return records
+
+
+def merge_private_image_provenance(base, fresh, groups):
+    records = []
+    for record in private_image_provenance(base):
+        record["groups"] = sorted(set(record["groups"]) - groups)
+        if record["groups"]:
+            records.append(record)
+    for record in private_image_provenance(fresh):
+        record["groups"] = sorted(set(record["groups"]) & groups)
+        if record["groups"]:
+            records.append(record)
+    return records
+
+
 def assemble(core, root, expected, registry, selected):
     base = load_base(core, registry, expected["repository"], expected["composition"]["base"])
     result = copy.deepcopy(base)
@@ -328,6 +366,13 @@ def assemble(core, root, expected, registry, selected):
             raise ValueError("Selected image aggregate differs from its profile inventory")
         result["images"] = list({image["reference"]: image for profile in result["profiles"]
                                  for image in profile["images"]}.values())
+        private_provenance = merge_private_image_provenance(base, report, set(selected["image_groups"]))
+        # A partial publication has multiple original locks. Preserve them;
+        # none alone describes all newly composed image groups.
+        result.pop("private_image_imports", None)
+        result.pop("private_image_import_provenance", None)
+        if private_provenance:
+            result["private_image_import_provenance"] = private_provenance
         for group in selected["image_groups"]:
             provenance[group] = copy.deepcopy(current)
     if selected["build_charts"]:
