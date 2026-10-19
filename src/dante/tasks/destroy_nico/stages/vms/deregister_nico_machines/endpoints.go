@@ -20,7 +20,6 @@ func (t stage) ensureEndpointForwards(sshClient dante_ssh.Client, client nico.En
 
 func (t stage) endpointForwardPlan() (nico.RESTEndpointForwardRequest, []nico.LocalEndpoint) {
 	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
-	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
 	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
 	endpoints := make([]nico.LocalEndpoint, 0, 2)
 	if strings.TrimSpace(t.conf.APIBaseURL) == "" {
@@ -29,7 +28,13 @@ func (t stage) endpointForwardPlan() (nico.RESTEndpointForwardRequest, []nico.Lo
 	if strings.TrimSpace(t.conf.APITokenURL) == "" {
 		endpoints = append(endpoints, nico.LocalEndpoint{Name: "NICo Keycloak", Host: keycloakProxy.LocalHost, Port: keycloakProxy.LocalPort})
 	}
-	return nico.RESTEndpointForwardRequest{RESTPort: restProxy.LocalPort, TemporalPort: temporalProxy.LocalPort, KeycloakPort: keycloakProxy.LocalPort, KeycloakEnabled: true}, endpoints
+	restEnabled := strings.TrimSpace(t.conf.APIBaseURL) == ""
+	temporalEnabled := false
+	return nico.RESTEndpointForwardRequest{
+		RESTEnabled: &restEnabled, RESTPort: restProxy.LocalPort,
+		TemporalEnabled: &temporalEnabled,
+		KeycloakPort:    keycloakProxy.LocalPort, KeycloakEnabled: strings.TrimSpace(t.conf.APITokenURL) == "",
+	}, endpoints
 }
 
 func (t stage) machineFlowRequest(contract nico.OpenAPIContract) (nico.MachineFlowRequest, error) {

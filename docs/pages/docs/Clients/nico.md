@@ -98,7 +98,9 @@ polling. Site reads include registration status so enrollment tasks can wait
 for `Registered` while cleanup callers can still resolve an unregistered Site.
 POST, PATCH, and DELETE calls are never retried by the client. A shared
 endpoint helper starts only missing remote Kubernetes and local SSH forwards
-and returns handles scoped to the caller.
+and returns handles scoped to the caller. Expected Machine cleanup selects only
+REST and Keycloak, omitting each managed forward when its URL is supplied
+explicitly. The Visualizer retains its default REST and Temporal forwards.
 
 ## Expected-resource reconciliation
 
