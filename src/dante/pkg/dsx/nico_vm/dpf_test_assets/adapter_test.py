@@ -32,6 +32,34 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_admin_vrf_discovery_reloads_configuration_and_bounds_retries(self):
+        routing = module("routed-services")
+        missing = 'expected one HBN admin VRF exporting route-target :50400'
+        for case, failures, expected_calls in [('immediate', 0, 1), ('late', 2, 3), ('exhausted', 3, 3), ('other', 1, 1)]:
+            error = ValueError('HBN pods disagree on admin VNI or route targets' if case == 'other' else missing)
+            settings = {'prefixes': ['192.168.49.5/32']}
+            admin = mock.Mock()
+            admin.combine.side_effect = [error] * failures + [settings]
+            reads = []
+            def run(*args):
+                self.assertEqual(args[0], 'kube-fixture')
+                if args[1:] == ('get', 'pods', '-o', 'json'):
+                    name = f'hbn-{len(reads)}'
+                    reads.append(name)
+                    return json.dumps({'items': [{'metadata': {'name': name}, 'spec': {'containers': [{'name': 'doca-hbn'}]}}]})
+                self.assertEqual(args[1:], ('exec', reads[-1], '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config'))
+                return 'config-' + reads[-1]
+            with self.subTest(case=case), mock.patch.object(routing, 'run', side_effect=run), mock.patch.object(routing.time, 'sleep') as sleep:
+                if case in ('exhausted', 'other'):
+                    with self.assertRaises(ValueError) as raised:
+                        routing.discover_admin_settings(admin, ['kube-fixture'], 1)
+                    self.assertIs(raised.exception, error)
+                else:
+                    self.assertEqual(routing.discover_admin_settings(admin, ['kube-fixture'], 1), settings)
+                self.assertEqual(len(reads), expected_calls)
+                self.assertEqual(admin.combine.call_args_list, [mock.call(['config-' + name], 1) for name in reads])
+                self.assertEqual(sleep.call_args_list, [mock.call(10)] * (expected_calls - 1))
+
     def test_gateway_recovers_only_stale_frr_locks_and_restores_timer(self):
         routing = module("routed-services")
         for stale, retry_fails in [(False, False), (True, False), (True, True)]:
@@ -729,7 +757,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         failed = subprocess.CalledProcessError(255, command)
         cases = [("immediate", [mock.Mock()], 1, 0, None),
                  ("recovers", [timeout, failed, mock.Mock()], 3, 2, None),
-                 ("exhausted", [timeout, timeout, timeout], 3, 2, timeout)]
+                 ("late-recovery", [failed] * 8 + [mock.Mock()], 9, 8, None),
+                 ("exhausted", [timeout] * 9, 9, 8, timeout)]
         for name, effects, calls, delays, expected in cases:
             with self.subTest(name=name), \
                  mock.patch.object(dns.subprocess, "run", side_effect=effects) as run, \
