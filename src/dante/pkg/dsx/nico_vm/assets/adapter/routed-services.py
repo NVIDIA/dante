@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 
 def run(*args, input=None):
@@ -59,6 +60,26 @@ def reconcile_gateway(vm):
         guest('systemctl', 'start', timer)
 
 
+def discover_admin_settings(admin, dpu, count):
+    """Allow HBN's admin VRF to converge before configuring host routes."""
+    attempts = 3
+    for attempt in range(1, attempts + 1):
+        print(f'HBN admin VRF discovery: attempt {attempt}/{attempts}', flush=True)
+        pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
+        names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
+        configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
+        try:
+            return admin.combine(configs, count)
+        except ValueError as error:
+            if str(error) != 'expected one HBN admin VRF exporting route-target :50400':
+                raise
+            print(f'HBN admin VRF discovery: {error}', flush=True)
+            if attempt == attempts:
+                raise
+            print('Retrying HBN admin VRF discovery in 10s', flush=True)
+            time.sleep(10)
+
+
 def main(phase):
     example = Path(os.environ['DANTE_DPF_SOURCE'])/'examples/nico-local-dpf'
     vm = os.environ['VM_BIN']
@@ -102,10 +123,7 @@ def main(phase):
     elif phase == 'admin':
         admin = load(example, 'configure-admin-gateway')
         dpu = [str(example/'guest-dpu-kubectl.sh'), '--request-timeout=30s', '-n', os.environ.get('NICO_LOCAL_DPF_NAMESPACE', 'dpf-operator-system')]
-        pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
-        names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
-        configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
-        settings = admin.combine(configs, int(os.environ['NICO_LOCAL_HOST_COUNT']))
+        settings = discover_admin_settings(admin, dpu, int(os.environ['NICO_LOCAL_HOST_COUNT']))
         reconcile_gateway(vm)
         for prefix in settings['prefixes']:
             route(prefix, tor)
