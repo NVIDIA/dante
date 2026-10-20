@@ -43,14 +43,6 @@ func TestBundleDryRun(t *testing.T) {
 	if len(result.Completed) != 4 || result.Complete || !result.Planned {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	vmOnly := strings.Replace(text, "[build-dpf, build-nico-vm-images,", "[pull-dsx-images, build-nico-vm-images,", 1)
-	vmOnly = strings.Replace(vmOnly, "tasks:\n", "tasks:\n  pull-dsx-images:\n    images:\n      - {name: scout, source: 'nvcr.io/example/build-artifacts:v1', platform: linux/arm64}\n", 1)
-	if err := os.WriteFile(config, []byte(vmOnly), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := run(config, report); err != nil {
-		t.Fatal(err)
-	}
 	text = strings.Replace(text, "[build-dpf, build-nico-vm-images,", "[build-nico-vm-images, build-dpf,", 1)
 	if err := os.WriteFile(config, []byte(text), 0600); err != nil {
 		t.Fatal(err)

@@ -83,7 +83,8 @@ const onboardingDocumentation = Object.freeze({
   vpc: ["vpcCreationGuide", "createVPC"],
   "address-space": ["addressSpacesGuide", "createVPCPrefix", "createSubnet"],
   "operating-system": ["operatingSystemsWorkflow", "createOperatingSystem"],
-  instance: ["launchInstanceGuide", "createInstance", "instanceStatusHistory"]
+  instance: ["launchInstanceGuide", "createInstance", "instanceStatusHistory"],
+  ssh: []
 });
 
 async function blockDocumentationRequests(page) {

@@ -87,6 +87,7 @@ test("busy machines allow prerequisite setup and resume safely when a machine be
   await page.reload();
   await panel(page).getByRole("button", { name: "Check capacity" }).click();
   await expect(panel(page).locator("[data-bulk-capacity]")).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Check capacity" })).toBeEnabled();
   expect(writes(nicoApi)).toHaveLength(count);
   Object.assign(machine, { status: "Ready", isUsableByTenant: true });
   await panel(page).getByRole("button", { name: "Check capacity" }).click();

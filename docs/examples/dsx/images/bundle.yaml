@@ -32,8 +32,6 @@ tasks:
   build-nico-vm-runtime:
     working_directory: /var/tmp/dante-dsx-bundle/vms
   publish-nico-vm-images:
-    runtime_directory: /var/tmp/dante-dsx-bundle/vms/dpf/runtime
-    runtime_destination: nvcr.io/0494871591892252/devtech-core/nico-dpf-runtime:v1
     state_directory: /var/tmp/dante-dsx-bundle/vms/state
     vm_binary_path: /var/tmp/dante-dsx-bundle/bin/vm
     images:

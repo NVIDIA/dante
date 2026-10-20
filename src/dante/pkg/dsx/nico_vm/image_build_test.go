@@ -18,7 +18,7 @@ func TestVMImageBuildDryRunDoesNotCreateWorkspace(t *testing.T) {
 	danteexec.DefaultExecMode = "dry-run"
 	defer func() { danteexec.DefaultExecMode = old }()
 	dir := filepath.Join(t.TempDir(), "vm-images")
-	result, err := BuildVMImages(vmtypes.ImageBuildConfig{WorkingDirectory: dir, SourceRepository: "https://github.com/dsx-ai-factory/infra-controller.git", SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: strings.Repeat("a", 40), ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}})
+	result, err := BuildVMImages(vmtypes.ImageBuildConfig{WorkingDirectory: dir, SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}})
 	if err != nil {
 		t.Fatal(err)
 	}

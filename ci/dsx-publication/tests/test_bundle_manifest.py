@@ -83,16 +83,6 @@ def component_reports():
         reports[f"dsx-bundle-vmctl-{architecture}-1/vmctl-{architecture}.json"] = dict(
             common, bundle_tag=TAG, architecture=architecture, artifacts=[{
                 "reference": REPOSITORY + "/vmctl-cli:inputs-" + "d" * 64 + "-test", "digest": DIGEST}])
-    required = [
-        ("images", name) for name in ("nico-local-dpf/host", "nico-local-dpf/host-os", "nico-local-dpf/dpu-os",
-                                      "nico-local-dpf/dpu-target", "nico-local-dpf/fabric:latest", "nico-local/bmc-aarch64")]
-    required += [("runtime", "nico-dpf"), ("charts", "nico-local-dpu-hardware"), ("containers", "pxe"), ("containers", "pxe-static"), ("containers", "cni")]
-    required += [("devices", f"{kind}-{n}") for kind in ("mlx5nic", "board-power") for n in (1, 2, 3)]
-    reports["dsx-bundle-images-1/build-bundle.json"] = dict(common, bundle_tag=TAG, planned=False, error="",
-        completed_tasks=["build-dpf", "build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"],
-        vm_publication={"complete": True, "artifacts": [
-            {"kind": kind, "name": name, "reference": REPOSITORY + f"/runtime-part-{i}:test", "digest": DIGEST}
-            for i, (kind, name) in enumerate(required)]})
     return reports
 
 

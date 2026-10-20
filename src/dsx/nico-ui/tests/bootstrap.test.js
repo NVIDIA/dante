@@ -37,7 +37,13 @@ async function bootstrap({ config = {}, nicoResponses = [], kubernetesResponses 
       adaptKubernetesWorkloads: (workloads, _now, options) => workloads.map((workload) => ({ ...workload, ...options }))
     },
     NICO_APP: {
-      initialize: (data, options) => initializations.push({ data, options }),
+      initialize: (data, options) => {
+        initializations.push({ data, options });
+        return { updateBackgroundResources(resource, patch, warnings = []) {
+          Object.assign(data, patch);
+          data.loadWarnings = [...data.loadWarnings.filter((warning) => warning.resource !== resource), ...warnings];
+        } };
+      },
       developmentAuthorizationRoles: (_config, resources) => resources.testRoles || []
     }
   };

@@ -74,9 +74,9 @@ test("expected-machine pagination uses stable IDs while preserving explicit orde
     id: `expected-${String(i).padStart(3, "0")}`, siteId: "site-a", created: "2026-09-23T22:04:47Z"
   }));
   for (const scenario of [
-    { name: "default ordering resolves tied creation times", query: { siteId: "site-a" }, order: "ID_ASC" },
+    { name: "default ordering resolves tied creation times", query: { siteId: "site-a" }, order: "BMC_MAC_ADDRESS_ASC" },
     { name: "explicit ordering is preserved", query: { siteId: "site-a", orderBy: "ID_DESC" }, order: "ID_DESC" },
-    { name: "overlapping responses still fail", query: { siteId: "site-a" }, order: "ID_ASC", overlap: true }
+    { name: "overlapping responses still fail", query: { siteId: "site-a" }, order: "BMC_MAC_ADDRESS_ASC", overlap: true }
   ]) await t.test(scenario.name, async () => {
     const requests = [];
     const queryBefore = { ...scenario.query };

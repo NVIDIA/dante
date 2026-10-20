@@ -55,7 +55,7 @@
       return;
     }
 
-    const tokenProvider = () => config.developmentAuthEnabled
+    const tokenProvider = () => config.developmentAuthEnabled || config.serverAuthEnabled
       ? ""
       : sessionStorage.getItem(config.bearerTokenStorageKey || "nico.jwt") || "";
     const nicoClient = new window.NICO_API.NicoApiClient({
@@ -64,8 +64,9 @@
       tokenProvider
     });
     const resolveAuthorizationRoles = async (resources) => {
+      if (resources.loadWarnings?.some((warning) => warning.status === 401)) return [];
       const roles = jwtRoles(await tokenProvider());
-      if (!roles.length && config.developmentAuthEnabled === true) {
+      if (!roles.length && (config.developmentAuthEnabled === true || config.serverAuthEnabled === true)) {
         roles.push(...window.NICO_APP.developmentAuthorizationRoles(config, resources));
       }
       return roles;
@@ -93,6 +94,7 @@
     const authorizationRoles = await resolveAuthorizationRoles(rawNICoResources);
     rawNICoResources.authorization = { roles: authorizationRoles };
     const data = window.NICO_ADAPTERS.adaptNICoResources(rawNICoResources);
+    data.kubernetesComponents = [];
     data.kubernetesStatus = {
       enabled: Boolean(config.kubernetesStatusEnabled),
       loading: Boolean(config.kubernetesStatusEnabled),
@@ -104,7 +106,7 @@
 
     async function finishKubernetesLoad(application) {
       if (!config.kubernetesStatusEnabled) return;
-      const patch = { kubernetesStatus: { ...data.kubernetesStatus, loading: false } };
+      const patch = { kubernetesComponents: [], kubernetesStatus: { enabled: true, available: false, complete: false, podsAvailable: false, error: "", loading: false } };
       const warnings = [];
       try {
         const result = await new window.NICO_KUBERNETES.KubernetesStatusClient({ basePath: config.kubernetesApiBasePath }).loadWorkloads();
@@ -134,7 +136,8 @@
         });
         console.warn("Kubernetes workload status is unavailable", error);
       }
-      application.updateBackgroundResources("kubernetesComponents", patch, warnings);
+      application?.updateBackgroundResources?.("kubernetesComponents", patch, warnings);
+      return { ...patch, loadWarnings: warnings };
     }
 
     window.NICO_RUNTIME = Object.freeze({ nicoClient });
@@ -171,6 +174,7 @@
       nicoClient,
       authorizationRoles,
       reloadNICoResources: async () => {
+        void finishKubernetesLoad(application);
         const refreshed = await nicoClient.loadDashboardResources({ includeActivity: false, canReadHardware: async (resources) => (await resolveAuthorizationRoles(resources)).some((role) => String(role).toUpperCase().endsWith("PROVIDER_ADMIN")) });
         const refreshedRoles = await resolveAuthorizationRoles(refreshed);
         const nextAuditContext = auditContext(refreshed, refreshedRoles);
@@ -183,8 +187,11 @@
         if (refreshed.activityDeferred) void loadAuditActivity();
         authorizationRoles.splice(0, authorizationRoles.length, ...refreshedRoles);
         refreshed.authorization = { roles: refreshedRoles };
-        void finishKubernetesLoad(application);
-        return window.NICO_ADAPTERS.adaptNICoResources(refreshed);
+        const next = window.NICO_ADAPTERS.adaptNICoResources(refreshed);
+        next.kubernetesComponents = data.kubernetesComponents;
+        next.kubernetesStatus = data.kubernetesStatus;
+        next.loadWarnings.push(...data.loadWarnings.filter((warning) => warning.resource === "kubernetesComponents"));
+        return next;
       },
       loadTaskRunDetail: async (id, siteId, options = {}) => {
         const detail = await nicoClient.getTaskRunDetail(id, siteId, options);
@@ -193,7 +200,7 @@
       }
     });
     if (rawNICoResources.activityDeferred) void loadAuditActivity();
-    void finishKubernetesLoad(application);
+    await finishKubernetesLoad(application);
   } catch (error) {
     showFatalError(error);
   }

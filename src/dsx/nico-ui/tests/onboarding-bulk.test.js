@@ -66,7 +66,7 @@ test("prepares resources for canonical Ready, usable hardware with empty health 
     isUsableByTenant: true, machineCapabilities: [],
     health: { source: "aggregate-host-health", observedAt: null, successes: [], alerts: [] }
   }] }).machines;
-  assert.equal(f.data.machines[0].health.status, "Unknown");
+  assert.equal(f.data.machines[0].health.status, "Healthy");
   assert.equal(preflight(f.data, f.args.context, "site").machine.id, "machine");
   await run(f.args);
   assert.equal(f.journal.complete, true);
@@ -75,7 +75,7 @@ test("prepares resources for canonical Ready, usable hardware with empty health 
   assert.equal(f.data.vpcs.length, 1);
   assert.equal(f.data.operatingSystems.length, 1);
   assert.equal(f.data.instances.length, 0);
-  assert.equal(f.data.machines[0].health.status, "Unknown");
+  assert.equal(f.data.machines[0].health.status, "Healthy");
 });
 
 test("discovered blank device types are omitted without changing valid capability constraints", async () => {

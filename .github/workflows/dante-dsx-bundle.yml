@@ -47,7 +47,7 @@ on:
         type: string
         default: nvcr.io/0494871591892252/devtech-core
       arm64_runner:
-        description: "Native ARM64 VM builder: Ubuntu 24.04, passwordless sudo, usable KVM and vhost-vsock required."
+        description: "Native ARM64 build runner (Ubuntu 24.04 with passwordless sudo)."
         type: string
         default: linux-arm64-cpu32
       amd64_runner:
