@@ -162,6 +162,39 @@ class MultiarchPublicationTests(unittest.TestCase):
             path = self.root / f"dsx-bundle-images-{arch}-1/bundle-images.json"
             self.assertEqual(json.loads(path.read_text()), self.reports[arch])
 
+    def test_wrapped_sources_join_child_manifests_and_preserve_build_provenance(self):
+        children = {arch: "sha256:" + character * 64 for arch, character in (("amd64", "c"), ("arm64", "d"))}
+        self.registry.leaf.side_effect = lambda ref, digest, arch: {
+            "digest": children[arch], "platform": {"os": "linux", "architecture": arch}}
+        combined = self.merge()
+        multi.CORE.validate_image_architectures(combined)
+        for call in self.registry.publish_index.call_args_list:
+            self.assertEqual([entry["digest"] for entry in call.args[1]], [children[arch] for arch in multi.ARCHITECTURES])
+        for profile in combined["profiles"]:
+            for image in profile["images"]:
+                if image["key"] in multi.GUEST_PAYLOADS:
+                    self.assertEqual(image["digest"], DIGEST)
+                    continue
+                repository = image["reference"].rsplit(":", 1)[0]
+                self.assertEqual(image["architecture_sources"], {arch: repository + "@" + children[arch]
+                                                                 for arch in multi.ARCHITECTURES})
+                self.assertEqual(image["architecture_build_sources"], {arch: repository + "@" + DIGEST
+                                                                       for arch in multi.ARCHITECTURES})
+        for arch in multi.ARCHITECTURES:
+            self.assertEqual(json.loads((self.root / f"dsx-bundle-images-{arch}-1/bundle-images.json").read_text()),
+                             self.reports[arch])
+        for invalid in ({"amd64": REPOSITORY + "/nico@" + DIGEST},
+                        {"amd64": REPOSITORY + "/different@" + DIGEST, "arm64": "invalid"}):
+            broken = copy.deepcopy(combined)
+            broken["profiles"][0]["images"][0]["architecture_build_sources"] = invalid
+            with self.assertRaisesRegex(ValueError, "build provenance"):
+                multi.CORE.validate_image_architectures(broken)
+        broken = copy.deepcopy(combined)
+        broken["profiles"][0]["images"][0]["architecture_build_sources"]["amd64"] = (
+            broken["profiles"][0]["images"][0]["architecture_sources"]["amd64"])
+        with self.assertRaisesRegex(ValueError, "differs|disagree"):
+            multi.CORE.validate_image_architectures(broken)
+
     def test_adapted_aliases_keep_distinct_platform_input_hashes(self):
         combined = self.merge()
         published = {call.args[0] for call in self.registry.publish_index.call_args_list}
@@ -350,6 +383,79 @@ class RegistryTests(unittest.TestCase):
                 else:
                     self.assertEqual(self.registry.publish_index(REPOSITORY + "/rms:bundle", descriptors), digest)
                     self.assertEqual(run.call_count, int(existing is None))
+
+    def wrapped_image(self, architecture, index_type=multi.INDEX_TYPE):
+        config = json.dumps({"os": "linux", "architecture": architecture}).encode()
+        manifest = json.dumps({"schemaVersion": 2, "mediaType": sorted(multi.MANIFEST_TYPES)[0],
+                               "config": {"digest": "sha256:" + hashlib.sha256(config).hexdigest(),
+                                          "size": len(config)}}).encode()
+        child = {"mediaType": json.loads(manifest)["mediaType"],
+                 "digest": "sha256:" + hashlib.sha256(manifest).hexdigest(), "size": len(manifest),
+                 "platform": {"os": "linux", "architecture": architecture}}
+        return {"schemaVersion": 2, "mediaType": index_type, "manifests": [child]}, manifest, config
+
+    def verify_wrapper(self, index, manifest, config, architecture="arm64", resolved=None):
+        raw = json.dumps(index).encode()
+        digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+        with mock.patch.object(self.registry, "content", side_effect=[raw, manifest, config]), \
+             mock.patch.object(self.registry, "resolve", return_value=resolved or digest):
+            return self.registry.leaf(REPOSITORY + "/nico:native", digest, architecture)
+
+    def test_single_native_indexes_return_verified_child_descriptors(self):
+        for architecture in multi.ARCHITECTURES:
+            for index_type in multi.INDEX_TYPES:
+                with self.subTest(architecture=architecture, index_type=index_type):
+                    index, manifest, config = self.wrapped_image(architecture, index_type)
+                    actual = self.verify_wrapper(index, manifest, config, architecture)
+                    self.assertEqual(actual, index["manifests"][0])
+
+    def test_native_indexes_reject_ambiguous_nested_or_wrong_platform_descriptors(self):
+        for mutation in ("empty", "multiple", "nested", "wrong-architecture", "wrong-os", "missing-platform",
+                         "invalid-digest", "invalid-size", "missing-descriptor"):
+            with self.subTest(mutation=mutation):
+                index, manifest, config = self.wrapped_image("arm64")
+                child = index["manifests"][0]
+                if mutation == "empty":
+                    index["manifests"] = []
+                elif mutation == "multiple":
+                    index["manifests"].append(copy.deepcopy(child))
+                elif mutation == "nested":
+                    child["mediaType"] = multi.INDEX_TYPE
+                elif mutation == "wrong-architecture":
+                    child["platform"]["architecture"] = "amd64"
+                elif mutation == "wrong-os":
+                    child["platform"]["os"] = "windows"
+                elif mutation == "missing-platform":
+                    child.pop("platform")
+                elif mutation == "invalid-digest":
+                    child["digest"] = "invalid"
+                elif mutation == "invalid-size":
+                    child["size"] = True
+                else:
+                    index["manifests"] = [None]
+                with self.assertRaises(ValueError):
+                    self.verify_wrapper(index, manifest, config)
+
+    def test_native_indexes_verify_child_bytes_config_and_root_alias(self):
+        for mutation in ("child-digest", "child-size", "media-type", "config-digest", "config-platform", "root-alias"):
+            with self.subTest(mutation=mutation):
+                index, manifest, config = self.wrapped_image("arm64")
+                resolved = None
+                if mutation == "child-digest":
+                    manifest += b" "
+                elif mutation == "child-size":
+                    index["manifests"][0]["size"] += 1
+                elif mutation == "media-type":
+                    index["manifests"][0]["mediaType"] = sorted(multi.MANIFEST_TYPES)[1]
+                elif mutation == "config-digest":
+                    config += b" "
+                elif mutation == "config-platform":
+                    index, manifest, config = self.wrapped_image("amd64")
+                    index["manifests"][0]["platform"]["architecture"] = "arm64"
+                else:
+                    resolved = DIGEST
+                with self.assertRaises(ValueError):
+                    self.verify_wrapper(index, manifest, config, resolved=resolved)
 
     def test_corrupt_manifest_config_and_changed_tags_are_rejected(self):
         config = json.dumps({"os": "linux", "architecture": "amd64"}).encode()

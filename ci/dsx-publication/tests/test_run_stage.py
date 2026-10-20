@@ -32,8 +32,12 @@ class RunStageTests(unittest.TestCase):
             self.assertEqual(workflow["jobs"][name]["timeout-minutes"], "${{ fromJSON(inputs.timeout_minutes) }}")
         self.assertEqual(workflow["jobs"]["prepare"]["timeout-minutes"], 15)
         self.assertEqual(workflow["jobs"]["bundle"]["timeout-minutes"], 30)
-        for obsolete in ("run-budget.py", "DSX_RUN_DEADLINE", "GH_TOKEN", "actions: write"):
+        for obsolete in ("run-budget.py", "DSX_RUN_DEADLINE", "actions: write"):
             self.assertNotIn(obsolete, text)
+        for name, job in workflow["jobs"].items():
+            if name != "recover":
+                self.assertNotIn("GH_TOKEN", yaml.safe_dump(job))
+        self.assertEqual(workflow["jobs"]["recover"]["timeout-minutes"], 30)
         self.assertIn("run-stage.py --stage finalize -- bash", text)
 
     def command(self, source, grace=0.15, heartbeat=0.1, extra_env=None):

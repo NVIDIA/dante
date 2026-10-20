@@ -451,6 +451,39 @@ still be reused by the new run.
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
 | `timeout_minutes` | `1440` | Independent timeout for each build job, from 1–1440 minutes. |
+| `finalize_run_id` | Empty | Finalize an existing completed full bundle run using its original verified reports; no component jobs run. Requires the original `tag` and `repository`. |
+
+### Recover finalization without rebuilding components
+
+When every component job succeeded but manifest assembly failed, dispatch this
+workflow from the branch containing the finalizer fix and set `finalize_run_id`
+to the original run ID. Retain its exact tag and repository. For example:
+
+```bash
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
+  -f tag=bundle-2.0.21 -f repository=nvcr.io/0494871591892252/devtech-core \
+  -f finalize_run_id=39450474228
+```
+
+Recovery shares the normal publication queue, so it can be queued while the
+producer finishes. It supports full schema 3 publications from their first
+attempt only; partial publications and producers with failed component jobs
+must use the normal build path. Reports must still be available in Actions.
+`source_ref`, component checkboxes, runner choices and build timeout inputs are
+ignored during recovery.
+
+Before publishing indexes or aliases, recovery verifies the producer workflow,
+successful component jobs, immutable report artifact IDs and archive digests,
+component identities, and the original NGC input reservation. The reservation,
+`publisher_commit` and `tooling_commit` remain those of the original build.
+The completed manifest additionally records `finalizer_commit`, `producer_run`
+and `input_reservation` so the corrected assembly code and original evidence
+remain distinct. Recovery never rebuilds component images or VM disks.
+
+Native image aliases may themselves contain a single-platform OCI index.
+Assembly verifies its sole child and actual image configuration before joining
+the architectures. `architecture_sources` records the verified child manifest;
+`architecture_build_sources` retains the original worker artifact digest.
 
 ### Publish selected components
 

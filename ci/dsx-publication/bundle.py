@@ -299,6 +299,14 @@ def validate_native_image(image, repository):
                 or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*@sha256:[0-9a-f]{64}", source.removeprefix(repository + "/"))):
             raise ValueError("Image has invalid native source provenance")
         reference_identity(repository, {"reference": aliases[architecture], "digest": image["digest"]})
+    if "architecture_build_sources" in image:
+        builds = image["architecture_build_sources"]
+        if not isinstance(builds, dict) or set(builds) != {"amd64", "arm64"}:
+            raise ValueError("Image has incomplete native build provenance")
+        for architecture, source in builds.items():
+            if (not isinstance(source, str) or not re.fullmatch(r".+@sha256:[0-9a-f]{64}", source)
+                    or source.rsplit("@", 1)[0] != sources[architecture].rsplit("@", 1)[0]):
+                raise ValueError("Image has invalid native build provenance")
 
 
 def validate_image_architectures(data):
@@ -312,7 +320,7 @@ def validate_image_architectures(data):
     # the same index. All content and architecture evidence must still agree.
     def evidence(image):
         return {key: image.get(key) for key in ("digest", "platform", "artifact_kind", "target_platform",
-                "architecture_sources", "architecture_publication_references")}
+                "architecture_sources", "architecture_build_sources", "architecture_publication_references")}
 
     for profile in profiles:
         name = profile.get("name", profile.get("id"))

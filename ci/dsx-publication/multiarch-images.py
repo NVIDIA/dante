@@ -31,6 +31,7 @@ ARCHITECTURES = ("amd64", "arm64")
 GUEST_PAYLOADS = {"nico-dpf-build-artifacts", "nico-vm-arm64-binaries"}
 ADAPTED = BUNDLE.DPF_SERVICE_KEYS | {"nico-dpf-ovs-cni"}
 INDEX_TYPE = "application/vnd.oci.image.index.v1+json"
+INDEX_TYPES = {INDEX_TYPE, "application/vnd.docker.distribution.manifest.list.v2+json"}
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}
 
@@ -115,6 +116,26 @@ class Registry(CORE.Registry):
         if "sha256:" + hashlib.sha256(raw).hexdigest() != digest or self.resolve(reference) != digest:
             raise ValueError("Image leaf differs from its publication report")
         manifest = json.loads(raw)
+        # Native exporters can wrap a single image in an OCI index. Verify the
+        # published root and its sole child, then join the actual image manifests.
+        if manifest.get("schemaVersion") == 2 and manifest.get("mediaType") in INDEX_TYPES:
+            children = manifest.get("manifests")
+            if not isinstance(children, list) or len(children) != 1:
+                raise ValueError("Native build index must contain exactly one image manifest")
+            child = children[0]
+            if (not isinstance(child, dict) or child.get("mediaType") not in MANIFEST_TYPES
+                    or not isinstance(child.get("digest"), str) or not CORE.DIGEST.fullmatch(child["digest"])
+                    or type(child.get("size")) is not int or child["size"] <= 0
+                    or not isinstance(child.get("platform"), dict)
+                    or (child["platform"].get("os"), child["platform"].get("architecture")) != ("linux", architecture)):
+                raise ValueError("Native build index has an invalid image descriptor or architecture")
+            raw = self.content("manifest", repository + "@" + child["digest"])
+            if "sha256:" + hashlib.sha256(raw).hexdigest() != child["digest"] or len(raw) != child["size"]:
+                raise ValueError("Native image manifest digest or size mismatch")
+            manifest = json.loads(raw)
+            if manifest.get("mediaType") != child["mediaType"]:
+                raise ValueError("Native image manifest media type differs from its descriptor")
+            digest = child["digest"]
         if manifest.get("schemaVersion") != 2 or manifest.get("mediaType") not in MANIFEST_TYPES:
             raise ValueError("Native build must publish a single image manifest")
         descriptor = manifest["config"]
@@ -267,8 +288,11 @@ def merge(root, repository, tag, commit, authfile, registry=None):
                          canonical_reference=reference, source_reference=reference, original_reference=reference,
                          platform="linux/amd64,linux/arm64", registry_source=reference.rsplit(":", 1)[0] + "@" + digest,
                          architecture_publication_references=aliases,
-                         architecture_sources={arch: tables[arch][key]["reference"].rsplit(":", 1)[0] + "@" + tables[arch][key]["digest"]
-                                               for arch in ARCHITECTURES})
+                         architecture_sources={arch: tables[arch][key]["reference"].rsplit(":", 1)[0] + "@"
+                                               + verified[(tables[arch][key]["reference"], tables[arch][key]["digest"], arch)]["digest"]
+                                               for arch in ARCHITECTURES},
+                         architecture_build_sources={arch: tables[arch][key]["reference"].rsplit(":", 1)[0]
+                                                     + "@" + tables[arch][key]["digest"] for arch in ARCHITECTURES})
             prefix, version = reference.rsplit(":", 1)
             for exact_key in sorted({tables[arch][key]["key"] for arch in ARCHITECTURES}):
                 images.append(dict(image, key=exact_key))
