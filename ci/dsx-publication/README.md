@@ -91,6 +91,12 @@ VM disks and runtime payloads run in separate `vm-images-arm64` and
 The AMD64 job waits for and reuses the verified ARM64 DPU disks; modeled DPUs
 remain ARM64 on either host. Both jobs are required for a complete bundle.
 
+VM publication applies the reviewed host adapter through a Go build overlay
+to both publication executables, including when `source_ref` is pinned. All
+six BMC build arguments select the runner's native architecture; DPU disks
+remain ARM64. Updating tooling invalidates the completed VM component record,
+while unchanged disk, helper and builder cache entries remain eligible for reuse.
+
 Partial publication can inherit only components that already satisfy these
 architecture requirements. An older ARM-only base must rebuild the affected
 components before it can become a schema 3 bundle.
@@ -323,8 +329,8 @@ building VM disks on a cache miss. A completed VM component cache hit skips
 that container startup and disk provisioning. Bulk filesystem updates use native
 loop mounts; libguestfs handles disk inspection, resizing and GRUB updates. The standalone
 native task retains the slower libguestfs tar-transfer fallback for hosts
-without usable loop devices. The consolidated workflow uses a shared
-360-minute budget by default.
+without usable loop devices. The consolidated workflow gives each build job
+its own 1440-minute timeout by default.
 
 The builder environment is cached in NGC at
 `nico-vm-native-builder:inputs-<digest>`, with its selected native platform and Dockerfile
@@ -444,7 +450,7 @@ still be reused by the new run.
 | `arm64_runner` | `linux-arm64-cpu32` | Native ARM64 images, devices, tools and QEMU builds. |
 | `amd64_runner` | `linux-amd64-cpu32` | Native amd64 prerequisite images, devices, tools and QEMU builds. |
 | `chart_runner` | `linux-amd64-cpu4` | Chart acquisition, repackaging and publication. |
-| `timeout_minutes` | `360` | Shared budget for the entire run attempt, from 1–360 minutes. |
+| `timeout_minutes` | `1440` | Independent timeout for each build job, from 1–1440 minutes. |
 
 ### Publish selected components
 
@@ -531,38 +537,31 @@ if an update would make a shared top-level chart selection ambiguous, select all
 its owning components. Every inherited and newly published artifact is verified
 before the new complete bundle is advertised.
 
-The consolidated workflow measures its budget from GitHub's `run_started_at`
-for the current attempt. Prerequisites, source builds and publication share
-that deadline across jobs; a later job does not get a fresh budget. Long shell
-steps stop their process groups before the deadline, normally reserving three
-minutes for cleanup, report uploads and final verification. The finalizer has
-a shorter reserve. Reserves scale down for shorter requested budgets.
+The consolidated workflow gives each build job its own `timeout_minutes`
+limit, defaulting to 1440 minutes (24 hours). Time spent in prerequisite or
+parallel jobs does not reduce a later job's allowance. There is no shared
+run-attempt deadline or cancellation monitor. Preparation and final assembly
+keep their separate 15-minute and 30-minute limits.
 
-A separate deadline monitor can cancel queued jobs or setup actions that have
-not reached the shell wrapper. Only that monitor has `actions:write`; build
-jobs use `actions:read` to obtain the current attempt's start time. The monitor
-retries temporary GitHub API failures and requests cancellation if it can no
-longer monitor progress. Near the deadline it requests cancellation, then
-force-cancels if jobs remain unfinished. GitHub runner availability and API
-availability still govern when remote cancellation takes effect.
-The monitor's job timeout is 360 minutes, within GitHub-hosted runners'
-[six-hour job limit](https://docs.github.com/en/actions/reference/limits).
-Its shared deadline still starts at the attempt's `run_started_at`, so queue
-time and setup consume the selected budget rather than extending it.
+Long shell stages stream their output and emit elapsed-time heartbeats.
+GitHub job timeouts and manual cancellation still stop the stage's process
+group; its wrapper forwards the cancellation signal and removes remaining
+child processes. No GitHub API calls or extra cancellation permissions are
+needed for this cleanup.
 
-**Re-run failed jobs** receives a fresh budget for the new attempt and reuses
-successful prerequisite jobs and canonical NGC artifacts. Source/tooling pins
-and the bundle reservation remain unchanged. A timeout leaves an incomplete
-publication, never a completed bundle manifest. The standalone image workflow
+The publication runners are self-hosted. The 24-hour per-job maximum stays
+within their [GitHub job limit](https://docs.github.com/en/actions/reference/limits)
+and the [GITHUB_TOKEN lifetime](https://docs.github.com/en/actions/concepts/security/github_token).
+If a GitHub-hosted runner is selected, GitHub's six-hour job limit still applies.
+
+**Re-run failed jobs** reuses successful prerequisites and canonical NGC
+artifacts, with a fresh timeout for each rerun job. Source/tooling pins and
+the bundle reservation remain unchanged. A failed or cancelled publication
+never creates a completed bundle manifest. The standalone image workflow
 keeps its existing 600-minute default and the chart workflow its existing
-120-minute limit.
-
-The six-hour default allows more time for cold source builds across both
-architectures and the subsequent VM profiles. Completion with all caches empty
-has not yet been measured within that budget. Native provisioning removes the
-full-guest TCG package/driver bottleneck, but source builds, downloads and
-registry throughput still affect completion time. Smaller budgets remain
-available for targeted or cached publications.
+120-minute limit. Source builds, downloads and registry throughput determine
+actual completion time; shorter per-job limits remain available for targeted
+or cached publications.
 
 Use the same secrets and public-source access described above, and seed the
 selected private images for both architectures first. Each runner must have

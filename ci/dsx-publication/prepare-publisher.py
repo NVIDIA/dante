@@ -21,6 +21,8 @@ CATALOG_CONFIG_FILE = Path("src/dante/pkg/dsx/imagecatalog/types/config.go")
 BATCH_FILE = Path("src/dante/scripts/publish_dsx_images/main.go")
 PXE_FILE = Path("src/dante/pkg/dsx/nico_lab/pxe_build.go")
 PXE_HELPER = Path("src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py")
+VM_CONFIGURE_FILE = Path("src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py")
+VM_CONFIGURE_SHA256 = "66c1a586b65357664ce5723f4e30f5e222dc0f19307286bd419e1e313961523c"
 # Reviewed PXE renderer used by source_ref=3eb2fc9411906dfa68b9651f3d8cb3e16d137ce5.
 PXE_SOURCE_SHA256 = "383773f35e63cc7951b98f74c81fc5036d6de086e6e1e14b72eb15225bfa9fdb"
 ADAPTER = "cache-first-publisher-v3"
@@ -252,6 +254,14 @@ def transform_pxe(content):
                                    "PXE builder adapter"))
 
 
+def transform_vm_configure(content):
+    """Correct the embedded BMC host selection in reviewed pinned publishers."""
+    current = (Path(__file__).resolve().parents[2] / VM_CONFIGURE_FILE).read_bytes()
+    if content.encode() != current and hashlib.sha256(content.encode()).hexdigest() != VM_CONFIGURE_SHA256:
+        raise ValueError("Unsupported VM host adapter; review the selected source revision")
+    return current
+
+
 def transform_catalog(content):
     if "func cachedPublicationGroup(" in content:
         raise ValueError("Publisher source already defines the cache-first adapter; review this source revision")
@@ -349,13 +359,15 @@ def transform_fail_fast(content, kind):
     return format_go(content)
 
 
-def prepare(source, run_dir, fail_fast=False, require_private_images=False):
+def prepare(source, run_dir, fail_fast=False, require_private_images=False, vm_images=False):
     source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
     if run_dir.is_relative_to(source):
         raise ValueError("Publisher adapter output must be outside the selected source checkout")
     catalog_transform = (lambda content: transform_catalog(transform_fail_fast(content, "catalog").decode())) if fail_fast else transform_catalog
     transforms = [(SOURCE_FILE, transform), (CATALOG_FILE, catalog_transform), (CACHE_FILE, transform_cache),
                   (PXE_FILE, transform_pxe)]
+    if vm_images:
+        transforms.append((VM_CONFIGURE_FILE, transform_vm_configure))
     if fail_fast:
         transforms.extend(((CATALOG_CONFIG_FILE, lambda content: transform_fail_fast(content, "config")),
                            (BATCH_FILE, lambda content: transform_fail_fast(content, "batch"))))
@@ -394,7 +406,8 @@ def prepare(source, run_dir, fail_fast=False, require_private_images=False):
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     report = {"schema_version": 1, "complete": True, "publisher_commit": commit,
               "adapter": ADAPTER, "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              "fail_fast": fail_fast, "require_private_images": require_private_images, "files": files}
+              "fail_fast": fail_fast, "require_private_images": require_private_images,
+              "vm_images": vm_images, "files": files}
     (run_dir / "reports/publisher-adapter.json").write_text(json.dumps(report, indent=2) + "\n")
     return overlay
 
@@ -414,5 +427,6 @@ if __name__ == "__main__":
     parser.add_argument("run_dir")
     parser.add_argument("--fail-fast", action="store_true", help="Add failure control to older pinned bundle publishers")
     parser.add_argument("--require-private-images", action="store_true", help="Disable private source builds in bundle workers")
+    parser.add_argument("--vm-images", action="store_true", help="Apply the native BMC host fix to the embedded VM adapter")
     arguments = parser.parse_args()
-    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast, arguments.require_private_images))
+    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast, arguments.require_private_images, arguments.vm_images))

@@ -62,6 +62,7 @@ python3() {
 }
 git() { printf 'git\n' >> "$EVENTS"; }
 go() {
+  [[ $1 == build && $2 == -overlay && $3 == "$RUN/publisher-overlay.json" ]] || return 99
   printf 'compiled\n' >> "$EVENTS"
   cat > "$RUN/bin/build-bundle" <<'SH'
 #!/usr/bin/env bash

@@ -233,6 +233,38 @@ class PublisherPreparationTests(unittest.TestCase):
         manual = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
         self.assertNotIn(str(repository / relative), manual)
 
+    def test_vm_overlay_embeds_host_fix_without_mutating_pinned_source(self):
+        current = (ROOT.parents[1] / publisher.VM_CONFIGURE_FILE).read_text()
+        host_selection = ('    # Both BMC roles run on the host CPU; only the DPU OS remains ARM64.\n'
+                          '    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.\n'
+                          '    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]\n')
+        original = current.replace(host_selection, "", 1).replace(
+            '            bmc_arch = arch\n',
+            '            bmc_arch = vm["image"]["build"]["args"]["nico_bmc_arch"]\n', 1).replace(
+            '    registry, repository = config["registry"].split("/", 1)\n',
+            '\n'.join(host_selection.splitlines()[1:]) + '\n    registry, repository = config["registry"].split("/", 1)\n', 1)
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), publisher.VM_CONFIGURE_SHA256)
+        source = self.source / publisher.VM_CONFIGURE_FILE
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(original)
+        ordinary = json.loads(publisher.prepare(self.source, self.run).read_text())["Replace"]
+        self.assertNotIn(str(source), ordinary)
+        overlay_path = publisher.prepare(self.source, self.run, vm_images=True)
+        overlay = json.loads(overlay_path.read_text())["Replace"]
+        self.assertEqual(Path(overlay[str(source)]).read_text(), current)
+        self.assertEqual(source.read_text(), original)
+        self.assertTrue(json.loads((self.run / "reports/publisher-adapter.json").read_text())["vm_images"])
+        # Exercise Go's actual embed path, not just the overlay JSON mapping.
+        (self.source / "main.go").write_text('package main\nimport (_ "embed"; "fmt")\n'
+            '//go:embed ' + publisher.VM_CONFIGURE_FILE.as_posix() + '\nvar adapter string\n'
+            'func main() { fmt.Print(adapter) }\n')
+        result = subprocess.run(["go", "run", "-overlay", str(overlay_path), "main.go"], cwd=self.source,
+                                capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, current)
+        with self.assertRaisesRegex(ValueError, "Unsupported VM host adapter"):
+            publisher.transform_vm_configure(original + "\n# unreviewed source change\n")
+
     def test_older_batch_gets_failure_control_and_keeps_report_before_stop(self):
         original = '''package main
 func run() {

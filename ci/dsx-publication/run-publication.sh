@@ -169,6 +169,9 @@ if [[ $command_mode == images ]]; then
   # to the publisher binary, including support for large generated scripts.
   if [[ $mode == private-images || ( $mode == images && -n ${DSX_BUNDLE_TAG:-} ) ]]; then publisher_options+=(--fail-fast); fi
   if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then adapter_options+=(--require-private-images); fi
+  if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
+    adapter_options+=(--vm-images)
+  fi
   python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir" "${publisher_options[@]}" "${adapter_options[@]}"
   publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
 fi

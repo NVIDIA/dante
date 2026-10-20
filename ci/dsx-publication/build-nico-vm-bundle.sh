@@ -132,7 +132,9 @@ build_nico_vm_bundle() (
   fi
   (
     cd "$nico_source_dir/src/dante"
-    go build -o "$nico_run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
+    # The VM adapter is embedded separately from the image publisher. Carry the
+    # same reviewed overlay into this executable when source_ref is pinned.
+    go build -overlay "$nico_run_dir/publisher-overlay.json" -o "$nico_run_dir/bin/build-bundle" ./scripts/build_dsx_bundle
   )
   # Called by EXIT trap; test_vm_bundle_job.py verifies success/failure cleanup.
   # shellcheck disable=SC2317,SC2329

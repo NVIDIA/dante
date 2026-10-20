@@ -59,9 +59,9 @@ on:
         type: string
         default: linux-amd64-cpu4
       timeout_minutes:
-        description: "Total run-attempt budget, including all jobs; 1–360 minutes."
+        description: "Per-build-job timeout; 1–1440 minutes. Each job gets its own limit."
         type: string
-        default: "360"
+        default: "1440"
 
 permissions:
   contents: read
@@ -98,11 +98,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - name: Resolve component checkboxes
         id: selection
         env:
@@ -127,10 +122,9 @@ jobs:
           DSX_TIMEOUT: ${{ inputs.timeout_minutes }}
           DSX_COMPONENTS: ${{ steps.selection.outputs.components }}
           DSX_BASE_BUNDLE: ${{ inputs.base_bundle }}
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage reserve -- bash workflow-tools/ci/dsx-publication/run-bundle.sh reserve "$GITHUB_WORKSPACE/publisher"
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage reserve -- bash workflow-tools/ci/dsx-publication/run-bundle.sh reserve "$GITHUB_WORKSPACE/publisher"
           printf 'sha=%s\n' "$(git -C publisher rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Upload pinned publication plan
         uses: actions/upload-artifact@v4
@@ -155,11 +149,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - name: Check out pinned publisher
         uses: actions/checkout@v4
         with:
@@ -177,7 +166,7 @@ jobs:
           python-version: "3.12"
       - name: Install publication prerequisites
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage native-prerequisites -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage native-prerequisites -- bash -euo pipefail -c '
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
             python3 -m pip install PyYAML==6.0.3
           '
@@ -188,7 +177,7 @@ jobs:
           DSX_IMAGE_GROUPS: ${{ needs.prepare.outputs.image_groups }}
           DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
           DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage native -- bash workflow-tools/ci/dsx-publication/run-publication.sh native "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage native -- bash workflow-tools/ci/dsx-publication/run-publication.sh native "$GITHUB_WORKSPACE/publisher"
       - name: Upload native-amd64 reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -217,11 +206,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - name: Check out pinned publisher
         uses: actions/checkout@v4
         with:
@@ -244,9 +228,9 @@ jobs:
         env:
           DSX_BUILD_VM_IMAGES: 'false'
         run: |
-          # The budgeted child shell reads the job environment.
+          # The stage runner passes the job environment to its child shell.
           # shellcheck disable=SC2016
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage image-prerequisites -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage image-prerequisites -- bash -euo pipefail -c '
             if [[ $DSX_BUILD_VM_IMAGES == true ]]; then
               bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vm-images
               python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
@@ -271,7 +255,7 @@ jobs:
           DSX_MULTIARCH: 'true'
           DSX_IMAGE_PLATFORM: linux/${{ matrix.architecture }}
           DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage images-${{ matrix.architecture }} -- bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage images-${{ matrix.architecture }} -- bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
       - name: Upload images reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -295,10 +279,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
@@ -318,7 +298,7 @@ jobs:
           version: 1.3.4
       - name: Install VM publication prerequisites
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vm-prerequisites-arm64 -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-prerequisites-arm64 -- bash -euo pipefail -c '
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vm-images
             python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
           '
@@ -338,7 +318,7 @@ jobs:
           DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
           DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
           DSX_IMAGES_REPORT: ${{ runner.temp }}/dsx-vm-images/bundle-images.json
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vm-images-arm64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh vm-images "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-images-arm64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh vm-images "$GITHUB_WORKSPACE/publisher"
       - name: Upload VM host profile reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -362,10 +342,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
@@ -385,7 +361,7 @@ jobs:
           version: 1.3.4
       - name: Install VM publication prerequisites
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vm-prerequisites-amd64 -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-prerequisites-amd64 -- bash -euo pipefail -c '
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vm-images
             python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
           '
@@ -417,7 +393,7 @@ jobs:
           DSX_IMAGES_REPORT: ${{ runner.temp }}/dsx-vm-images/bundle-images.json
           DSX_ARM_IMAGES_REPORT: ${{ runner.temp }}/dsx-arm-images/bundle-images.json
           DSX_ARM_VM_REPORT: ${{ runner.temp }}/dsx-arm-vm/vm-images.json
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vm-images-amd64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh vm-images "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-images-amd64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh vm-images "$GITHUB_WORKSPACE/publisher"
       - name: Upload VM host profile reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -441,11 +417,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - name: Check out pinned publisher
         uses: actions/checkout@v4
         with:
@@ -466,7 +437,7 @@ jobs:
           version: 1.3.4
       - name: Install publication prerequisites
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage chart-prerequisites -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage chart-prerequisites -- bash -euo pipefail -c '
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh charts
             python3 -m pip install PyYAML==6.0.3
           '
@@ -480,7 +451,7 @@ jobs:
           DSX_REPOSITORY: oci://${{ inputs.repository }}
           NGC_LAUNCHLAYER_API_KEY: ${{ secrets.NGC_LAUNCHLAYER_API_KEY }}
           NGC_EXCHANGE_API_KEY: ${{ secrets.NGC_EXCHANGE_API_KEY }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage charts -- bash workflow-tools/ci/dsx-publication/run-publication.sh charts "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage charts -- bash workflow-tools/ci/dsx-publication/run-publication.sh charts "$GITHUB_WORKSPACE/publisher"
       - name: Upload charts reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -515,11 +486,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - name: Check out pinned publisher
         uses: actions/checkout@v4
         with:
@@ -540,14 +506,14 @@ jobs:
           version: 1.3.4
       - name: Install publication prerequisites
         run: |
-          python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vmctl-prerequisites -- bash -euo pipefail -c '
+          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vmctl-prerequisites -- bash -euo pipefail -c '
             bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vmctl
             python3 -m pip install PyYAML==6.0.3
           '
       - name: Publish vmctl
         env:
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage vmctl -- bash workflow-tools/ci/dsx-publication/run-vmctl-publication.sh "$GITHUB_WORKSPACE/publisher"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vmctl -- bash workflow-tools/ci/dsx-publication/run-vmctl-publication.sh "$GITHUB_WORKSPACE/publisher"
       - name: Upload vmctl reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -567,11 +533,6 @@ jobs:
         with:
           path: workflow-tools
           persist-credentials: false
-      - name: Initialize the shared attempt deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py init
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -591,7 +552,7 @@ jobs:
           DSX_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           DSX_COMPONENTS: ${{ needs.prepare.outputs.components }}
         shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py run --stage finalize --reserve-seconds 30 -- bash workflow-tools/ci/dsx-publication/run-bundle.sh finalize "$RUNNER_TEMP/dsx-bundle-reports"
+        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage finalize -- bash workflow-tools/ci/dsx-publication/run-bundle.sh finalize "$RUNNER_TEMP/dsx-bundle-reports"
       - name: Upload bundle manifest
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -601,22 +562,3 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
           overwrite: true
-  deadline:
-    # Keep cancellation permission away from publisher source and build jobs.
-    if: ${{ always() }}
-    runs-on: ubuntu-24.04
-    # The shared deadline starts before this job, so setup consumes its budget.
-    # Keep this monitor within GitHub-hosted runners' six-hour job limit.
-    timeout-minutes: 360
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: workflow-tools
-          persist-credentials: false
-      - name: Stop queued or running jobs at the shared deadline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 workflow-tools/ci/dsx-publication/run-budget.py watch

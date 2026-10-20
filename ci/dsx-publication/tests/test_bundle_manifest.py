@@ -417,13 +417,13 @@ class CommandTests(unittest.TestCase):
     def test_reserve_validates_source_and_timeout_then_publishes_identity(self):
         publisher_files(self.root)
         registry = mock.Mock()
-        for timeout in ("0", "361", "600", "0360", "360\n"):
+        for timeout in ("0", "1441", "10000", "01440", "1440\n", "1.5"):
             with self.subTest(timeout=timeout), mock.patch.dict(bundle.os.environ, {"DSX_TIMEOUT": timeout}):
-                with self.assertRaisesRegex(ValueError, "1 to 360"):
+                with self.assertRaisesRegex(ValueError, "1 to 1440"):
                     self.invoke("reserve", registry)
                 registry.publish_json.assert_not_called()
                 self.assertFalse(self.output.exists())
-        for timeout in ("1", "120", "121", "360", None):
+        for timeout in ("1", "120", "360", "361", "600", "1440", None):
             with self.subTest(timeout=timeout), mock.patch.dict(bundle.os.environ):
                 if timeout is None:
                     bundle.os.environ.pop("DSX_TIMEOUT", None)
