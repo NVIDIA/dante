@@ -17,6 +17,14 @@ SOURCE_FILE = Path("src/dante/pkg/dsx/nico_lab/client.go")
 CATALOG_FILE = Path("src/dante/pkg/dsx/imagecatalog/client.go")
 CACHE_FILE = Path("src/dante/pkg/dsx/imagecache/local.go")
 BMC_IDENTITY_FILE = Path("src/dante/pkg/dsx/nico_vm/bmc_image_identity.go")
+CATALOG_CONFIG_FILE = Path("src/dante/pkg/dsx/imagecatalog/types/config.go")
+BATCH_FILE = Path("src/dante/scripts/publish_dsx_images/main.go")
+PXE_FILE = Path("src/dante/pkg/dsx/nico_lab/pxe_build.go")
+PXE_HELPER = Path("src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py")
+VM_CONFIGURE_FILE = Path("src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py")
+VM_CONFIGURE_SHA256 = "66c1a586b65357664ce5723f4e30f5e222dc0f19307286bd419e1e313961523c"
+# Reviewed PXE renderer used by source_ref=3eb2fc9411906dfa68b9651f3d8cb3e16d137ce5.
+PXE_SOURCE_SHA256 = "383773f35e63cc7951b98f74c81fc5036d6de086e6e1e14b72eb15225bfa9fdb"
 ADAPTER = "cache-first-publisher-v3"
 # The reviewed executor first used by 5a2c377e already uses files. Preserve that
 # exact function in sources that also support the BMC identity contract below;
@@ -233,6 +241,27 @@ def format_go(content):
     return subprocess.run(["gofmt"], input=content.encode(), capture_output=True, check=True).stdout
 
 
+def transform_pxe(content):
+    """Carry the reviewed recipe fix into old publishers without new embed files."""
+    repository = Path(__file__).resolve().parents[2]
+    renderer = (repository / PXE_FILE).read_text()
+    if content != renderer and hashlib.sha256(content.encode()).hexdigest() != PXE_SOURCE_SHA256:
+        raise ValueError("Unsupported PXE publisher renderer; review the selected source revision")
+    # Go's selected historical checkout does not contain the new embedded file.
+    # Put its exact reviewed bytes in the overlay instead of editing the checkout.
+    return format_go(replace_exact(renderer, "//go:embed assets/pxe/prepare-builder.py\nvar pxeBuilderAdapter string",
+                                   "var pxeBuilderAdapter = " + json.dumps((repository / PXE_HELPER).read_text()),
+                                   "PXE builder adapter"))
+
+
+def transform_vm_configure(content):
+    """Correct the embedded BMC host selection in reviewed pinned publishers."""
+    current = (Path(__file__).resolve().parents[2] / VM_CONFIGURE_FILE).read_bytes()
+    if content.encode() != current and hashlib.sha256(content.encode()).hexdigest() != VM_CONFIGURE_SHA256:
+        raise ValueError("Unsupported VM host adapter; review the selected source revision")
+    return current
+
+
 def transform_catalog(content):
     if "func cachedPublicationGroup(" in content:
         raise ValueError("Publisher source already defines the cache-first adapter; review this source revision")
@@ -272,11 +301,81 @@ def transform(content):
     return format_go(content + SCRIPT_HELPER)
 
 
-def prepare(source, run_dir):
+def transform_fail_fast(content, kind):
+    """Apply only failure-control changes to older pinned publisher sources."""
+    supported = {
+        "config": ('yaml:"fail_fast"', ('*bool', 'default:"false"')),
+        "catalog": ("stopAfterGroup :=", ('stopAfterGroup := err != nil && enabled(c.FailFast, false)',
+                                          'result.Images[index].Status = "skipped"', 'if stopAfterGroup {\n\t\t\tbreak\n\t\t}')),
+        "batch": ('flags.Bool("fail-fast"', ('settings[index].FailFast = failFast',
+                                            'profileFailed := publicationErr != nil', 'profileFailed = true',
+                                            'if profileFailed && selection.FailFast != nil && *selection.FailFast {\n\t\t\tbreak\n\t\t}')),
+    }
+    if kind not in supported:
+        raise ValueError("Unknown fail-fast adapter target")
+    marker, required = supported[kind]
+    if marker in content:
+        if any(fragment not in content for fragment in required):
+            raise ValueError(f"Unsupported existing fail-fast {kind}; review the selected source revision")
+        return format_go(content)
+    if kind == "config":
+        if 'yaml:"fail_fast"' not in content:
+            content = replace_exact(content, "type Config struct {", 'type Config struct {\n'
+                                    '\tFailFast *bool `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group or profile"`',
+                                    "image catalog config")
+    elif kind == "catalog":
+        if "stopAfterGroup :=" not in content:
+            content = replace_exact(content, "\tfor _, group := range c.Groups {\n\t\tif err := ctx.Err();",
+                                    "\tfor groupIndex, group := range c.Groups {\n\t\tif err := ctx.Err();", "image publication group loop")
+            anchor = '\t\t\tfmt.Fprintf(os.Stderr, "DSX group %s failed: %v\\n", group, err)\n\t\t}'
+            content = replace_exact(content, anchor, anchor + '''
+\t\tstopAfterGroup := err != nil && enabled(c.FailFast, false)
+\t\tif stopAfterGroup {
+\t\t\tfor _, skipped := range c.Groups[groupIndex+1:] {
+\t\t\t\tfor index := range result.Images {
+\t\t\t\t\tif result.Images[index].Group == skipped { result.Images[index].Status = "skipped" }
+\t\t\t\t}
+\t\t\t}
+\t\t}''', "image publication failure reporting")
+            anchor = '\t}\n\tresult.Complete = len(failures) == 0'
+            content = replace_exact(content, anchor, '\t\tif stopAfterGroup { break }\n' + anchor,
+                                    "image publication completion")
+    elif kind == "batch":
+        if 'flags.Bool("fail-fast"' not in content:
+            content = replace_exact(content, '\tif err := flags.Parse(args); err != nil {',
+                                    '\tfailFast := flags.Bool("fail-fast", false, "Stop after the first failed image group or publication profile")\n'
+                                    '\tif err := flags.Parse(args); err != nil {', "batch flags")
+            anchor = '\t\tsettings[index] = invocation.Tasks.PublishDsxImages'
+            content = replace_exact(content, anchor, anchor + '\n\t\tif *failFast { settings[index].FailFast = failFast }', "batch settings")
+            anchor = '\t\tmergeResult(&result, profile, index+1, len(settings) > 1)'
+            content = replace_exact(content, anchor, '\t\tprofileFailed := publicationErr != nil\n' + anchor, "batch result")
+            anchor = '\t\t\tif err := writeReport(profileReportPath(reportPath, index+1), profile); err != nil {'
+            content = replace_exact(content, anchor, anchor + '\n\t\t\t\tprofileFailed = true', "batch profile report")
+            anchor = '\t\tif err := writeAggregate(progress); err != nil {\n\t\t\treturn errors.Join(append(failures, err)...)\n\t\t}'
+            content = replace_exact(content, anchor, anchor + '\n\t\tif profileFailed && selection.FailFast != nil && *selection.FailFast { break }',
+                                    "batch progress report")
+    else:
+        raise ValueError("Unknown fail-fast adapter target")
+    return format_go(content)
+
+
+def prepare(source, run_dir, fail_fast=False, require_private_images=False, vm_images=False):
     source, run_dir = Path(source).resolve(), Path(run_dir).resolve()
     if run_dir.is_relative_to(source):
         raise ValueError("Publisher adapter output must be outside the selected source checkout")
-    transforms = ((SOURCE_FILE, transform), (CATALOG_FILE, transform_catalog), (CACHE_FILE, transform_cache))
+    catalog_transform = (lambda content: transform_catalog(transform_fail_fast(content, "catalog").decode())) if fail_fast else transform_catalog
+    transforms = [(SOURCE_FILE, transform), (CATALOG_FILE, catalog_transform), (CACHE_FILE, transform_cache),
+                  (PXE_FILE, transform_pxe)]
+    if vm_images:
+        transforms.append((VM_CONFIGURE_FILE, transform_vm_configure))
+    if fail_fast:
+        transforms.extend(((CATALOG_CONFIG_FILE, lambda content: transform_fail_fast(content, "config")),
+                           (BATCH_FILE, lambda content: transform_fail_fast(content, "batch"))))
+    if require_private_images:
+        spec = importlib.util.spec_from_file_location("require_private_images", Path(__file__).with_name("require-private-images.py"))
+        private = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(private)
+        transforms.append((Path(private.SHELL_FILE), lambda content: private.transform(content).encode()))
     for relative, _ in transforms:
         target = source / relative
         if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(source):
@@ -284,7 +383,7 @@ def prepare(source, run_dir):
     identity = source / BMC_IDENTITY_FILE
     if (identity.is_symlink() or not identity.is_file() or not identity.resolve().is_relative_to(source)
             or not re.search(r"(?m)^const BMCImageCacheIdentityVersion = 1$", identity.read_text())):
-        raise ValueError("Unsupported publisher BMC cache identity; select source_ref=dev or a source revision "
+        raise ValueError("Unsupported publisher BMC cache identity; select source_ref=main or a source revision "
                          "with BMCImageCacheIdentityVersion = 1 instead of reusing unqualified BMC tags")
     source_report = json.loads((run_dir / "reports/source.json").read_text())
     commit = source_report.get("publisher_commit", "")
@@ -307,7 +406,8 @@ def prepare(source, run_dir):
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     report = {"schema_version": 1, "complete": True, "publisher_commit": commit,
               "adapter": ADAPTER, "adapter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              "files": files}
+              "fail_fast": fail_fast, "require_private_images": require_private_images,
+              "vm_images": vm_images, "files": files}
     (run_dir / "reports/publisher-adapter.json").write_text(json.dumps(report, indent=2) + "\n")
     return overlay
 
@@ -325,5 +425,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("run_dir")
+    parser.add_argument("--fail-fast", action="store_true", help="Add failure control to older pinned bundle publishers")
+    parser.add_argument("--require-private-images", action="store_true", help="Disable private source builds in bundle workers")
+    parser.add_argument("--vm-images", action="store_true", help="Apply the native BMC host fix to the embedded VM adapter")
     arguments = parser.parse_args()
-    print(prepare(arguments.source, arguments.run_dir))
+    print(prepare(arguments.source, arguments.run_dir, arguments.fail_fast, arguments.require_private_images, arguments.vm_images))

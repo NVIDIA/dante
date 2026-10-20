@@ -92,7 +92,7 @@ while index < len(args) - 1:
 if not dockerfile.is_file():
     sys.exit(forward())
 dockerfile = dockerfile.resolve()
-if root not in dockerfile.parents or b"target-arm64-local" in dockerfile.read_bytes():
+if root not in dockerfile.parents or any(output in dockerfile.read_bytes() for output in (b"target-arm64-local", b"target-amd64-local")):
     sys.exit(forward())
 
 # These five source recipes only package existing artifacts (plus tar). Keep
@@ -113,7 +113,7 @@ ignore_data = ignore.read_bytes() if ignore.is_file() else b""
 with tempfile.TemporaryDirectory(prefix="dante-nico-context-") as temporary:
     copied_file = Path(temporary) / dockerfile.name
     shutil.copyfile(dockerfile, copied_file)
-    Path(str(copied_file) + ".dockerignore").write_bytes(ignore_data + b"\ntarget-arm64-local/\n")
+    Path(str(copied_file) + ".dockerignore").write_bytes(ignore_data + b"\ntarget-arm64-local/\ntarget-amd64-local/\n")
     if file_index is None:
         args[2:2] = ["--file", str(copied_file)]
     else:

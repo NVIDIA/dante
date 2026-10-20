@@ -1486,6 +1486,23 @@ elif tool=='vm':
         with self.assertRaises(ValueError):
             module("configure").prepare(self.runtime,SNAPSHOT,{**self.config,"bmc":{"revision":"0"*40}})
 
+    def test_all_bmc_build_arguments_match_host_and_dpu_disks_remain_arm(self):
+        for machine, architecture in (("x86_64", "x86_64"), ("aarch64", "aarch64"), ("arm64", "aarch64")):
+            with self.subTest(machine=machine), mock.patch("platform.machine", return_value=machine):
+                runtime = self.runtime / machine
+                runtime.mkdir()
+                module("configure").prepare(runtime, SNAPSHOT, self.config)
+                stack = yaml.safe_load((runtime / "source/examples/nico-local-dpf/vm.yaml").read_text())
+                for number in range(1, 4):
+                    for role in ("host", "dpu"):
+                        image = stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]["image"]
+                        self.assertEqual(image["tag"], "nico-local/bmc-" + architecture)
+                        # vmctl gives these explicit args precedence over PKR_VAR_*
+                        # environment defaults, including during stack rebuilds.
+                        self.assertEqual(image["build"]["args"]["nico_bmc_arch"], architecture)
+                    dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]
+                    self.assertEqual(dpu["arch"], "aarch64")
+
     def test_snapshot_adaptation_is_repeatable(self):
         configure = module("configure")
         configure.prepare(self.runtime, SNAPSHOT, self.config)

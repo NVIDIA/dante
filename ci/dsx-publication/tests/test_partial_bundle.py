@@ -4,6 +4,7 @@
 
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +53,30 @@ def base_manifest():
             "vmctl": [vmctl(arch) for arch in ("amd64", "arm64")],
             "vm_profile": {"nico_source_revision": NICO, "runtime_image_registry": vm["runtime_image_registry"]},
             **{field: vm[field] for field in ("vm_images", "vm_runtime", "vm_image_cache")}, "excluded": {"vmctl": []}}
+
+
+def base_manifest3():
+    """A complete native base for current reservation and inheritance tests."""
+    base = base_manifest()
+    base["schema_version"] = 3
+    del base["vm_profile"]
+    for item in base["images"]:
+        item["platform"] = "linux/amd64,linux/arm64"
+        item["architecture_sources"] = {
+            arch: item["reference"].rsplit(":", 1)[0] + "@" + item["digest"]
+            for arch in ("amd64", "arm64")}
+        item["architecture_publication_references"] = {
+            arch: item["reference"] for arch in ("amd64", "arm64")}
+    fields = ("vm_images", "vm_runtime", "vm_image_cache")
+    base["vm_profiles"] = {}
+    for arch in ("amd64", "arm64"):
+        report = vm_report("old", arch)
+        base["vm_profiles"][arch] = {
+            field: report[field] for field in (*fields, "host_architecture", "nico_source_revision", "runtime_image_registry")}
+    for field in fields:
+        base[field] = list({item["reference"]: item for profile in base["vm_profiles"].values()
+                            for item in profile[field]}.values())
+    return base
 
 
 class Registry:
@@ -144,6 +169,38 @@ class CompositionTests(unittest.TestCase):
         self.assertTrue(all(x["digest"] == NEW_DIGEST for x in result["vmctl"]))
         self.assertEqual(len(self.registry.aliases), 12)
         self.assertTrue(all(x["digest"] == DIGEST and x["reference"].endswith("-new") for x in result["vm_images"]))
+
+    def test_partial_private_refresh_preserves_original_locks_for_unreplaced_groups(self):
+        from test_private_image_provenance import worker_report
+        old_imports = worker_report("arm64", private_keys=("mono-settings", "stratumsim"))["private_image_imports"]
+        # This inherited lock also supplies a simulator group. Its original
+        # complete report must survive without claiming the refreshed group.
+        self.registry.base["private_image_imports"] = copy.deepcopy(old_imports)
+        self.launch_reports()
+        path = self.root / "dsx-bundle-images-1/bundle-images.json"
+        fresh = json.loads(path.read_text())
+        new_imports = worker_report("arm64", "new source content")["private_image_imports"]
+        fresh["private_image_imports"] = new_imports
+        bundle.write_json(path, fresh)
+        result = self.compose("launch-layer")
+        self.assertNotIn("private_image_imports", result)
+        self.assertEqual(result["private_image_import_provenance"], [
+            {"groups": ["simulators"], "imports": old_imports},
+            {"groups": ["launch-layer"], "imports": new_imports},
+        ])
+        # A later refresh with no new evidence must remove the replaced group's
+        # claim, while retaining the untouched original lock and active group.
+        retained = partial.merge_private_image_provenance(result, {}, {"launch-layer"})
+        self.assertEqual(retained, [{"groups": ["simulators"], "imports": old_imports}])
+
+    def test_non_image_refresh_preserves_private_evidence_and_historical_bases(self):
+        from test_private_image_provenance import worker_report
+        imports = worker_report("arm64")["private_image_imports"]
+        self.registry.base["private_image_imports"] = copy.deepcopy(imports)
+        self.vmctl_reports()
+        result = self.compose("vmctl")
+        self.assertEqual(result["private_image_imports"], imports)
+        self.assertEqual(partial.merge_private_image_provenance({}, {}, {"launch-layer"}), [])
 
     def test_combined_selection_requires_both_vmctl_architectures(self):
         self.launch_reports()

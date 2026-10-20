@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"runtime"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
@@ -16,6 +17,8 @@ import (
 // DPFBuildSupportImagesRequest selects reusable DPF containers, independently of
 // modeled hardware and generated boot artifacts.
 type DPFBuildSupportImagesRequest struct {
+	SinglePlatform   bool
+	Architecture     string
 	RegistryInsecure bool
 	WorkingDirectory string
 	Registry         string
@@ -28,7 +31,14 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 	if err != nil {
 		return nil, err
 	}
+	nativeCNI, err := req.ImageRegistry.NativeDPFCNI()
+	if err != nil {
+		return nil, err
+	}
 	cniDigest, err := dpfCNIInputDigest(source, adapterAssets)
+	if req.SinglePlatform || nativeCNI {
+		cniDigest, err = dpfNativeCNIInputDigest(adapterAssets)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -41,6 +51,16 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 		{Key: "nico-dpf-ovs-cni", Name: "nico-local-ovs-cni", Path: "nico-local-ovs-cni", Tag: "0.0.1", Platform: "linux/arm64"},
 	}
 	for i := range specs {
+		if req.SinglePlatform {
+			architecture := req.Architecture
+			if architecture == "" {
+				architecture = runtime.GOARCH
+			}
+			if architecture != "arm64" && architecture != "amd64" {
+				return nil, fmt.Errorf("unsupported DPF support architecture %q", architecture)
+			}
+			specs[i].Platform = "linux/" + architecture
+		}
 		// PXE callers pass their generic runtime tag here. The pinned BMC has
 		// its own source/patch/recipe identity; explicit registry selections
 		// still take precedence in Resolve below.
@@ -64,14 +84,26 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 // DPFImageCacheEnvironment carries references, expected BMC provenance and the shell helper;
 // authentication stays in the builder's Docker configuration.
 func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]string, error) {
+	return dpfSupportImageCacheEnvironment(DPFBuildSupportImagesRequest{ImageRegistry: config, Tag: tag})
+}
+
+func dpfSupportImageCacheEnvironment(req DPFBuildSupportImagesRequest) (map[string]string, error) {
+	config, tag := req.ImageRegistry, req.Tag
+	nativeCNI, err := config.NativeDPFCNI()
+	if err != nil {
+		return nil, err
+	}
 	artifactEnvironment, err := VMArtifactCacheEnvironment(config)
 	if err != nil {
 		return nil, err
 	}
+	if req.SinglePlatform || nativeCNI {
+		artifactEnvironment["DANTE_DPF_CNI_SOURCE"] = "public-v26.4.0"
+	}
 	if !config.Enabled() {
 		return artifactEnvironment, nil
 	}
-	specs, err := DPFSupportImageInventory(DPFBuildSupportImagesRequest{ImageRegistry: config, Tag: tag})
+	specs, err := DPFSupportImageInventory(req)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +136,7 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 	return environment, nil
 }
 
-// DPFBuildSupportImages builds the pinned patched BMC and unchanged vendor OVS CNI.
+// DPFBuildSupportImages builds the patched BMC and the selected pinned OVS CNI recipe.
 // It runs on the current Linux build host and never provisions or boots VMs.
 func DPFBuildSupportImages(req DPFBuildSupportImagesRequest) ([]string, error) {
 	return NewLocalClient().buildDPFSupportImages(req)
@@ -128,12 +160,26 @@ func (c Client) buildDPFSupportImages(req DPFBuildSupportImagesRequest) ([]strin
 	if err := c.stageBuildArchive(target, archive); err != nil {
 		return nil, err
 	}
-	env, err := DPFImageCacheEnvironment(req.ImageRegistry, req.Tag)
+	env, err := dpfSupportImageCacheEnvironment(req)
 	if err != nil {
 		return nil, err
 	}
 	if req.RegistryInsecure {
 		allowHTTPBuildRegistry(env, req.ImageRegistry.Repository)
+	}
+	nativeCNI, err := req.ImageRegistry.NativeDPFCNI()
+	if err != nil {
+		return nil, err
+	}
+	if req.SinglePlatform || nativeCNI {
+		architecture := "arm64"
+		if req.SinglePlatform {
+			architecture = req.Architecture
+			if architecture == "" {
+				architecture = runtime.GOARCH
+			}
+		}
+		env["DANTE_DPF_CNI_ARCH"] = architecture
 	}
 	env["DANTE_DPF_SOURCE"] = target
 	env["DANTE_DPF_SUPPORT_REGISTRY"] = req.Registry

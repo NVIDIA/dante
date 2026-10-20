@@ -83,8 +83,8 @@ def load_base(core, registry, repository, descriptor):
         raise ValueError("Base bundle must have an immutable registry digest")
     base = registry.fetch_bundle(repository + "/dsx-bundles@" + digest)
     if (base.get("repository") != repository or base.get("tag") != tag
-            or base.get("schema_version") != 2 or base.get("complete") is not True):
-        raise ValueError("Base must be a complete schema2 bundle in the selected repository")
+            or base.get("schema_version") not in (2, 3) or base.get("complete") is not True):
+        raise ValueError("Base must be a complete schema2 or schema3 bundle in the selected repository")
     core.identity(repository, tag, base.get("publisher_commit", ""), base.get("tooling_commit", ""))
     core.verify_references(registry, repository, references(core, base))
     return base
@@ -117,6 +117,13 @@ def reserve(core, expected, source, registry, selected, requested, output):
         composition = {"version": 1, "base": descriptor, "components": selected["components"]}
     base = load_base(core, registry, expected["repository"], descriptor)
     validate_compatibility(source, base, selected)
+    if expected["schema_version"] == 3:
+        for profile in base["profiles"]:
+            for image in profile["images"]:
+                if image["group"] not in selected["image_groups"]:
+                    core.validate_native_image(image, expected["repository"])
+        if not selected["build_vm_images"] and set(base.get("vm_profiles", {})) != {"amd64", "arm64"}:
+            raise ValueError("Base lacks both VM host architectures; select nico to rebuild or choose a schema3 base")
     result = dict(expected, composition=composition)
     core.write_json(Path(output).with_name("plan.json"), {"identity": result, "selection": selected})
     # Useful to reviewers and later jobs; finalization fetches the authoritative
@@ -198,6 +205,12 @@ def merge_profiles(base, fresh, groups):
         if set(replacements) != {item["key"] for item in items}:
             raise ValueError("Selected image profile lacks exact image selections")
         overrides.update(copy.deepcopy(replacements))
+        if "nico-dpf-ovs-cni" in replacements:
+            policy = profile["image_registry"].get("dpf_cni_source", "")
+            if policy:
+                target["image_registry"]["dpf_cni_source"] = policy
+            else:
+                target["image_registry"].pop("dpf_cni_source", None)
         target["groups"] = sorted({item["group"] for item in target["images"]})
         source_keys = set().union(*(SOURCES[item["group"]] for item in items))
         for key in source_keys:
@@ -263,19 +276,66 @@ def inherited_aliases(core, result, base, registry, selected):
                 raise ValueError("Inherited vmctl artifact has an unexpected repository")
             alias(entry, repository + ":" + core.VMCTL.TAGS.image_tag("inputs-" + key, result["tag"]))
     if not selected["build_vm_images"]:
-        cache = {}
-        for entry in result["vm_image_cache"]:
-            key = core.VMCTL.key_hex(entry["input_key"])
-            destination = result["repository"] + "/vmctl-images:" + core.VMCTL.TAGS.image_tag("inputs-" + key, result["tag"])
-            alias(entry, destination)
-            cache[key] = destination
-        for entry in result["vm_images"]:
-            alias(entry, result["repository"] + "/nico-vm-" + entry["name"] + ":" + core.VMCTL.TAGS.image_tag("v1", result["tag"]))
-            entry["cache_reference"] = cache[entry["input_key"]]
+        profiles = result.get("vm_profiles", {"arm64": result})
+        for architecture, profile in profiles.items():
+            cache = {}
+            for entry in profile["vm_image_cache"]:
+                key = core.VMCTL.key_hex(entry["input_key"])
+                destination = result["repository"] + "/vmctl-images:" + core.VMCTL.TAGS.image_tag("inputs-" + key, result["tag"])
+                alias(entry, destination)
+                cache[key] = destination
+            for entry in profile["vm_images"]:
+                version = "v2-" + architecture if "vm_profiles" in result else "v1"
+                alias(entry, result["repository"] + "/nico-vm-" + entry["name"] + ":" + core.VMCTL.TAGS.image_tag(version, result["tag"]))
+                entry["cache_reference"] = cache[entry["input_key"]]
+        if "vm_profiles" in result:
+            for field in ("vm_images", "vm_runtime", "vm_image_cache"):
+                result[field] = list({entry["reference"]: entry for profile in profiles.values() for entry in profile[field]}.values())
+    # All architecture, profile and rewritten alias identities must be valid
+    # before the first inherited artifact is published under the new tag.
+    core.manifest_fields(dict(result, complete=True))
     with ThreadPoolExecutor(max_workers=core.REGISTRY_WORKERS) as executor:
         published = list(executor.map(registry.alias, [aliases[key] for key in sorted(aliases)]))
     if any(item.get("digest") != aliases[key]["expected_digest"] for key, item in zip(sorted(aliases), published)):
         raise ValueError("Inherited alias publication changed an artifact digest")
+
+
+def private_image_provenance(manifest):
+    """Retain original verified reports while identifying their active groups."""
+    if "private_image_import_provenance" in manifest:
+        records = copy.deepcopy(manifest["private_image_import_provenance"])
+    elif "private_image_imports" in manifest:
+        imports = manifest["private_image_imports"]
+        records = [{"groups": sorted({image["group"] for image in imports["images"]}), "imports": copy.deepcopy(imports)}]
+    else:
+        return []
+    if not isinstance(records, list):
+        raise ValueError("Private image provenance must contain original import reports")
+    seen = set()
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("imports"), dict):
+            raise ValueError("Private image provenance has an invalid import report")
+        imports, groups = record["imports"], record.get("groups")
+        available = {image["group"] for image in imports.get("images", [])}
+        if (imports.get("complete") is not True or not isinstance(groups, list)
+                or any(not isinstance(group, str) for group in groups)
+                or len(set(groups)) != len(groups) or not set(groups) <= available or seen & set(groups)):
+            raise ValueError("Private image provenance has invalid or overlapping active groups")
+        seen.update(groups)
+    return records
+
+
+def merge_private_image_provenance(base, fresh, groups):
+    records = []
+    for record in private_image_provenance(base):
+        record["groups"] = sorted(set(record["groups"]) - groups)
+        if record["groups"]:
+            records.append(record)
+    for record in private_image_provenance(fresh):
+        record["groups"] = sorted(set(record["groups"]) & groups)
+        if record["groups"]:
+            records.append(record)
+    return records
 
 
 def assemble(core, root, expected, registry, selected):
@@ -292,7 +352,8 @@ def assemble(core, root, expected, registry, selected):
     current = {"publisher_commit": expected["publisher_commit"], "tooling_commit": expected["tooling_commit"],
                "bundle_tag": expected["tag"]}
     if selected["build_images"]:
-        report = core.single_report(root, "dsx-bundle-images-*/bundle-images.json")
+        pattern = "dsx-bundle-images-joined-*/bundle-images.json" if expected["schema_version"] == 3 else "dsx-bundle-images-*/bundle-images.json"
+        report = core.single_report(root, pattern)
         core.validate_component(report, expected)
         for profile in report["profiles"]:
             validate_profile(profile, expected["repository"])
@@ -303,7 +364,15 @@ def assemble(core, root, expected, registry, selected):
         entries = {(x["reference"], x["digest"]) for p in report["profiles"] for x in p["images"]}
         if aggregate != entries:
             raise ValueError("Selected image aggregate differs from its profile inventory")
-        result["images"] = [image for profile in result["profiles"] for image in profile["images"]]
+        result["images"] = list({image["reference"]: image for profile in result["profiles"]
+                                 for image in profile["images"]}.values())
+        private_provenance = merge_private_image_provenance(base, report, set(selected["image_groups"]))
+        # A partial publication has multiple original locks. Preserve them;
+        # none alone describes all newly composed image groups.
+        result.pop("private_image_imports", None)
+        result.pop("private_image_import_provenance", None)
+        if private_provenance:
+            result["private_image_import_provenance"] = private_provenance
         for group in selected["image_groups"]:
             provenance[group] = copy.deepcopy(current)
     if selected["build_charts"]:
@@ -328,15 +397,25 @@ def assemble(core, root, expected, registry, selected):
             for item in exclusions if not isinstance(item, dict) or item.get("kind") != "provisioned-vm-disks"})]
         provenance["vmctl"] = copy.deepcopy(current)
     if selected["build_vm_images"]:
-        report = core.single_report(root, "dsx-bundle-images-*/vm-images.json")
-        core.validate_component(report, expected)
-        for field in ("vm_images", "vm_runtime", "vm_image_cache"):
-            result[field] = report[field]
-        result["vm_profile"] = {"nico_source_revision": report["nico_source_revision"],
-                                "runtime_image_registry": report["runtime_image_registry"]}
+        if expected["schema_version"] == 3:
+            vm = core.read_vm_profiles(root, expected)
+            for field in ("vm_images", "vm_runtime", "vm_image_cache", "vm_profiles"):
+                result[field] = vm[field]
+            result.pop("vm_profile", None)
+        else:
+            report = core.single_report(root, "dsx-bundle-images-*/vm-images.json")
+            core.validate_component(report, expected)
+            for field in ("vm_images", "vm_runtime", "vm_image_cache"):
+                result[field] = report[field]
+            result["vm_profile"] = {"nico_source_revision": report["nico_source_revision"],
+                                    "runtime_image_registry": report["runtime_image_registry"]}
         provenance["vm-images"] = copy.deepcopy(current)
+    if expected["schema_version"] == 3 and set(result.get("vm_profiles", {})) != {"amd64", "arm64"}:
+        raise ValueError("Base lacks both VM host architectures; select nico to rebuild or choose a schema3 base")
     base_profile = [p for p in result["profiles"] if profile_name(p) == "base"]
-    if len(base_profile) != 1 or base_profile[0]["source_revisions"].get("nico") != result["vm_profile"]["nico_source_revision"]:
+    revisions = ({profile["nico_source_revision"] for profile in result["vm_profiles"].values()}
+                 if expected["schema_version"] == 3 else {result["vm_profile"]["nico_source_revision"]})
+    if len(base_profile) != 1 or revisions != {base_profile[0]["source_revisions"].get("nico")}:
         raise ValueError("VM runtime source differs from the composed base image profile")
     for profile in result["profiles"]:
         validate_profile(profile, expected["repository"])

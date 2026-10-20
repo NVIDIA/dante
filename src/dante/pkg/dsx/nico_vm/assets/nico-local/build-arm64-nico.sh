@@ -3,6 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 set -eu
+service_arch=${NICO_SERVICE_ARCH:-arm64}
+case "$service_arch" in
+  arm64) rust_target=aarch64-unknown-linux-gnu; lib_arch=aarch64-linux-gnu; strip_tool=aarch64-linux-gnu-strip ;;
+  amd64) rust_target=x86_64-unknown-linux-gnu; lib_arch=x86_64-linux-gnu; strip_tool=strip ;;
+  *) echo "unsupported service architecture: $service_arch" >&2; exit 2 ;;
+esac
 
 if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
   . "$DANTE_NICO_IMAGE_CACHE_SCRIPT"
@@ -15,7 +21,7 @@ fi
 
 source_dir=$(CDPATH= cd -- "$1" && pwd)
 builder_image=${NICO_ARM64_BUILDER_IMAGE:-build-artifacts-container-cross-aarch64:latest}
-target_dir=$source_dir/target-arm64-local
+target_dir=$source_dir/target-$service_arch-local
 cargo_home=${NICO_LOCAL_CARGO_HOME:-$target_dir/cargo-home}
 git_dir=$(git -C "$source_dir" rev-parse --path-format=absolute --git-dir)
 git_common_dir=$(git -C "$source_dir" rev-parse --path-format=absolute --git-common-dir)
@@ -33,8 +39,19 @@ if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
   fi
 fi
 if [ "$builder_cached" != true ]; then
+compiler_recipe=$source_dir/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64
+if [ "$service_arch" = amd64 ]; then
+  mkdir -p "$target_dir"
+  compiler_recipe=$target_dir/compiler.Dockerfile
+  cp "$source_dir/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64" "$compiler_recipe"
+  cat >>"$compiler_recipe" <<'DANTE_NATIVE_COMPILER'
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ libudev-dev:amd64 libssl-dev:amd64 libtss2-dev:amd64 pkg-config && \
+    rm -rf /var/lib/apt/lists/*
+DANTE_NATIVE_COMPILER
+fi
 docker build "$source_dir/dev/docker" \
-  --file "$source_dir/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64" \
+  --file "$compiler_recipe" \
   --tag "$builder_image"
 
 if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
@@ -46,9 +63,9 @@ fi
 mkdir -p "$target_dir/cross-libs"
 docker run --rm --user "$(id -u):$(id -g)" \
   --volume "$target_dir/cross-libs:/dante-cross-libs" "$builder_image" \
-  sh -ec 'cp -L /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1.7.5 /dante-cross-libs/'
+  sh -ec 'cp -L "/lib/$1/libudev.so.1" "/lib/$1/libudev.so.1.7.5" /dante-cross-libs/' sh "$lib_arch"
 binary_image=nico-local/arm64-binaries:build
-if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+if [ "$service_arch" = arm64 ] && [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
   if dante_vm_cache_pull nico-vm-arm64-binaries "linux/arm64" "$binary_image" false; then
     binary_container=$(docker create "$binary_image" /bin/true)
     mkdir -p "$target_dir/aarch64-unknown-linux-gnu/release"
@@ -61,6 +78,15 @@ if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
   fi
 fi
 mkdir -p "$target_dir" "$cargo_home"
+# Preserve the upstream ARM cross environment; native AMD libraries use /.
+pkg_config_path=/lib/$lib_arch/pkgconfig
+pkg_config_sysroot=/lib/$lib_arch
+if [ "$service_arch" = amd64 ]; then
+  pkg_config_path=/usr/lib/$lib_arch/pkgconfig
+  pkg_config_sysroot=/
+fi
+set -- --bin forge-dpu-agent --bin forge-dhcp-server
+if [ "$service_arch" = arm64 ]; then set -- "$@" --bin forge-scout; fi
 docker run --rm \
   --volume "$source_dir:/carbide" \
   --volume "$git_common_dir:$git_common_dir:ro" \
@@ -74,22 +100,22 @@ docker run --rm \
   --env "VERSION=$build_version" \
   --env "CI_COMMIT_SHORT_SHA=$build_sha" \
   --env CARGO_HOME=/cargo \
-  --env CARGO_TARGET_DIR=/carbide/target-arm64-local \
+  --env "CARGO_TARGET_DIR=/carbide/target-$service_arch-local" \
+  --env "PKG_CONFIG_PATH=$pkg_config_path" --env "PKG_CONFIG_SYSROOT_DIR=$pkg_config_sysroot" \
   --volume "$cargo_home:/cargo" \
   "$builder_image" \
-  cargo build --locked --release --target=aarch64-unknown-linux-gnu \
-    --bin forge-scout --bin forge-dpu-agent --bin forge-dhcp-server
+  cargo build --locked --release --target="$rust_target" "$@"
 
-docker run --rm \
-  --volume "$source_dir:/carbide" \
-  --user "$(id -u):$(id -g)" \
-  "$builder_image" \
-  aarch64-linux-gnu-strip \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dpu-agent \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dhcp-server
+for binary in forge-dpu-agent forge-dhcp-server; do
+  docker run --rm --volume "$source_dir:/carbide" --user "$(id -u):$(id -g)" \
+    "$builder_image" "$strip_tool" "/carbide/target-$service_arch-local/$rust_target/release/$binary"
+done
+if [ "$service_arch" = arm64 ]; then
+  docker run --rm --volume "$source_dir:/carbide" --user "$(id -u):$(id -g)" \
+    "$builder_image" "$strip_tool" "/carbide/target-arm64-local/$rust_target/release/forge-scout"
+fi
 
-if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+if [ "$service_arch" = arm64 ] && [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
   binary_context=$(mktemp -d)
   for binary in forge-scout forge-dpu-agent forge-dhcp-server; do
     install -m 0755 "$target_dir/aarch64-unknown-linux-gnu/release/$binary" "$binary_context/$binary"

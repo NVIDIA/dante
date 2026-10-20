@@ -48,6 +48,16 @@ func TestPublishedVMImageEnvironment(t *testing.T) {
 	if err := json.Unmarshal([]byte(env["DANTE_VM_IMAGES_JSON"]), &selected); err != nil || len(selected) != 6 || selected["host-os"] != images["host-os"] {
 		t.Fatalf("published disks were not retained: %v %v", selected, err)
 	}
+	images["bmc-amd64"] = images["bmc-arm64"]
+	delete(images, "bmc-arm64")
+	if _, err := VMArtifactCacheEnvironment(config); err != nil {
+		t.Fatalf("AMD64 host profile rejected: %v", err)
+	}
+	images["bmc-arm64"] = images["bmc-amd64"]
+	if _, err := VMArtifactCacheEnvironment(config); err == nil {
+		t.Fatal("mixed host profile catalogs accepted")
+	}
+	delete(images, "bmc-amd64")
 	for _, invalid := range []string{"nvcr.io/other/team/image@sha256:" + strings.Repeat("a", 64), "nvcr.io/org/team/image:mutable", "nvcr.io/org/team/image@sha256:bad", "$(id)"} {
 		images["host-os"] = invalid
 		if _, err := VMArtifactCacheEnvironment(config); err == nil {

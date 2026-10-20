@@ -141,10 +141,18 @@ jobs:
         run: just dante-check-snapshots
 
   image:
-    name: Dante image
+    name: Dante image (${{ matrix.arch }})
     needs: [workflow-lint, frontend, go-checks]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,17 +175,17 @@ jobs:
         with:
           context: .
           file: Dockerfile.dante
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           push: false
           load: true
-          tags: dante-ci:${{ github.sha }}
+          tags: dante-ci:${{ github.sha }}-${{ matrix.arch }}
           # The separate main-branch cache workflow uploads reusable layers.
           # Keep cache export out of the PR quality gate's critical path.
-          cache-from: type=gha,scope=dante-ci-amd64
+          cache-from: type=gha,scope=dante-ci-${{ matrix.arch }}
       - name: Smoke-test the image entrypoint
         timeout-minutes: 2
         env:
-          IMAGE: dante-ci:${{ github.sha }}
+          IMAGE: dante-ci:${{ github.sha }}-${{ matrix.arch }}
         run: docker run --rm --network none "${IMAGE}" --help
 
   workspaces:

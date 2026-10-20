@@ -397,6 +397,10 @@ class NativeBuildTests(unittest.TestCase):
                     checkout = Path(args[-1])
                     (checkout / "dev/docker").mkdir(parents=True)
                     (checkout / "dev/docker/Dockerfile.release-artifacts-x86_64").write_text(BOOT_RECIPE)
+                    (checkout / "dev/docker/Dockerfile.pxe-build-container").write_text(
+                        "FROM ubuntu:24.04\nRUN set -eux; \\\n"
+                        "\tln -sf /usr/bin/ld.lld /usr/x86_64-linux-gnu/bin/ld.lld; \\\n"
+                        "\trm -rf /var/lib/apt/lists/*\n")
                 return subprocess.CompletedProcess(args, 0)
             with mock.patch.object(native.subprocess, "run", side_effect=run) as execute:
                 native.build_profile(root / "source", root, profile, known, metadata(), registry, "/usr/bin/docker")
@@ -405,6 +409,10 @@ class NativeBuildTests(unittest.TestCase):
             image_build, make = public_calls
             self.assertIn("linux/amd64", image_build.args[0])
             self.assertIn("--load", image_build.args[0])
+            generated = Path(image_build.args[0][image_build.args[0].index("--file") + 1])
+            self.assertEqual(generated.parent.name, "dante-pxe")
+            self.assertIn("mkdir -p /usr/x86_64-linux-gnu/bin", generated.read_text())
+            self.assertNotIn("mkdir -p", (generated.parents[2] / "dev/docker/Dockerfile.pxe-build-container").read_text())
             self.assertIn("images-boot-artifacts", make.args[0])
             self.assertIn("BOOT_ARTIFACTS_ARCHES=amd64 arm64", make.args[0])
             self.assertNotIn("images-core", make.args[0])

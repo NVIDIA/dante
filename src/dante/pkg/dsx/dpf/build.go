@@ -59,9 +59,32 @@ func BuildPreflight() string {
 	return script.String()
 }
 
-// BuildCommands builds and publishes ARM64 NICo service images and charts.
+// BuildCommands builds service images for RuntimeArchitecture (ARM64 by default).
 // It runs within the normal client's timeout and dry-run execution boundary.
 func BuildCommands(req BuildRequest, architecture string) string {
+	runtimeArch := req.RuntimeArchitecture
+	if runtimeArch == "" {
+		runtimeArch = "arm64"
+	}
+	if runtimeArch != "arm64" && runtimeArch != "amd64" {
+		return "echo 'unsupported DPF runtime architecture' >&2\nexit 1\n"
+	}
+	target, targetDir, strip, libraries := "aarch64-unknown-linux-gnu", "target-arm64-local", "aarch64-linux-gnu-strip", "aarch64-linux-gnu"
+	compilerRecipe := "${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64"
+	compilerSetup, compilerEnv := "", ""
+	binaries := "--bin carbide-fmds --bin forge-dpu-agent --bin forge-dhcp-server --bin forge-scout"
+	stripped := "forge-dpu-agent forge-dhcp-server forge-scout carbide-fmds"
+	checked := "carbide-fmds forge-dpu-agent forge-scout"
+	servicesRecipe := ServicesDockerfile
+	if runtimeArch == "amd64" {
+		target, targetDir, strip, libraries = "x86_64-unknown-linux-gnu", "target-amd64-local", "strip", "x86_64-linux-gnu"
+		compilerRecipe = "${dpf_work}/compiler.Dockerfile"
+		compilerSetup = "cp \"${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64\" \"${dpf_work}/compiler.Dockerfile\"\ncat >>\"${dpf_work}/compiler.Dockerfile\" <<'DANTE_NATIVE_COMPILER'\n" + NativeCompilerOverlay + "\nDANTE_NATIVE_COMPILER\n"
+		compilerEnv = "  --env PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig --env PKG_CONFIG_SYSROOT_DIR=/ \\\n"
+		binaries = "--bin carbide-fmds --bin forge-dpu-agent --bin forge-dhcp-server"
+		stripped, checked = "forge-dpu-agent forge-dhcp-server carbide-fmds", "carbide-fmds forge-dpu-agent"
+		servicesRecipe = NativeServicesDockerfile()
+	}
 	var script strings.Builder
 	script.WriteString(BuildxRetryScript)
 	fmt.Fprintf(&script, `
@@ -71,54 +94,56 @@ cleanup_dpf_build() {
   rm -f -- "${builder_config}" "${preflight_log}"
 }
 trap cleanup_dpf_build EXIT
-dpf_cross_image=%s
+%sdpf_cross_image=%s
 dpf_buildx_build "${dpf_cross_image}" --builder "${builder_name}" --platform %s --load \
-  --file "${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64" \
-  --tag "${dpf_cross_image}" "${root}/dev/docker"
-mkdir -p "${root}/target/dante-dpf/cargo"
-mkdir -p "${root}/target-arm64-local"
+  --file "%s" --tag "${dpf_cross_image}" "${root}/dev/docker"
+mkdir -p "${root}/target/dante-dpf/cargo" "${root}/%s"
 docker run --rm --user "$(id -u):$(id -g)" --volume "${root}:/carbide" --workdir /carbide \
   --env CARGO_HOME=/carbide/target/dante-dpf/cargo \
-  --env CARGO_TARGET_DIR=/carbide/target-arm64-local \
-  --env %s "${dpf_cross_image}" \
-  cargo build --locked --release --target=aarch64-unknown-linux-gnu \
-    --bin carbide-fmds --bin forge-dpu-agent --bin forge-dhcp-server --bin forge-scout
-docker run --rm --user "$(id -u):$(id -g)" --volume "${root}:/carbide" \
-  "${dpf_cross_image}" aarch64-linux-gnu-strip \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dpu-agent \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dhcp-server \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout \
-    /carbide/target-arm64-local/aarch64-unknown-linux-gnu/release/carbide-fmds
-dpf_release="${root}/target-arm64-local/aarch64-unknown-linux-gnu/release"
-for binary in carbide-fmds forge-dpu-agent forge-scout; do
+  --env CARGO_TARGET_DIR=/carbide/%s \
+%s  --env %s "${dpf_cross_image}" \
+  cargo build --locked --release --target=%s %s
+dpf_release="${root}/%s/%s/release"
+for binary in %s; do
+  docker run --rm --user "$(id -u):$(id -g)" --volume "${root}:/carbide" \
+    "${dpf_cross_image}" %s "/carbide/%s/%s/release/${binary}"
+done
+for binary in %s; do
   # Consume all strings output so pipefail cannot mistake grep's early exit for a build failure.
   if ! strings "${dpf_release}/${binary}" | grep -F %s >/dev/null; then
     echo "${binary} did not embed the required DPF build version" >&2
     exit 1
   fi
 done
-mkdir -p "${dpf_work}/target-arm64-local/aarch64-unknown-linux-gnu/release" "${dpf_work}/cross-libs"
+mkdir -p "${dpf_work}/%s/%s/release" "${dpf_work}/cross-libs"
 for binary in forge-dpu-agent forge-dhcp-server; do
-  install -m 0755 "${dpf_release}/${binary}" "${dpf_work}/target-arm64-local/aarch64-unknown-linux-gnu/release/${binary}"
+  install -m 0755 "${dpf_release}/${binary}" "${dpf_work}/%s/%s/release/${binary}"
 done
-mkdir -p "${dpf_work}/fmds/target/aarch64-unknown-linux-gnu/release"
-install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/aarch64-unknown-linux-gnu/release/carbide-fmds"
+mkdir -p "${dpf_work}/fmds/target/%s/release"
+install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/%s/release/carbide-fmds"
 docker run --rm --user "$(id -u):$(id -g)" --volume "${dpf_work}/cross-libs:/dpf-libs" \
-  "${dpf_cross_image}" sh -ec 'cp -L /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1.7.5 /dpf-libs/'
+  "${dpf_cross_image}" sh -ec 'cp -L /lib/%s/libudev.so.1 /lib/%s/libudev.so.1.7.5 /dpf-libs/'
 printf '%%s' %s | base64 -d >"${dpf_work}/Dockerfile"
-`, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote("linux/"+architecture),
-		shellQuote("VERSION="+req.DPFBuildVersion), shellQuote(req.DPFBuildVersion), shellQuote(base64.StdEncoding.EncodeToString([]byte(ServicesDockerfile))))
+`, compilerSetup, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote("linux/"+architecture), compilerRecipe,
+		targetDir, targetDir, compilerEnv, shellQuote("VERSION="+req.DPFBuildVersion), target, binaries,
+		targetDir, target, stripped, strip, targetDir, target, checked, shellQuote(req.DPFBuildVersion),
+		targetDir, target, targetDir, target, target, target, libraries, libraries, shellQuote(base64.StdEncoding.EncodeToString([]byte(servicesRecipe))))
+	recipeRoot := "${root}/bluefield/containers"
+	if runtimeArch == "amd64" {
+		fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/native-recipes.py\"\npython3 \"${dpf_work}/native-recipes.py\" \"${root}\" \"${dpf_work}/containers\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(NativeRecipeAdapter))))
+		recipeRoot = "${dpf_work}/containers"
+	}
 	for index, target := range []string{"dpu-agent", "dhcp-server"} {
 		image := shellQuote(req.Registry + "/" + ServiceImages[index] + ":" + req.Tag)
-		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --target %s --tag %s \"${dpf_work}\"\n",
-			image, shellQuote(target), image)
+		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --target %s --tag %s \"${dpf_work}\"\n",
+			image, shellQuote("linux/"+runtimeArch), shellQuote(target), image)
 	}
 	fmdsImage := shellQuote(req.Registry + "/carbide-fmds:" + req.Tag)
-	fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --file \"${root}/bluefield/containers/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", fmdsImage, fmdsImage)
+	fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --file \"%s/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", fmdsImage, shellQuote("linux/"+runtimeArch), recipeRoot, fmdsImage)
 	for _, image := range ServiceImages[3:] {
 		tag := shellQuote(req.Registry + "/" + image + ":" + req.Tag)
-		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --file %s --tag %s \"${root}\"\n",
-			tag, shellQuote("bluefield/containers/"+image+"/Dockerfile"), tag)
+		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --file \"%s/%s/Dockerfile\" --tag %s \"${root}\"\n",
+			tag, shellQuote("linux/"+runtimeArch), recipeRoot, image, tag)
 	}
 	script.WriteString(ChartCommands(req))
 	return script.String()

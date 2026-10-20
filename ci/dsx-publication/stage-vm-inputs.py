@@ -4,6 +4,7 @@
 """Stage verified Scout and NICo container inputs for the standalone VM tasks."""
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import re
 import struct
@@ -23,7 +24,10 @@ def stage(root, repository, tag, authfile, run=subprocess.run, registry=None):
     root = Path(root).resolve()
     config = yaml.safe_load((root / "bundle.yaml").read_text())
     task = config["tasks"]["build-nico-vm-images"]
+    architecture = task.get("architecture", "arm64")
     profile = PREPARE.published_profile(root, repository, tag, task["image_tag"])
+    scout_profile = (PREPARE.published_profile(root, repository, tag, task["image_tag"], os.environ["DSX_ARM_IMAGES_REPORT"])
+                     if architecture == "amd64" else profile)
     # Only this disposable build's source checkout may receive extracted files.
     source = root / "build/bundle/source"
     scout = source / "target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout"
@@ -31,8 +35,10 @@ def stage(root, repository, tag, authfile, run=subprocess.run, registry=None):
         raise ValueError("VM staging requires the prepared source path and local build registry")
     registry = registry or ARTIFACTS.Registry(authfile)
     pinned = {}
-    for key in ("nico", "nico-dpf-build-artifacts"):
-        entries = [image for image in profile["images"] if image.get("key") == key]
+    keys = ["nico", "nico-dpf-build-artifacts"] + (["boot-artifacts-x86_64"] if architecture == "amd64" else [])
+    for key in keys:
+        selected_profile = scout_profile if key == "nico-dpf-build-artifacts" else profile
+        entries = [image for image in selected_profile["images"] if image.get("key") == key]
         if len(entries) != 1:
             raise ValueError("Missing unique VM build input: " + key)
         entry = entries[0]
@@ -48,9 +54,10 @@ def stage(root, repository, tag, authfile, run=subprocess.run, registry=None):
     else:
         run(["docker", "run", "-d", "--name", "dante-dsx-image-registry", "--restart", "unless-stopped",
              "-p", "127.0.0.1:5000:5000", "-v", "dante-dsx-image-registry:/var/lib/registry", "registry:2"], check=True)
-    ARTIFACTS.RETRY.run(["skopeo", "--override-os", "linux", "--override-arch", "arm64", "copy", "--src-authfile", str(authfile),
-         "--dest-no-creds", "--dest-tls-verify=false", "docker://" + pinned["nico"],
-         "docker://" + task["registry"] + "/nico:" + task["image_tag"]], runner=run, check=True)
+    for key in ["nico"] + (["boot-artifacts-x86_64"] if architecture == "amd64" else []):
+        ARTIFACTS.RETRY.run(["skopeo", "--override-os", "linux", "--override-arch", architecture, "copy", "--src-authfile", str(authfile),
+             "--dest-no-creds", "--dest-tls-verify=false", "docker://" + pinned[key],
+             "docker://" + task["registry"] + "/" + key + ":" + task["image_tag"]], runner=run, check=True)
     reference = pinned["nico-dpf-build-artifacts"]
     ARTIFACTS.RETRY.run(["docker", "pull", "--platform", "linux/arm64", reference], runner=run, check=True)
     actual = run(["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", reference],

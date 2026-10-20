@@ -48,6 +48,7 @@ func bmcSourceCacheConfig(config cachetypes.Config, repository, revision string)
 // BuildSupportImagesRequest builds container dependencies without starting VMs.
 // PXE outputs require a previously generated DPU disk and a boot artifact base.
 type BuildSupportImagesRequest struct {
+	SinglePlatform       bool
 	Architecture         string
 	WorkingDirectory     string
 	InfraControllerPath  string
@@ -93,12 +94,19 @@ func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase b
 	if req.IncludePXE {
 		names = append(names, "nico-vm-pxe-artifacts")
 	}
+	architecture := req.Architecture
+	if architecture == "" {
+		architecture = runtime.GOARCH
+	}
 	var out []cachetypes.ImageSpec
 	tag := req.Tag
 	if tag == "" {
 		tag = "0.0.1"
 	}
 	for _, key := range names {
+		if req.SinglePlatform && architecture != "arm64" && key == "nico-vm-arm64-binaries" {
+			continue
+		}
 		platform := "linux/arm64"
 		if key == "nico-vm-bmc-mock" {
 			platform = "linux/amd64"
@@ -108,6 +116,9 @@ func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase b
 			if req.Architecture != "" {
 				platform = "linux/" + req.Architecture
 			}
+		}
+		if req.SinglePlatform && key != "nico-vm-arm64-binaries" {
+			platform = "linux/" + architecture
 		}
 		spec := cachetypes.ImageSpec{Key: key, Name: key, Path: supportImageRepositoryName(key), Tag: tag, Platform: platform}
 		if key == "nico-vm-pxe-builder" {
@@ -141,10 +152,15 @@ func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase b
 }
 
 func renderImageCacheScript(config cachetypes.Config, tag string) (string, error) {
+	return renderSupportImageCacheScript(BuildSupportImagesRequest{ImageRegistry: config, Tag: tag, IncludePXE: true})
+}
+
+func renderSupportImageCacheScript(req BuildSupportImagesRequest) (string, error) {
+	config := req.ImageRegistry
 	if !config.Enabled() {
 		return "", nil
 	}
-	inventory, err := supportImageInventory(BuildSupportImagesRequest{ImageRegistry: config, Tag: tag, IncludePXE: true}, true)
+	inventory, err := supportImageInventory(req, true)
 	if err != nil {
 		return "", err
 	}
@@ -210,7 +226,11 @@ dante_vm_cache_publish() {
 }
 
 func (c Client) stageImageCache(assets string, config cachetypes.Config, tag string) (string, error) {
-	script, err := renderImageCacheScript(config, tag)
+	return c.stageSupportImageCache(assets, BuildSupportImagesRequest{ImageRegistry: config, Tag: tag, IncludePXE: true})
+}
+
+func (c Client) stageSupportImageCache(assets string, req BuildSupportImagesRequest) (string, error) {
+	script, err := renderSupportImageCacheScript(req)
 	if err != nil || script == "" {
 		return "", err
 	}
@@ -228,7 +248,7 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		return nil, err
 	}
 	if req.InfraControllerPath == "" || req.Registry == "" || req.HardwareShimBinary == "" {
-		return nil, fmt.Errorf("VM support builds require infra_controller_path, registry and an ARM64 hardware_shim_binary")
+		return nil, fmt.Errorf("VM support builds require infra_controller_path, registry and a hardware_shim_binary matching the service architecture")
 	}
 	if req.IncludePXE && (req.DPUImagePath == "" || req.PXEArtifactBaseImage == "") {
 		return nil, fmt.Errorf("PXE container publication requires dpu_image_path (generated qcow2) and pxe_artifact_base_image")
@@ -250,7 +270,7 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	cacheScript, err := c.stageImageCache(assets, req.ImageRegistry, req.Tag)
+	cacheScript, err := c.stageSupportImageCache(assets, req)
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +289,18 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		"NICO_LOCAL_DPU_OS_PATH":              req.DPUImagePath,
 		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":  req.PXEArtifactBaseImage,
 		"NICO_LOCAL_PXE_ARTIFACT_BUILD_IMAGE": req.Registry + "/nico-local-pxe-artifacts:" + req.Tag,
+	}
+	if req.SinglePlatform {
+		architecture := req.Architecture
+		if architecture == "" {
+			architecture = runtime.GOARCH
+		}
+		if architecture != "arm64" && architecture != "amd64" {
+			return nil, fmt.Errorf("unsupported VM support architecture %q", architecture)
+		}
+		env["NICO_SERVICE_ARCH"] = architecture
+		env["NICO_BMC_PLATFORM"] = "linux/" + architecture
+		env["NICO_SUPPORT_IMAGES_ONLY"] = "true"
 	}
 	example := path.Join(assets, "examples/nico-local")
 	script := fmt.Sprintf("test -x %s\n", shellQuote(req.HardwareShimBinary))

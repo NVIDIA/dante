@@ -15,6 +15,7 @@ import (
 // Config selects reusable images independently of a deployment's local registry.
 // Empty configuration preserves the task's original image behavior.
 type Config struct {
+	DPFCNISource             string               `yaml:"dpf_cni_source,omitempty" helptext:"OVS CNI provenance: empty inherits; vendor uses the original ARM image, public-v26.4.0 selects the pinned public source build for both architectures"`
 	ArtifactPublish          *bool                `yaml:"artifact_publish,omitempty" default:"" helptext:"Publish newly built vmctl artifacts; unset inherits the workflow, whose default is false"`
 	ArtifactPublishInherited *bool                `yaml:"-" json:"-" envconfig:"-" ignored:"true" default:"false"`
 	ArtifactTag              string               `yaml:"artifact_tag,omitempty" helptext:"Optional published bundle tag for read-only vmctl artifact lookup; empty inherits the workflow and then uses canonical input-addressed artifacts"`
@@ -97,6 +98,9 @@ var (
 // WithDefaults returns an independent merged configuration. Explicit task and
 // per-image fields take precedence over workflow defaults.
 func (c Config) WithDefaults(global Config) Config {
+	if c.DPFCNISource == "" {
+		c.DPFCNISource = global.DPFCNISource
+	}
 	if c.ArtifactTag == "" {
 		c.ArtifactTag = global.ArtifactTag
 	}
@@ -198,4 +202,16 @@ func (c Config) Resolve(key, defaultPath, defaultTag string) (string, error) {
 		return "", fmt.Errorf("image %q exceeds NVCR's org/team/image path depth; use a flat image name such as %s", key, key)
 	}
 	return r.Repository + "/" + r.Path + ":" + r.Tag, nil
+}
+
+// NativeDPFCNI selects the same source recipe for publication and consumers.
+func (c Config) NativeDPFCNI() (bool, error) {
+	switch c.DPFCNISource {
+	case "", "vendor":
+		return false, nil
+	case "public-v26.4.0":
+		return true, nil
+	default:
+		return false, fmt.Errorf("image_registry.dpf_cni_source must be vendor or public-v26.4.0, got %q", c.DPFCNISource)
+	}
 }

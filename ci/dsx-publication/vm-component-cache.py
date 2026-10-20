@@ -76,7 +76,7 @@ def go_fingerprint(directory, selectors, cache):
     return {"environment": {name: sha(value.encode()) for name, value in env.items()}, **cache[key]}
 
 
-def helper_go_fingerprints(source, cache):
+def helper_go_fingerprints(source, cache, architecture="arm64"):
     reference = source / "src/dante/pkg/dsx/nico_vm/assets/reference"
     manifest = json.loads((reference / "manifest.json").read_text())
     modules = {}
@@ -103,15 +103,16 @@ def helper_go_fingerprints(source, cache):
             raise ValueError("Required helper Go module identities are missing")
         # Only go env runs here: no dependency listing/build and no writes to
         # the selected checkout. Go may fetch the selected toolchain itself.
-        return {name: go_fingerprint(directory, ["GOOS=linux", "GOARCH=arm64",
+        return {name: go_fingerprint(directory, ["GOOS=linux", "GOARCH=" + architecture,
                                                  "CGO_ENABLED=" + ("0" if name == "." else "1"),
                                                  "GOFLAGS=-buildvcs=false"], cache)
                 for name, directory in sorted(modules.items())}
 
 
-def toolchain(source):
-    if command("uname", "-s") != "Linux" or command("uname", "-m") != "aarch64":
-        raise ValueError("VM component reuse requires the Linux ARM64 publication host")
+def toolchain(source, architecture="arm64"):
+    actual = {"aarch64":"arm64", "arm64":"arm64", "x86_64":"amd64", "amd64":"amd64"}.get(command("uname", "-m"))
+    if command("uname", "-s") != "Linux" or actual != architecture:
+        raise ValueError("VM component reuse requires the matching native Linux publication host")
     result = {}
     for name, args in (("packer", ("version",)), ("qemu-img", ("--version",)),
                        ("qemu-system-aarch64", ("--version",)), ("aarch64-linux-gnu-gcc", ("--version",))):
@@ -126,13 +127,19 @@ def toolchain(source):
         versions = re.findall(r"(?m)^toolchain (go[0-9.]+)$", (directory / "go.mod").read_text())
         if len(versions) != 1:
             raise ValueError("VM component requires explicit source Go toolchain pins")
-        selectors = ["GOTOOLCHAIN=" + versions[0], "CGO_ENABLED=1", "GOOS=linux", "GOARCH=arm64"] if name == "vm" else []
+        selectors = ["GOTOOLCHAIN=" + versions[0], "CGO_ENABLED=1", "GOOS=linux", "GOARCH=" + architecture] if name == "vm" else []
         result["go"][name] = go_fingerprint(directory, selectors, go_cache)
-    result["helper_go"] = helper_go_fingerprints(source, go_cache)
+    result["helper_go"] = helper_go_fingerprints(source, go_cache, architecture)
+    if architecture == "amd64":
+        result["helper_go_arm64"] = helper_go_fingerprints(source, go_cache, "arm64")
+        for name in ("qemu-system-x86_64", "x86_64-linux-gnu-gcc"):
+            path = Path(shutil.which(name) or name).resolve(strict=True)
+            result[name] = {"version": command(str(path), "--version"), "sha256": R.VMCTL.file_digest(path)}
     libc = Path(command("aarch64-linux-gnu-gcc", "-print-file-name=libc.so.6"))
     result["target_libc"] = R.VMCTL.file_digest(libc.resolve(strict=True))
-    result["firmware"] = {name: R.VMCTL.file_digest(Path(name)) for name in
-                          ("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", "/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd")}
+    firmware = ["/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", "/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd"]
+    if architecture == "amd64": firmware.append("/usr/share/ovmf/OVMF.fd")
+    result["firmware"] = {name: R.VMCTL.file_digest(Path(name)) for name in firmware}
     # No caller-provided Packer variables are part of this closed publication
     # profile. Reject overrides rather than silently omit a relevant input.
     if any(name.startswith("PKR_VAR_") for name in os.environ):
@@ -140,7 +147,7 @@ def toolchain(source):
     if os.environ.get("DANTE_VM_HELPER_CGO", "0") != "0":
         raise ValueError("Whole VM component reuse requires the standard CGO-disabled helper profile")
     result["selectors"] = {name: os.environ.get(name, "") for name in
-                           ("GOARM64", "GOEXPERIMENT", "DPU_CC", "DANTE_VM_HELPER_CGO")}
+                           ("GOARM64", "GOAMD64", "GOEXPERIMENT", "DPU_CC", "DANTE_VM_HELPER_CGO")}
     if result["selectors"]["DPU_CC"] not in ("", "aarch64-linux-gnu-gcc"):
         raise ValueError("Whole VM component reuse requires the standard ARM64 backend compiler")
     return result
@@ -160,11 +167,14 @@ def checksum_body(url):
     return value
 
 
-def cloud_inputs(source):
+def cloud_inputs(source, architecture="arm64", snapshot=None):
     result = {}
     root = source / "src/dante/pkg/dsx/nico_vm/assets/reference/library/roots"
-    for version in ("24.04", "26.04"):
-        text = (root / f"ubuntu-{version}-arm64/build/Image.pkr.hcl").read_text()
+    versions = ("24.04", "26.04") if architecture == "arm64" else ("26.04",)
+    if snapshot is not None and (not isinstance(snapshot, dict) or set(snapshot) != set(versions)):
+        raise ValueError("Saved VM cloud inputs do not match the selected recipes")
+    for version in versions:
+        text = (root / f"ubuntu-{version}-{architecture}/build/Image.pkr.hcl").read_text()
         values = {}
         for name in ("ubuntu_image_url", "ubuntu_image_checksum"):
             matches = re.findall(r'variable\s+"' + name + r'"\s*\{[^}]*?default\s*=\s*"([^"\n]+)"', text)
@@ -174,6 +184,15 @@ def cloud_inputs(source):
         checksum = values["ubuntu_image_checksum"]
         if not checksum.startswith("file:"):
             raise ValueError("Cloud recipe must use its reviewed checksum manifest")
+        if snapshot is not None:
+            entry = snapshot[version]
+            if (not isinstance(entry, dict) or set(entry) != set(values) | {"manifest_sha256", "image_sha256"}
+                    or any(entry.get(name) != value for name, value in values.items())
+                    or any(not isinstance(entry.get(name), str) or not re.fullmatch(r"[0-9a-f]{64}", entry[name])
+                           for name in ("manifest_sha256", "image_sha256"))):
+                raise ValueError("Saved VM cloud inputs are malformed or differ from the selected recipes")
+            result[version] = copy.deepcopy(entry)
+            continue
         body = checksum_body(checksum[5:])
         filename = urllib.parse.urlsplit(values["ubuntu_image_url"]).path.rsplit("/", 1)[-1]
         matches = re.findall(rb"(?m)^([0-9a-fA-F]{64})\s+\*?" + re.escape(filename.encode()) + rb"\s*$", body)
@@ -183,7 +202,7 @@ def cloud_inputs(source):
     return result
 
 
-def input_identity(source, root, repository, tag):
+def input_identity(source, root, repository, tag, cloud_snapshot=None):
     source, root = Path(source).resolve(), Path(root).resolve()
     R.VMCTL.validate(repository, tag)
     metadata = json.loads((root / "reports/source.json").read_text())
@@ -195,13 +214,25 @@ def input_identity(source, root, repository, tag):
     config = yaml.safe_load((root / "bundle.yaml").read_text())
     tasks = config["tasks"]
     image = tasks["build-nico-vm-images"]
+    architecture = image.get("architecture", "arm64")
+    R.vm_image_names(architecture)
     if (image.get("image_builder") != "native" or not re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", image.get("native_builder_image", ""))
             or config["workflows"]["build-bundle"] != ["build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"]):
         raise ValueError("VM component reuse requires the canonical native publication profile")
     revision = image["image_tag"]
     profile = P.published_profile(root, repository, tag, revision)
+    selected_entries = {entry["key"]: entry for entry in profile["images"]}
+    if len(selected_entries) != len(profile["images"]):
+        raise ValueError("VM component container profile has duplicate input keys")
+    if architecture == "amd64":
+        guest_profile = P.published_profile(root, repository, tag, revision, os.environ["DSX_ARM_IMAGES_REPORT"])
+        for key in ("nico-dpf-build-artifacts", "nico-dpf-ovs-cni"):
+            entries = [entry for entry in guest_profile["images"] if entry.get("key") == key]
+            if len(entries) != 1:
+                raise ValueError("AMD64 VM component requires one verified ARM guest input: " + key)
+            selected_entries[key] = entries[0]
     bindings = []
-    for entry in profile["images"]:
+    for entry in selected_entries.values():
         R.tagged(entry["canonical_reference"], repository)
         if not R.DIGEST.fullmatch(entry.get("digest", "")):
             raise ValueError("VM component container input lacks an immutable digest")
@@ -223,27 +254,28 @@ def input_identity(source, root, repository, tag):
                               if path.suffix in (".py", ".sh", ".json") and path.is_file()},
             "source": nico_source, "tasks": normalized, "registry": registry,
             "vmctl_binary": R.VMCTL.file_digest(root / "bin/vm"),
-            "catalog": R.VM_IMAGES, "containers": sorted(bindings, key=lambda entry: entry["key"]),
-            "toolchain": toolchain(source), "cloud": cloud_inputs(source)}
+            "host_architecture": architecture, "catalog": R.vm_image_names(architecture), "containers": sorted(bindings, key=lambda entry: entry["key"]),
+            "toolchain": toolchain(source, architecture), "cloud": cloud_inputs(source, architecture, cloud_snapshot)}
 
 
 def validate_report(report):
     if report.get("complete") is not True or report.get("version") != 1:
         raise ValueError("VM component report is incomplete or unsupported")
     B.validate_vm_catalog(dict(report, tag=report["bundle_tag"], vm_profile={key: report[key] for key in
-                            ("nico_source_revision", "runtime_image_registry")}))
+                            ("nico_source_revision", "runtime_image_registry")}, host_architecture=report.get("host_architecture", "arm64")))
 
 
 def canonical_report(report):
     validate_report(report)
     result = {key: copy.deepcopy(report[key]) for key in ("publisher_commit", "repository", "nico_source_revision")}
+    result["host_architecture"] = report.get("host_architecture", "arm64")
     result["vm_images"] = [{**{key: entry[key] for key in
                               ("name", "image", "digest", "vm_hash", "architecture", "build_input", "input_key", "cache_digest")},
                              "reference": pinned(entry["reference"], entry["digest"]),
                              "cache_reference": pinned(entry["cache_reference"], entry["cache_digest"])} for entry in report["vm_images"]]
     result["vm_image_cache"] = [{**{key: entry[key] for key in
                                    ("name", "input_key", "vm_hash", "build_input", "digest", "canonical_reference")},
-                                  "reference": entry["canonical_reference"]} for entry in report["vm_image_cache"]]
+                                  "reference": entry["canonical_reference"], "architecture": entry.get("architecture", "arm64")} for entry in report["vm_image_cache"]]
     for entry in result["vm_image_cache"]:
         if (entry["canonical_reference"] != result["repository"] + "/vmctl-images:inputs-" + entry["input_key"]
                 or entry["input_key"] != R.VMCTL.key_hex(entry["build_input"]["hash"])
@@ -273,10 +305,10 @@ def project(canonical, tag):
         entry["reference"] = repository + "/vmctl-images:" + R.TAGS.image_tag("inputs-" + entry["input_key"], tag)
         caches[entry["input_key"]] = entry
     for entry in result["vm_images"]:
-        entry["reference"] = repository + "/nico-vm-" + entry["name"] + ":" + R.TAGS.image_tag("v1", tag)
+        entry["reference"] = R.image_destination(repository, entry["name"], tag, result.get("host_architecture", "arm64"))
         entry["cache_reference"] = caches[entry["input_key"]]["reference"]
     refs = {entry["key"]: entry["canonical_reference"] for entry in result["vm_runtime"] if entry["kind"] == "container"}
-    runtime, selections = R.runtime_inventory(refs, repository, tag)
+    runtime, selections = R.runtime_inventory(refs, repository, tag, result.get("host_architecture", "arm64"))
     by_key = {entry["key"]: entry for entry in runtime}
     for entry in result["vm_runtime"]:
         if entry["kind"] == "container":
@@ -344,11 +376,15 @@ class Registry(R.Registry):
             if [(layer.get("mediaType"), layer.get("digest")) for layer in manifest.get("layers", [])] != [(R.MEDIA_TYPE, "sha256:" + entry["input_key"])]:
                 raise ValueError("Cached VM runtime payload no longer matches its canonical content")
         elif entry.get("kind") == "container":
-            self.verify_arm64(reference.split("@", 1)[0] + ":unused", digest)
+            self.verify_platform(reference.split("@", 1)[0] + ":unused", digest, entry["platform"].removeprefix("linux/"))
         else:
             config = self.blob_json(reference, manifest.get("config", {}), 1024 * 1024)
             labels = config.get("config", {}).get("Labels", {})
-            if (config.get("architecture") != "arm64" or config.get("os") != "linux"
+            # vmctl disk configs retain machine names; publication reports use
+            # OCI architecture names. Runnable container checks remain strict.
+            architecture = config.get("architecture")
+            architecture = {"aarch64": "arm64", "x86_64": "amd64"}.get(architecture, architecture)
+            if (architecture != entry.get("architecture", "arm64") or config.get("os") != "linux"
                     or labels.get("io.vm.image.schema") != "vm.image/registry/v3"
                     or labels.get("io.vm.image.hash") != entry["vm_hash"]
                     or json.loads(labels.get("io.vm.image.build-input", "null")) != entry["build_input"]):
@@ -372,17 +408,31 @@ def cache_value(inputs, report):
 
 def run(action, source, root, repository, tag, authfile):
     root = Path(root).resolve()
-    inputs = input_identity(source, root, repository, tag)
+    state = root / "reports/vm-component-inputs.json"
+    saved = None
+    if action == "store":
+        try:
+            saved = json.loads(state.read_text())
+        except (OSError, ValueError) as error:
+            raise ValueError("Saved VM component inputs are missing or malformed") from error
+        if not isinstance(saved, dict) or not isinstance(saved.get("cloud"), dict) or not saved["cloud"]:
+            raise ValueError("Saved VM component inputs are missing or malformed")
+        # Release URLs may advance during a long build. Revalidate every stable
+        # input, then require cache_value to prove the saved cloud snapshot was
+        # actually consumed by the published disks.
+        inputs = input_identity(source, root, repository, tag, cloud_snapshot=saved["cloud"])
+    else:
+        inputs = input_identity(source, root, repository, tag)
     key = sha(encoded(inputs))
     reference = repository + "/dsx-vm-component:inputs-" + key
     registry = Registry(authfile)
-    state = root / "reports/vm-component-inputs.json"
     if action == "store":
-        if json.loads(state.read_text()) != inputs:
+        if saved != inputs:
             raise ValueError("VM component inputs changed while the build was running")
         report = json.loads((root / "reports/vm-images.json").read_text())
         if (report.get("publisher_commit") != inputs["publisher_commit"] or report.get("repository") != repository
-                or report.get("bundle_tag") != tag or report.get("nico_source_revision") != inputs["source"]["revision"]):
+                or report.get("bundle_tag") != tag or report.get("nico_source_revision") != inputs["source"]["revision"]
+                or report.get("host_architecture", "arm64") != inputs.get("host_architecture", "arm64")):
             raise ValueError("VM component report belongs to different source inputs")
         registry.store(reference, cache_value(inputs, report))
         return 0
@@ -396,7 +446,8 @@ def run(action, source, root, repository, tag, authfile):
         raise ValueError("VM component cache has different or malformed input provenance")
     canonical = cached["component"]
     if (canonical.get("publisher_commit") != inputs["publisher_commit"] or canonical.get("repository") != repository
-            or canonical.get("nico_source_revision") != inputs["source"]["revision"]):
+            or canonical.get("nico_source_revision") != inputs["source"]["revision"]
+            or canonical.get("host_architecture", "arm64") != inputs.get("host_architecture", "arm64")):
         raise ValueError("Cached VM component belongs to different publisher inputs")
     report = project(canonical, tag)
     if cache_value(inputs, report)["component"] != canonical:

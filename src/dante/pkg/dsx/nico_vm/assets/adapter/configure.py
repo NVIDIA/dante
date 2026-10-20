@@ -130,7 +130,7 @@ variable "vm_cpu_model" {
             if count != 1 or re.search(r'variable\s+"' + variable + '"', text):
                 raise ValueError("VM image accelerator recipe contract changed: " + str(recipe))
         recipe.write_text(text + variables)
-    recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64")]
+    recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64", "ubuntu-26.04-amd64")]
     recipes += ["library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"]
     for directory in recipes:
         recipe = source / directory / "Image.pkr.hcl"
@@ -346,6 +346,9 @@ def configure_tor_ports(source, stack):
 
 def prepare(runtime, snapshot, config):
     ipaddress.IPv4Network(config["pod_cidr"], strict=True)
+    # Both BMC roles run on the host CPU; only the DPU OS remains ARM64.
+    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.
+    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]
     if (runtime / "config.json").exists():
         if json.loads((runtime / "config.json").read_text()) != config or (runtime / "snapshot").read_text() != str(snapshot):
             raise ValueError("DPF inputs changed; destroy the existing DPF VM workspace before preparing the new snapshot/configuration")
@@ -391,7 +394,7 @@ def prepare(runtime, snapshot, config):
     for number in range(1, 4):
         for role in ("host", "dpu"):
             vm = stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]
-            bmc_arch = vm["image"]["build"]["args"]["nico_bmc_arch"]
+            bmc_arch = arch
             vm["image"] = {"tag": "nico-local/bmc-" + bmc_arch,
                            "build": {"path": str(shared_bmc), "args": {
                                "nico_bmc_arch": bmc_arch,
@@ -408,8 +411,6 @@ def prepare(runtime, snapshot, config):
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     native_spec = runtime / "native-doca-spec.json"
     native_spec.write_text(json.dumps(yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"]))
-    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.
-    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]
     registry, repository = config["registry"].split("/", 1)
     bfb_service = yaml.safe_load((lab/"k8s/dpf-bfb-registry-service.yaml").read_text())
     bfb_ports = [port["nodePort"] for port in bfb_service["spec"]["ports"] if port["name"] == "http"]

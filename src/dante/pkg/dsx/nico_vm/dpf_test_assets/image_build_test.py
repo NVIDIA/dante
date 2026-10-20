@@ -120,6 +120,36 @@ with open(os.environ['TEST_ROOT'] + '/commands.jsonl', 'a') as stream:
                     self.assertNotIn("--no-cache", call["args"])
 
 
+class SharedDPUTests(unittest.TestCase):
+    def test_amd_build_pulls_arm_disks_and_removes_only_their_recipes(self):
+        shared = module("shared-dpu-images")
+        images = {name: "nvcr.io/org/team/nico-vm-" + name + "@sha256:" + "a" * 64 for name in shared.TAGS}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "examples/nico-local-dpf/vm.yaml"
+            path.parent.mkdir(parents=True)
+            original = {"vms": {name: {"image": {"tag": tag, "build": "recipe"}}
+                                for name, tag in dict(shared.TAGS, host="nico-local-dpf/host").items()}}
+            path.write_text(yaml.safe_dump(original))
+            calls = []
+            def run(command, **kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps({
+                    "arch": "aarch64", "manifest_digest": "sha256:" + "a" * 64}))
+            with mock.patch.dict(os.environ, NICO_LOCAL_IMAGE_ARCH="amd64", VM_BIN="vm", VM_STATE_DIR="state"):
+                shared.restore(root, images, run)
+                prepared = yaml.safe_load(path.read_text())
+                for name, tag in shared.TAGS.items():
+                    self.assertEqual(prepared["vms"][name]["image"], tag)
+                self.assertEqual(prepared["vms"]["host"], original["vms"]["host"])
+                self.assertEqual(len(calls), 4)
+                self.assertTrue(all(command[3:5] in (["image", "pull"], ["image", "inspect"]) for command in calls))
+                wrong = lambda *args, **kwargs: subprocess.CompletedProcess([], 0, stdout=json.dumps({
+                    "arch": "x86_64", "manifest_digest": "sha256:" + "a" * 64}))
+                with self.assertRaisesRegex(ValueError, "verified ARM64"):
+                    shared.restore(root, images, wrong)
+
+
 class RestoreTests(unittest.TestCase):
     def setUp(self):
         self.restore = module("restore-vm-images")
@@ -127,11 +157,34 @@ class RestoreTests(unittest.TestCase):
 
     def test_selection_requires_complete_immutable_native_catalog(self):
         self.assertEqual(self.restore.selection(json.dumps(self.images), "arm64"), self.images)
+        amd_images = dict(self.images)
+        amd_images["bmc-amd64"] = amd_images.pop("bmc-arm64")
+        self.assertEqual(self.restore.selection(json.dumps(amd_images), "amd64"), amd_images)
         for changed, architecture in [(self.images, "amd64"), ({}, "arm64"),
                 ({**self.images, "fabric":"nvcr.io/org/team/fabric:bundle"}, "arm64"),
                 ({**self.images, "unknown":self.images["fabric"]}, "arm64")]:
             with self.subTest(images=changed, architecture=architecture), self.assertRaises(ValueError):
                 self.restore.selection(json.dumps(changed), architecture)
+
+    def test_amd_restore_requires_native_hosts_and_arm_dpus(self):
+        tags = self.restore.tags_for("amd64")
+        images = {name: "nvcr.io/org/team/nico-vm-" + name + "@sha256:" + "a" * 64 for name in tags}
+        stack = {"version": "0.6", "name": "nico-local-dpf", "vms": {
+            name: {"image": {"tag": tag, "build": {"path": "/recipe"}}} for name, tag in tags.items()}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            example = root / "examples/nico-local-dpf"
+            example.mkdir(parents=True)
+            (root / "inputs").mkdir()
+            (example / "vm.yaml").write_text(yaml.safe_dump(stack))
+            catalog = [{"tag": tag, "arch": "aarch64" if name.startswith("dpu-") else "x86_64",
+                        "managed": True, "current": True} for name, tag in tags.items()]
+            with mock.patch.dict(os.environ, {"VM_BIN": "vm", "VM_STATE_DIR": "state"}), \
+                 mock.patch.object(self.restore.subprocess, "run") as run, \
+                 mock.patch.object(self.restore.subprocess, "check_output", return_value=json.dumps(catalog)):
+                self.restore.restore(root, root, images, "amd64")
+            self.assertEqual(sum(call.args[0][3:5] == ["image", "pull"] for call in run.call_args_list), 6)
+            self.assertFalse(any(call.args[0][3:5] == ["image", "build"] for call in run.call_args_list))
 
     def test_restore_keeps_devices_and_firmware_but_never_builds_disks(self):
         stack = {"version":"0.6", "name":"nico-local-dpf", "devices":{"mlx5":{"build":"/device"}},

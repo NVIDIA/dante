@@ -36,7 +36,11 @@ if dante_dpf_restore_cni "$output"; then
 else
   status=$?
   [[ $status == 3 ]] || exit "$status"
-  dante_dpf_export_stock_cni "$output"
+  if [[ -n ${DANTE_DPF_CNI_ARCH:-} ]]; then
+    bash "$DANTE_DPF_SOURCE/dante/build-native-cni.sh" "$output"
+  else
+    dante_dpf_export_stock_cni "$output"
+  fi
   dante_dpf_publish_cni "$output"
 fi
 printf 'Validated DPF CNI artifacts: %s\n' "$output"

@@ -9,6 +9,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tarfile
 
@@ -32,6 +33,25 @@ PAYLOAD_FILES = {
     *("cni/" + name for name in ("cni-image.id", "cni-image.ref", "cni-image.tar.gz")),
 }
 MEDIA_TYPE = "application/vnd.nvidia.dante.vm-runtime.v1.tar+gzip"
+
+
+def vm_image_names(architecture="arm64"):
+    if architecture not in ("amd64", "arm64"):
+        raise ValueError("VM host architecture must be amd64 or arm64")
+    names = dict(VM_IMAGES)
+    if architecture == "amd64":
+        names.pop("bmc-arm64")
+        names["bmc-amd64"] = "nico-local/bmc-x86_64"
+    return names
+
+
+def image_architecture(name, host_architecture="arm64"):
+    return "arm64" if name in ("dpu-os", "dpu-target") else host_architecture
+
+
+def image_destination(repository, name, tag, host_architecture="arm64"):
+    vm_image_names(host_architecture)
+    return repository + "/nico-vm-" + name + ":" + TAGS.image_tag("v2-" + host_architecture, tag)
 
 
 def write_json(path, value):
@@ -60,7 +80,7 @@ def inspect_vm(binary, state, reference):
 
 def verify_vm(metadata, image):
     if (metadata.get("manifest_digest") != image["digest"] or metadata.get("vm_hash") != image["vm_hash"]
-            or metadata.get("arch") not in ("arm64", "aarch64")
+            or {"arm64":"arm64", "aarch64":"arm64", "amd64":"amd64", "x86_64":"amd64"}.get(metadata.get("arch")) != image.get("architecture", "arm64")
             or metadata.get("build_input") != image.get("build_input")):
         raise ValueError("Published VM disk differs from its verified build identity")
 
@@ -74,11 +94,14 @@ class Registry(VMCTL.Registry):
         return json.loads(raw)
 
     def verify_arm64(self, reference, digest):
+        return self.verify_platform(reference, digest, "arm64")
+
+    def verify_platform(self, reference, digest, architecture):
         config = json.loads(VMCTL.RETRY.run(["skopeo", "inspect", "--authfile", self.authfile,
-                            "--override-os", "linux", "--override-arch", "arm64", "--config",
+                            "--override-os", "linux", "--override-arch", architecture, "--config",
                             "docker://" + pinned(reference, digest)], capture_output=True, check=True).stdout)
-        if config.get("os") != "linux" or config.get("architecture") != "arm64":
-            raise ValueError("VM runtime container must contain linux/arm64 output")
+        if config.get("os") != "linux" or config.get("architecture") != architecture:
+            raise ValueError("VM runtime container does not match its declared platform")
 
     def publish_payload(self, reference, archive):
         content_digest = "sha256:" + VMCTL.file_digest(archive)
@@ -97,19 +120,21 @@ class Registry(VMCTL.Registry):
 
 
 def vm_inventory(report, config, repository, tag):
+    architecture = config["tasks"].get("build-nico-vm-images", {}).get("architecture", "arm64")
+    names = vm_image_names(architecture)
     expected = config["tasks"]["publish-nico-vm-images"]["images"]
     wanted = {item["image"]: item["destination"] for item in expected}
-    if len(expected) != 6 or set(wanted) != set(VM_IMAGES.values()):
+    if len(expected) != 6 or set(wanted) != set(names.values()):
         raise ValueError("VM publication config must select all six exact local image names")
     images = report.get("vm_images", [])
     if len(images) != 6 or {image.get("image") for image in images} != set(wanted):
         raise ValueError("VM publication report must contain all six image outputs")
     by_image = {image["image"]: image for image in images}
     result = []
-    for name, local in VM_IMAGES.items():
+    for name, local in names.items():
         image = by_image[local]
-        destination = repository + "/nico-vm-" + name + ":" + TAGS.image_tag("v1", tag)
-        if (image.get("reference") != destination or wanted[local] != destination or image.get("architecture") != "arm64"
+        destination = image_destination(repository, name, tag, architecture)
+        if (image.get("reference") != destination or wanted[local] != destination or image.get("architecture") != image_architecture(name, architecture)
                 or not DIGEST.fullmatch(image.get("vm_hash", "")) or not DIGEST.fullmatch(image.get("digest", ""))
                 or not DIGEST.fullmatch((image.get("build_input") or {}).get("hash", ""))):
             raise ValueError("VM publication output does not match the selected catalog and bundle")
@@ -124,9 +149,10 @@ def cache_inventory(local_images, images, repository, tag):
         if not image.get("current") or not image.get("build_input"):
             continue
         key = VMCTL.key_hex(image["build_input"]["hash"])
-        if image.get("arch") not in ("aarch64", "arm64") or not DIGEST.fullmatch(image.get("hash", "")):
+        if image.get("arch") not in ("aarch64", "arm64", "x86_64", "amd64") or not DIGEST.fullmatch(image.get("hash", "")):
             raise ValueError("Unexpected architecture or identity in the VM build cache")
         entry = {"name": image["tag"], "input_key": key, "vm_hash": image["hash"],
+                 "architecture": {"aarch64":"arm64", "arm64":"arm64", "x86_64":"amd64", "amd64":"amd64"}[image["arch"]],
                  "build_input": image["build_input"], "canonical_reference": repository + "/vmctl-images:inputs-" + key,
                  "reference": repository + "/vmctl-images:" + TAGS.image_tag("inputs-" + key, tag)}
         if key in entries and entries[key]["vm_hash"] != entry["vm_hash"]:
@@ -137,7 +163,8 @@ def cache_inventory(local_images, images, repository, tag):
     return sorted(entries.values(), key=lambda entry: entry["input_key"])
 
 
-def runtime_inventory(refs, repository, tag):
+def runtime_inventory(refs, repository, tag, architecture="arm64"):
+    vm_image_names(architecture)
     if set(refs or {}) != set(RUNTIME_INPUTS):
         raise ValueError("Runtime build must report both PXE outputs and the CNI image")
     result, selections = [], {}
@@ -150,7 +177,7 @@ def runtime_inventory(refs, repository, tag):
         raw, input_key = match.groups()
         raw_alias = TAGS.image_tag(raw, tag, limit=128 - 7 - width)
         selections[key] = {"repository": repository, "path": path.removeprefix(repository + "/"), "tag": raw_alias}
-        result.append({"key": key, "kind": "container", "platform": "linux/arm64", "input_key": input_key,
+        result.append({"key": key, "kind": "container", "platform": "linux/" + ("arm64" if key == "nico-dpf-ovs-cni" else architecture), "input_key": input_key,
                        "canonical_reference": reference, "reference": path + ":" + raw_alias + "-inputs" + input_key,
                        "publication_reference": path + ":" + TAGS.image_tag(original, tag)})
     return result, selections
@@ -223,7 +250,20 @@ def package_payload(sources, metadata, directory):
     return archive, files
 
 
-def canonical_payload_metadata(source, revision, images, runtime):
+def verify_payload_architecture(sources, architecture):
+    """Check executable contents before assigning the runtime's host platform."""
+    vm_image_names(architecture)
+    host = {name for name in PAYLOAD_FILES if name.startswith("bin/")} | {"boot-artifacts/nico-local-tftpd"}
+    guest = {"boot-artifacts/firmware-installer", "boot-artifacts/host-firmware-installer"}
+    for name in sorted(host | guest):
+        expected = 183 if name in guest or architecture == "arm64" else 62
+        with sources[name].open("rb") as stream:
+            header = stream.read(20)
+        if len(header) != 20 or header[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", header, 18)[0] != expected:
+            raise ValueError("Runtime executable has the wrong host or DPU architecture: " + name)
+
+
+def canonical_payload_metadata(source, revision, images, runtime, architecture="arm64"):
     """Portable bytes describe immutable inputs, independently of bundle tags."""
     disks = []
     for entry in images:
@@ -232,7 +272,7 @@ def canonical_payload_metadata(source, revision, images, runtime):
                         "cache_reference": pinned(entry["cache_reference"], entry["cache_digest"])})
     containers = [{key: entry[key] for key in ("key", "kind", "platform", "input_key")}
                   | {"reference": pinned(entry["canonical_reference"], entry["digest"])} for entry in runtime]
-    return {"schema_version": 2, "publisher_commit": source["publisher_commit"], "nico_source_revision": revision,
+    return {"schema_version": 3, "host_architecture": architecture, "publisher_commit": source["publisher_commit"], "nico_source_revision": revision,
             "vm_images": disks, "vm_runtime": containers}
 
 
@@ -250,13 +290,15 @@ def publish(root, repository, tag, authfile):
             or report.get("nico_source_revision") != config["tasks"]["build-nico-vm-images"]["image_tag"]
             or not re.fullmatch(r"[0-9a-f]{40}", report.get("nico_source_revision", ""))):
         raise ValueError("VM runtime publication requires a completed build for this exact source and bundle")
+    architecture = config["tasks"]["build-nico-vm-images"].get("architecture", "arm64")
     images = vm_inventory(report, config, repository, tag)
     runtime_report = report.get("runtime", {})
     if runtime_report.get("complete") is not True:
         raise ValueError("VM runtime build is incomplete")
-    runtime_entries, selections = runtime_inventory(runtime_report.get("cache_images"), repository, tag)
+    runtime_entries, selections = runtime_inventory(runtime_report.get("cache_images"), repository, tag, architecture)
     runtime, cache = owned_runtime(runtime_report["working_directory"], runtime_report["receipt_path"], root)
     sources = payload_sources(runtime, cache)
+    verify_payload_architecture(sources, architecture)
     binary, state = root / "bin/vm", Path(report["image_state_directory"])
     if not state.is_absolute() or state.is_symlink() or not state.resolve().is_relative_to(root):
         raise ValueError("VM state must belong to this publication workspace")
@@ -281,22 +323,25 @@ def publish(root, repository, tag, authfile):
         digest = registry.resolve(entry["canonical_reference"])
         if not digest:
             raise ValueError("VM builder did not publish a required runtime container")
-        registry.verify_arm64(entry["canonical_reference"], digest)
+        if entry["platform"] == "linux/arm64":
+            registry.verify_arm64(entry["canonical_reference"], digest)
+        else:
+            registry.verify_platform(entry["canonical_reference"], digest, "amd64")
         result = registry.alias(dict(entry, expected_digest=digest))
         if entry["publication_reference"] != entry["reference"]:
             registry.alias(dict(entry, reference=entry["publication_reference"], expected_digest=result["digest"]))
         entry.update(result)
-    metadata = canonical_payload_metadata(source, report["nico_source_revision"], images, runtime_entries)
+    metadata = canonical_payload_metadata(source, report["nico_source_revision"], images, runtime_entries, architecture)
     archive, files = package_payload(sources, metadata, root / "build/runtime-payload")
     content_key = VMCTL.file_digest(archive)
     canonical = repository + "/nico-vm-runtime:inputs-" + content_key
     reference = repository + "/nico-vm-runtime:" + TAGS.image_tag("inputs-" + content_key, tag)
     payload_digest = registry.publish_payload(canonical, archive)
     registry.alias({"canonical_reference": canonical, "reference": reference, "expected_digest": payload_digest})
-    runtime_entries.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/arm64", "reference": reference,
+    runtime_entries.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/" + architecture, "reference": reference,
                             "canonical_reference": canonical, "input_key": content_key,
                             "digest": payload_digest, "files": files})
-    result = {"version": 1, "complete": True, "publisher_commit": source["publisher_commit"], "repository": repository,
+    result = {"version": 1, "complete": True, "host_architecture": architecture, "publisher_commit": source["publisher_commit"], "repository": repository,
               "bundle_tag": tag, "nico_source_revision": report["nico_source_revision"], "runtime_image_registry": selections,
               "vm_images": images, "vm_runtime": runtime_entries, "vm_image_cache": cache_entries}
     write_json(root / "reports/vm-images.json", result)

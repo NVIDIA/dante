@@ -19,9 +19,17 @@ import yaml
 _spec = importlib.util.spec_from_file_location("bundle_artifacts", Path(__file__).with_name("vmctl-artifacts.py"))
 artifacts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(artifacts)
+_private_spec = importlib.util.spec_from_file_location("bundle_private_images", Path(__file__).with_name("private-images.py"))
+PRIVATE = importlib.util.module_from_spec(_private_spec)
+_private_spec.loader.exec_module(PRIVATE)
 TAGS = artifacts.TAGS
 IMAGE_TAG = TAGS.IMAGE_TAG
 MAX_WORKERS = 4
+# The native AMD64 recipes adapt all five services; ARM64 adapts only the
+# forge pair. Only tags with a recipe suffix need special alias handling.
+DPF_SERVICE_KEYS = {"nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server",
+                    "nico-dpf-carbide-fmds", "nico-dpf-otelcol-contrib",
+                    "nico-dpf-transceiver-exporter"}
 
 
 def suffixed_reference(reference, bundle_tag):
@@ -116,22 +124,35 @@ def prepare(root, workflow, bundle_tag):
     # artifacts before building misses. Only the deployment plan selects aliases.
     validate(root, workflow, bundle_tag)
     plan = inventory(root, workflow, bundle_tag, "bundle-image-inventory.json", planned=True)
+    native_path = root / "reports/multiarch-image-plan.json"
+    native = json.loads(native_path.read_text()) if native_path.exists() else None
+    if native:
+        for field in ("publisher_commit", "repository", "bundle_tag", "workflow"):
+            if native.get(field) != plan[field]:
+                raise ValueError("Native image preparation belongs to different bundle inputs")
+        if len(native["profiles"]) != len(plan["profiles"]):
+            raise ValueError("Native image preparation changed the selected profiles")
     original = yaml.safe_load((root / "dante.yaml").read_text())
     selected = original["workflows"][workflow]
     if len(selected) != len(plan["profiles"]):
         raise ValueError("Publisher inventory profile count differs from the selected workflow")
     steps = []
-    for entry, profile in zip(selected, plan["profiles"]):
+    for index, (entry, profile) in enumerate(zip(selected, plan["profiles"])):
         step = {"name": entry} if isinstance(entry, str) else copy.deepcopy(entry)
         work_dir = step.get("config", {}).get("work_dir", original["tasks"]["publish-dsx-images"].get("work_dir", ""))
         profile["name"] = Path(work_dir).name if work_dir else profile["id"]
         registry = step.setdefault("config", {}).setdefault("image_registry", {})
         overrides = registry.setdefault("images", {})
         for image in profile["images"]:
+            if native:
+                identity = native["profiles"][index]["images"].get(image["key"])
+                if not identity:
+                    raise ValueError("Native image preparation is missing an image identity")
+                image["multiarch"] = copy.deepcopy(identity)
             prefix, tag = image["source_reference"].rsplit(":", 1)
             selected_tag = TAGS.image_tag(tag, bundle_tag)
             adapted = re.fullmatch(r"(.+)-dpf-([0-9a-f]{64})", tag)
-            if adapted and image["key"] in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server"):
+            if adapted and image["key"] in DPF_SERVICE_KEYS:
                 selected_tag = TAGS.image_tag(adapted[1], bundle_tag, limit=52)
                 publication = prefix + ":" + selected_tag + "-dpf-" + adapted[2]
             elif image["key"] == "nico-dpf-ovs-cni" and (cni := re.fullmatch(r"(.+)-inputs([0-9a-f]{64})", tag)):
@@ -146,6 +167,8 @@ def prepare(root, workflow, bundle_tag):
         # Export the exact raw alias selections used by Dante, including adapted
         # service tags whose content identity is appended by the resolver.
         profile["image_registry"] = {"repository": plan["repository"], "images": copy.deepcopy(overrides)}
+        if native:
+            profile["image_registry"]["dpf_cni_source"] = "public-v26.4.0"
         steps.append(step)
     verification = copy.deepcopy(original)
     verification["workflows"][workflow] = steps
@@ -164,7 +187,8 @@ def prepare(root, workflow, bundle_tag):
         wanted = {(image["key"], image.get("platform", ""), image["publication_reference"]) for image in expected["images"]}
         found = {(image["key"], image.get("platform", ""), image["reference"]) for image in actual["images"]}
         if wanted != found:
-            raise ValueError("Publisher resolved unexpected bundle image versions; update bundle preparation for this source")
+            raise ValueError("Publisher resolved unexpected bundle image versions; "
+                             f"missing={sorted(wanted - found)!r}; unexpected={sorted(found - wanted)!r}")
     plan["images"] = list({image["reference"]: image for profile in plan["profiles"] for image in profile["images"]}.values())
     (root / "reports/bundle-image-build-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     return plan
@@ -194,8 +218,20 @@ def publish(root, workflow, bundle_tag, authfile):
                 raise ValueError("Bundle image build plan has an invalid final alias")
             image.update({key: original[key] for key in ("source_reference", "original_reference", "reference",
                                                         "publication_reference", "canonical_reference")})
+            if "multiarch" in original:
+                image["multiarch"] = copy.deepcopy(original["multiarch"])
         actual["image_registry"] = expected["image_registry"]
         actual["name"] = expected["name"]
+    imports_path = root / "reports/private-image-imports.json"
+    imports = json.loads(imports_path.read_text()) if imports_path.exists() else None
+    PRIVATE.validate_imports(imports, plan)
+    private_digests = {}
+    if imports is not None:
+        plan["private_image_imports"] = copy.deepcopy(imports)
+        for image in imports["images"]:
+            for destination in image["destinations"]:
+                architecture = destination["platform"].removeprefix("linux/")
+                private_digests[destination["reference"]] = image["platforms"][architecture]["digest"]
     aliases, destinations = {}, {}
     for profile in plan["profiles"]:
         for image in profile["images"]:
@@ -212,7 +248,12 @@ def publish(root, workflow, bundle_tag, authfile):
     registry = artifacts.Registry(authfile)
     def publish_image(image):
         source = image["canonical_reference"]
-        result = registry.alias({"canonical_reference": source, "reference": image["reference"]})
+        entry = {"canonical_reference": source, "reference": image["reference"]}
+        if source in private_digests:
+            entry["expected_digest"] = private_digests[source]
+        result = registry.alias(entry)
+        if source in private_digests and result["digest"] != private_digests[source]:
+            raise ValueError("Bundle private image differs from its verified imported source")
         # Adapted DPF/CNI resolvers append their input hash to a raw selected tag.
         # Publish that runtime-compatible alias too, after canonical publication,
         # and require it to retain the exact same digest as the bundle alias.

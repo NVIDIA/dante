@@ -35,7 +35,8 @@ case "$patch_digest" in *[!0-9a-f]*) echo 'Invalid BMC runtime patch digest' >&2
 [ "${#patch_digest}" -eq 64 ] || { echo 'Invalid BMC runtime patch digest' >&2; exit 1; }
 # Explicit local source overrides must not be hidden by a published cache hit.
 use_cache=false
-if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-}" ] && [ "$platform" = linux/amd64 ] && [ "$output" = push ]; then
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-}" ] && \
+   { [ "$platform" = linux/amd64 ] || [ "${NICO_SUPPORT_IMAGES_ONLY:-false}" = true ]; } && [ "$output" = push ]; then
   . "$DANTE_NICO_IMAGE_CACHE_SCRIPT"
   use_cache=true
   if dante_vm_cache_pull nico-vm-bmc-mock "$platform" "$image" false; then

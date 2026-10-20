@@ -7,13 +7,15 @@ import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 
 // BuildRequest describes the DPF service artifacts independently of an orchestrator.
 type BuildRequest struct {
-	SourcePath       string
-	SourceRevision   string
-	Registry         string
-	Tag              string
-	BuilderName      string
-	RegistryInsecure bool
-	DPFChartVersion  string
-	DPFBuildVersion  string
-	ChartRegistry    charttypes.Config
+	// RuntimeArchitecture defaults to arm64; the cross compiler always retains ARM guest support.
+	RuntimeArchitecture string
+	SourcePath          string
+	SourceRevision      string
+	Registry            string
+	Tag                 string
+	BuilderName         string
+	RegistryInsecure    bool
+	DPFChartVersion     string
+	DPFBuildVersion     string
+	ChartRegistry       charttypes.Config
 }

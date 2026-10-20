@@ -51,7 +51,7 @@ def identity(repository, tag, source_sha, tooling_sha):
     for commit in (source_sha, tooling_sha):
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise ValueError("Source and workflow tooling must be pinned to full commit IDs")
-    return {"schema_version": 2, "repository": repository, "tag": tag,
+    return {"schema_version": 3, "repository": repository, "tag": tag,
             "publisher_commit": source_sha, "tooling_commit": tooling_sha}
 
 
@@ -135,8 +135,9 @@ def verify_reference(registry, repository, entry):
     digest = registry.resolve(reference)
     if not digest or not DIGEST.fullmatch(digest) or expected_digest != digest:
         raise ValueError(f"Bundle component is missing or its digest changed: {reference}")
-    publication = entry.get("publication_reference", reference)
-    if publication != reference:
+    publications = {entry.get("publication_reference", reference),
+                    *entry.get("architecture_publication_references", {}).values()}
+    for publication in publications - {reference}:
         verify_reference(registry, repository, {"reference": publication, "digest": expected_digest})
     return dict(entry, reference=reference, digest=digest)
 
@@ -147,8 +148,9 @@ def verify_references(registry, repository, entries):
     for entry in entries:
         reference, digest = reference_identity(repository, entry)
         selected = [(reference, digest)]
-        publication = entry.get("publication_reference", reference)
-        if publication != reference:
+        publications = {entry.get("publication_reference", reference),
+                        *entry.get("architecture_publication_references", {}).values()}
+        for publication in publications - {reference}:
             selected.append(reference_identity(repository, {"reference": publication, "digest": digest}))
         for reference, digest in selected:
             if reference in wanted and wanted[reference] != digest:
@@ -180,15 +182,21 @@ def validate_vm_catalog(data):
     images, runtime, cache = (data.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache"))
     for entry in [*images, *runtime, *cache]:
         reference_identity(data["repository"], entry)
-    if len(images) != len(VM_IMAGE_NAMES) or {entry.get("name") for entry in images} != VM_IMAGE_NAMES:
+    architecture = data.get("host_architecture", "arm64")
+    if architecture not in ("amd64", "arm64"):
+        raise ValueError("VM profile requires a supported native host architecture")
+    names = (VM_IMAGE_NAMES - {"bmc-arm64"}) | {"bmc-" + architecture}
+    if len(images) != len(names) or {entry.get("name") for entry in images} != names:
         raise ValueError("Bundle requires all six unique provisioned VM images")
     for entry in images:
-        if (entry.get("architecture") != "arm64" or not DIGEST.fullmatch(entry.get("vm_hash", ""))
+        guest_architecture = "arm64" if entry["name"] in ("dpu-os", "dpu-target") else architecture
+        if (entry.get("architecture") != guest_architecture or not DIGEST.fullmatch(entry.get("vm_hash", ""))
                 or not DIGEST.fullmatch(entry.get("build_input", {}).get("hash", ""))):
             raise ValueError("VM image has invalid architecture or build provenance")
         if entry.get("input_key") != VMCTL.key_hex(entry["build_input"]["hash"]):
             raise ValueError("VM image input key differs from its build provenance")
-        expected = data["repository"] + "/nico-vm-" + entry["name"] + ":" + VMCTL.TAGS.image_tag("v1", data["tag"])
+        version = "v2-" + architecture if "host_architecture" in data else "v1"
+        expected = data["repository"] + "/nico-vm-" + entry["name"] + ":" + VMCTL.TAGS.image_tag(version, data["tag"])
         if entry.get("reference") != expected:
             raise ValueError("VM image reference does not match its bundle catalog identity")
         reference_identity(data["repository"], {"reference": entry.get("cache_reference"), "digest": entry.get("cache_digest")})
@@ -205,7 +213,7 @@ def validate_vm_catalog(data):
         key = entry["key"]
         if key == RUNTIME_PAYLOAD:
             files = entry.get("files", {})
-            if (entry.get("kind") != "directory" or not isinstance(files, dict) or not RUNTIME_FILES.issubset(files)
+            if (entry.get("kind") != "directory" or ("host_architecture" in data and entry.get("platform") != "linux/" + architecture) or not isinstance(files, dict) or not RUNTIME_FILES.issubset(files)
                     or any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in files.values())
                     or any(name not in RUNTIME_FILES and (not name.startswith("boot-artifacts/")
                            or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", name)
@@ -213,7 +221,8 @@ def validate_vm_catalog(data):
                 raise ValueError("VM runtime payload has no verified files")
             continue
         selection = selections[key]
-        if (entry.get("kind") != "container" or entry.get("platform") != "linux/arm64"
+        runtime_architecture = "arm64" if key == "nico-dpf-ovs-cni" else architecture
+        if (entry.get("kind") != "container" or entry.get("platform") != "linux/" + runtime_architecture
                 or not re.fullmatch(r"[0-9a-f]{%d}" % RUNTIME_INPUTS[key], entry.get("input_key", ""))
                 or selection.get("repository") != data["repository"]
                 or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", selection.get("path", ""))
@@ -239,17 +248,148 @@ def validate_vm_catalog(data):
             raise ValueError("VM image is missing its verified input-addressed cache artifact")
 
 
+def vm_profile_data(data, architecture):
+    """Expose one host profile to the disk/runtime validator without guessing its architecture."""
+    profile = data["vm_profiles"][architecture]
+    if profile.get("host_architecture") != architecture:
+        raise ValueError("VM profile key differs from its declared host architecture")
+    return dict(data, host_architecture=architecture,
+                vm_profile={key: profile.get(key) for key in ("nico_source_revision", "runtime_image_registry")},
+                **{field: profile.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache")})
+
+
+def validate_vm_profiles(data):
+    profiles = data.get("vm_profiles", {})
+    if set(profiles) != {"amd64", "arm64"}:
+        raise ValueError("Bundle requires complete AMD64 and ARM64 VM host profiles")
+    for architecture in profiles:
+        validate_vm_catalog(vm_profile_data(data, architecture))
+    for name in ("dpu-os", "dpu-target"):
+        guests = [{(image["digest"], image["input_key"]) for image in profile["vm_images"]
+                   if image["name"] == name} for profile in profiles.values()]
+        if guests[0] != guests[1]:
+            raise ValueError("VM host profiles must share the same verified ARM64 DPU disks: " + name)
+    revisions = {profile.get("nico_source_revision") for profile in profiles.values()}
+    if len(revisions) != 1:
+        raise ValueError("VM host profiles were built from different NICo sources")
+    for field in ("vm_images", "vm_runtime", "vm_image_cache"):
+        wanted = {(item["reference"], item["digest"]) for profile in profiles.values() for item in profile[field]}
+        actual = {(item["reference"], item["digest"]) for item in data.get(field, [])}
+        if wanted != actual:
+            raise ValueError("Aggregate VM catalog differs from its host profiles: " + field)
+
+
+def validate_native_image(image, repository):
+    guests = {"nico-dpf-build-artifacts": "nico", "nico-vm-arm64-binaries": "vm-support"}
+    key = image.get("key")
+    reference_identity(repository, image)
+    if key in guests:
+        if (image.get("group") != guests[key] or image.get("artifact_kind") != "guest-build-payload"
+                or image.get("platform") != "linux/arm64" or image.get("target_platform") != "linux/arm64"):
+            raise ValueError("ARM guest payload lacks its explicit target identity: " + key)
+        return
+    sources = image.get("architecture_sources", {})
+    aliases = image.get("architecture_publication_references", {})
+    if (not isinstance(key, str) or not key or image.get("platform") != "linux/amd64,linux/arm64"
+            or set(sources) != {"amd64", "arm64"} or set(aliases) != {"amd64", "arm64"}):
+        raise ValueError("Image lacks verified AMD64 and ARM64 coverage; rebuild its component: " + str(key))
+    for architecture in sources:
+        source = sources[architecture]
+        if (not isinstance(source, str) or not source.startswith(repository + "/")
+                or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*@sha256:[0-9a-f]{64}", source.removeprefix(repository + "/"))):
+            raise ValueError("Image has invalid native source provenance")
+        reference_identity(repository, {"reference": aliases[architecture], "digest": image["digest"]})
+    if "architecture_build_sources" in image:
+        builds = image["architecture_build_sources"]
+        if not isinstance(builds, dict) or set(builds) != {"amd64", "arm64"}:
+            raise ValueError("Image has incomplete native build provenance")
+        for architecture, source in builds.items():
+            if (not isinstance(source, str) or not re.fullmatch(r".+@sha256:[0-9a-f]{64}", source)
+                    or source.rsplit("@", 1)[0] != sources[architecture].rsplit("@", 1)[0]):
+                raise ValueError("Image has invalid native build provenance")
+
+
+def validate_image_architectures(data):
+    """Require complete profiles and matching verified multi-platform selections."""
+    profiles, aggregate = data.get("profiles", []), data.get("images", [])
+    if not profiles or not aggregate:
+        raise ValueError("Bundle requires nonempty image profiles and an aggregate image catalog")
+    repository = data["repository"]
+    names, catalog = set(), {}
+    # A logical image can have two architecture-specific lookup keys that select
+    # the same index. All content and architecture evidence must still agree.
+    def evidence(image):
+        return {key: image.get(key) for key in ("digest", "platform", "artifact_kind", "target_platform",
+                "architecture_sources", "architecture_build_sources", "architecture_publication_references")}
+
+    for profile in profiles:
+        name = profile.get("name", profile.get("id"))
+        images = profile.get("images", [])
+        registry = profile.get("image_registry", {})
+        selections = registry.get("images", {})
+        if not name or name in names or not images or registry.get("repository") != repository:
+            raise ValueError("Bundle requires unique nonempty image profiles with exact registry selections")
+        names.add(name)
+        if any(image.get("key") == "nico-dpf-ovs-cni" for image in images) and registry.get("dpf_cni_source") != "public-v26.4.0":
+            raise ValueError("Native CNI selection requires the matching public source recipe policy")
+        keys = [image.get("key") for image in images]
+        if len(set(keys)) != len(keys) or set(keys) != set(selections):
+            raise ValueError("Image profile selections differ from its verified image catalog")
+        for image in images:
+            validate_native_image(image, repository)
+            reference = image["reference"]
+            content = evidence(image)
+            if reference in catalog and catalog[reference] != content:
+                raise ValueError("Image profiles disagree about architecture evidence")
+            catalog[reference] = content
+            choice = selections[image["key"]]
+            selected = (choice.get("repository", repository) + "/" + choice.get("path", "")
+                        + ":" + choice.get("tag", ""))
+            if selected != reference:
+                raise ValueError("Image selection does not match its verified index: " + image["key"])
+    actual = {}
+    for image in aggregate:
+        validate_native_image(image, repository)
+        reference = image["reference"]
+        if reference in actual:
+            raise ValueError("Aggregate image catalog contains duplicate references")
+        actual[reference] = evidence(image)
+    if actual != catalog:
+        raise ValueError("Aggregate image catalog differs from its verified image profiles")
+
+
 def manifest_fields(data):
-    if data.get("schema_version") not in (1, 2) or data.get("complete") is not True:
+    if data.get("schema_version") not in (1, 2, 3) or data.get("complete") is not True:
         raise ValueError("Bundle is incomplete or has an unsupported schema")
     fields = ["images", "charts", "vmctl"]
-    if data["schema_version"] == 2:
-        validate_vm_catalog(data)
+    if data["schema_version"] >= 2:
+        if data["schema_version"] == 3:
+            validate_image_architectures(data)
+            validate_vm_profiles(data)
+        else:
+            validate_vm_catalog(data)
         fields.extend(("vm_images", "vm_runtime", "vm_image_cache"))
     for field in fields:
         if not data.get(field):
             raise ValueError(f"Bundle has no {field}")
     return fields
+
+
+def read_vm_profiles(root, expected):
+    profiles = {}
+    for architecture in ("amd64", "arm64"):
+        report = single_report(root, f"dsx-bundle-vm-images-{architecture}-*/vm-images.json")
+        validate_component(report, expected)
+        if report.get("host_architecture") != architecture:
+            raise ValueError("VM report was built for a different host architecture")
+        profile = {key: report[key] for key in ("host_architecture", "nico_source_revision",
+                   "runtime_image_registry", "vm_images", "vm_runtime", "vm_image_cache")}
+        profiles[architecture] = profile
+    data = dict(expected, vm_profiles=profiles)
+    for field in ("vm_images", "vm_runtime", "vm_image_cache"):
+        data[field] = list({item["reference"]: item for profile in profiles.values() for item in profile[field]}.values())
+    validate_vm_profiles(data)
+    return data
 
 
 def verify_vm_image_cache(registry, repository, entry):
@@ -263,17 +403,21 @@ def validate_publisher(source):
                 "ci/vmctl-artifacts/prepare-sources.py", "ci/dsx-publication/publisher-capabilities.json")
     for file in required:
         if not (source / file).is_file():
-            raise ValueError(f"Selected publisher source does not support the full schema2 bundle: missing {file}")
+            raise ValueError(f"Selected publisher source does not support the full schema3 bundle: missing {file}")
     capability = json.loads((source / required[-1]).read_text())
-    if (capability.get("schema_version") != 1 or 2 not in capability.get("bundle_schema_versions", [])
+    if (capability.get("schema_version") != 1 or 3 not in capability.get("bundle_schema_versions", [])
             or set(capability.get("vm_image_catalog", [])) != VM_IMAGE_NAMES
             or capability.get("runtime_cache_publication") is not True):
-        raise ValueError("Selected publisher source does not support the full schema2 VM/runtime bundle")
+        raise ValueError("Selected publisher source does not support the full schema3 VM/runtime bundle")
+    if (set(capability.get("native_vm_host_architectures", [])) != {"amd64", "arm64"}
+            or capability.get("shared_dpu_architecture") != "arm64"
+            or capability.get("container_architectures") != ["amd64", "arm64"]):
+        raise ValueError("Selected publisher source lacks both native host architectures; select a newer source_ref")
     if capability.get("native_vm_provisioning") != 1:
-        raise ValueError("Selected publisher source lacks native ARM64 VM provisioning; select a newer source_ref")
+        raise ValueError("Selected publisher source lacks native VM provisioning for both host architectures; select a newer source_ref")
     for name in ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"):
         if not (source / "src/dante/pkg/dsx/nico_vm/assets/adapter" / name).is_file():
-            raise ValueError("Selected publisher source lacks native ARM64 VM provisioning: " + name)
+            raise ValueError("Selected publisher source lacks native VM provisioning for both host architectures: " + name)
     for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache", "image_builder", "native_builder_image")),
                          ("src/dante/pkg/dsx/imagecache/types/config.go", ("vm_images",))):
         path = source / file
@@ -282,7 +426,8 @@ def validate_publisher(source):
 
 
 def assemble(root, expected, registry):
-    images = single_report(root, "dsx-bundle-images-*/bundle-images.json")
+    image_pattern = "dsx-bundle-images-joined-*/bundle-images.json" if expected["schema_version"] == 3 else "dsx-bundle-images-*/bundle-images.json"
+    images = single_report(root, image_pattern)
     charts = single_report(root, "dsx-bundle-charts-*/bundle-charts.json")
     vmctl_reports = []
     for architecture in ("amd64", "arm64"):
@@ -293,21 +438,30 @@ def assemble(root, expected, registry):
         vmctl_reports.append(component)
     for component, tag_field in ((images, "bundle_tag"), (charts, "tag")):
         validate_component(component, expected, tag_field)
-    vm = single_report(root, "dsx-bundle-images-*/vm-images.json")
-    validate_component(vm, expected)
-    vm_profile = {"nico_source_revision": vm.get("nico_source_revision", ""),
-                  "runtime_image_registry": vm.get("runtime_image_registry", {})}
-    vm_data = dict(expected, vm_profile=vm_profile, **{field: vm.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache")})
-    validate_vm_catalog(vm_data)
+    if expected["schema_version"] == 3:
+        vm_data = read_vm_profiles(root, expected)
+        vm_metadata = {"vm_profiles": stable_metadata(vm_data["vm_profiles"])}
+        nico_revision = vm_data["vm_profiles"]["arm64"]["nico_source_revision"]
+    else:
+        vm = single_report(root, "dsx-bundle-images-*/vm-images.json")
+        validate_component(vm, expected)
+        vm_profile = {"nico_source_revision": vm.get("nico_source_revision", ""),
+                      "runtime_image_registry": vm.get("runtime_image_registry", {})}
+        vm_data = dict(expected, vm_profile=vm_profile, **{field: vm.get(field, []) for field in ("vm_images", "vm_runtime", "vm_image_cache")})
+        validate_vm_catalog(vm_data)
+        vm_metadata = {"vm_profile": stable_metadata(vm_profile)}
+        nico_revision = vm_profile["nico_source_revision"]
     base_profiles = [profile for profile in images["profiles"] if profile.get("name", profile.get("id")) in ("base", "publication-01")]
-    if len(base_profiles) != 1 or base_profiles[0].get("source_revisions", {}).get("nico") != vm_profile["nico_source_revision"]:
+    if len(base_profiles) != 1 or base_profiles[0].get("source_revisions", {}).get("nico") != nico_revision:
         raise ValueError("VM runtime source does not match the base publication profile")
     result = dict(expected, complete=True, images=[], charts=[], vmctl=[], profiles=stable_metadata(images["profiles"]),
-                  vm_profile=stable_metadata(vm_profile), vm_images=[], vm_runtime=[], vm_image_cache=[],
+                  **vm_metadata, vm_images=[], vm_runtime=[], vm_image_cache=[],
                   excluded={"vmctl": [json.loads(item) for item in sorted({json.dumps(item, sort_keys=True)
                                         for report in vmctl_reports for item in report.get("excluded", [])
                                         if not isinstance(item, dict) or item.get("kind") != "provisioned-vm-disks"})],
                             "images": ["generated-pxe"]})
+    if "private_image_imports" in images:
+        result["private_image_imports"] = stable_metadata(images["private_image_imports"])
     artifacts = [entry for report in vmctl_reports for entry in report["artifacts"]]
     groups = [("images", images["images"]), ("charts", charts["charts"]), ("vmctl", artifacts),
               *((field, vm_data[field]) for field in ("vm_images", "vm_runtime", "vm_image_cache"))]
@@ -328,6 +482,7 @@ def assemble(root, expected, registry):
                 raise ValueError("Bundle reports disagree about an artifact digest")
             verified.setdefault(entry["reference"], entry)
         result[name] = [verified[reference] for reference in sorted(verified)]
+    manifest_fields(result)
     return result
 
 
@@ -364,9 +519,9 @@ def main():
     if args.command == "reserve":
         source = Path(args.source)
         validate_publisher(source)
-        timeout = os.environ.get("DSX_TIMEOUT", "120")
-        if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or not 1 <= int(timeout) <= 120:
-            raise ValueError("timeout_minutes must be an integer from 1 to 120")
+        timeout = os.environ.get("DSX_TIMEOUT", "1440")
+        if not re.fullmatch(r"[1-9][0-9]{0,3}", timeout) or not 1 <= int(timeout) <= 1440:
+            raise ValueError("timeout_minutes must be an integer from 1 to 1440")
         if partial:
             expected = PARTIAL.reserve(core, expected, source, registry, selected,
                                        os.environ.get("DSX_BASE_BUNDLE", "latest"), output)

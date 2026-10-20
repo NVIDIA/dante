@@ -56,6 +56,8 @@ func TestSourceCheckoutAllowsOnlyUntrackedDPFBuildOutput(t *testing.T) {
 	}{
 		{name: "clean"},
 		{name: "cached DPF build", status: "?? target-arm64-local/\n"},
+		{name: "cached native AMD DPF build", status: "?? target-amd64-local/\n"},
+		{name: "AMD output file or symlink", status: "?? target-amd64-local\n", wantError: true},
 		{name: "tracked source edit", status: " M Cargo.toml\n?? target-arm64-local/\n", wantError: true},
 		{name: "untracked source", status: "?? target-arm64-local/\n?? local.rs\n", wantError: true},
 		{name: "tracked output edit", status: " M target-arm64-local/file\n", wantError: true},

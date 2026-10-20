@@ -209,10 +209,19 @@ def replace_vmctl(value, selection):
             replace_vmctl(item, selection)
 
 
-def vm_selections(manifest, source, revisions):
+def vm_selections(manifest, source, revisions, architecture=None):
     if manifest["schema_version"] == 1:
         return {}, {}
-    profile = manifest["vm_profile"]
+    if manifest["schema_version"] == 3:
+        if architecture not in ("amd64", "arm64"):
+            raise ValueError("Select the deployment host with --architecture or a verified vmctl directory")
+        catalog = manifest["vm_profiles"][architecture]
+        profile = catalog
+    else:
+        if architecture not in (None, "arm64"):
+            raise ValueError("This legacy bundle contains only an ARM64 VM host profile")
+        catalog = manifest
+        profile = manifest["vm_profile"]
     if revisions.get("nico") != profile["nico_source_revision"]:
         print("Selected profile uses a different NICo revision from the published VM/runtime catalog; "
               "provisioned disk and generated runtime overrides are not selected. Compatible cache misses can build locally.", file=sys.stderr)
@@ -221,11 +230,11 @@ def vm_selections(manifest, source, revisions):
     if not config.is_file() or 'yaml:"vm_images' not in config.read_text():
         raise ValueError("Matching publisher source cannot consume explicit provisioned VM image selections")
     disks = {entry["name"]: entry["reference"].rsplit(":", 1)[0] + "@" + entry["digest"]
-             for entry in manifest["vm_images"]}
+             for entry in catalog["vm_images"]}
     return disks, copy.deepcopy(profile["runtime_image_registry"])
 
 
-def configure(bundle, config, output, source, profile="base", chart=(), vmctl_directory=None):
+def configure(bundle, config, output, source, profile="base", chart=(), vmctl_directory=None, architecture=None):
     manifest = json.loads(Path(bundle).read_text())
     if not re.fullmatch(r"nvcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*", manifest.get("repository", "")):
         raise ValueError("Use a complete bundle manifest fetched and verified by bundle.py fetch")
@@ -246,14 +255,22 @@ def configure(bundle, config, output, source, profile="base", chart=(), vmctl_di
     if profile != "base":
         images["images"].update(copy.deepcopy(selected_profile(manifest, profile)["images"]))
         revisions.update(profile_metadata(manifest, profile).get("source_revisions", {}))
-    # Provisioned disks are selected only from the schema2 verified VM catalog.
+    # Provisioned disks are selected only from the verified VM host catalog.
     images.pop("vm_images", None)
     validate_known_source_pins(selected, revisions)
     images["artifact_publish"] = False
     if not TAG.fullmatch(manifest.get("tag", "")):
         raise ValueError("Bundle tag must be a valid OCI tag")
     images.update(artifact_selection(source, manifest["tag"]))
-    disks, runtime = vm_selections(manifest, source, revisions)
+    vmctl = None
+    if vmctl_directory:
+        vmctl = vmctl_selection(manifest, vmctl_directory)
+        receipt = json.loads((Path(vmctl_directory) / "selection.json").read_text())
+        vmctl_architecture = receipt.get("platform", "").removeprefix("linux/")
+        if vmctl_architecture not in ("amd64", "arm64") or architecture not in (None, vmctl_architecture):
+            raise ValueError("vmctl artifact architecture differs from the requested deployment host")
+        architecture = vmctl_architecture
+    disks, runtime = vm_selections(manifest, source, revisions, architecture)
     if disks:
         images["vm_images"] = disks
         images["images"].update(runtime)
@@ -261,8 +278,8 @@ def configure(bundle, config, output, source, profile="base", chart=(), vmctl_di
     replace_registries(selected, images, charts)
     selected.setdefault("global", {})["image_registry"] = images
     selected["global"]["chart_registry"] = charts
-    if vmctl_directory:
-        replace_vmctl(selected, vmctl_selection(manifest, vmctl_directory))
+    if vmctl is not None:
+        replace_vmctl(selected, vmctl)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(yaml.safe_dump(selected, sort_keys=False))
     return selected
@@ -278,6 +295,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True)
     parser.add_argument("--source", required=True, help="Clean checkout at the bundle publisher commit")
     parser.add_argument("--profile", choices=PROFILES, default="base")
+    parser.add_argument("--architecture", choices=("amd64", "arm64"), help="Deployment host architecture; inferred only from a verified vmctl receipt")
     parser.add_argument("--chart", action="append", default=[], help=(
         "Top-level NAME (unique for the profile) or NAME=ORIGINAL_VERSION selection"))
     parser.add_argument("--vmctl-directory", help=(

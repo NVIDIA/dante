@@ -31,6 +31,11 @@ class BundleTest(unittest.TestCase):
     def test_manifest_requires_complete_pinned_set(self):
         original = self.manifest()
         bundle.validate_manifest(original)
+        bundle.validate_manifest(dict(original, architecture='amd64'))
+        with self.assertRaises(ValueError):
+            bundle.validate_manifest(dict(original, architecture='riscv64'))
+        self.assertEqual(bundle.disk_tags('amd64')['bmc'], 'nico-local/bmc-x86_64')
+        self.assertEqual(bundle.disk_tags('amd64')['dpu-os'], bundle.DISKS['dpu-os'])
         for group in ('disks', 'devices', 'containers', 'firmware'):
             with self.subTest(group=group):
                 value = copy.deepcopy(original)

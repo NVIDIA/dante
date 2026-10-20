@@ -6,6 +6,8 @@ package types
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type ImageBuildConfig struct {
+	Architecture       string            `yaml:"architecture" helptext:"Native host architecture, amd64 or arm64; defaults to the build host"`
+	SharedDPUImages    map[string]string `yaml:"shared_dpu_images" helptext:"Verified immutable ARM64 dpu-os and dpu-target images reused by AMD64 native builds"`
 	RegistryInsecure   *bool             `yaml:"registry_insecure" default:"false" helptext:"Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured"`
 	BuildSupportImages *bool             `yaml:"build_support_images" default:"false" helptext:"Build and publish missing BMC, CNI and PXE builder inputs on the selected build host before building VM disks"`
 	Local              *bool             `yaml:"local" default:"true" helptext:"Run on the DANTE runner; false executes on the configured SSH target with target-local paths"`
@@ -17,7 +19,7 @@ type ImageBuildConfig struct {
 	ImageTag           string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
 	Accelerator        string            `yaml:"accelerator" default:"auto" helptext:"Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode"`
-	ImageBuilder       string            `yaml:"image_builder" default:"packer" helptext:"Disk provisioner: packer boots a guest; native provisions the ARM64 filesystem in an isolated native container"`
+	ImageBuilder       string            `yaml:"image_builder" default:"packer" helptext:"Disk provisioner: packer boots a guest; native provisions the matching host-architecture filesystem in an isolated native container"`
 	NativeBuilderImage string            `yaml:"native_builder_image" helptext:"Immutable Docker image digest for native provisioning; required when image_builder is native"`
 	ArtifactCache      *bool             `yaml:"artifact_cache" default:"false" helptext:"Reuse and optionally publish input-addressed VM artifacts using image_registry settings"`
 	SetupDaemon        *bool             `yaml:"setup_daemon" default:"false" helptext:"Install and restart the user VM daemon using the selected DANTE binary before building"`

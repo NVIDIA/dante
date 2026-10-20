@@ -58,6 +58,20 @@ class NativeBuilderTests(unittest.TestCase):
         self.registry.pin.assert_called_once_with(REPOSITORY + "/nico-vm-native-builder:inputs-" + self.identity,
                                                  architecture="arm64")
 
+    def test_native_architecture_is_part_of_identity_and_registry_validation(self):
+        amd_identity = builder.build_inputs(self.source, "amd64")[1]["digest"]
+        self.assertNotEqual(amd_identity, self.identity)
+        self.registry.pin.return_value = PINNED
+        self.registry._inspect.return_value = json.dumps({"os": "linux", "architecture": "amd64",
+            "config": {"Labels": {builder.INPUT_LABEL: amd_identity}}}).encode()
+        with mock.patch.object(builder.subprocess, "run") as run:
+            result = builder.prepare(self.source, REPOSITORY, self.output, self.authfile, "amd64")
+        self.assertEqual(result["platform"], "linux/amd64")
+        run.assert_not_called()
+        self.registry._inspect.return_value = json.dumps(self.config).encode()
+        with self.assertRaisesRegex(ValueError, "wrong native architecture"):
+            builder.prepare(self.source, REPOSITORY, self.output, self.authfile, "amd64")
+
     def test_registry_errors_and_wrong_identity_never_trigger_builds(self):
         with mock.patch.object(builder.subprocess, "run") as run, mock.patch.object(builder.CACHE.RETRY, "run") as transfer:
             for message in ("access denied", "503 Service Unavailable", "digest mismatch"):

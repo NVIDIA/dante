@@ -17,6 +17,7 @@ type Config struct {
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Destination repository and image overrides; inherits global.image_registry"`
 	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Optional pristine DPF chart cache used during image builds; inherits global.chart_registry"`
 	Platform             string            `yaml:"platform" default:"linux/arm64" helptext:"Build platform, linux/arm64 or linux/amd64"`
+	SinglePlatform       *bool             `yaml:"single_platform" default:"false" helptext:"Build native container leaves for the selected platform; bundle finalization joins and verifies both architectures"`
 	WorkDir              string            `yaml:"work_dir" default:"/var/tmp/dante-dsx-images" path:"true" helptext:"Dedicated build workspace on the Linux runner"`
 	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners and hardware support binaries"`
 	Groups               []string          `yaml:"groups" helptext:"Image groups: launch-layer, exchange, nico, simulators, rms-tests, vm-support; empty selects all"`
@@ -29,6 +30,7 @@ type Config struct {
 	BFBKernelVersion     string            `yaml:"bfb_kernel_version" helptext:"Optional Ubuntu kernel version for physical BFB Scout and loader builds; empty preserves upstream kernel selection"`
 	ReuseBuilder         *bool             `yaml:"reuse_builder" default:"false" helptext:"Use the existing Buildx builder without recreating it; operator supplies working nodes, registry access and DNS"`
 	InventoryOnly        *bool             `yaml:"inventory_only" default:"false" helptext:"Resolve and report all image references without accessing registries or building"`
+	FailFast             *bool             `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group; the batch publisher also stops subsequent profiles"`
 	IncludeDPF           *bool             `yaml:"include_dpf" default:"true" helptext:"Include the NICo DPF service containers and required build artifact"`
 	IncludeMachineATron  *bool             `yaml:"include_machine_a_tron" default:"true" helptext:"Include machine-a-tron"`
 	IncludePXE           *bool             `yaml:"include_pxe" default:"false" helptext:"Include generated PXE containers; requires the specified VM artifact inputs"`

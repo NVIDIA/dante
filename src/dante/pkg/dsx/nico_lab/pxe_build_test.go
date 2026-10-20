@@ -63,6 +63,16 @@ fi
 			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fake), 0755); err != nil {
 				t.Fatal(err)
 			}
+			if mode == "missing" {
+				source := filepath.Join(dir, "dev/docker/Dockerfile.pxe-build-container")
+				if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+					t.Fatal(err)
+				}
+				recipe := "FROM ubuntu:24.04\nRUN set -eu; \\\n\tln -sf /usr/bin/ld.lld /usr/x86_64-linux-gnu/bin/ld.lld; \\\n\ttrue\n"
+				if err := os.WriteFile(source, []byte(recipe), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			req := BuildImagesRequest{Target: "images-all", Registry: "localhost:5000/nico", Tag: "sha", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
 			script := "set -eu\nroot=" + shellQuote(dir) + "\nbuilder_name=test\n" + renderPXEBuildCommands(req, "arm64")
 			cmd := exec.Command("bash", "-c", script)

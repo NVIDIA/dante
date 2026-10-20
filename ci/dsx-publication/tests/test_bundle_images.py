@@ -21,6 +21,10 @@ SPEC.loader.exec_module(bundle)
 REPOSITORY = "nvcr.io/example/team"
 WORKFLOW = "images-publish-all"
 DIGEST = "sha256:" + "a" * 64
+DPF_SERVICES = (
+    "nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server",
+    "nico-dpf-carbide-fmds", "nico-dpf-otelcol-contrib", "nico-dpf-transceiver-exporter",
+)
 
 
 class BundleImageTests(unittest.TestCase):
@@ -258,12 +262,6 @@ class BundleImageTests(unittest.TestCase):
         self.assertEqual([image["canonical_reference"] for image in profile["images"]], [ordinary, derived, cni])
 
     def test_full_oci_bundle_tags_prepare_and_publish_all_image_kinds(self):
-        originals = {
-            "nico": f"{REPOSITORY}/nico:" + "a" * 40,
-            "ordinary": f"{REPOSITORY}/ordinary:" + "v" * 128,
-            "nico-dpf-forge-dpu-agent": f"{REPOSITORY}/forge-dpu-agent:" + "a" * 40 + "-dpf-" + "b" * 64,
-            "nico-dpf-ovs-cni": f"{REPOSITORY}/nico-local-ovs-cni:0.0.1-inputs" + "c" * 64,
-        }
         self.config["workflows"][WORKFLOW] = ["publish-dsx-images"]
 
         def run(arguments, **kwargs):
@@ -274,16 +272,26 @@ class BundleImageTests(unittest.TestCase):
                 if registry:
                     tag = registry["images"][key]["tag"]
                     reference = reference.rsplit(":", 1)[0] + ":" + tag
-                    if key == "nico-dpf-forge-dpu-agent":
-                        reference += "-dpf-" + "b" * 64
-                    elif key == "nico-dpf-ovs-cni":
-                        reference += "-inputs" + "c" * 64
-                images.append({"key": key, "reference": reference, "platform": "linux/arm64", "status": "planned"})
+                    reference += suffixes.get(key, "")
+                images.append({"key": key, "reference": reference, "platform": "linux/" + architecture, "status": "planned"})
             output = Path(arguments[arguments.index("--report") + 1])
             output.write_text(json.dumps({"workflow": WORKFLOW, "planned": True, "profiles": [{"id": "one"}], "images": images}))
 
-        for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "foo..01.", "Release_" + "a" * 120):
-            with self.subTest(tag=tag):
+        cases = [(architecture, tag) for architecture in ("arm64", "amd64")
+                 for tag in ("gg-test-1.0.0", "1.0.0", "Release_1", "foo..01.", "Release_" + "a" * 120)]
+        for architecture, tag in cases:
+            with self.subTest(architecture=architecture, tag=tag):
+                # ARM keeps plain tags for three services; AMD gives all five
+                # services source-derived DPF suffixes.
+                suffixes = {key: "-dpf-" + ("a" if architecture == "arm64" else "b") * 64
+                            for key in DPF_SERVICES if architecture == "amd64" or
+                            key in ("nico-dpf-forge-dpu-agent", "nico-dpf-forge-dhcp-server")}
+                suffixes["nico-dpf-ovs-cni"] = "-inputs" + "c" * 64
+                originals = {"nico": f"{REPOSITORY}/nico:" + "a" * 40,
+                             "ordinary": f"{REPOSITORY}/ordinary:" + "v" * 128,
+                             "nico-dpf-ovs-cni": f"{REPOSITORY}/nico-local-ovs-cni:0.0.1" + suffixes["nico-dpf-ovs-cni"]}
+                originals.update({key: REPOSITORY + "/" + key + ":" + "a" * 40 + suffixes.get(key, "")
+                                  for key in DPF_SERVICES})
                 self.path.write_text(yaml.safe_dump(self.config))
                 (self.report.parent / "source.json").write_text(json.dumps({
                     "workflow": WORKFLOW, "bundle_tag": tag, "publisher_commit": "a" * 40}))
@@ -297,10 +305,17 @@ class BundleImageTests(unittest.TestCase):
                     self.assertRegex(image["reference"].rsplit(":", 1)[1], bundle.IMAGE_TAG)
                     publication_tag = image["publication_reference"].rsplit(":", 1)[1]
                     self.assertRegex(publication_tag, bundle.IMAGE_TAG)
+                    raw = profile["image_registry"]["images"][image["key"]]["tag"]
+                    if suffix := suffixes.get(image["key"]):
+                        self.assertTrue(publication_tag.endswith(suffix))
+                        self.assertEqual(publication_tag, raw + suffix)
+                        self.assertNotIn("-dpf-", raw)
+                        self.assertNotIn("-inputs", raw)
+                        self.assertLessEqual(len(raw), 57 if image["key"] == "nico-dpf-ovs-cni" else 52)
+                    else:
+                        self.assertEqual(publication_tag, raw)
                     if image["key"] == "nico":
                         self.assertRegex(image["canonical_reference"].rsplit(":", 1)[1] + "-amd64", bundle.IMAGE_TAG)
-                for key, maximum in (("nico-dpf-forge-dpu-agent", 52), ("nico-dpf-ovs-cni", 57)):
-                    self.assertLessEqual(len(profile["image_registry"]["images"][key]["tag"]), maximum)
                 completed = json.loads((self.report.parent / "bundle-image-prepared.json").read_text())
                 completed.update(complete=True, planned=False)
                 for image in completed["images"]:
@@ -311,7 +326,7 @@ class BundleImageTests(unittest.TestCase):
                     registry.return_value.alias.side_effect = self.alias
                     published = bundle.publish(self.root, WORKFLOW, tag, "auth.json")
                     aliases = [call.args[0] for call in registry.return_value.alias.call_args_list]
-                    self.assertEqual(len(aliases), 6)
+                    self.assertEqual(len(aliases), len(originals) + len(suffixes))
                     self.assertEqual({entry["canonical_reference"] for entry in aliases}, set(originals.values()))
                     self.assertEqual({entry["reference"] for entry in aliases},
                                      {image[field] for image in profile["images"] for field in ("reference", "publication_reference")})

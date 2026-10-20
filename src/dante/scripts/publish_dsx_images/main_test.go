@@ -365,6 +365,85 @@ func TestMultiplePublicationsRequireSeparateBuildDirectories(t *testing.T) {
 	}
 }
 
+func TestFailFastStopsProfilesAndRetainsFailureReports(t *testing.T) {
+	for _, policy := range []string{"flag", "yaml", "incomplete-result"} {
+		t.Run(policy, func(t *testing.T) {
+			directory := workspace(t)
+			text := strings.Replace(testWorkspace, "  other:\n", `  images-publish-all:
+    - name: publish-dsx-images
+      config:
+        work_dir: /tmp/dsx-first
+        fail_fast: false
+    - name: publish-dsx-images
+      config:
+        work_dir: /tmp/dsx-second
+        fail_fast: false
+    - name: publish-dsx-images
+      config:
+        work_dir: /tmp/dsx-third
+  other:
+`, 1)
+			arguments := []string{"--workspace", directory, "--workflow", "images-publish-all"}
+			if policy == "yaml" {
+				text = strings.ReplaceAll(text, "fail_fast: false", "fail_fast: true")
+			} else {
+				arguments = append(arguments, "--fail-fast")
+			}
+			if err := os.WriteFile(filepath.Join(directory, "dante.yaml"), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("required source is unavailable")
+			calls := 0
+			err := run(context.Background(), arguments, io.Discard, io.Discard,
+				func(_ context.Context, selection catalogtypes.Config) (catalogtypes.Result, error) {
+					calls++
+					if selection.FailFast == nil || !*selection.FailFast {
+						t.Fatal("fail-fast policy did not reach the image group publisher")
+					}
+					if calls == 1 {
+						return catalogtypes.Result{Complete: true, Images: []catalogtypes.Image{{Key: "available", Reference: "registry.example.com/dsx/available:v1", Status: "available"}}}, nil
+					}
+					if calls != 2 {
+						t.Fatal("later profile started after required publication failed")
+					}
+					if policy == "incomplete-result" {
+						return catalogtypes.Result{}, nil
+					}
+					return catalogtypes.Result{Images: []catalogtypes.Image{{Key: "failed", Status: "unverified"}}, Failures: map[string]string{"nico": failure.Error()}}, failure
+				})
+			if calls != 2 || err == nil {
+				t.Fatalf("calls=%d error=%v", calls, err)
+			}
+			if policy != "incomplete-result" && !errors.Is(err, failure) {
+				t.Fatalf("original publication error was hidden: %v", err)
+			}
+			result := resultFile(t, directory)
+			if result.Complete || result.Planned || len(result.Images) == 0 || result.Images[0].Status != "available" {
+				t.Fatalf("aggregate lost verified work or claimed completion: %+v", result)
+			}
+			failureKey := "publication-02/nico"
+			if policy == "incomplete-result" {
+				failureKey = "publication-02/publication"
+			}
+			if len(result.Failures) != 1 || result.Failures[failureKey] == "" {
+				t.Fatalf("aggregate lost failure: %+v", result)
+			}
+			reportPath := filepath.Join(directory, "reports", "image-publication.json")
+			raw, err := os.ReadFile(profileReportPath(reportPath, 2))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failed catalogtypes.Result
+			if err := json.Unmarshal(raw, &failed); err != nil || failed.Complete || len(failed.Failures) != 1 {
+				t.Fatalf("failed profile report missing failure: %+v error=%v", failed, err)
+			}
+			if _, err := os.Stat(profileReportPath(reportPath, 3)); !os.IsNotExist(err) {
+				t.Fatalf("unstarted profile should not have a publication report: %v", err)
+			}
+		})
+	}
+}
+
 func TestAllProfilesCoverPinnedConsumers(t *testing.T) {
 	repository, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
 	if err != nil {

@@ -115,7 +115,7 @@ sys.exit(int(os.environ.get("OVERLAY_STATUS", "0") or "0"))
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Recipe != recipe || got.Ignore != ignore+"\ntarget-arm64-local/\n" || got.Args[len(got.Args)-1] != root || !strings.Contains(strings.Join(got.Args, "\n"), "LITERAL=with spaces") {
+			if got.Recipe != recipe || got.Ignore != ignore+"\ntarget-arm64-local/\ntarget-amd64-local/\n" || got.Args[len(got.Args)-1] != root || !strings.Contains(strings.Join(got.Args, "\n"), "LITERAL=with spaces") {
 				t.Fatalf("upstream recipe, inputs or arguments changed: %+v", got)
 			}
 			if _, err := os.Stat(filepath.Dir(got.Path)); !os.IsNotExist(err) {

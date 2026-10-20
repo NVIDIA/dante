@@ -3,17 +3,26 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 set +x
-mode=${1:?Usage: run-publication.sh images|charts|native SOURCE_DIRECTORY}
+mode=${1:?Usage: run-publication.sh images|charts|native|vm-images|private-images SOURCE_DIRECTORY}
 source_dir=${2:?Publisher source directory is required}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 case "$mode:${DSX_WORKFLOW:-}" in
-  images:images-inventory*|images:images-publish*|native:images-publish*|charts:charts-inventory|charts:charts-publish) ;;
+  images:images-inventory*|images:images-publish*|native:images-publish*|vm-images:images-publish-all|private-images:images-publish-all|charts:charts-inventory|charts:charts-publish) ;;
   *) echo 'Select a publication workflow for the requested artifact type.' >&2; exit 2 ;;
 esac
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${DSX_REPOSITORY:?}"
 [[ $GITHUB_RUN_ID =~ ^[0-9]+$ && $GITHUB_RUN_ATTEMPT =~ ^[0-9]+$ ]] || exit 2
 command_mode=$mode
-[[ $mode != native ]] || command_mode=images
+[[ $mode != native && $mode != vm-images && $mode != private-images ]] || command_mode=images
+if [[ $mode == private-images ]]; then
+  # This tag identifies inventory reports only; this mode never publishes a bundle.
+  export DSX_MULTIARCH=true DSX_BUNDLE_TAG=private-images
+  export DSX_IMAGE_GROUPS=launch-layer,simulators,rms-tests
+fi
+if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} && ${DSX_MULTIARCH:-false} != true ]]; then
+  echo 'Bundle image workers require DSX_MULTIARCH=true and a native DSX_IMAGE_PLATFORM.' >&2
+  exit 2
+fi
 [[ -f $source_dir/src/dante/scripts/publish_dsx_$command_mode/main.go ]] || {
   echo "Selected source_ref has no publish_dsx_$command_mode command." >&2; exit 1;
 }
@@ -21,7 +30,7 @@ source_dir=$(cd -- "$source_dir" && pwd)
 # Every full image publication includes provisioned VM disks and their runtime.
 # Validate required tools before publication. Native container disk access is
 # checked only on a VM component cache miss, before actual provisioning.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
+if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
   # shellcheck source=ci/dsx-publication/build-nico-vm-bundle.sh
   source "$script_dir/build-nico-vm-bundle.sh"
   DSX_VM_ACCELERATOR=$(preflight_nico_vm_images "$source_dir" "${DSX_VM_ACCELERATOR:-auto}" native)
@@ -31,23 +40,24 @@ if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_I
   }
 fi
 run_dir="$RUNNER_TEMP/dante-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-if [[ ${DSX_RMS_AMD64:-false} == true ]]; then run_dir+="-rms-amd64"; fi
+architecture=${DSX_IMAGE_PLATFORM:-linux/arm64}
+architecture=${architecture#linux/}
+[[ $architecture == arm64 || $architecture == amd64 ]] || { echo 'Unsupported image architecture.' >&2; exit 2; }
+if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then run_dir+="-$mode-$architecture"; fi
 # Source files must retain normal build permissions. Restrict authentication
 # separately so container build users can still read copied source inputs.
 mkdir -m 755 "$run_dir"
 mkdir -m 755 "$run_dir/reports" "$run_dir/bin"
 mkdir -m 700 "$run_dir/auth"
 builder="dante-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-if [[ ${DSX_RMS_AMD64:-false} == true ]]; then
-  builder+="-rms-amd64"
-fi
+if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then builder+="-$mode-$architecture"; fi
 builder_created=false
 agent_started=false
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
+if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
   # Set the outer owner's value explicitly; the sourced build helper also
   # supports a standalone owner inside its own subshell.
   # shellcheck disable=SC2031
-  export DANTE_VM_NATIVE_OWNER="dante-dsx-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-images"
+  export DANTE_VM_NATIVE_OWNER="dante-dsx-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$mode-$architecture"
 else
   unset DANTE_VM_NATIVE_OWNER
 fi
@@ -144,15 +154,25 @@ export GIT_SSH_COMMAND
 
 selected_groups=${DSX_IMAGE_GROUPS:-}
 [[ $command_mode != charts ]] || selected_groups=${DSX_CHART_GROUPS:-}
+workspace_options=()
+if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then workspace_options+=(--single-platform); fi
+if [[ $mode == private-images || ( $mode == images && -n ${DSX_BUNDLE_TAG:-} ) ]]; then workspace_options+=(--fail-fast); fi
 python3 "$script_dir/prepare-workspace.py" "$command_mode" "$source_dir" "$run_dir" \
   "$DSX_WORKFLOW" "$DSX_REPOSITORY" --platform "${DSX_IMAGE_PLATFORM:-linux/arm64}" --builder "$builder" \
-  --groups "$selected_groups"
+  --groups "$selected_groups" "${workspace_options[@]}"
 
 publisher_build_flags=(-o "$run_dir/bin/publish")
+publisher_options=()
+adapter_options=()
 if [[ $command_mode == images ]]; then
   # Keep the selected checkout intact while applying publication-tooling fixes
   # to the publisher binary, including support for large generated scripts.
-  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir"
+  if [[ $mode == private-images || ( $mode == images && -n ${DSX_BUNDLE_TAG:-} ) ]]; then publisher_options+=(--fail-fast); fi
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then adapter_options+=(--require-private-images); fi
+  if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
+    adapter_options+=(--vm-images)
+  fi
+  python3 "$script_dir/prepare-publisher.py" "$source_dir" "$run_dir" "${publisher_options[@]}" "${adapter_options[@]}"
   publisher_build_flags+=(-overlay "$run_dir/publisher-overlay.json")
 fi
 (
@@ -160,9 +180,12 @@ fi
   go build "${publisher_build_flags[@]}" "./scripts/publish_dsx_$command_mode"
 )
 
-if [[ -n ${DSX_BUNDLE_TAG:-} && $command_mode == images ]]; then
-  if [[ ${DSX_RMS_MULTIARCH:-false} == true ]]; then
-    python3 "$script_dir/rms-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+if [[ $mode == private-images ]]; then
+  python3 "$script_dir/multiarch-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
+  python3 "$script_dir/private-images.py" prepare-manual "$run_dir" "$DSX_WORKFLOW"
+elif [[ -n ${DSX_BUNDLE_TAG:-} && $mode == images ]]; then
+  if [[ ${DSX_MULTIARCH:-false} == true ]]; then
+    python3 "$script_dir/multiarch-images.py" prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
   fi
   python3 "$script_dir/bundle-images.py" --prepare "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG"
 fi
@@ -174,17 +197,20 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   }
   printf '%s\n' "$registry_key" | python3 "$script_dir/registry-retry.py" --stdin \
     docker login nvcr.io --username "\$oauthtoken" --password-stdin
-  if [[ $mode == images ]]; then
+  if [[ $mode == images || $mode == vm-images ]]; then
     # NICo source builds and standalone DPF tasks pull private cached charts.
     # Keep Helm authenticated when public bases use anonymous Docker auth.
     printf '%s\n' "$registry_key" | helm registry login nvcr.io --username "\$oauthtoken" --password-stdin
   fi
   unset registry_key
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then
+    python3 "$script_dir/private-images.py" import "$run_dir" "$DOCKER_CONFIG/config.json"
+  fi
   # Buck2 is installed from the selected private source only if a build misses.
   install -m 700 "$script_dir/buck2" "$run_dir/bin/buck2"
   # shellcheck source=ci/dsx-publication/prepare-builder.sh
   source "$script_dir/prepare-builder.sh"
-  if [[ $mode == images && ( -z $selected_groups || ,$selected_groups, == *,vm-support,* ) ]]; then
+  if [[ $mode == vm-images || ( $mode == images && ( -z $selected_groups || ,$selected_groups, == *,vm-support,* ) ) ]]; then
     prepare_vm_binary "$source_dir" "$run_dir"
   fi
   architecture=${DSX_IMAGE_PLATFORM:-linux/arm64}
@@ -192,8 +218,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"
   native_builder_image=''
-  if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
-    python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json"
+  if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
+    python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json" --architecture "${DSX_VM_ARCH:-$architecture}"
     native_builder_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pinned_image"])' "$run_dir/reports/native-builder.json")
   fi
   if [[ $mode == images && $DSX_WORKFLOW != images-publish-rms-release && ${DSX_BUILD_NATIVE:-true} == true ]]; then
@@ -207,7 +233,18 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   fi
 fi
 
-if [[ $mode == native ]]; then
+if [[ $mode == vm-images ]]; then
+  : "${DSX_IMAGES_REPORT:?The matching architecture image report is required}"
+  python3 - "$DSX_IMAGES_REPORT" "$run_dir/reports/bundle-images.json" "$source_sha" "$DSX_REPOSITORY" "$DSX_BUNDLE_TAG" <<'PYREPORT'
+import json, pathlib, sys
+source, output, commit, repository, tag = sys.argv[1:]
+report = json.loads(pathlib.Path(source).read_text())
+if (report.get("complete") is not True or report.get("failures") or report.get("publisher_commit") != commit
+        or report.get("repository") != repository or report.get("bundle_tag") != tag):
+    raise SystemExit("VM image inputs must match the pinned publication identity")
+pathlib.Path(output).write_text(json.dumps(report, sort_keys=True) + "\n")
+PYREPORT
+elif [[ $mode == native ]]; then
   python3 "$script_dir/native-images.py" "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$DSX_WORKFLOW"
 elif [[ $mode == charts ]]; then
   NGC_PERSONAL_API_KEY="$registry_key" \
@@ -223,15 +260,15 @@ elif [[ $mode == charts ]]; then
   fi
 else
   unset registry_key launchlayer_key exchange_key
-  "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW"
-  if [[ -n ${DSX_BUNDLE_TAG:-} ]]; then
+  "$run_dir/bin/publish" --workspace "$run_dir" --config dante.yaml --workflow "$DSX_WORKFLOW" "${publisher_options[@]}"
+  if [[ $mode == images && -n ${DSX_BUNDLE_TAG:-} ]]; then
     python3 "$script_dir/bundle-images.py" "$run_dir" "$DSX_WORKFLOW" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"
   fi
 fi
 
 # The same full build sequence serves both the consolidated tagged bundle and
 # the individual image workflow. Targeted publications remain independent.
-if [[ $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ]]; then
+if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
   build_nico_vm_bundle "$source_dir" "$run_dir" "$DSX_REPOSITORY" "$builder" \
     "$DSX_VM_ACCELERATOR" "${DSX_BUNDLE_TAG:-}" "$native_builder_image"
 fi

@@ -141,14 +141,14 @@ func normalize(c types.Config) (types.Config, error) {
 }
 
 func nicoRequest(c types.Config) nico_lab.BuildImagesRequest {
-	return nico_lab.BuildImagesRequest{SourceRevision: c.Sources["nico"].Revision, SourcePath: sourcePath(c, "nico"), Registry: c.StagingRegistry, Tag: c.NicoTag, Target: c.NicoTarget, Architecture: strings.TrimPrefix(c.Platform, "linux/"), BuilderName: c.BuilderName, PackagingBuilderName: c.PackagingBuilderName, BFBKernelVersion: c.BFBKernelVersion, ReuseBuilder: enabled(c.ReuseBuilder, false), RegistryInsecure: true, IncludeMachineATron: enabled(c.IncludeMachineATron, true), DPFEnabled: enabled(c.IncludeDPF, true), DPFChartVersion: "0.1.0", DPFBuildVersion: "v0.0.1", Timeout: c.TimeoutSeconds, ImageRegistry: c.ImageRegistry, ChartRegistry: c.ChartRegistry}
+	return nico_lab.BuildImagesRequest{SourceRevision: c.Sources["nico"].Revision, SourcePath: sourcePath(c, "nico"), Registry: c.StagingRegistry, Tag: c.NicoTag, Target: c.NicoTarget, Architecture: strings.TrimPrefix(c.Platform, "linux/"), SinglePlatform: enabled(c.SinglePlatform, false), BuilderName: c.BuilderName, PackagingBuilderName: c.PackagingBuilderName, BFBKernelVersion: c.BFBKernelVersion, ReuseBuilder: enabled(c.ReuseBuilder, false), RegistryInsecure: true, IncludeMachineATron: enabled(c.IncludeMachineATron, true), DPFEnabled: enabled(c.IncludeDPF, true), DPFChartVersion: "0.1.0", DPFBuildVersion: "v0.0.1", Timeout: c.TimeoutSeconds, ImageRegistry: c.ImageRegistry, ChartRegistry: c.ChartRegistry}
 }
 func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
 	registry := c.ImageRegistry.WithDefaults(cachetypes.Config{})
-	return nico_vm.BuildSupportImagesRequest{Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
+	return nico_vm.BuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
 }
 func dpfRequest(c types.Config) nico_vm.DPFBuildSupportImagesRequest {
-	return nico_vm.DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
+	return nico_vm.DPFBuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
 }
 func dpfPXERequest(c types.Config) nico_vm.DPFBuildPXEImagesRequest {
 	scout := c.DPFScoutBinaryPath
@@ -249,6 +249,13 @@ func Inventory(config types.Config) ([]types.Image, error) {
 					source = types.Source{Repository: nico_vm.DefaultBMCSourceRepository, Revision: nico_vm.DefaultBMCSourceRevision}
 				case "nico-dpf-ovs-cni":
 					source = types.Source{Repository: "nvcr.io/nvidia/doca/ovs-cni-plugin", Revision: "sha256:162caeb599709a48bd847beadd9ea158b657158b64a7313ef9d9ea8862ead41e"}
+					nativeCNI, policyErr := c.ImageRegistry.NativeDPFCNI()
+					if policyErr != nil {
+						return nil, policyErr
+					}
+					if enabled(c.SinglePlatform, false) || nativeCNI {
+						source = types.Source{Repository: "https://github.com/NVIDIA/doca-platform.git", Revision: "8551df0d3ac4ed51a67d4a5148a7646493a30e10"}
+					}
 				}
 				status := "planned"
 				if spec.InputDerived {
@@ -261,8 +268,9 @@ func Inventory(config types.Config) ([]types.Image, error) {
 	return images, nil
 }
 
-// Publish continues independent groups after a failure and reports incomplete
-// publication as an error. Existing remote tags are never intentionally replaced.
+// Publish continues independent groups after a failure unless FailFast is set,
+// and reports incomplete publication as an error. Existing remote tags are never
+// intentionally replaced.
 func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 	c, err := normalize(config)
 	if err != nil {
@@ -296,8 +304,12 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		writeErr := writePublicationResult(c.WorkDir, result)
 		return result, errors.Join(fmt.Errorf("authenticate DSX image registry: %w", err), writeErr)
 	}
+	return publishGroups(ctx, c, result, publishGroup)
+}
+
+func publishGroups(ctx context.Context, c types.Config, result types.Result, publish func(context.Context, types.Config, string, *types.Result) error) (types.Result, error) {
 	var failures []error
-	for _, group := range c.Groups {
+	for groupIndex, group := range c.Groups {
 		if err := ctx.Err(); err != nil {
 			failures = append(failures, err)
 			result.Failures["context"] = err.Error()
@@ -315,7 +327,7 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		}
 		fmt.Fprintf(os.Stdout, "Publishing DSX image group %s\n", group)
 		groupCtx, cancel := context.WithTimeout(ctx, time.Duration(c.TimeoutSeconds)*time.Second)
-		err := publishGroup(groupCtx, c, group, &result)
+		err := publish(groupCtx, c, group, &result)
 		if err == nil {
 			err = groupCtx.Err()
 		}
@@ -340,6 +352,16 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 			failures = append(failures, fmt.Errorf("%s: %w", group, err))
 			fmt.Fprintf(os.Stderr, "DSX group %s failed: %v\n", group, err)
 		}
+		stopAfterGroup := err != nil && enabled(c.FailFast, false)
+		if stopAfterGroup {
+			for _, skipped := range c.Groups[groupIndex+1:] {
+				for index := range result.Images {
+					if result.Images[index].Group == skipped {
+						result.Images[index].Status = "skipped"
+					}
+				}
+			}
+		}
 		if err := writePublicationResult(c.WorkDir, result); err != nil {
 			failures = append(failures, err)
 			result.Failures["publication-report"] = err.Error()
@@ -348,6 +370,9 @@ func Publish(ctx context.Context, config types.Config) (types.Result, error) {
 		if ctx.Err() != nil {
 			failures = append(failures, ctx.Err())
 			result.Failures["context"] = ctx.Err().Error()
+			break
+		}
+		if stopAfterGroup {
 			break
 		}
 	}
@@ -469,12 +494,16 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 		if bmcRef == "" {
 			return fmt.Errorf("VM support inventory has no BMC cache reference")
 		}
-		cached, err := imagecache.Pull(bmcRef, "linux/amd64", "")
+		bmcPlatform := "linux/amd64"
+		if enabled(c.SinglePlatform, false) {
+			bmcPlatform = c.Platform
+		}
+		cached, err := imagecache.Pull(bmcRef, bmcPlatform, "")
 		if err != nil {
 			return err
 		}
 		if cached {
-			if err := nico_vm.ValidateBMCImage(ctx, bmcRef, "linux/amd64", req.BMCSourceRevision); err != nil {
+			if err := nico_vm.ValidateBMCImage(ctx, bmcRef, bmcPlatform, req.BMCSourceRevision); err != nil {
 				return err
 			}
 		}
@@ -488,11 +517,15 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 		}
 		command := danteexec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-o", req.HardwareShimBinary, "./cmd/nico-hardware-shim")
 		command.Dir = filepath.Join(c.DanteSourcePath, "src", "devtech-dpu-shim")
-		command.Env = append(os.Environ(), "GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0")
+		shimArchitecture := "arm64"
+		if enabled(c.SinglePlatform, false) {
+			shimArchitecture = strings.TrimPrefix(c.Platform, "linux/")
+		}
+		command.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+shimArchitecture, "CGO_ENABLED=0")
 		command.Stdout = os.Stdout
 		command.Stderr = os.Stderr
 		if err := command.Run(); err != nil {
-			return fmt.Errorf("build ARM64 hardware shim: %w", err)
+			return fmt.Errorf("build %s hardware shim: %w", shimArchitecture, err)
 		}
 		refs, err := nico_vm.NewLocalClient().BuildSupportImages(req)
 		if err == nil {

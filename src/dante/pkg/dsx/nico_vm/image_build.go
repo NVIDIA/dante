@@ -59,13 +59,37 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if req.Accelerator == "tcg" && req.SetupDaemon != nil && *req.SetupDaemon {
 		return result, fmt.Errorf("setup_daemon requires a KVM host; use a command-only daemon for TCG image builds")
 	}
+	architecture := req.Architecture
+	if architecture == "" {
+		var err error
+		architecture, err = c.targetArchitecture()
+		if err != nil {
+			return result, err
+		}
+	}
+	if architecture != "amd64" && architecture != "arm64" {
+		return result, fmt.Errorf("VM build architecture must be amd64 or arm64")
+	}
+	if req.ImageBuilder == "native" && architecture == "amd64" && len(req.SharedDPUImages) == 0 {
+		return result, fmt.Errorf("native AMD64 builds require verified shared ARM64 DPU images")
+	}
+	if len(req.SharedDPUImages) != 0 {
+		if architecture != "amd64" || len(req.SharedDPUImages) != 2 {
+			return result, fmt.Errorf("shared DPU images require the complete AMD64 build input pair")
+		}
+		for _, key := range []string{"dpu-os", "dpu-target"} {
+			if !regexp.MustCompile(`^nvcr\.io/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$`).MatchString(req.SharedDPUImages[key]) {
+				return result, fmt.Errorf("shared DPU image %s requires an immutable NGC reference", key)
+			}
+		}
+	}
 	artifactCache := req.ArtifactCache != nil && *req.ArtifactCache
 	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
 	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DeploymentStackPath: filepath.Join(dir, "source/examples/nico-local-dpf/deploy-vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
 	if danteexec.DefaultExecMode == "dry-run" {
-		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": req.BuildSupportImages != nil && *req.BuildSupportImages, "local": c.local, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "image_builder": req.ImageBuilder, "native_builder_image": req.NativeBuilderImage, "artifact_cache": artifactCache})
+		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": req.BuildSupportImages != nil && *req.BuildSupportImages, "local": c.local, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "image_builder": req.ImageBuilder, "native_builder_image": req.NativeBuilderImage, "artifact_cache": artifactCache, "architecture": architecture, "shared_dpu_images": req.SharedDPUImages})
 	}
-	if err := c.requireARM64BuildHost(); err != nil {
+	if err := c.requireBuildHost(architecture); err != nil {
 		return result, err
 	}
 	if err := c.authenticateBuildRegistry(req.ImageRegistry); err != nil {
@@ -75,7 +99,7 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 		if _, err := c.buildDPFSupportImages(DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure}); err != nil {
 			return result, err
 		}
-		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure, Architecture: "arm64", BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
+		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure, Architecture: architecture, BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
 			return result, err
 		}
 	}
@@ -87,7 +111,7 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if err := c.stageBuildArchive(snapshot, archive); err != nil {
 		return result, err
 	}
-	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": "1.0.0", "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": "", "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
+	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": "1.0.0", "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": req.Registry + "/boot-artifacts-x86_64:" + req.ImageTag, "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
 	encoded, err := json.Marshal(config)
 	if err != nil {
 		return result, err
@@ -105,6 +129,11 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	env["DANTE_VM_IMAGE_REBUILD"] = strconv.FormatBool(req.Rebuild == nil || *req.Rebuild)
 	env["DANTE_VM_IMAGE_BUILDER"] = req.ImageBuilder
 	env["DANTE_VM_NATIVE_BUILDER_IMAGE"] = req.NativeBuilderImage
+	sharedDPU, err := json.Marshal(req.SharedDPUImages)
+	if err != nil {
+		return result, err
+	}
+	env["DANTE_VM_SHARED_DPU_IMAGES_JSON"] = string(sharedDPU)
 	daemonSetup := ""
 	if req.SetupDaemon != nil && *req.SetupDaemon {
 		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))

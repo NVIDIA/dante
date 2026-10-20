@@ -84,6 +84,29 @@ func TestVMImageBuildRejectsInvalidAcceleratorBeforeDryRun(t *testing.T) {
 	}
 }
 
+func TestNativeAMDImageBuildRequiresSharedARMDPUDisks(t *testing.T) {
+	old := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { danteexec.DefaultExecMode = old })
+	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}, Architecture: "amd64", ImageBuilder: "native", NativeBuilderImage: "sha256:" + strings.Repeat("a", 64)}
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("native AMD64 build accepted absent shared DPU disks")
+	}
+	request.SharedDPUImages = map[string]string{"dpu-os": "nvcr.io/test/team/os@sha256:" + strings.Repeat("a", 64), "dpu-target": "nvcr.io/test/team/target@sha256:" + strings.Repeat("b", 64)}
+	if _, err := BuildVMImages(request); err != nil {
+		t.Fatalf("valid AMD64 native plan rejected: %v", err)
+	}
+	request.Architecture = "arm64"
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("ARM64 build accepted another profile's shared disks")
+	}
+	request.Architecture = "amd64"
+	request.SharedDPUImages["dpu-os"] = "nvcr.io/test/team/os:mutable"
+	if _, err := BuildVMImages(request); err == nil {
+		t.Fatal("native AMD64 build accepted a mutable shared DPU disk")
+	}
+}
+
 func TestVMImageBuildRejectsBMCContainerFallback(t *testing.T) {
 	dir := t.TempDir()
 	adapter := filepath.Join(dir, "dante")
@@ -137,6 +160,8 @@ func TestVMImageBuildNativeEnvironmentRequiresImmutableSelection(t *testing.T) {
 	danteexec.DefaultExecMode = "dry-run"
 	defer func() { danteexec.DefaultExecMode = old }()
 	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
+	// This fixture builds ARM guests locally; AMD shared DPU inputs are covered separately.
+	request.Architecture = "arm64"
 	request.ImageBuilder = "unknown"
 	if _, err := BuildVMImages(request); err == nil {
 		t.Fatal("accepted unknown disk provisioning implementation")

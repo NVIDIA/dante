@@ -15,6 +15,9 @@ import (
 //go:embed assets/pxe/cargo-wrapper.sh
 var pxeCargoWrapper string
 
+//go:embed assets/pxe/prepare-builder.py
+var pxeBuilderAdapter string
+
 func renderPXEBuildPreflight(req BuildImagesRequest) string {
 	if req.Target != "images-all" {
 		return ""
@@ -57,8 +60,12 @@ func renderPXEBuildCommands(req BuildImagesRequest, architecture string) string 
 		fmt.Fprintf(&script, "if dante_pull_cached_image %s %s %s; then\n dante_pxe_builder_cached=true\nelse\n cache_status=$?\n [ \"${cache_status}\" -eq 3 ] || exit \"${cache_status}\"\nfi\n", shellQuote(ref), shellQuote("linux/"+architecture), shellQuote(local))
 	}
 	fmt.Fprintf(&script, `if [ "${dante_pxe_builder_cached}" != true ]; then
+ mkdir -p "${root}/target/dante-pxe"
+ printf '%%s' %s | base64 -d >"${root}/target/dante-pxe/prepare-builder.py"
+ python3 "${root}/target/dante-pxe/prepare-builder.py" \
+  "${root}/dev/docker/Dockerfile.pxe-build-container" "${root}/target/dante-pxe/Dockerfile.pxe-build-container"
  docker buildx build --builder "${builder_name}" --platform %s --load \
-  --file "${root}/dev/docker/Dockerfile.pxe-build-container" --tag %s "${root}/dev/docker"
+  --file "${root}/target/dante-pxe/Dockerfile.pxe-build-container" --tag %s "${root}/dev/docker"
 fi
 docker push %s
 export DANTE_NICO_HOST_CARGO="$(command -v cargo || true)"
@@ -69,6 +76,6 @@ mkdir -p "${dante_pxe_wrapper}"
 printf '%%s' %s | base64 -d >"${dante_pxe_wrapper}/cargo"
 chmod 0755 "${dante_pxe_wrapper}/cargo"
 export PATH="${dante_pxe_wrapper}:${PATH}"
-`, shellQuote("linux/"+architecture), shellQuote(local), shellQuote(local), shellQuote(local), shellQuote(base64.StdEncoding.EncodeToString([]byte(pxeCargoWrapper))))
+`, shellQuote(base64.StdEncoding.EncodeToString([]byte(pxeBuilderAdapter))), shellQuote("linux/"+architecture), shellQuote(local), shellQuote(local), shellQuote(local), shellQuote(base64.StdEncoding.EncodeToString([]byte(pxeCargoWrapper))))
 	return script.String()
 }

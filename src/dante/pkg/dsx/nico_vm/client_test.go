@@ -467,7 +467,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		`--tag "$router_image" "$example_dir/router"`,
 		"localhost:5000/nico/nico-local-router:nico-local",
-		"--platform linux/arm64 --push",
+		`--platform "linux/$service_arch" --push`,
+		`service_arch=${NICO_SERVICE_ARCH:-arm64}`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/build-router.sh"], requiredContract) {
 			t.Errorf("router image build is missing contract %q", requiredContract)
