@@ -18,6 +18,7 @@ const {
   officialNICoDocumentationURL
 } = require("../app.js");
 require("../adapters/view-models.js");
+const { adaptTaskRun } = globalThis.NICO_ADAPTERS;
 
 function classList() {
   return {
@@ -426,7 +427,7 @@ test("overview render does not replace unavailable NICo collections with zero", 
   assert.equal(navigationBadge(rendered.sidebar, "Kubernetes"), "0");
   assert.equal(navigationBadge(rendered.sidebar, "Infrastructure"), "—");
   assert.doesNotMatch(rendered.sidebar, /Racks & DPUs|data-view="racks"/);
-  assert.doesNotMatch(rendered.sidebar, /data-view="operations"/);
+  assert.equal(navigationBadge(rendered.sidebar, "Operations"), "—");
   assert.doesNotMatch(rendered.main, /data-view="operations"/);
   assert.match(rendered.main, /Tenant count unavailable/);
   assert.match(rendered.main, /Activity sources partial or unavailable/);

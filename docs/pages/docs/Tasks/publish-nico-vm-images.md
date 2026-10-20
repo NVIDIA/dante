@@ -11,8 +11,6 @@ use the NVCR namespace only when publication there is intended.
 | --- | --- | --- |
 | `state_directory` | required | Absolute VM state directory containing the built images. |
 | `vm_binary_path` | required | Absolute path to DANTE's vm executable. |
-| `runtime_directory` | unset | Optional inactive `build-nico-vm-runtime` output. Enables publication of the complete runtime and checks that `images` covers every stack disk plus both installed OS disks. |
-| `runtime_destination` | unset | Tagged OCI reference for the deterministic runtime archive; required together with `runtime_directory`. |
 | `images` | required | Nonempty list of local images and OCI destinations. |
 | `images[].image` | required | Local VM image name or hash. |
 | `images[].destination` | required | Explicit registry/repository reference with a tag. |

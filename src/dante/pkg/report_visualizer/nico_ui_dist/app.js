@@ -95,6 +95,10 @@
     return Object.freeze({ state: "unavailable", label: "—" });
   }
 
+  function operationNavigationCount(taskRuns, loadWarnings = [], siteId = "") {
+    return collectionDisplayState(loadWarnings, "taskRuns", Array.isArray(taskRuns) ? taskRuns.length : 0, siteId);
+  }
+
   function taskProgress(run = {}) {
     const values = [run.targetCount, run.completedCount, run.failedCount, run.terminatedCount, run.skippedCount];
     if (values.some((value) => value === null || value === undefined || !Number.isFinite(Number(value)))) return null;
@@ -104,6 +108,10 @@
       ? Math.max(0, Math.min(100, Math.round((processedCount / targetCount) * 100)))
       : 0;
     return Object.freeze({ targetCount, processedCount, completedCount, failedCount, terminatedCount, skippedCount, percent });
+  }
+
+  function hasCompleteTaskDetail(run = {}) {
+    return Boolean(run.stats?.currentPhase && run.stats?.cumulativePhase && taskProgress(run));
   }
 
   function structuredDetailError(error) {
@@ -243,6 +251,9 @@
     componentState: "all",
     componentNamespace: "all"
   };
+  let taskDetailState = { key: "", status: "idle", detail: null, error: null, promise: null };
+  let taskDetailRequest = null;
+  let taskDetailGeneration = 0;
   let activeDrawer = null;
   let mutationBusy = false;
   let refreshPromise = null;
@@ -920,6 +931,8 @@
     const showAggregateScope = aggregateScopeAvailable || sites.length === 0 || state.activeSiteId === allSitesScope;
     const siteMachines = scoped("machines");
     const siteInstances = scoped("instances");
+    const siteRuns = scoped("taskRuns");
+    const warningSiteId = selectedSiteId();
     const kubernetesAttention = data.kubernetesComponents.filter((component) => ["Degraded", "Progressing"].includes(component.state)).length;
     const kubernetesNavigationCount = kubernetesStatus.available ? String(kubernetesAttention) : "—";
     const siteConnection = selectedSite.isOnline === true ? "Online" : selectedSite.isOnline === false ? "Offline" : "connection not returned";
@@ -1143,7 +1156,7 @@
     const acceptAction = invitation && canMutate("tenantAccount", "accept", invitation)
       ? workflowButton("Accept invitation", "accept-tenant-account", { id: invitation.id, className: "button button-small button-primary" })
       : "";
-    const step = (number, id, title, detail, done, stepAction = "", meta = "", docs = []) => `
+    const step = (number, id, title, detail, done, stepAction = "", meta = "", optional = false, docs = []) => `
       <article class="onboarding-step${done ? " complete" : ""}" data-onboarding-step="${escapeHTML(id)}">
         <div class="onboarding-step-index">${escapeHTML(number)}</div>
         <div class="onboarding-step-copy">
@@ -1181,7 +1194,7 @@
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 1 · Provider foundation</span><h2>Register capacity sources</h2><p>Prepare the provider overlay and turn a hardware manifest into a discovered Machine.</p></div>${providerHint}</div>
           <div class="onboarding-step-list">
             ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`, false, [["siteVerification", "Site verification"], ["siteApi", "Site API"]])}
-            ${step("2", "ip-block", "Wait for the Site network", "NICo creates provider IP Blocks automatically from the Site fabric prefixes. A Ready block supplies the later tenant network Allocation. If none appears, the Site operator must check the fabric-prefix configuration.", readyRootIPBlocks.length > 0, "", `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, false, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
+            ${step("2", "ip-block", "Prepare the Site network", "NICo can create provider IP Blocks from the Site fabric prefixes. Use a Ready root block for tenant network Allocation, or create a provider root block for this Site.", readyRootIPBlocks.length > 0, action("Create IP Block", "create-ip-block", "ipBlock"), `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, false, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
             ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`, false, [["expectedMachineIngestion", "Host ingestion guide"], ["createExpectedMachine", "Create API"]])}
             ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`, false, [["machineIngestionLifecycle", "Discovery lifecycle"], ["machineApi", "Machine API"]])}
             ${renderDiscoveryWatch()}
@@ -1878,6 +1891,7 @@
     tenants: renderTenants,
     instances: renderInstances,
     network: renderNetwork,
+    operations: renderOperations,
     configuration: renderConfiguration
   };
 
@@ -2060,6 +2074,81 @@
     writeRoute(pageRoute(view));
     applyRoute();
     document.getElementById("main-content").scrollTop = 0;
+  }
+
+  const taskDetailKey = (run) => `${run.siteId || ""}\u0000${run.id}`;
+
+  function cancelTaskDetailRequest() {
+    if (!taskDetailRequest) return;
+    taskDetailGeneration += 1;
+    taskDetailRequest.controller?.abort();
+    taskDetailRequest.cancel();
+    taskDetailRequest = null;
+    if (taskDetailState.status === "loading") taskDetailState = { ...taskDetailState, status: "idle", promise: null };
+  }
+
+  function requestTaskDetail(run) {
+    if (!run || hasCompleteTaskDetail(run) || typeof runtime.loadTaskRunDetail !== "function") return null;
+    const key = taskDetailKey(run);
+    if (!run.siteId) {
+      taskDetailState = {
+        key,
+        status: "error",
+        detail: null,
+        error: { status: 0, message: "Task detail cannot be requested because the task run has no site ID" },
+        promise: null
+      };
+      return null;
+    }
+    if (taskDetailState.key === key && taskDetailState.status !== "idle") return taskDetailState.promise;
+
+    cancelTaskDetailRequest();
+    const generation = ++taskDetailGeneration;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const configuredTimeout = Number(runtime.taskDetailTimeoutMs);
+    const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 15000;
+    let timedOut = false;
+    let timeoutId;
+    const timeout = new Promise((unused, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller?.abort();
+        reject(new Error(`Task detail request timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+    let cancel;
+    const cancellation = new Promise((resolve) => { cancel = resolve; });
+    const request = Promise.resolve().then(() => runtime.loadTaskRunDetail(run.id, run.siteId, { signal: controller?.signal }));
+    const promise = Promise.race([request, timeout, cancellation])
+      .then((detail) => {
+        if (generation !== taskDetailGeneration) return;
+        if (!detail || typeof detail !== "object" || Array.isArray(detail)) {
+          throw new Error("NICo API returned an invalid task detail payload");
+        }
+        if (detail.id !== run.id) throw new Error("NICo API returned task detail for a different task run");
+        if (detail.siteId && detail.siteId !== run.siteId) throw new Error("NICo API returned task detail for a different site");
+        taskDetailState = { key, status: "loaded", detail, error: null, promise: null };
+      })
+      .catch((error) => {
+        if (generation !== taskDetailGeneration) return;
+        taskDetailState = {
+          key,
+          status: "error",
+          detail: null,
+          error: timedOut ? { status: 0, message: `Task detail request timed out after ${timeoutMs}ms` } : structuredDetailError(error),
+          promise: null
+        };
+      })
+      .then(() => {
+        if (generation === taskDetailGeneration && activeDrawer?.kind === "task" && activeDrawer.id === run.id) renderDrawer("task", run.id);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        if (generation === taskDetailGeneration) taskDetailRequest = null;
+      });
+    taskDetailState = { key, status: "loading", detail: null, error: null, promise };
+    taskDetailRequest = { controller, timeoutId, generation, cancel };
+    return promise;
   }
 
   function requestInstanceHistory(id, options = {}) {
@@ -2641,6 +2730,39 @@
         ]
       };
     }
+    if (kind === "task") {
+      const run = byId("taskRuns", id);
+      if (!run) return null;
+      const detailState = hasCompleteTaskDetail(run)
+        ? { status: "loaded", detail: run }
+        : taskDetailState.key === taskDetailKey(run) ? taskDetailState : null;
+      const detailRun = detailState?.detail ? { ...run, ...detailState.detail } : run;
+      if (detailState?.detail) {
+        ["id", "siteId", "operationCode", "operationType", "status", "statusReason", "statusMessage", "totalPhases", "startedAt", "finishedAt", "requestedBy", "stats"].forEach((field) => {
+          if (detailState.detail[field] === undefined || detailState.detail[field] === null || detailState.detail[field] === "") detailRun[field] = run[field];
+        });
+        if (detailState.detail.status === "Unknown" && run.status) detailRun.status = run.status;
+        if (detailState.detail.operationCode === "Operation" && run.operationCode) detailRun.operationCode = run.operationCode;
+      }
+      const progress = taskProgress(detailRun);
+      let statsFields;
+      if (progress) {
+        statsFields = [["Selected targets", progress.targetCount], ["Processed targets", progress.processedCount], ["Completed", progress.completedCount], ["Failed", progress.failedCount], ["Terminated", progress.terminatedCount], ["Skipped", progress.skippedCount], ["Current phase index", detailRun.stats?.currentPhase?.phaseIndex ?? "Not returned"]];
+      } else if (detailState?.status === "loading") {
+        statsFields = [["Detail statistics", "Loading from the task-run detail API"]];
+      } else if (detailState?.status === "error") {
+        statsFields = [["Detail statistics", "Unavailable"], ["Request status", detailState.error.status ? `HTTP ${detailState.error.status}` : "Request failed"], ["Reason", detailState.error.message]];
+      } else if (detailState?.status === "loaded") {
+        statsFields = [["Detail statistics", "The detail response did not include stats"]];
+      } else {
+        statsFields = [["Detail statistics", typeof runtime.loadTaskRunDetail === "function" ? "Open this task to request detail stats" : "Not collected in this data mode"]];
+      }
+      return { eyebrow: "Task run", title: detailRun.operationCode, status: detailRun.status, actions: detailRun.status === "Running" ? ["Pause", "Cancel"] : ["View report", "Retry"], sections: [
+        ["Execution", [["Run ID", detailRun.id], ["Operation type", detailRun.operationType || "Not returned"], ["Total phases", detailRun.totalPhases ?? "Not returned"], ...statsFields]],
+        ["Lifecycle", [["Status reason", detailRun.statusReason || "Not returned"], ["Status message", detailRun.statusMessage || "Not returned"], ["Requested by", detailRun.requestedBy || "Not returned"], ["Started", relativeTime(detailRun.startedAt)], ["Finished", relativeTime(detailRun.finishedAt)]]]
+      ] };
+    }
+
     if (kind === "os") {
       const os = byId("operatingSystems", id);
       if (!os) return null;
@@ -2650,7 +2772,7 @@
       ] };
     }
 
-    const collections = { vpc: "vpcs", subnet: "subnets", ssh: "sshKeyGroups", credential: "credentials" };
+    const collections = { repair: "repairs", vpc: "vpcs", subnet: "subnets", ssh: "sshKeyGroups", credential: "credentials" };
     const item = byId(collections[kind], id);
     if (!item) return null;
     const title = item.name || item.summary || item.kind || item.id;
@@ -2696,10 +2818,11 @@
       writeRoute(route);
       return applyRoute();
     }
+    if (activeDrawer && (activeDrawer.kind !== kind || activeDrawer.id !== id)) cancelTaskDetailRequest();
     activeDrawer = { kind, id };
     const canonicalDetail = canonicalDetailKinds.has(kind)
       ? requestResourceDetail(kind, id) : null;
-    const detailRequest = kind === "instance" ? Promise.all([
+    const detailRequest = kind === "task" ? requestTaskDetail(byId("taskRuns", id)) : kind === "instance" ? Promise.all([
         canonicalDetail,
         requestInstanceHistory(id),
         canonicalDetail ? canonicalDetail.then(() => requestInstanceMachine(byId("instances", id))) : requestInstanceMachine(byId("instances", id))
@@ -2711,6 +2834,7 @@
   }
 
   function closeDrawer(options = {}) {
+    cancelTaskDetailRequest();
     activeDrawer = null;
     document.body.classList.remove("drawer-open");
     const drawer = document.getElementById("machine-drawer");
@@ -2752,6 +2876,7 @@
     // Single-instance launch uses the same editable defaults from every entry point.
     if ((state.view !== "onboarding" && workflow !== "create-instance") || (!onboardingDefaults.resources[workflow]
       && !["create-tenant-account", "associate-machines"].includes(workflow))) return;
+    if (workflow === "create-expected-machine" && runtime.preparedMachineURL) return;
     const edited = new Set();
     onboardingForms.set(form, edited);
     const siteId = form.elements.namedItem("siteId")?.value || selectedSiteId();
@@ -2765,10 +2890,11 @@
       field.value = onboardingChoice(form, collection, options);
     };
     if (workflow === "associate-machines") {
-      select("machineIds", "machines");
-      const machines = form.elements.namedItem("machineIds");
-      const sourceId = onboardingMachineByType.get(id);
-      if ([...machines.options].some((option) => option.value === sourceId)) machines.value = sourceId;
+      const targetId = form.elements.namedItem("associationInstanceTypeId")?.value;
+      const choices = [...form.querySelectorAll('input[name="machineIds"]')];
+      const sourceId = onboardingMachineByType.get(targetId) || onboardingCreated.get("machines");
+      const selected = choices.find((choice) => choice.value === sourceId) || choices[0];
+      if (targetId && selected) selected.checked = true;
     }
     if (workflow === "create-address-space" || workflow === "create-instance") select("vpcId", "vpcs");
     if (workflow === "create-instance") select("subnetId", "subnets");
@@ -4758,7 +4884,7 @@
       }
       const convergence = buildWorkflowConvergence(workflow, id, secondaryId, response, form, submittedRequestBody);
       if (state.view === "onboarding" && convergence) convergence.openOnFirstSeen = false;
-      if (state.view !== "onboarding") closeWorkflowDialog();
+      closeWorkflowDialog();
       clearResourceDetailStates();
       showToast("Request accepted", `${workflow.replaceAll("-", " ")} was accepted by NICo; refreshing canonical API state.`);
       await refreshResources({ fresh: true }).catch(() => null);
@@ -5767,7 +5893,7 @@
       element.addEventListener("click", activate);
       element.addEventListener("keydown", activate);
     });
-    document.querySelectorAll("[data-refresh]").forEach((element) => element.addEventListener("click", () => { void refreshResources().catch(() => {}); }));
+    document.querySelectorAll("[data-refresh]").forEach((element) => element.addEventListener("click", () => { void refreshResources({ fresh: true }).catch(() => {}); }));
     document.querySelectorAll("[data-discovery-details]").forEach((details) => details.addEventListener("toggle", () => {
       const watch = discoveryWatches.get(details.dataset.discoveryDetails);
       if (watch && details.isConnected) watch.detailsOpen = details.open;

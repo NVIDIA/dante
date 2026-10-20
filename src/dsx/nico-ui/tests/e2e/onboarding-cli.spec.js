@@ -7,9 +7,9 @@ async function open(page,nicoApi,step,role='provider'){
 }
 test('every step has a terminal action and viewing it never mutates the API',async({page,nicoApi})=>{
  await openMockNICo(page,nicoApi);await navigateTo(page,'onboarding');
- await expect(page.locator('[data-onboarding-cli]')).toHaveCount(17);
+ await expect(page.locator('[data-onboarding-cli]')).toHaveCount(15);
  const writes=[];page.on('request',r=>{if(['POST','PATCH','DELETE'].includes(r.method()))writes.push(r.url());});
- for(const step of ['site','ip-block','expected-machine','machine-discovery','tenant-account','instance-type','machine-association','compute-allocation','network-allocation','infiniband','nvlink','vpc','address-space','operating-system','instance','ssh']){
+ for(const step of ['site','ip-block','expected-machine','machine-discovery','tenant-account','instance-type','machine-association','compute-allocation','network-allocation','vpc','address-space','operating-system','instance','ssh']){
   await page.locator(`[data-onboarding-cli="${step}"]`).click();const d=page.getByRole('dialog');await expect(d).toBeVisible();await expect(d.locator('[data-cli-command]')).not.toBeEmpty();await d.getByLabel('Close CLI dialog').click();
  }
  expect(writes).toEqual([]);

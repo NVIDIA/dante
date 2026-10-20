@@ -58,14 +58,14 @@ test("guides provider and tenant through a complete onboarding dependency chain"
   await navigateTo(page, "onboarding");
   await expect(page.getByRole("heading", { name: "Guided onboarding", exact: true })).toBeVisible();
   await expect(page.locator("[data-onboarding-phase]")).toHaveCount(3);
-  await expect(page.locator(".onboarding-step-index")).toHaveText(Array.from({ length: 13 }, (_, index) => String(index + 1)));
+  await expect(page.locator(".onboarding-step-index")).toHaveText(Array.from({ length: 14 }, (_, index) => String(index + 1)));
   await expect(onboardingStep(page, "infiniband")).toHaveCount(0);
   await expect(onboardingStep(page, "nvlink")).toHaveCount(0);
   await expect(onboardingStep(page, "site")).toContainText("Completed");
 
-  await expect(onboardingStep(page, "ip-block")).toContainText("Waiting");
+  await expect(onboardingStep(page, "ip-block")).toContainText("Ready");
   await expect(onboardingStep(page, "ip-block").getByRole("button", { name: "CLI command" })).toHaveCount(1);
-  await expect(onboardingStep(page, "ip-block").locator("[data-workflow-action]")).toHaveCount(0);
+  await expect(onboardingStep(page, "ip-block").locator("[data-workflow-action]")).toHaveCount(1);
   // Model the asynchronous Site inventory update, not a browser create request.
   const rootBlock = {
     id: "ip-block-auto-site-a", name: "Acme Site A provider overlay",
@@ -492,7 +492,8 @@ test("associates the machine used for the suggested instance type when names sor
   await expect(onboardingStep(page, "instance-type")).toContainText("Completed");
   await onboardingStep(page, "machine-association").getByRole("button", { name: "Associate machines" }).click();
   const dialog = workflowDialog(page, "Associate machines");
-  await expect(control(dialog, "machineIds")).toHaveValues(["machine-z"]);
+  await expect(dialog.locator('input[name="machineIds"][value="machine-z"]')).toBeChecked();
+  await expect(dialog.locator('input[name="machineIds"][value="machine-a"]')).not.toBeChecked();
   await submit(dialog, "Associate machines");
   await expect(onboardingStep(page, "machine-association")).toContainText("Completed");
   expect(nicoApi.state.machineAssociations[0].machineId).toBe("machine-z");
@@ -540,6 +541,8 @@ test("prepared machine is editable and sends its reviewed fields only on submit"
 
 test("prepared import replaces omitted values and cancelling discards credentials", async ({ page, nicoApi }) => {
   const dialog = await openPreparedMachineDialog(page, nicoApi);
+  const initialPassword = await control(dialog, "defaultBmcPassword").inputValue();
+  const initialMac = await control(dialog, "bmcMacAddress").inputValue();
   await loadPreparedMachine(dialog, preparedMachine);
   await expect(dialog.getByRole("status")).toContainText("Prepared machine loaded");
   await loadPreparedMachine(dialog, {
@@ -556,14 +559,15 @@ test("prepared import replaces omitted values and cancelling discards credential
   await expect(control(dialog, "defaultBmcPassword")).toHaveValue(preparedMachine.defaultBmcPassword);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
-  await expect(control(dialog, "defaultBmcPassword")).toHaveValue("");
-  await expect(control(dialog, "bmcMacAddress")).toHaveValue("");
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue(initialPassword);
+  await expect(control(dialog, "bmcMacAddress")).toHaveValue(initialMac);
   expect(nicoApi.state.expectedMachines).toHaveLength(0);
 });
 
 test("invalid prepared files are rejected atomically without leaking their contents", async ({ page, nicoApi }) => {
   const dialog = await openPreparedMachineDialog(page, nicoApi);
   await control(dialog, "name").fill("Keep my draft");
+  const initialPassword = await control(dialog, "defaultBmcPassword").inputValue();
   for (const invalid of [
     '{"defaultBmcPassword":"do-not-echo-invalid-json",', [],
     { ...preparedMachine, siteId: "unauthorized-site" },
@@ -582,7 +586,7 @@ test("invalid prepared files are rejected atomically without leaking their conte
     await expect(dialog.getByRole("alert")).not.toContainText("do-not-echo-invalid-json");
     await expect(dialog.getByRole("alert")).not.toContainText(preparedMachine.defaultBmcPassword);
     await expect(control(dialog, "name")).toHaveValue("Keep my draft");
-    await expect(control(dialog, "defaultBmcPassword")).toHaveValue("");
+    await expect(control(dialog, "defaultBmcPassword")).toHaveValue(initialPassword);
     await expect(dialog.getByRole("button", { name: "Add expected machine", exact: true })).toBeEnabled();
     expect(nicoApi.state.expectedMachines).toHaveLength(0);
   }
@@ -792,10 +796,10 @@ test("startup opens onboarding before slow audit and Kubernetes responses and pr
     await page.goto("./#onboarding");
     const heading = page.getByRole("heading", { name: "Guided onboarding", exact: true });
     await expect(heading).toBeVisible();
-    await heading.evaluate((element) => { element.dataset.backgroundSentinel = "keep"; });
     await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
     const dialog = workflowDialog(page, "Add expected machine");
     await control(dialog, "name").fill("Keep this draft");
+    await heading.evaluate((element) => { element.dataset.backgroundSentinel = "keep"; });
     const auditReply = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/audit"));
     releaseAudit(); releaseKubernetes();
     await (await auditReply).finished();
@@ -843,7 +847,7 @@ test("inventory refresh finishes while audit is pending and ignores results afte
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([
         { id: "old-audit", siteId: "site-a", method: "GET", endpoint: "/stale-authorization-proof", statusCode: 200 }
       ]) });
-    } else if (denyContext && path.endsWith("/service-account/current")) {
+    } else if (denyContext && (path.endsWith("/infrastructure-provider/current") || path.endsWith("/tenant/current"))) {
       await route.fulfill({ status: 401, contentType: "application/json", body: '{"message":"session expired"}' });
     } else await route.fallback();
   });

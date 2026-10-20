@@ -5,11 +5,9 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"os"
 	"path/filepath"
 
@@ -20,11 +18,9 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_images"
 	"github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_vm_runtime"
 	"github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/pull_dsx_images"
 )
 
 var factories = map[string]func(tasks.WorkflowConfig) (tasks.Task, error){
-	"pull-dsx-images":        pull_dsx_images.InitTask,
 	"build-dpf":              build_dpf.InitTask,
 	"build-nico-vm-images":   build_nico_vm_images.InitTask,
 	"build-nico-vm-runtime":  build_nico_vm_runtime.InitTask,
@@ -65,22 +61,6 @@ func run(filename, report string) error {
 		pending = append(pending, task)
 	}
 	danteexec.ConfigureExec(conf)
-	// Own a run-specific staging registry for the VM tasks; it is never the
-	// externally published destination and must not survive the batch runner.
-	sum := sha256.Sum256([]byte(conf.Tasks.BuildNicoVmImages.WorkingDirectory))
-	name := fmt.Sprintf("dante-vm-bundle-%x", sum[:6])
-	if conf.Tasks.BuildNicoVmImages.Registry != "127.0.0.1:5000/dsx-build" {
-		return fmt.Errorf("batch VM publication requires the dedicated loopback staging registry")
-	}
-	registry := nico_lab.NewLocalClient()
-	if _, err := registry.DeployRegistry(nico_lab.RegistryRequest{Name: name, Address: "127.0.0.1", Port: 5000, DataVolume: name}); err != nil {
-		return err
-	}
-	defer func() {
-		if _, err := registry.DestroyRegistry(nico_lab.DestroyRegistryRequest{Confirm: true, Name: name, DataVolume: name, RemoveDataVolume: true}); err != nil {
-			fmt.Fprintln(os.Stderr, "staging registry cleanup:", err)
-		}
-	}()
 	results := tasks.WorkflowResults{}
 	completed := []string{}
 	write := func(failure string) error {

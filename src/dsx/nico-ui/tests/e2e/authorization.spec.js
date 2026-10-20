@@ -449,7 +449,7 @@ test.describe("role and tenancy boundaries", () => {
     await page.getByRole("button", { name: "Close details" }).click();
     await navigateTo(page, "overview");
     await expect(page.getByText("PROVIDER-ONLY-HEALTH", { exact: false })).toHaveCount(0);
-    await expect(page.locator('.nav-item[data-view="operations"]')).toHaveCount(0);
+    await expect(page.locator('.nav-item[data-view="operations"]')).toHaveCount(1);
     await expect(page.getByLabel("Inventory site scope").locator('option[value="site-default-targeted"]')).toHaveCount(1);
     await page.getByLabel("Inventory site scope").selectOption("site-default-targeted");
 

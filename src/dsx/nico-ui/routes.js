@@ -9,8 +9,10 @@
   "use strict";
 
   const perspectives = Object.freeze(["provider", "tenant", "read-only"]);
-  const views = Object.freeze(["software-stack", "overview", "onboarding", "hardware", "platform", "sites", "machines", "tenants", "instances", "network", "configuration"]);
+  const views = Object.freeze(["software-stack", "overview", "onboarding", "hardware", "platform", "sites", "machines", "tenants", "instances", "network", "configuration", "operations"]);
   const resourceDefinitions = Object.freeze(Object.fromEntries(Object.entries({
+    task: { view: "operations", collection: "taskRuns" },
+    repair: { view: "operations", collection: "repairs" },
     site: { view: "sites", collection: "sites" },
     machine: { view: "machines", collection: "machines" },
     tenant: { view: "tenants", collection: "tenantAccounts" },

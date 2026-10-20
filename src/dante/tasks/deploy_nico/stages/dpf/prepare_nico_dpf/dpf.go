@@ -52,16 +52,6 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	if _, err := dante_ssh.RunCommandStreamingInput(ssh, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF example: %w", err)
 	}
-	req.ServiceChartVersions = map[string]string{}
-	for _, name := range []string{"nico-dpu-agent", "nico-dhcp-server", "nico-fmds", "nico-otelcol"} {
-		reference, version, err := t.conf.ChartRegistry.Resolve(name, req.ChartVersion)
-		if err != nil {
-			return err
-		}
-		if reference != "" {
-			req.ServiceChartVersions[name] = version
-		}
-	}
 	if t.conf.Bundle.Reference != "" {
 		req.ScoutBinaryPath = path.Join(req.WorkingDirectory, "dpf/runtime/scout")
 	}

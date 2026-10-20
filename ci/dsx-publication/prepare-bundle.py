@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Render the full publication bundle using the selected NICo source pin."""
 import argparse
-import os
 import copy
 import importlib.util
 import json
@@ -85,17 +84,6 @@ def prepare(source, run_dir, repository, builder, bundle_tag="", accelerator="au
     config["global"]["image_registry"]["artifact_publish"] = True
     config["global"]["chart_registry"]["repository"] = "oci://" + repository
     tasks = config["tasks"]
-    tag = os.environ.get("DSX_BUNDLE_TAG", "")
-    if tag and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
-        raise ValueError("invalid bundle tag")
-    if tag:
-        report = json.loads((run_dir / "reports/bundle-images.json").read_text())
-        if report.get("complete") is not True or report.get("bundle_tag") != tag or report.get("repository") != repository:
-            raise ValueError("full VM build requires the completed container publication for this bundle")
-        profiles = [p for p in report["profiles"] if p.get("name") == "base"]
-        if len(profiles) != 1 or profiles[0].get("source_revisions", {}).get("nico") != nico["revision"]:
-            raise ValueError("VM runtime and published container profile must use the same NICo revision")
-        config["global"]["image_registry"] = profiles[0]["image_registry"]
     tasks["build-dpf"]["registry"] = repository
     for image in tasks["publish-nico-vm-images"]["images"]:
         image["destination"] = repository + "/" + image["destination"].rsplit("/", 1)[1]
