@@ -38,7 +38,7 @@ else
 fi
 `, shellQuote(ref), shellQuote(ref), shellQuote(local), shellQuote(local))
 	}
-	if req.Target == "images-all" {
+	if req.Target == "images-all" && !(req.SinglePlatform && req.Architecture == "arm64") {
 		ref, err := req.ImageRegistry.Resolve("machine-validation-runner", "machine-validation-runner", req.Tag)
 		if err != nil {
 			return "echo " + shellQuote(err.Error()) + " >&2\nexit 1\n"

@@ -142,9 +142,10 @@ class PublisherPreparationTests(unittest.TestCase):
         self.client.parent.mkdir(parents=True)
         self.client.write_text(SUPPORTED_SOURCE)
         for relative, text in ((publisher.CATALOG_FILE, CATALOG_SOURCE), (publisher.CACHE_FILE, CACHE_SOURCE),
+                               (publisher.PXE_FILE, (ROOT.parents[1] / publisher.PXE_FILE).read_text()),
                                (publisher.BMC_IDENTITY_FILE, "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             path = self.source / relative
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         (self.run / "reports").mkdir(parents=True)
         (self.run / "reports/source.json").write_text(json.dumps({"publisher_commit": "a" * 40}))
@@ -160,8 +161,8 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertEqual(data["publisher_commit"], "a" * 40)
         self.assertEqual(data["files"][0]["source_sha256"], hashlib.sha256(original).hexdigest())
         self.assertEqual(data["files"][0]["compiled_sha256"], hashlib.sha256(replacement).hexdigest())
-        self.assertEqual(len(data["files"]), 3)
-        self.assertEqual(len(overlay["Replace"]), 3)
+        self.assertEqual(len(data["files"]), 4)
+        self.assertEqual(len(overlay["Replace"]), 4)
         self.assertEqual(self.client.read_bytes(), original)
         self.assertNotEqual(replacement, original)
         self.assertEqual(subprocess.run(["gofmt"], input=replacement, capture_output=True, check=True).stdout,
@@ -172,10 +173,10 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertIn(b'renderPublicationScriptFile("dante_nico_with_public_nvcr_auth \\"${registry_endpoint}\\" bash", sourceBuild)', replacement)
 
     def test_repository_publisher_sources_remain_compatible_with_the_ci_overlay(self):
-        # dev carries the publisher itself. Test its real execution boundaries
-        # as well as fixtures, so source refactors cannot strand publication CI.
+        # The repository carries the publisher itself. Test its real execution
+        # boundaries as well as fixtures, so refactors cannot strand publication CI.
         repository = ROOT.parents[1]
-        paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE)
+        paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE, publisher.PXE_FILE)
         if not all((repository / relative).is_file() for relative in paths):
             self.skipTest("This workflow checkout does not contain the DSX publisher sources")
         originals = {relative: (repository / relative).read_bytes() for relative in paths}
@@ -189,6 +190,130 @@ class PublisherPreparationTests(unittest.TestCase):
         report = json.loads((self.run / "reports/publisher-adapter.json").read_text())
         self.assertEqual({item["path"]: item["source_sha256"] for item in report["files"]},
                          {path.as_posix(): hashlib.sha256(value).hexdigest() for path, value in originals.items()})
+
+    def test_fail_fast_overlay_accepts_current_publisher_without_changing_recipes(self):
+        repository = ROOT.parents[1]
+        overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
+        report = json.loads((self.run / "reports/publisher-adapter.json").read_text())
+        self.assertTrue(report["fail_fast"])
+        self.assertEqual(len(overlay), 6)
+        for relative in (publisher.BATCH_FILE, publisher.CATALOG_CONFIG_FILE):
+            self.assertEqual((repository / relative).read_bytes(), Path(overlay[str(repository / relative)]).read_bytes())
+
+    def test_historical_pxe_renderer_gets_recipe_fix_without_new_embed_files(self):
+        original = (ROOT / "tests/fixtures/pxe-build-3eb.go").read_bytes()
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         "383773f35e63cc7951b98f74c81fc5036d6de086e6e1e14b72eb15225bfa9fdb")
+        source = self.source / publisher.PXE_FILE
+        source.write_bytes(original)
+        self.assertFalse((self.source / publisher.PXE_HELPER).exists())
+        overlay = json.loads(publisher.prepare(self.source, self.run).read_text())["Replace"]
+        compiled = Path(overlay[str(source)]).read_text()
+        self.assertIn('var pxeBuilderAdapter = "', compiled)
+        self.assertNotIn("//go:embed assets/pxe/prepare-builder.py", compiled)
+        self.assertIn("mkdir -p /usr/x86_64-linux-gnu/bin", compiled)
+        self.assertIn('--file "${root}/target/dante-pxe/Dockerfile.pxe-build-container"', compiled)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertFalse((self.source / publisher.PXE_HELPER).exists())
+        with self.assertRaisesRegex(ValueError, "Unsupported PXE publisher renderer"):
+            publisher.transform_pxe(original.decode().replace("docker buildx build", "other-builder build"))
+
+    def test_bundle_only_overlay_blocks_private_builds_without_changing_checkout(self):
+        repository = ROOT.parents[1]
+        relative = Path("src/dante/pkg/dsx/imagecache/shell.go")
+        original = (repository / relative).read_bytes()
+        overlay = json.loads(publisher.prepare(repository, self.run, fail_fast=True,
+                                               require_private_images=True).read_text())["Replace"]
+        self.assertEqual(len(overlay), 7)
+        transformed = Path(overlay[str(repository / relative)]).read_bytes()
+        self.assertIn(b"private source builds are disabled for bundle workers", transformed)
+        self.assertEqual((repository / relative).read_bytes(), original)
+        subprocess.run(["gofmt"], input=transformed, capture_output=True, check=True)
+        self.assertTrue(json.loads((self.run / "reports/publisher-adapter.json").read_text())["require_private_images"])
+        manual = json.loads(publisher.prepare(repository, self.run, fail_fast=True).read_text())["Replace"]
+        self.assertNotIn(str(repository / relative), manual)
+
+    def test_vm_overlay_embeds_host_fix_without_mutating_pinned_source(self):
+        current = (ROOT.parents[1] / publisher.VM_CONFIGURE_FILE).read_text()
+        host_selection = ('    # Both BMC roles run on the host CPU; only the DPU OS remains ARM64.\n'
+                          '    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.\n'
+                          '    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]\n')
+        original = current.replace(host_selection, "", 1).replace(
+            '            bmc_arch = arch\n',
+            '            bmc_arch = vm["image"]["build"]["args"]["nico_bmc_arch"]\n', 1).replace(
+            '    registry, repository = config["registry"].split("/", 1)\n',
+            '\n'.join(host_selection.splitlines()[1:]) + '\n    registry, repository = config["registry"].split("/", 1)\n', 1)
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), publisher.VM_CONFIGURE_SHA256)
+        source = self.source / publisher.VM_CONFIGURE_FILE
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(original)
+        ordinary = json.loads(publisher.prepare(self.source, self.run).read_text())["Replace"]
+        self.assertNotIn(str(source), ordinary)
+        overlay_path = publisher.prepare(self.source, self.run, vm_images=True)
+        overlay = json.loads(overlay_path.read_text())["Replace"]
+        self.assertEqual(Path(overlay[str(source)]).read_text(), current)
+        self.assertEqual(source.read_text(), original)
+        self.assertTrue(json.loads((self.run / "reports/publisher-adapter.json").read_text())["vm_images"])
+        # Exercise Go's actual embed path, not just the overlay JSON mapping.
+        (self.source / "main.go").write_text('package main\nimport (_ "embed"; "fmt")\n'
+            '//go:embed ' + publisher.VM_CONFIGURE_FILE.as_posix() + '\nvar adapter string\n'
+            'func main() { fmt.Print(adapter) }\n')
+        result = subprocess.run(["go", "run", "-overlay", str(overlay_path), "main.go"], cwd=self.source,
+                                capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, current)
+        with self.assertRaisesRegex(ValueError, "Unsupported VM host adapter"):
+            publisher.transform_vm_configure(original + "\n# unreviewed source change\n")
+
+    def test_older_batch_gets_failure_control_and_keeps_report_before_stop(self):
+        original = '''package main
+func run() {
+\tif err := flags.Parse(args); err != nil { return err }
+\tfor index, selection := range settings {
+\t\tsettings[index] = invocation.Tasks.PublishDsxImages
+\t\tmergeResult(&result, profile, index+1, len(settings) > 1)
+\t\tif len(settings) > 1 {
+\t\t\tif err := writeReport(profileReportPath(reportPath, index+1), profile); err != nil {
+\t\t\t\tfailures = append(failures, err)
+\t\t\t}
+\t\t}
+\t\tif err := writeAggregate(progress); err != nil {
+\t\t\treturn errors.Join(append(failures, err)...)
+\t\t}
+\t}
+}
+'''
+        adapted = publisher.transform_fail_fast(original, "batch").decode()
+        self.assertIn('flags.Bool("fail-fast", false,', adapted)
+        self.assertIn('settings[index].FailFast = failFast', adapted)
+        self.assertLess(adapted.index('writeAggregate(progress)'), adapted.index('if profileFailed &&'))
+        self.assertEqual(adapted.encode(), publisher.transform_fail_fast(adapted, "batch"))
+        with self.assertRaisesRegex(ValueError, "Unsupported batch progress report"):
+            publisher.transform_fail_fast(original.replace('writeAggregate(progress)', 'writeAggregate(other)'), "batch")
+        with self.assertRaisesRegex(ValueError, "Unsupported existing fail-fast"):
+            publisher.transform_fail_fast(adapted.replace('settings[index].FailFast = failFast', '// missing propagation'), "batch")
+
+    def test_older_catalog_stops_after_recording_the_failed_group(self):
+        original = '''package imagecatalog
+func Publish() {
+\tfor _, group := range c.Groups {
+\t\tif err := ctx.Err(); err != nil { break }
+\t\terr := publishGroup(group)
+\t\tif err != nil {
+\t\t\tfmt.Fprintf(os.Stderr, "DSX group %s failed: %v\\n", group, err)
+\t\t}
+\t\twritePublicationResult(c.WorkDir, result)
+\t}
+\tresult.Complete = len(failures) == 0
+}
+'''
+        adapted = publisher.transform_fail_fast(original, "catalog").decode()
+        self.assertIn('enabled(c.FailFast, false)', adapted)
+        self.assertIn('result.Images[index].Status = "skipped"', adapted)
+        self.assertLess(adapted.index('writePublicationResult'), adapted.index('if stopAfterGroup {\n\t\t\tbreak'))
+        self.assertEqual(adapted.encode(), publisher.transform_fail_fast(adapted, "catalog"))
+        config = publisher.transform_fail_fast('package types\ntype Config struct {\n}\n', "config").decode()
+        self.assertIn('yaml:"fail_fast" default:"false"', config)
 
     def test_unknown_or_ambiguous_source_shapes_fail_before_producing_build_inputs(self):
         original = self.client.read_text()
@@ -227,7 +352,7 @@ class PublisherPreparationTests(unittest.TestCase):
                     path.unlink()
                 else:
                     path.write_text(content)
-                with self.assertRaisesRegex(ValueError, "Unsupported publisher BMC cache identity.*source_ref=dev"):
+                with self.assertRaisesRegex(ValueError, "Unsupported publisher BMC cache identity.*source_ref=main"):
                     publisher.prepare(self.source, self.run)
                 self.assertFalse((self.run / "publisher-overlay.json").exists())
                 self.assertFalse((self.run / "publisher-adapter").exists())

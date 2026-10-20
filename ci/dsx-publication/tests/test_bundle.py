@@ -37,10 +37,18 @@ class BundleTest(unittest.TestCase):
     def test_action_selects_bundle_capable_source(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-bundle.yml").read_text())
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
-        self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
+        self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "main")
         self.assertNotIn("vm_accelerator", dispatch["inputs"])
-        installs = [step.get("run", "") for step in workflow["jobs"]["images"]["steps"]]
-        self.assertTrue(any("install-prerequisites.sh vm-images" in command for command in installs))
+        for architecture in ("arm64", "amd64"):
+            job = workflow["jobs"]["vm-images-" + architecture]
+            installs = [step.get("run", "") for step in job["steps"]]
+            self.assertTrue(any("install-prerequisites.sh vm-images" in command for command in installs))
+        self.assertIn("vm-images-arm64", workflow["jobs"]["vm-images-amd64"]["needs"])
+        images = workflow["jobs"]["images"]
+        self.assertEqual(set(images["strategy"]["matrix"]["architecture"]), {"amd64", "arm64"})
+        publish = next(step for step in images["steps"] if "DSX_MULTIARCH" in step.get("env", {}))
+        self.assertEqual(publish["env"]["DSX_IMAGE_GROUPS"], "${{ needs.prepare.outputs.image_groups }}")
+        self.assertEqual(publish["env"]["DSX_BUILD_VM_IMAGES"], "false")
 
     def test_full_publication_probes_vm_builder_before_any_publication(self):
         script = (ROOT / "ci/dsx-publication/run-publication.sh").read_text()
@@ -59,6 +67,7 @@ class BundleTest(unittest.TestCase):
                 ("images", "images-publish-all", "bundle-1.0.3", 1, True),
                 ("images", "images-publish", "", 0, False),
                 ("native", "images-publish-all", "", 0, False),
+                ("vm-images", "images-publish-all", "bundle-1", 0, True),
             ):
                 with self.subTest(mode=mode, workflow=workflow, tag=tag, probe_status=probe_status):
                     events.write_text("")
@@ -80,6 +89,7 @@ class BundleTest(unittest.TestCase):
             ("images", "images-publish-all", "bundle-1.0.3", True),
             ("images", "images-publish", "", False),
             ("native", "images-publish-all", "", False),
+            ("vm-images", "images-publish-all", "bundle-1", True),
         ):
             with self.subTest(mode=mode, workflow=workflow, tag=tag):
                 result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=10,
@@ -121,7 +131,7 @@ class BundleTest(unittest.TestCase):
             images = tasks["publish-nico-vm-images"]["images"]
             self.assertEqual(len(images), 6)
             self.assertEqual({item["destination"].rsplit("/", 1)[1] for item in images},
-                             {"nico-vm-" + name + ":v1-bundle.1" for name in
+                             {"nico-vm-" + name + ":v2-arm64-bundle.1" for name in
                               ("host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64")})
             self.assertIn("nico-local/bmc-aarch64", {item["image"] for item in images})
             # Reports retain all source pins even for RMS-only profiles; the

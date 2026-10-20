@@ -14,7 +14,7 @@ on:
       source_ref:
         description: "Dante publisher revision (independent of the workflow branch)."
         type: string
-        default: dev
+        default: main
       runner:
         description: "Native ARM64 runner; publish-all builds VM disks with KVM or TCG. Inventory uses ubuntu-24.04."
         type: string

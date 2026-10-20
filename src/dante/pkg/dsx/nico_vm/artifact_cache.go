@@ -22,7 +22,11 @@ func VMArtifactCacheEnvironment(config cachetypes.Config) (map[string]string, er
 		if publish || config.Repository == "" {
 			return nil, fmt.Errorf("published VM images require a read-only image_registry.repository")
 		}
-		names := []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
+		bmc := "bmc-arm64"
+		if _, ok := config.VMImages["bmc-amd64"]; ok {
+			bmc = "bmc-amd64"
+		}
+		names := []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", bmc}
 		if len(config.VMImages) != len(names) {
 			return nil, fmt.Errorf("published VM images require all six catalog entries")
 		}

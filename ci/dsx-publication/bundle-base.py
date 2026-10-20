@@ -133,7 +133,7 @@ def eligible_manifest(manifest, repository):
         raise ValueError("Bundle manifest has invalid schema or completion fields")
     if manifest["schema_version"] == 1 or manifest["complete"] is False:
         return False
-    if manifest["schema_version"] != 2:
+    if manifest["schema_version"] not in (2, 3):
         raise ValueError("Bundle manifest has an unsupported schema")
     actual_repository = manifest["repository"]
     if not isinstance(manifest.get("tag"), str):

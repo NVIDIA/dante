@@ -22,11 +22,19 @@ defaults:
 
 jobs:
   image-cache:
-    name: Refresh Dante image cache
+    name: Refresh Dante image cache (${{ matrix.arch }})
     # Only caches created on main are shared with every PR targeting main.
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,9 +54,9 @@ jobs:
         with:
           context: .
           file: Dockerfile.dante
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           push: false
           load: false
           outputs: type=cacheonly
-          cache-from: type=gha,scope=dante-ci-amd64
-          cache-to: type=gha,mode=max,scope=dante-ci-amd64,timeout=30m
+          cache-from: type=gha,scope=dante-ci-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=dante-ci-${{ matrix.arch }},timeout=30m

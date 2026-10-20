@@ -25,6 +25,16 @@ prepare_workspace = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prepare_workspace)
 
 
+def stage_pxe_tooling(repository):
+    # The adapter reads its current renderer/helper from the workflow checkout,
+    # independently of the historical publisher selected by source_ref.
+    for relative in ("src/dante/pkg/dsx/nico_lab/pxe_build.go",
+                     "src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py"):
+        output = repository / relative
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SCRIPTS.parents[1] / relative, output)
+
+
 def template(mode):
     registry = "image_registry" if mode == "images" else "chart_registry"
     return textwrap.dedent(f"""\
@@ -78,11 +88,12 @@ class PublicationTests(unittest.TestCase):
         # Exercise the real publisher overlay rather than bypassing the
         # source-version checks in the job lifecycle tests.
         for relative, content in (("nico_lab/client.go", SUPPORTED_SOURCE),
+                                  ("nico_lab/pxe_build.go", (SCRIPTS / "tests/fixtures/pxe-build-3eb.go").read_text()),
                                   ("imagecatalog/client.go", CATALOG_SOURCE),
                                   ("imagecache/local.go", CACHE_SOURCE),
                                   ("nico_vm/bmc_image_identity.go", "package nico_vm\nconst BMCImageCacheIdentityVersion = 1\n")):
             client = self.source / "src/dante/pkg/dsx" / relative
-            client.parent.mkdir(parents=True)
+            client.parent.mkdir(parents=True, exist_ok=True)
             client.write_text(content)
 
     def test_all_image_profile_directories_and_pins_survive_relocation(self):
@@ -293,8 +304,9 @@ class PublicationTests(unittest.TestCase):
         env.update(DSX_WORKFLOW=workflow, **overrides)
         scripts = SCRIPTS
         if stub_builder:
-            scripts = self.root / "job-scripts"
-            scripts.mkdir()
+            scripts = self.root / "job-tooling/ci/dsx-publication"
+            scripts.mkdir(parents=True)
+            stage_pxe_tooling(scripts.parents[1])
             for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py",
                          "registry-retry.py", "helm-ngc-retry.sh", "source-ssh.py"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)

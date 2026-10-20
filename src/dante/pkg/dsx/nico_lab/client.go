@@ -196,10 +196,10 @@ var validateSourceCheckoutScript = strings.Replace(sourceCheckoutGuardTemplate, 
 
 const sourceCheckoutGuardTemplate = `if ! "${created}"; then
   checkout_status="$(git -C "${source_path}" status --porcelain)"
-  # The DPF build uses the ARM64 output directory, which older NICo
+  # Native DPF builds use separate output directories, which older NICo
   # revisions do not ignore. Allow only its untracked directory entry; tracked
   # edits, a file/symlink at that path, and unrelated untracked files still fail.
-  checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"
+  checkout_status="$(printf '%s\n' "${checkout_status}" | sed -E '\#^\?\? target-(arm64|amd64)-local/$#d')"
   # prepare-nico-lab-config clones submodules into its own detached worktree,
   # but git's submodule bookkeeping is shared across worktrees of the same
   # repository, which can leave an empty, unpopulated submodule directory
@@ -525,7 +525,7 @@ grep -Eq '^images-machine-validation-arm[[:space:]]*:' "${root}/Makefile" || {
 			shellQuote(dockerfilePath), shellQuote("machine-a-tron Dockerfile not found: "+dockerfilePath))
 		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image, architecture)) + "\n"
 	}
-	sourceBuild := "set -euo pipefail\nmake " + shellJoin(makeArgs) + "\n" + machineATronBuild + "\n" + dpfBuild
+	sourceBuild := "set -euo pipefail\nmake " + shellJoin(makeArgs) + "\n" + renderNativeValidationRunner(req, architecture) + machineATronBuild + "\n" + dpfBuild
 	return fmt.Sprintf(`set -euo pipefail
 root=%s
 builder_name=%s
@@ -566,6 +566,19 @@ func buildImagesArchitecture(target, detected string) (string, error) {
 }
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
+	if req.SinglePlatform && req.Target == "images-all" {
+		args := []string{"images", "images-machine-validation", "images-boot-artifacts"}
+		if !req.DPFEnabled {
+			args = append(args, "images-bfb")
+		}
+		args = append(args, "IMAGE_REGISTRY="+strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG="+req.Tag,
+			"IMAGE_ARCHES="+architecture, "NICO_ARCHES="+architecture, "BOOT_ARTIFACTS_ARCHES="+architecture, "DPU_ARCHES="+architecture)
+		if architecture == "arm64" {
+			// The AMD64 prerequisite runner supplies the x86 validation archive.
+			args = append(args, "require-nico-amd64=")
+		}
+		return args
+	}
 	if req.Target == "images-arm64" {
 		args := []string{"images", "images-machine-validation-arm"}
 		if !req.DPFEnabled {
@@ -596,6 +609,15 @@ func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 		)
 	}
 	return makeArgs
+}
+
+// The x86 machine-validation payload is saved by Make before this standalone
+// runtime is replaced with the native ARM variant for publication.
+func renderNativeValidationRunner(req BuildImagesRequest, architecture string) string {
+	if !req.SinglePlatform || req.Target != "images-all" || architecture != "arm64" {
+		return ""
+	}
+	return shellJoin([]string{"docker", "buildx", "build", "--platform", "linux/arm64", "--load", "--build-arg", "CONTAINER_RUNTIME_X86_64=" + req.Registry + "/nico-runtime-container:" + req.Tag + "-arm64", "--tag", "machine-validation-runner:" + req.Tag, "--file", "dev/docker/Dockerfile.machine-validation-runner", "."}) + "\n"
 }
 
 func machineATronBuildArgs(builderName, dockerfile, image, architecture string) []string {

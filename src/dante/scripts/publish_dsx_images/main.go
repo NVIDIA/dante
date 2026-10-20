@@ -64,6 +64,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, publish p
 	filename := flags.String("config", "dante.yaml", "Workspace configuration file")
 	workflow := flags.String("workflow", "images-inventory-all", "Workflow containing only publish-dsx-images tasks")
 	report := flags.String("report", "reports/image-publication.json", "Result JSON path, relative to the workspace unless absolute")
+	failFast := flags.Bool("fail-fast", false, "Stop after the first failed image group or publication profile")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -93,6 +94,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, publish p
 			return err
 		}
 		settings[index] = invocation.Tasks.PublishDsxImages
+		if *failFast {
+			settings[index].FailFast = failFast
+		}
 		settings[index].ImageRegistry = settings[index].ImageRegistry.WithDefaults(conf.ImageRegistryDefaults())
 		settings[index].ChartRegistry = settings[index].ChartRegistry.WithDefaults(conf.ChartRegistryDefaults())
 		workDir := filepath.Clean(settings[index].WorkDir)
@@ -149,9 +153,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, publish p
 			}
 			failures = append(failures, fmt.Errorf("publication %d: %w", index+1, publicationErr))
 		}
+		profileFailed := publicationErr != nil
 		mergeResult(&result, profile, index+1, len(settings) > 1)
 		if len(settings) > 1 {
 			if err := writeReport(profileReportPath(reportPath, index+1), profile); err != nil {
+				profileFailed = true
 				result.Complete = false
 				result.Failures[fmt.Sprintf("publication-%02d/report", index+1)] = err.Error()
 				failures = append(failures, err)
@@ -163,6 +169,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, publish p
 		}
 		if err := writeAggregate(progress); err != nil {
 			return errors.Join(append(failures, err)...)
+		}
+		if profileFailed && selection.FailFast != nil && *selection.FailFast {
+			break
 		}
 	}
 	if err := writeAggregate(result); err != nil {

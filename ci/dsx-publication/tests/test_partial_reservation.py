@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from test_partial_bundle import (base_manifest, Registry, partial, bundle, vmctl,
+from test_partial_bundle import (base_manifest, base_manifest3, Registry, partial, bundle, vmctl,
                                  BASE_DIGEST, NEW_DIGEST, REPOSITORY, TOOLING)
 
 
@@ -60,7 +60,7 @@ class ReservationTests(unittest.TestCase):
         self.source.mkdir()
         self.output = self.root / "bundle.json"
         self.inputs = self.root / "dsx-bundle-plan-1" / "inputs.json"
-        self.base = base_manifest()
+        self.base = base_manifest3()
         self.registry = ReservationRegistry(self.base)
         self.expected = bundle.identity(REPOSITORY, "new", PUBLISHER, TOOLING)
         self.latest = self.enterContext(mock.patch.object(partial, "resolve_latest", return_value="old"))
@@ -159,6 +159,15 @@ class ReservationTests(unittest.TestCase):
         self.assertFalse(self.registry.publications)
         self.assertFalse(self.inputs.exists())
         self.assertFalse(self.inputs.with_name("plan.json").exists())
+
+    def test_arm_only_inherited_images_cannot_reserve_a_native_bundle(self):
+        legacy = base_manifest()
+        self.registry = ReservationRegistry(legacy)
+        with self.assertRaisesRegex(ValueError, "AMD64 and ARM64 coverage"):
+            self.command("reserve", components="launch-layer")
+        self.assertFalse(self.registry.publications)
+        self.assertFalse(self.registry.aliases)
+        self.assertFalse(self.inputs.exists())
 
     def test_missing_or_duplicate_plan_cannot_publish_complete(self):
         for duplicate in (False, True):

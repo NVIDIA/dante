@@ -19,11 +19,11 @@ The pipeline uses the existing Just recipes and `Dockerfile.dante`:
 | Frontend build | NICo UI, report visualizer, stream client, and strict MkDocs build; these assets are passed to the Go job |
 | Go checks | `dante-check-fmt`, `dante-build`, generated-code drift, `go mod verify`, `dante-vet`, `dante-check-deadcode` (Staticcheck), and `dante-test` |
 | Action snapshots | `dante-check-snapshots` compares planned actions with committed baselines |
-| Image build | Full `Dockerfile.dante` runtime image for `linux/amd64`, followed by an entrypoint `--help` smoke test |
+| Image build | Full `Dockerfile.dante` runtime images for `linux/amd64` and `linux/arm64`, each built on a native runner and followed by an entrypoint `--help` smoke test |
 | Workspace validation | Every committed workspace workflow and generated NICo workflow runs in dry-run mode; the NICo graph snapshot is checked too |
 
-The image is built only after lint and tests pass. Workspace validation waits
-for the image build and smoke test. The final **Dante quality gate** passes only
+The images are built only after lint and tests pass. Workspace validation waits
+for both image builds and smoke tests. The final **Dante quality gate** passes only
 when every preceding job succeeds; failures, cancellations, and skipped
 dependencies cannot produce a successful gate. Superseded PR runs are cancelled.
 
@@ -33,15 +33,15 @@ is not published. The runner needs outbound access to the existing image's
 package sources, including Docker Hub, NGC, NVIDIA's npm registry, Go modules,
 and the CLI/provider download hosts. Buildx restores layers from GitHub Actions
 cache storage, so reuse does not depend on getting the same hosted runner.
-The image check compiles the bundled helper tools too; Go unit tests currently
-cover the `src/dante` module. Arm64 runtime image validation and live deployment
-tests are outside this gate.
+The image checks compile the bundled helper tools too; Go unit tests currently
+cover the `src/dante` module. Live deployment tests are outside this gate.
 
 ## Shared image cache
 
-[`Dante Build Cache`](../.github/workflows/dante-build-cache.yml) builds the image
-after pushes to `main` and exports its layers to the `dante-ci-amd64` GitHub
-Actions cache. It can also be started from **Actions → Dante Build Cache → Run
+[`Dante Build Cache`](../.github/workflows/dante-build-cache.yml) builds both
+architecture images on native runners after pushes to `main` and exports their
+layers to separate `dante-ci-amd64` and `dante-ci-arm64` GitHub Actions caches.
+It can also be started from **Actions → Dante Build Cache → Run
 workflow**, selecting **main**. Dispatches on other branches skip the cache job.
 The cache build exports intermediate stages with `mode=max`; it does not load
 the image into Docker or publish it to a registry.

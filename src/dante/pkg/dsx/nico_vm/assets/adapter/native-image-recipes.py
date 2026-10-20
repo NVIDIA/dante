@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Adapt the reviewed ARM64 disk recipes to native offline provisioning.
+"""Adapt the reviewed native disk recipes to native offline provisioning.
 
 python-hcl2 supplies syntax spans only. Packer evaluates every original HCL
 expression, including nested templates and heredocs, when writing the plan.
@@ -21,6 +21,8 @@ RECIPES = (
     "library/roots/ubuntu-24.04-arm64/build",
     "library/roots/ubuntu-26.04-arm64/build",
     "library/network/tor/arm64/build",
+    "library/roots/ubuntu-26.04-amd64/build",
+    "library/network/tor/amd64/build",
     "examples/nico-local-dpf/fabric",
     "examples/nico-local-dpf/host-os",
     "examples/nico-local/bmc",

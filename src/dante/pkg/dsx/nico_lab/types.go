@@ -65,6 +65,8 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
+	// SinglePlatform publishes runnable containers only for Architecture. Guest payloads retain their target architecture.
+	SinglePlatform       bool
 	SourceRevision       string
 	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`

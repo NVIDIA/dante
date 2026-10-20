@@ -15,16 +15,19 @@ import (
 	dantessh "github.com/nvidia/dante/src/dante/pkg/ssh"
 )
 
-func (c Client) requireARM64BuildHost() error {
+func (c Client) requireBuildHost(architecture string) error {
 	if c.local {
-		if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
-			return fmt.Errorf("native DPF image build requires a Linux ARM64 runner")
+		if runtime.GOOS != "linux" || runtime.GOARCH != architecture {
+			return fmt.Errorf("native DPF image build requires a matching Linux %s runner", architecture)
 		}
 		return nil
 	}
-	_, err := c.run(`test "$(uname -s)" = Linux && { test "$(uname -m)" = aarch64 || test "$(uname -m)" = arm64; }`)
+	actual, err := c.targetArchitecture()
 	if err != nil {
-		return fmt.Errorf("native DPF image build requires a Linux ARM64 SSH target: %w", err)
+		return err
+	}
+	if actual != architecture {
+		return fmt.Errorf("native DPF image build requires Linux %s, found %s", architecture, actual)
 	}
 	return nil
 }
@@ -50,3 +53,6 @@ func (c Client) stageBuildArchive(target string, archive []byte) error {
 	command.Stderr = os.Stderr
 	return command.Run()
 }
+
+// requireARM64BuildHost preserves the ARM-specific check for callers that require it.
+func (c Client) requireARM64BuildHost() error { return c.requireBuildHost("arm64") }

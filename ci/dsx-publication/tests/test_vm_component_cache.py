@@ -30,35 +30,38 @@ def inputs():
     return {"schema": M.SCHEMA, "publisher_commit": COMMIT, "repository": REPO,
             "source": {"repository": "git@example.invalid:nico.git", "revision": REVISION},
             "cloud": {version: {"ubuntu_image_checksum": "file:https://cloud-images.ubuntu.com/" + version + "/SHA256SUMS",
+                                 "ubuntu_image_url": "https://cloud-images.ubuntu.com/" + version + "/image.img",
+                                 "image_sha256": format(index + 2, "064x"),
                                  "manifest_sha256": format(index, "064x")} for index, version in enumerate(("24.04", "26.04"), 1)}}
 
 
-def report(tag=TAG):
+def report(tag=TAG, architecture="arm64"):
     images, caches = [], []
     cloud_arguments = [{"name": "vm_cache_remote_input_" + str(index),
                         "hash": "sha256:" + M.sha((entry["ubuntu_image_checksum"][5:] + "\nsha256:" + entry["manifest_sha256"]).encode())}
                        for index, entry in enumerate(inputs()["cloud"].values())]
-    for index, (name, local) in enumerate(M.R.VM_IMAGES.items(), 1):
+    for index, (name, local) in enumerate(M.R.vm_image_names(architecture).items(), 1):
         key = format(index, "064x")
         provenance = {"hash": digest(index), "manifest": {"schema": "vm.image.build-input/v1", "inputs": [], "arguments": cloud_arguments}}
         cache = {"name": local, "input_key": key, "vm_hash": digest(index + 20), "build_input": provenance,
+                 "architecture": M.R.image_architecture(name, architecture),
                  "reference": REPO + "/vmctl-images:" + M.R.TAGS.image_tag("inputs-" + key, tag),
                  "canonical_reference": REPO + "/vmctl-images:inputs-" + key, "digest": digest(index + 30)}
         caches.append(cache)
         images.append({"name": name, "image": local, "input_key": key, "build_input": provenance,
-                       "architecture": "arm64", "vm_hash": cache["vm_hash"], "digest": digest(index + 10),
-                       "reference": REPO + "/nico-vm-" + name + ":" + M.R.TAGS.image_tag("v1", tag),
+                       "architecture": M.R.image_architecture(name, architecture), "vm_hash": cache["vm_hash"], "digest": digest(index + 10),
+                       "reference": M.R.image_destination(REPO, name, tag, architecture),
                        "cache_reference": cache["reference"], "cache_digest": cache["digest"]})
     refs = {key: REPO + "/runtime:" + key + "-inputs" + "f" * width for key, width in M.R.RUNTIME_INPUTS.items()}
-    runtime, selections = M.R.runtime_inventory(refs, REPO, tag)
+    runtime, selections = M.R.runtime_inventory(refs, REPO, tag, architecture)
     for index, entry in enumerate(runtime):
         entry["digest"] = digest(100 + index)
     content = format(200, "064x")
-    runtime.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/arm64", "input_key": content,
+    runtime.append({"key": "nico-vm-runtime-payload", "kind": "directory", "platform": "linux/" + architecture, "input_key": content,
                     "digest": digest(201), "canonical_reference": REPO + "/nico-vm-runtime:inputs-" + content,
                     "reference": REPO + "/nico-vm-runtime:" + M.R.TAGS.image_tag("inputs-" + content, tag),
                     "files": {name: format(202, "064x") for name in M.B.RUNTIME_FILES}})
-    return {"version": 1, "complete": True, "publisher_commit": COMMIT, "repository": REPO, "bundle_tag": tag,
+    return {"version": 1, "complete": True, "host_architecture": architecture, "publisher_commit": COMMIT, "repository": REPO, "bundle_tag": tag,
             "nico_source_revision": REVISION, "runtime_image_registry": selections,
             "vm_images": images, "vm_image_cache": caches, "vm_runtime": runtime}
 
@@ -153,7 +156,131 @@ class HelperToolchainTests(unittest.TestCase):
                     M.helper_go_fingerprints(source, {})
 
 
+class CloudSnapshotStoreTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.source, self.root = base / "source", base / "run"
+        self.state = self.root / "reports/vm-component-inputs.json"
+        self.report_path = self.root / "reports/vm-images.json"
+        (self.root / "bin").mkdir(parents=True)
+        (self.root / "bin/vm").write_bytes(b"verified vmctl executable")
+        M.R.write_json(self.root / "reports/source.json", {"publisher_commit": COMMIT, "bundle_tag": TAG})
+        config = {"global": {"image_registry": {"repository": REPO, "artifact_publish": True}},
+                  "tasks": {"build-nico-vm-images": {
+                      "architecture": "amd64", "image_tag": REVISION, "image_builder": "native",
+                      "native_builder_image": REPO + "/builder@" + digest(1), "working_directory": str(self.root / "build")},
+                      "build-nico-vm-runtime": {"working_directory": str(self.root / "build")}},
+                  "workflows": {"build-bundle": ["build-nico-vm-images", "build-nico-vm-runtime", "publish-nico-vm-images"]}}
+        (self.root / "bundle.yaml").write_text(yaml.safe_dump(config))
+        (self.root / "dante.yaml").write_text(yaml.safe_dump({
+            "tasks": {"publish-dsx-images": {"sources": {"nico": inputs()["source"]}}}}))
+        recipe = self.source / "src/dante/pkg/dsx/nico_vm/assets/reference/library/roots/ubuntu-26.04-amd64/build/Image.pkr.hcl"
+        recipe.parent.mkdir(parents=True)
+        cloud = inputs()["cloud"]["26.04"]
+        recipe.write_text("".join('variable "' + name + '" { default = "' + cloud[name] + '" }\n'
+                                  for name in ("ubuntu_image_url", "ubuntu_image_checksum")))
+        profile = {"images": [{"key": key, "canonical_reference": REPO + "/" + key + ":v1",
+                               "digest": digest(index), "platform": "linux/arm64" if key != "nico" else "linux/amd64"}
+                              for index, key in enumerate(("nico", "nico-dpf-build-artifacts", "nico-dpf-ovs-cni"), 10)]}
+        self.registry = FakeRegistry(None)
+        self.patches = [
+            patch.object(M, "command", side_effect=lambda *args, **kwargs: "" if "status" in args else COMMIT),
+            patch.object(M.P, "published_profile", return_value=profile),
+            patch.object(M, "toolchain", return_value={"go": "unchanged"}),
+            patch.object(M, "Registry", return_value=self.registry),
+            patch.dict(os.environ, {"DSX_ARM_IMAGES_REPORT": "verified-arm-images.json"}),
+        ]
+        for item in self.patches:
+            item.start()
+            self.addCleanup(item.stop)
+        with patch.object(M, "checksum_body", return_value=b"a" * 64 + b" *image.img\n"):
+            self.saved = M.input_identity(self.source, self.root, REPO, TAG)
+        M.R.write_json(self.state, self.saved)
+        self.report = report(architecture="amd64")
+        arguments = [{"name": "vm_cache_remote_input_" + str(index),
+                      "hash": "sha256:" + M.sha((entry["ubuntu_image_checksum"][5:] + "\nsha256:" + entry["manifest_sha256"]).encode())}
+                     for index, entry in enumerate(self.saved["cloud"].values())]
+        for entry in self.report["vm_image_cache"]:
+            entry["build_input"]["manifest"]["arguments"] = copy.deepcopy(arguments)
+        M.R.write_json(self.report_path, self.report)
+
+    def store(self):
+        # Saving completed outputs must not depend on a live release endpoint.
+        with patch.object(M, "checksum_body", side_effect=AssertionError("store refetched mutable cloud inputs")):
+            return M.run("store", self.source, self.root, REPO, TAG, "auth")
+
+    def test_store_uses_proven_snapshot_when_release_advances_but_restore_checks_current_release(self):
+        with patch.object(M, "checksum_body", return_value=b"b" * 64 + b" *image.img\n"):
+            current = M.input_identity(self.source, self.root, REPO, TAG)
+        self.assertNotEqual(self.saved["cloud"], current["cloud"])
+        self.assertEqual(0, self.store())
+        reference, value = self.registry.saved[0]
+        self.assertEqual(self.saved, value["inputs"])
+        self.assertEqual(REPO + "/dsx-vm-component:inputs-" + M.sha(M.encoded(self.saved)), reference)
+        with patch.object(M, "checksum_body", return_value=b"b" * 64 + b" *image.img\n") as fetch:
+            self.assertEqual(3, M.run("restore", self.source, self.root, REPO, TAG, "auth"))
+            fetch.assert_called_once()
+        self.assertEqual(current, json.loads(self.state.read_text()))
+
+    def test_store_rejects_disks_that_do_not_prove_the_saved_cloud_snapshot(self):
+        for entry in self.report["vm_image_cache"]:
+            entry["build_input"]["manifest"]["arguments"][0]["hash"] = digest(999)
+        M.R.write_json(self.report_path, self.report)
+        with self.assertRaisesRegex(ValueError, "cloud checksum inputs"):
+            self.store()
+        self.assertEqual([], self.registry.saved)
+
+    def test_store_rechecks_noncloud_inputs(self):
+        (self.root / "bin/vm").write_bytes(b"changed vmctl executable")
+        with self.assertRaisesRegex(ValueError, "changed while"):
+            self.store()
+        self.assertEqual([], self.registry.saved)
+
+    def test_store_rejects_missing_malformed_or_recipe_mismatched_saved_inputs(self):
+        missing = object()
+        cases = [missing, None, [], {}, {"cloud": {}}, dict(self.saved, cloud=[])]
+        for value in (None, [], {}, dict(self.saved["cloud"]["26.04"], manifest_sha256="invalid"),
+                      dict(self.saved["cloud"]["26.04"], image_sha256=None),
+                      dict(self.saved["cloud"]["26.04"], ubuntu_image_url="https://example.invalid/wrong.img"),
+                      dict(self.saved["cloud"]["26.04"], unexpected="data")):
+            cases.append(dict(self.saved, cloud={"26.04": value}))
+        cases.append(dict(self.saved, cloud={"24.04": self.saved["cloud"]["26.04"]}))
+        for index, value in enumerate(cases):
+            with self.subTest(case=index):
+                if value is missing:
+                    self.state.unlink(missing_ok=True)
+                else:
+                    M.R.write_json(self.state, value)
+                with self.assertRaisesRegex(ValueError, "Saved VM"):
+                    self.store()
+        self.state.write_text("{")
+        with self.assertRaisesRegex(ValueError, "Saved VM"):
+            self.store()
+        self.assertEqual([], self.registry.saved)
+
+
 class ComponentCacheTests(unittest.TestCase):
+    def test_amd_component_retains_mixed_guest_architectures_and_cannot_restore_on_arm(self):
+        native_inputs = dict(inputs(), host_architecture="amd64")
+        data = M.cache_value(native_inputs, report(architecture="amd64"))
+        projected = M.project(data["component"], "next.2")
+        self.assertEqual(projected["host_architecture"], "amd64")
+        self.assertEqual({entry["name"]: entry["architecture"] for entry in projected["vm_images"]},
+                         {name: M.R.image_architecture(name, "amd64") for name in M.R.vm_image_names("amd64")})
+        self.assertEqual(data["component"], M.canonical_report(projected))
+        # Even an inconsistent cache envelope with the expected lookup key may
+        # not smuggle the other host's component into its publication profile.
+        wrong = M.cache_value(inputs(), report(architecture="amd64"))
+        registry = FakeRegistry(wrong)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(M, "input_identity", return_value=inputs()), patch.object(M, "Registry", return_value=registry):
+                with self.assertRaisesRegex(ValueError, "different publisher inputs"):
+                    M.run("restore", root, root, REPO, "next.2", "auth")
+        self.assertEqual(registry.aliases, [])
+
     def test_canonical_report_and_complete_payload_are_tag_independent(self):
         first, second = report(), report("Release_" + "z" * 120)
         self.assertEqual(M.canonical_report(first), M.canonical_report(second))
@@ -267,6 +394,57 @@ class ComponentCacheTests(unittest.TestCase):
             payload["input_key"] = "0" * 64
             with self.assertRaisesRegex(ValueError, "canonical content"):
                 registry.verify_entry(payload)
+
+    def test_vm_disk_machine_aliases_match_normalized_reports_but_not_other_architectures(self):
+        registry = M.Registry("auth")
+        aliases = {"arm64": "aarch64", "amd64": "x86_64"}
+        for host_architecture in aliases:
+            canonical = M.canonical_report(report(architecture=host_architecture))
+            for entry in canonical["vm_images"] + canonical["vm_image_cache"]:
+                architecture = entry["architecture"]
+                with self.subTest(host=host_architecture, image=entry["name"], reference=entry["reference"]):
+                    config = {"architecture": aliases[architecture], "os": "linux", "config": {"Labels": {
+                        "io.vm.image.schema": "vm.image/registry/v3", "io.vm.image.hash": entry["vm_hash"],
+                        "io.vm.image.build-input": json.dumps(entry["build_input"])}}}
+                    with patch.object(registry, "resolve", return_value=entry["digest"]), \
+                            patch.object(registry, "manifest", return_value={"config": {}}), \
+                            patch.object(registry, "blob_json", return_value=config):
+                        self.assertTrue(registry.verify_entry(entry))
+                        config["architecture"] = architecture
+                        self.assertTrue(registry.verify_entry(entry))
+                        other = "amd64" if architecture == "arm64" else "arm64"
+                        for invalid in (other, aliases[other], "arm", "AMD64", None):
+                            config["architecture"] = invalid
+                            with self.assertRaisesRegex(ValueError, "provenance"):
+                                registry.verify_entry(entry)
+                        config["architecture"] = aliases[architecture]
+                        labels = config["config"]["Labels"]
+                        for key, invalid in (("io.vm.image.hash", digest(999)),
+                                             ("io.vm.image.build-input", json.dumps({"hash": digest(999)})),
+                                             ("io.vm.image.schema", "vm.image/registry/v2")):
+                            original = labels[key]
+                            labels[key] = invalid
+                            with self.assertRaisesRegex(ValueError, "provenance"):
+                                registry.verify_entry(entry)
+                            labels[key] = original
+
+    def test_runtime_containers_still_require_exact_oci_architecture(self):
+        registry = M.Registry("auth")
+        for architecture, alias in (("arm64", "aarch64"), ("amd64", "x86_64")):
+            entry = next(item for item in M.canonical_report(report(architecture=architecture))["vm_runtime"]
+                         if item["kind"] == "container" and item["platform"] == "linux/" + architecture)
+            for actual in (architecture, alias):
+                with self.subTest(expected=architecture, actual=actual), \
+                        patch.object(registry, "resolve", return_value=entry["digest"]), \
+                        patch.object(registry, "manifest", return_value={}), \
+                        patch.object(registry, "blob_json", side_effect=AssertionError("not a VM disk")), \
+                        patch.object(M.R.VMCTL.RETRY, "run", return_value=subprocess.CompletedProcess(
+                            [], 0, stdout=json.dumps({"os": "linux", "architecture": actual}).encode())):
+                    if actual == architecture:
+                        self.assertTrue(registry.verify_entry(entry))
+                    else:
+                        with self.assertRaisesRegex(ValueError, "declared platform"):
+                            registry.verify_entry(entry)
 
     def test_json_blob_digest_size_limits_and_media_type(self):
         registry = M.Registry("auth")

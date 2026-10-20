@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VMJobTests(unittest.TestCase):
-    def run_native_cache_case(self, root, *, restore=0, store=0, preflight=0, publish=0, tag="bundle.1"):
+    def run_native_cache_case(self, root, *, restore=0, store=0, preflight=0, publish=0, tag="bundle.1", architecture="arm64"):
         source, run = root / "source", root / "run"
         (source / "src/dante").mkdir(parents=True)
         (run / "bin").mkdir(parents=True)
@@ -41,6 +41,7 @@ source "$SCRIPT"
 python3() {
   case $1 in
     */prepare-bundle.py)
+      [[ ${@: -2:1} == --architecture && ${@: -1} == "$DSX_VM_ARCH" ]] || return 99
       printf 'prepared\n' >> "$EVENTS"
       printf '%s\n' https://example.invalid/nico.git aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       ;;
@@ -61,6 +62,7 @@ python3() {
 }
 git() { printf 'git\n' >> "$EVENTS"; }
 go() {
+  [[ $1 == build && $2 == -overlay && $3 == "$RUN/publisher-overlay.json" ]] || return 99
   printf 'compiled\n' >> "$EVENTS"
   cat > "$RUN/bin/build-bundle" <<'SH'
 #!/usr/bin/env bash
@@ -83,8 +85,16 @@ build_nico_vm_bundle "$SOURCE" "$RUN" nvcr.io/example/team builder tcg "$BUNDLE_
                                      "EVENTS": str(events), "STOPPED": str(stopped), "BUNDLE_TAG": tag,
                                      "RESTORE_STATUS": str(restore), "STORE_STATUS": str(store),
                                      "PREFLIGHT_STATUS": str(preflight), "PUBLISH_STATUS": str(publish),
+                                     "DSX_VM_ARCH": architecture,
                                      "BUILDER_HASH": "a" * 64, "DOCKER_CONFIG": str(root / "auth")})
         return result, events.read_text().splitlines(), stopped
+
+    def test_amd_vm_job_passes_host_architecture_into_preparation_before_cache_lookup(self):
+        with tempfile.TemporaryDirectory(prefix="dsvm-amd-hit-", dir="/tmp") as temporary:
+            result, events, stopped = self.run_native_cache_case(Path(temporary), architecture="amd64")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(events, ["prepared", "restore"])
+            self.assertFalse(stopped.exists())
 
     def test_verified_component_hit_skips_checkout_build_mount_probe_and_daemon(self):
         with tempfile.TemporaryDirectory(prefix="dsvm-hit-", dir="/tmp") as temporary:

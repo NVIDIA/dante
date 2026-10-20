@@ -78,7 +78,10 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 		}
 	}
 	if req.DPFEnabled {
-		names = append(names, "nico-dpf-build-artifacts", "nico-dpf-arm64-builder")
+		if !req.SinglePlatform || architecture == "arm64" {
+			names = append(names, "nico-dpf-build-artifacts")
+		}
+		names = append(names, "nico-dpf-arm64-builder")
 	}
 	var out []ImageSpec
 	for _, name := range names {
@@ -99,6 +102,9 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 		if name == "machine-a-tron" || name == "nico-pxe-builder" || name == "nico-dpf-arm64-builder" || name == "nico-bfb-builder" || name == "nico-bfb-arm64-builder" {
 			platform = "linux/" + architecture
 		}
+		if req.SinglePlatform && name != "nico-dpf-build-artifacts" {
+			platform = "linux/" + architecture
+		}
 		spec := ImageSpec{Key: key, Name: name, Path: imageRepositoryName(name), Tag: req.Tag, Platform: platform}
 		if name == "boot-artifacts-aarch64" && req.BFBKernelVersion != "" {
 			if spec.Tag == "" {
@@ -112,8 +118,12 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 			if err != nil {
 				return nil, err
 			}
-			if isAdaptedDPFService(name) {
-				identity, err := dpfServiceIdentity(req, name, platform, dpfServicesDockerfile)
+			if isAdaptedDPFService(name) || (req.SinglePlatform && architecture == "amd64" && isDPFService(name)) {
+				recipe := dpfServicesDockerfile
+				if req.SinglePlatform && architecture == "amd64" {
+					recipe = dpf.NativeServicesRecipe()
+				}
+				identity, err := dpfServiceIdentity(req, name, platform, recipe)
 				if err != nil {
 					return nil, err
 				}
@@ -162,7 +172,7 @@ func baseImageInventory(req BuildImagesRequest) []ImageSpec {
 		architecture = "arm64"
 	}
 	arches := []string{architecture}
-	if req.Target == "images-all" {
+	if req.Target == "images-all" && !req.SinglePlatform {
 		arches = []string{"amd64", "arm64"}
 	}
 	var out []ImageSpec
@@ -255,7 +265,7 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 		fmt.Fprintf(&s, "%d) dante_nico_publish_cache %s %s ;;\n", index, shellQuote(local), shellQuote(spec.Reference))
 	}
 	s.WriteString("esac\ndone\n")
-	if req.DPFEnabled {
+	if req.DPFEnabled && artifactReference != "" {
 		local := req.Registry + "/nico-dpf-build-artifacts:" + req.Tag
 		// Skopeo already mirrored the artifact for registry consumers. Extraction
 		// must not make Docker pull that potentially HTTP-only staging endpoint.
@@ -286,19 +296,19 @@ docker cp "${dante_artifact_container}:/release/." %s
 docker rm "${dante_artifact_container}" >/dev/null
 dante_artifact_container=''
 )
-if [ -z "${dante_nico_missing}" ]; then
-root=%s
-dpf_work=$(mktemp -d)
-trap 'rm -rf -- "${dpf_work}"' EXIT
-%s
-fi
-`, shellQuote(artifactReference), shellQuote(local), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath), renderDPFChartCommands(req))
+`, shellQuote(artifactReference), shellQuote(local), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"))
+	}
+	if req.DPFEnabled {
+		fmt.Fprintf(&s, "if [ -z \"${dante_nico_missing}\" ]; then\nroot=%s\ndpf_work=$(mktemp -d)\ntrap 'rm -rf -- \"${dpf_work}\"' EXIT\n%s\nfi\n", shellQuote(req.SourcePath), renderDPFChartCommands(req))
 	}
 	return s.String(), nil
 }
 
 func renderDPFBinaryArtifact(req BuildImagesRequest) string {
 	compiler := req.Registry + "/nico-dpf-arm64-builder:" + req.Tag
+	if req.SinglePlatform && req.Architecture == "amd64" {
+		return fmt.Sprintf("docker tag %s %s\n%s", shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote(compiler), renderStagingImagePush(req, compiler))
+	}
 	artifact := req.Registry + "/nico-dpf-build-artifacts:" + req.Tag
 	return fmt.Sprintf(`
 docker tag %s %s
@@ -364,4 +374,13 @@ func dpfServiceRevision(req BuildImagesRequest) (string, error) {
 }
 func dpfServiceIdentity(req BuildImagesRequest, name, platform, dockerfile string) (string, error) {
 	return dpf.ServiceIdentity(dpfBuildRequest(req), name, platform, dockerfile)
+}
+
+func isDPFService(name string) bool {
+	for _, service := range dpfServiceImages {
+		if name == service {
+			return true
+		}
+	}
+	return false
 }
