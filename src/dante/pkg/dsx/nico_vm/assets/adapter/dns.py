@@ -120,7 +120,7 @@ def configure_dhcp_resolver(address):
 
 def refresh_guest_dns(command):
     """Retry an idempotent resolver refresh across transient guest transitions."""
-    attempts = 3
+    attempts = 9
     for attempt in range(1, attempts + 1):
         print(f'Guest DNS refresh {command[4]}: attempt {attempt}/{attempts}', flush=True)
         try:
