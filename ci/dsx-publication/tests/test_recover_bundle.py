@@ -17,6 +17,7 @@ import zipfile
 import yaml
 
 from test_bundle_manifest import component_reports3, EXPECTED3, DIGEST, REPOSITORY, TAG, TOOLING
+import test_vm_component_cache as cache_fixture
 
 
 HERE = Path(__file__).resolve().parents[1]
@@ -57,6 +58,8 @@ class FakeGitHub:
         self.jobs = jobs()
         self.artifacts = []
         self.archives = {}
+        self.extra_files = {}
+        self.logs = {}
         self.reports = {"plan": copy.deepcopy(EXPECTED3)}
         reports = component_reports3()
         common = {"complete": True, "publisher_commit": EXPECTED3["publisher_commit"],
@@ -73,7 +76,7 @@ class FakeGitHub:
     def refresh(self):
         self.artifacts = []
         for index, (role, (_, filename)) in enumerate(RECOVERY.REPORTS.items(), 1):
-            data = zipped({filename: self.reports[role]})
+            data = zipped({filename: self.reports[role], **self.extra_files.get(role, {})})
             self.archives[index] = data
             self.artifacts.append({
                 "id": index, "name": f"dsx-bundle-{role}-{RUN_ID}", "expired": False,
@@ -95,8 +98,81 @@ class FakeGitHub:
     def download(self, artifact):
         return self.archives[artifact["id"]]
 
+    def job_log(self, run_id, job_id):
+        if run_id != RUN_ID:
+            raise AssertionError(run_id)
+        return self.logs[job_id]
+
+
+def vm_failure(github):
+    for architecture in ("amd64", "arm64"):
+        role = "vm-images-" + architecture
+        report = json.loads(json.dumps(cache_fixture.report(TAG, architecture)).replace(cache_fixture.REPO, REPOSITORY))
+        report.update(publisher_commit=EXPECTED3["publisher_commit"], nico_source_revision="f" * 40)
+        github.reports[role] = report
+        saved = cache_fixture.inputs()
+        saved.update(publisher_commit=EXPECTED3["publisher_commit"], tooling_commit=TOOLING, repository=REPOSITORY,
+                     host_architecture=architecture, catalog=RECOVERY.COMPONENT.R.vm_image_names(architecture),
+                     source={"repository": "https://github.com/NVIDIA/infra-controller.git", "revision": "f" * 40},
+                     tasks={"build-nico-vm-images": {"architecture": architecture, "image_tag": "f" * 40,
+                                                    "image_builder": "native"}})
+        if architecture == "amd64":
+            saved["cloud"].pop("24.04")
+        fields = ("image", "reference", "digest", "vm_hash", "architecture", "build_input")
+        build = {"report_version": 2, "complete": True, "planned": False, "error": "",
+                 "completed_tasks": list(RECOVERY.VM_TASKS), "nico_source_revision": "f" * 40,
+                 "vm_images": [{key: entry[key] for key in fields} for entry in report["vm_images"]],
+                 "runtime": {"complete": True, "cache_images": {
+                     entry["key"]: entry["canonical_reference"] for entry in report["vm_runtime"]
+                     if entry["kind"] == "container"}}}
+        github.extra_files[role] = {"vm-component-inputs.json": saved, "build-bundle.json": build}
+    job = next(item for item in github.jobs if item["name"] == "vm-images-amd64")
+    job.update(id=456, conclusion="failure", steps=[
+        {"number": 1, "name": "Install VM publication prerequisites", "status": "completed", "conclusion": "success"},
+        {"number": 2, "name": "Publish amd64 VM host profile", "status": "completed", "conclusion": "failure"},
+        {"number": 3, "name": "Upload VM host profile reports", "status": "completed", "conclusion": "success"},
+        {"number": 4, "name": "Post Run actions/setup-go@v5", "status": "completed", "conclusion": "skipped"}])
+    next(item for item in github.jobs if item["name"] == "bundle")["conclusion"] = "skipped"
+    prefix = "vm-images-amd64\tPublish amd64 VM host profile\t2026-10-20T18:25:21.5739122Z "
+    lines = ["Traceback (most recent call last):",
+             '  File "/runner/vm-component-cache.py", line 452, in <module>',
+             "    raise SystemExit(run(**vars(parser.parse_args())))",
+             '  File "/runner/vm-component-cache.py", line 402, in run',
+             '    raise ValueError("VM component inputs changed while the build was running")',
+             "ValueError: VM component inputs changed while the build was running",
+             "rm: cannot remove '/private/cache': Permission denied",
+             "##[error]Process completed with exit code 1."]
+    github.logs[456] = ("\n".join(prefix + line for line in lines) + "\n").encode()
+    github.refresh()
+    return job
+
 
 class ProducerEvidenceTests(unittest.TestCase):
+    def test_oras_runtime_check_resolves_the_actual_tag_and_rejects_wrong_config(self):
+        reference = REPOSITORY + "/runtime:actual-input"
+        for architecture in ("amd64", "arm64"):
+            config = json.dumps({"os": "linux", "architecture": architecture}).encode()
+            config_digest = "sha256:" + hashlib.sha256(config).hexdigest()
+            manifest = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                                   "config": {"digest": config_digest, "size": len(config)}, "layers": []}).encode()
+            digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
+            entry = {"kind": "container", "canonical_reference": reference, "reference": reference + "-test",
+                     "digest": digest, "platform": "linux/amd64"}
+            def resolve(_registry, selected):
+                self.assertEqual(selected, reference)
+                return digest
+            def content(_registry, kind, selected):
+                self.assertEqual(selected, REPOSITORY + "/runtime@" + (config_digest if kind == "blob" else digest))
+                return config if kind == "blob" else manifest
+            with mock.patch.object(RECOVERY.MULTI.Registry, "resolve", resolve), \
+                    mock.patch.object(RECOVERY.MULTI.Registry, "content", content):
+                registry = RECOVERY.VMRegistry("unused-authfile")
+                if architecture == "amd64":
+                    self.assertTrue(registry.verify_entry(entry))
+                else:
+                    with self.assertRaisesRegex(ValueError, "architecture|config"):
+                        registry.verify_entry(entry)
+
     def test_only_original_completed_bundle_dispatch_is_eligible(self):
         for field, value in (("id", 2), ("path", "other.yml"), ("event", "pull_request"),
                              ("run_attempt", 2), ("status", "in_progress"), ("head_sha", "short"),
@@ -125,6 +201,15 @@ class ProducerEvidenceTests(unittest.TestCase):
         active[0]["status"] = "in_progress"
         with self.assertRaises(ValueError):
             RECOVERY.validate_jobs(active)
+
+    def test_disabled_recovery_job_is_allowed_but_other_failures_are_not(self):
+        data = jobs() + [{"name": "recover", "status": "completed", "conclusion": "skipped", "steps": []}]
+        self.assertEqual(RECOVERY.validate_jobs(data), [])
+        for change in ({"conclusion": "failure"}, {"name": "unexpected"}, {"steps": [{"status": "in_progress"}]}):
+            altered = copy.deepcopy(data)
+            altered[-1].update(change)
+            with self.assertRaises(ValueError):
+                RECOVERY.validate_jobs(altered)
 
     def test_exact_unique_unexpired_artifacts_from_same_run_and_commit(self):
         original = FakeGitHub().artifacts
@@ -290,6 +375,139 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn('run-bundle.sh recover "$DSX_PRODUCER_RUN"', commands)
         self.assertNotIn("run-publication.sh", commands)
         self.assertNotIn("source_ref", json.dumps(recovery))
+
+
+class VMCacheFailureRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        RecoveryTests.setUp(self)
+        self.job = vm_failure(self.github)
+        self.vm_registry = mock.Mock()
+        self.vm_registry.resolve.return_value = cache_fixture.digest(1)
+        digests = {}
+        for role, report in self.github.reports.items():
+            if not role.startswith("vm-images-"):
+                continue
+            for field in RECOVERY.COMPONENT.FIELDS:
+                for entry in report[field]:
+                    for key in ("reference", "canonical_reference", "publication_reference"):
+                        if key in entry:
+                            digests[entry[key]] = entry["digest"]
+                    if "cache_reference" in entry:
+                        digests[entry["cache_reference"]] = entry["cache_digest"]
+        self.vm_registry.resolve.side_effect = digests.get
+        self.registry.resolve.side_effect = lambda ref: None if ref == self.complete_ref else digests.get(ref, DIGEST)
+        self.vm_registry.verify_entry.return_value = True
+        self.enterContext(mock.patch.object(RECOVERY, "VMRegistry", return_value=self.vm_registry))
+
+    merge_reports = RecoveryTests.merge_reports
+    recover = RecoveryTests.recover
+    assert_no_publication = RecoveryTests.assert_no_publication
+
+    def test_exact_post_publication_failure_recovers_after_all_vm_verification(self):
+        def verified_before_merge(*args):
+            self.assertEqual(self.vm_registry.verify_entry.call_count, 32)
+            references = {call.args[0] for call in self.vm_registry.resolve.call_args_list}
+            for architecture in ("amd64", "arm64"):
+                report = self.github.reports["vm-images-" + architecture]
+                for field in RECOVERY.COMPONENT.FIELDS:
+                    for entry in report[field]:
+                        self.assertIn(entry["reference"], references)
+                        if "canonical_reference" in entry:
+                            self.assertIn(entry["canonical_reference"], references)
+            self.merge_reports(*args)
+        self.merge.side_effect = verified_before_merge
+        result = self.recover()
+        evidence = result["component_recoveries"]
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0]["job_id"], 456)
+        self.assertEqual(evidence[0]["kind"], "vm-component-cache-input-drift")
+        self.assertEqual(evidence[0]["log_digest"], "sha256:" + hashlib.sha256(self.github.logs[456]).hexdigest())
+        self.assertEqual(set(evidence[0]["reports"]), {"build-bundle.json", "vm-images.json", "vm-component-inputs.json"})
+        self.assertEqual(result["tooling_commit"], TOOLING)
+        self.vm_registry.store.assert_not_called()
+        self.vm_registry.alias.assert_not_called()
+
+    def test_unrelated_multiple_cancelled_or_incomplete_steps_are_rejected(self):
+        mutations = [
+            lambda: self.job.update(conclusion="cancelled"),
+            lambda: self.job["steps"][0].update(conclusion="skipped"),
+            lambda: self.job["steps"][0].update(conclusion="failure"),
+            lambda: self.job["steps"][1].update(name="Build unrelated component"),
+            lambda: self.job["steps"][2].update(conclusion="failure"),
+            lambda: self.job["steps"][3].update(name="Unrelated skipped task"),
+            lambda: next(job for job in self.github.jobs if job["name"] == "vm-images-arm64").update(conclusion="failure"),
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                original = copy.deepcopy(self.github.jobs)
+                mutation()
+                with self.assertRaises(ValueError):
+                    self.recover()
+                self.assert_no_publication()
+                self.github.jobs = original
+                self.job = next(job for job in original if job["name"] == "vm-images-amd64")
+
+    def test_traceback_must_be_exact_terminal_cache_failure_in_failed_step(self):
+        original = self.github.logs[456]
+        variants = [
+            original.replace(b"vm-component-cache.py", b"publish-vm-runtime.py"),
+            original.replace(b"in run", b"in restore"),
+            original.replace(b"ValueError:", b"RuntimeError:"),
+            original.replace(b"exit code 1.", b"exit code 137."),
+            original.replace(b"Publish amd64 VM host profile", b"Upload VM host profile reports"),
+            original + original,
+            original.split(b"Traceback", 1)[0],
+        ]
+        for value in variants:
+            with self.subTest(value=value[:40]):
+                self.github.logs[456] = value
+                with self.assertRaises(ValueError):
+                    self.recover()
+                self.assert_no_publication()
+                self.registry.resolve.assert_not_called()
+
+    def test_complete_reports_require_matching_disks_runtime_and_saved_cloud_proof(self):
+        extra = self.github.extra_files["vm-images-amd64"]
+        mutations = [
+            lambda: extra["build-bundle.json"].update(planned=True),
+            lambda: extra["build-bundle.json"].update(complete=False),
+            lambda: extra["build-bundle.json"].update(error="build failed"),
+            lambda: extra["build-bundle.json"].update(completed_tasks=RECOVERY.VM_TASKS[:-1]),
+            lambda: extra["build-bundle.json"]["vm_images"][0].update(digest=DIGEST),
+            lambda: extra["build-bundle.json"]["runtime"]["cache_images"].pop("nico-dpf-pxe-static"),
+            lambda: extra["vm-component-inputs.json"].update(tooling_commit=FINALIZER),
+            lambda: extra["vm-component-inputs.json"].update(host_architecture="arm64"),
+            lambda: extra["vm-component-inputs.json"]["source"].update(revision="e" * 40),
+            lambda: extra["vm-component-inputs.json"]["cloud"].clear(),
+            lambda: extra["vm-component-inputs.json"]["cloud"]["26.04"].update(manifest_sha256="9" * 64),
+            lambda: extra["vm-component-inputs.json"]["cloud"]["26.04"].update(manifest_sha256=None),
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                original = copy.deepcopy(extra)
+                mutation()
+                self.github.refresh()
+                with self.assertRaises(ValueError):
+                    self.recover()
+                self.assert_no_publication()
+                self.registry.resolve.assert_not_called()
+                extra.clear()
+                extra.update(original)
+
+    def test_any_missing_alias_or_actual_config_failure_prevents_index_mutation(self):
+        self.vm_registry.resolve.side_effect = lambda _: None
+        with self.assertRaisesRegex(ValueError, "missing|changed"):
+            self.recover()
+        self.assert_no_publication()
+        self.vm_registry.resolve.side_effect = None
+        self.vm_registry.resolve.return_value = DIGEST
+        with mock.patch.object(RECOVERY.CORE, "verify_references"):
+            for result in (False, ValueError("actual architecture differs")):
+                self.vm_registry.verify_entry.side_effect = result if isinstance(result, Exception) else None
+                self.vm_registry.verify_entry.return_value = result
+                with self.assertRaises(ValueError):
+                    self.recover()
+                self.assert_no_publication()
 
 
 if __name__ == "__main__":

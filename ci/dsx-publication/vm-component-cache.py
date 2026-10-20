@@ -167,10 +167,13 @@ def checksum_body(url):
     return value
 
 
-def cloud_inputs(source, architecture="arm64"):
+def cloud_inputs(source, architecture="arm64", snapshot=None):
     result = {}
     root = source / "src/dante/pkg/dsx/nico_vm/assets/reference/library/roots"
-    for version in (("24.04", "26.04") if architecture == "arm64" else ("26.04",)):
+    versions = ("24.04", "26.04") if architecture == "arm64" else ("26.04",)
+    if snapshot is not None and (not isinstance(snapshot, dict) or set(snapshot) != set(versions)):
+        raise ValueError("Saved VM cloud inputs do not match the selected recipes")
+    for version in versions:
         text = (root / f"ubuntu-{version}-{architecture}/build/Image.pkr.hcl").read_text()
         values = {}
         for name in ("ubuntu_image_url", "ubuntu_image_checksum"):
@@ -181,6 +184,15 @@ def cloud_inputs(source, architecture="arm64"):
         checksum = values["ubuntu_image_checksum"]
         if not checksum.startswith("file:"):
             raise ValueError("Cloud recipe must use its reviewed checksum manifest")
+        if snapshot is not None:
+            entry = snapshot[version]
+            if (not isinstance(entry, dict) or set(entry) != set(values) | {"manifest_sha256", "image_sha256"}
+                    or any(entry.get(name) != value for name, value in values.items())
+                    or any(not isinstance(entry.get(name), str) or not re.fullmatch(r"[0-9a-f]{64}", entry[name])
+                           for name in ("manifest_sha256", "image_sha256"))):
+                raise ValueError("Saved VM cloud inputs are malformed or differ from the selected recipes")
+            result[version] = copy.deepcopy(entry)
+            continue
         body = checksum_body(checksum[5:])
         filename = urllib.parse.urlsplit(values["ubuntu_image_url"]).path.rsplit("/", 1)[-1]
         matches = re.findall(rb"(?m)^([0-9a-fA-F]{64})\s+\*?" + re.escape(filename.encode()) + rb"\s*$", body)
@@ -190,7 +202,7 @@ def cloud_inputs(source, architecture="arm64"):
     return result
 
 
-def input_identity(source, root, repository, tag):
+def input_identity(source, root, repository, tag, cloud_snapshot=None):
     source, root = Path(source).resolve(), Path(root).resolve()
     R.VMCTL.validate(repository, tag)
     metadata = json.loads((root / "reports/source.json").read_text())
@@ -243,7 +255,7 @@ def input_identity(source, root, repository, tag):
             "source": nico_source, "tasks": normalized, "registry": registry,
             "vmctl_binary": R.VMCTL.file_digest(root / "bin/vm"),
             "host_architecture": architecture, "catalog": R.vm_image_names(architecture), "containers": sorted(bindings, key=lambda entry: entry["key"]),
-            "toolchain": toolchain(source, architecture), "cloud": cloud_inputs(source, architecture)}
+            "toolchain": toolchain(source, architecture), "cloud": cloud_inputs(source, architecture, cloud_snapshot)}
 
 
 def validate_report(report):
@@ -368,7 +380,11 @@ class Registry(R.Registry):
         else:
             config = self.blob_json(reference, manifest.get("config", {}), 1024 * 1024)
             labels = config.get("config", {}).get("Labels", {})
-            if (config.get("architecture") != entry.get("architecture", "arm64") or config.get("os") != "linux"
+            # vmctl disk configs retain machine names; publication reports use
+            # OCI architecture names. Runnable container checks remain strict.
+            architecture = config.get("architecture")
+            architecture = {"aarch64": "arm64", "x86_64": "amd64"}.get(architecture, architecture)
+            if (architecture != entry.get("architecture", "arm64") or config.get("os") != "linux"
                     or labels.get("io.vm.image.schema") != "vm.image/registry/v3"
                     or labels.get("io.vm.image.hash") != entry["vm_hash"]
                     or json.loads(labels.get("io.vm.image.build-input", "null")) != entry["build_input"]):
@@ -392,13 +408,26 @@ def cache_value(inputs, report):
 
 def run(action, source, root, repository, tag, authfile):
     root = Path(root).resolve()
-    inputs = input_identity(source, root, repository, tag)
+    state = root / "reports/vm-component-inputs.json"
+    saved = None
+    if action == "store":
+        try:
+            saved = json.loads(state.read_text())
+        except (OSError, ValueError) as error:
+            raise ValueError("Saved VM component inputs are missing or malformed") from error
+        if not isinstance(saved, dict) or not isinstance(saved.get("cloud"), dict) or not saved["cloud"]:
+            raise ValueError("Saved VM component inputs are missing or malformed")
+        # Release URLs may advance during a long build. Revalidate every stable
+        # input, then require cache_value to prove the saved cloud snapshot was
+        # actually consumed by the published disks.
+        inputs = input_identity(source, root, repository, tag, cloud_snapshot=saved["cloud"])
+    else:
+        inputs = input_identity(source, root, repository, tag)
     key = sha(encoded(inputs))
     reference = repository + "/dsx-vm-component:inputs-" + key
     registry = Registry(authfile)
-    state = root / "reports/vm-component-inputs.json"
     if action == "store":
-        if json.loads(state.read_text()) != inputs:
+        if saved != inputs:
             raise ValueError("VM component inputs changed while the build was running")
         report = json.loads((root / "reports/vm-images.json").read_text())
         if (report.get("publisher_commit") != inputs["publisher_commit"] or report.get("repository") != repository

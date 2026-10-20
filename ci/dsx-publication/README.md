@@ -347,6 +347,14 @@ aliases. It skips NICo cloning, Scout extraction, VM disk downloads, provisionin
 and runtime packaging. Runtime payload contents use immutable references, so
 changing only the bundle tag does not change their archive bytes.
 
+The record retains the Ubuntu checksum snapshot selected before the build and
+requires the completed disks' build metadata to prove that snapshot. A later
+Ubuntu release does not invalidate a completed publication. All other inputs
+are compared again before saving the record; later cache lookups still check
+the current Ubuntu release. VM disk configuration names `aarch64` and `x86_64`
+are normalized to `arm64` and `amd64` during verification. Runnable container
+configurations must use their exact OCI architecture names.
+
 The first successful run with this cache support creates the record. Changed
 inputs or a confirmed missing artifact use the normal build path, which can
 still reuse individual caches. Authentication, transport, malformed metadata
@@ -455,8 +463,8 @@ still be reused by the new run.
 
 ### Recover finalization without rebuilding components
 
-When every component job succeeded but manifest assembly failed, dispatch this
-workflow from the branch containing the finalizer fix and set `finalize_run_id`
+When component publication completed but manifest assembly did not, dispatch
+this workflow from the branch containing the finalizer fix and set `finalize_run_id`
 to the original run ID. Retain its exact tag and repository. For example:
 
 ```bash
@@ -467,8 +475,7 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
 
 Recovery shares the normal publication queue, so it can be queued while the
 producer finishes. It supports full schema 3 publications from their first
-attempt only; partial publications and producers with failed component jobs
-must use the normal build path. Reports must still be available in Actions.
+attempt only. Reports must still be available in Actions.
 `source_ref`, component checkboxes, runner choices and build timeout inputs are
 ignored during recovery.
 
@@ -479,6 +486,16 @@ component identities, and the original NGC input reservation. The reservation,
 The completed manifest additionally records `finalizer_commit`, `producer_run`
 and `input_reservation` so the corrected assembly code and original evidence
 remain distinct. Recovery never rebuilds component images or VM disks.
+
+One narrowly checked exception permits a VM job that published everything and
+then failed with `VM component inputs changed while the build was running`
+while saving its component cache. Its authenticated job log must identify that
+failure, its build and publication reports must be complete, and its actual
+disk metadata must prove the original cloud checksum snapshot. Recovery checks
+every VM artifact against NGC before publishing anything and records the failed
+job and evidence in `component_recoveries`. All other component jobs must have
+succeeded. Missing artifacts, incomplete builds, other failure causes,
+cancellations, and partial publications remain ineligible.
 
 Native image aliases may themselves contain a single-platform OCI index.
 Assembly verifies its sole child and actual image configuration before joining
