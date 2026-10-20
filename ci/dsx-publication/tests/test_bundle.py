@@ -37,7 +37,7 @@ class BundleTest(unittest.TestCase):
     def test_action_selects_bundle_capable_source(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/dante-dsx-bundle.yml").read_text())
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
-        self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "dev")
+        self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "main")
         self.assertNotIn("vm_accelerator", dispatch["inputs"])
         for architecture in ("arm64", "amd64"):
             job = workflow["jobs"]["vm-images-" + architecture]

@@ -173,8 +173,8 @@ class PublisherPreparationTests(unittest.TestCase):
         self.assertIn(b'renderPublicationScriptFile("dante_nico_with_public_nvcr_auth \\"${registry_endpoint}\\" bash", sourceBuild)', replacement)
 
     def test_repository_publisher_sources_remain_compatible_with_the_ci_overlay(self):
-        # dev carries the publisher itself. Test its real execution boundaries
-        # as well as fixtures, so source refactors cannot strand publication CI.
+        # The repository carries the publisher itself. Test its real execution
+        # boundaries as well as fixtures, so refactors cannot strand publication CI.
         repository = ROOT.parents[1]
         paths = (publisher.SOURCE_FILE, publisher.CATALOG_FILE, publisher.CACHE_FILE, publisher.PXE_FILE)
         if not all((repository / relative).is_file() for relative in paths):
@@ -352,7 +352,7 @@ func Publish() {
                     path.unlink()
                 else:
                     path.write_text(content)
-                with self.assertRaisesRegex(ValueError, "Unsupported publisher BMC cache identity.*source_ref=dev"):
+                with self.assertRaisesRegex(ValueError, "Unsupported publisher BMC cache identity.*source_ref=main"):
                     publisher.prepare(self.source, self.run)
                 self.assertFalse((self.run / "publisher-overlay.json").exists())
                 self.assertFalse((self.run / "publisher-adapter").exists())

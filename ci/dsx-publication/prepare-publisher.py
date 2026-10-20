@@ -383,7 +383,7 @@ def prepare(source, run_dir, fail_fast=False, require_private_images=False, vm_i
     identity = source / BMC_IDENTITY_FILE
     if (identity.is_symlink() or not identity.is_file() or not identity.resolve().is_relative_to(source)
             or not re.search(r"(?m)^const BMCImageCacheIdentityVersion = 1$", identity.read_text())):
-        raise ValueError("Unsupported publisher BMC cache identity; select source_ref=dev or a source revision "
+        raise ValueError("Unsupported publisher BMC cache identity; select source_ref=main or a source revision "
                          "with BMCImageCacheIdentityVersion = 1 instead of reusing unqualified BMC tags")
     source_report = json.loads((run_dir / "reports/source.json").read_text())
     commit = source_report.get("publisher_commit", "")

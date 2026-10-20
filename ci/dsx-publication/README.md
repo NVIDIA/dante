@@ -7,19 +7,18 @@ The image and chart workflows build the DSX publication commands, prepare their
 workspace configuration, and upload inventory and publication reports. They use
 the repository Actions secret `DSX_NVCR_KEY` to publish to NGC.
 
-Merge the workflow definitions into the repository's default branch, `main`, to
-make their **Run workflow** controls available in Actions. Once registered,
-select `main`, `dev`, or another branch containing these definitions when
-dispatching a run. The workflow branch supplies the Actions configuration and
-runner setup scripts.
+Run the workflows from the repository's default branch, `main`, using their
+**Run workflow** controls in Actions. To test an unmerged change, select a
+branch containing that change when dispatching a run. The workflow branch
+supplies the Actions configuration and runner setup scripts.
 
 The publication implementation is checked out separately at `source_ref`. The
-image workflow on `dev` defaults to `dev`, including its standalone VM build
-tasks. The chart workflow defaults to
+image workflow defaults to `main`, including its standalone VM build tasks.
+The chart workflow defaults to
 `28fab190e66a9f0614bfe0c2443de660d5f1c465`. These revisions supply the Go commands,
 catalogs, source pins, and example workspaces. Keeping that checkout separate
-allows the same workflow definitions to run from both `main` and `dev` without
-bringing the rest of `dev` into `main`. To test a publisher change, set
+allows the workflow tooling and publisher source to be selected independently.
+To test a publisher change, set
 `source_ref` to a branch, tag, or commit containing both publication commands
 and their dependencies. The workflow branch and `source_ref` can differ.
 
@@ -232,7 +231,7 @@ reusable.
 
 | Input | Workflow | Default | Behavior |
 | --- | --- | --- | --- |
-| `source_ref` | Images | `dev` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
+| `source_ref` | Images | `main` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
 | `source_ref` | Charts | `28fab190e66a9f0614bfe0c2443de660d5f1c465` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
 | `runner` | Images | `linux-arm64-cpu32` | Native ARM64 publication runner. Inventory always uses `ubuntu-24.04`. |
 | `amd64_runner` | Images | `linux-amd64-cpu32` | Native amd64 runner for prerequisite compiler and NICo core images. |
@@ -253,8 +252,8 @@ uploads of the same immutable tags.
 
 ## Test and publish
 
-After merging the workflow definitions into `main`, open **Actions → Dante DSX
-image publication → Run workflow**, keep `images-inventory-all`, and run it.
+Open **Actions → Dante DSX image publication → Run workflow**, keep
+`images-inventory-all`, and run it.
 This verifies the publisher build and produces the image catalog without
 building or pushing images. The equivalent GitHub CLI command is:
 
@@ -291,7 +290,7 @@ the image is added to a bundle. Explicit image/tag overrides remain exact and
 must pass the same checks.
 
 Image publication requires a `source_ref` containing this BMC cache support;
-use `dev` or a pinned commit containing it. Older source revisions are rejected
+use `main` or a pinned commit containing it. Older source revisions are rejected
 before compiling the publisher. After updating source or tooling, start a new
 run with a fresh bundle tag; rerunning a failed run keeps its original inputs.
 
@@ -387,7 +386,7 @@ still select the Packer guest backend; full CI publication selects the native
 backend.
 
 Inventory and targeted container-only publication workflows remain unchanged.
-The default publisher source is `dev`, which includes the standalone tasks;
+The default publisher source is `main`, which includes the standalone tasks;
 set `source_ref` to a reviewed full commit when a reproducible pin is required.
 Old publisher revisions lacking the bundle command fail explicitly. Internal
 artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
@@ -418,16 +417,15 @@ versions, builds missing artifacts, then publishes verified aliases under the
 requested bundle tag. The existing individual image and chart workflows remain
 available.
 
-The workflow is registered on `main`, but the selected workflow branch supplies
-its CI tooling. Use `dev` after this integration merges so its current helper,
-device and firmware handling is included. `source_ref` independently selects
-the source to build; it defaults to `dev` and is resolved to one exact commit
-for every job. Running the workflow from `main` still uses `main`'s tooling,
-even when `source_ref` is `dev`.
+Run the workflow from `main` to use the current CI tooling, including helper,
+device and firmware handling. `source_ref` independently selects the source to
+build; it defaults to `main` and is resolved to one exact commit for every job.
+The selected workflow branch supplies its own tooling even when `source_ref`
+selects a different branch, tag or commit.
 
 ```bash
-gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
-  -f source_ref=dev -f tag=demo-20261006
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
+  -f source_ref=main -f tag=demo-20261006
 ```
 
 To test an unmerged change, select its branch for both the workflow branch
@@ -446,7 +444,7 @@ still be reused by the new run.
 | Input | Default | Behavior |
 | --- | --- | --- |
 | `tag` | Required | Bundle tag, 1–128 ASCII letters, digits, periods, underscores or hyphens, beginning with a letter, digit or underscore. For example, `gg-test-1.0.0`, `1.0.0` or `Release_1`. |
-| `source_ref` | `dev` | Source branch, tag or commit; resolved to one commit for all jobs. |
+| `source_ref` | `main` | Source branch, tag or commit; resolved to one commit for all jobs. |
 | `launch_layer` | Checked (`true`) | Import prepublished Launch Layer service images from NGC and publish its charts. |
 | `vmaas` | Checked (`true`) | Publish VMaaS charts and the shared Launch Layer images and charts. |
 | `exchange` | Checked (`true`) | Publish Exchange images and charts. |
@@ -468,7 +466,7 @@ this workflow from the branch containing the finalizer fix and set `finalize_run
 to the original run ID. Retain its exact tag and repository. For example:
 
 ```bash
-gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
   -f tag=bundle-2.0.21 -f repository=nvcr.io/0494871591892252/devtech-core \
   -f finalize_run_id=39450474228
 ```
@@ -525,8 +523,8 @@ After establishing a compatible full bundle, update Launch Layer using the
 latest successful bundle as the base:
 
 ```bash
-gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
-  -f source_ref=dev -f tag=bundle-2.0.14 \
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
+  -f source_ref=main -f tag=bundle-2.0.14 \
   -f launch_layer=true -f vmaas=false -f exchange=false \
   -f nico=false -f rms=false -f vmctl=false -f base_bundle=latest
 ```
@@ -535,7 +533,7 @@ Or republish Launch Layer and vmctl together using an explicit base and its
 known-compatible publisher source:
 
 ```bash
-gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref dev \
+gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
   -f source_ref=69af3be7d9a0b0e310f66b43dd0dc3e5a82e636c -f tag=bundle-2.0.15 \
   -f launch_layer=true -f vmaas=false -f exchange=false \
   -f nico=false -f rms=false -f vmctl=true -f base_bundle=bundle-2.0.13

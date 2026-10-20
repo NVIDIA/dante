@@ -67,7 +67,7 @@ fails without rebuilding. Dry-run validates configuration and records the action
 without creating directories or running tools.
 
 The DSX image publication action includes this task in `images-publish-all`.
-See the [full build bundle](https://github.com/NVIDIA/dante/blob/dev/ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
+See the [full build bundle](https://github.com/NVIDIA/dante/blob/main/ci/dsx-publication/README.md#full-dpf-and-vm-build-bundle)
 for runner prerequisites, task order, and publication scope.
 
 ## Optional remote execution
