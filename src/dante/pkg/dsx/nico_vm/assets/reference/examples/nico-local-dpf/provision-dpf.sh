@@ -123,7 +123,7 @@ ensure_multus_crd() {
   # request the ordinary full sync. No tenant manifest is applied by the host.
   wait_for_application_idle "$application"
   host_kube patch "application/$application" -n "$namespace" --type=merge -p \
-    '{"operation":{"sync":{"resources":[{"group":"apiextensions.k8s.io","kind":"CustomResourceDefinition","name":"network-attachment-definitions.k8s.cni.cncf.io"}]}}}' \
+    '{"operation":{"sync":{"syncOptions":["ServerSideApply=true"],"resources":[{"group":"apiextensions.k8s.io","kind":"CustomResourceDefinition","name":"network-attachment-definitions.k8s.cni.cncf.io"}]}}}' \
     >/dev/null
   dpu_kube wait --for=condition=Established "crd/$crd" --timeout=5m >/dev/null
 

@@ -129,6 +129,7 @@ func (t Task) installGatewayAPICRDs(k kubectl.Client) error {
 	log.Info("Applying standard Gateway API CRDs", "url", standardURL)
 	if err := k.ApplyByManifest(kubectl.ApplyByManifestRequest{
 		ManifestPath: standardURL,
+		ServerSide:   true,
 	}); err != nil {
 		return fmt.Errorf("failed to apply standard Gateway API CRDs: %w", err)
 	}
@@ -137,6 +138,7 @@ func (t Task) installGatewayAPICRDs(k kubectl.Client) error {
 	log.Info("Applying experimental Gateway API CRDs", "url", experimentalURL)
 	if err := k.ApplyByManifest(kubectl.ApplyByManifestRequest{
 		ManifestPath: experimentalURL,
+		ServerSide:   true,
 	}); err != nil {
 		return fmt.Errorf("failed to apply experimental Gateway API CRDs: %w", err)
 	}

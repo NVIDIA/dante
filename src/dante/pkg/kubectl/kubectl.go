@@ -142,6 +142,8 @@ func (c client) execAsync(ctx context.Context, flags ...string) (*exec.Cmd, erro
 type ApplyByManifestRequest struct {
 	ManifestPath string
 	Namespace    string
+	// ServerSide avoids the last-applied annotation size limit for CRDs.
+	ServerSide bool
 }
 
 func (c client) ApplyByManifest(req ApplyByManifestRequest) error {
@@ -156,6 +158,9 @@ func (c client) ApplyByManifest(req ApplyByManifestRequest) error {
 	}
 
 	flags := []string{"apply", "-f", req.ManifestPath}
+	if req.ServerSide {
+		flags = append(flags, "--server-side")
+	}
 	if req.Namespace != "" {
 		flags = append(flags, "-n", req.Namespace)
 	}

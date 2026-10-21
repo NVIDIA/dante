@@ -64,7 +64,7 @@ microk8s kubectl apply -f "${NS_FILE}"
 echo "== InventorySync CRD =="
 CRD_FILE="$(mktemp)"
 printf '%s' "${DANTE_INVENTORYSYNC_CRD_MANIFEST}" > "${CRD_FILE}"
-microk8s kubectl apply -f "${CRD_FILE}"
+microk8s kubectl apply --server-side -f "${CRD_FILE}"
 
 echo "== VaultAuth ServiceAccounts =="
 VAULT_AUTH_FILE="$(mktemp)"
