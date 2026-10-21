@@ -5,6 +5,26 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+## ARM64 Ubuntu mirror patch (2026-10-21)
+
+Imported the Ubuntu 24.04 ARM64 base-image mirror fix from the local
+`vmctl-ubuntu-apt-fix` library checkout. This is a selective working-tree
+import; no new upstream commit revision is claimed. The Packer recipe and
+`build/apt-mirrors.cfg` are copied verbatim.
+
+The base image now installs `/etc/cloud/cloud.cfg.d/99-vm-arm64-apt.cfg`,
+which directs both primary and security package sources to
+`http://ports.ubuntu.com/ubuntu-ports`. Child-image cloud-init runs therefore
+retain ARM64-compatible mirrors instead of requesting Noble ARM64 security
+packages from `security.ubuntu.com` (which returned HTTP 404 during the Spark3
+DPU image build). Rebuild the base image and its children to consume the fix.
+
+The embedded reference's `manifest.json` records the changed recipe and new
+configuration file, updating the snapshot identity used by generated assets.
+The vendored runtime and its `source-manifest.sha256` are unchanged.
+
+## Runtime refresh (2026-10-13)
+
 Refreshed the runtime and native devices on 2026-10-13 from vmctl's merged
 `main` commit `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, using a Git archive
 of that commit. The previous import's raw hashes were verified against an
