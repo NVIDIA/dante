@@ -51,5 +51,5 @@ for archive in "$crds_workdir/nats-event-bus/charts/"nack-*.tgz; do
   [ -f "$archive" ] || continue
   tar -xzf "$archive" -C "$crds_workdir/nats-event-bus/charts"
 done
-microk8s kubectl apply -f "$crds_workdir/nats-event-bus/charts/nack/crds/"
+microk8s kubectl apply --server-side -f "$crds_workdir/nats-event-bus/charts/nack/crds/"
 `

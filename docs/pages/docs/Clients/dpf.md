@@ -13,7 +13,7 @@ flag on the NICo builder.
 | `NewLocalClient()` | Execute through DANTE's local command client. |
 | `NewClient(ssh)` | Execute through DANTE's SSH client. |
 | `Client.Build(types.BuildConfig)` | Validate a clean pinned checkout; build and publish five ARM64 service images and four charts. |
-| `Client.Deploy(types.DeployConfig)` | Validate and install ordered packaged charts, then apply supplied manifests. No builders are reachable. |
+| `Client.Deploy(types.DeployConfig)` | Validate and install ordered packaged charts, then apply supplied manifests server-side, preserving field ownership conflicts. No builders are reachable. |
 | `ServiceIdentity` | Compute the existing content-derived service identity; extraction preserves cache identities. |
 
 Both execution paths explicitly support dry-run. The standalone tasks depend

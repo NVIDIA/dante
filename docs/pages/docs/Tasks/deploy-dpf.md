@@ -9,8 +9,11 @@ NICo configuration, VM runtime, compiler, or image-build dependency.
 Every chart is downloaded, checked against its declared version, and rendered
 before the first Helm installation. Missing charts or values files stop the
 operation before deployment. Releases then install in order with readiness
-checks, followed by manifests in order. Failures during installation can leave
-earlier releases installed; this is not a transactional cluster rollback.
+checks, followed by manifests in order using `kubectl apply --server-side`.
+This supports large CRDs without the client-side last-applied annotation.
+Field ownership conflicts fail the task; DANTE does not force ownership.
+Failures during installation can leave earlier releases installed; this is not
+a transactional cluster rollback.
 
 Include supporting controllers (for example cert-manager, Argo CD, Kamaji,
 maintenance-operator and NFD) in the ordered releases, or provision them first
@@ -35,7 +38,7 @@ their own configuration; selecting `deploy-dpf` does not disable those builds.
 | `kubectl_path` | `kubectl` | Executable name or path on that host. |
 | `releases` | required | Ordered prebuilt releases; must include one named `dpf-operator`. |
 | `service_credentials` | `[]` | Explicit random credentials, created only when absent and replicated to DPU clusters. |
-| `manifests` | `[]` | Ordered absolute paths to prepared Kubernetes manifests. |
+| `manifests` | `[]` | Ordered absolute paths to prepared Kubernetes manifests, applied server-side (including CRDs). |
 | `timeout_seconds` | `600` | Readiness timeout per Helm release. |
 | `chart_registry` | global defaults | Shared chart-cache configuration. |
 
