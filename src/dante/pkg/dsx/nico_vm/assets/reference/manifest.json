@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "ea54b712c6f03f046a3dc87796feaed54874b039bf216d078f7281da22a47f14",
+  "snapshot_sha256": "cf4e0222db5f2e6ec3e2e4066968141362df55b3a556660a00b2575c69a53970",
   "files": [
     {
       "path": "LICENSE",
@@ -1345,7 +1345,7 @@
     {
       "path": "examples/nico-local-dpf/provision-dpf.sh",
       "storage": "examples/nico-local-dpf/provision-dpf.sh",
-      "sha256": "73726e736af366fb9f7079291cc9d9a9bda60199416a17f77851ba2f5636a85f"
+      "sha256": "4c6fecd948d1ab6183e758f548190b321a3cdd9f45ce9cf0a33999ccd98fa25e"
     },
     {
       "path": "examples/nico-local-dpf/render-spark.py",

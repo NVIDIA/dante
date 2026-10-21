@@ -241,7 +241,7 @@ If the NLB address is not retrieved after 5 minutes:
 
 If re-running the task causes errors:
 
-- The task is designed to be idempotent using `kubectl apply`
+- The task is designed to be idempotent using `kubectl apply`; Gateway API CRDs use `--server-side` to avoid the last-applied annotation size limit
 - Namespace and resource creation should succeed even if they already exist
 - If you see "AlreadyExists" errors, they can usually be safely ignored
 
