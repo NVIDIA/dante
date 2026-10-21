@@ -101,7 +101,7 @@ fi
 			return "", result, fmt.Errorf("deploy-dpf manifests must be absolute paths")
 		}
 		fmt.Fprintf(&preflight, "test -r %s\n", shellQuote(file))
-		fmt.Fprintf(&install, "%s apply -f %s\n", shellQuote(conf.KubectlPath), shellQuote(file))
+		fmt.Fprintf(&install, "%s apply --server-side -f %s\n", shellQuote(conf.KubectlPath), shellQuote(file))
 	}
 	result.Manifests = append([]string(nil), conf.Manifests...)
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\nexport KUBECONFIG=" + shellQuote(conf.KubeconfigPath) + "\ndpf_work=$(mktemp -d)\ntrap 'rm -rf -- \"$dpf_work\"' EXIT\n" + preflight.String() + install.String(), result, nil

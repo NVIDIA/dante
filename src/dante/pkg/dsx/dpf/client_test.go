@@ -120,7 +120,7 @@ printf 'kubectl %s\n' "$*" >>"$TRACE"
 				if err != nil {
 					t.Fatalf("deployment: %v\n%s\n%s", err, out, log)
 				}
-				if strings.Index(log, "helm upgrade") < strings.LastIndex(log, "helm pull") || !strings.Contains(log, "kubectl apply -f ") {
+				if strings.Index(log, "helm upgrade") < strings.LastIndex(log, "helm pull") || !strings.Contains(log, "kubectl apply --server-side -f ") {
 					t.Fatalf("wrong order: %s", log)
 				}
 				if len(result.Releases) != 2 {
