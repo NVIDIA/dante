@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "cf4e0222db5f2e6ec3e2e4066968141362df55b3a556660a00b2575c69a53970",
+  "snapshot_sha256": "da8366ec616afb557f8e23d12bf5dd5491f532fc26f28327b02fa561a641cd35",
   "files": [
     {
       "path": "LICENSE",
@@ -2425,7 +2425,12 @@
     {
       "path": "library/roots/ubuntu-24.04-arm64/build/Image.pkr.hcl",
       "storage": "library/roots/ubuntu-24.04-arm64/build/Image.pkr.hcl",
-      "sha256": "819ba79b26a472045e594e7b5eac2a5b9b805b6359508d59d9ea5ea03bd74255"
+      "sha256": "f0c1ffe5ecb7e1747a7fc833ef1c17131c9421881c8b04768252b51678547d41"
+    },
+    {
+      "path": "library/roots/ubuntu-24.04-arm64/build/apt-mirrors.cfg",
+      "storage": "library/roots/ubuntu-24.04-arm64/build/apt-mirrors.cfg",
+      "sha256": "08ce87b2571244353800c538a77373ae9fcbae7a770a15bc6668b59f372777c0"
     },
     {
       "path": "library/roots/ubuntu-24.04-arm64/first-boot.sh",
