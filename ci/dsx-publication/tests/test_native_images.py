@@ -160,6 +160,21 @@ class NativeSelectionTests(unittest.TestCase):
 
 
 class WrapperTests(unittest.TestCase):
+    def test_shared_cargo_mounts_preserve_exact_pxe_selection(self):
+        env = {"DANTE_NICO_PXE_SOURCE": "/checkout", "DANTE_NICO_PXE_BUILDER": pxe_args()[-4],
+               "DANTE_CARGO_CACHE_ROOT": "/persistent/cargo"}
+        args = pxe_args()
+        args[-4:-4] = ["--volume", "/persistent/cargo/registry:/cargo/registry",
+                       "--volume", "/persistent/cargo/git:/cargo/git"]
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(cache.pxe_selection(args), f"{cache.STAGING}/boot-artifacts-x86_64:{REVISION}")
+            changed = list(args)
+            changed[-5] = "/unexpected:/cargo/git"
+            self.assertIsNone(cache.pxe_selection(changed))
+            self.assertIsNone(cache.pxe_selection(args[:-1] + ["another command"]))
+        with mock.patch.dict(os.environ, {**env, "DANTE_CARGO_CACHE_ROOT": ""}):
+            self.assertIsNone(cache.pxe_selection(args))
+
     def test_verified_boot_pair_skips_exact_pxe_and_later_packaging(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "native.json"

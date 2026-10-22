@@ -129,13 +129,15 @@ func TestDPFAgentUsesPinnedVendorMFT(t *testing.T) {
 
 func TestDPFBuildCommands(t *testing.T) {
 	for _, scenario := range []struct {
-		name, failTool, missing, target string
-		enabled, insecure, native       bool
+		name, failTool, missing, target   string
+		enabled, insecure, native, shared bool
 	}{
 		{name: "http", enabled: true, insecure: true},
 		{name: "https", enabled: true},
 		{name: "native-amd64", enabled: true, native: true},
 		{name: "native-amd64-compiler-fails", enabled: true, native: true, failTool: "compiler"},
+		{name: "shared-cargo", enabled: true, shared: true},
+		{name: "shared-cargo-compiler-fails", enabled: true, shared: true, failTool: "compiler"},
 		{name: "arm-modeled-firmware", enabled: true, target: "images-arm64"},
 		{name: "x86-host-pxe", enabled: true, target: "images-all"},
 		{name: "disabled"},
@@ -151,6 +153,11 @@ func TestDPFBuildCommands(t *testing.T) {
 		{name: "registry-eof-recovers", enabled: true, failTool: "registry-eof"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			if scenario.shared {
+				if _, err := exec.LookPath("flock"); err != nil {
+					t.Skip("shared Cargo cache verification requires flock")
+				}
+			}
 			root, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir()
 			logPath := filepath.Join(t.TempDir(), "commands")
 			for _, file := range []string{"Makefile", "Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64", "dev/docker/Dockerfile.pxe-build-container", "pxe/mkosi/bin/mkosi", "pxe/ipxe/upstream/src/Makefile", "bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile"} {
@@ -198,6 +205,9 @@ fi
 if [[ $tool == docker && ${1:-} == run ]]; then
   case " $* " in
     *' cargo build '*)
+      if [[ -n ${DANTE_CARGO_CACHE_ROOT:-} ]] && flock -n "$DANTE_CARGO_CACHE_ROOT/.runtime.lock" true; then
+        echo 'shared Cargo cache is not locked' >&2; exit 98
+      fi
       [[ $DPF_TEST_FAIL != compiler ]] || exit 42
       mkdir -p "$DPF_TEST_ROOT/target-arm64-local/aarch64-unknown-linux-gnu/release"
       for binary in forge-dpu-agent forge-dhcp-server carbide-fmds forge-scout; do
@@ -283,6 +293,11 @@ fi
 			script := renderBuildImagesCommands(req, root, req.BuilderName, "registry.example", architecture, buildImagesMakeArgs(req, architecture))
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TMPDIR="+temporary, "DPF_TEST_LOG="+logPath, "DPF_TEST_ROOT="+root, "DPF_TEST_FAIL="+scenario.failTool, fmt.Sprintf("DPF_TEST_ENABLED=%t", scenario.enabled))
+			cacheRoot := ""
+			if scenario.shared {
+				cacheRoot = filepath.Join(t.TempDir(), "shared cargo")
+			}
+			command.Env = append(command.Env, "DANTE_CARGO_CACHE_ROOT="+cacheRoot)
 			output, err := command.CombinedOutput()
 			if (scenario.failTool != "" && scenario.failTool != "registry-eof") || scenario.missing != "" {
 				assert.Assert(t, err != nil, string(output))
@@ -303,6 +318,14 @@ fi
 			}
 			assert.NilError(t, readErr)
 			text := string(commands)
+			if scenario.shared {
+				for _, part := range []string{"registry", "git"} {
+					assert.Assert(t, strings.Contains(text, cacheRoot+"/"+part+":/carbide/target/dante-dpf/cargo/"+part))
+					_, err := os.Stat(filepath.Join(cacheRoot, part))
+					assert.NilError(t, err, "build cleanup must retain the shared dependency cache")
+				}
+				assert.NilError(t, exec.Command("flock", "-n", filepath.Join(cacheRoot, ".runtime.lock"), "true").Run(), "build exit must release the cache lock")
+			}
 			if scenario.failTool == "registry-eof" {
 				assert.Equal(t, strings.Count(text, "--file "+filepath.Join(root, "bluefield/containers/carbide-fmds/Dockerfile")), 2)
 				assert.Equal(t, strings.Count(text, " cargo build "), 1, "must retain compiled binaries")

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Cargo-relevant instruction excerpts from nv-rms 9a8549cfb322.
+
+FROM rust:1.96-bookworm AS builder
+ARG TARGETARCH
+ARG PROTOC_VERSION=28.3
+WORKDIR /app
+ENV HOME=/root
+RUN rustc --version \
+    && cargo install cargo-llvm-cov@0.6.21 cargo-deny@0.20.2 --locked
+
+ARG VERGEN_GIT_SHA
+ARG VERGEN_GIT_DESCRIBE
+RUN sed -i '/fuse-ld=lld/d' .cargo/config.toml \
+    && cargo build --release --workspace \
+    && cargo test --workspace --release --no-run \
+    && cargo bench --workspace --no-run
+
+FROM debian:bookworm-slim AS release
+COPY --from=builder /app/target/release/rackmanagementservice /usr/local/bin/
+COPY --from=builder /app/target/release/nvfwupd /usr/local/bin/

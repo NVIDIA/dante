@@ -29,14 +29,32 @@ prepare_builder() {
   local run_dir=${1:?Run directory is required}
   local builder=${2:?Builder name is required}
   local architecture=${3:?Native architecture is required}
-  local machine
+  local machine cache_root node container
   case "$architecture" in arm64) machine=aarch64 ;; amd64) machine=x86_64 ;; *) return 2 ;; esac
   [[ $(uname -s) == Linux && $(uname -m) == "$machine" ]] || {
     echo "This job requires a native Linux $architecture runner." >&2; return 1;
   }
-  docker info >/dev/null
+  cache_root=$(python3 - "${DSX_CARGO_CACHE_ROOT:-/var/tmp/dante-cargo-cache-$(id -u)/v1}" "$run_dir" <<'PY'
+import pathlib, sys
+root, run = map(pathlib.Path, sys.argv[1:])
+if not root.is_absolute():
+    raise SystemExit("DSX_CARGO_CACHE_ROOT must be an absolute persistent directory")
+root, run = root.resolve(), run.resolve()
+if root == run or run in root.parents:
+    raise SystemExit("DSX_CARGO_CACHE_ROOT must be outside the disposable publication directory")
+print(root)
+PY
+) || return $?
+  command -v flock >/dev/null || { echo 'Image publication requires flock for persistent build caches.' >&2; return 1; }
+  (umask 077; mkdir -p "$cache_root/locks") || return $?
+  export DANTE_CARGO_CACHE_ROOT="$cache_root"
+  # Hold this descriptor through publication cleanup. Separate native workers
+  # use separate nodes; same-worker jobs cannot replace an active daemon.
+  exec {cargo_cache_lock_fd}>"$cache_root/locks/$builder.lock"
+  flock "$cargo_cache_lock_fd" || return $?
+  docker info >/dev/null || return $?
   # Check real filesystems rather than assuming the configured disk is empty.
-  python3 - "$run_dir" "$(docker info --format '{{.DockerRootDir}}')" <<'PY'
+  python3 - "$run_dir" "$(docker info --format '{{.DockerRootDir}}')" <<'PY' || return $?
 import os, sys
 minimum = int(os.environ.get("DSX_MIN_FREE_GIB", "150"))
 if minimum < 150:
@@ -60,20 +78,29 @@ PY
   http = true
   insecure = true
 TOML
+  node="${builder}-${architecture}"
+  container="buildx_buildkit_${node}"
+  # A cancelled runner may leave the previous daemon behind. The lock proves
+  # that no publication still owns it; remove its container without its state
+  # volume so the new node uses fresh, run-local configuration and auth.
+  if docker container inspect "$container" >/dev/null 2>&1; then
+    docker container rm --force "$container" >/dev/null || return $?
+  fi
   # Source recipes also use plain `docker build` followed by `docker tag`,
   # `docker run` or `docker push`. Keep those outputs in the daemon; an explicit
   # registry/local exporter on a build still takes precedence over this default.
-  docker buildx create --name "$builder" --node "${builder}-${architecture}" \
-    --driver docker-container --driver-opt network=host --driver-opt default-load=true \
-    --buildkitd-config "$run_dir/auth/buildkitd.toml" \
-    unix:///var/run/docker.sock
+  # Even a partial create is cleaned up if the driver fails during startup.
   # shellcheck disable=SC2034
   builder_created=true
+  docker buildx create --name "$builder" --node "$node" \
+    --driver docker-container --driver-opt network=host --driver-opt default-load=true \
+    --buildkitd-config "$run_dir/auth/buildkitd.toml" \
+    unix:///var/run/docker.sock || return $?
   # Binfmt remains available for COPY/package-install steps. Heavy amd64 Rust
   # compilation is supplied by the native job and intercepted by our adapter.
   export BUILDX_BUILDER="$builder"
   # Native workers publish single manifests; finalization owns the verified OCI index.
   export BUILDX_NO_DEFAULT_ATTESTATIONS=1
-  docker buildx inspect --bootstrap "$builder"
+  docker buildx inspect --bootstrap "$builder" || return $?
   docker buildx inspect --bootstrap default
 }

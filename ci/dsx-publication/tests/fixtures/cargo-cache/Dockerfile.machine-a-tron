@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Cargo-relevant instruction excerpts from Nico b2a72e643609 and 956544eb66ab.
+
+ARG RUST_VERSION=1.97.1
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-slim-bookworm AS builder
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+ARG TARGETARCH
+ENV VERSION=${VERSION}
+ENV CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}
+ENV CARGO_HOME=/cargo-home
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
+ENV CARGO_TARGET_DIR=/cargo-target
+ENV RUST_BACKTRACE=1
+WORKDIR /workspace
+RUN --mount=type=cache,id=nico-mat-cross-cargo-home,target=/cargo-home,sharing=locked \
+    --mount=type=cache,id=nico-mat-cross-cargo-target,target=/cargo-target,sharing=locked \
+    case "${TARGETARCH}" in \
+      amd64) \
+        rust_target=x86_64-unknown-linux-gnu; \
+        if [ "$(uname -m)" != "x86_64" ]; then \
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
+                 CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+        fi ;; \
+      arm64) \
+        rust_target=aarch64-unknown-linux-gnu; \
+        if [ "$(uname -m)" != "aarch64" ]; then \
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+                 CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
+        fi ;; \
+      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    cargo build -p carbide-machine-a-tron --bin machine-a-tron --locked --release \
+      --target "${rust_target}" && \
+    mkdir -p /artifacts && \
+    cp "/cargo-target/${rust_target}/release/machine-a-tron" /artifacts/machine-a-tron
+
+FROM --platform=$TARGETPLATFORM debian:bookworm-slim
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+COPY --from=builder /artifacts/machine-a-tron /opt/machine-a-tron/bin/machine-a-tron
+WORKDIR /opt/machine-a-tron

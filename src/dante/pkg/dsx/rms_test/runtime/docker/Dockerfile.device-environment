@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1.7
+# dante-cargo-cache: v1 rms-test/Dockerfile.device-environment
 
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
 FROM rust:1.96.0-bookworm AS builder
 
+ARG TARGETARCH
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG SOURCE_REVISION
@@ -24,9 +26,9 @@ RUN apt-get update \
 WORKDIR /source
 COPY . .
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/source/target,sharing=locked \
+RUN --mount=type=cache,id=dante-cargo-registry-v1,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=dante-cargo-git-v1,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=dante-cargo-target-device-environment-${TARGETARCH}-v1,target=/source/target,sharing=locked \
     --mount=type=ssh,required=true \
     set -eu; \
     export GIT_CONFIG_COUNT=1; \

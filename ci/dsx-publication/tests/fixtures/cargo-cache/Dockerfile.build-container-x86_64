@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Cargo-relevant instruction excerpts from Nico b2a72e643609 and 956544eb66ab.
+
+FROM rust:1.97.1-slim-bookworm
+ARG CI_COMMIT_SHORT_SHA
+ENV CI_COMMIT_SHORT_SHA $CI_COMMIT_SHORT_SHA
+ENV RUST_NIGHTLY nightly-2026-06-16
+RUN cargo install cargo-cache cargo-make sccache cargo-watch taplo-cli --locked && \
+	cargo install cargo-deny --version 0.20.2 --locked && \
+	cargo install mdbook@0.4.52 mdbook-plantuml@0.8.0 mdbook-mermaid@0.16.2 && \
+	cargo cache -r registry-index,registry-sources

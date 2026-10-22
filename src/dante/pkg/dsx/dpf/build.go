@@ -98,7 +98,24 @@ trap cleanup_dpf_build EXIT
 dpf_buildx_build "${dpf_cross_image}" --builder "${builder_name}" --platform %s --load \
   --file "%s" --tag "${dpf_cross_image}" "${root}/dev/docker"
 mkdir -p "${root}/target/dante-dpf/cargo" "${root}/%s"
+dpf_cargo_mounts=()
+if [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ]; then
+  case "${DANTE_CARGO_CACHE_ROOT}" in
+    /*) ;;
+    *) echo 'DANTE_CARGO_CACHE_ROOT must be an absolute host path' >&2; exit 1 ;;
+  esac
+  command -v flock >/dev/null || { echo 'shared Cargo caches require flock' >&2; exit 1; }
+  mkdir -p "${DANTE_CARGO_CACHE_ROOT}/registry" "${DANTE_CARGO_CACHE_ROOT}/git" \
+    "${root}/target/dante-dpf/cargo/registry" "${root}/target/dante-dpf/cargo/git"
+  # Cargo homes have separate lock files; serialize their shared dependencies.
+  # Targets and credentials remain in their existing checkout-local locations.
+  exec 9>"${DANTE_CARGO_CACHE_ROOT}/.runtime.lock"
+  flock 9
+  dpf_cargo_mounts=(--volume "${DANTE_CARGO_CACHE_ROOT}/registry:/carbide/target/dante-dpf/cargo/registry"
+    --volume "${DANTE_CARGO_CACHE_ROOT}/git:/carbide/target/dante-dpf/cargo/git")
+fi
 docker run --rm --user "$(id -u):$(id -g)" --volume "${root}:/carbide" --workdir /carbide \
+  "${dpf_cargo_mounts[@]}" \
   --env CARGO_HOME=/carbide/target/dante-dpf/cargo \
   --env CARGO_TARGET_DIR=/carbide/%s \
 %s  --env %s "${dpf_cross_image}" \
@@ -121,6 +138,8 @@ for binary in forge-dpu-agent forge-dhcp-server; do
 done
 mkdir -p "${dpf_work}/fmds/target/%s/release"
 install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/%s/release/carbide-fmds"
+# Keep the lock through stripping/copying: VM support can reuse these targets.
+if [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ]; then flock -u 9; exec 9>&-; fi
 docker run --rm --user "$(id -u):$(id -g)" --volume "${dpf_work}/cross-libs:/dpf-libs" \
   "${dpf_cross_image}" sh -ec 'cp -L /lib/%s/libudev.so.1 /lib/%s/libudev.so.1.7.5 /dpf-libs/'
 printf '%%s' %s | base64 -d >"${dpf_work}/Dockerfile"

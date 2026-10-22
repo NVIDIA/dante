@@ -213,6 +213,15 @@ def pxe_selection(args):
     if args[:len(expected)] != expected:
         return None
     tail = args[len(expected):]
+    # The shared-cache wrapper adds only these two dependency mounts. Preserve
+    # the exact command/source contract before accepting the native boot cache.
+    shared = os.environ.get("DANTE_CARGO_CACHE_ROOT", "")
+    if shared and len(tail) == 16:
+        mounts = ["--volume", shared + "/registry:/cargo/registry",
+                  "--volume", shared + "/git:/cargo/git"]
+        if tail[8:12] != mounts:
+            return None
+        tail = tail[:8] + tail[12:]
     if len(tail) != 12 or tail[8:] != [builder, "sh", "-c", PXE_COMMAND]:
         return None
     for index, name in enumerate(("PKG_VERSION", "VERSION", "HOST_UID", "HOST_GID")):

@@ -116,6 +116,58 @@ build outputs, and boot artifacts. The preflight requires at least 150 GiB
 free on the workspace and Docker filesystems. Builds of missing public-source
 components must reach their pinned repositories and language/package mirrors.
 
+Image publication retains Cargo build caches between jobs on the same runner.
+BuildKit builder and node names are stable for the runner account, publication
+mode, native architecture and cache-root path. Cleanup removes the daemon with
+`docker buildx rm --keep-state`, preserving its Docker state volume for the
+next job. A stale daemon from an interrupted job is replaced under a host lock;
+each replacement uses the new job's isolated Docker/Buildx authentication.
+Concurrent jobs for the same worker wait for that lock until cleanup finishes.
+
+`DSX_CARGO_CACHE_ROOT` optionally selects an absolute persistent host directory;
+the default is `/var/tmp/dante-cargo-cache-<uid>/v1`. The helper exports its
+resolved path as `DANTE_CARGO_CACHE_ROOT` for Cargo build wrappers. This root
+contains shared host dependency caches and the worker locks; it must be outside
+the disposable publication directory. Cleanup removes each job's checkouts and
+credentials but retains this root and BuildKit state, including after failed
+builds. Charts and inventory runs do not initialize either cache. Reuse is local
+to a runner and its Docker daemon; changing runners or pruning Docker volumes
+can result in a cold build. Operators can remove caches when no publication is
+using them to reclaim disk space.
+
+During image publication, `docker-cargo-cache.py` applies the reviewed Cargo
+changes to temporary Dockerfile copies. It preserves the original build context,
+Dockerfile-specific ignore rules, build arguments, secrets and source checkout.
+Changed upstream Cargo instruction shapes fail before Docker starts, so new
+source layouts require review. Packaging-only and Go recipes pass through.
+
+| Cargo recipe | Cache behavior |
+| --- | --- |
+| NICo `dev/docker/Dockerfile.build-container-{x86_64,aarch64}` | Share registry/git downloads during tool installation; installed tools remain in the image. |
+| NICo `dev/docker/Dockerfile.release-container-{sa-x86_64,aarch64}` | Share registry/git downloads and retain a target cache per recipe/architecture, alongside existing sccache. |
+| NICo `dev/docker/Dockerfile.pxe-build-container` | Share registry/git downloads during tool installation. |
+| NICo `crates/{machine-a-tron,bmc-mock}/Dockerfile` | Use the same dependency cache IDs and separate target caches per recipe/architecture. |
+| RMS upstream `Dockerfile` / generated `RMS.Dockerfile` | Cache tool-install downloads and workspace compilation at both selected RMS revisions. |
+| Dante `rms_test/runtime/docker/Dockerfile.rms` | Cache dependencies and workspace compilation. |
+| Dante `rms_test/runtime/docker/Dockerfile.device-environment` | Apply the same cache policy when manually building private seed images. Bundle jobs import this image. |
+
+BuildKit registry/git mounts use common IDs with `sharing=locked`; target mounts
+are scoped by recipe and architecture. Compiled runtime binaries are copied out
+of target mounts in the build step, before the final image copies them. Only
+dependency subdirectories are shared, leaving Cargo tools and configuration in
+the image or checkout. Upstream cache-deletion steps are removed from the patched
+instructions so they cannot erase other recipes' downloaded dependencies.
+
+The DPF, VM-support and PXE/BFB launchers also use
+`DANTE_CARGO_CACHE_ROOT/{registry,git}` when set, including the BFB task's nested
+compiler. A separate host lock serializes these consumers, and root PXE/BFB
+builds restore host ownership before releasing it. Their target and sccache
+directories remain local to the checkout. These host bind mounts and BuildKit's
+managed cache mounts are separate stores. Standalone launchers retain their
+existing paths when `DANTE_CARGO_CACHE_ROOT` is unset. Updating the selected
+publisher source is required to use the updated runtime launchers; the temporary
+Dockerfile adapter is supplied by the workflow checkout.
+
 Bundle publication imports private Launch Layer and Stratum images exclusively
 from NGC. Each native image worker verifies the selected private images for
 **both AMD64 and ARM64** before publishing its image groups. A missing image,

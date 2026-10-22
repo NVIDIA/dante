@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1.7
+# dante-cargo-cache: v1 rms-test/Dockerfile.rms
 
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -7,6 +8,7 @@
 # depending on NVIDIA-internal container base images.
 FROM rust:1.96.0-bookworm AS builder
 
+ARG TARGETARCH
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         clang \
@@ -27,8 +29,13 @@ COPY crates/ crates/
 
 # The repository config selects lld for developer machines. The container uses
 # the default system linker, matching the repository's production Dockerfile.
-RUN sed -i '/fuse-ld=lld/d' .cargo/config.toml \
-    && cargo build --locked --release --workspace
+RUN --mount=type=cache,id=dante-cargo-registry-v1,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=dante-cargo-git-v1,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=dante-cargo-target-rms-test-${TARGETARCH}-v1,target=/app/target,sharing=locked \
+    sed -i '/fuse-ld=lld/d' .cargo/config.toml \
+    && cargo build --locked --release --workspace \
+    && install -d /artifacts \
+    && install -m 0755 /app/target/release/rackmanagementservice /app/target/release/nvfwupd /artifacts
 
 FROM debian:bookworm-slim AS release
 
@@ -38,8 +45,8 @@ RUN apt-get update \
         ipmitool \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/target/release/rackmanagementservice /usr/local/bin/
-COPY --from=builder /app/target/release/nvfwupd /usr/local/bin/
+COPY --from=builder /artifacts/rackmanagementservice /usr/local/bin/
+COPY --from=builder /artifacts/nvfwupd /usr/local/bin/
 
 EXPOSE 8801
 

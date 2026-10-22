@@ -68,23 +68,29 @@ func TestNativeSupportInventoryAndCNIIdentity(t *testing.T) {
 
 func TestSupportCompilerUsesNativeBinariesWithoutPublishingGuestArchive(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
-		t.Run(arch, func(t *testing.T) {
-			dir := t.TempDir()
-			source := filepath.Join(dir, "source")
-			bin := filepath.Join(dir, "bin")
-			for _, path := range []string{bin, filepath.Join(source, "dev/docker")} {
-				if err := os.MkdirAll(path, 0755); err != nil {
+		for _, shared := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/shared=%t", arch, shared), func(t *testing.T) {
+				if shared {
+					if _, err := exec.LookPath("flock"); err != nil {
+						t.Skip("shared Cargo cache verification requires flock")
+					}
+				}
+				dir := t.TempDir()
+				source := filepath.Join(dir, "source")
+				bin := filepath.Join(dir, "bin")
+				for _, path := range []string{bin, filepath.Join(source, "dev/docker")} {
+					if err := os.MkdirAll(path, 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(source, "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64"), []byte("FROM rust:pinned\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if err := os.WriteFile(filepath.Join(source, "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64"), []byte("FROM rust:pinned\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			helper := filepath.Join(dir, "cache.sh")
-			if err := os.WriteFile(helper, []byte("dante_vm_cache_pull() { return 3; }\ndante_vm_cache_publish() { printf 'publish %s\\n' \"$1\" >>\"$TEST_LOG\"; }\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			fake := `#!/bin/sh
+				helper := filepath.Join(dir, "cache.sh")
+				if err := os.WriteFile(helper, []byte("dante_vm_cache_pull() { return 3; }\ndante_vm_cache_publish() { printf 'publish %s\\n' \"$1\" >>\"$TEST_LOG\"; }\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				fake := `#!/bin/sh
 printf '%s %s\n' "${0##*/}" "$*" >>"$TEST_LOG"
 case "${0##*/}" in
  uname) printf '%s\n' "$TEST_ARCH" ;;
@@ -92,6 +98,9 @@ case "${0##*/}" in
  docker)
   case " $* " in
    *' cargo build '*)
+    if [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ] && flock -n "$DANTE_CARGO_CACHE_ROOT/.runtime.lock" true; then
+      echo 'shared Cargo cache is not locked' >&2; exit 98
+    fi
     triple=aarch64-unknown-linux-gnu
     [ "$TEST_ARCH" != amd64 ] || triple=x86_64-unknown-linux-gnu
     mkdir -p "$TEST_SOURCE/target-$TEST_ARCH-local/$triple/release"
@@ -101,40 +110,56 @@ case "${0##*/}" in
   esac ;;
 esac
 `
-			for _, name := range []string{"docker", "git", "uname"} {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte(fake), 0755); err != nil {
+				for _, name := range []string{"docker", "git", "uname"} {
+					if err := os.WriteFile(filepath.Join(bin, name), []byte(fake), 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				log := filepath.Join(dir, "commands")
+				cmd := exec.Command("sh", "assets/nico-local/build-arm64-nico.sh", source)
+				cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TEST_LOG="+log, "TEST_ARCH="+arch, "TEST_SOURCE="+source, "NICO_SERVICE_ARCH="+arch, "DANTE_NICO_IMAGE_CACHE_SCRIPT="+helper)
+				cacheRoot := ""
+				if shared {
+					cacheRoot = filepath.Join(dir, "shared cargo")
+				}
+				cmd.Env = append(cmd.Env, "DANTE_CARGO_CACHE_ROOT="+cacheRoot)
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("build: %v %s", err, out)
+				}
+				raw, err := os.ReadFile(log)
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			log := filepath.Join(dir, "commands")
-			cmd := exec.Command("sh", "assets/nico-local/build-arm64-nico.sh", source)
-			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TEST_LOG="+log, "TEST_ARCH="+arch, "TEST_SOURCE="+source, "NICO_SERVICE_ARCH="+arch, "DANTE_NICO_IMAGE_CACHE_SCRIPT="+helper)
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("build: %v %s", err, out)
-			}
-			raw, err := os.ReadFile(log)
-			if err != nil {
-				t.Fatal(err)
-			}
-			commands := string(raw)
-			triple := "aarch64-unknown-linux-gnu"
-			if arch == "amd64" {
-				triple = "x86_64-unknown-linux-gnu"
-			}
-			if !strings.Contains(commands, "--target="+triple) {
-				t.Fatal("wrong compile target: " + commands)
-			}
-			if strings.Contains(commands, "publish nico-vm-arm64-binaries") != (arch == "arm64") {
-				t.Fatal("guest archive published by wrong worker")
-			}
-			if strings.Contains(commands, "--bin forge-scout") != (arch == "arm64") {
-				t.Fatal("AMD service compiler must not produce mislabeled ARM Scout")
-			}
-			if !strings.Contains(commands, "publish nico-vm-arm64-builder") {
-				t.Fatal("native cross compiler missing from publication")
-			}
-		})
+				commands := string(raw)
+				if shared {
+					for _, part := range []string{"registry", "git"} {
+						if !strings.Contains(commands, cacheRoot+"/"+part+":/cargo/"+part) {
+							t.Fatalf("missing shared %s mount: %s", part, commands)
+						}
+					}
+					if err := exec.Command("flock", "-n", filepath.Join(cacheRoot, ".runtime.lock"), "true").Run(); err != nil {
+						t.Fatalf("build exit did not release shared cache lock: %v", err)
+					}
+				}
+				triple := "aarch64-unknown-linux-gnu"
+				if arch == "amd64" {
+					triple = "x86_64-unknown-linux-gnu"
+				}
+				if !strings.Contains(commands, "--target="+triple) {
+					t.Fatal("wrong compile target: " + commands)
+				}
+				if strings.Contains(commands, "publish nico-vm-arm64-binaries") != (arch == "arm64") {
+					t.Fatal("guest archive published by wrong worker")
+				}
+				if strings.Contains(commands, "--bin forge-scout") != (arch == "arm64") {
+					t.Fatal("AMD service compiler must not produce mislabeled ARM Scout")
+				}
+				if !strings.Contains(commands, "publish nico-vm-arm64-builder") {
+					t.Fatal("native cross compiler missing from publication")
+				}
+			})
+		}
 	}
 }
 

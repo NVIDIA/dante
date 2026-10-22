@@ -18,4 +18,26 @@ if [ "$#" -eq 6 ] && [ "$1" = build ] &&
   printf 'Using prepared native BFB cross compiler\n'
   exit 0
 fi
+
+# The host daemon cannot see registry/git bind mounts made only in the outer
+# BFB container. Forward those mounts for the pinned nested Cargo compiler.
+# Other containers (including stripping/packaging commands) retain their args.
+if [ "${1:-}" = run ] && [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ] && [ -n "${CARGO_HOME:-}" ]; then
+  compiler=false
+  cargo_environment=false
+  cargo_volume=false
+  for arg in "$@"; do
+    case "$arg" in
+      build-artifacts-container-cross-aarch64:latest) compiler=true ;;
+      CARGO_HOME=/cargo) cargo_environment=true ;;
+      "$CARGO_HOME:/cargo") cargo_volume=true ;;
+    esac
+  done
+  if [ "$compiler" = true ] && [ "$cargo_environment" = true ] && [ "$cargo_volume" = true ]; then
+    shift
+    exec "$real_docker" run \
+      --volume "$DANTE_CARGO_CACHE_ROOT/registry:/cargo/registry" \
+      --volume "$DANTE_CARGO_CACHE_ROOT/git:/cargo/git" "$@"
+  fi
+fi
 exec "$real_docker" "$@"

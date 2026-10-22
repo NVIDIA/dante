@@ -43,15 +43,29 @@ run_dir="$RUNNER_TEMP/dante-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 architecture=${DSX_IMAGE_PLATFORM:-linux/arm64}
 architecture=${architecture#linux/}
 [[ $architecture == arm64 || $architecture == amd64 ]] || { echo 'Unsupported image architecture.' >&2; exit 2; }
+[[ $mode != native ]] || architecture=amd64
 if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then run_dir+="-$mode-$architecture"; fi
+# The BuildKit node identity must survive individual runs for its cache volume
+# to be reusable. Scope it to the runner account, native worker and cache root.
+builder="dante-publish-v1-$(id -u)-$mode-$architecture"
+if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
+  cargo_cache_identity=$(python3 - "${DSX_CARGO_CACHE_ROOT:-/var/tmp/dante-cargo-cache-$(id -u)/v1}" <<'PY'
+import hashlib, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+if not root.is_absolute():
+    raise SystemExit("DSX_CARGO_CACHE_ROOT must be an absolute persistent directory")
+print(hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12])
+PY
+)
+  builder+="-$cargo_cache_identity"
+fi
 # Source files must retain normal build permissions. Restrict authentication
 # separately so container build users can still read copied source inputs.
 mkdir -m 755 "$run_dir"
 mkdir -m 755 "$run_dir/reports" "$run_dir/bin"
 mkdir -m 700 "$run_dir/auth"
-builder="dante-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-if [[ ${DSX_MULTIARCH:-false} == true || $mode == vm-images ]]; then builder+="-$mode-$architecture"; fi
 builder_created=false
+cargo_cache_lock_fd=''
 agent_started=false
 if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
   # Set the outer owner's value explicitly; the sourced build helper also
@@ -87,13 +101,20 @@ root = Path(sys.argv[1])
 for index, path in enumerate(sorted((root / "build").rglob("publication.json")), 1):
     shutil.copyfile(path, root / "reports" / f"profile-{index:02}.json")
 PY
-  if [[ $builder_created == true ]]; then docker buildx rm "$builder" >/dev/null; fi
+  if [[ $builder_created == true ]]; then
+    docker buildx rm --keep-state "$builder" >/dev/null || { [[ $result != 0 ]] || result=1; }
+  fi
   if [[ $agent_started == true ]]; then ssh-agent -k >/dev/null; fi
   rm -rf -- "$run_dir/auth"
   # Source build output can be hundreds of GiB. Keep reusable Docker caches;
   # remove only this run's disposable checkouts and artifacts.
   if [[ -d $run_dir/build ]]; then
     rm -rf -- "$run_dir/build" || sudo -n rm -rf -- "$run_dir/build"
+  fi
+  # Release only after the old worker and its run-local authentication are gone.
+  if [[ -n ${cargo_cache_lock_fd:-} ]]; then
+    flock -u "$cargo_cache_lock_fd"
+    exec {cargo_cache_lock_fd}>&-
   fi
   exit "$result"
 }
@@ -217,6 +238,19 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
   architecture=${architecture#linux/}
   [[ $mode != native ]] || architecture=amd64
   prepare_builder "$run_dir" "$builder" "$architecture"
+  if [[ $mode == native || $mode == vm-images || -z $selected_groups ||
+        ,$selected_groups, == *,nico,* || ,$selected_groups, == *,simulators,* ||
+        ,$selected_groups, == *,rms-tests,* || ,$selected_groups, == *,vm-support,* ]]; then
+    # A separate executable stays underneath the native-image cache wrapper.
+    # Never overwrite the executable that DSX_REAL_DOCKER points to: doing so
+    # would make that wrapper recursively invoke itself.
+    export DANTE_CARGO_DOCKER DSX_REAL_DOCKER
+    DANTE_CARGO_DOCKER=$(command -v docker)
+    install -m 700 "$script_dir/../../src/dante/pkg/dsx/buildhost/assets/cargo-cache.py" "$run_dir/bin/cargo-cache.py"
+    install -m 700 "$script_dir/docker-cargo-cache.py" "$run_dir/bin/docker-cargo-cache"
+    install -m 700 "$script_dir/docker-cargo-cache.py" "$run_dir/bin/docker"
+    DSX_REAL_DOCKER="$run_dir/bin/docker-cargo-cache"
+  fi
   native_builder_image=''
   if [[ $mode == vm-images || ( $mode == images && $DSX_WORKFLOW == images-publish-all && ${DSX_BUILD_VM_IMAGES:-true} == true ) ]]; then
     python3 "$script_dir/prepare-native-builder.py" "$source_dir" "$DSX_REPOSITORY" "$run_dir/reports/native-builder.json" --architecture "${DSX_VM_ARCH:-$architecture}"
@@ -227,7 +261,7 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
     python3 "$script_dir/docker-native-cache.py" --validate "$DSX_NATIVE_IMAGES" \
       "$source_sha" "$DSX_WORKFLOW" "$DSX_REPOSITORY"
     export DSX_REAL_DOCKER
-    DSX_REAL_DOCKER=$(command -v docker)
+    DSX_REAL_DOCKER=${DSX_REAL_DOCKER:-$(command -v docker)}
     export DSX_NATIVE_AUTHFILE="$DOCKER_CONFIG/config.json"
     install -m 700 "$script_dir/docker-native-cache.py" "$run_dir/bin/docker"
   fi

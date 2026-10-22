@@ -87,6 +87,22 @@ if [ "$service_arch" = amd64 ]; then
 fi
 set -- --bin forge-dpu-agent --bin forge-dhcp-server
 if [ "$service_arch" = arm64 ]; then set -- "$@" --bin forge-scout; fi
+set -- "$builder_image" cargo build --locked --release --target="$rust_target" "$@"
+if [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ]; then
+  case "$DANTE_CARGO_CACHE_ROOT" in
+    /*) ;;
+    *) echo 'DANTE_CARGO_CACHE_ROOT must be an absolute host path' >&2; exit 1 ;;
+  esac
+  command -v flock >/dev/null || { echo 'shared Cargo caches require flock' >&2; exit 1; }
+  mkdir -p "$DANTE_CARGO_CACHE_ROOT/registry" "$DANTE_CARGO_CACHE_ROOT/git" \
+    "$cargo_home/registry" "$cargo_home/git"
+  # Share downloads only; credentials and architecture-specific outputs stay local.
+  # Each local Cargo home has its own locks, so coordinate on the host as well.
+  exec 9>"$DANTE_CARGO_CACHE_ROOT/.runtime.lock"
+  flock 9
+  set -- --volume "$DANTE_CARGO_CACHE_ROOT/registry:/cargo/registry" \
+    --volume "$DANTE_CARGO_CACHE_ROOT/git:/cargo/git" "$@"
+fi
 docker run --rm \
   --volume "$source_dir:/carbide" \
   --volume "$git_common_dir:$git_common_dir:ro" \
@@ -103,8 +119,7 @@ docker run --rm \
   --env "CARGO_TARGET_DIR=/carbide/target-$service_arch-local" \
   --env "PKG_CONFIG_PATH=$pkg_config_path" --env "PKG_CONFIG_SYSROOT_DIR=$pkg_config_sysroot" \
   --volume "$cargo_home:/cargo" \
-  "$builder_image" \
-  cargo build --locked --release --target="$rust_target" "$@"
+  "$@"
 
 for binary in forge-dpu-agent forge-dhcp-server; do
   docker run --rm --volume "$source_dir:/carbide" --user "$(id -u):$(id -g)" \
@@ -120,7 +135,11 @@ if [ "$service_arch" = arm64 ] && [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; t
   for binary in forge-scout forge-dpu-agent forge-dhcp-server; do
     install -m 0755 "$target_dir/aarch64-unknown-linux-gnu/release/$binary" "$binary_context/$binary"
   done
+  if [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ]; then flock -u 9; exec 9>&-; fi
   printf 'FROM scratch\nCOPY . /release/\n' | docker build --platform linux/arm64 --tag "$binary_image" --file - "$binary_context"
   rm -rf -- "$binary_context"
   dante_vm_cache_publish nico-vm-arm64-binaries "$binary_image"
+elif [ -n "${DANTE_CARGO_CACHE_ROOT:-}" ]; then
+  flock -u 9
+  exec 9>&-
 fi

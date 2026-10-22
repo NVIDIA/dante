@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Cargo-relevant instruction excerpts from Nico b2a72e643609 and 956544eb66ab.
+
+ARG BUILDPLATFORM
+FROM --platform=$BUILDPLATFORM ubuntu:24.04
+ARG RUST_VERSION=1.97.1
+ARG BUILDARCH
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+	sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal && \
+	/root/.cargo/bin/rustup target add x86_64-unknown-linux-gnu && \
+	rm -rf /root/.cargo/registry
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+ENV RUSTFLAGS="-C link-arg=-fuse-ld=lld --cfg tokio_unstable"
+ENV AR_x86_64_unknown_linux_gnu=x86_64-linux-gnu-ar
+ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc
+ENV CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc
+ENV CXX_x86_64_unknown_linux_gnu=x86_64-linux-gnu-g++
+ENV PKG_CONFIG_ALLOW_CROSS=1
+ENV PKG_CONFIG_PATH_x86_64_unknown_linux_gnu=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+RUN cargo install cargo-make sccache --locked && \
+	rm -rf /root/.cargo/registry
+
+ENV RUSTC_WRAPPER=sccache
+ENV SCCACHE_DIR=/sccache

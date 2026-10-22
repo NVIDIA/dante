@@ -29,7 +29,8 @@ def stage_pxe_tooling(repository):
     # The adapter reads its current renderer/helper from the workflow checkout,
     # independently of the historical publisher selected by source_ref.
     for relative in ("src/dante/pkg/dsx/nico_lab/pxe_build.go",
-                     "src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py"):
+                     "src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py",
+                     "src/dante/pkg/dsx/buildhost/assets/cargo-cache.py"):
         output = repository / relative
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPTS.parents[1] / relative, output)
@@ -308,7 +309,7 @@ class PublicationTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             stage_pxe_tooling(scripts.parents[1])
             for name in ("run-publication.sh", "prepare-workspace.py", "prepare-publisher.py", "buck2", "docker-native-cache.py",
-                         "registry-retry.py", "helm-ngc-retry.sh", "source-ssh.py"):
+                         "docker-cargo-cache.py", "registry-retry.py", "helm-ngc-retry.sh", "source-ssh.py"):
                 shutil.copyfile(SCRIPTS / name, scripts / name)
             (scripts / "prepare-builder.sh").write_text(
                 'prepare_vm_binary() { [[ ${DSX_TEST_FORBID_VM:-false} != true ]]; }\n'

@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Cargo-relevant instruction excerpts from Nico BMC 921fe91f7826.
+
+ARG RUST_IMAGE=rust:1.97.1-slim-bookworm@sha256:96c0af8cf054fd006435089f0076729716784ec9be485bd655de59c55df105ce
+ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS builder
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+ARG TARGETARCH
+ENV VERSION=${VERSION}
+ENV CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}
+ENV CARGO_HOME=/cargo-home
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
+ENV CARGO_TARGET_DIR=/cargo-target
+ENV RUST_BACKTRACE=1
+WORKDIR /workspace
+RUN --mount=type=cache,id=nico-bmc-mock-cross-cargo-home,target=/cargo-home,sharing=locked \
+    --mount=type=cache,id=nico-bmc-mock-cross-cargo-target,target=/cargo-target,sharing=locked \
+    case "${TARGETARCH}" in \
+      amd64) \
+        rust_target=x86_64-unknown-linux-gnu; \
+        if [ "$(uname -m)" != x86_64 ]; then \
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
+                 CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+        fi ;; \
+      arm64) \
+        rust_target=aarch64-unknown-linux-gnu; \
+        case "$(uname -m)" in \
+          aarch64) \
+            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/usr/local/bin/clang-mold ;; \
+          x86_64) \
+            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/usr/local/bin/aarch64-linux-gnu-gcc-mold \
+                   CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc ;; \
+        esac ;; \
+      *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    cargo build -p bmc-mock --bin bmc-mock --locked --release \
+      --target "${rust_target}" && \
+    mkdir -p /artifacts && \
+    cp "/cargo-target/${rust_target}/release/bmc-mock" /artifacts/bmc-mock
+
+FROM --platform=$TARGETPLATFORM ${RUNTIME_IMAGE}
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+COPY --from=builder /artifacts/bmc-mock /usr/local/bin/bmc-mock
