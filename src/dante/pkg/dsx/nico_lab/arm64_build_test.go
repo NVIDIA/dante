@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
@@ -61,11 +62,13 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 			makefile := tc.makefile + "images:\n\t@true\n"
 			assert.NilError(t, os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o600))
 			assert.NilError(t, os.MkdirAll(filepath.Join(root, "crates/machine-a-tron"), 0o700))
-			assert.NilError(t, os.WriteFile(filepath.Join(root, "crates/machine-a-tron/Dockerfile"), []byte("FROM scratch\n"), 0o600))
+			recipe, err := os.ReadFile("../../../../../ci/dsx-publication/tests/fixtures/cargo-cache/Dockerfile.machine-a-tron")
+			assert.NilError(t, err)
+			assert.NilError(t, os.WriteFile(filepath.Join(root, "crates/machine-a-tron/Dockerfile"), recipe, 0o600))
 			for _, tool := range []string{"docker", "make"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nprintf '%s %s\\n' \"${0##*/}\" \"$*\" >>\"$BUILD_TEST_LOG\"\n"), 0o700))
 			}
-			req := BuildImagesRequest{Target: "images-arm64", Registry: "registry.example/nico", Tag: "test", IncludeMachineATron: true}
+			req := BuildImagesRequest{BuildCache: buildhost.Config{Root: t.TempDir()}, Target: "images-arm64", Registry: "registry.example/nico", Tag: "test", IncludeMachineATron: true}
 			script := renderBuildImagesCommands(req, root, "dante-test", "registry.example", "arm64", buildImagesMakeArgs(req, "arm64"))
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "BUILD_TEST_LOG="+log)

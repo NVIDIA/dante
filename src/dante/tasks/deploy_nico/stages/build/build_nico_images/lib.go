@@ -44,6 +44,7 @@ func (t stage) run(prior *stages.Results) error {
 		sourceRevision = prior.CheckoutNicoSource.Revision
 	}
 	result, err := nico_lab.NewClient(sshClient).BuildImages(nico_lab.BuildImagesRequest{
+		BuildCache:     t.conf.BuildCache,
 		SourceRevision: sourceRevision,
 		ImageRegistry:  t.conf.ImageRegistry,
 		ChartRegistry:  t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),

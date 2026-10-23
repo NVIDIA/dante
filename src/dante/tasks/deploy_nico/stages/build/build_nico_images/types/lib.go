@@ -4,11 +4,14 @@
 package build_nico_images
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
 
 type Config struct {
+	BuildCache buildhost.Config `yaml:"build_cache" helptext:"Shared Cargo dependency caches and cold-build controls"`
+
 	SourceRevision       string            `yaml:"source_revision" helptext:"Full NICo source commit for DPF service caching; empty uses a full commit in tag"`
 	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`

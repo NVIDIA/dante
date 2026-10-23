@@ -412,6 +412,7 @@ type ValidationResult struct {
 
 // LifecycleRequest describes an authenticated, read-only NICo REST validation.
 type LifecycleRequest struct {
+	DeploymentOnly       bool
 	BaseURL              string
 	TokenURL             string
 	ClientID             string

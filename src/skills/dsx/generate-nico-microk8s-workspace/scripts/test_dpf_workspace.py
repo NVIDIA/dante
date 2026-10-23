@@ -64,6 +64,8 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertNotIn("rms_lifecycle", settings)
                     if "deploy-nico" in config["tasks"]:
                         dn = config["tasks"]["deploy-nico"]
+                        self.assertFalse(dn["validate-nico"]["skip"])
+                        self.assertEqual(dn["validate-nico"]["api_validation_mode"], "deployment")
                         self.assertEqual(dn["checkout-nico-source"]["revision"], "a" * 40)
                         self.assertEqual(dn["checkout-nico-source"]["repository"], "https://example.invalid/infra-controller.git")
                         self.assertNotIn("skip", dn["checkout-nico-source"])

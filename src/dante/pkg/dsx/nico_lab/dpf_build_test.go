@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	"gotest.tools/v3/assert"
 )
 
@@ -168,7 +169,9 @@ func TestDPFBuildCommands(t *testing.T) {
 				assert.NilError(t, os.MkdirAll(filepath.Dir(name), 0o755))
 				content := "NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n"
 				if file == "dev/docker/Dockerfile.pxe-build-container" {
-					content = "FROM ubuntu:24.04\nRUN set -eu; \\\n\tln -sf /usr/bin/ld.lld /usr/x86_64-linux-gnu/bin/ld.lld; \\\n\ttrue\n"
+					recipe, err := os.ReadFile("../../../../../ci/dsx-publication/tests/fixtures/cargo-cache/Dockerfile.pxe-build-container")
+					assert.NilError(t, err)
+					content = string(recipe) + "\nRUN set -eu; \\\n\tln -sf /usr/bin/ld.lld /usr/x86_64-linux-gnu/bin/ld.lld; \\\n\ttrue\n"
 				}
 				assert.NilError(t, os.WriteFile(name, []byte(content), 0o644))
 			}
@@ -279,7 +282,7 @@ fi
 			for _, tool := range []string{"docker", "make", "helm", "sleep"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte(fake), 0o755))
 			}
-			req := BuildImagesRequest{Target: "images", Registry: "registry.example/nico", Tag: "test-dpf", BuilderName: "dante-test", DPFEnabled: scenario.enabled, RegistryInsecure: scenario.insecure}
+			req := BuildImagesRequest{BuildCache: buildhost.Config{Root: t.TempDir()}, Target: "images", Registry: "registry.example/nico", Tag: "test-dpf", BuilderName: "dante-test", DPFEnabled: scenario.enabled, RegistryInsecure: scenario.insecure}
 			architecture := "amd64"
 			if scenario.target != "" {
 				req.Target = scenario.target
@@ -293,11 +296,7 @@ fi
 			script := renderBuildImagesCommands(req, root, req.BuilderName, "registry.example", architecture, buildImagesMakeArgs(req, architecture))
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TMPDIR="+temporary, "DPF_TEST_LOG="+logPath, "DPF_TEST_ROOT="+root, "DPF_TEST_FAIL="+scenario.failTool, fmt.Sprintf("DPF_TEST_ENABLED=%t", scenario.enabled))
-			cacheRoot := ""
-			if scenario.shared {
-				cacheRoot = filepath.Join(t.TempDir(), "shared cargo")
-			}
-			command.Env = append(command.Env, "DANTE_CARGO_CACHE_ROOT="+cacheRoot)
+			cacheRoot := req.BuildCache.Root
 			output, err := command.CombinedOutput()
 			if (scenario.failTool != "" && scenario.failTool != "registry-eof") || scenario.missing != "" {
 				assert.Assert(t, err != nil, string(output))

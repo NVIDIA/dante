@@ -27,6 +27,9 @@ The existing NICo combined builder delegates to the same DPF recipes.
 | `build_version` | `v1.0.0` | Complete SemVer embedded in service binaries. |
 | `builder_name` | `dante-dpf` | Dedicated Buildx builder; `default` is rejected. |
 | `registry_insecure` | `false` | Configure HTTP publication for a local registry. |
+| `build_cache.root` | empty | Absolute build-host Cargo cache root; defaults to `/var/tmp/dante-cargo-cache-UID/v1`. Share the path with other source-build stages. |
+| `build_cache.cold` | `false` | Disable Docker layer reuse; requires an explicit fresh root. See [benchmark setup](deploy-nico.md#measuring-build-cache-performance). |
+| `build_cache.rebuild` | `false` | Invalidate local Docker RUN layers while retaining Cargo caches for warm-dependency benchmarks. |
 | `reuse_builder` | `false` | Use an existing builder without changing its configuration. Otherwise recreate the named builder while retaining its cache. |
 | `timeout_seconds` | `28800` | Limit for the complete source build and publication. |
 | `chart_registry` | global defaults | Shared chart-cache configuration; see the [NICo client](../Clients/nico.md). |

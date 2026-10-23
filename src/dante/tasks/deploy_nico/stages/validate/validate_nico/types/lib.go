@@ -28,7 +28,7 @@ type Config struct {
 	StabilitySeconds       int              `yaml:"stability_seconds" default:"30" helptext:"Seconds between readiness samples; pod counts and restart totals must remain unchanged"`
 	Namespaces             []NamespaceCheck `yaml:"namespaces" helptext:"Namespace health gates; specifying any entries replaces the complete default namespace list"`
 	Resources              []ResourceCheck  `yaml:"resources" helptext:"Exact unified-runtime workload and Service readiness gates; specifying any entries replaces the complete default resource list"`
-	APIValidationMode      string           `yaml:"api_validation_mode" default:"disabled" helptext:"API validation mode: disabled, probe, or lifecycle; lifecycle runs the authenticated read-only NICo API suite after readiness passes"`
+	APIValidationMode      string           `yaml:"api_validation_mode" default:"disabled" helptext:"API validation mode: disabled, probe, deployment, or lifecycle; deployment validates authenticated infrastructure enrollment; lifecycle also requires tenant instances, allocations, and networking"`
 	APIURL                 string           `yaml:"api_url" helptext:"Complete NICo readiness or API URL requested in probe mode"`
 	APIExpectedStatus      int              `yaml:"api_expected_status" default:"200" helptext:"Required HTTP response status in probe mode"`
 	APITimeoutSeconds      int              `yaml:"api_timeout_seconds" default:"15" helptext:"HTTP request timeout for API validation"`

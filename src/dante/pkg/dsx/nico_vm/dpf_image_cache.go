@@ -6,6 +6,7 @@ package nico_vm
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	"io/fs"
 	"path"
 	"runtime"
@@ -17,6 +18,8 @@ import (
 // DPFBuildSupportImagesRequest selects reusable DPF containers, independently of
 // modeled hardware and generated boot artifacts.
 type DPFBuildSupportImagesRequest struct {
+	BuildCache buildhost.Config
+
 	SinglePlatform   bool
 	Architecture     string
 	RegistryInsecure bool
@@ -184,7 +187,7 @@ func (c Client) buildDPFSupportImages(req DPFBuildSupportImagesRequest) ([]strin
 	env["DANTE_DPF_SOURCE"] = target
 	env["DANTE_DPF_SUPPORT_REGISTRY"] = req.Registry
 	script := fmt.Sprintf("set -euo pipefail\nbash %s\n", shellQuote(path.Join(target, "dante/build-support-images.sh")))
-	if _, err = c.runWithEnv(script, env); err != nil {
+	if _, err = c.runWithEnv(buildhost.CargoSetup(req.BuildCache)+script, env); err != nil {
 		return nil, err
 	}
 	specs, err := DPFSupportImageInventory(req)

@@ -123,8 +123,8 @@ func (t stage) runAPIValidation(prior *stages.Results, loader openAPIContractLoa
 	if mode == "probe" {
 		return t.runAPIProbe(prior, probeClient)
 	}
-	if mode != "lifecycle" {
-		return fmt.Errorf("%s api_validation_mode must be disabled, probe, or lifecycle", stageName)
+	if mode != "lifecycle" && mode != "deployment" {
+		return fmt.Errorf("%s api_validation_mode must be disabled, probe, deployment, or lifecycle", stageName)
 	}
 	return t.runLifecycle(prior, loader)
 }
@@ -351,6 +351,7 @@ func (t stage) lifecycleRequest() (nico.LifecycleRequest, error) {
 		BaseURL: baseURL, TokenURL: tokenURL, ClientID: clientID, ClientSecret: clientSecret,
 		Organization: organization, EnvironmentType: t.conf.EnvironmentType,
 		ExpectedMachineCount: t.conf.ExpectedMachineCount,
+		DeploymentOnly:       strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "deployment"),
 	}, nil
 }
 

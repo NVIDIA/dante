@@ -85,6 +85,48 @@ class DockerCargoCacheTests(unittest.TestCase):
                     self.assertEqual(M.run(args, "/real-docker"), 3)
                     docker.assert_called_once_with(["/real-docker", *args])
 
+    def test_cold_build_disables_layers_even_for_unrecognized_recipes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "Dockerfile").write_text("FROM scratch\n")
+            for prefix in (["build"], ["buildx", "build"]):
+                with mock.patch.dict(M.os.environ, {"DANTE_BUILD_NO_CACHE": "true"}), mock.patch.object(M.subprocess, "call", return_value=0) as docker:
+                    M.run([*prefix, directory], "/docker")
+                    docker.assert_called_once_with(["/docker", *prefix, "--no-cache", directory])
+
+    def test_cache_scope_isolates_cargo_mounts_without_changing_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "Dockerfile"
+            original = (FIXTURES / "Dockerfile.rms-base").read_text()
+            source.write_text(original)
+            def docker(command):
+                patched = Path(command[command.index("--file") + 1]).read_text()
+                self.assertIn("id=dante-cargo-registry-v1-0123456789abcdef,", patched)
+                self.assertIn("--no-cache", command)
+                return 0
+            with mock.patch.dict(M.os.environ, {"DANTE_BUILD_NO_CACHE": "true", "DANTE_BUILD_CACHE_SCOPE": "0123456789abcdef"}), mock.patch.object(M.subprocess, "call", side_effect=docker):
+                self.assertEqual(M.run(["build", directory], "/docker"), 0)
+            self.assertEqual(source.read_text(), original)
+
+    def test_rebuild_invalidates_each_stage_without_no_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "Dockerfile"
+            original = "FROM alpine AS first\nRUN echo one\nFROM alpine\nRUN echo two\n"
+            source.write_text(original)
+            copies = []
+            def docker(command):
+                copies.append(Path(command[command.index("--file") + 1]).read_text())
+                self.assertNotIn("--no-cache", command)
+                return 0
+            with mock.patch.dict(M.os.environ, {"DANTE_BUILD_REBUILD": "true", "DANTE_BUILD_NO_CACHE": "false"}), mock.patch.object(M.subprocess, "call", side_effect=docker):
+                M.run(["build", directory], "/docker")
+                M.run(["build", directory], "/docker")
+            self.assertNotEqual(copies[0], copies[1])
+            for content in copies:
+                self.assertEqual(content.count("ARG DANTE_BUILD_CACHE_BUST="), 2)
+                self.assertIn("RUN echo one", content)
+                self.assertIn("RUN echo two", content)
+            self.assertEqual(source.read_text(), original)
+
     def test_temp_copies_of_cross_recipe_are_recognized(self):
         for fixture, canonical in (("Dockerfile.machine-a-tron", "machine-a-tron"), ("Dockerfile.bmc-mock", "bmc-mock")):
             content = (FIXTURES / fixture).read_text()

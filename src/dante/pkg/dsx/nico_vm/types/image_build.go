@@ -3,9 +3,14 @@
 
 package types
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type ImageBuildConfig struct {
+	BuildCache buildhost.Config `yaml:"build_cache" helptext:"Shared Cargo dependency caches and cold-build controls"`
+
 	Architecture       string            `yaml:"architecture" helptext:"Native host architecture, amd64 or arm64; defaults to the build host"`
 	SharedDPUImages    map[string]string `yaml:"shared_dpu_images" helptext:"Verified immutable ARM64 dpu-os and dpu-target images reused by AMD64 native builds"`
 	RegistryInsecure   *bool             `yaml:"registry_insecure" default:"false" helptext:"Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured"`

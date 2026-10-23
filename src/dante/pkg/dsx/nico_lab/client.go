@@ -552,7 +552,7 @@ export root builder_name builder_config preflight_log
 dante_nico_with_public_nvcr_auth "${registry_endpoint}" bash -c %s
 `, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
 		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, buildxBuilderSetupScript(req.ReuseBuilder),
-		validateBuildkitDNSScript, renderBaseImageCacheCommands(req)+renderPXEBuildCommands(req, architecture)+renderBFBBuildCommands(req, architecture), publicNVCRBuildAuth, shellQuote(sourceBuild))
+		validateBuildkitDNSScript, buildhost.CargoSetup(req.BuildCache)+renderBaseImageCacheCommands(req)+renderPXEBuildCommands(req, architecture)+renderBFBBuildCommands(req, architecture), publicNVCRBuildAuth, shellQuote(sourceBuild))
 }
 
 func buildImagesArchitecture(target, detected string) (string, error) {

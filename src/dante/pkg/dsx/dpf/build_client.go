@@ -66,6 +66,7 @@ cd "$root"
 export root builder_name builder_config preflight_log
 %s
 `, shellQuote(req.SourcePath), shellQuote(req.BuilderName), shellQuote(endpoint), shellQuote(req.SourceRevision), BuildPreflight(), insecure, buildhost.ConfigureDNS, buildhost.BuilderSetup(conf.ReuseBuilder != nil && *conf.ReuseBuilder), buildhost.ValidateDNS, buildhost.PublicNVCRAuth)
+	script += buildhost.CargoSetup(conf.BuildCache)
 	// The compiler container is native to the builder; service outputs are ARM64.
 	for _, arch := range []string{"arm64", "amd64"} {
 		commands := "set -euo pipefail\n" + BuildCommands(req, arch)

@@ -4,6 +4,7 @@ package nico_lab
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -13,6 +14,8 @@ import (
 )
 
 type SimulatorBuildRequest struct {
+	BuildCache buildhost.Config
+
 	ImageRegistry                                                                                                   cachetypes.Config
 	BuildFleetNetwork                                                                                               bool
 	SourceRoot, StratumRepository, StratumRevision, RMSRepository, RMSRevision, Registry, BazelPath, BazelCachePath string
@@ -154,7 +157,7 @@ docker push %s
 `, r.TimeoutSeconds, shellQuote(result.NetworkImage), shellQuote(result.NetworkImage), shellQuote(result.NetworkImage))
 		script += simulatorPublish(r, "nico-fleet-network", result.NetworkImage)
 	}
-	script = imagecache.ShellHelpers() + imagecache.BazelPublicRegistryShellHelper() + "\n" + script
+	script = buildhost.CargoSetup(r.BuildCache) + imagecache.ShellHelpers() + imagecache.BazelPublicRegistryShellHelper() + "\n" + script
 	if _, err := c.runWithEnv(script, buildEnvironment); err != nil {
 		return result, fmt.Errorf("build simulator images: %w", err)
 	}

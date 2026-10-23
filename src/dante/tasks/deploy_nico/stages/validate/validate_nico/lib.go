@@ -80,7 +80,7 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	readinessErr := t.runValidation(prior, client)
 	cleanupAPIForwards := func() {}
-	if readinessErr == nil && strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "lifecycle") && dante_exec.DefaultExecMode != "dry-run" {
+	if readinessErr == nil && (strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "lifecycle") || strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "deployment")) && dante_exec.DefaultExecMode != "dry-run" {
 		cleanupAPIForwards, err = t.ensureLifecycleEndpointForwards(sshClient, client)
 		if err != nil {
 			if prior.ValidateNico != nil {

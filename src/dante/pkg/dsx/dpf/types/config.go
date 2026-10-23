@@ -3,10 +3,15 @@
 
 package types
 
-import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+)
 
 // BuildConfig produces service artifacts; modeled hardware is configured separately.
 type BuildConfig struct {
+	BuildCache buildhost.Config `yaml:"build_cache" helptext:"Shared Cargo dependency caches and cold-build controls"`
+
 	Local            *bool             `yaml:"local" default:"false" helptext:"Run on the DANTE runner instead of the workspace SSH host"`
 	SourcePath       string            `yaml:"source_path" helptext:"Absolute path to a clean infra-controller checkout on the build host"`
 	SourceRevision   string            `yaml:"source_revision" helptext:"Required full lowercase source commit"`

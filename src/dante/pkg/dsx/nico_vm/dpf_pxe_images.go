@@ -5,6 +5,7 @@ package nico_vm
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	"os"
 	"path"
 	"runtime"
@@ -16,6 +17,8 @@ import (
 )
 
 type DPFBuildPXEImagesRequest struct {
+	BuildCache buildhost.Config
+
 	RegistryInsecure     bool
 	VMBinaryPath         string
 	WorkingDirectory     string
@@ -151,7 +154,7 @@ func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]stri
 	} {
 		env[key] = value
 	}
-	output, err := c.runWithEnv("bash "+shellQuote(path.Join(snapshot, "dante/build-pxe-images.sh")), env)
+	output, err := c.runWithEnv(buildhost.CargoSetup(req.BuildCache)+"bash "+shellQuote(path.Join(snapshot, "dante/build-pxe-images.sh")), env)
 	refs := map[string]string{}
 	for _, line := range strings.Split(output, "\n") {
 		if marker, ok := strings.CutPrefix(line, "DANTE_DPF_PXE_IMAGE="); ok {

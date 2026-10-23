@@ -108,7 +108,7 @@ tasks:
   # deploy-nico runs its stages in a fixed internal order. With dpf_lifecycle
   # enabled, install-nico-vm-prereqs runs before prepare-nico-dpf, which runs
   # before deploy-nico-prerequisites. The existing checkout is used as-is, so
-  # checkout-nico-source, validate-nico-registry, and validate-nico are skipped.
+  # checkout-nico-source and validate-nico-registry are skipped.
   deploy-nico:
     max_retries: 1
     min_successes: 1
@@ -125,7 +125,9 @@ tasks:
     validate-nico-registry:
       skip: true
     validate-nico:
-      skip: true
+      skip: false
+      api_validation_mode: deployment
+      expected_machine_count: 3
     validate-nico-build-host:
       source_path: /home/username1/nico/infra-controller-fork
       minimum_disk_gb: 300

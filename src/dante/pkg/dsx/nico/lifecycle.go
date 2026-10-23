@@ -167,6 +167,12 @@ func (c *LifecycleHTTPClient) ValidateLifecycle(ctx context.Context, req Lifecyc
 		return finishLifecycle(result, err)
 	}
 
+	if req.DeploymentOnly {
+		result.Certification = "deployment-read-only-api"
+		result.Skipped = deploymentValidationSkips()
+		return finishLifecycle(result, nil)
+	}
+
 	_, op, err = c.readCollection(ctx, req, token, "verify-instance-types", apiRoot+"/instance/type", evidenceRoot+"/instance/type", "instance-type", true)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
@@ -293,15 +299,24 @@ func dryRunLifecycleResult(req LifecycleRequest) LifecycleResult {
 		{"verify-task-run-visibility", "/v2/org/{org}/nico/task/run?siteId={siteId}", "task-run"},
 		{"verify-audit-activity", "/v2/org/{org}/nico/audit", "audit"},
 	} {
+		if req.DeploymentOnly && operation.name == "verify-instance-types" {
+			break
+		}
 		operations = append(operations, LifecycleOperationResult{
 			Name: operation.name, Method: http.MethodGet, Path: operation.path, StatusCode: http.StatusOK,
 			ResourceType: operation.resource, ActualTerminal: "dry-run", Passed: true,
 		})
 	}
+	skipped := []LifecycleSkip{}
+	certification := "read-only-dry-run"
+	if req.DeploymentOnly {
+		skipped = deploymentValidationSkips()
+		certification = "deployment-read-only-dry-run"
+	}
 	return LifecycleResult{
 		EnvironmentType: normalizeEnvironmentType(req.EnvironmentType), Authenticated: false,
-		Certification: "read-only-dry-run", Passed: true, MachineCount: req.ExpectedMachineCount,
-		Operations: operations, Skipped: []LifecycleSkip{},
+		Certification: certification, Passed: true, MachineCount: req.ExpectedMachineCount,
+		Operations: operations, Skipped: skipped,
 	}
 }
 
@@ -331,17 +346,21 @@ func validateLifecycleOpenAPIContract(req LifecycleRequest) (LifecycleOperationR
 		"/v2/org/{org}/nico/expected-machine",
 		"/v2/org/{org}/nico/machine",
 		"/v2/org/{org}/nico/machine/{id}",
-		"/v2/org/{org}/nico/instance/type",
-		"/v2/org/{org}/nico/allocation",
-		"/v2/org/{org}/nico/allocation/{id}",
-		"/v2/org/{org}/nico/instance",
-		"/v2/org/{org}/nico/instance/{id}",
-		"/v2/org/{org}/nico/operating-system",
-		"/v2/org/{org}/nico/vpc",
-		"/v2/org/{org}/nico/vpc/{id}",
-		"/v2/org/{org}/nico/subnet",
-		"/v2/org/{org}/nico/task/run",
-		"/v2/org/{org}/nico/audit",
+	}
+	if !req.DeploymentOnly {
+		required = append(required,
+			"/v2/org/{org}/nico/instance/type",
+			"/v2/org/{org}/nico/allocation",
+			"/v2/org/{org}/nico/allocation/{id}",
+			"/v2/org/{org}/nico/instance",
+			"/v2/org/{org}/nico/instance/{id}",
+			"/v2/org/{org}/nico/operating-system",
+			"/v2/org/{org}/nico/vpc",
+			"/v2/org/{org}/nico/vpc/{id}",
+			"/v2/org/{org}/nico/subnet",
+			"/v2/org/{org}/nico/task/run",
+			"/v2/org/{org}/nico/audit",
+		)
 	}
 	available := make(map[string]bool)
 	for route, methods := range document.Paths {
@@ -663,4 +682,15 @@ func requiredResourceID(item map[string]any, resourceType string) (string, error
 func stringValue(item map[string]any, key string) string {
 	value, _ := item[key].(string)
 	return strings.TrimSpace(value)
+}
+
+// Fresh deployment validates discovered infrastructure, not tenant provisioning.
+// Keep omitted operations explicit in archived evidence and retain strict
+// lifecycle validation for workspaces that provision those resources.
+func deploymentValidationSkips() []LifecycleSkip {
+	var skipped []LifecycleSkip
+	for _, name := range []string{"verify-instance-types", "verify-allocations", "verify-allocation-detail", "verify-instances", "verify-instance-detail", "verify-operating-system-inventory", "verify-vpcs", "verify-vpc-detail", "verify-subnets", "verify-task-run-visibility", "verify-audit-activity"} {
+		skipped = append(skipped, LifecycleSkip{Operation: name, Reason: "deployment profile validates infrastructure enrollment; tenant lifecycle resources are outside this profile"})
+	}
+	return skipped
 }

@@ -1104,9 +1104,10 @@ readiness. When `namespaces` or `resources` are omitted, DANTE applies its
 default gates for the Core, REST, Keycloak, Flow, Temporal, PostgreSQL, Vault,
 cert-manager, External Secrets, MetalLB, and local-path-storage workloads;
 supplying any entry replaces the complete default list. After readiness passes,
-`api_validation_mode: probe` requests `api_url`, and `lifecycle` runs the
-authenticated read-only NICo API suite, creating temporary REST and Keycloak
-forwards when needed. Bearer tokens and client secrets are never recorded.
+`api_validation_mode: probe` requests `api_url`. Both `deployment` and
+`lifecycle` authenticate through temporary REST and Keycloak forwards when
+needed. Deployment checks discovered infrastructure; lifecycle additionally
+checks provisioned tenant resources. Bearer tokens and client secrets are never recorded.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -1125,7 +1126,7 @@ forwards when needed. Bearer tokens and client secrets are never recorded.
 | `resources[].name` | string | — | Kubernetes resource name |
 | `resources[].required` | boolean | `true` | Fail validation when the resource is absent or unready |
 | `resources[].require_endpoints` | boolean | `true` | For Services, require at least one ready EndpointSlice or Endpoints address |
-| `api_validation_mode` | string | `disabled` | API validation mode: disabled, probe, or lifecycle; lifecycle runs the authenticated read-only NICo API suite after readiness passes |
+| `api_validation_mode` | string | `disabled` | API validation mode: disabled, probe, deployment, or lifecycle. Deployment checks authenticated infrastructure and discovered machines; lifecycle additionally requires provisioned tenant resources. |
 | `api_url` | string | — | Complete NICo readiness or API URL requested in probe mode |
 | `api_expected_status` | integer | `200` | Required HTTP response status in probe mode |
 | `api_timeout_seconds` | integer | `15` | HTTP request timeout for API validation |
@@ -1450,3 +1451,57 @@ workflows:
   deploy:
     - deploy-nico
 ```
+
+## Measuring build-cache performance
+
+Normal NICo, simulator, VM image, VM runtime and standalone DPF source builds
+install the shared Cargo adapter on their build host. Python 3 and `flock` are
+required. BuildKit mounts retain Cargo registry, Git and target caches; runtime
+containers bind the registry and Git directories from the host cache root.
+Upstream source Dockerfiles remain unchanged. Publication uses the same adapter.
+
+| Parameter on each build task or stage | Default | Description |
+| --- | --- | --- |
+| `build_cache.root` | `/var/tmp/dante-cargo-cache-UID/v1` | Absolute build-host path. The resolved path also scopes BuildKit Cargo mount IDs. Use the same path across stages to share dependencies. |
+| `build_cache.rebuild` | `false` | Add a fresh per-stage ARG to temporary local Dockerfiles so RUN steps execute while retaining Cargo mounts. |
+| `build_cache.cold` | `false` | Add `--no-cache` to Docker build commands. Requires an explicit root. BuildKit may also reset cache mounts; use `rebuild` for warm-dependency measurements. |
+
+For a controlled cold run, choose a new cache root and fresh source, Bazel and VM
+working directories. Disable published artifact reuse (`artifact_cache: false`
+where supported) and use pinned source revisions. Set the following on
+`build-nico-images`, `build-nico-simulator-images`, `build-nico-vm-images`, and
+`build-nico-vm-runtime` under `tasks.deploy-nico` (or their standalone task
+configurations). Apply it to `build-dpf` too when that task is in the workflow:
+
+```yaml
+build_cache:
+  root: /var/tmp/dante-benchmark/run-001/cargo
+  cold: true
+```
+
+This isolates Cargo mounts and prevents cached Docker RUN layers from hiding a
+compile, including RMS layers. It does not clear existing VM outputs, Bazel
+outputs, downloaded base images, or published artifact caches. Fresh directories
+and disabled artifact reuse are therefore part of the procedure.
+
+For a warm-dependency comparison, keep the same cache root, set `cold: false` and `rebuild: true`,
+use fresh source/build directories again, and retain the same revisions and
+inputs. The fresh build ARG invalidates RUN layers without resetting their cache mounts.
+This measures Cargo cache reuse without skipping compilation through cached RUN
+layers. Remote and stdin Dockerfile builds are outside the rebuild adapter;
+the supported bundle recipes use local Dockerfiles. A normal warm build may instead
+set both `cold: false` and `rebuild: false` to reuse layers and Cargo caches.
+
+Archive each stage's elapsed time and build logs. Confirm the logs contain
+`Cargo dependency cache:` and `Using shared Cargo caches`, and check for
+unexpected `CACHED` compiler steps. Compare the sum of the same build stages;
+report runner construction, deployment waits, and validation separately. An
+end-to-end elapsed-time reduction alone does not establish a Cargo cache gain.
+
+Fresh DPF workspaces use `api_validation_mode: deployment` with an expected
+machine count of three. This mode authenticates and checks the service account,
+metadata, tenant, sites, racks, expected machines, discovered machines and a
+machine detail. Its result uses `deployment-read-only-api` and explicitly lists
+omitted tenant, network, task-run and audit checks. It does not certify tenant
+provisioning. Use `lifecycle` for a workspace with instance types, allocations,
+instances and VPC fixtures; its existing strict requirements remain unchanged.

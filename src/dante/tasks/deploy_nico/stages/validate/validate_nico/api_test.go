@@ -120,7 +120,7 @@ func TestProbeRunsAfterReadiness(t *testing.T) {
 func TestRejectsUnknownAPIValidationMode(t *testing.T) {
 	task := stage{conf: types.Config{APIValidationMode: "unknown"}}
 	err := task.runAPIValidation(&stages.Results{Result: dntypes.Result{ValidateNico: passingReadiness()}}, nil, nil)
-	assert.ErrorContains(t, err, "disabled, probe, or lifecycle")
+	assert.ErrorContains(t, err, "disabled, probe, deployment, or lifecycle")
 }
 
 func TestLifecycleEndpointForwardPlanUsesVisualizerPorts(t *testing.T) {

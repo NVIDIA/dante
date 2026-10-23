@@ -247,8 +247,8 @@ if [[ $command_mode == images && $DSX_WORKFLOW == images-publish* ]]; then
     export DANTE_CARGO_DOCKER DSX_REAL_DOCKER
     DANTE_CARGO_DOCKER=$(command -v docker)
     install -m 700 "$script_dir/../../src/dante/pkg/dsx/buildhost/assets/cargo-cache.py" "$run_dir/bin/cargo-cache.py"
-    install -m 700 "$script_dir/docker-cargo-cache.py" "$run_dir/bin/docker-cargo-cache"
-    install -m 700 "$script_dir/docker-cargo-cache.py" "$run_dir/bin/docker"
+    install -m 700 "$script_dir/../../src/dante/pkg/dsx/buildhost/assets/docker-cargo-cache.py" "$run_dir/bin/docker-cargo-cache"
+    install -m 700 "$script_dir/../../src/dante/pkg/dsx/buildhost/assets/docker-cargo-cache.py" "$run_dir/bin/docker"
     DSX_REAL_DOCKER="$run_dir/bin/docker-cargo-cache"
   fi
   native_builder_image=''

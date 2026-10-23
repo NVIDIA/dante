@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -96,10 +97,10 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 		return result, err
 	}
 	if req.BuildSupportImages != nil && *req.BuildSupportImages {
-		if _, err := c.buildDPFSupportImages(DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure}); err != nil {
+		if _, err := c.buildDPFSupportImages(DPFBuildSupportImagesRequest{BuildCache: req.BuildCache, WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure}); err != nil {
 			return result, err
 		}
-		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure, Architecture: architecture, BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
+		if _, err := c.buildDPFPXEImages(DPFBuildPXEImagesRequest{BuildCache: req.BuildCache, WorkingDirectory: filepath.Join(req.WorkingDirectory, "container-inputs"), Registry: req.Registry, ImageRegistry: req.ImageRegistry, RegistryInsecure: req.RegistryInsecure != nil && *req.RegistryInsecure, Architecture: architecture, BuilderOnly: true, VMBinaryPath: req.VMBinaryPath}); err != nil {
 			return result, err
 		}
 	}
@@ -140,6 +141,7 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	}
 	script := fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
+%s
 working=%s
 runtime="$working/dpf/runtime"
 snapshot=%s
@@ -166,7 +168,7 @@ source "$runtime/environment"
 export DANTE_DPF_RUNTIME="$runtime"
 bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
 bash "$runtime/source/dante/build.sh"
-`, shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
+`, buildhost.CargoSetup(req.BuildCache), shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
 	if _, err = c.runWithEnv(script, env); err != nil {
 		return result, err
 	}

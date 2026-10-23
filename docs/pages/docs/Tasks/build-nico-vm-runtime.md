@@ -24,6 +24,9 @@ records verified, decorated aliases for deployment.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
+| `build_cache.root` | empty | Absolute build-host Cargo cache directory. Defaults to `/var/tmp/dante-cargo-cache-UID/v1`; use the same path across build tasks. |
+| `build_cache.cold` | `false` | Disable Docker layer reuse. Requires an explicit fresh cache root; see the [benchmark procedure](deploy-nico.md#measuring-build-cache-performance). |
+| `build_cache.rebuild` | `false` | Invalidate local Docker RUN layers while retaining Cargo caches for warm-dependency benchmarks. |
 | `working_directory` | required | Existing, inactive, owned `build-nico-vm-images` workspace on the runner. |
 | `image_registry` | global registry | Published PXE builder and cache sources. Includes `repository`, `tag`, `images`, `artifact_tag`, `artifact_publish`, and `vm_images`. The builder must already exist; PXE/CNI overrides retain their input digest suffixes. |
 | `bundle.reference` | empty | Publish one complete VM bundle for the current AMD64 or ARM64 host to this explicit OCI repository and tag after the build. For example, `nvcr.io/0494871591892252/devtech-core/nico-vm-bundle:v1`. Empty disables bundle publication. |

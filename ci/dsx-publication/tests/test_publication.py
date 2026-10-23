@@ -30,7 +30,8 @@ def stage_pxe_tooling(repository):
     # independently of the historical publisher selected by source_ref.
     for relative in ("src/dante/pkg/dsx/nico_lab/pxe_build.go",
                      "src/dante/pkg/dsx/nico_lab/assets/pxe/prepare-builder.py",
-                     "src/dante/pkg/dsx/buildhost/assets/cargo-cache.py"):
+                     "src/dante/pkg/dsx/buildhost/assets/cargo-cache.py",
+                     "src/dante/pkg/dsx/buildhost/assets/docker-cargo-cache.py"):
         output = repository / relative
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPTS.parents[1] / relative, output)

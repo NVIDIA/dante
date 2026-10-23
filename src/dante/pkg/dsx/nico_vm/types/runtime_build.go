@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package types
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type RuntimeBuildConfig struct {
+	BuildCache buildhost.Config `yaml:"build_cache" helptext:"Shared Cargo dependency caches and cold-build controls"`
+
 	RegistryInsecure *bool             `yaml:"registry_insecure" default:"false" helptext:"Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured"`
 	Local            *bool             `yaml:"local" default:"true" helptext:"Run on the DANTE runner; false executes on the configured SSH target with target-local paths"`
 	Bundle           BundleConfig      `yaml:"bundle" helptext:"Optionally publish the complete VM artifact bundle after the runtime build"`

@@ -11,6 +11,9 @@ The Linux host must provide Docker, Git, `timeout`, `awk`, `mold`, and the Bazel
 
 | Parameter | Default | Description |
 | --- | --- | --- |
+| `build_cache.root` | empty | Absolute build-host Cargo cache directory. Defaults to `/var/tmp/dante-cargo-cache-UID/v1`; use the same path across build tasks. |
+| `build_cache.cold` | `false` | Disable Docker layer reuse. Requires an explicit fresh cache root; see the [benchmark procedure](deploy-nico.md#measuring-build-cache-performance). |
+| `build_cache.rebuild` | `false` | Invalidate local Docker RUN layers while retaining Cargo caches for warm-dependency benchmarks. |
 | `build_fleet_network` | `false` | Also build and publish a Python 3.12/iproute2 runtime for the isolated factory TCP bridge; returned as `network_image`. |
 | `skip` | `false` | Skip the task. |
 | `source_root` | Required | Parent directory for clean `stratum` and `nv-rms` checkouts. |

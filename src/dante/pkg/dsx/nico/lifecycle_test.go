@@ -333,3 +333,44 @@ func handlerHTTPClient(handler http.Handler) *http.Client {
 		return recorder.Result(), nil
 	})}
 }
+
+func TestDeploymentValidationDoesNotRequireTenantFixtures(t *testing.T) {
+	req := validLifecycleRequest()
+	req.DeploymentOnly = true
+	handler := successfulLifecycleHandler(t, map[string]any{"/v2/org/test-org/nico/instance/type": []any{}})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), req)
+	assert.NilError(t, err)
+	assert.Assert(t, result.Passed)
+	assert.Equal(t, "deployment-read-only-api", result.Certification)
+	assert.Assert(t, len(result.Skipped) > 0)
+	for _, op := range result.Operations {
+		assert.Assert(t, op.Name != "verify-instance-types")
+	}
+}
+
+func TestDeploymentValidationStillRequiresMachines(t *testing.T) {
+	req := validLifecycleRequest()
+	req.DeploymentOnly = true
+	handler := successfulLifecycleHandler(t, map[string]any{"/v2/org/test-org/nico/machine": []any{}})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), req)
+	assert.Assert(t, err != nil)
+	assert.Assert(t, !result.Passed)
+}
+
+func TestLifecycleValidationStillRequiresTenantFixtures(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{"/v2/org/test-org/nico/instance/type": []any{}})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.ErrorContains(t, err, "verify-instance-types returned an empty collection")
+	assert.Assert(t, !result.Passed)
+}
+
+func TestDeploymentDryRunReportsLimitedCoverage(t *testing.T) {
+	req := validLifecycleRequest()
+	req.DeploymentOnly = true
+	result := dryRunLifecycleResult(req)
+	assert.Equal(t, result.Certification, "deployment-read-only-dry-run")
+	assert.Assert(t, !result.Authenticated)
+	assert.Equal(t, len(result.Skipped), 11)
+	assert.Equal(t, operationNamed(result.Operations, "verify-instance-types").Name, "")
+	assert.Equal(t, operationNamed(result.Operations, "verify-machine-detail").Name, "verify-machine-detail")
+}

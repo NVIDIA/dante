@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
@@ -52,6 +53,7 @@ func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeB
 	}
 	script := fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
+%s
 working=%s
 runtime="$working/dpf/runtime"
 snapshot=%s
@@ -80,7 +82,7 @@ python3 "$snapshot/dante/runtime_artifacts.py" record "$runtime"
 if [[ -n ${DANTE_DPF_CNI_CACHE_IMAGE:-} ]]; then
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-ovs-cni %%s\n' "$DANTE_DPF_CNI_CACHE_IMAGE"
 fi
-`, shellQuote(req.WorkingDirectory), shellQuote(snapshot))
+`, buildhost.CargoSetup(req.BuildCache), shellQuote(req.WorkingDirectory), shellQuote(snapshot))
 	output, err := c.runWithEnv(script, env)
 	if err != nil {
 		return result, err

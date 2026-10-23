@@ -13,6 +13,9 @@ containers first; it does not build the NICo application service stack.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
+| `build_cache.root` | empty | Absolute build-host Cargo cache directory. Defaults to `/var/tmp/dante-cargo-cache-UID/v1`; use the same path across build tasks. |
+| `build_cache.cold` | `false` | Disable Docker layer reuse. Requires an explicit fresh cache root; see the [benchmark procedure](deploy-nico.md#measuring-build-cache-performance). |
+| `build_cache.rebuild` | `false` | Invalidate local Docker RUN layers while retaining Cargo caches for warm-dependency benchmarks. |
 | `working_directory` | required | Dedicated local build workspace and VM state. |
 | `architecture` | Build host | Native host architecture, `amd64` or `arm64`; it must match the selected Linux runner. |
 | `shared_dpu_images` | Empty | Immutable `dpu-os` and `dpu-target` ARM64 disk references. Required for native AMD64 builds; the publication workflow supplies the matching completed ARM64 profile. |

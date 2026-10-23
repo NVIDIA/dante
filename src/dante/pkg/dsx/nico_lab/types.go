@@ -4,6 +4,7 @@
 package nico_lab
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
@@ -65,6 +66,8 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
+	BuildCache buildhost.Config
+
 	// SinglePlatform publishes runnable containers only for Architecture. Guest payloads retain their target architecture.
 	SinglePlatform       bool
 	SourceRevision       string

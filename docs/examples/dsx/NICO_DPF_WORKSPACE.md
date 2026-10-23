@@ -230,3 +230,17 @@ NICo prerequisites set `NICO_SKIP_DPF: "true"` to retain the standalone task's
 operator and cluster configuration. Simulation-specific DPU OS and RShim
 adaptations remain in the VM deployment layer. The full-stack templates also
 require MicroK8s and these DPF inputs before their first deployment task.
+
+### Fresh-deployment validation and build timing
+
+Generated DPF workspaces enable `validate-nico` with
+`api_validation_mode: deployment` and `expected_machine_count: 3`. The API
+checks authenticate and verify discovered infrastructure. Tenant lifecycle
+checks are recorded as omitted; use `lifecycle` after provisioning the tenant
+fixtures required by that profile.
+
+All source-build stages initialize shared Cargo caches on the build host.
+For cold-versus-warm measurements, configure `build_cache.root` and
+`build_cache.cold` on each build stage and follow the
+[benchmark procedure](../../pages/docs/Tasks/deploy-nico.md#measuring-build-cache-performance).
+Fresh source and VM directories alone do not invalidate Docker build layers.

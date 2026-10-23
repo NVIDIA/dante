@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package build_nico_simulator_images
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type Config struct {
+	BuildCache buildhost.Config `yaml:"build_cache" helptext:"Shared Cargo dependency caches and cold-build controls"`
+
 	GitConfigPath      string            `yaml:"git_config_path" helptext:"Optional build-host Git config for private dependency mirrors; scoped to the build and forwarded to Bazel repository rules"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
 	BuildFleetNetwork  *bool             `yaml:"build_fleet_network" default:"false" helptext:"Also build and publish the Python/iproute2 runtime used by connect-nico-simulator-fleet"`
