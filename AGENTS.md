@@ -1,5 +1,14 @@
 # Dante Agent Guide
 
+## EC2 Test Environment
+
+Use the repository-shared
+[`manage-ec2-test-environment`](src/skills/dsx/manage-ec2-test-environment/SKILL.md)
+skill to provision and manage EC2 hosts for DANTE NICo/DPF tests. Its Terraform
+module and lifecycle helper live in `iac/one_shots/aws/dsx-test-hosts/`; the
+[environment guide](docs/pages/docs/Using%20Dante/ec2-test-environment.md)
+documents host setup and modeled workload preparation.
+
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is

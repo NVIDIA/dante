@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+.terraform/
+.terraform.lock.hcl
+*.tfstate*
+*.tfplan
+*.tfvars
+*.tfvars.json
+workspace.json
+reviewed-plan.json
+.operation.lock
+__pycache__/

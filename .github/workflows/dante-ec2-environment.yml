@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: EC2 test environment
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - ".github/workflows/dante-ec2-environment.yml"
+      - "iac/one_shots/aws/dsx-test-hosts/**"
+      - "src/skills/dsx/manage-ec2-test-environment/**"
+  push:
+    branches: [main, dev]
+    paths:
+      - ".github/workflows/dante-ec2-environment.yml"
+      - "iac/one_shots/aws/dsx-test-hosts/**"
+      - "src/skills/dsx/manage-ec2-test-environment/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Terraform and environment helper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: iac/one_shots/aws/dsx-test-hosts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.5.7'
+          terraform_wrapper: false
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+      - name: Validate Terraform without cloud credentials or state
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate -no-color
+      - name: Test workspace, credential, plan and lifecycle behavior
+        run: python3 -m unittest discover -s tests -v

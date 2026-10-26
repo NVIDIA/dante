@@ -203,6 +203,14 @@ The portable Codex configuration helper bundles MIT-licensed
 [tomlkit](src/dsx/nico-ui/portable/vendor/tomlkit/LICENSE) to preserve TOML
 formatting and comments when updating profiles.
 
+The UI also includes the Kubernetes logo under Apache-2.0. Its
+[license declaration](src/dsx/nico-ui/vendor/kubernetes-logo-LICENSE) and
+[license text](src/dsx/nico-ui/vendor/kubernetes-LICENSE) are in the UI vendor
+directory, with the same
+[declaration](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/kubernetes-logo-LICENSE)
+and [license text](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/kubernetes-LICENSE)
+beside the embedded copy.
+
 The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
 [Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside
 this repository.

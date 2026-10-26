@@ -15,6 +15,10 @@ inputs, including requests such as "use artifacts from NGC tag bundle-1.0.3".
 
 Use [manage-qwen-nvcf](nvcf/manage-qwen-nvcf/SKILL.md) to run the six NVCF/Qwen lifecycle tasks on an existing MicroK8s host. Its [combined workflow example](nvcf/manage-qwen-nvcf/assets/dante-qwen-nvcf.yaml) is bundled with the skill for export.
 
+The [`manage-ec2-test-environment`](dsx/manage-ec2-test-environment/SKILL.md) skill
+manages isolated EC2 hosts and prepares modeled DPF tests. See the
+[EC2 environment guide](../../docs/pages/docs/Using%20Dante/ec2-test-environment.md).
+
 The installable [DSX Codex plugin](../dsx/dsx-codex-plugin/README.md) lives under
 `src/dsx/dsx-codex-plugin`, alongside the NICo UI. Its skills, Python utilities,
 and Codex manifest ship together; they are separate from this CLI-exported catalog.
