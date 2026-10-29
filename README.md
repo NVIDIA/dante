@@ -220,8 +220,7 @@ The NICo DPF assets from vmctl under
 retain their upstream file-level licenses, chiefly Apache-2.0. The
 [upstream license](src/dante/pkg/dsx/nico_vm/assets/reference/LICENSE) is
 retained with those assets. The mlx5 DMA driver source and Makefiles in this
-snapshot and in `src/vm/devices/mlx5/guest/dma-driver` retain their
-`GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
+snapshot retain their `GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
 [the existing GPL license file](LICENSES/GPL-2.0-or-later.txt); the file name
 does not change those source files' version restriction. See
 `THIRD_PARTY_NOTICE` for the exact paths and attribution.

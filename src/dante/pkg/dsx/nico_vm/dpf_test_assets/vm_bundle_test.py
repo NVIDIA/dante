@@ -34,6 +34,8 @@ class BundleTest(unittest.TestCase):
         bundle.validate_manifest(dict(original, architecture='amd64'))
         with self.assertRaises(ValueError):
             bundle.validate_manifest(dict(original, architecture='riscv64'))
+        with self.assertRaisesRegex(ValueError, 'repository BFB mode only'):
+            bundle.validate_manifest(dict(original, config={'bfb_mode': 'stock-rshim'}))
         self.assertEqual(bundle.disk_tags('amd64')['bmc'], 'nico-local/bmc-x86_64')
         self.assertEqual(bundle.disk_tags('amd64')['dpu-os'], bundle.DISKS['dpu-os'])
         for group in ('disks', 'devices', 'containers', 'firmware'):
@@ -110,6 +112,14 @@ class BundleTest(unittest.TestCase):
                 copy_oci.assert_not_called()
             self.assertEqual((runtime / 'live-state').read_text(), 'unchanged')
 
+    def test_stock_mode_is_rejected_before_restore_creates_state(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bundle, 'resolve') as resolve:
+            working = Path(tmp)
+            with self.assertRaisesRegex(ValueError, 'requested BFB mode'):
+                bundle.restore(working, 'registry.test/bundle:v1', False, {'bfb_mode': 'stock-rshim'})
+            resolve.assert_not_called()
+            self.assertFalse((working / 'dpf').exists())
+
     @unittest.skipIf(snapshot_archive is None, 'embedded snapshot supplied by Go test')
     def test_fresh_restore_regenerates_host_paths_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -160,6 +170,7 @@ class BundleTest(unittest.TestCase):
                 bundle.restore(working, 'registry.test/bundle:v1', False, requested)
                 self.assertEqual(commands.call_args_list, first_calls)
             runtime = working / 'dpf/runtime'
+            self.assertEqual(json.loads((runtime / 'config.json').read_text())['bfb_mode'], 'repository')
             artifacts.main('check', runtime)
             bundle.load_module(Path(bundle.__file__).with_name('bind_deployment.py')).bind(runtime, requested)
             self.assertEqual(len([c for c in first_calls if 'pull' in c.args]), 6)
@@ -187,6 +198,7 @@ class BundleTest(unittest.TestCase):
             with tarfile.open(snapshot_archive) as archive:
                 archive.extractall(snapshot, filter='data')
             config = dict(working_directory=str(working), source_path=str(root / 'nico'),
+                bfb_mode='repository',
                 kubeconfig_path='/home/test/.kube/config', kubectl_path='/snap/microk8s/current/kubectl',
                 registry='127.0.0.1:5000/test', image_tag='example-v1', chart_version='1.0.0',
                 scout_binary_path=str(root / 'scout'), cni_artifacts_directory='',

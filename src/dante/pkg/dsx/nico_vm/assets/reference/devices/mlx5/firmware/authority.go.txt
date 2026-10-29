@@ -18,25 +18,10 @@ import (
 	"github.com/nvidia-dev/vmctl/pkg/device"
 )
 
-const (
-	Signature    = 0x3347464335584c4d
-	Identity     = 0
-	State        = 8
-	Generation   = 16 // reading this latches an immutable configuration
-	Mode         = 24
-	SavedPCI     = 32
-	EffectivePCI = 40
-	DeviceID     = 48
-	Serial       = 56 // four little-endian words, zero-padded after SerialLength
-	FactoryMAC   = 88 // six little-endian bytes, zero means legacy generated identity
-)
-
 type Authority struct {
 	FactoryMAC     [6]byte
 	BootParameters *control.BootParameters
 	current        atomic.Pointer[control.Configuration]
-	failed         atomic.Bool
-	latched        *control.Configuration // frontend thread only
 	cancel         context.CancelFunc
 	done           chan struct{}
 	stopped        chan struct{}
@@ -48,7 +33,7 @@ type Authority struct {
 func (a *Authority) SetNotifier(n device.Notifier) { a.notifier = n }
 
 // Start runs only from OnAttach. File I/O belongs to the worker, and the
-// server owns management writes after shared boot initialization.
+// primary DPU owns management writes after shared boot initialization.
 func (a *Authority) Start(filesystem device.FileSystem, router *packet.Router) error {
 	if a.done != nil {
 		return storageError("Device authority is already started", nil)
@@ -66,7 +51,6 @@ func (a *Authority) Start(filesystem device.FileSystem, router *packet.Router) e
 		err := a.run(ctx, filesystem, router, subscription.Changes())
 		a.result = err
 		if err != nil {
-			a.failed.Store(true)
 			a.current.Store(nil)
 		}
 		close(a.done)
@@ -303,60 +287,4 @@ func (a *Authority) handle(ctx context.Context, store *control.Store, channel in
 		return request.encode(), nil
 	}
 	return nil, nil
-}
-
-// Read latches one snapshot on Generation so a multi-register read cannot mix
-// fields from different transactions. Guest writes cannot modify firmware.
-func (a *Authority) Read(offset uint64, size uint32) uint64 {
-	if size != 8 {
-		return 0
-	}
-	switch offset {
-	case Identity:
-		return Signature
-	case State:
-		if a.failed.Load() {
-			return 2
-		}
-		if a.current.Load() != nil {
-			return 1
-		}
-		return 0
-	case Generation:
-		a.latched = a.current.Load()
-		if a.latched != nil {
-			return a.latched.Generation
-		}
-		return 0
-	}
-	if a.latched == nil {
-		return 0
-	}
-	if offset >= Serial && offset < Serial+32 && offset%8 == 0 {
-		var word uint64
-		for i := uint64(0); i < 8; i++ {
-			index := offset - Serial + i
-			if index < uint64(len(a.latched.Serial)) {
-				word |= uint64(a.latched.Serial[index]) << (i * 8)
-			}
-		}
-		return word
-	}
-	switch offset {
-	case Mode:
-		return uint64(a.latched.Mode)
-	case SavedPCI:
-		return a.latched.Saved.Word()
-	case EffectivePCI:
-		return a.latched.Effective.Word()
-	case FactoryMAC:
-		var word uint64
-		for i, value := range a.latched.BaseMAC {
-			word |= uint64(value) << (8 * i)
-		}
-		return word
-	case DeviceID:
-		return uint64(a.latched.DeviceID)
-	}
-	return 0
 }

@@ -162,6 +162,7 @@ func TestVMImageBuildNativeEnvironmentRequiresImmutableSelection(t *testing.T) {
 	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
 	// This fixture builds ARM guests locally; AMD shared DPU inputs are covered separately.
 	request.Architecture = "arm64"
+	request.BFBMode = "repository"
 	request.ImageBuilder = "unknown"
 	if _, err := BuildVMImages(request); err == nil {
 		t.Fatal("accepted unknown disk provisioning implementation")

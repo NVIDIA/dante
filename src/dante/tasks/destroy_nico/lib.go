@@ -97,6 +97,10 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 func runSteps(steps []step, bestEffort bool) error {
 	var errs []error
 	for _, s := range steps {
+		if s.name == "uninstall-nico-vm-prereqs" && len(errs) > 0 {
+			errs = append(errs, fmt.Errorf("retaining VM disks and prerequisites because teardown failed; resolve the errors and retry destroy-nico"))
+			break
+		}
 		if stepErr := s.run(); stepErr != nil {
 			log.Error(fmt.Sprintf("%s: %s failed: %s", TaskName, s.name, stepErr))
 			errs = append(errs, stepErr)
@@ -120,8 +124,10 @@ func (t Task) steps(sr *stages.Results) []step {
 		_, err := destroy_nico_openapi.Run(w, c.DestroyNicoOpenapi, sr)
 		return err
 	})
+	vmCleanupComplete := false
 	destroyVMs := func() error {
-		_, err := destroy_nico_vms.Run(w, c.DestroyNicoVms, sr)
+		result, err := destroy_nico_vms.Run(w, c.DestroyNicoVms, sr)
+		vmCleanupComplete = err == nil && !enabled(c.DestroyNicoVms.Skip) && result != nil && result.StackRemoved
 		return err
 	}
 	if vm {
@@ -177,6 +183,9 @@ func (t Task) steps(sr *stages.Results) []step {
 	})
 	if vm {
 		add("uninstall-nico-vm-prereqs", func() error {
+			if !vmCleanupComplete && !enabled(c.UninstallNicoVmPrereqs.Skip) {
+				return fmt.Errorf("retaining VM disks and prerequisites because VM cleanup was not completed in this run; enable destroy-nico-vms and retry destroy-nico")
+			}
 			_, err := uninstall_nico_vm_prereqs.Run(w, c.UninstallNicoVmPrereqs, sr)
 			return err
 		})

@@ -88,7 +88,7 @@ def refresh_runtime(source, destination, profile):
     """Refresh device/SDK inputs while preserving the verified profile snapshot."""
     manifest = json.loads((destination / "manifest.json").read_text())
     files = {}
-    roots = {"devices/mlx5", "devices/power_reset_controller", "pkg/device", "go.mod", "go.sum"}
+    roots = {"devices/mlx5", "devices/rshim", "devices/power_reset_controller", "pkg/device", "go.mod", "go.sum"}
     for entry in manifest["files"]:
         name, storage = entry["path"], entry["storage"]
         target = (destination_path(profile, storage.removeprefix("_dpf/"))
@@ -134,11 +134,23 @@ def main():
     parser.add_argument("--revision", help="Full source commit of the committed archive being imported")
     parser.add_argument("--runtime-only", action="store_true",
                         help="Refresh devices and their runtime dependencies, preserving the current profile inputs")
+    parser.add_argument("--examples-source", type=Path,
+                        help="Extracted vmctl-examples source for stock BFB provisioning")
+    parser.add_argument("--library-source", type=Path,
+                        help="Extracted vmctl-library source for native devices and platform configuration")
+    parser.add_argument("--examples-revision")
+    parser.add_argument("--library-revision")
     args = parser.parse_args()
     if args.revision and not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("--revision must be a full lowercase commit hash")
     if args.runtime_only and not args.revision:
         parser.error("--runtime-only requires --revision")
+    for name in ("examples", "library"):
+        source, revision = getattr(args, name + "_source"), getattr(args, name + "_revision")
+        if bool(source) != bool(revision) or (revision and not re.fullmatch(r"[0-9a-f]{40}", revision)):
+            parser.error(f"--{name}-source and a full --{name}-revision are required together")
+    if bool(args.examples_source) != bool(args.library_source):
+        parser.error("stock BFB import requires both examples and library sources")
     destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_vm/assets/reference"
     profile = destination.parents[2] / "nico_dpf/assets"
     previous_manifest = {}
@@ -146,6 +158,18 @@ def main():
         files, previous_manifest = refresh_runtime(args.source.resolve(), destination, profile)
     else:
         files = collect(args.source.resolve())
+    if args.examples_source:
+        files.update(collect(args.source.resolve(), {"internal/installermedia", "internal/subprocess"}))
+        files = {name: content for name, content in files.items() if not name.startswith("stock/")}
+        for relative in ("examples/nico-local", "examples/dpf", "examples/rshim"):
+            files.update(("stock/" + name, content)
+                         for name, content in source_files(args.examples_source.resolve(), relative))
+        for name, content in source_files(args.library_source.resolve(), "library/dpu/build"):
+            files["stock/" + name] = content
+        # Native devices belong to the split library. Resolve their SDK imports
+        # against core while keeping the exact library-owned implementation.
+        for relative in ("devices/mlx5", "devices/power_reset_controller"):
+            files.update(source_files(args.library_source.resolve(), relative))
     entries = [dict(path=name, storage=storage_name(name), sha256=hashlib.sha256(content).hexdigest())
                for name, content in sorted(files.items())]
     inventory = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
@@ -160,6 +184,9 @@ def main():
         manifest["runtime_source_revision"] = args.revision
     elif args.revision:
         manifest["source_revision"] = args.revision
+    if args.examples_source:
+        manifest["stock_examples_revision"] = args.examples_revision
+        manifest["library_source_revision"] = args.library_revision
     payloads = {storage_name(name): content for name, content in files.items()}
     payloads["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
     previous = destination / "manifest.json"

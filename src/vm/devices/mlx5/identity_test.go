@@ -46,12 +46,9 @@ func testNativeVPD(t *testing.T, library string, descriptor domain.DeviceDescrip
 func testNativeVPDConfiguration(t *testing.T, library string, descriptor domain.DeviceDescriptor, pci control.PCISettings) {
 	t.Helper()
 	directory := t.TempDir()
-	ports := []string{"host", "dpu", "server"}
-	if _, exists := descriptor.Ports["server"]; !exists {
-		ports = []string{"host", "dpu"}
-		if _, dual := descriptor.Ports["dpu-b"]; dual {
-			ports = []string{"host", "dpu-b", "dpu"}
-		}
+	ports := []string{"host", "dpu"}
+	if _, dual := descriptor.Ports["dpu-b"]; dual {
+		ports = []string{"host", "dpu-b", "dpu"}
 	}
 	authorityIndex := len(ports) - 1
 	identities := make([]transport.Config, len(ports))

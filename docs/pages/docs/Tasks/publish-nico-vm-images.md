@@ -24,8 +24,8 @@ tasks:
     state_directory: /var/tmp/dante-native-vm-images/state
     vm_binary_path: /home/ubuntu/dante/src/nico-vm-tools/linux-arm64/vm
     images:
-      - image: nico-local-dpf/dpu-os
-        destination: 127.0.0.1:5000/nico/dpu-os:v1
+      - image: nico-local-dpf/dpu-target
+        destination: 127.0.0.1:5000/nico/dpu-target:v1
       - image: nico-local-dpf/host-os
         destination: 127.0.0.1:5000/nico/host-os:v1
 workflows:
@@ -45,6 +45,19 @@ each successfully published reference and overall completion. Each push is follo
 by inspection of its immutable digest; a missing digest or inconsistent disk
 identity fails the task. Dry-run validates configuration and records the
 publication plan without executing commands.
+
+For a complete stock-RShim catalog, publish `nico-local-dpf/host` as
+`host-blank`, `nico-local-dpf/host-os` as `host-os`,
+`nico-local-dpf/dpu-target` as `dpu-target`, `nico-local-dpf/fabric:latest` as
+`fabric`, and `nico-local/bmc-aarch64` as `bmc-arm64`. Stock mode does not build
+or publish `dpu-os`; its build result's `dpu_image_path` is empty. Use immutable
+digests from the publication results in `image_registry.vm_images`. The restore
+path checks the BMC's RShim build-input hashes and rejects legacy BMC images.
+The consolidated native bundle publisher retains the six-image repository
+profile; it does not publish a stock-RShim bundle.
+The v1 VM-bundle restore path also retains repository mode on ARM64 instead of
+applying the source-build `auto` default. Stock-RShim bundles are rejected;
+use a source build for stock-BFB provisioning.
 
 | Result | Description |
 | --- | --- |

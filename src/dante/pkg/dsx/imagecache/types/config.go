@@ -22,7 +22,7 @@ type Config struct {
 	Repository               string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
 	Tag                      string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
 	Images                   map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
-	VMImages                 map[string]string    `yaml:"vm_images,omitempty" helptext:"Complete six-image ARM64 VM bundle selection: catalog names mapped to immutable OCI repository@sha256 references"`
+	VMImages                 map[string]string    `yaml:"vm_images,omitempty" helptext:"Complete five-image ARM64 stock-BFB or six-image repository VM catalog, mapped to immutable OCI repository@sha256 references; must match the selected provisioning mode"`
 	NGCAPIKey                string               `yaml:"-" json:"-" ignored:"true" secret:"true"`
 }
 

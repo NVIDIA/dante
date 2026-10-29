@@ -85,6 +85,10 @@ if [[ $(jq '.items | length' <<<"$enrolled") -gt 0 ]]; then
 else
   "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
   "$example/start-power-controller.sh" </dev/null
+  if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim && ! -f $runtime/stock-targets-prepared ]]; then
+    VM_BIN="$VM_BIN" bash "$DANTE_DPF_SOURCE/stock/examples/nico-local/rshim/prepare-targets.sh" 1 2 3 </dev/null
+    touch "$runtime/stock-targets-prepared"
+  fi
   # Use current lifecycle validation with the recorded image/configuration inputs.
   bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh" </dev/null
   "$example/verify.sh" </dev/null

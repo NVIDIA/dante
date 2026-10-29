@@ -16,7 +16,7 @@ func TestRouterSteadyAllocations(t *testing.T) {
 			name = "demultiplexed"
 		}
 		t.Run(name, func(t *testing.T) {
-			messages := []device.Message{{From: "server", Data: encode(0, make([]byte, 60))}, {From: "server", Data: encode(0, make([]byte, 9000))}}
+			messages := []device.Message{{From: "dpu", Data: encode(0, make([]byte, 60))}, {From: "dpu", Data: encode(0, make([]byte, 9000))}}
 			raw := &peers{}
 			r := NewRouter(raw)
 			packets, control := r.Packets(), r.Control()
@@ -58,7 +58,7 @@ func BenchmarkRouterSteady(b *testing.B) {
 			name = "demultiplexed"
 		}
 		b.Run(name, func(b *testing.B) {
-			messages := []device.Message{{From: "server", Data: encode(0, make([]byte, 1514))}, {From: "server", Data: encode(0, make([]byte, 1514))}}
+			messages := []device.Message{{From: "dpu", Data: encode(0, make([]byte, 1514))}, {From: "dpu", Data: encode(0, make([]byte, 1514))}}
 			raw := &peers{}
 			r := NewRouter(raw)
 			packets, control := r.Packets(), r.Control()

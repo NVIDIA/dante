@@ -16,7 +16,7 @@ type switchFragmentPeers struct {
 }
 
 func (p *switchFragmentPeers) List() []device.PeerInfo {
-	return []device.PeerInfo{{ID: "server", Port: "server"}}
+	return []device.PeerInfo{{ID: "dpu", Port: "dpu"}}
 }
 func (p *switchFragmentPeers) TryReceive() (device.Message, bool) { return device.Message{}, false }
 func (p *switchFragmentPeers) TrySend(_ device.PeerID, data []byte) device.SendResult {

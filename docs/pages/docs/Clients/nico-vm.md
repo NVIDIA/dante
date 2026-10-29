@@ -69,6 +69,27 @@ these embedded inputs. The legacy non-DPF profile retains its bundled
 hardware helpers. See [DPF preparation](../Tasks/deploy-nico.md#prepare-nico-dpf)
 for the topology and migration requirements.
 
+DPF installation verification follows the selected BFB mode. Repository images
+must contain the firmware-media helper's receipt at
+`/var/lib/nico-local/dpf-firmware-media.sha256`. Stock RShim installations instead
+require the BMC installation journal, the pinned vendor BFB SHA-256, a working
+RShim serial console, and matching serial/SSH boot identities on the running
+Ubuntu 24.04 guest with 64 KiB pages. These installation checks run before
+external FMDS verification; a receipt is never created to satisfy the stock path.
+
+The stock-BFB flavor includes `rd.debug`, `systemd.log_level=debug`,
+`systemd.log_target=console`, `log_buf_len=16M`,
+`rd.systemd.debug_shell=ttyAMA0`, and
+`rd.systemd.mask=dracut-cmdline-ask.service`. The debug-shell flag enables an unauthenticated root
+shell during initramfs boot through the paired BMC's RShim console. The serial
+terminal override applies to initramfs; qualification observed the debug-shell
+service remaining active on its default `tty9` after switching to the installed
+OS. Boot proceeds without an `rd.break` breakpoint. Both flavor preparation and managed-key authorization preserve
+these diagnostic defaults.
+The optional dracut command-line prompt is masked to prevent it from waiting
+for the controlling serial terminal held by the debug shell; `rd.cmdline=ask`
+is unavailable while that mask is present.
+
 ### Reusable VM artifacts
 
 The workflow's `image_registry.repository` also selects the namespace for
@@ -82,7 +103,7 @@ the corresponding `artifact-registry`, `artifact-publish`, and `artifact-tag` se
 | `image_registry.repository` | Empty | Shared registry namespace for immutable VM artifacts; an empty base namespace keeps builds local. Per-container image overrides do not select a VM artifact namespace. |
 | `image_registry.artifact_publish` | `false` | Enables publishing missing VM artifacts after successful builds and publishing verified local entries. The global value is inherited unless a task explicitly overrides it, including `false`. Without publication, builds can consume the shared cache and build missing artifacts locally. |
 | `image_registry.artifact_tag` | Empty | Bundle tag appended to each VM artifact's exact build-input tag. Inherits the global value; supports periods and the publisher's long-tag encoding. Requires a repository and `artifact_publish: false`. Empty selects the canonical input-addressed cache. |
-| `image_registry.vm_images` | Empty | Complete map of `host-blank`, `host-os`, `dpu-target`, `dpu-os`, `fabric`, and `bmc-arm64` to immutable OCI `repository@sha256:digest` references. Inherits the global map. The bundle configurator selects these only for the matching NICo source profile; the current six-disk catalog requires ARM64. An incomplete or unpinned selection is rejected. |
+| `image_registry.vm_images` | Empty | Complete catalog mapped to immutable OCI `repository@sha256:digest` references. ARM64 stock-RShim requires `host-blank`, `host-os`, `dpu-target`, `fabric`, and `bmc-arm64`. Repository mode additionally requires `dpu-os` and uses the host architecture's `bmc-arm64` or `bmc-amd64`. The selection must match `prepare-nico-dpf.dpf.bfb_mode`; incomplete, unpinned, or mismatched catalogs are rejected. Stock restore also verifies the BMC's RShim input hashes. |
 
 For example, enable publication to the selected NGC team:
 

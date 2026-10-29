@@ -70,6 +70,24 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if architecture != "amd64" && architecture != "arm64" {
 		return result, fmt.Errorf("VM build architecture must be amd64 or arm64")
 	}
+	if req.BFBMode == "" {
+		req.BFBMode = "auto"
+	}
+	if req.BFBMode == "auto" {
+		req.BFBMode = "repository"
+		if architecture == "arm64" {
+			req.BFBMode = "stock-rshim"
+		}
+	}
+	if req.BFBMode != "repository" && req.BFBMode != "stock-rshim" {
+		return result, fmt.Errorf("bfb_mode must be auto, repository or stock-rshim")
+	}
+	if req.BFBMode == "stock-rshim" && architecture != "arm64" {
+		return result, fmt.Errorf("stock-rshim image builds require ARM64")
+	}
+	if req.BFBMode == "stock-rshim" && req.ImageBuilder == "native" {
+		return result, fmt.Errorf("stock-rshim image builds require image_builder: packer; the native publisher supports repository mode")
+	}
 	if req.ImageBuilder == "native" && architecture == "amd64" && len(req.SharedDPUImages) == 0 {
 		return result, fmt.Errorf("native AMD64 builds require verified shared ARM64 DPU images")
 	}
@@ -86,6 +104,10 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	artifactCache := req.ArtifactCache != nil && *req.ArtifactCache
 	dir := filepath.Join(req.WorkingDirectory, "dpf/runtime")
 	result = vmtypes.ImageBuildResult{WorkingDirectory: req.WorkingDirectory, StateDirectory: filepath.Join(req.WorkingDirectory, "state"), StackPath: filepath.Join(dir, "source/examples/nico-local-dpf/vm.yaml"), DeploymentStackPath: filepath.Join(dir, "source/examples/nico-local-dpf/deploy-vm.yaml"), DPUImagePath: filepath.Join(dir, "inputs/dpu-image.vmi"), HostImagePath: filepath.Join(dir, "inputs/host-image.vmi")}
+	if req.BFBMode == "stock-rshim" {
+		result.DPUImagePath = ""
+	}
+	result.BFBMode = req.BFBMode
 	if danteexec.DefaultExecMode == "dry-run" {
 		return result, danteexec.RecordActionEvent("build native DPF VM images", map[string]any{"working_directory": req.WorkingDirectory, "registry": req.Registry, "container_builds": req.BuildSupportImages != nil && *req.BuildSupportImages, "local": c.local, "setup_daemon": req.SetupDaemon != nil && *req.SetupDaemon, "rebuild": req.Rebuild == nil || *req.Rebuild, "accelerator": req.Accelerator, "image_builder": req.ImageBuilder, "native_builder_image": req.NativeBuilderImage, "artifact_cache": artifactCache, "architecture": architecture, "shared_dpu_images": req.SharedDPUImages})
 	}
@@ -112,6 +134,10 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 		return result, err
 	}
 	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": "1.0.0", "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": req.Registry + "/boot-artifacts-x86_64:" + req.ImageTag, "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
+	config["bfb_mode"] = req.BFBMode
+	if req.DPUMemoryMiB != 0 {
+		config["dpu_memory_mib"] = req.DPUMemoryMiB
+	}
 	encoded, err := json.Marshal(config)
 	if err != nil {
 		return result, err

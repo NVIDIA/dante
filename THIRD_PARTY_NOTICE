@@ -202,6 +202,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause | https://proxy.golang.org/modernc.org/mathutil/@v/v1.7.1.zip (license texts below) | vmctl |
 | modernc.org/memory | v1.11.0 | BSD-3-Clause | https://proxy.golang.org/modernc.org/memory/@v/v1.11.0.zip (license texts below) | vmctl |
 | modernc.org/sqlite | v1.56.0 | BSD-3-Clause | https://proxy.golang.org/modernc.org/sqlite/@v/v1.56.0.zip (license texts below) | vmctl |
+| github.com/ulikunitz/xz | v0.5.15 | BSD-3-Clause | https://github.com/ulikunitz/xz/blob/v0.5.15/LICENSE | vmctl |
 
 ## npm dependencies included in production web bundles
 
@@ -357,8 +358,12 @@ retained with the imported snapshot so its license and source provenance remain
 intact when the example is refreshed.
 
 `src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 445 imported files. The source snapshot digest is
-`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
+paths and SHA-256 values of all 841 imported files. The source snapshot digest is
+`f2540f8a29a38bcaff18c9155a79f3636b803ab5f688e39639fac4c2b69369f5`.
+The runtime source revision is `159e079dc087ab78541b13618d1a87da34399bcf`; stock
+examples are pinned at `e2082505e0b3f7c0fd0ef25b20fe78807ccc4139`,
+with library inputs from `667a0cc4241b064aeab0cfc1347043fb890e157b`.
+
 Existing upstream headers are preserved, including source files that do not
 carry an SPDX header. Go source and module files are stored with a `.txt`
 suffix and restored to their original names when the snapshot is staged.
@@ -371,8 +376,6 @@ Apache-2.0 license.
 
 The following imported source files retain their `GPL-2.0-only` declarations:
 
-- `src/vm/devices/mlx5/guest/dma-driver/Makefile`
-- `src/vm/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c`
 - `src/dante/pkg/dsx/nico_vm/assets/reference/devices/mlx5/guest/dma-driver/Makefile`
 - `src/dante/pkg/dsx/nico_vm/assets/reference/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c`
 
@@ -381,7 +384,7 @@ The imported Makefiles have no copyright line; their upstream notices are
 preserved without adding an ownership attribution.
 
 The GNU General Public License version 2 text is already distributed in
-`LICENSES/GPL-2.0-or-later.txt`. These four files remain GPL-2.0-only;
+`LICENSES/GPL-2.0-or-later.txt`. These reference files remain GPL-2.0-only;
 the existing license file's name does not permit a later version for them.
 They are not relicensed under DANTE's Apache-2.0 license.
 
@@ -20886,6 +20889,44 @@ specific prior written permission.
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
 ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
 WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+````
+
+
+## xz decompression dependency for the imported VM runtime
+
+### github.com/ulikunitz/xz v0.5.15
+
+Source: https://github.com/ulikunitz/xz/tree/v0.5.15
+
+The following license text is preserved from the pinned module LICENSE file.
+
+````text
+Copyright (c) 2014-2022  Ulrich Kunitz
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* My name, Ulrich Kunitz, may not be used to endorse or promote products
+  derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
 DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
 FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
 DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR

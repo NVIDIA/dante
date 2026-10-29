@@ -152,9 +152,10 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 			setup := host.NewSetupManager(scope.Stdout, scope.Stderr)
 			setup.ArtifactCache = artifactcache.Config{Repository: scope.VMDConfig.ArtifactRegistry, Publish: scope.VMDConfig.ArtifactPublish, Tag: scope.VMDConfig.ArtifactTag}
 			setup.ArtifactKeychain = ociregistry.RequestKeychain{}
+			setup.Stdin = scope.Stdin
 			readiness := host.NewReadinessService()
 			return NewHostService(HostServiceConfig{
-				DependenciesResolved: setup.Dependencies,
+				DependenciesResolved: setup.DependenciesWithNativeDevices,
 				SetupResolved:        setup.Setup,
 				InspectResolved:      readiness.Inspect,
 			})

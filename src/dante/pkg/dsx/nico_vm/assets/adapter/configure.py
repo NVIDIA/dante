@@ -40,6 +40,23 @@ def configure_service_verifier(example):
     replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
 
 
+def configure_boot_verifier(example, bfb_mode):
+    """Require installation evidence from the selected provisioning path."""
+    if bfb_mode == "repository":
+        return
+    if bfb_mode != "stock-rshim":
+        raise ValueError("unsupported BFB verification mode: " + bfb_mode)
+    verifier = example / "verify-dpf.sh"
+    # The firmware-media helper writes this receipt only for repository images.
+    # Stock BFB installation is verified through its BMC and running guest.
+    replace_checked(verifier, '''  "$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
+    sudo test -s /var/lib/nico-local/dpf-firmware-media.sha256
+''', '')
+    replace_checked(verifier, 'agent_pods=$(dpu_kube get pods -n "$namespace"',
+                    'VM_BIN="$VM_BIN" bash "${DANTE_DPF_SOURCE:?}/stock/examples/nico-local/rshim/verify.sh" </dev/null\n\n'
+                    'agent_pods=$(dpu_kube get pods -n "$namespace"')
+
+
 def configure_external_fmds_verifier(example, adapter):
     """Adapt only a copied verifier to the NICo external-update metric contract."""
     replace_checked(example/"verify-dpf.sh", '''  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
@@ -230,7 +247,8 @@ def bind_artifact_cache(runtime, snapshot, config):
     # Keep package downloads across recipe changes. Generated artifacts and the
     # reusable CNI package belong to exact snapshot/configuration inputs.
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
-                 "dante/build-bmc.sh", "dante/dpu-cloud-init.sh", "examples/nico-local/build-bmc-mock.sh"]:
+                 "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
+                 "dante/dpu-cloud-init.sh", "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
     for shared in sorted((snapshot / "examples/nico-local").rglob("*")):
         if shared.is_file():
@@ -411,6 +429,17 @@ def prepare(runtime, snapshot, config):
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     native_spec = runtime / "native-doca-spec.json"
     native_spec.write_text(json.dumps(yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"]))
+    bfb_mode = config.get("bfb_mode") or "auto"
+    if bfb_mode == "auto":
+        bfb_mode = "stock-rshim" if arch == "aarch64" else "repository"
+    if bfb_mode not in ("stock-rshim", "repository") or (bfb_mode == "stock-rshim" and arch != "aarch64"):
+        raise ValueError("stock-rshim BFB provisioning requires a native ARM64 host")
+    if bfb_mode == "stock-rshim":
+        stock_helper = importlib.util.spec_from_file_location("stock_bfb", source/"dante/stock_bfb.py")
+        stock_module = importlib.util.module_from_spec(stock_helper)
+        stock_helper.loader.exec_module(stock_module)
+        stock_module.prepare(source, runtime, stack, dict(config, bfb_mode=bfb_mode), native_spec)
+        stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     registry, repository = config["registry"].split("/", 1)
     bfb_service = yaml.safe_load((lab/"k8s/dpf-bfb-registry-service.yaml").read_text())
     bfb_ports = [port["nodePort"] for port in bfb_service["spec"]["ports"] if port["name"] == "http"]
@@ -434,6 +463,7 @@ def prepare(runtime, snapshot, config):
         "DANTE_DPF_SCOUT":config["scout_binary_path"], "DANTE_DPF_NICO_SOURCE":config["source_path"],
         "DANTE_DPF_HOST_PXE_IMAGE":config["host_pxe_artifact_image"],
         "DANTE_DPF_CNI_INPUT":config["cni_artifacts_directory"],
+        "DANTE_DPF_BFB_MODE":bfb_mode,
         "DANTE_DPF_BFB_NODE_PORT":str(bfb_ports[0]),
         "VM_BIN":config["working_directory"]+"/bin/vm", "VM_STATE_DIR":config["working_directory"]+"/state",
         "KUBECTL_BIN":config["kubectl_path"], "KUBECONFIG":config["kubeconfig_path"],
@@ -553,6 +583,7 @@ def prepare(runtime, snapshot, config):
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
     configure_service_verifier(example)
+    configure_boot_verifier(example, bfb_mode)
     configure_external_fmds_verifier(example, source/"dante")
     configure_image_build_acceleration(source)
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")

@@ -21,7 +21,7 @@ func TestRouterControlOverflowRemainsLossless(t *testing.T) {
 	for i := range overflowMessages {
 		data := make([]byte, 4)
 		binary.BigEndian.PutUint32(data, uint32(i))
-		raw.rx = append(raw.rx, device.Message{From: "server", Data: data})
+		raw.rx = append(raw.rx, device.Message{From: "dpu", Data: data})
 	}
 	c := &statistics.Collection{}
 	router := NewRouter(raw)
@@ -43,7 +43,7 @@ func TestRouterControlOverflowRemainsLossless(t *testing.T) {
 func TestRouterStatisticsCountsPacketOverflowDrops(t *testing.T) {
 	raw := &peers{}
 	for range overflowMessages {
-		raw.rx = append(raw.rx, device.Message{From: "server", Data: encode(0, make([]byte, 60))})
+		raw.rx = append(raw.rx, device.Message{From: "dpu", Data: encode(0, make([]byte, 60))})
 	}
 	c := &statistics.Collection{}
 	router := NewRouter(raw)
@@ -67,9 +67,9 @@ func TestRouterStatisticsCountsPacketOverflowDrops(t *testing.T) {
 }
 
 func TestFunctionStatisticsCountsOverflowDrops(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "server", Port: "server"}}}
+	raw := &peers{members: []device.PeerInfo{{ID: "dpu", Port: "dpu"}}}
 	for range overflowMessages {
-		raw.rx = append(raw.rx, device.Message{From: "server", Data: encode(1, make([]byte, 60))})
+		raw.rx = append(raw.rx, device.Message{From: "dpu", Data: encode(1, make([]byte, 60))})
 	}
 	c := &statistics.Collection{}
 	f := NewFunctions(raw)

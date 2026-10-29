@@ -20,6 +20,8 @@ tasks:
     builder_name: dante-dsx-bundle
     reuse_builder: true
   build-nico-vm-images:
+    # The consolidated native publisher retains its repository-image profile.
+    bfb_mode: repository
     working_directory: /var/tmp/dante-dsx-bundle/vms
     source_path: /var/tmp/dante-dsx-bundle/source
     vm_binary_path: /var/tmp/dante-dsx-bundle/bin/vm
