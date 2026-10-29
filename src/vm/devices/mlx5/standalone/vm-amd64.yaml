@@ -5,7 +5,7 @@ version: "0.5"
 name: mlx5-standalone
 devices:
   nic:
-    build: ../cmd/mlx5-device
+    build: ../cmd/mlx5-direct
 vms:
   mlx5-host:
     image: library/ubuntu-26.04-amd64:latest
@@ -36,6 +36,3 @@ vms:
       nic-client:
         source: nic
         port: dpu
-      nic-server:
-        source: nic
-        port: server

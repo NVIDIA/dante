@@ -4,6 +4,7 @@
 package host
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	toolmodule "github.com/nvidia/dante/src/vm/internal/clients/module"
 	toolpasst "github.com/nvidia/dante/src/vm/internal/clients/passt"
 	"github.com/nvidia/dante/src/vm/internal/clients/qemu/native"
+	toolrpm "github.com/nvidia/dante/src/vm/internal/clients/rpm"
 	tooludev "github.com/nvidia/dante/src/vm/internal/clients/udev"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/gotoolchain"
@@ -34,10 +36,10 @@ import (
 
 var RuntimePackages = []string{
 	"qemu-system-x86", "qemu-system-arm", "qemu-efi-aarch64", "qemu-utils", "ipxe-qemu", "iproute2", "openssh-client",
-	"acl", "util-linux", "wireguard-tools", "apparmor", "packer", "passt",
+	"acl", "util-linux", "wireguard-tools", "apparmor", "packer", "build-essential", "curl", "xz-utils",
 }
 
-var nativeQEMUPackages = []string{"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv", "libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "curl", "xz-utils", "ripgrep"}
+var nativeQEMUPackages = []string{"build-essential", "bzip2", "meson", "ninja-build", "pkg-config", "python3-venv", "python3-tomli", "libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "curl", "xz-utils"}
 
 var BuildPackages = []string{"xorriso", "qemu-user-binfmt", "gcc-aarch64-linux-gnu"}
 
@@ -49,16 +51,19 @@ const (
 	appArmorRestrictionPath = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
 	deviceACLRulePathFormat = "/etc/udev/rules.d/99-vm-device-acl-%d.rules"
 	legacyACLRulePathFormat = "/etc/udev/rules.d/70-vm-uaccess-%d.rules"
+	modulesLoadPath         = "/etc/modules-load.d/vmctl.conf"
 )
 
 type SetupOptions struct {
 	Apply         bool
 	Development   bool
 	SkipDeps      bool
+	BuildTools    bool
 	NativeDevices bool
 	// DeviceBuilds installs the managed Go toolchain and a C compiler for
 	// 'vm devices build' and stack build declarations.
 	DeviceBuilds bool
+	AcceptAll    bool
 	UserID       int
 }
 
@@ -70,8 +75,11 @@ type SetupManager struct {
 	InstallGo        func(context.Context) error
 	Stdout           io.Writer
 	Stderr           io.Writer
+	Stdin            io.Reader
 	Apt              toolapt.Client
 	AptRepository    toolaptrepository.Client
+	DNF              toolrpm.Client
+	YUM              toolrpm.Client
 	AppArmor         toolapparmor.Client
 	Udev             tooludev.Client
 	Modules          toolmodule.Client
@@ -120,7 +128,9 @@ var (
 func NewSetupManager(stdout, stderr io.Writer) *SetupManager {
 	return &SetupManager{
 		Stdout: stdout, Stderr: stderr,
-		Apt: toolapt.NewLive(stdout, stderr), AptRepository: toolaptrepository.NewLive(""),
+		Stdin: os.Stdin,
+		Apt:   toolapt.NewLive(stdout, stderr), AptRepository: toolaptrepository.NewLive(""),
+		DNF: toolrpm.NewLive("dnf", stdout, stderr), YUM: toolrpm.NewLive("yum", stdout, stderr),
 		AppArmor: toolapparmor.NewLive(stdout, stderr),
 		Udev:     tooludev.NewLive(stdout, stderr), Modules: toolmodule.NewLive(stdout, stderr),
 		ACL:  toolacl.NewLive(stdout, stderr),
@@ -131,72 +141,89 @@ func NewSetupManager(stdout, stderr io.Writer) *SetupManager {
 }
 
 func (m *SetupManager) Dependencies(ctx context.Context, install, buildTools bool) error {
+	return m.DependenciesWithNativeDevices(ctx, install, buildTools, false, false)
+}
+
+func (m *SetupManager) DependenciesWithNativeDevices(ctx context.Context, install, buildTools, nativeDevices, acceptAll bool) error {
 	if err := m.validatePlatform(); err != nil {
 		return err
 	}
-	repository, err := m.packerRepository()
+	manager, err := m.packageManager()
 	if err != nil {
 		return err
 	}
-	packages := runtimePackagesForSuite(repository.Suite)
-	if err := m.write("Package manager: apt-get\nRequired packages: %s\n", strings.Join(packages, " ")); err != nil {
+	packages := manager.runtimePackages()
+	if err := m.write("Package manager: %s\nRequired packages: %s\n", manager.name, strings.Join(packages, " ")); err != nil {
 		return err
 	}
-	if err := m.write("Required package repository: %s (%s)\n", repository.Name, repository.URI); err != nil {
+	if err := m.write("Required package repository: %s (%s)\n", manager.repositoryName(), manager.repository()); err != nil {
 		return err
 	}
-	if repository.Suite == "jammy" {
-		if err := m.write("Passt: build pinned source release (Ubuntu 22.04 has no package)\n"); err != nil {
+	if err := m.write("Passt: pinned source release %s (reuse an installed executable when present)\n", toolpasst.Version); err != nil {
+		return err
+	}
+	if buildTools {
+		packages = append(packages, manager.buildPackages()...)
+		if err := m.write("Image-build packages: %s\n", strings.Join(manager.buildPackages(), " ")); err != nil {
 			return err
 		}
 	}
-	if buildTools {
-		packages = append(packages, BuildPackages...)
-		if err := m.write("Image-build packages: %s\n", strings.Join(BuildPackages, " ")); err != nil {
+	if nativeDevices {
+		nativePackages := manager.nativePackages()
+		packages = append(packages, nativePackages...)
+		if err := m.write("Native QEMU: %s (build %s)\n", m.target(nativeqemu.Root), native.BuildID()); err != nil {
+			return err
+		}
+		if err := m.write("Native QEMU build dependencies: %s\n", strings.Join(nativePackages, " ")); err != nil {
 			return err
 		}
 	}
 	if !install {
-		return m.write("No changes made. Run `sudo vm host deps --install` to install required packages.\n")
+		command := "sudo vm host deps --install"
+		if buildTools {
+			command += " --build-tools"
+		}
+		if nativeDevices {
+			command += " --native-devices"
+		}
+		return m.write("No changes made. Run `%s` to install required packages.\n", command)
 	}
 	if m.effectiveUID() != 0 {
 		return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "host dependency installation requires root", Hint: "retry with 'sudo vm host deps --install'"}
 	}
-	if err := m.configurePackerRepository(ctx, repository); err != nil {
+	if nativeDevices && manager.rpm != nil {
+		if err := m.confirmCRB(ctx, manager.rpm, acceptAll); err != nil {
+			return err
+		}
+	}
+	if err := manager.configureRepository(ctx, m); err != nil {
 		return err
 	}
-	apt := m.apt()
-	if err := m.handleAptDependencyError(apt.Update(ctx), aptUpdateOperation); err != nil {
+	if err := manager.update(ctx, m); err != nil {
 		return err
 	}
-	if err := m.handleAptDependencyError(apt.Install(ctx, packages), aptInstallOperation); err != nil {
+	if err := manager.install(ctx, m, packages); err != nil {
 		return err
 	}
-	if repository.Suite == "jammy" {
-		install := m.InstallPasst
+	installPasst := m.InstallPasst
+	if installPasst == nil {
+		installer := toolpasst.Installer{Root: m.Root, Stdout: m.Stdout, Stderr: m.Stderr}
+		installPasst = installer.Install
+	}
+	if err := action.Do(ctx, "install passt source release", func() error { return installPasst(ctx) }); err != nil {
+		return err
+	}
+	if nativeDevices {
+		install := m.InstallNative
 		if install == nil {
-			installer := toolpasst.Installer{Root: m.Root, Stdout: m.Stdout, Stderr: m.Stderr}
+			installer := nativeqemu.Installer{Root: m.target(nativeqemu.Root), Builder: native.Builder{Stdout: m.Stdout, Stderr: m.Stderr}}
 			install = installer.Install
 		}
-		if err := action.Do(ctx, "install passt source release", func() error { return install(ctx) }); err != nil {
+		if err := action.Do(ctx, "install native QEMU frontend", func() error { return install(ctx) }); err != nil {
 			return err
 		}
 	}
 	return m.write("Required host dependencies installed.\n")
-}
-
-func runtimePackagesForSuite(suite string) []string {
-	packages := make([]string, 0, len(RuntimePackages)+3)
-	for _, name := range RuntimePackages {
-		if suite == "jammy" && name == "passt" {
-			continue
-		}
-		packages = append(packages, name)
-	}
-	if suite == "jammy" {
-		packages = append(packages, "build-essential", "curl", "xz-utils")
-	}
-	return packages
 }
 
 func (m *SetupManager) packerRepository() (toolaptrepository.Repository, error) {
@@ -368,6 +395,14 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 	if err := validate(); err != nil {
 		return err
 	}
+	var packageManager hostPackageManager
+	if !options.SkipDeps {
+		var err error
+		packageManager, err = m.packageManager()
+		if err != nil {
+			return err
+		}
+	}
 	executable, err := m.executable()
 	if err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "current vm executable could not be located", Fields: []diagnostic.Field{{Label: "stage", Value: "locate executable"}}, Cause: err}
@@ -390,21 +425,28 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 	if err := m.write("Mode: %s\nExecutable attachment: %s\nDevice ACL user: %d\n", mode, attachment, uid); err != nil {
 		return err
 	}
+	if options.Apply && options.NativeDevices && !options.SkipDeps && packageManager.rpm != nil {
+		if err := m.confirmCRB(ctx, packageManager.rpm, options.AcceptAll); err != nil {
+			return err
+		}
+	}
 	if !options.SkipDeps {
-		repository, err := m.packerRepository()
-		if err != nil {
+		if err := m.write("Package manager: %s\n", packageManager.name); err != nil {
 			return err
 		}
-		if err := m.write("Dependencies: %s\n", strings.Join(runtimePackagesForSuite(repository.Suite), " ")); err != nil {
+		if err := m.write("Dependencies: %s\n", strings.Join(packageManager.runtimePackages(), " ")); err != nil {
 			return err
 		}
-		if repository.Suite == "jammy" {
-			if err := m.write("Passt: build pinned source release (Ubuntu 22.04 has no package)\n"); err != nil {
+		if err := m.write("Passt: pinned source release %s (reuse an installed executable when present)\n", toolpasst.Version); err != nil {
+			return err
+		}
+		if err := m.write("Required package repository: %s (%s)\n", packageManager.repositoryName(), packageManager.repository()); err != nil {
+			return err
+		}
+		if options.BuildTools {
+			if err := m.write("Image-build packages: %s\n", strings.Join(packageManager.buildPackages(), " ")); err != nil {
 				return err
 			}
-		}
-		if err := m.write("Required package repository: %s (%s)\n", repository.Name, repository.URI); err != nil {
-			return err
 		}
 	}
 	if options.NativeDevices {
@@ -412,7 +454,7 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 			return err
 		}
 		if !options.SkipDeps {
-			if err := m.write("Native QEMU build dependencies: %s\n", strings.Join(nativeQEMUPackages, " ")); err != nil {
+			if err := m.write("Native QEMU build dependencies: %s\n", strings.Join(packageManager.nativePackages(), " ")); err != nil {
 				return err
 			}
 		}
@@ -422,7 +464,7 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 			return err
 		}
 		if !options.SkipDeps {
-			if err := m.write("Device build dependencies: %s\n", strings.Join(deviceBuildPackages, " ")); err != nil {
+			if err := m.write("Device build dependencies: %s\n", strings.Join(packageManager.deviceBuildPackages(), " ")); err != nil {
 				return err
 			}
 		}
@@ -442,19 +484,22 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 		if options.DeviceBuilds {
 			command += " --device-builds"
 		}
+		if options.BuildTools {
+			command += " --build-tools"
+		}
 		return m.write("No changes made. Re-run with `%s` after reviewing this plan.\n", command)
 	}
 	if m.effectiveUID() != 0 {
 		return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "host setup requires root", Hint: "retry with 'sudo vm host setup --apply'"}
 	}
 	if !options.SkipDeps {
-		if err := m.Dependencies(ctx, true, false); err != nil {
+		if err := m.Dependencies(ctx, true, options.BuildTools); err != nil {
 			return err
 		}
 	}
 	if options.NativeDevices {
 		if !options.SkipDeps {
-			if err := m.handleAptDependencyError(m.apt().Install(ctx, nativeQEMUPackages), aptInstallOperation); err != nil {
+			if err := packageManager.install(ctx, m, packageManager.nativePackages()); err != nil {
 				return err
 			}
 		}
@@ -469,7 +514,7 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 	}
 	if options.DeviceBuilds {
 		if !options.SkipDeps {
-			if err := m.handleAptDependencyError(m.apt().Install(ctx, deviceBuildPackages), aptInstallOperation); err != nil {
+			if err := packageManager.install(ctx, m, packageManager.deviceBuildPackages()); err != nil {
 				return err
 			}
 		}
@@ -609,6 +654,11 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 	if err := m.removeFile(ctx, "remove obsolete udev device ACL rule", legacyRulePath); err != nil {
 		return hostPathError("obsolete device ACL rule could not be removed", legacyRulePath, err)
 	}
+	// Loading the module only for this boot leaves a static device without the
+	// user's ACL after reboot. Load it at boot so udev applies the rule again.
+	if err := m.installFile(ctx, "install boot module configuration", modulesLoadPath, []byte("# Managed by vm host setup.\nvhost_vsock\n"), 0o644); err != nil {
+		return hostPathError("boot module configuration could not be installed", modulesLoadPath, err)
+	}
 	udev := m.udev()
 	if err := udev.ReloadRules(ctx); err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "udev rules could not be reloaded", Fields: []diagnostic.Field{{Label: "stage", Value: "reload device rules"}}, Hint: "inspect udev and retry", Cause: err}
@@ -720,35 +770,52 @@ func (m *SetupManager) Setup(ctx context.Context, options SetupOptions) error {
 	return m.write("Host setup complete. Run `vm doctor` as the invoking user to verify readiness.\n")
 }
 
+func (m *SetupManager) confirmCRB(ctx context.Context, client toolrpm.Client, acceptAll bool) error {
+	repositories, ok := client.(toolrpm.RepositoryClient)
+	if !ok {
+		return nil
+	}
+	present, enabled, err := repositories.CRBStatus(ctx)
+	if err != nil {
+		return handleRPMDependencyError("dnf", "inspect CRB repository", err)
+	}
+	if !present || enabled {
+		return nil
+	}
+	if err := m.write("Rocky Linux's CRB repository is disabled.\nEnabling it changes the host's DNF repository configuration and allows future package installs and updates to use packages from CRB.\n"); err != nil {
+		return err
+	}
+	if !acceptAll {
+		if err := m.write("Enable CRB now? [y/N] "); err != nil {
+			return err
+		}
+		input := m.Stdin
+		if input == nil {
+			input = os.Stdin
+		}
+		answer, readErr := bufio.NewReader(input).ReadString('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "CRB confirmation could not be read", Fields: []diagnostic.Field{{Label: "stream", Value: "standard input"}}, Cause: readErr}
+		}
+		if !strings.EqualFold(strings.TrimSpace(answer), "y") && !strings.EqualFold(strings.TrimSpace(answer), "yes") {
+			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "CRB repository enablement was declined", Hint: "enable CRB manually or rerun with '--accept-all' to continue"}
+		}
+	}
+	if err := client.Install(ctx, []string{"dnf-plugins-core"}); err != nil {
+		return handleRPMDependencyError("dnf", "install repository management tools", err)
+	}
+	if err := repositories.EnableCRB(ctx); err != nil {
+		return handleRPMDependencyError("dnf", "enable CRB repository", err)
+	}
+	return m.write("CRB repository enabled.\n")
+}
+
 func (m *SetupManager) validatePlatform() error {
 	if err := m.validateHostPlatform(); err != nil {
 		return err
 	}
-	apt := m.apt()
-	available, err := apt.Available()
-	if err != nil {
-		if diagnostic.IsPrimary(err, toolapt.ErrOperationNotSupported) {
-			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "this host OS isn't supported", Fields: []diagnostic.Field{{Label: "expected executable", Value: "apt-get"}, {Label: "stage", Value: "locate apt-get"}}, Cause: err}
-		}
-		if diagnostic.IsPrimary(err, toolapt.ErrResourceExhausted) {
-			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "the host is temporarily out of resources", Fields: []diagnostic.Field{{Label: "stage", Value: "locate apt-get"}}, Cause: err}
-		}
-		if diagnostic.IsPrimary(err, toolapt.ErrLocalResource) {
-			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "a local host resource failed", Fields: []diagnostic.Field{{Label: "stage", Value: "locate apt-get"}}, Cause: err}
-		}
-		if diagnostic.IsPrimary(err, toolapt.ErrFailure) {
-			return &diagnostic.Error{
-				Code: diagnostic.CodeInternal, Summary: "this is a VM bug",
-				Fields: []diagnostic.Field{{Label: "stage", Value: "locate apt-get"}, {Label: "system error", Value: err.Error()}},
-				Hint:   "send this error and debug output to the VM developers", Cause: err, CauseSensitive: true,
-			}
-		}
-		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "host package manager availability could not be checked", Fields: []diagnostic.Field{{Label: "expected executable", Value: "apt-get"}}, Cause: err}
-	}
-	if !available {
-		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "this host OS isn't supported", Fields: []diagnostic.Field{{Label: "expected executable", Value: "apt-get"}, {Label: "stage", Value: "locate apt-get"}}}
-	}
-	return nil
+	_, err := m.packageManager()
+	return err
 }
 
 func (m *SetupManager) validateHostPlatform() error {
@@ -799,7 +866,10 @@ func (m *SetupManager) writeSetupPolicies(profilePath string, appArmorABI4Availa
 			return err
 		}
 	}
-	return m.write("Device rule: "+deviceACLRulePathFormat+"\n", uid)
+	if err := m.write("Device rule: "+deviceACLRulePathFormat+"\n", uid); err != nil {
+		return err
+	}
+	return m.write("Boot module configuration: %s (vhost_vsock)\n", modulesLoadPath)
 }
 
 func (m *SetupManager) warn(summary string, err error) {

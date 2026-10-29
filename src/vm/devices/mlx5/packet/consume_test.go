@@ -12,7 +12,7 @@ import (
 type consumingWirePeer struct{ data []byte }
 
 func (*consumingWirePeer) List() []device.PeerInfo {
-	return []device.PeerInfo{{ID: "server", Port: "server", Connected: true}}
+	return []device.PeerInfo{{ID: "dpu", Port: "dpu", Connected: true}}
 }
 func (*consumingWirePeer) TrySend(device.PeerID, []byte) device.SendResult {
 	panic("consuming path fell back to copying")
@@ -27,7 +27,7 @@ func (p *consumingWirePeer) TryReceive() (device.Message, bool) {
 	}
 	data := p.data
 	p.data = nil
-	return device.Message{From: "server", Data: data}, true
+	return device.Message{From: "dpu", Data: data}, true
 }
 
 func TestClientConsumePreservesFramingAndTransfersBacking(t *testing.T) {

@@ -85,8 +85,8 @@ func TestLinkDownDiscardsFunctionPackets(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			m, _, _ := packetFixture(t)
-			host := &hostFunctionPeers{id: "host", role: "server", connected: true, capacity: 128}
-			remote := &hostFunctionPeers{id: "remote", role: "server", connected: true, capacity: 128}
+			host := &hostFunctionPeers{id: "host", role: "dpu", connected: true, capacity: 128}
+			remote := &hostFunctionPeers{id: "remote", role: "dpu", connected: true, capacity: 128}
 			host.remote, remote.remote = remote, host
 			var stats statistics.Collection
 			functions := packet.NewFunctions(host)

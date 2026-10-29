@@ -14,6 +14,8 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
 	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/domain"
 	vmimage "github.com/nvidia/dante/src/vm/internal/image"
 	"github.com/nvidia/dante/src/vm/internal/ociregistry"
 )
@@ -161,6 +163,22 @@ func (c Config) Validate() error {
 			return fmt.Errorf("VM %q env: %w", name, err)
 		}
 		seenNetworks := make(map[string]bool, len(vm.NICs))
+		maxNICSlots := domain.DefaultMaxNICSlots
+		if vm.MaxNICSlots != nil {
+			maxNICSlots = *vm.MaxNICSlots
+		}
+		if maxNICSlots < 1 || maxNICSlots > domain.MaximumMaxNICSlots || maxNICSlots < len(vm.NICs) {
+			return &diagnostic.Error{
+				Code: diagnostic.CodeInvalidInput, Summary: "managed NIC slot capacity is invalid",
+				Fields: []diagnostic.Field{
+					{Label: "stack", Value: c.Name},
+					{Label: "machine", Value: name},
+					{Label: "configured max NIC slots", Value: fmt.Sprint(maxNICSlots)},
+					{Label: "declared managed NICs", Value: fmt.Sprint(len(vm.NICs))},
+					{Label: "supported range", Value: fmt.Sprintf("1 through %d, and at least the declared NIC count", domain.MaximumMaxNICSlots)},
+				},
+			}
+		}
 		seenMACs := make(map[string]bool, len(vm.NICs))
 		for _, nic := range vm.NICs {
 			if nic.Network == "" {

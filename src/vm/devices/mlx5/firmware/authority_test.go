@@ -60,7 +60,7 @@ func (p *testPeer) TryReceive() (device.Message, bool) {
 	}
 }
 func testNetwork() map[device.PeerID]*testPeer {
-	return testNetworkWithRoster("host", "dpu", "server")
+	return testNetworkWithRoster("host", "dpu-b", "dpu")
 }
 
 // testNetworkWithRoster builds a network with an arbitrary peer set, so tests
@@ -105,7 +105,7 @@ func waitResponse(t *testing.T, p *testPeer) control.Response {
 func send(t *testing.T, p *testPeer, r control.Request) {
 	t.Helper()
 	b := r.Encode()
-	if p.TrySend("server", b[:]) != device.SendQueued {
+	if p.TrySend("dpu", b[:]) != device.SendQueued {
 		t.Fatal("request not queued")
 	}
 }
@@ -113,61 +113,61 @@ func send(t *testing.T, p *testPeer, r control.Request) {
 func TestAuthorityOwnsStateWithoutGuestAndSurvivesReattachment(t *testing.T) {
 	n := testNetwork()
 	directory := testfs.New(t)
-	a := startTestAuthority(t, directory, packet.NewRouter(n["server"]))
+	a := startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
 	t.Cleanup(func() {
 		if err := a.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	until(t, func() bool { return a.Read(State, 8) == 1 })
+	until(t, func() bool { return a.current.Load() != nil })
 	send(t, n["host"], control.Request{Operation: control.SetMode, ID: 1, Generation: 1, Mode: control.TrustedHost})
 	if r := waitResponse(t, n["host"]); r.Status != control.Denied {
 		t.Fatalf("host escalated: %+v", r)
 	}
-	n["server"].full.Store(true)
-	send(t, n["dpu"], control.Request{Operation: control.SetMode, ID: 2, Generation: 1, Mode: control.TrustedHost})
-	until(t, func() bool { return a.Read(Generation, 8) == 2 })
+	n["dpu"].full.Store(true)
+	send(t, n["dpu-b"], control.Request{Operation: control.SetMode, ID: 2, Generation: 1, Mode: control.TrustedHost})
+	until(t, func() bool { return generation(a) == 2 })
 	time.Sleep(20 * time.Millisecond)
-	if a.Read(Generation, 8) != 2 {
+	if generation(a) != 2 {
 		t.Fatal("backpressure repeated mutation")
 	}
-	n["server"].full.Store(false)
-	n["server"].notify()
-	if r := waitResponse(t, n["dpu"]); r.Status != control.OK {
+	n["dpu"].full.Store(false)
+	n["dpu"].notify()
+	if r := waitResponse(t, n["dpu-b"]); r.Status != control.OK {
 		t.Fatalf("DPU update: %+v", r)
 	}
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
 	// A fresh device process with no OS-local database restores the same state.
-	a = startTestAuthority(t, directory, packet.NewRouter(n["server"]))
-	until(t, func() bool { return a.Read(State, 8) == 1 })
+	a = startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
+	until(t, func() bool { return a.current.Load() != nil })
 	send(t, n["host"], control.Request{Operation: control.QueryMode, ID: 3})
 	if r := waitResponse(t, n["host"]); r.Mode != control.TrustedHost || r.Generation != 2 {
 		t.Fatalf("state lost: %+v", r)
 	}
-	if a.Read(Generation, 8) != 2 || a.Read(Mode, 8) != uint64(control.TrustedHost) {
+	if generation(a) != 2 || uint64(a.current.Load().Mode) != uint64(control.TrustedHost) {
 		t.Fatal("OS snapshot differs")
 	}
 }
 
 // TestAuthorityAnswersTheDPUsSecondPhysicalPort reproduces a bug found live:
 // the second physical port ("dpu-b") is the same embedded management domain
-// as "dpu", just a different PCI function on the same board, but the
-// authority's caller-role lookup only recognized "host" and "dpu". A request
+// as "dpu-b", just a different PCI function on the same board, but the
+// authority's caller-role lookup only recognized "host" and "dpu-b". A request
 // from any other authenticated peer silently matched no role and was
 // dropped without a reply, which on real hardware surfaced as mlxprivhost's
 // "ICMD ICM not available" after its own request timed out — the peer
 // connection itself was healthy throughout.
 func TestAuthorityAnswersTheDPUsSecondPhysicalPort(t *testing.T) {
-	n := testNetworkWithRoster("host", "dpu", "dpu-b", "server")
-	a := startTestAuthority(t, testfs.New(t), packet.NewRouter(n["server"]))
+	n := testNetworkWithRoster("host", "dpu-b", "dpu-b", "dpu")
+	a := startTestAuthority(t, testfs.New(t), packet.NewRouter(n["dpu"]))
 	t.Cleanup(func() {
 		if err := a.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	until(t, func() bool { return a.Read(State, 8) == 1 })
+	until(t, func() bool { return a.current.Load() != nil })
 	send(t, n["dpu-b"], control.Request{Operation: control.SetMode, ID: 1, Generation: 1, Mode: control.TrustedHost})
 	if r := waitResponse(t, n["dpu-b"]); r.Status != control.OK {
 		t.Fatalf("dpu-b's request must be answered like dpu's: %+v", r)
@@ -177,9 +177,9 @@ func TestAuthorityAnswersTheDPUsSecondPhysicalPort(t *testing.T) {
 func TestAuthorityRejectsRepeatedStartAndLostState(t *testing.T) {
 	n := testNetwork()
 	directory := testfs.New(t)
-	a := startTestAuthority(t, directory, packet.NewRouter(n["server"]))
-	until(t, func() bool { return a.Read(State, 8) == 1 })
-	if err := a.Start(directory, packet.NewRouter(n["server"])); err == nil {
+	a := startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
+	until(t, func() bool { return a.current.Load() != nil })
+	if err := a.Start(directory, packet.NewRouter(n["dpu"])); err == nil {
 		t.Fatal("authority started twice")
 	}
 	if err := a.Close(); err != nil {
@@ -188,8 +188,15 @@ func TestAuthorityRejectsRepeatedStartAndLostState(t *testing.T) {
 	if err := directory.Remove(control.StateFile); err != nil {
 		t.Fatal(err)
 	}
-	a = startTestAuthority(t, directory, packet.NewRouter(n["server"]))
-	until(t, func() bool { return a.Read(State, 8) == 2 })
+	a = startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
+	until(t, func() bool {
+		select {
+		case <-a.done:
+			return true
+		default:
+			return false
+		}
+	})
 	if err := a.Close(); err == nil {
 		t.Fatal("lost state silently initialized")
 	}
@@ -201,7 +208,7 @@ func TestConfigurationClientWaitsForAuthorityAndActivatesOnce(t *testing.T) {
 	if _, ready := c.Poll(); ready {
 		t.Fatal("invented configuration")
 	}
-	a := startTestAuthority(t, testfs.New(t), packet.NewRouter(n["server"]))
+	a := startTestAuthority(t, testfs.New(t), packet.NewRouter(n["dpu"]))
 	defer func() {
 		if err := a.Close(); err != nil {
 			t.Error(err)
@@ -227,9 +234,9 @@ func TestImportedStateCannotFallBackAfterDatabaseLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := testNetwork()
-	a := startTestAuthority(t, directory, packet.NewRouter(n["server"]))
-	until(t, func() bool { return a.Read(State, 8) == 1 })
-	if a.Read(Generation, 8) != 1 || a.Read(Mode, 8) != uint64(control.TrustedHost) {
+	a := startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
+	until(t, func() bool { return a.current.Load() != nil })
+	if generation(a) != 1 || uint64(a.current.Load().Mode) != uint64(control.TrustedHost) {
 		t.Fatal("imported mode replaced")
 	}
 	if err := a.Close(); err != nil {
@@ -238,8 +245,15 @@ func TestImportedStateCannotFallBackAfterDatabaseLoss(t *testing.T) {
 	if err := path.Remove(control.StateFile); err != nil {
 		t.Fatal(err)
 	}
-	a = startTestAuthority(t, directory, packet.NewRouter(n["server"]))
-	until(t, func() bool { return a.Read(State, 8) == 2 })
+	a = startTestAuthority(t, directory, packet.NewRouter(n["dpu"]))
+	until(t, func() bool {
+		select {
+		case <-a.done:
+			return true
+		default:
+			return false
+		}
+	})
 	if err := a.Close(); err == nil {
 		t.Fatal("lost imported state was reinitialized")
 	}
@@ -292,7 +306,7 @@ func (p *testPeer) notify() {
 
 func TestNativePrivilegeTracksCommittedModeWithoutReset(t *testing.T) {
 	network := testNetwork()
-	authority := startTestAuthority(t, testfs.New(t), packet.NewRouter(network["server"]))
+	authority := startTestAuthority(t, testfs.New(t), packet.NewRouter(network["dpu"]))
 	defer func() {
 		if err := authority.Close(); err != nil {
 			t.Error(err)
@@ -303,14 +317,14 @@ func TestNativePrivilegeTracksCommittedModeWithoutReset(t *testing.T) {
 	if client.Trusted() {
 		t.Fatal("factory mode granted native host privileges")
 	}
-	send(t, network["dpu"], control.Request{Operation: control.SetMode, ID: 10, Generation: 1, Mode: control.TrustedHost})
-	if r := waitResponse(t, network["dpu"]); r.Status != control.OK {
+	send(t, network["dpu-b"], control.Request{Operation: control.SetMode, ID: 10, Generation: 1, Mode: control.TrustedHost})
+	if r := waitResponse(t, network["dpu-b"]); r.Status != control.OK {
 		t.Fatalf("grant: %+v", r)
 	}
 	until(t, client.Trusted)
 	old := *client.current
-	send(t, network["dpu"], control.Request{Operation: control.SetMode, ID: 11, Generation: 2, Mode: control.ZeroTrust})
-	if r := waitResponse(t, network["dpu"]); r.Status != control.OK {
+	send(t, network["dpu-b"], control.Request{Operation: control.SetMode, ID: 11, Generation: 2, Mode: control.ZeroTrust})
+	if r := waitResponse(t, network["dpu-b"]); r.Status != control.OK {
 		t.Fatalf("revoke: %+v", r)
 	}
 	until(t, func() bool { return !client.Trusted() })
@@ -318,21 +332,28 @@ func TestNativePrivilegeTracksCommittedModeWithoutReset(t *testing.T) {
 	stale := client.request
 	stale.reply = true
 	stale.config = old
-	network["host"].incoming <- device.Message{From: "server", Data: stale.encode()}
-	stale.config.Generation = 4
 	network["host"].incoming <- device.Message{From: "dpu", Data: stale.encode()}
+	stale.config.Generation = 4
+	network["host"].incoming <- device.Message{From: "dpu-b", Data: stale.encode()}
 	if client.Trusted() {
 		t.Fatal("stale or unauthenticated update restored privilege")
 	}
-	send(t, network["dpu"], control.Request{Operation: control.SetMode, ID: 12, Generation: 3, Mode: control.TrustedHost})
-	if r := waitResponse(t, network["dpu"]); r.Status != control.OK {
+	send(t, network["dpu-b"], control.Request{Operation: control.SetMode, ID: 12, Generation: 3, Mode: control.TrustedHost})
+	if r := waitResponse(t, network["dpu-b"]); r.Status != control.OK {
 		t.Fatalf("grant: %+v", r)
 	}
 	until(t, client.Trusted)
-	network["server"].offline.Store(true)
+	network["dpu"].offline.Store(true)
 	if client.Trusted() {
 		t.Fatal("disconnected authority retained native host privilege")
 	}
-	network["server"].offline.Store(false)
+	network["dpu"].offline.Store(false)
 	until(t, client.Trusted)
+}
+
+func generation(a *Authority) uint64 {
+	if c := a.current.Load(); c != nil {
+		return c.Generation
+	}
+	return 0
 }

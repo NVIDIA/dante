@@ -13,7 +13,8 @@ nico_local_select_host_platform
 export GOFLAGS=-buildvcs=false
 export NICO_LOCAL_INSTALLER_MEDIA="$runtime/bin/installer-media"
 cd "$source_root"
-for name in dpu host; do test -s "$runtime/inputs/$name-image.vmi"; done
+test -s "$runtime/inputs/host-image.vmi"
+if [[ ${DANTE_DPF_BFB_MODE:-repository} != stock-rshim ]]; then test -s "$runtime/inputs/dpu-image.vmi"; fi
 bash "$example/src/dpu-hardware-chart/tools/publish.sh" "oci://$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY" --plain-http
 for binary in bmc-proxy dhcp-relay registry-proxy installer-media; do
   dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$runtime/bin/$binary" "$example/src/$binary"
@@ -34,7 +35,12 @@ if [[ $NICO_LOCAL_IMAGE_ARCH == amd64 ]]; then
   trap - EXIT
 fi
 "$lab/build-pxe-artifacts.sh"
-"$lab/publish-dpu-image.sh" "$runtime/inputs/dpu-image.vmi" "$runtime/inputs/host-image.vmi"
+if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then
+  bfb=$(python3 "$source_root/stock/examples/rshim/stock-bfb.py" --cache "$DANTE_DPF_CACHE/stock-bfb")
+  python3 "$source_root/dante/stock_bfb.py" publish "$runtime" "$bfb"
+else
+  "$lab/publish-dpu-image.sh" "$runtime/inputs/dpu-image.vmi" "$runtime/inputs/host-image.vmi"
+fi
 
 # Reuse a supplied validated CNI package, or export the unchanged vendor image.
 cni_cache=$DANTE_DPF_ARTIFACTS/cni

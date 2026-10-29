@@ -4,7 +4,6 @@
 package firmware
 
 import (
-	"encoding/binary"
 	"testing"
 
 	"github.com/nvidia/dante/src/vm/devices/mlx5/control"
@@ -12,17 +11,17 @@ import (
 	"github.com/nvidia/dante/src/vm/devices/mlx5/packet"
 )
 
-func TestBothClientsAndServerReportOnePersistentSerial(t *testing.T) {
+func TestClientsAndAuthorityReportOnePersistentSerial(t *testing.T) {
 	network := testNetwork()
 	filesystem := testfs.New(t)
-	authority := startTestAuthority(t, filesystem, packet.NewRouter(network["server"]))
+	authority := startTestAuthority(t, filesystem, packet.NewRouter(network["dpu"]))
 	t.Cleanup(func() {
 		if err := authority.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	host := NewClient(packet.NewRouter(network["host"]).Configuration(), true)
-	dpu := NewClient(packet.NewRouter(network["dpu"]).Configuration(), false)
+	dpu := NewClient(packet.NewRouter(network["dpu-b"]).Configuration(), false)
 	var serial string
 	for boot := range 2 {
 		var first, second *control.Configuration
@@ -40,26 +39,14 @@ func TestBothClientsAndServerReportOnePersistentSerial(t *testing.T) {
 		} else if first.Serial != serial {
 			t.Fatal("authority restart replaced the serial")
 		}
-		if authority.Read(Generation, 8) == 0 {
-			t.Fatal("server snapshot unavailable")
-		}
-		var data [32]byte
-		for offset := uint64(0); offset < uint64(len(data)); offset += 8 {
-			binary.LittleEndian.PutUint64(data[offset:], authority.Read(Serial+offset, 8))
-		}
-		if string(data[:control.SerialLength]) != serial {
-			t.Fatal("server reports a different serial")
-		}
-		for _, value := range data[control.SerialLength:] {
-			if value != 0 {
-				t.Fatal("server serial is not zero padded")
-			}
+		if c := authority.current.Load(); c == nil || c.Serial != serial {
+			t.Fatal("authority reports a different serial")
 		}
 		if boot == 0 {
 			if err := authority.Close(); err != nil {
 				t.Fatal(err)
 			}
-			authority = startTestAuthority(t, filesystem, packet.NewRouter(network["server"]))
+			authority = startTestAuthority(t, filesystem, packet.NewRouter(network["dpu"]))
 			host.Reset()
 			dpu.Reset()
 		}

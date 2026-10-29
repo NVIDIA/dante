@@ -588,6 +588,8 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
+| `dpf.bfb_mode` | string | `auto` | `auto` selects `stock-rshim` on ARM64 and `repository` on AMD64. Stock mode requires a five-image catalog without `dpu-os`; repository mode requires six images. Set `repository` explicitly when consuming the consolidated native publisher's repository-image catalog on ARM64. |
+| `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result |
 | `dpf.scout_binary_path` | string | — | Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output |

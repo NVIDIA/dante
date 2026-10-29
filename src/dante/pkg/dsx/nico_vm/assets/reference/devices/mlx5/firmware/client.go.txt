@@ -118,19 +118,19 @@ func (c *Client) Reset() {
 	c.refresh = true
 }
 func (c *Client) Poll() (*control.Configuration, bool) {
-	var server device.PeerID
+	var authority device.PeerID
 	connected := false
 	c.peerBuffer = device.AppendPeers(c.peers, c.peerBuffer[:0])
 	for _, p := range c.peerBuffer {
-		if p.Port == "server" {
-			server = p.ID
+		if p.Port == "dpu" {
+			authority = p.ID
 			connected = p.Connected
 		}
 	}
 	if connected != c.connected {
 		c.connected, c.refresh, c.sent = connected, true, time.Time{}
 	}
-	if server == "" {
+	if authority == "" {
 		return nil, false
 	}
 	for range 16 {
@@ -139,7 +139,7 @@ func (c *Client) Poll() (*control.Configuration, bool) {
 			break
 		}
 		f, valid := decodeConfig(message.Data)
-		if valid && message.From == server && f.reply && f.id == c.request.id && f.activate == c.request.activate && (c.current == nil || f.config.Generation >= c.current.Generation) {
+		if valid && message.From == authority && f.reply && f.id == c.request.id && f.activate == c.request.activate && (c.current == nil || f.config.Generation >= c.current.Generation) {
 			c.current = &f.config
 			c.refresh = false
 		}
@@ -148,7 +148,7 @@ func (c *Client) Poll() (*control.Configuration, bool) {
 		return c.current, true
 	}
 	if time.Since(c.sent) >= time.Second {
-		if c.peers.TrySend(server, c.request.encode()) == device.SendQueued {
+		if c.peers.TrySend(authority, c.request.encode()) == device.SendQueued {
 			c.sent = time.Now()
 		}
 	}

@@ -29,7 +29,7 @@ func TestConsolidatedAuthorityLocalDPUAndRemoteHost(t *testing.T) {
 	})
 	dpu := NewClient(local.Configuration(), false)
 	hostRouter := packet.NewRouter(network["host"])
-	host := NewClient(AuthorityPeers(hostRouter.Configuration()), true)
+	host := NewClient(hostRouter.Configuration(), true)
 	until(t, func() bool { _, a := dpu.Poll(); _, b := host.Poll(); return a && b })
 	if host.Trusted() {
 		t.Fatal("host starts trusted")
@@ -39,7 +39,7 @@ func TestConsolidatedAuthorityLocalDPUAndRemoteHost(t *testing.T) {
 		t.Fatal("DPU not ready")
 	}
 	request := control.Request{Operation: control.SetMode, ID: 42, Generation: c.Generation, Mode: control.TrustedHost}.Encode()
-	if local.Control().TrySend(localServer, request[:]) != device.SendQueued {
+	if local.Control().TrySend(localAuthorityID, request[:]) != device.SendQueued {
 		t.Fatal("local request failed")
 	}
 	until(t, func() bool {
@@ -77,11 +77,11 @@ func TestLocalAuthorityRejectsUnauthorizedAndBoundsQueues(t *testing.T) {
 		t.Fatal("local caller escaped")
 	}
 	for range 64 {
-		if client.Control().TrySend(localServer, []byte{1}) != device.SendQueued {
+		if client.Control().TrySend(localAuthorityID, []byte{1}) != device.SendQueued {
 			t.Fatal("early backpressure")
 		}
 	}
-	if client.Control().TrySend(localServer, []byte{1}) != device.SendFull {
+	if client.Control().TrySend(localAuthorityID, []byte{1}) != device.SendFull {
 		t.Fatal("unbounded queue")
 	}
 }
@@ -100,19 +100,19 @@ func TestConsolidatedAuthoritySecondDPUManagement(t *testing.T) {
 	})
 	primary := NewClient(local.Configuration(), false)
 	secondaryRouter := packet.NewRouter(network["dpu-b"])
-	secondary := NewClient(AuthorityPeers(secondaryRouter.Configuration()), false)
-	host := NewClient(AuthorityPeers(packet.NewRouter(network["host"]).Configuration()), true)
+	secondary := NewClient(secondaryRouter.Configuration(), false)
+	host := NewClient(packet.NewRouter(network["host"]).Configuration(), true)
 	until(t, func() bool { _, a := primary.Poll(); _, b := secondary.Poll(); _, c := host.Poll(); return a && b && c })
 	first, _ := primary.Poll()
 	second, _ := secondary.Poll()
 	if first.DeviceID != second.DeviceID || first.Generation != second.Generation {
 		t.Fatal("physical ports have different authority state")
 	}
-	controlPeers := AuthorityPeers(secondaryRouter.Control())
+	controlPeers := secondaryRouter.Control()
 	request := control.Request{Operation: control.SetMode, ID: 43, Generation: second.Generation, Mode: control.TrustedHost}.Encode()
 	var sent bool
 	for _, peer := range controlPeers.List() {
-		if peer.Port == "server" {
+		if peer.Port == "dpu" {
 			sent = controlPeers.TrySend(peer.ID, request[:]) == device.SendQueued
 		}
 	}

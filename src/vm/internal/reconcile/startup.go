@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
@@ -123,7 +124,7 @@ func (s StartupService) Reconcile(ctx context.Context) (StartupReport, error) {
 			continue
 		}
 		reconcileCtx, cancel := context.WithTimeout(ctx, timeout)
-		reconcileErr := runtime.Reconcile(reconcileCtx)
+		reconcileErr := diagnostic.WithTimeoutSetting(ctx, reconcileCtx, runtime.Reconcile(reconcileCtx), "startup-reconciliation", timeout)
 		cancel()
 		closeErr := error(nil)
 		if runtime.Close != nil {

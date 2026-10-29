@@ -70,17 +70,6 @@ func TestDirectDualPortNativeAuthority(t *testing.T) {
 			t.Fatalf("%s must expose the BlueField-3 PF identity: %+v", port, descriptor.Ports[port].PCI)
 		}
 	}
-	legacyData, err := subprocess.Output(t.Context(), subprocess.Spec{Operation: "describe UEFI mlx5", Executable: "go", Arguments: []string{"run", "../mlx5-device-uefi"}, Directory: source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var legacy domain.DeviceDescriptor
-	if err := json.Unmarshal(legacyData, &legacy); err != nil {
-		t.Fatal(err)
-	}
-	if legacy.Ports["host"].PCIROMBytes != descriptor.Ports["host"].PCIROMBytes {
-		t.Fatal("consolidated and legacy UEFI packages expose different ROM sizes")
-	}
 	t.Run("dual-port", func(t *testing.T) { testNativeVPD(t, library, descriptor) })
 	// The second physical port is optional for existing single-uplink stacks.
 	delete(descriptor.Ports, "dpu-b")

@@ -170,6 +170,9 @@ def publish(working, reference, plain_http):
         raise ValueError('bundle publication requires a complete inactive build workspace')
     load_module(Path(__file__).with_name('runtime_artifacts.py')).main('check', runtime)
     config = json.loads((runtime / 'config.json').read_text())
+    built = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/deploy-vm.yaml').read_text())
+    if config.get('bfb_mode') == 'stock-rshim' or any(name.startswith('rshim-') for name in built['devices']):
+        raise ValueError('v1 VM bundles support repository BFB mode only; stock-rshim requires a source build')
     architecture = host_architecture()
     vm = [working / 'bin/vm', '--state-dir', working / 'state']
     with tempfile.TemporaryDirectory(prefix='dante-vm-bundle-') as temporary:
@@ -181,7 +184,6 @@ def publish(working, reference, plain_http):
         shutil.copyfile(config['scout_binary_path'], payload / 'scout')
         for name in OUTPUTS:
             shutil.copytree(runtime / name, payload / 'outputs' / name)
-        built = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/deploy-vm.yaml').read_text())
         firmware = {}
         for name, machine in built['vms'].items():
             value = machine.get('firmware')
@@ -245,6 +247,8 @@ def publish(working, reference, plain_http):
 def validate_manifest(manifest):
     if manifest.get('schema') != SCHEMA or manifest.get('architecture') not in ('amd64', 'arm64'):
         raise ValueError('unsupported VM bundle schema or architecture')
+    if manifest.get('config', {}).get('bfb_mode', 'repository') not in ('', 'auto', 'repository'):
+        raise ValueError('v1 VM bundles support repository BFB mode only')
     if set(manifest.get('disks', {})) != set(DISKS):
         raise ValueError('VM bundle is missing disks')
     expected = {f'{kind}-{n}' for kind in ('mlx5nic', 'board-power') for n in (1, 2, 3)}
@@ -267,6 +271,8 @@ def validate_manifest(manifest):
 
 
 def restore(working, reference, plain_http, requested):
+    if requested.get('bfb_mode') not in (None, '', 'auto', 'repository'):
+        raise ValueError('requested BFB mode differs from the repository-mode VM bundle')
     runtime = working / 'dpf/runtime'
     pinned = resolve(reference, plain_http)
     if runtime.exists():
@@ -301,6 +307,9 @@ def restore(working, reference, plain_http, requested):
         (runtime / '.dante-owned').write_text(str(runtime))
         (runtime / '.bundle-incomplete').touch()
         requested = copy.deepcopy(requested)
+        # Legacy v1 bundles predate mode selection and contain the six-image
+        # repository profile. Do not reinterpret them as stock-rshim on ARM.
+        requested['bfb_mode'] = 'repository'
         scout = runtime / 'scout'
         shutil.copyfile(payload / 'scout', scout)
         requested['scout_binary_path'] = str(scout)

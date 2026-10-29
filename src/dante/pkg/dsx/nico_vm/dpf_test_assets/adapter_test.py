@@ -13,6 +13,7 @@ import subprocess
 import shutil
 import sys
 import tempfile
+import tarfile
 import threading
 import tomllib
 import unittest
@@ -388,7 +389,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         source = self.runtime/"source"
         stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
         self.assertEqual(stack["version"], "0.6")
-        self.assertEqual(len(stack["devices"]), 6)
+        self.assertEqual(len(stack["devices"]), 9)
         tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
         self.assertEqual(tor_nics, [
             {"network": f"nico-local-dpf-uplink-{number}{suffix}",
@@ -421,7 +422,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                              {"0000:03:00.0", "0000:03:00.1"})
             self.assertEqual([nic["network"] for nic in dpu["nics"]],
                              [f"nico-local-dpf-oob-underlay", f"nico-local-dpf-boot-isolated-{number}",
-                              f"nico-local-dpf-boot-isolated-{number}b", f"nico-local-dpf-host-link-{number}"])
+                              f"nico-local-dpf-boot-isolated-{number}b", f"nico-local-dpf-host-link-{number}", f"nico-local-dpf-tmfifo-{number}"])
         # Reject a stale topology or cross-wired board before touching image recipes.
         for mutate in (lambda x: x.update(version="0.1"),
                        lambda x: x["vms"]["nico-local-dpf-dpu-2"]["devices"]["board_power"].update(source="board-power-1"),
@@ -430,6 +431,104 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             mutate(broken)
             with self.assertRaises(ValueError):
                 module("configure").configure_native_device_image(source, broken)
+
+    def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/"source"
+        stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
+        pin = json.loads((source/"stock/examples/rshim/stock-bfb.json").read_text())
+        self.assertEqual(len(stack['vms']), 13)
+        for number in range(1, 4):
+            bmc = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
+            dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
+            self.assertEqual(bmc['devices']['rshim']['source'], f'rshim-{number}')
+            self.assertEqual(bmc['devices']['rshim']['port'], 'host')
+            self.assertEqual(dpu['devices']['rshim'], {'source': f'rshim-{number}', 'port': 'chip'})
+            self.assertEqual(bmc['env']['BMC_DPU_UEFI_FIRMWARE']['value'], pin['versions']['uefi'])
+            self.assertEqual(bmc['env']['BMC_DPU_BSP_FIRMWARE']['value'], pin['versions']['bsp'])
+            self.assertEqual(dpu['memory_mib'], 12288)
+        flavor = json.loads((self.runtime/'native-doca-spec.json').read_text())
+        hook = '\n'.join(flavor['bfcfgParameters'])
+        self.assertIn('rshim_install_platform', hook)
+        self.assertIn('default_hugepagesz=2M', flavor['grub']['kernelParameters'])
+        self.assertTrue({'rd.debug', 'systemd.log_level=debug',
+                         'systemd.log_target=console', 'log_buf_len=16M',
+                         'rd.systemd.debug_shell=ttyAMA0',
+                         'rd.systemd.mask=dracut-cmdline-ask.service'}.issubset(
+                             flavor['grub']['kernelParameters']))
+        self.assertFalse(any(value.startswith('rd.break')
+                             for value in flavor['grub']['kernelParameters']))
+        recipe = (source/'examples/nico-local/bmc/Image.pkr.hcl').read_text()
+        proxy_install = recipe.index('sudo install -m 0755 /tmp/dante-rshim-bmc-proxy')
+        self.assertLess(recipe.index('sudo cloud-init status --wait'), proxy_install)
+        self.assertLess(recipe.index('sudo install -d -m 0755 /usr/local/libexec'), proxy_install)
+
+    def test_stock_bfb_publisher_uses_staged_pin_and_dante_metadata_paths(self):
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/'source'
+        stock = module('stock_bfb')
+        publisher = stock.load(source/'stock/examples/nico-local/rshim/publish-stock-bfb.py')
+        payload = b'unchanged vendor BFB fixture'
+        bfb = self.runtime/'fixture.bfb'
+        bfb.write_bytes(payload)
+        checksum = hashlib.sha256(payload).hexdigest()
+        pin_path = source/'stock/examples/rshim/stock-bfb.json'
+        pin = json.loads(pin_path.read_text())
+        pin['sha256'] = checksum
+        pin_path.write_text(json.dumps(pin))
+        host_top = 'sha256:' + 'a'*64
+        root = self.runtime/'host-export-fixture'
+        disk = root/'layers'/host_top[7:]/'disk.qcow2'
+        disk.parent.mkdir(parents=True)
+        disk.write_bytes(b'host qcow fixture')
+        (root/'manifest.json').write_text(json.dumps({'topHash': host_top}))
+        archive = self.runtime/'inputs/host-image.vmi'
+        with tarfile.open(archive, 'w:gz') as stream:
+            for path in root.rglob('*'):
+                if path.is_file():
+                    stream.add(path, arcname=str(path.relative_to(root)))
+        metadata = self.runtime/'install-images'
+        def append(command, **kwargs):
+            layer = Path(command[command.index('--layer-dir')+1])
+            self.assertEqual((layer/'dpu-image/layers'/checksum/'disk.bfb').read_bytes(), payload)
+            self.assertEqual((layer/'host-image/layers'/host_top[7:]/'disk.qcow2').read_bytes(), disk.read_bytes())
+        with mock.patch.object(stock, 'load', return_value=publisher), \
+             mock.patch.object(publisher.subprocess, 'run', side_effect=append) as run, \
+             mock.patch.dict(os.environ, {'NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT': str(metadata)}):
+            stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
+            self.assertEqual((metadata/'host/top-hash').read_text().strip(), host_top)
+            bfb.write_bytes(b'tampered BFB')
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 1)
+
+    def test_stock_bfb_installed_os_access_requires_only_managed_public_key(self):
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        stock = module('stock_bfb')
+        spec = self.runtime/'native-doca-spec.json'
+        original = spec.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'managed image'):
+            stock.authorize(self.runtime)
+        self.assertEqual(spec.read_bytes(), original)
+        public_key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA fixture\n'
+        key = Path(self.config['working_directory'])/'state/ssh/identity.pub'
+        key.parent.mkdir(parents=True)
+        key.write_text(public_key)
+        stock.authorize(self.runtime)
+        flavor = json.loads(spec.read_text())
+        hook = '\n'.join(flavor['bfcfgParameters'])
+        self.assertIn('vm-vsock-ssh.service', hook)
+        self.assertNotIn('PRIVATE KEY', hook)
+        self.assertIn('rd.debug', flavor['grub']['kernelParameters'])
+        self.assertIn('rd.systemd.debug_shell=ttyAMA0',
+                      flavor['grub']['kernelParameters'])
+        self.assertIn('rd.systemd.mask=dracut-cmdline-ask.service',
+                      flavor['grub']['kernelParameters'])
 
     def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -458,10 +557,16 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
     def test_devices_compile_against_dante_embedded_sdk(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         sdk = os.environ["DANTE_TEST_DEVICE_SDK"]
-        for device, package, ports in [("mlx5", "./cmd/mlx5-device", {"host", "dpu", "dpu-b", "server"}),
+        for device, package, ports in [("mlx5", "./cmd/mlx5-direct", {"host", "dpu", "dpu-b"}),
                                        ("power_reset_controller", ".", {"host", "chip"})]:
             with self.subTest(device=device):
                 root = self.runtime/"source/devices"/device
+                if device == "mlx5":
+                    # This checks SDK declarations and compilation. Live image
+                    # builds compile the pinned iPXE source for boot acceptance.
+                    rom = bytearray(512)
+                    rom[:2] = b'\x55\xaa'
+                    (root/"internal/optionrom/rom/15b3a2dc.efirom").write_bytes(rom)
                 result = subprocess.run(["go", "mod", "edit",
                     "-replace=github.com/nvidia/dante/src/vm="+sdk], cwd=root,
                     capture_output=True, text=True, timeout=30)
@@ -1566,6 +1671,7 @@ elif tool=='vm':
                     .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
                     .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
                 for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
+                             "devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh",
                              "examples/nico-local-dpf/src/dpu-hardware-chart/tools/publish.sh",
                              "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
                     (source/name).write_text("#!/bin/sh\nexit 0\n")

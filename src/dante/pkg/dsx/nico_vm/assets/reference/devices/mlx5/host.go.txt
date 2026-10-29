@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package mlx5 supplies firmware control and Ethernet PF/VF functions for a
-// device with one host attachment and separate DPU client/server attachments.
+// device with one host attachment and native DPU physical-port functions.
 package mlx5
 
 import (
@@ -31,129 +31,18 @@ func SetupHost(s *native.Setup) error {
 	return setupClient(s, false)
 }
 
-// Setup declares a standalone client or server attachment. Clients retain the
-// mlx5 BAR0 contract and add a separate control BAR1; the server has only the
-// configuration snapshot BAR0, packet BAR1 and reserved BAR2. Attachment names
-// are authenticated transport roles.
+// Setup exposes host and DPU physical-port functions. The primary DPU function
+// owns shared firmware state and each DPU function has a native network uplink.
 func Setup(s *native.Setup) error {
-	if s.Port() == "host" || s.Port() == "dpu" || s.Port() == "dpu-b" {
-		// Real BlueField hardware exposes a second physical port as its own PCI
-		// function, not a second port on the first function's PF: dpu-agent's PF
-		// enumeration assumes one physical port per function. dpu-b gets the
-		// same control-plane machinery as dpu (SFs, host functions, eswitch
-		// manager identity) so it presents as a real, independent PF instead of
-		// a bare stub — real eswitch-manager checks require a nonzero vport
-		// count, which only exists once host functions are configured. It has
-		// no packet peer wire, so it always reports link down, like an
-		// unplugged cable; that is orthogonal to eswitch/PCI capability.
-		return setupClient(s, true)
-	}
-	if err := s.UseFilesystem(); err != nil {
-		return err
-	}
-	counters, err := profilingStatistics(s)
-	if err != nil {
-		return err
-	}
-	router := packet.NewRouter(s.Peers())
-	router.SetStatistics(counters)
-	parameters, err := control.ParseBootParameters(s.Parameter)
-	if err != nil {
-		return err
-	}
-	authority := &firmware.Authority{BootParameters: &parameters}
-	var timing *eventTiming
-	if debugLogging(s) {
-		tl, err := traceLogger(s)
-		if err != nil {
-			return err
-		}
-		if tl != nil && debugLogging(s) {
-			timing = &eventTiming{logger: tl}
-		}
-	}
-	if err := profilingLifecycle(s, func() error {
-		filesystem, err := s.VMD().FS()
-		if err != nil {
-			return err
-		}
-		if err := authority.Start(filesystem, router); err != nil {
-			return err
-		}
-		if timing != nil {
-			return timing.startPeer(s.Peers())
-		}
-		return nil
-	}, func() error {
-		if timing != nil {
-			timing.closePeer()
-		}
-		return authority.Close()
-	}, counters); err != nil {
-		return err
-	}
-	if err := s.PCI(device.PCIIdentity{VendorID: 0x1234, DeviceID: 0x11f2, ClassID: 0x0880, Revision: 2}); err != nil {
-		return err
-	}
-	if err := s.BAR(control.BARSize, authority.Read, nil); err != nil {
-		return err
-	}
-	if err := s.EnableDMA(); err != nil {
-		return err
-	}
-	memory, err := s.Host().Memory()
-	if err != nil {
-		return err
-	}
-	packets := packet.NewDMABAR(router.Packets(), memory)
-	notifier, err := s.OnEvent(func() error {
-		if timing != nil {
-			defer timing.begin().finish()
-		}
-		packets.HandleEvents()
-		return authority.Check()
-	})
-	if err != nil {
-		return err
-	}
-	if timing != nil {
-		timing.next = notifier
-		notifier = timing
-	}
-	router.SetNotifier(notifier)
-	authority.SetNotifier(notifier)
-	if err := s.INTx(packets.IRQ); err != nil {
-		return err
-	}
-	if err := s.BAR(packet.BARSize, packets.Read, packets.Write); err != nil {
-		return err
-	}
-	// Keep the reserved management BAR geometry; state authority is in-device.
-	if err := s.BAR(management.BARSize, func(uint64, uint32) uint64 { return 0 }, nil); err != nil {
-		return err
-	}
-	if err := s.OnReset(func() { packets.Reset(); router.Reset() }); err != nil {
-		return err
-	}
-	return s.Attach()
-}
-
-// SetupDirect exposes two DPU physical-port functions without a server function.
-// The primary DPU function owns the shared firmware authority. The separate
-// entrypoint preserves the legacy three-attachment package and its ABI.
-func SetupDirect(s *native.Setup) error {
 	if s.Port() == "dpu" || s.Port() == "dpu-b" {
 		if err := s.UseNetwork(); err != nil {
 			return err
 		}
 	}
-	return setupClientMode(s, true, true)
+	return setupClient(s, true)
 }
 
 func setupClient(s *native.Setup, withControl bool) error {
-	return setupClientMode(s, withControl, false)
-}
-func setupClientMode(s *native.Setup, withControl, direct bool) error {
 	parameters, err := control.ParseBootParameters(s.Parameter)
 	if err != nil {
 		return err
@@ -210,7 +99,7 @@ func setupClientMode(s *native.Setup, withControl, direct bool) error {
 				return err
 			}
 		}
-		if direct && (s.Port() == "dpu" || s.Port() == "dpu-b") {
+		if s.Port() == "dpu" || s.Port() == "dpu-b" {
 			provider, ok := s.VMD().(device.NetworkProvider)
 			if !ok {
 				return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "device runtime does not support network uplinks"}
@@ -286,7 +175,7 @@ func setupClientMode(s *native.Setup, withControl, direct bool) error {
 		router.SetNotifier(notifier)
 		controlRouter := router
 		var controlPeers, managementPeers device.Peers
-		if direct && s.Port() == "dpu" {
+		if s.Port() == "dpu" {
 			authority = &firmware.Authority{BootParameters: &parameters}
 			authority.SetNotifier(notifier)
 			authorityRouter, controlRouter, err = firmware.LocalAuthority(router, s.Peers(), notifier)
@@ -295,10 +184,7 @@ func setupClientMode(s *native.Setup, withControl, direct bool) error {
 			}
 		}
 		controlPeers, managementPeers = controlRouter.Control(), controlRouter.Management()
-		if direct && s.Port() != "dpu" {
-			controlPeers = firmware.AuthorityPeers(controlPeers)
-			managementPeers = firmware.AuthorityPeers(managementPeers)
-		}
+
 		if s.Port() == "host" {
 			m.SetHostPrivilege(func() bool {
 				c, ready := boot.Available()
@@ -326,12 +212,20 @@ func setupClientMode(s *native.Setup, withControl, direct bool) error {
 					m.SetMAC(c.MAC(0))
 				} else {
 					physicalMAC := byte(255)
-					if direct && s.Port() == "dpu-b" {
+					if s.Port() == "dpu-b" {
 						physicalMAC = 254
 					}
 					m.SetMAC(c.MAC(physicalMAC))
-					// A locally assigned GUID derives from the persisted device ID.
-					m.SetSwitchManager(0x0200000000000000 | uint64(c.DeviceID))
+					// Each PF owns an independent FDB; merged eswitch operation
+					// is not implemented. Sharing a system-image GUID makes
+					// Linux dispatch bridge callbacks to the other PF's FDB.
+					// Keep VPD shared and derive stable, distinct switch GUIDs
+					// from the persisted 32-bit device ID and attachment port.
+					guid := uint64(0x0200000000000000) | uint64(c.DeviceID)
+					if s.Port() == "dpu-b" {
+						guid |= 1 << 32
+					}
+					m.SetSwitchManager(guid)
 				}
 				m.ConfigureHostFunctions(router.HostFunctions(), s.Port() == "dpu" || s.Port() == "dpu-b", c.Mode == control.TrustedHost, c.Effective.Functions(), c.MAC(0))
 				for function, client := range hostClients {
@@ -392,13 +286,8 @@ func setupClientMode(s *native.Setup, withControl, direct bool) error {
 			functions.SetDispatcher(notifier)
 			dispatchFunctions = functions
 		}
-		if !direct || s.Port() == "host" {
-			// Each DPU PF has its own authenticated packet peer identity.
-			role := "server"
-			if s.Port() == "host" {
-				role = "dpu"
-			}
-			packetClient, err = functions.OpenPeer(0, 0, role)
+		if s.Port() == "host" {
+			packetClient, err = functions.OpenPeer(0, 0, "dpu")
 			if err != nil {
 				return err
 			}

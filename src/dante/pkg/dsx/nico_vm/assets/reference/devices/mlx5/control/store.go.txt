@@ -38,9 +38,9 @@ type persistentState struct {
 	Resets    map[uint64]bool   `json:"resets"`
 }
 
-// Store serializes requests from both clients at the server attachment. All
+// Store serializes requests from both clients at the primary DPU attachment. All
 // persistence uses the VMD filesystem. Shared boot initialization is serialized
-// by LoadBootConfiguration; the server owns subsequent management writes.
+// by LoadBootConfiguration; the primary DPU owns subsequent management writes.
 type Store struct {
 	mu         sync.Mutex
 	filesystem device.FileSystem
