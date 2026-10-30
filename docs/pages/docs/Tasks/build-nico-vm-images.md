@@ -5,7 +5,19 @@
 Build the embedded NICo DPF VM disks for an AMD64 or ARM64 host on the DANTE runner by default,
 or on the configured SSH target with `local: false`. This task
 uses the imported and adapted VM recipes, compiles their helper binaries, builds
-the pinned mlx5 UEFI option ROM and native device packages, and exports flattened DPU and host `.vmi` files.
+the pinned mlx5 UEFI option ROM and native device packages. Repository mode
+exports flattened DPU and host `.vmi` files. Stock-RShim mode exports only the
+host disk; the genuine BFB installs the DPU OS later.
+Set `dpu_boot_diagnostics: true` to include verbose dracut/systemd logging,
+a 16 MiB kernel log buffer, an initramfs root debug shell on `ttyAMA0`, early
+block-event capture, libblkid logging, and udev syscall tracing in the stock-BFB
+flavor. The default is `false`. The option requires ARM64 `stock-rshim` mode.
+It also applies when DANTE regenerates the flavor for managed-key installation.
+Diagnostics start on the first installed-OS boot; tracing can change race timing.
+Use the same selection in `prepare-nico-dpf.dpf.dpu_boot_diagnostics` when
+preparing deployment. Inside `deploy-nico`, set the preparation option only;
+the orchestrator passes it to the image build stage. Changing this option
+requires matching prepared artifacts and fresh DPU provisioning.
 It does not start the lab, install MicroK8s, or build service containers.
 By default the BMC container must already be published; a cache miss fails
 without a build. Explicit `build_support_images: true` prepares missing support
@@ -15,6 +27,9 @@ containers first; it does not build the NICo application service stack.
 | --- | --- | --- |
 | `working_directory` | required | Dedicated local build workspace and VM state. |
 | `architecture` | Build host | Native host architecture, `amd64` or `arm64`; it must match the selected Linux runner. |
+| `bfb_mode` | `auto` | `auto` selects `stock-rshim` on ARM64 and `repository` on AMD64. `stock-rshim` requires ARM64 and `image_builder: packer`; its catalog contains five disks without `dpu-os`. `repository` builds six disks. The consolidated native bundle publisher explicitly selects `repository`. |
+| `dpu_boot_diagnostics` | `false` | Enable stock-RShim initramfs root shell, verbose logging, block-event monitoring, libblkid logging, and udev syscall tracing. Must match the deployment preparation selection. |
+| `dpu_memory_mib` | `12288` | Memory per stock-BFB DPU in MiB; must be positive. Use the same value in `prepare-nico-dpf.dpf.dpu_memory_mib`. |
 | `shared_dpu_images` | Empty | Immutable `dpu-os` and `dpu-target` ARM64 disk references. Required for native AMD64 builds; the publication workflow supplies the matching completed ARM64 profile. |
 | `source_path` | required | Prepared NICo checkout matching the selected image revision. |
 | `vm_binary_path` | required | DANTE-built vm executable for the native runner. |
@@ -43,6 +58,7 @@ tasks:
     scout_binary_path: /var/tmp/dante-image-inputs/scout/forge-scout
     registry: 127.0.0.1:5000/nico
     image_tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+    bfb_mode: stock-rshim
     rebuild: true
 workflows:
   build-vm-images: [build-nico-vm-images]
@@ -70,7 +86,8 @@ TCG can take substantially longer than KVM. Adapted recipes allow up to 60 minut
 for guest SSH readiness and 20 minutes for shutdown under TCG. These settings do
 not relax the KVM requirements for deploying a running NICo lab.
 
-Bundle publication selects `image_builder: native` and prepares a cached,
+Consolidated bundle publication selects `bfb_mode: repository` and
+`image_builder: native` and prepares a cached,
 digest-pinned builder for each native host automatically. Native provisioning also requires
 `python-hcl2==7.3.1` on the runner and privileged Docker access. Packer evaluates
 the original recipe expressions; vmctl retains its input validation, parent

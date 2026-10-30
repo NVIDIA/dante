@@ -13,7 +13,7 @@ import (
 
 func init() {
 	// Exercises Setup's dispatch for the DPU's second physical port through the
-	// real production entry point, in isolation from the "dpu"/"host"/"server"
+	// real production entry point, in isolation from the "dpu"/"host"
 	// attachments.
 	if err := native.RegisterSetup("mlx5-dpu-b-test", []string{"dpu-b"}, mlx5.Setup); err != nil {
 		log.Fatal(err)

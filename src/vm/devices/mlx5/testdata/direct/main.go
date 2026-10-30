@@ -13,7 +13,7 @@ import (
 
 // Exercise production direct-authority setup without the optional boot ROM.
 func init() {
-	if err := native.RegisterSetup("mlx5-direct-test", []string{"host", "dpu", "dpu-b"}, mlx5.SetupDirect); err != nil {
+	if err := native.RegisterSetup("mlx5-direct-test", []string{"host", "dpu", "dpu-b"}, mlx5.Setup); err != nil {
 		log.Fatal(err)
 	}
 }

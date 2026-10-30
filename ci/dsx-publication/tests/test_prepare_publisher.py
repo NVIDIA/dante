@@ -235,14 +235,9 @@ class PublisherPreparationTests(unittest.TestCase):
 
     def test_vm_overlay_embeds_host_fix_without_mutating_pinned_source(self):
         current = (ROOT.parents[1] / publisher.VM_CONFIGURE_FILE).read_text()
-        host_selection = ('    # Both BMC roles run on the host CPU; only the DPU OS remains ARM64.\n'
-                          '    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.\n'
-                          '    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]\n')
-        original = current.replace(host_selection, "", 1).replace(
-            '            bmc_arch = arch\n',
-            '            bmc_arch = vm["image"]["build"]["args"]["nico_bmc_arch"]\n', 1).replace(
-            '    registry, repository = config["registry"].split("/", 1)\n',
-            '\n'.join(host_selection.splitlines()[1:]) + '\n    registry, repository = config["registry"].split("/", 1)\n', 1)
+        # Use the exact reviewed historical source. Reversing one old fix in
+        # the current adapter also imports unrelated later adapter changes.
+        original = (ROOT / "tests/fixtures/vm-configure-3eb.py").read_text()
         self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), publisher.VM_CONFIGURE_SHA256)
         source = self.source / publisher.VM_CONFIGURE_FILE
         source.parent.mkdir(parents=True, exist_ok=True)

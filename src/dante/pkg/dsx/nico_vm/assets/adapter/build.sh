@@ -29,12 +29,23 @@ if [[ ${DANTE_VM_IMAGE_BUILDER:-packer} != native ]]; then
 fi
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
+bash "$source_root/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
 install -d "$example/host/output"
 test -r "$NICO_LOCAL_HOST_FIRMWARE"
 ln -sfn "$NICO_LOCAL_HOST_FIRMWARE" "$example/host/output/host-firmware.fd"
 bash "$source_root/dante/build-bmc.sh"
+if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then
+  # Restored disks still require locally compiled native device firmware. Build
+  # the proxy too so restore can verify the BMC's exact RShim build inputs.
+  bash "$source_root/devices/rshim/bootmedia/loader/build.sh"
+  dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$source_root/examples/nico-local/bmc/dante-rshim-bmc-proxy" \
+    "$source_root/stock/examples/nico-local/src/bmc-proxy"
+fi
 if [[ -n ${DANTE_VM_IMAGES_JSON:-} && $DANTE_VM_IMAGES_JSON != '{}' ]]; then
   python3 "$source_root/dante/restore-vm-images.py" "$source_root" "$runtime"
+  if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then
+    python3 "$source_root/dante/stock_bfb.py" authorize "$runtime"
+  fi
   if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} != true ]]; then
     bash "$source_root/dante/build-runtime.sh"
   fi
@@ -94,6 +105,9 @@ install -m 0755 "$source_root/library/bmc/output/shims/vm-bmc-virsh" "$bmc_build
 PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
 PKR_VAR_nico_bmc_virsh_binary="$bmc_build/dante-vm-bmc-virsh" \
   native_image -t "nico-local/bmc-$NICO_LOCAL_HOST_ARCH" "$bmc_build"
+if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then
+  arm_image -t nico-local-dpf/dpu-target "$source_root/stock/examples/dpf/images/target"
+else
 arm_image -t library/ubuntu-24.04-arm64:latest "$source_root/library/roots/ubuntu-24.04-arm64/build"
 dante_vm_build_helper arm64 "$source_root/library/dpu/output/shims/nico-hardware-shim" \
   "$source_root/library/dpu/shims/nvue/cmd/nico-hardware-shim" '-ldflags=-s -w'
@@ -108,7 +122,12 @@ done
 arm_image -t library/dpu:latest "$source_root/library/dpu/build"
 arm_image -t nico-local-dpf/dpu-os "$example/dpu"
 arm_image -t nico-local-dpf/dpu-target "$example/dpu-target"
+fi
+if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then
+  python3 "$source_root/dante/stock_bfb.py" authorize "$runtime"
+fi
 for name in dpu host; do
+  if [[ $name == dpu && ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]]; then continue; fi
   output=$runtime/inputs/$name-image.vmi
   rm -f -- "$output"
   "$VM_BIN" --state-dir "$VM_STATE_DIR" image export --flatten "nico-local-dpf/$name-os" --output "$output"

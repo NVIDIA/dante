@@ -26,5 +26,5 @@ func setup(s *native.Setup) error {
 	if err := optionrom.Attach(s); err != nil {
 		return err
 	}
-	return mlx5.SetupDirect(s)
+	return mlx5.Setup(s)
 }

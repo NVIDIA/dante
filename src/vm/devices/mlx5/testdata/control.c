@@ -36,21 +36,16 @@ int main(int argc, char **argv)
     char message[1024] = {0};
     uint64_t handles[3] = {0};
     for (unsigned i = 0; i < 3; i++) {
-        unsigned region = i < 2 ? 1 : 0;
-        uint64_t role = i + 1;
+        unsigned region = 1;
+        uint64_t role = i == 0 ? 1 : 2;
         uint64_t handle = VMDeviceOpenEvents(argv[2+i], dma, notify, 0, message, sizeof(message));
         if (!handle) { fprintf(stderr, "%s\n", message); return 3; }
         handles[i] = handle;
-        if (i == 2) {
-            if (VMDeviceRead(handle, 0, 0, 8) != UINT64_C(0x3347464335584c4d)) { return 9; }
-            VMDeviceWrite(handle, 0, 0x18, 1, 8);
-            continue;
-        }
         if (VMDeviceRead(handle, region, 0, 8) != UINT64_C(0x000000014d4c5835) ||
             VMDeviceRead(handle, region, 0x28, 8) != role) { return 4; }
         VMDeviceWrite(handle, region, 0x28, 2, 8);
         if (VMDeviceRead(handle, region, 0x28, 8) != role) { return 5; }
-        if (i < 2) {
+        {
             if (VMDeviceRead(handle, 0, 4, 4) != 0x500) { return 6; }
             VMDeviceWrite(handle, region, 0x10, 1, 8);
             if (VMDeviceRead(handle, region, 8, 8) != 3) { return 7; }

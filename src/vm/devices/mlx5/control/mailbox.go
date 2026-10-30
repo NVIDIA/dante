@@ -20,18 +20,16 @@ const (
 	Output     = 0x200
 	Signature  = 0x000000014d4c5835
 
-	Idle             = 0
-	Busy             = 1
-	Ready            = 2
-	Fault            = 3
-	Submit           = 1
-	Acknowledge      = 2
-	Abandon          = 3
-	Server      Role = 3
+	Idle        = 0
+	Busy        = 1
+	Ready       = 2
+	Fault       = 3
+	Submit      = 1
+	Acknowledge = 2
+	Abandon     = 3
 )
 
-// Mailbox is a polling control BAR. The server's Caller register is populated
-// from authenticated peer membership. Guest writes cannot change its value.
+// Mailbox is a polling control BAR backed by the primary DPU authority.
 // Each mailbox has one outstanding operation and bounded peer polling; no
 // callback waits for network, guest software, or persistent storage.
 type Mailbox struct {
@@ -39,7 +37,6 @@ type Mailbox struct {
 	peers         device.Peers
 	state         uint64
 	result        device.SendResult
-	caller        Role
 	peer          device.PeerID
 	request       Request
 	input, output [WireSize]byte
@@ -48,7 +45,7 @@ type Mailbox struct {
 func NewMailbox(port string, peers device.Peers) (*Mailbox, error) {
 	role := portRole(port)
 	if role == 0 || peers == nil {
-		return nil, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "Device control mailbox requires a host, dpu, or server port and peer membership"}
+		return nil, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "Device control mailbox requires a host, dpu, or dpu-b port and peer membership"}
 	}
 	return &Mailbox{role: role, peers: peers}, nil
 }
@@ -59,8 +56,6 @@ func portRole(port string) Role {
 		return Host
 	case "dpu", "dpu-b":
 		return DPU
-	case "server":
-		return Server
 	default:
 		return 0
 	}
@@ -80,9 +75,6 @@ func (m *Mailbox) Read(offset uint64, size uint32) uint64 {
 			m.poll()
 			return m.state
 		case Caller:
-			if m.role == Server {
-				return uint64(m.caller)
-			}
 			return uint64(m.role)
 		case Result:
 			return uint64(m.result)
@@ -113,24 +105,17 @@ func (m *Mailbox) Write(offset, value uint64, size uint32) {
 		case Submit:
 			m.submit()
 		case Acknowledge:
-			if m.role != Server && (m.state == Ready || m.state == Fault) {
+			if m.state == Ready || m.state == Fault {
 				m.Reset()
 			}
 		case Abandon:
-			if m.role != Server {
-				m.Reset()
-			}
+			m.Reset()
 		}
 		return
 	}
 	start := uint64(Input)
 	buffer := &m.input
-	if m.role == Server {
-		if m.state != Ready {
-			return
-		}
-		start, buffer = Output, &m.output
-	} else if m.state != Idle {
+	if m.state != Idle {
 		return
 	}
 	if offset < start || offset+uint64(size) > start+WireSize {
@@ -142,21 +127,6 @@ func (m *Mailbox) Write(offset, value uint64, size uint32) {
 }
 
 func (m *Mailbox) submit() {
-	if m.role == Server {
-		if m.state != Ready {
-			return
-		}
-		reply, valid := DecodeResponse(m.output[:])
-		if !valid || reply.ID != m.request.ID || reply.Operation != m.request.Operation {
-			m.result = device.SendInvalid
-			return
-		}
-		m.result = m.peers.TrySend(m.peer, m.output[:])
-		if m.result == device.SendQueued {
-			m.state, m.caller, m.peer = Idle, 0, ""
-		}
-		return
-	}
 	if m.state != Idle {
 		return
 	}
@@ -165,30 +135,30 @@ func (m *Mailbox) submit() {
 		m.state, m.result = Fault, device.SendInvalid
 		return
 	}
-	var server device.PeerID
+	var authority device.PeerID
 	for _, peer := range m.peers.List() {
-		if peer.Port == "server" {
-			if server != "" {
+		if peer.Port == "dpu" {
+			if authority != "" {
 				m.state, m.result = Fault, device.SendUnauthorized
 				return
 			}
-			server = peer.ID
+			authority = peer.ID
 		}
 	}
-	if server == "" {
+	if authority == "" {
 		m.state, m.result = Fault, device.SendDisconnected
 		return
 	}
-	m.result = m.peers.TrySend(server, m.input[:])
+	m.result = m.peers.TrySend(authority, m.input[:])
 	if m.result != device.SendQueued {
 		m.state = Fault
 		return
 	}
-	m.request, m.peer, m.state = request, server, Busy
+	m.request, m.peer, m.state = request, authority, Busy
 }
 
 func (m *Mailbox) poll() {
-	if (m.role == Server && m.state != Idle) || (m.role != Server && m.state != Busy) {
+	if m.state != Busy {
 		return
 	}
 	for range 64 {
@@ -196,35 +166,15 @@ func (m *Mailbox) poll() {
 		if !ok {
 			return
 		}
-		if m.role != Server {
-			if message.From != m.peer {
-				continue
-			}
-			reply, valid := DecodeResponse(message.Data)
-			if !valid || reply.ID != m.request.ID || reply.Operation != m.request.Operation {
-				continue
-			}
-			copy(m.output[:], message.Data)
-			m.state = Ready
-			return
-		}
-		var caller Role
-		for _, peer := range m.peers.List() {
-			if peer.ID == message.From {
-				caller = portRole(peer.Port)
-				break
-			}
-		}
-		if caller != Host && caller != DPU {
+		if message.From != m.peer {
 			continue
 		}
-		request, valid := DecodeRequest(message.Data)
-		if !valid {
+		reply, valid := DecodeResponse(message.Data)
+		if !valid || reply.ID != m.request.ID || reply.Operation != m.request.Operation {
 			continue
 		}
-		m.request, m.peer, m.caller, m.state = request, message.From, caller, Ready
-		copy(m.input[:], message.Data)
-		clear(m.output[:])
+		copy(m.output[:], message.Data)
+		m.state = Ready
 		return
 	}
 }
@@ -232,7 +182,7 @@ func (m *Mailbox) poll() {
 // Reset clears only this attachment's volatile command state. Late responses
 // are matched by the caller's unique request ID, never accepted as a new ACK.
 func (m *Mailbox) Reset() {
-	m.state, m.result, m.caller, m.peer = Idle, device.SendInvalid, 0, ""
+	m.state, m.result, m.peer = Idle, device.SendInvalid, ""
 	m.request = Request{}
 	clear(m.input[:])
 	clear(m.output[:])

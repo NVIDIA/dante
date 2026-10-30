@@ -190,7 +190,11 @@ func (m *Model) cqCommand(op uint16, in, out []byte) {
 		return
 	}
 	eqn := get(ctx, "cqc", "c_eqn_or_apu_element")
-	if !ok || logStride > 7 || eqn > 255 || m.eqs[byte(eqn)] == nil || !m.resources[resourceKey{0x802, get32(ctx, "cqc", "uar_page")}] || m.resourceOwners[resourceKey{0x802, get32(ctx, "cqc", "uar_page")}] != uid || get(ctx, "cqc", "page_offset") != 0 || get(ctx, "cqc", "cqe_comp_en") != 0 || get(ctx, "cqc", "dbr_addr")&7 != 0 {
+	// Basic compression permits ordinary CQEs; completePacket publishes one
+	// full CQE per completion without aggregating mini-CQEs. Stock DPDK enables
+	// this mode by default. Enhanced layouts require validity-iteration polling
+	// instead of the owner bit and are not implemented.
+	if !ok || logStride > 7 || eqn > 255 || m.eqs[byte(eqn)] == nil || !m.resources[resourceKey{0x802, get32(ctx, "cqc", "uar_page")}] || m.resourceOwners[resourceKey{0x802, get32(ctx, "cqc", "uar_page")}] != uid || get(ctx, "cqc", "page_offset") != 0 || get(ctx, "cqc", "cqe_compression_layout") != 0 || get(ctx, "cqc", "dbr_addr")&7 != 0 {
 		m.resourceFailure(out, 3)
 		return
 	}

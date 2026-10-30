@@ -18,8 +18,10 @@ import (
 //go:embed install.sh
 var installScript string
 
-// Installer supplies passt on Ubuntu 22.04, which has no distro package.
-// Other supported releases use their package manager's passt package.
+const Version = "2026_01_20.386b5f5"
+const Executable = "/usr/local/lib/vm/passt/" + Version + "/passt"
+
+// Installer supplies vmctl's required, pinned passt release.
 type Installer struct {
 	Root           string
 	Stdout, Stderr io.Writer
@@ -31,9 +33,18 @@ func (i Installer) Install(ctx context.Context) (returnErr error) {
 	if root == "" {
 		root = "/"
 	}
-	destination := filepath.Join(root, "usr/local/bin")
+	destination := filepath.Dir(filepath.Join(root, Executable))
 	if err := os.MkdirAll(destination, 0755); err != nil { // #nosec G301 -- the system executable directory must be traversable by unprivileged vm users
 		return installFailure("prepare installation directory", err)
+	}
+	executable := filepath.Join(destination, "passt")
+	if info, err := os.Lstat(executable); err == nil {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+			return installFailure("verify existing executable", errors.New("expected a regular executable file"))
+		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return installFailure("inspect existing executable", err)
 	}
 	work, err := os.MkdirTemp(destination, ".vm-passt-build-")
 	if err != nil {
@@ -52,13 +63,13 @@ func (i Installer) Install(ctx context.Context) (returnErr error) {
 	if run == nil {
 		run = subprocess.Run
 	}
-	if err := run(ctx, subprocess.Spec{Operation: "build passt source release", Executable: "bash", Arguments: []string{script}, Directory: work, Environment: []string{"TMPDIR=" + work}, Stdout: i.Stdout, Stderr: i.Stderr, CaptureOutput: true}); err != nil {
+	if err := run(ctx, subprocess.Spec{Operation: "build passt source release", Executable: "bash", Arguments: []string{script}, Directory: work, Environment: []string{"TMPDIR=" + work, "PASST_VERSION=" + Version}, Stdout: i.Stdout, Stderr: i.Stderr, CaptureOutput: true}); err != nil {
 		return installFailure("build source release", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return installFailure("install executable", err)
 	}
-	if err := os.Rename(filepath.Join(work, "passt"), filepath.Join(destination, "passt")); err != nil {
+	if err := os.Rename(filepath.Join(work, "passt"), executable); err != nil {
 		return installFailure("install executable", err)
 	}
 	return nil

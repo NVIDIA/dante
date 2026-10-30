@@ -12,31 +12,8 @@ type notificationCount struct{ calls int }
 
 func (n *notificationCount) Notify() { n.calls++ }
 
-func TestGenerationAckPreservesConcurrentInterrupt(t *testing.T) {
-	b := NewBAR(&peers{})
-	b.HandleEvents()
-	sequence := b.Read(EventSequence, 8)
-	b.HandleEvents() // A packet or committed configuration arrives during drain.
-	b.Write(EventAck, sequence, 8)
-	if !b.IRQ() {
-		t.Fatal("acknowledgment lost concurrent arrival")
-	}
-	b.Write(EventAck, b.Read(EventSequence, 8), 8)
-	if b.IRQ() {
-		t.Fatal("acknowledged generation remained asserted")
-	}
-	b.Write(EventAck, 0, 8)
-	if b.IRQ() {
-		t.Fatal("stale acknowledgment reasserted the interrupt")
-	}
-	b.Reset()
-	if !b.IRQ() {
-		t.Fatal("reset did not request reconciliation")
-	}
-}
-
 func TestDemultiplexedVFPacketWakesOnlyItsFrontend(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}}
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}}
 	f := NewFunctions(raw)
 	pf, err := f.Open(0)
 	if err != nil {
@@ -80,30 +57,5 @@ func TestRouterSignalsPacketAfterWorkerDemultiplexesIt(t *testing.T) {
 	}
 	if _, ok := r.Packets().TryReceive(); ok || n.calls != 1 {
 		t.Fatal("idle router scheduled itself")
-	}
-}
-
-func TestServerContinuesAfterRejectedPacketBudget(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "host", Port: "host"}}}
-	for range 33 {
-		raw.rx = append(raw.rx, device.Message{From: "host", Data: encode(0, make([]byte, 60))[:17]})
-	}
-	raw.rx = append(raw.rx, device.Message{From: "host", Data: encode(0, make([]byte, 60))})
-	r := NewRouter(raw)
-	n := &notificationCount{}
-	r.SetNotifier(n)
-	b := NewBAR(r.Packets())
-	b.HandleEvents()
-	if n.calls != 1 || b.rxLength != 0 {
-		t.Fatalf("bounded drain did not request a continuation: wakeups=%d length=%d", n.calls, b.rxLength)
-	}
-	b.HandleEvents()
-	if b.rxLength != 60 {
-		t.Fatal("valid frame was stranded behind rejected packets")
-	}
-	b.Write(RXAck, 1, 8)
-	b.Write(EventAck, b.Read(EventSequence, 8), 8)
-	if b.IRQ() || n.calls != 1 {
-		t.Fatal("empty receive continued waking the backend")
 	}
 }

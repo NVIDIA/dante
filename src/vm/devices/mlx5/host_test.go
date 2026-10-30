@@ -83,8 +83,8 @@ func TestHostCommandThroughNativeDMA(t *testing.T) {
 // it (reproduced live: `devlink dev eswitch set ... mode switchdev` failed
 // with "Operation not supported" and issued zero commands to the mock,
 // before the SF/host-functions wiring below was added). Its packet peer is
-// routed independently through the server as role 3. Full eswitch-manager
-// identity requires a live server peer to configure (see
+// controlled by the primary DPU authority. Full eswitch-manager
+// identity requires firmware configuration (see
 // devices/mlx5/standalone/vm-eswitch-debug.yaml for live verification); this
 // isolated harness has none, so eswitch_manager reads back unset here, same
 // as the isolated host fixture below.
@@ -158,14 +158,14 @@ func TestStandaloneControlAttachmentABI(t *testing.T) {
 	}
 	if len(descriptor.Ports) != 3 || len(descriptor.Ports["host"].BARs) != 2 || !descriptor.Ports["host"].DMA ||
 		len(descriptor.Ports["dpu"].BARs) != 3 || !descriptor.Ports["dpu"].DMA ||
-		len(descriptor.Ports["server"].BARs) != 3 || !descriptor.Ports["server"].DMA || descriptor.Ports["server"].PCI.DeviceID != 0x11f2 {
+		len(descriptor.Ports["dpu-b"].BARs) != 3 || !descriptor.Ports["dpu-b"].DMA || descriptor.Ports["dpu-b"].PCI.DeviceID != 0xa2dc {
 		t.Fatalf("control declaration: %s", data)
 	}
-	if descriptor.Ports["host"].PCIVPDBytes != 128 || descriptor.Ports["dpu"].PCIVPDBytes != 128 || descriptor.Ports["server"].PCIVPDBytes != 0 {
-		t.Fatalf("board VPD must be declared on both clients: %s", data)
+	if descriptor.Ports["host"].PCIVPDBytes != 128 || descriptor.Ports["dpu"].PCIVPDBytes != 128 || descriptor.Ports["dpu-b"].PCIVPDBytes != 128 {
+		t.Fatalf("board VPD must be declared on all physical functions: %s", data)
 	}
 	args := []string{library}
-	for _, port := range []string{"host", "dpu", "server"} {
+	for _, port := range []string{"host", "dpu", "dpu-b"} {
 		endpoint := descriptor.Ports[port]
 		stateDirectory := ""
 		if descriptor.Filesystem {

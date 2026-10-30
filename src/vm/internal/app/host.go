@@ -10,8 +10,10 @@ import (
 )
 
 type HostDependenciesRequest struct {
-	Install    bool
-	BuildTools bool
+	Install       bool
+	BuildTools    bool
+	NativeDevices bool
+	AcceptAll     bool
 }
 
 type HostDependenciesResponse struct{}
@@ -22,8 +24,10 @@ type HostSetupRequest struct {
 	Apply         bool
 	Development   bool
 	SkipDeps      bool
+	BuildTools    bool
 	NativeDevices bool
 	DeviceBuilds  bool
+	AcceptAll     bool
 	UserID        int
 }
 
@@ -53,7 +57,7 @@ type HostService struct {
 	Inspect      InspectHost
 }
 
-type RunHostDependencies func(context.Context, bool, bool) error
+type RunHostDependencies func(context.Context, bool, bool, bool, bool) error
 type RunHostSetup func(context.Context, host.SetupOptions) error
 type RunHostInspection func(context.Context) (host.ReadinessReport, error)
 
@@ -67,7 +71,7 @@ func NewHostService(config HostServiceConfig) HostService {
 	var dependencies ConfigureHostDependencies
 	if config.DependenciesResolved != nil {
 		dependencies = func(ctx context.Context, request HostDependenciesRequest) (HostDependenciesResponse, error) {
-			return HostDependenciesResponse{}, config.DependenciesResolved(ctx, request.Install, request.BuildTools)
+			return HostDependenciesResponse{}, config.DependenciesResolved(ctx, request.Install, request.BuildTools, request.NativeDevices, request.AcceptAll)
 		}
 	}
 	var setup SetupHost
@@ -75,8 +79,8 @@ func NewHostService(config HostServiceConfig) HostService {
 		setup = func(ctx context.Context, request HostSetupRequest) (HostSetupResponse, error) {
 			options := host.SetupOptions{
 				Apply: request.Apply, Development: request.Development,
-				SkipDeps: request.SkipDeps, UserID: request.UserID, NativeDevices: request.NativeDevices,
-				DeviceBuilds: request.DeviceBuilds,
+				SkipDeps: request.SkipDeps, BuildTools: request.BuildTools, UserID: request.UserID, NativeDevices: request.NativeDevices,
+				DeviceBuilds: request.DeviceBuilds, AcceptAll: request.AcceptAll,
 			}
 			return HostSetupResponse{}, config.SetupResolved(ctx, options)
 		}

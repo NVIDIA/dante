@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/logging"
 	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
@@ -334,6 +335,7 @@ func (s *BackgroundService) reconcile(ctx context.Context, request backgroundReq
 	} else {
 		reconcileErr = runtime.Reconcile(reconcileCtx)
 	}
+	reconcileErr = diagnostic.WithTimeoutSetting(ctx, reconcileCtx, reconcileErr, "reconciliation", timeout)
 	cancel()
 	var closeErr error
 	if runtime.Close != nil {

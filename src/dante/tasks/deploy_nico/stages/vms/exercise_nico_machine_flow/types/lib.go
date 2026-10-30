@@ -32,7 +32,7 @@ type Config struct {
 	RegisterOnly                *bool     `yaml:"register_only" default:"false" helptext:"Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation"`
 	DPF                         DPFConfig `yaml:"dpf" helptext:"DPF configuration; enabled by default"`
 	PollIntervalSeconds         int       `yaml:"poll_interval_seconds" default:"5" helptext:"Seconds between task-owned NICo and VM observations"`
-	DiscoveryTimeoutSeconds     int       `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness"`
+	DiscoveryTimeoutSeconds     int       `yaml:"discovery_timeout_seconds" default:"3600" helptext:"Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness"`
 	DPUEnrollmentTimeoutSeconds int       `yaml:"dpu_enrollment_timeout_seconds" default:"1200" helptext:"Maximum seconds to wait for all PXE-installed DPU agents to enroll"`
 	PowerTimeoutSeconds         int       `yaml:"power_timeout_seconds" default:"300" helptext:"Maximum seconds to observe the selected host reboot and return to Ready"`
 	PowerMachineNumber          int       `yaml:"power_machine_number" default:"0" helptext:"Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding"`

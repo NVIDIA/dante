@@ -9,7 +9,7 @@ import (
 )
 
 func TestTransmitPreservesAdmissionResult(t *testing.T) {
-	p := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}}
+	p := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}}
 	c := NewClient(p, 0)
 	for _, want := range []device.SendResult{device.SendQueued, device.SendFull, device.SendDisconnected, device.SendInvalid} {
 		p.result = want

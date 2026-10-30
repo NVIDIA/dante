@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Own a fresh triple-attachment stack, including cleanup after failed acceptance.
+# Own a fresh native host/DPU stack, including cleanup after failed acceptance.
 set -euo pipefail
 fixture=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 stack=${MLX5_STACK:-"$fixture/vm.yaml"}

@@ -64,7 +64,7 @@ PY
     set-nv) run mlxconfig -d "$client" --yes set "NUM_OF_VFS=${2:?expected VF count}" ;;
     set-sriov) run mlxconfig -d "$client" --yes set "SRIOV_EN=${2:?expected enable bit}" "NUM_OF_VFS=${3:?expected VF count}" ;;
     deny-nv) denied mlxconfig -d "$client" --yes set "NUM_OF_VFS=${2:-2}" ;;
-    # Bypass mlxprivhost's CLI role check to prove server-side enforcement.
+    # Bypass mlxprivhost's CLI role check to prove device-side enforcement.
     deny-privilege) denied mlxconfig -d "$client" -f "$raw" --yes set_raw ;;
     *) echo 'Unknown MFT assertion.' >&2; exit 2 ;;
 esac

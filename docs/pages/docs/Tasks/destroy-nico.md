@@ -27,6 +27,12 @@ By default the task is **best effort**: a failed stage is logged and later
 stages still run, and every failure is returned together. Set
 `best_effort: false` to stop at the first failure.
 
+If any earlier stage fails, `uninstall-nico-vm-prereqs` is blocked even in
+best-effort mode. VM disks, state, and runtime prerequisites are retained for
+recovery. Resolve the reported failure and retry `destroy-nico`. Uninstall also
+requires VM cleanup to complete successfully in the current run; skipping VM
+cleanup does not authorize deleting its workspace.
+
 Most destructive stages require `confirm: true` in their block; a stage
 without confirmation fails instead of removing anything. Use `skip: true` on a
 stage block to retain that resource, for example to keep MicroK8s, the

@@ -1,0 +1,13 @@
+{
+  "nico_local_go_source": {
+    "path": "inputs/go-source",
+    "kind": "go-source",
+    "packages": [
+      "examples/nico-local/src/tenant-bgp"
+    ]
+  },
+  "nico_local_nvidia_gpu": {
+    "path": "inputs/nvidia-gpu",
+    "kind": "directory"
+  }
+}

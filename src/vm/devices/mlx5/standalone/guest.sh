@@ -57,7 +57,6 @@ command=${1:?expected standalone guest command}
 shift
 case "$command" in
     native-prepare)
-        find_function 0x1234 0x11f2 >/dev/null
         printf 'blacklist mlx5_ib\n' > /etc/modprobe.d/mlx5-ethernet-only.conf
         if [[ -d /sys/module/mlx5_ib ]]; then rmmod mlx5_ib; fi
         client=$(find_function 0x15b3 0xa2dc)
@@ -86,11 +85,6 @@ case "$command" in
         enable_function "$client"
         exec /usr/local/bin/mlx5-control "$@" --bar "$client/resource1"
         ;;
-    enable-server)
-        server=$(find_function 0x1234 0x11f2)
-        [[ ${1:?expected configured server BAR} == "$server/resource0" ]]
-        enable_function "$server"
-        ;;
     install)
         role=${1:?expected host or dpu}
         [[ $role == host || $role == dpu ]]
@@ -101,36 +95,12 @@ case "$command" in
         install -m 0755 /tmp/mlx5-standalone /usr/local/libexec/mlx5-standalone
         install -m 0755 /tmp/mlx5-control /usr/local/bin/mlx5-control
         printf '%s client: %s (15b3:a2dc, firmware BAR0, control BAR1)\n' "$role" "$client"
-        if [[ $role == host ]]; then
-            for path in /sys/bus/pci/devices/*; do
-                if [[ $(cat "$path/vendor") == 0x1234 && $(cat "$path/device") == 0x11f2 ]]; then
-                    echo 'Host unexpectedly has a server attachment.' >&2
-                    exit 1
-                fi
-            done
-            exit 0
-        fi
-        server=$(find_function 0x1234 0x11f2)
-        [[ $server != "$client" && $(stat -c %s "$server/resource0") == 4096 ]]
-        printf 'dpu server: %s (1234:11f2, control BAR0)\n' "$server"
-        install -m 0755 /tmp/mlx5-backend /usr/local/bin/mlx5-backend
-        install -m 0644 /tmp/mlx5-backend@.service /etc/systemd/system/mlx5-backend@.service
-        install -d -m 0700 /etc/mlx5-backend
-        printf 'MLX5_SERVER_BAR=%s/resource0\nMLX5_PACKET_BAR=%s/resource1\nMLX5_MANAGEMENT_BAR=%s/resource2\n' "$server" "$server" "$server" > /etc/mlx5-backend/nic.conf
-        install -d /etc/systemd/system/mlx5-backend@nic.service.d
-        cat > /etc/systemd/system/mlx5-backend@nic.service.d/standalone.conf <<'UNIT'
-[Unit]
-Requires=openvswitch-switch.service
-After=openvswitch-switch.service
-
-[Service]
-ExecStartPre=/usr/local/libexec/mlx5-standalone enable-server ${MLX5_SERVER_BAR}
-ExecStart=
-ExecStart=/usr/local/bin/mlx5-backend agent --bar ${MLX5_SERVER_BAR} --packet-bar ${MLX5_PACKET_BAR} --networking ovs
-UNIT
-        systemctl daemon-reload
-        systemctl enable --now mlx5-backend@nic.service
-        systemctl is-active mlx5-backend@nic.service
+        for path in /sys/bus/pci/devices/*; do
+            if [[ $(cat "$path/vendor") == 0x1234 && $(cat "$path/device") == 0x11f2 ]]; then
+                echo 'Unexpected retired server attachment.' >&2
+                exit 1
+            fi
+        done
         ;;
-    *) echo 'Expected install, client, find-client, or enable-server.' >&2; exit 2 ;;
+    *) echo 'Expected install, client, find-client, or native-*.' >&2; exit 2 ;;
 esac

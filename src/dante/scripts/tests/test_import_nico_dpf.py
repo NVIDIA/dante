@@ -36,6 +36,7 @@ class RuntimeRefreshTests(unittest.TestCase):
             "go.mod": b"module github.com/nvidia-dev/vmctl\n",
             "go.sum": b"",
             "devices/mlx5/device.go": b'package mlx5\nimport "github.com/nvidia-dev/vmctl/internal/newdep"\n',
+            "devices/rshim/device.go": b"package rshim\n",
             "devices/power_reset_controller/device.go": b"package power_reset_controller\n",
             "pkg/device/device.go": b"package device\n",
             "internal/devicefs/filesystem.go": b"package devicefs\n",
@@ -59,6 +60,7 @@ class RuntimeRefreshTests(unittest.TestCase):
         self.assertEqual(files["library/dpu/build/install.sh"], b"local recipe\n")
         self.assertEqual(files["internal/devicefs/filesystem.go"], b"package devicefs\n")
         self.assertEqual(files["internal/newdep/new.go"], b"package newdep\n")
+        self.assertEqual(files["devices/rshim/device.go"], b"package rshim\n")
         self.assertNotIn("devices/mlx5/obsolete.go", files)
 
     def test_modified_snapshot_is_rejected(self):

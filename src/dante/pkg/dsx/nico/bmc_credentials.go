@@ -198,7 +198,42 @@ func (c Client) verifyBMCCredential(ctx context.Context, address string, credent
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return verifyBMCSession(ctx, client, "https://"+net.JoinHostPort(address, "443"), credential)
+	origin := "https://" + net.JoinHostPort(address, "443")
+	if err := waitForBMCService(ctx, client, origin); err != nil {
+		return err
+	}
+	return verifyBMCSession(ctx, client, origin, credential)
+}
+
+// waitForBMCService tolerates a management proxy starting before its backend.
+// Readiness probes contain no credentials; session authentication is not retried.
+func waitForBMCService(ctx context.Context, client *http.Client, origin string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/redfish/v1", nil)
+		if err != nil {
+			return errors.New("create BMC readiness request")
+		}
+		response, err := client.Do(request)
+		if err == nil {
+			io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+			response.Body.Close()
+			switch response.StatusCode {
+			case http.StatusOK, http.StatusUnauthorized, http.StatusForbidden:
+				return nil
+			case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+				// The proxy can accept connections while the BMC is starting.
+			default:
+				return fmt.Errorf("BMC readiness returned HTTP %d", response.StatusCode)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("BMC Redfish service did not become ready before the deadline")
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 func verifyBMCSession(ctx context.Context, client *http.Client, origin string, credential BMCRootCredential) (err error) {

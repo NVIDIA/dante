@@ -39,7 +39,7 @@ type localControl struct {
 }
 
 const localCaller device.PeerID = "local-dpu"
-const localServer device.PeerID = "local-authority"
+const localAuthorityID device.PeerID = "local-authority"
 
 type localAuthorityPeer struct{ *localControl }
 type localClientPeer struct{ *localControl }
@@ -59,7 +59,7 @@ func (p localAuthorityPeer) TrySend(to device.PeerID, data []byte) device.SendRe
 		return device.SendInvalid
 	}
 	select {
-	case p.replies <- device.Message{From: localServer, Data: append([]byte(nil), data...)}:
+	case p.replies <- device.Message{From: localAuthorityID, Data: append([]byte(nil), data...)}:
 		p.notifier.Notify()
 		return device.SendQueued
 	default:
@@ -92,10 +92,10 @@ func (p localClientPeer) List() []device.PeerInfo {
 	return p.AppendPeers(nil)
 }
 func (p localClientPeer) AppendPeers(dst []device.PeerInfo) []device.PeerInfo {
-	return append(dst, device.PeerInfo{ID: localServer, Port: "server", Connected: true})
+	return append(dst, device.PeerInfo{ID: localAuthorityID, Port: "dpu", Connected: true})
 }
 func (p localClientPeer) TrySend(to device.PeerID, data []byte) device.SendResult {
-	if to != localServer {
+	if to != localAuthorityID {
 		return device.SendUnauthorized
 	}
 	if len(data) == 0 || len(data) > device.MaxMessageSize {
@@ -117,26 +117,6 @@ func (p localClientPeer) TryReceive() (device.Message, bool) {
 	default:
 		return device.Message{}, false
 	}
-}
-
-// AuthorityPeers gives the consolidated host's control clients the same
-// authority role as the legacy server, without changing packet peer roles.
-func AuthorityPeers(peers device.Peers) device.Peers { return authorityPeers{peers} }
-
-type authorityPeers struct{ device.Peers }
-
-func (p authorityPeers) List() []device.PeerInfo {
-	return p.AppendPeers(nil)
-}
-func (p authorityPeers) AppendPeers(dst []device.PeerInfo) []device.PeerInfo {
-	start := len(dst)
-	result := device.AppendPeers(p.Peers, dst)
-	for i := start; i < len(result); i++ {
-		if result[i].Port == "dpu" {
-			result[i].Port = "server"
-		}
-	}
-	return result
 }
 
 type authorityWake struct {

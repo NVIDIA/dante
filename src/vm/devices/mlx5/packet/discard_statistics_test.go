@@ -10,7 +10,7 @@ import (
 )
 
 func TestRejectedAndFlushedFramesAreCounted(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}}
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}}
 	c := &statistics.Collection{}
 	f := NewFunctions(raw)
 	f.SetStatistics(c)

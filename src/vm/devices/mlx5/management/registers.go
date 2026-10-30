@@ -10,8 +10,8 @@ import (
 	"github.com/nvidia/dante/src/vm/devices/mlx5/control"
 )
 
-// Handle executes a validated client request at the server's authority. Caller
-// role must come from the server BAR, never from client-controlled payload.
+// Handle executes a validated client request at the primary DPU authority. Caller
+// role must come from the authenticated peer membership, never from client-controlled payload.
 func Handle(ctx context.Context, store *control.Store, role control.Role, request Frame) (Frame, error) {
 	response := request
 	response.SetReply()
