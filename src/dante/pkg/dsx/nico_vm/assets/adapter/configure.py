@@ -248,6 +248,7 @@ def bind_artifact_cache(runtime, snapshot, config):
     # reusable CNI package belong to exact snapshot/configuration inputs.
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
+                 "dante/install-udev-capture.sh",
                  "dante/dpu-cloud-init.sh", "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
     for shared in sorted((snapshot / "examples/nico-local").rglob("*")):
@@ -434,6 +435,11 @@ def prepare(runtime, snapshot, config):
         bfb_mode = "stock-rshim" if arch == "aarch64" else "repository"
     if bfb_mode not in ("stock-rshim", "repository") or (bfb_mode == "stock-rshim" and arch != "aarch64"):
         raise ValueError("stock-rshim BFB provisioning requires a native ARM64 host")
+    diagnostics = config.get("dpu_boot_diagnostics", False)
+    if type(diagnostics) is not bool:
+        raise ValueError("dpu_boot_diagnostics must be a boolean")
+    if diagnostics and bfb_mode != "stock-rshim":
+        raise ValueError("dpu_boot_diagnostics requires stock-rshim BFB mode")
     if bfb_mode == "stock-rshim":
         stock_helper = importlib.util.spec_from_file_location("stock_bfb", source/"dante/stock_bfb.py")
         stock_module = importlib.util.module_from_spec(stock_helper)

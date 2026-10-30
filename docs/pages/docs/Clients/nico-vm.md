@@ -77,18 +77,28 @@ RShim serial console, and matching serial/SSH boot identities on the running
 Ubuntu 24.04 guest with 64 KiB pages. These installation checks run before
 external FMDS verification; a receipt is never created to satisfy the stock path.
 
-The stock-BFB flavor includes `rd.debug`, `systemd.log_level=debug`,
+Stock-BFB boot diagnostics are opt-in. Set
+`tasks.deploy-nico.prepare-nico-dpf.dpf.dpu_boot_diagnostics: true` in the
+workspace YAML. The orchestrator passes this selection to its image build;
+standalone `build-nico-vm-images` callers must use the same
+`dpu_boot_diagnostics` value. The default is `false`. Deployment rejects a
+selection that differs from the prepared artifact configuration. The option
+requires ARM64 stock-RShim mode and applies to fresh DPU provisioning.
+
+When enabled, flavor preparation and managed-key authorization add `rd.debug`,
+`rd.udev.log_level=debug`, `systemd.log_level=debug`,
 `systemd.log_target=console`, `log_buf_len=16M`,
 `rd.systemd.debug_shell=ttyAMA0`, and
-`rd.systemd.mask=dracut-cmdline-ask.service`. The debug-shell flag enables an unauthenticated root
-shell during initramfs boot through the paired BMC's RShim console. The serial
-terminal override applies to initramfs; qualification observed the debug-shell
-service remaining active on its default `tty9` after switching to the installed
-OS. Boot proceeds without an `rd.break` breakpoint. Both flavor preparation and managed-key authorization preserve
-these diagnostic defaults.
-The optional dracut command-line prompt is masked to prevent it from waiting
-for the controlling serial terminal held by the debug shell; `rd.cmdline=ask`
-is unavailable while that mask is present.
+`rd.systemd.mask=dracut-cmdline-ask.service`. The debug shell provides
+unauthenticated root access through the paired BMC's RShim serial console.
+The optional dracut command-line prompt is masked to prevent serial-terminal
+contention. Boot proceeds without an `rd.break` breakpoint.
+The post-install hook rebuilds the installed initramfs with block-event
+monitoring, libblkid debug logging, and udev syscall tracing before coldplug.
+Output is volatile: `/run/udev-block-events.log` and the root-only
+`/run/dante-udev-debug/` directory. Capture services stop at switch-root.
+Tracing changes boot timing; disabling the flag omits these diagnostic
+additions and the diagnostic initramfs rebuild.
 
 ### Reusable VM artifacts
 

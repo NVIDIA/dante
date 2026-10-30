@@ -124,7 +124,11 @@ func (t Task) steps(sr *stages.Results) []step {
 		_, err := destroy_nico_openapi.Run(w, c.DestroyNicoOpenapi, sr)
 		return err
 	})
-	vmCleanupComplete := false
+	// Non-DPF VMs are removed in the application phase. The infrastructure
+	// phase receives that result from the same workflow and must retain it
+	// when deciding whether prerequisite and disk removal is safe.
+	vmCleanupComplete := c.Phase == types.PhaseInfrastructure && !dpf &&
+		!enabled(c.DestroyNicoVms.Skip) && sr.DestroyNicoVms != nil && sr.DestroyNicoVms.StackRemoved
 	destroyVMs := func() error {
 		result, err := destroy_nico_vms.Run(w, c.DestroyNicoVms, sr)
 		vmCleanupComplete = err == nil && !enabled(c.DestroyNicoVms.Skip) && result != nil && result.StackRemoved

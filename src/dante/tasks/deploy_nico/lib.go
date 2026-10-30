@@ -185,7 +185,10 @@ func (t Task) deploy(sr *stages.Results) error {
 			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
 				return err
 			}
-			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, c.BuildNicoVmImages, sr); err != nil {
+			// Keep the generated flavor and deployment selection consistent.
+			images := c.BuildNicoVmImages
+			images.DPUBootDiagnostics = c.PrepareNicoDpf.DPF.DPUBootDiagnostics
+			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, images, sr); err != nil {
 				return err
 			}
 			if _, err := timedStage("build-nico-vm-runtime", build_nico_vm_runtime.Run, w, c.BuildNicoVmRuntime, sr); err != nil {

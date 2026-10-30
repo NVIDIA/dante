@@ -498,7 +498,7 @@ func normalizedConfig(conf types.Config) types.Config {
 		conf.PollIntervalSeconds = 5
 	}
 	if conf.DiscoveryTimeoutSeconds <= 0 {
-		conf.DiscoveryTimeoutSeconds = 900
+		conf.DiscoveryTimeoutSeconds = 3600
 	}
 	if conf.DPUEnrollmentTimeoutSeconds <= 0 {
 		conf.DPUEnrollmentTimeoutSeconds = 1200

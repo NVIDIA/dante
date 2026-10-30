@@ -8,15 +8,16 @@ uses the imported and adapted VM recipes, compiles their helper binaries, builds
 the pinned mlx5 UEFI option ROM and native device packages. Repository mode
 exports flattened DPU and host `.vmi` files. Stock-RShim mode exports only the
 host disk; the genuine BFB installs the DPU OS later.
-The stock-BFB flavor enables verbose dracut and systemd boot logging with a
-16 MiB kernel log buffer. It also enables an initramfs root debug shell on
-`ttyAMA0`, accessible through the paired BMC's RShim console, without a boot
-breakpoint. These diagnostic defaults are also applied when DANTE regenerates
-the flavor for installation. The serial terminal override applies to initramfs;
-qualification observed the debug-shell service remaining active on its default
-`tty9` after switching to the installed OS.
-The optional dracut command-line prompt is masked during initramfs boot so it
-cannot wait for the controlling serial terminal held by the debug shell.
+Set `dpu_boot_diagnostics: true` to include verbose dracut/systemd logging,
+a 16 MiB kernel log buffer, an initramfs root debug shell on `ttyAMA0`, early
+block-event capture, libblkid logging, and udev syscall tracing in the stock-BFB
+flavor. The default is `false`. The option requires ARM64 `stock-rshim` mode.
+It also applies when DANTE regenerates the flavor for managed-key installation.
+Diagnostics start on the first installed-OS boot; tracing can change race timing.
+Use the same selection in `prepare-nico-dpf.dpf.dpu_boot_diagnostics` when
+preparing deployment. Inside `deploy-nico`, set the preparation option only;
+the orchestrator passes it to the image build stage. Changing this option
+requires matching prepared artifacts and fresh DPU provisioning.
 It does not start the lab, install MicroK8s, or build service containers.
 By default the BMC container must already be published; a cache miss fails
 without a build. Explicit `build_support_images: true` prepares missing support
@@ -27,6 +28,7 @@ containers first; it does not build the NICo application service stack.
 | `working_directory` | required | Dedicated local build workspace and VM state. |
 | `architecture` | Build host | Native host architecture, `amd64` or `arm64`; it must match the selected Linux runner. |
 | `bfb_mode` | `auto` | `auto` selects `stock-rshim` on ARM64 and `repository` on AMD64. `stock-rshim` requires ARM64 and `image_builder: packer`; its catalog contains five disks without `dpu-os`. `repository` builds six disks. The consolidated native bundle publisher explicitly selects `repository`. |
+| `dpu_boot_diagnostics` | `false` | Enable stock-RShim initramfs root shell, verbose logging, block-event monitoring, libblkid logging, and udev syscall tracing. Must match the deployment preparation selection. |
 | `dpu_memory_mib` | `12288` | Memory per stock-BFB DPU in MiB; must be positive. Use the same value in `prepare-nico-dpf.dpf.dpu_memory_mib`. |
 | `shared_dpu_images` | Empty | Immutable `dpu-os` and `dpu-target` ARM64 disk references. Required for native AMD64 builds; the publication workflow supplies the matching completed ARM64 profile. |
 | `source_path` | required | Prepared NICo checkout matching the selected image revision. |

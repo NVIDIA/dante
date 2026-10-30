@@ -15,6 +15,12 @@ def bind(runtime, requested):
                 'scout_binary_path', 'pxe_artifact_base_image', 'pod_cidr'):
         if recorded[key] != requested[key]:
             raise ValueError(f'{key} differs from the VM artifact build; prepare matching artifacts first')
+    diagnostics = requested.get('dpu_boot_diagnostics', False)
+    recorded_diagnostics = recorded.get('dpu_boot_diagnostics', False)
+    if type(diagnostics) is not bool or type(recorded_diagnostics) is not bool:
+        raise ValueError('dpu_boot_diagnostics must be a boolean')
+    if diagnostics != recorded_diagnostics:
+        raise ValueError('dpu_boot_diagnostics differs from the VM artifact build; prepare matching artifacts first')
     # The original build can have no cluster at all. These values configure
     # deployment only and do not alter the artifact identity or source snapshot.
     settings = {

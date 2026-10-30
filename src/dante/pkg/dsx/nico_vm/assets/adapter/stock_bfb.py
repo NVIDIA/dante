@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """Adapt pinned stock-BFB inputs to DANTE's existing NICo control plane."""
+import base64
+import gzip
 import importlib.util
 import json
 from pathlib import Path
@@ -24,20 +26,44 @@ def replace_once(text, before, after):
     return text.replace(before, after)
 
 
-def prepare_flavor(stock):
+def boot_diagnostics(config):
+    enabled = config.get('dpu_boot_diagnostics', False)
+    if type(enabled) is not bool:
+        raise ValueError('dpu_boot_diagnostics must be a boolean')
+    return enabled
+
+
+def prepare_flavor(stock, diagnostics=False):
     profile = stock / 'examples/nico-local/rshim'
     flavor = load(profile / 'prepare-flavor.py').prepare(stock)
+    if not diagnostics:
+        return flavor
     parameters = flavor['grub']['kernelParameters']
     # Keep diagnostic access available if initramfs never reaches the disk OS.
     # The rd. prefix limits the serial root shell to the initramfs boot phase.
     # The optional dracut command-line prompt takes the same controlling TTY
     # even when rd.cmdline=ask is absent; do not let it wait behind the shell.
-    for parameter in ('rd.debug', 'systemd.log_level=debug',
+    for parameter in ('rd.debug', 'rd.udev.log_level=debug', 'systemd.log_level=debug',
                       'systemd.log_target=console', 'log_buf_len=16M',
                       'rd.systemd.debug_shell=ttyAMA0',
                       'rd.systemd.mask=dracut-cmdline-ask.service'):
         if parameter not in parameters:
             parameters.append(parameter)
+    # Install tracing into the vendor OS initramfs after extracting the BFB.
+    # Keep the published BFB and vendored example unchanged.
+    script = Path(__file__).with_name('install-udev-capture.sh').read_bytes()
+    payload = base64.b64encode(gzip.compress(script, mtime=0)).decode()
+    command = ("  printf '%s' " + payload + " | base64 -d | "
+               "chroot /mnt /bin/bash -o pipefail -c '/usr/bin/gzip -d | /bin/bash -e' || return\n")
+    hooks = flavor['bfcfgParameters']
+    matched = 0
+    for index, hook in enumerate(hooks):
+        if '  chroot /mnt update-grub || return\n' in hook:
+            hooks[index] = replace_once(hook, '  chroot /mnt update-grub || return\n',
+                                        command + '  chroot /mnt update-grub || return\n')
+            matched += 1
+    if matched != 1:
+        raise ValueError('stock BFB install hook must rebuild exactly one boot configuration')
     return flavor
 
 
@@ -50,13 +76,15 @@ def prepare(source, runtime, stack, config, flavor_path):
     dpu_memory = config.get('dpu_memory_mib', 12288)
     if type(dpu_memory) is not int or dpu_memory <= 0:
         raise ValueError('stock BFB dpu_memory_mib must be a positive integer')
-    flavor = prepare_flavor(stock)
+    flavor = prepare_flavor(stock, boot_diagnostics(config))
     flavor_path.write_text(json.dumps(flavor) + '\n')
     bmc = source / 'examples/nico-local/bmc'
     rshim_inputs = bmc / 'rshim'
     rshim_inputs.mkdir(exist_ok=True)
     for name in ('install-bmc-rshim.sh',):
         shutil.copyfile(profile / name, rshim_inputs / name)
+    load(stock / 'examples/rshim/stage-daemon.py').stage(
+        source / 'devices/rshim/guest', rshim_inputs / 'guest')
     shutil.copyfile(stock / 'examples/rshim/stock-bfb.json', rshim_inputs / 'stock-bfb.json')
     recipe_path = bmc / 'Image.pkr.hcl'
     recipe = recipe_path.read_text()
@@ -138,6 +166,7 @@ fi
         bmc_vm.setdefault('devices', {})['rshim'] = {
             'source': name, 'port': 'host', 'pci_address': '0000:08:00.0', 'network': network}
         bmc_vm['memory_mib'] = max(bmc_vm.get('memory_mib', 0), 2048)
+        bmc_vm['machine_type'] = 'virt,iommu=smmuv3'
         bmc_vm['env'].update({key: {'value': value} for key, value in {
             'NICO_LOCAL_BFB_MODE': 'stock-rshim', 'BMC_PORT': '8443',
             'BMC_DPU_BSP_FIRMWARE': pin['versions']['bsp'],
@@ -192,7 +221,7 @@ def authorize(runtime):
     if not public_key.is_file():
         raise ValueError('build a managed image before authorizing the installed DPU public key')
     path = runtime / 'native-doca-spec.json'
-    flavor = prepare_flavor(source / 'stock')
+    flavor = prepare_flavor(source / 'stock', boot_diagnostics(config))
     auth = load(profile / 'authorize-flavor.py')
     flavor = auth.authorize(flavor, public_key.read_text(), (profile / 'vsock-ssh.py').read_text())
     # Match the deployment registry rather than the standalone example's default.
