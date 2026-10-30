@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the real adapter on local fixtures; never contact a host or cluster."""
+import base64
 import copy
+import gzip
 import importlib.util
 import http.server
 import hashlib
@@ -433,6 +435,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 module("configure").configure_native_device_image(source, broken)
 
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
+        self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         source = self.runtime/"source"
@@ -444,6 +447,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
             self.assertEqual(bmc['devices']['rshim']['source'], f'rshim-{number}')
             self.assertEqual(bmc['devices']['rshim']['port'], 'host')
+            self.assertEqual(bmc['machine_type'], 'virt,iommu=smmuv3')
+            host_bmc = stack['vms'][f'nico-local-dpf-host-bmc-{number}']
+            self.assertNotEqual(host_bmc.get('machine_type'), 'virt,iommu=smmuv3')
             self.assertEqual(dpu['devices']['rshim'], {'source': f'rshim-{number}', 'port': 'chip'})
             self.assertEqual(bmc['env']['BMC_DPU_UEFI_FIRMWARE']['value'], pin['versions']['uefi'])
             self.assertEqual(bmc['env']['BMC_DPU_BSP_FIRMWARE']['value'], pin['versions']['bsp'])
@@ -460,6 +466,14 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertFalse(any(value.startswith('rd.break')
                              for value in flavor['grub']['kernelParameters']))
         recipe = (source/'examples/nico-local/bmc/Image.pkr.hcl').read_text()
+        guest = source/'devices/rshim/guest'
+        staged = source/'examples/nico-local/bmc/rshim/guest'
+        for name in ('build.sh', 'source.env', 'rshim-vmctl-dma.patch',
+                     'src/rshim_dma.c', 'src/rshim_dma.h',
+                     'src/rshim_dma_vfio.c', 'src/rshim_dma_vfio.h'):
+            self.assertEqual((staged/name).read_bytes(), (guest/name).read_bytes())
+        installer = source/'examples/nico-local/bmc/rshim/install-bmc-rshim.sh'
+        self.assertIn('bash /tmp/rshim-install/guest/build.sh', installer.read_text())
         proxy_install = recipe.index('sudo install -m 0755 /tmp/dante-rshim-bmc-proxy')
         self.assertLess(recipe.index('sudo cloud-init status --wait'), proxy_install)
         self.assertLess(recipe.index('sudo install -d -m 0755 /usr/local/libexec'), proxy_install)
@@ -507,6 +521,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
 
     def test_stock_bfb_installed_os_access_requires_only_managed_public_key(self):
+        self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         stock = module('stock_bfb')
@@ -529,6 +544,39 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                       flavor['grub']['kernelParameters'])
         self.assertIn('rd.systemd.mask=dracut-cmdline-ask.service',
                       flavor['grub']['kernelParameters'])
+        self.assertIn('rd.udev.log_level=debug', flavor['grub']['kernelParameters'])
+        capture = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
+        self.assertEqual(len(capture), 1)
+        script = gzip.decompress(base64.b64decode(capture[0])).decode()
+        self.assertEqual(script, (SNAPSHOT/'dante/install-udev-capture.sh').read_text())
+        self.assertIn('Before=systemd-udev-trigger.service', script)
+        self.assertIn('/modules.d/99dante-udev-capture', script)
+        self.assertIn('depends() { echo systemd-initrd; }', script)
+        self.assertIn('^KERNEL - the kernel uevent', script)
+        self.assertIn('Environment=LIBBLKID_DEBUG=all', script)
+        self.assertIn('Requires=dante-udev-debug-directory.service', script)
+        self.assertIn('After=dante-udev-debug-directory.service', script)
+        self.assertIn('ExecStart=/usr/bin/install -d -m 0700 /run/dante-udev-debug', script)
+        self.assertNotIn('RuntimeDirectory=', script)
+        self.assertIn('/etc/default/grub.d/99-dante-udev-debug.cfg', script)
+        fragment = re.search(r"<<'GRUB'\n(.*?)\nGRUB", script, re.S).group(1)
+        command = fragment + '\n' + fragment + '\nprintf "%s" "$GRUB_CMDLINE_LINUX"'
+        result = subprocess.run(['sh', '-c', command], text=True, capture_output=True,
+                                check=True, env={**os.environ, 'GRUB_CMDLINE_LINUX': 'console=ttyAMA0 rd.debug'})
+        self.assertEqual(result.stdout.split().count('rd.debug'), 1)
+        self.assertIn('rd.systemd.debug_shell=ttyAMA0', result.stdout.split())
+        self.assertIn('After=systemd-udevd.service', script)
+        self.assertIn('exec strace -f -ttt -T -yy', script)
+        self.assertIn('DANTE_UDEV_SYSCALL_TRACE_ATTACHED', script)
+        self.assertIn('/proc/$1/status', script)
+        self.assertIn('/proc/$pid/task/$pid/children', script)
+        self.assertIn('worker-$worker.log', script)
+        self.assertIn('initrd.target.wants/dante-udev-trace.service', script)
+        self.assertNotIn('SystemCallFilter=', script)
+        self.assertIn('dracut --force --add dante-udev-capture', script)
+        self.assertNotIn('uname -r', script)
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        subprocess.run(['bash', '-n'], input=hook, text=True, check=True)
 
     def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)

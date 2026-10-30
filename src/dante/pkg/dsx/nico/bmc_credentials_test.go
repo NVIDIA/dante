@@ -111,6 +111,59 @@ func TestEnsureBMCCredentialsWaitsForInitialDHCPInventory(t *testing.T) {
 	}
 }
 
+func TestWaitForBMCService(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		statuses  []int
+		wantError bool
+	}{
+		{name: "ready", statuses: []int{200}},
+		{name: "authentication required", statuses: []int{401}},
+		{name: "authorization required", statuses: []int{403}},
+		{name: "proxy before backend", statuses: []int{503, 502, 504, 200}},
+		{name: "connection closed during startup", statuses: []int{0, 200}},
+		{name: "unexpected endpoint", statuses: []int{404}, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/redfish/v1" || r.Header.Get("Authorization") != "" || r.Header.Get("X-Auth-Token") != "" || r.ContentLength > 0 {
+					t.Error("readiness must be an unauthenticated service-root GET")
+				}
+				if calls >= len(tc.statuses) {
+					t.Error("unexpected extra readiness request")
+					w.WriteHeader(500)
+					return
+				}
+				code := tc.statuses[calls]
+				calls++
+				if code == 0 {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(code)
+			}))
+			defer server.Close()
+			err := waitForBMCService(context.Background(), server.Client(), server.URL)
+			if (err != nil) != tc.wantError || calls != len(tc.statuses) {
+				t.Fatalf("error=%v calls=%d; wanted error=%v calls=%d", err, calls, tc.wantError, len(tc.statuses))
+			}
+		})
+	}
+}
+
+func TestWaitForBMCServiceHonorsCallerDeadline(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := waitForBMCService(ctx, server.Client(), server.URL); err == nil || time.Since(start) > time.Second {
+		t.Fatalf("readiness did not honor the caller deadline: %v", err)
+	}
+}
+
 func TestVerifyBMCSessionRoundTripAndCleanup(t *testing.T) {
 	for _, tc := range []struct {
 		name                                string

@@ -90,8 +90,9 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 	}
 	dpf := conf.DPF
 	req := prepareConfig{BMC: conf.BMC, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
-		DPUMemoryMiB: dpf.DPUMemoryMiB,
-		BFBMode:      dpf.BFBMode, ServiceImageTag: dpf.ServiceImageTag, Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
+		DPUMemoryMiB:       dpf.DPUMemoryMiB,
+		DPUBootDiagnostics: dpf.DPUBootDiagnostics != nil && *dpf.DPUBootDiagnostics,
+		BFBMode:            dpf.BFBMode, ServiceImageTag: dpf.ServiceImageTag, Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
 	if install := prior.InstallNicoVmPrereqs; install != nil {
 		if req.WorkingDirectory == "" {
@@ -145,6 +146,7 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 }
 
 type prepareConfig struct {
+	DPUBootDiagnostics    bool                    `json:"dpu_boot_diagnostics"`
 	DPUMemoryMiB          int                     `json:"dpu_memory_mib,omitempty"`
 	BFBMode               string                  `json:"bfb_mode,omitempty"`
 	ServiceChartVersions  map[string]string       `json:"service_chart_versions,omitempty"`
@@ -168,6 +170,9 @@ var registryPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9]
 var imageTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
 
 func normalizePrepareConfig(req prepareConfig) (prepareConfig, error) {
+	if req.DPUBootDiagnostics && req.BFBMode == "repository" {
+		return prepareConfig{}, fmt.Errorf("dpf.dpu_boot_diagnostics requires stock-rshim BFB mode")
+	}
 	if req.BFBMode != "" && req.BFBMode != "auto" && req.BFBMode != "repository" && req.BFBMode != "stock-rshim" {
 		return prepareConfig{}, fmt.Errorf("dpf.bfb_mode must be auto, repository or stock-rshim")
 	}

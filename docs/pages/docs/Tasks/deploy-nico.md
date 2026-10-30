@@ -541,6 +541,49 @@ CNI. The ToR uses a `10.125.0.0/30` provisioning transit to the MicroK8s host.
 Conflicting host routes are rejected. Artifact inputs must match the image
 build; Kubernetes paths may be bound separately at deployment time.
 
+The stock-RShim BMC image builds the checksum-pinned userspace RShim daemon
+with the vendored DMA transport patch. Its source pin, patch, and C helpers
+are staged into the image build context. Only DPU BMCs with a RShim host
+attachment enable the guest SMMUv3 IOMMU. The daemon automatically selects DMA
+when VFIO can safely own the device, otherwise retaining FIFO before a stream
+starts; a failure during an active DMA stream aborts the upload. Console and
+network traffic retain the TMFIFO path. Qualification must record the actual
+selected transport; importing the patch alone does not establish DMA use or
+an upload speed improvement. The genuine vendor BFB is unchanged.
+
+Set `prepare-nico-dpf.dpf.dpu_boot_diagnostics: true` to enable stock-BFB
+initramfs debug logging, a serial root debug shell, and early tracing from the
+first installed-OS boot. The default is `false`: DANTE adds no diagnostic
+kernel arguments, tracing services, or diagnostic initramfs rebuild. The
+`deploy-nico` orchestrator passes this selection into its VM image build stage.
+When building images separately, set `build-nico-vm-images.dpu_boot_diagnostics`
+to the same value; preparation rejects mismatched artifacts. Changing the flag
+requires preparing matching artifacts and a fresh DPU provisioning run; it does
+not change running guests. This option requires ARM64 `stock-rshim` mode.
+
+Merge this fragment into an existing deployment workspace to enable capture:
+
+```yaml
+tasks:
+  deploy-nico:
+    prepare-nico-dpf:
+      dpf:
+        dpu_boot_diagnostics: true
+```
+
+With diagnostics enabled, the post-install hook rebuilds the installed kernel initramfs with an
+early block-event monitor, ordered before udev coldplug. The downloaded BFB
+remains unchanged. Capture output is written to `/run/udev-block-events.log`;
+retrieve it through the serial debug shell before rebooting if boot stalls.
+The diagnostic initramfs also enables libblkid debug logging and attaches
+`strace` to udev and its workers before coldplug, preserving udev's original
+service security settings. Additional output is stored under the root-only
+directory `/run/dante-udev-debug/`: `blkid.log`, `syscalls.log`,
+`strace-status.log`, and `metadata.log`. The metadata records the boot's
+clock relationship for correlating syscall and event timestamps. Tracing can
+change race timing. Both capture services stop at switch-root; their output
+is volatile. Initramfs rebuild or inclusion failures fail the install hook.
+
 The stack allocates 32 GiB per worker and 12 GiB per DPU, plus BMC, ToR,
 control-plane and build headroom. Workers use ordinary native KVM and the
 workflow-installed firmware. This DPF enrollment profile does not enable the
@@ -589,6 +632,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
 | `dpf.bfb_mode` | string | `auto` | `auto` selects `stock-rshim` on ARM64 and `repository` on AMD64. Stock mode requires a five-image catalog without `dpu-os`; repository mode requires six images. Set `repository` explicitly when consuming the consolidated native publisher's repository-image catalog on ARM64. |
+| `dpf.dpu_boot_diagnostics` | boolean | `false` | Enable stock-RShim initramfs serial root shell, verbose boot logs, block-event capture, libblkid debug logs, and udev syscall tracing. Passed to the orchestrated VM image build; separately built artifacts must match. Applies on fresh provisioning. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result |
@@ -1054,7 +1098,7 @@ the HTTP Host header while retaining the private tunnel connection.
 | `dpf` | object | — | DPF configuration; disabled by default |
 | `dpf.enabled` | boolean | `true` | Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU and enrolled host readiness; register_only stops after registration |
 | `poll_interval_seconds` | integer | `5` | Seconds between task-owned NICo and VM observations |
-| `discovery_timeout_seconds` | integer | `900` | Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
+| `discovery_timeout_seconds` | integer | `3600` | Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | Maximum seconds to wait for all PXE-installed DPU agents to enroll |
 | `power_timeout_seconds` | integer | `300` | Maximum seconds to observe the selected host reboot and return to Ready |
 | `power_machine_number` | integer | `0` | Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding |

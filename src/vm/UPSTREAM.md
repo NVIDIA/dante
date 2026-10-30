@@ -5,6 +5,38 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+## RShim DMA device and userspace daemon refresh (2026-10-30)
+
+Selectively refresh `devices/rshim/` from vmctl PR 294 revision
+`d2253fd61664bbf098d29d615ab8f985ba00bee5`, based on merged core
+`47d0263bf2d2b822880b93ccb22437a743e7cfce`. The other runtime inputs retain
+baseline `159e079dc087ab78541b13618d1a87da34399bcf` and DANTE adaptations.
+The raw source manifest records the refreshed device, daemon patch/build
+inputs, and their regression fixtures; retired upstream hostagent fixtures
+are removed. This is a selective import, not a complete core re-vendor.
+
+The embedded reference imports runtime dependencies from that core revision,
+stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
+selected native device/platform inputs from library
+`a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
+pinned to its original baseline. Its manifest records 813 files and snapshot
+SHA-256 `d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527`.
+
+The device adds optional bulk boot DMA, bounded ordered buffering, session
+validation, and duplicate protection. The BMC image builds the pinned
+userspace RShim daemon with its VFIO transport patch while retaining the
+released BFB installer. DANTE stages these inputs before image cache lookup
+and enables SMMUv3 on DPU BMCs. Automatic FIFO fallback is retained when VFIO
+cannot safely claim the device before upload; active DMA errors abort the
+stream. A clean source-build qualification completed on 2026-10-30 with three
+OperationalReady DPUs and three Ready hosts, without resume or manual guest
+recovery. All three BFB uploads selected DMA and reported zero transport errors.
+Nine installed-OS boots were captured with udev syscall tracing and libblkid
+debug logging; none lost the root UUID or reproduced the intermittent boot
+stall. Tracing changes boot timing, so this does not establish a stall fix.
+General API/workload and full lifecycle certification remain incomplete. The
+BFB media remains byte-for-byte unchanged.
+
 ## Stock BFB and RShim refresh (2026-10-29)
 
 The runtime is refreshed from vmctl revision

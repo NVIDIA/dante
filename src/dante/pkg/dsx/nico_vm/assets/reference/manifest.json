@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "f2540f8a29a38bcaff18c9155a79f3636b803ab5f688e39639fac4c2b69369f5",
+  "snapshot_sha256": "d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527",
   "files": [
     {
       "path": "LICENSE",
@@ -140,7 +140,7 @@
     {
       "path": "devices/mlx5/go.mod",
       "storage": "devices/mlx5/go.mod.txt",
-      "sha256": "41816a203e9b992b686fa397d84644a7f92c4b1cfc8fee07dccdd7cbfba931fd"
+      "sha256": "2f0b00dce752dbab5bc9f553e91bf3ac6a73ac3975c187fb4c7ef6eed3f36936"
     },
     {
       "path": "devices/mlx5/go.sum",
@@ -465,12 +465,12 @@
     {
       "path": "devices/mlx5/model/meter.go",
       "storage": "devices/mlx5/model/meter.go.txt",
-      "sha256": "3bc9612ff9f673d32cf79c670c1230764f1df8bbf7b54193b7050c6a264a5a7a"
+      "sha256": "4322ab402daa51e8fb2ff6fe90bbfc76e60626b48f3cea21e18ee8a56f0a8ef2"
     },
     {
       "path": "devices/mlx5/model/meter_flow.go",
       "storage": "devices/mlx5/model/meter_flow.go.txt",
-      "sha256": "fe560bbcc70c3f0d7a1a8daa456c4bfe4dc1ce2f238c9ec636ca0c4e31485b8c"
+      "sha256": "f23fa1f7b8af63f29da3a1414e26f116684a20b757bc03bfc2bf84efe5b16765"
     },
     {
       "path": "devices/mlx5/model/model.go",
@@ -600,7 +600,7 @@
     {
       "path": "devices/mlx5/model/switch_packet.go",
       "storage": "devices/mlx5/model/switch_packet.go.txt",
-      "sha256": "e980a8b21464c67bfba31b23619729deb83c924297978b1c5aa858dcae7907a1"
+      "sha256": "ae4534d9ba5e2fd39670dfe651a1cba1a73339441066b89aff53d0d7aea00a19"
     },
     {
       "path": "devices/mlx5/model/umem.go",
@@ -915,7 +915,7 @@
     {
       "path": "devices/power_reset_controller/go.mod",
       "storage": "devices/power_reset_controller/go.mod.txt",
-      "sha256": "cefe9c54c89a55902bb434f1cced42fb8474d5ff7ea50551789f35d116e6e510"
+      "sha256": "64a4be9926f43b2c9f2df4ac81c821a0be3c23b2451dc2be29dae98e2d2212d6"
     },
     {
       "path": "devices/power_reset_controller/main.go",
@@ -970,7 +970,7 @@
     {
       "path": "devices/rshim/endpoint/boot.go",
       "storage": "devices/rshim/endpoint/boot.go.txt",
-      "sha256": "1107edb7f21a8dca1f682724c7d4b500e5fff6ae797734a9b99f0654150f12a6"
+      "sha256": "10ecc1201fed6d0a6ed2d7e41b5e856f3efb87c8c055b11bcd00854aa1b2ee9a"
     },
     {
       "path": "devices/rshim/endpoint/console_buffer.go",
@@ -998,9 +998,14 @@
       "sha256": "431b22fb868ea1a2fcdb9570c6f7a010f7a84fd3d53584118087efa9c9ebdf27"
     },
     {
+      "path": "devices/rshim/frontend/dma.go",
+      "storage": "devices/rshim/frontend/dma.go.txt",
+      "sha256": "e80bcd64c3f436d00a64ff857a6588b82162581997aed6c4cfaff4776f52a4e6"
+    },
+    {
       "path": "devices/rshim/frontend/frontend.go",
       "storage": "devices/rshim/frontend/frontend.go.txt",
-      "sha256": "18b9902366f6cbce94a25cb7876d42b661114ef9e06c044f9b0eeac56ad5f0e1"
+      "sha256": "ee8f90ae8f8b59b55362aaa59314213587af3ea2be40e7650592da792aa5ed53"
     },
     {
       "path": "devices/rshim/go.mod",
@@ -1013,14 +1018,59 @@
       "sha256": "98f6ed2cfb34baebb0fddd219052c463e4e926156d8a8b3a0312c9f7b5ccd5b7"
     },
     {
+      "path": "devices/rshim/guest/.gitattributes",
+      "storage": "devices/rshim/guest/.gitattributes",
+      "sha256": "796847e15f82865e89a482474021869d7db38db811fd0b79283e7926dfad1876"
+    },
+    {
+      "path": "devices/rshim/guest/build.sh",
+      "storage": "devices/rshim/guest/build.sh",
+      "sha256": "cf18cc3254d7784b677d5a11050495b97de881b8061eaca782787186dde1d6e0"
+    },
+    {
+      "path": "devices/rshim/guest/rshim-vmctl-dma.patch",
+      "storage": "devices/rshim/guest/rshim-vmctl-dma.patch",
+      "sha256": "7456e96253d248748e6d5b9cbfc39a1c36ad3076321cdb05e6f3966dc3164114"
+    },
+    {
+      "path": "devices/rshim/guest/source.env",
+      "storage": "devices/rshim/guest/source.env",
+      "sha256": "df15dc3bccd84dcd6376c59febde9a086ae7abf4ff63c1d79875056ac2a8fc21"
+    },
+    {
+      "path": "devices/rshim/guest/src/rshim_dma.c",
+      "storage": "devices/rshim/guest/src/rshim_dma.c",
+      "sha256": "d75bda990190f9350a5344f7e4c9de69b0f73ecd1a4868301037071435b6ffa2"
+    },
+    {
+      "path": "devices/rshim/guest/src/rshim_dma.h",
+      "storage": "devices/rshim/guest/src/rshim_dma.h",
+      "sha256": "e88b75c2e739d6b158f2c23897abe713848100359eca795dee703253a49c42e5"
+    },
+    {
+      "path": "devices/rshim/guest/src/rshim_dma_vfio.c",
+      "storage": "devices/rshim/guest/src/rshim_dma_vfio.c",
+      "sha256": "526f11458ba0bb5b08953aa2a3d46be5e5b9f09e7c600cb02e3c9ec912674fd4"
+    },
+    {
+      "path": "devices/rshim/guest/src/rshim_dma_vfio.h",
+      "storage": "devices/rshim/guest/src/rshim_dma_vfio.h",
+      "sha256": "bcea8b5757ae340eb7c53914e9b3a74b5e0ce36116a04f51c9150f8461e92d4d"
+    },
+    {
       "path": "devices/rshim/main.go",
       "storage": "devices/rshim/main.go.txt",
-      "sha256": "c98eed676f06b6a491a0808bc0b44bfdfafda0ec82ce09a03a461db8206ec9d6"
+      "sha256": "5c1f27c010fd7ffc821c2eef9bd3f6711a005775272b857bef498d21d34efb75"
     },
     {
       "path": "devices/rshim/model/board.go",
       "storage": "devices/rshim/model/board.go.txt",
-      "sha256": "dea49da9adb5cb73460d5198eb7ec3afae93b8210e52027135bf2b646ceba83c"
+      "sha256": "c4b81feadb32821c181e1cfbc26dbc5c907036268b5b60ce36aabb64957ebc43"
+    },
+    {
+      "path": "devices/rshim/model/boot_queue.go",
+      "storage": "devices/rshim/model/boot_queue.go.txt",
+      "sha256": "52befce515690e7aa1a2aab81189d2dc7e3e19c835535ff5281fa44a9efbf419"
     },
     {
       "path": "devices/rshim/model/fifo.go",
@@ -1035,7 +1085,7 @@
     {
       "path": "devices/rshim/model/registers.go",
       "storage": "devices/rshim/model/registers.go.txt",
-      "sha256": "8f26040ed5dbc63db29ee50003eb281f75b0cd29179a64f00f71746ce951657b"
+      "sha256": "08d9a1d869f22d44c68988285895d28e15ddd468c56869b3491351729d1d7ed9"
     },
     {
       "path": "devices/rshim/standalone/activation-console-test.py",
@@ -1093,6 +1143,26 @@
       "sha256": "c4d91bd730e568fe171760dffd390f294857fed12fdda745c8ede8657efd0292"
     },
     {
+      "path": "devices/rshim/standalone/dma-report-test.py",
+      "storage": "devices/rshim/standalone/dma-report-test.py",
+      "sha256": "9e64b775be0cbc5642075aaed4ec57d3bb4866fa14e85a67f489800174e1aa95"
+    },
+    {
+      "path": "devices/rshim/standalone/dma-report.py",
+      "storage": "devices/rshim/standalone/dma-report.py",
+      "sha256": "890454a1f679a44af6d8c7c1f8f29513ddb8a366023d4db96b5bfad7740f037b"
+    },
+    {
+      "path": "devices/rshim/standalone/dma-test.sh",
+      "storage": "devices/rshim/standalone/dma-test.sh",
+      "sha256": "d39da74951ea5cc1be469e62244e02ea2aa06954ac4928a461758110480827a0"
+    },
+    {
+      "path": "devices/rshim/standalone/dma.yaml",
+      "storage": "devices/rshim/standalone/dma.yaml",
+      "sha256": "3cfab9e8b3be30a229144fa806f96b25363a7e778beef01f32dd98eb019e9411"
+    },
+    {
       "path": "devices/rshim/standalone/dms-activate.sh",
       "storage": "devices/rshim/standalone/dms-activate.sh",
       "sha256": "89d7b826912813a12daa3b5908e8943b62ee813ea83fb1214ef186eec4ef5b6c"
@@ -1101,286 +1171,6 @@
       "path": "devices/rshim/standalone/dms-probe.sh",
       "storage": "devices/rshim/standalone/dms-probe.sh",
       "sha256": "2988949c10bb94669cfbf48a6792bd1cea15936b4f538bbbc361d791f5d2d0f9"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/api-forwarder.yaml",
-      "storage": "devices/rshim/standalone/hostagent/api-forwarder.yaml",
-      "sha256": "6ed2e2f2acc7eb9aeea964a7fe5c3b8d0650e805d0cbc9c4c5a73e6cedae06e3"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/assert-report-test.py",
-      "storage": "devices/rshim/standalone/hostagent/assert-report-test.py",
-      "sha256": "7a72255b656cf5b0f059a3476e983d99a1129f1f3911af9055cc89c165a8acd4"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/assert-report.py",
-      "storage": "devices/rshim/standalone/hostagent/assert-report.py",
-      "sha256": "25c291fc86c9352ff1138535adcb061bb5100dd85c72584be3f9a2ed091c70f4"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/bootstrap-test.py",
-      "storage": "devices/rshim/standalone/hostagent/bootstrap-test.py",
-      "sha256": "2b520dee79337cacdbcb0ca65a283709463873bb2eab88212229a2b4628202c0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/bootstrap.sh",
-      "storage": "devices/rshim/standalone/hostagent/bootstrap.sh",
-      "sha256": "51533e54985c50a328822abe46683479c83035933740980290624e78c269274d"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/build-node.sh",
-      "storage": "devices/rshim/standalone/hostagent/build-node.sh",
-      "sha256": "c639870675fae17e176803b90d8023e507b1ae644e4fca0c9dcce76a8619f98f"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/build-upgrade-runner.sh",
-      "storage": "devices/rshim/standalone/hostagent/build-upgrade-runner.sh",
-      "sha256": "6facda9ca2b76070e5a7d8630c3c3ba955b9dcd9bc8ca0e16aa9128e8999d604"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/collect.sh",
-      "storage": "devices/rshim/standalone/hostagent/collect.sh",
-      "sha256": "3875be8f90d71af055580792aed62c3eb3075dc99475097198b60c4a5695c4eb"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/configure-api-forwarder.sh",
-      "storage": "devices/rshim/standalone/hostagent/configure-api-forwarder.sh",
-      "sha256": "d0d02d466e8214854d1ae5c6d34f3a5974044daa125a95ffaec461c8cc490576"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/configure-host-bridge.sh",
-      "storage": "devices/rshim/standalone/hostagent/configure-host-bridge.sh",
-      "sha256": "b9816c8bdfcf0067b6106685fab88d80344b2a21706127f5ce1e23d049087d8d"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/configure.py",
-      "storage": "devices/rshim/standalone/hostagent/configure.py",
-      "sha256": "6eca834eff68a9493c458b167edcb6d170ddd8079c56effdad1274bf741c484c"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/configure.sh",
-      "storage": "devices/rshim/standalone/hostagent/configure.sh",
-      "sha256": "d92d5b9323378bc3375a03fdfa85246425fb9dc735dcb2868e2f1b883dd32fec"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/external-reboot-test.py",
-      "storage": "devices/rshim/standalone/hostagent/external-reboot-test.py",
-      "sha256": "256fc6ee2c5f877f837f844b48f0e9f8ac37763aa9c2db5b0287a0f5413aa2ba"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/external-reboot.py",
-      "storage": "devices/rshim/standalone/hostagent/external-reboot.py",
-      "sha256": "3c25f62972115e27d7e71384be3cccb9688ce0ffcd52c7be23052ddf0c1f4e8b"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/flavor.yaml",
-      "storage": "devices/rshim/standalone/hostagent/flavor.yaml",
-      "sha256": "392ba229990c5cdb5dd35d581bd550d6d54588b2d3dc40f2744bfcd1485c42c6"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/guest-log-test.py",
-      "storage": "devices/rshim/standalone/hostagent/guest-log-test.py",
-      "sha256": "afe9b7a9800e52050f5e91d3c5c027f15c01566538da7a62a0d9fee8ba1d85fc"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/guest-log.py",
-      "storage": "devices/rshim/standalone/hostagent/guest-log.py",
-      "sha256": "636ebdce828270110891b109c38926960f3f9dac48b36b3be869ff0253629ddf"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/host-bridge-test.py",
-      "storage": "devices/rshim/standalone/hostagent/host-bridge-test.py",
-      "sha256": "e17bcb5f9f521b7ad5184a05d26969fd9096fa819c9e2f2e16a8da19615c02d4"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/host-bridge.py",
-      "storage": "devices/rshim/standalone/hostagent/host-bridge.py",
-      "sha256": "24d34e02a6769cd0f671e83a8d19c19165cfa75e4487d1a57184a5c2255d6cd7"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/host-cni-test.py",
-      "storage": "devices/rshim/standalone/hostagent/host-cni-test.py",
-      "sha256": "b86d2dbf11d3d3e077db60090051473e45dd15349378f880ee7286c584aeef83"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/host-cni.py",
-      "storage": "devices/rshim/standalone/hostagent/host-cni.py",
-      "sha256": "8b0f00445c2f06657e606b87a646082331e05217e950580b88ed2617e970e406"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-baseline.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-baseline.sh",
-      "sha256": "53ca583549fc2fd495a637d3b09cff0dc65a24f4a952d544b0321ee16b64eb45"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-cluster-network.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-cluster-network.sh",
-      "sha256": "528831428400d7e86f2850183a6ea98fc6a9bc30a676cd8dd8d007928f4510e5"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-controller-trust.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-controller-trust.sh",
-      "sha256": "8e470be9671f6d48dbc18ca68479bb4e48f0886160ab3616e45c5972e14c3be0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-discovery.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-discovery.sh",
-      "sha256": "278bf89847190bd60e5178e276b7f2f5be42689bda4c04f1d962a0c21ed8c6ba"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-monitoring.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-monitoring.sh",
-      "sha256": "064f0499b118b9ea43bc210ac751366ae769f60a726596884eec7bb0c0499c2b"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/install-registry.sh",
-      "storage": "devices/rshim/standalone/hostagent/install-registry.sh",
-      "sha256": "e0f33c7ba6af39f97029551633af4ca2d645ff82e90f2e5a7e467d15481f04c9"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/kubelet-network.sh",
-      "storage": "devices/rshim/standalone/hostagent/kubelet-network.sh",
-      "sha256": "67ef8030f2a527ea591e9e66791159b8ae1ae407bb6a8e88ae7a2b13980f4f82"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/legacy-cloud-config-test.py",
-      "storage": "devices/rshim/standalone/hostagent/legacy-cloud-config-test.py",
-      "sha256": "2b07125246faa366259cfd0db30ea84671ba99eaaf7a91ed9a597170f4c87510"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/legacy-cloud-config.py",
-      "storage": "devices/rshim/standalone/hostagent/legacy-cloud-config.py",
-      "sha256": "bbb12710342235b0b76f31649efcdb4beb784ab32f164c82ad688a5eb8817c17"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/legacy-cpu-build.sh",
-      "storage": "devices/rshim/standalone/hostagent/legacy-cpu-build.sh",
-      "sha256": "8fdabfe78e64fb80530e9e44e6f7a523c64b60d77dd060a99a0da589a9fccfac"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/legacy-cpu-install.sh",
-      "storage": "devices/rshim/standalone/hostagent/legacy-cpu-install.sh",
-      "sha256": "b77d18a3b18137f6bd0e5974d220352ef0d7ca588d6e6ae652ee5daf8b570556"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/legacy-cpu-test.sh",
-      "storage": "devices/rshim/standalone/hostagent/legacy-cpu-test.sh",
-      "sha256": "2fbd1aec27432bdb8a67055a8bb95d78d7f79c330f1f583aa1ba70c4c8729a35"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/native-network.sh",
-      "storage": "devices/rshim/standalone/hostagent/native-network.sh",
-      "sha256": "b8a536df1c0cd3a7f9f874b0258c7bcacc7436f66ac4f33ac803cf8ba974e6a2"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/ovs-cni-test.py",
-      "storage": "devices/rshim/standalone/hostagent/ovs-cni-test.py",
-      "sha256": "459349ee8916a816e117b22b3651f02381586fced45b93a954d6fd017d37897e"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/ovs-cni.py",
-      "storage": "devices/rshim/standalone/hostagent/ovs-cni.py",
-      "sha256": "f8c12cd14c1e08e543169104f9690399ff805f51376ef172f3f708cbf19ed09c"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/platform-config-test.py",
-      "storage": "devices/rshim/standalone/hostagent/platform-config-test.py",
-      "sha256": "c21c8179a6d1c273d1cd2a90902560b262dc913ec8102b0f95fdf2c55c5b20e6"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/platform-config.py",
-      "storage": "devices/rshim/standalone/hostagent/platform-config.py",
-      "sha256": "7dcb5f3624473d5eb099225816371efbb82895f9dd13e679f835d3bdc3a38cf4"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/prepare-legacy-runtime.sh",
-      "storage": "devices/rshim/standalone/hostagent/prepare-legacy-runtime.sh",
-      "sha256": "da7ccf1c63862f13fa7a5b148ee71155f4418d49e822c9b51e655acfb86883f9"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/registry-trust-test.py",
-      "storage": "devices/rshim/standalone/hostagent/registry-trust-test.py",
-      "sha256": "cce007251eebb9e080b1d4d57ebfe608d4cbe846f7660059574b992dba506cca"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/run-core.sh",
-      "storage": "devices/rshim/standalone/hostagent/run-core.sh",
-      "sha256": "4eb936292ff372a812b768c68f3faa3c9505683d888c9ce8dac78b0a407f02a0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/run-upgrade.sh",
-      "storage": "devices/rshim/standalone/hostagent/run-upgrade.sh",
-      "sha256": "ea75f53e25782399474d649bc7a5734658275620e036677ec9bc642c44d84054"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/runner-environment-test.py",
-      "storage": "devices/rshim/standalone/hostagent/runner-environment-test.py",
-      "sha256": "af937b3d10b84586808bb9f0a782884d17de2c29f9f6941c428fd72cf1f19ea0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/serial-boot-id-test.py",
-      "storage": "devices/rshim/standalone/hostagent/serial-boot-id-test.py",
-      "sha256": "d3f6ee63ddee30c2e575f4bb27a43e777e1e07f4d3e8defa4ae072f525585971"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/serial-boot-id.py",
-      "storage": "devices/rshim/standalone/hostagent/serial-boot-id.py",
-      "sha256": "110f131e7d1623f09dd29aa40423530d1f5e8ed2d3f0e1d420acddff4eaea4e2"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/sf-query-test.py",
-      "storage": "devices/rshim/standalone/hostagent/sf-query-test.py",
-      "sha256": "3bea63d8eb998f299bf510972f2a75029e822141394e75371ae1831eb9a69da9"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/sf-query.py",
-      "storage": "devices/rshim/standalone/hostagent/sf-query.py",
-      "sha256": "9bec97e134b58f03fc2798f30552f4e7094655bd5bf1259e0e923cff89854540"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/stage-upgrade-sources.sh",
-      "storage": "devices/rshim/standalone/hostagent/stage-upgrade-sources.sh",
-      "sha256": "a35031131006181c6f98df9a256e4aae63c7cc3ba3de597db89f4e479ea19172"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/unattended-console.sh",
-      "storage": "devices/rshim/standalone/hostagent/unattended-console.sh",
-      "sha256": "90f2531e58b0d8da3c4e1d3a7ff95c2aac3b8c2a054c54b152852f4fee151a3a"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/upgrade-sources-test.sh",
-      "storage": "devices/rshim/standalone/hostagent/upgrade-sources-test.sh",
-      "sha256": "ebe52400e64bd64e11adcd752a30b793304176342e03a65cc705b30a6c44215c"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/validate-installed-test.py",
-      "storage": "devices/rshim/standalone/hostagent/validate-installed-test.py",
-      "sha256": "6de011cf28e1f448f16b79bacae34202a88e29f3bb35e09066e39a4dd4b75bf0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/validate-installed.sh",
-      "storage": "devices/rshim/standalone/hostagent/validate-installed.sh",
-      "sha256": "965450b405c11f90d19fdd90550bd023e192c51ac784310ad44719aec9e62a78"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/verify-dms-upgrade-test.py",
-      "storage": "devices/rshim/standalone/hostagent/verify-dms-upgrade-test.py",
-      "sha256": "e7f5013781af8ba40a28ff5252f785f6d8e5f1178036f7bfb27f8e86190ff426"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/verify-dms-upgrade.py",
-      "storage": "devices/rshim/standalone/hostagent/verify-dms-upgrade.py",
-      "sha256": "1a5d193175fb55ec416784e812946767dcd9b0c2c9b094e8d01044e32327bd5e"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/vm.yaml",
-      "storage": "devices/rshim/standalone/hostagent/vm.yaml",
-      "sha256": "336ad91230d6af6674d2922d3a4b55d5033b9d61006fefabf3587de1b20e8bc0"
-    },
-    {
-      "path": "devices/rshim/standalone/hostagent/x86-default-mmap-window.patch",
-      "storage": "devices/rshim/standalone/hostagent/x86-default-mmap-window.patch",
-      "sha256": "4059755538b335efb2310f80d7f4865bdd40581f7635130b0544553b4d01a1f4"
     },
     {
       "path": "devices/rshim/standalone/images/target/build/Image.pkr.hcl",
@@ -3210,7 +3000,7 @@
     {
       "path": "stock/examples/dpf/build.sh",
       "storage": "stock/examples/dpf/build.sh",
-      "sha256": "8cebc370c0891f85c8fdef62466ba4201d08f2ecc86678c480dbec2454e84ee8"
+      "sha256": "68f7d702128b3f2c8cb7a7d56aca7acec181a055d30f9db8b98424ae14e4765c"
     },
     {
       "path": "stock/examples/dpf/collect-test.py",
@@ -3345,7 +3135,7 @@
     {
       "path": "stock/examples/dpf/install-registry.sh",
       "storage": "stock/examples/dpf/install-registry.sh",
-      "sha256": "d5ea52f896ac360791f96ce2203b2b6dc3bb7b670fd33f7f2b4d95e33732e6e3"
+      "sha256": "c862b6e8a25104c285160630945c2239d98e661b459731887e302b12c9689274"
     },
     {
       "path": "stock/examples/dpf/kubelet-network.sh",
@@ -3395,7 +3185,12 @@
     {
       "path": "stock/examples/dpf/registry-test.py",
       "storage": "stock/examples/dpf/registry-test.py",
-      "sha256": "aa2d987ad824a7a88222b0b529739b60aada7b00cfdba132807fd8919830d3ea"
+      "sha256": "86c3a0caaa0a061582659179dcc443a0c6cbec021c633a91b5c263e3d99e649b"
+    },
+    {
+      "path": "stock/examples/dpf/rshim-image-test.py",
+      "storage": "stock/examples/dpf/rshim-image-test.py",
+      "sha256": "31f6349f5ed92cf806441a3389d6021880dd21f2b3903e912777a87e44c88fa6"
     },
     {
       "path": "stock/examples/dpf/run-core.sh",
@@ -3440,7 +3235,7 @@
     {
       "path": "stock/examples/dpf/test-configs/build-images.sh",
       "storage": "stock/examples/dpf/test-configs/build-images.sh",
-      "sha256": "a69baa47d385109cbcdb0164fe3eded51ce89c8244c70da2693d9d77caf8611e"
+      "sha256": "1c8149ac1886e4ad7f062cfb5cdf82821d8ace0ef3077f6dd7934f0bd211b0a5"
     },
     {
       "path": "stock/examples/dpf/test-configs/build-runner.sh",
@@ -3456,6 +3251,21 @@
       "path": "stock/examples/dpf/test-configs/logging/otel-values.yaml",
       "storage": "stock/examples/dpf/test-configs/logging/otel-values.yaml",
       "sha256": "a86028fbfa04556527401c45eabcbf39f83e23111ac2ee1ce2222e2f72ccb7d6"
+    },
+    {
+      "path": "stock/examples/dpf/test-configs/rshim-images/Dockerfile.hostdriver",
+      "storage": "stock/examples/dpf/test-configs/rshim-images/Dockerfile.hostdriver",
+      "sha256": "02c4cb5f215def9ca2298d23147718e7180a0d66d316ce59e06857a61e073bb6"
+    },
+    {
+      "path": "stock/examples/dpf/test-configs/rshim-images/Dockerfile.operator",
+      "storage": "stock/examples/dpf/test-configs/rshim-images/Dockerfile.operator",
+      "sha256": "bff26c7545c034eccf0c3708ab23d4cfb24af6da385a4a0f784e8d545f2b22f1"
+    },
+    {
+      "path": "stock/examples/dpf/test-configs/rshim-images/prepare-defaults.py",
+      "storage": "stock/examples/dpf/test-configs/rshim-images/prepare-defaults.py",
+      "sha256": "d6eefc08cbc32b76a046ef62a8c6c7d6b2443d7e75f1bdd54a857c50ef295a5c"
     },
     {
       "path": "stock/examples/dpf/up.sh",
@@ -3480,7 +3290,7 @@
     {
       "path": "stock/examples/dpf/vm.yaml",
       "storage": "stock/examples/dpf/vm.yaml",
-      "sha256": "9ae3b21df45e7735b3c4cc6819bfa468d3c6a92e2a4c5e88a3b073e13b61c24f"
+      "sha256": "2ebcc1a8b90cb53083ebf079adc1158672c5c37ec72dcdaf7dfd0033c48dc270"
     },
     {
       "path": "stock/examples/dpf/wait-ready-test.py",
@@ -3491,6 +3301,11 @@
       "path": "stock/examples/dpf/wait-ready.py",
       "storage": "stock/examples/dpf/wait-ready.py",
       "sha256": "2a774955859760ab001f746d925ca7d437880eae58e785dad62a78d8b1602803"
+    },
+    {
+      "path": "stock/examples/nico-local/admin-cli-job.sh",
+      "storage": "stock/examples/nico-local/admin-cli-job.sh",
+      "sha256": "3842ca2967e99cb665f0baf0f91ccecec139fb6e647d664cd6cd7f225ca68191"
     },
     {
       "path": "stock/examples/nico-local/bmc/build/Image.pkr.hcl",
@@ -3550,7 +3365,7 @@
     {
       "path": "stock/examples/nico-local/configure-admin-gateway.py",
       "storage": "stock/examples/nico-local/configure-admin-gateway.py",
-      "sha256": "182759e14228a3266def684cc3cecfc0ea28a2fa128e4e16318a460514e4fb04"
+      "sha256": "c5ffcf744f94cb08634dcd0873f666e199cfd396d9cec002a2bacb69ecdf36e7"
     },
     {
       "path": "stock/examples/nico-local/configure-dpf-topology.sh",
@@ -3570,12 +3385,12 @@
     {
       "path": "stock/examples/nico-local/configure-service-uplink.py",
       "storage": "stock/examples/nico-local/configure-service-uplink.py",
-      "sha256": "e3671a4a34a94ada8c2a8c4d1fd912872df575bcc011170daaf3d78a5b79d74e"
+      "sha256": "871ed61d19498d2ec1c127e0423cf12faa3e299dc8cda8d94ec298e6752e9bc3"
     },
     {
       "path": "stock/examples/nico-local/configure-tenant.sh",
       "storage": "stock/examples/nico-local/configure-tenant.sh",
-      "sha256": "a522a21a91f8d1029ddf817f026ec702d680b8818418f7c57b0dab7ffe6f1e74"
+      "sha256": "72b7f28aedcf3fad26e6b201d9963e4dc4f6942b16bae0adcb7d5f3189656863"
     },
     {
       "path": "stock/examples/nico-local/down.sh",
@@ -3625,7 +3440,7 @@
     {
       "path": "stock/examples/nico-local/enroll.sh",
       "storage": "stock/examples/nico-local/enroll.sh",
-      "sha256": "acf0db06b9148eed546e8868cc4a48ffe6d9246e2d7bd2e8e30254adb56e69ec"
+      "sha256": "ad0ac16a624a6de9b1c514faa5dadf716774bd21e746c048957034fa009fd63f"
     },
     {
       "path": "stock/examples/nico-local/fabric/build/05-nico-cp-uplink.network",
@@ -3695,7 +3510,7 @@
     {
       "path": "stock/examples/nico-local/get-token.sh",
       "storage": "stock/examples/nico-local/get-token.sh",
-      "sha256": "fd2c3bb07f0bd23c7cab9c3e50ed0ce25ee901aba5def9e90949840eee095720"
+      "sha256": "cd878f48c217d1d79f9da818e0dc0261c3424183b3d3231b2f1631a2ca544565"
     },
     {
       "path": "stock/examples/nico-local/guest-dpu-kubectl.sh",
@@ -3720,7 +3535,7 @@
     {
       "path": "stock/examples/nico-local/host-os/build/Image.pkr.hcl",
       "storage": "stock/examples/nico-local/host-os/build/Image.pkr.hcl",
-      "sha256": "7d0090a28a1c43e3aeab0784d6277d33b1318fcbb3ff3f8e8d86f89f843f8fa5"
+      "sha256": "095284e387309100ff0ee1cd6ae9247918f06fff675c1f68f19cfaf687691f69"
     },
     {
       "path": "stock/examples/nico-local/host-os/build/build-go-tools.sh",
@@ -3730,7 +3545,7 @@
     {
       "path": "stock/examples/nico-local/host-os/build/build-inputs.json",
       "storage": "stock/examples/nico-local/host-os/build/build-inputs.json",
-      "sha256": "31c3ac3f76a241278a5d55dc00e86b9289fc955de8c7337935f23da0c574aff3"
+      "sha256": "d39dd5b0e32bab3ca24c2984694f21e12081ca709e1c0697345e795f9fe017ea"
     },
     {
       "path": "stock/examples/nico-local/host-os/build/nico-local-tenant-bgp.service",
@@ -3753,9 +3568,34 @@
       "sha256": "00c1c598b5976f2bf3a932e6992d4b3c096e3b9fa137a4517dc1f840966327a6"
     },
     {
+      "path": "stock/examples/nico-local/nico-admin.sh",
+      "storage": "stock/examples/nico-local/nico-admin.sh",
+      "sha256": "d4f790c54c407c02afccb19050927abf908bd90180b24e65d60603d5e608d503"
+    },
+    {
+      "path": "stock/examples/nico-local/nvlink-enroll.sh",
+      "storage": "stock/examples/nico-local/nvlink-enroll.sh",
+      "sha256": "d5ec1b415e3d5677302489118f9e9ed9e1eeffa7e23c9515bc6ea6e137946b1e"
+    },
+    {
+      "path": "stock/examples/nico-local/nvlink-site-config.py",
+      "storage": "stock/examples/nico-local/nvlink-site-config.py",
+      "sha256": "7905194ec2148a03b3ac0a7dbd29389a6e890e549a2c719ec2f61d479daf4310"
+    },
+    {
+      "path": "stock/examples/nico-local/nvswitch-bmc/build/Image.pkr.hcl",
+      "storage": "stock/examples/nico-local/nvswitch-bmc/build/Image.pkr.hcl",
+      "sha256": "b5de9247b2bab6569101901e681295c096930e9970797fb1d7b9cea3c77b735f"
+    },
+    {
+      "path": "stock/examples/nico-local/nvswitch-bmc/build/first-boot.sh",
+      "storage": "stock/examples/nico-local/nvswitch-bmc/build/first-boot.sh",
+      "sha256": "3febca6922beae8f171e439524ac6464c0a7ab0a93d89270da39ef7f08a19a58"
+    },
+    {
       "path": "stock/examples/nico-local/prepare.sh",
       "storage": "stock/examples/nico-local/prepare.sh",
-      "sha256": "b139c819ddfec831287cd591037645834a0c0d8fb39274f1e00430712fbcba8a"
+      "sha256": "da5b1695597166221b2ec43556850bb08af7a6e97550cec49bd9b435b5a0eb7f"
     },
     {
       "path": "stock/examples/nico-local/progress.sh",
@@ -3770,12 +3610,12 @@
     {
       "path": "stock/examples/nico-local/render-spark.py",
       "storage": "stock/examples/nico-local/render-spark.py",
-      "sha256": "ba19dbe8f282ccc1c0c0470bd7232cb9dc3bab5169012fde230a127d5f46e1fa"
+      "sha256": "8428b761bddbc6f0d1d4d9cbfe5643fcfdfb3208849130756ab3d46520b16f1d"
     },
     {
       "path": "stock/examples/nico-local/render-stack.py",
       "storage": "stock/examples/nico-local/render-stack.py",
-      "sha256": "e171ba078b2844a995a7185eeaa07115bfbb14ad6f4a3601757222c261920e87"
+      "sha256": "73ae5857750d5d9f7a6d8574eed18fd943f5ee2a7a3c7205389e1f70213ec72b"
     },
     {
       "path": "stock/examples/nico-local/rshim/authorize-flavor.py",
@@ -3785,12 +3625,12 @@
     {
       "path": "stock/examples/nico-local/rshim/install-bmc-rshim.sh",
       "storage": "stock/examples/nico-local/rshim/install-bmc-rshim.sh",
-      "sha256": "ce252f8c593255afcc49c7e881c3616ef6061ece57ab074aaddc94ad169a3cb3"
+      "sha256": "973f1063c53b66a1ac5a51a39ba960b5ba5de93fac3a0818b8e564f198ae772b"
     },
     {
       "path": "stock/examples/nico-local/rshim/prepare-contexts.py",
       "storage": "stock/examples/nico-local/rshim/prepare-contexts.py",
-      "sha256": "07f053d458c32da4c3f214cd482d793dcca706b2b60399178dc146fdae8dff82"
+      "sha256": "a2a72230360509b8b7aef98c80fd9888f5bb28b2cf33a4d5b0b8ee8c670c7eed"
     },
     {
       "path": "stock/examples/nico-local/rshim/prepare-flavor.py",
@@ -3810,7 +3650,7 @@
     {
       "path": "stock/examples/nico-local/rshim/profile-test.py",
       "storage": "stock/examples/nico-local/rshim/profile-test.py",
-      "sha256": "2353ae0c872152c1bf1b36482cd69a02edbc67d3471a702d373fcb974be8fc06"
+      "sha256": "9b7efa6bc58c1f6f302bbbc171b761ea7dbfac83e21cc5318b87a06efaf9d94a"
     },
     {
       "path": "stock/examples/nico-local/rshim/publish-stock-bfb.py",
@@ -3830,7 +3670,7 @@
     {
       "path": "stock/examples/nico-local/run.sh",
       "storage": "stock/examples/nico-local/run.sh",
-      "sha256": "c1c26a28160992d61a648dfa8cdfdf4a9f1813ba15937c3bf2e73686a98754f8"
+      "sha256": "1a96ce34d03bef8c0a7eb00e97857dbdbd2556793c1276ce5ff2423019f58049"
     },
     {
       "path": "stock/examples/nico-local/src/bmc-proxy/main.go",
@@ -3900,7 +3740,7 @@
     {
       "path": "stock/examples/nico-local/topology.sh",
       "storage": "stock/examples/nico-local/topology.sh",
-      "sha256": "e007395991138458e335c31444a56d6c14940db9eaae14d8be4d6c452ca6ba04"
+      "sha256": "8e7004de6ad5a389aef417c14672d0f07c1cd0c4a20a69a51ff0b36bbcafc4c8"
     },
     {
       "path": "stock/examples/nico-local/verify-admin-routes.py",
@@ -3926,6 +3766,16 @@
       "path": "stock/examples/nico-local/verify-flint.sh",
       "storage": "stock/examples/nico-local/verify-flint.sh",
       "sha256": "b47b210264960fb9acd2ad0754d6801ef6dd966d35db7047297ad0cecbf05c41"
+    },
+    {
+      "path": "stock/examples/nico-local/verify-gpus.sh",
+      "storage": "stock/examples/nico-local/verify-gpus.sh",
+      "sha256": "6ddd9b574ebf52d0e16adc2294a8b31d64ecbe908c316f0ab74572be9adae7be"
+    },
+    {
+      "path": "stock/examples/nico-local/verify-nvlink.sh",
+      "storage": "stock/examples/nico-local/verify-nvlink.sh",
+      "sha256": "c100513043c2a245af56b0d11fd6f065c5022498cf2572e6901e67493c9bec74"
     },
     {
       "path": "stock/examples/nico-local/verify-power-control.sh",
@@ -3971,6 +3821,16 @@
       "path": "stock/examples/rshim/prepare-root.py",
       "storage": "stock/examples/rshim/prepare-root.py",
       "sha256": "4e81402aa3fa3c780598ee5bb3ab6be6f715b4c36cf85711ce9866f5a8c96767"
+    },
+    {
+      "path": "stock/examples/rshim/stage-daemon-test.py",
+      "storage": "stock/examples/rshim/stage-daemon-test.py",
+      "sha256": "8ecfa39cdbadcdd9e003a45a623d58d812a21ca1b7c6f317eaae9567bd205060"
+    },
+    {
+      "path": "stock/examples/rshim/stage-daemon.py",
+      "storage": "stock/examples/rshim/stage-daemon.py",
+      "sha256": "9316b20640f495bddeb615cdb1a01138c53d515b56705800babd8a3ea7ae7b67"
     },
     {
       "path": "stock/examples/rshim/stock-bfb-test.py",
@@ -4035,7 +3895,7 @@
     {
       "path": "stock/library/dpu/build/Image.pkr.hcl",
       "storage": "stock/library/dpu/build/Image.pkr.hcl",
-      "sha256": "1c00b3254f98f8f08741c5dd1f53ca259d08f81995f08e4b269ea25e4c93ab69"
+      "sha256": "0c70969e670ead64636ef8cc8b5b7128eebc52e569876ea842f1b50ee804fccf"
     },
     {
       "path": "stock/library/dpu/build/build-go-tools.sh",
@@ -4209,7 +4069,7 @@
     }
   ],
   "source_revision": "c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c",
-  "runtime_source_revision": "159e079dc087ab78541b13618d1a87da34399bcf",
-  "stock_examples_revision": "e2082505e0b3f7c0fd0ef25b20fe78807ccc4139",
-  "library_source_revision": "667a0cc4241b064aeab0cfc1347043fb890e157b"
+  "runtime_source_revision": "d2253fd61664bbf098d29d615ab8f985ba00bee5",
+  "stock_examples_revision": "7fb5cb880ecb17b0192922c09b9f6b337a071606",
+  "library_source_revision": "a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6"
 }
