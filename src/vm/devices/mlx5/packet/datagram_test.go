@@ -23,7 +23,7 @@ func (p *limitedPeers) TrySend(to device.PeerID, data []byte) device.SendResult 
 }
 
 func TestJumboDatagramsAreAtomicAcrossFunctionsAndRoles(t *testing.T) {
-	raw := &limitedPeers{peers: peers{members: []device.PeerInfo{{ID: "s", Port: "server"}, {ID: "h", Port: "host"}}, result: device.SendQueued}, budget: 0}
+	raw := &limitedPeers{peers: peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}, {ID: "h", Port: "host"}}, result: device.SendQueued}, budget: 0}
 	f := NewFunctions(raw)
 	a, err := f.Open(0)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestJumboDatagramsAreAtomicAcrossFunctionsAndRoles(t *testing.T) {
 }
 
 func TestOversizedFrameDoesNotPoisonNextDatagram(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}, result: device.SendQueued}
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}, result: device.SendQueued}
 	c := NewClient(raw, 0)
 	if c.TryTransmit(make([]byte, MaxFrame+1)) || len(raw.tx) != 0 {
 		t.Fatal("oversized frame was sent")

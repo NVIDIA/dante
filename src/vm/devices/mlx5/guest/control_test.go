@@ -61,31 +61,6 @@ type registers struct {
 	tick    func() error
 }
 
-type oversizedResult struct{ Registers }
-
-func (r oversizedResult) Read(offset uint64) (uint64, error) {
-	if offset == control.Result {
-		return 256 + uint64(device.SendQueued), nil
-	}
-	return r.Registers.Read(offset)
-}
-
-func TestBackendRejectsTruncatedTransportResult(t *testing.T) {
-	r := newRig(t)
-	client := registers{mailbox: r.mailboxes["dpu"]}
-	if err := writeWire(client, control.Input, (control.Request{Operation: control.QueryMode, ID: 50}).Encode()); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Write(control.Doorbell, control.Submit); err != nil {
-		t.Fatal(err)
-	}
-	r.backend.registers = oversizedResult{r.backend.registers}
-	err := r.backend.Step(t.Context())
-	if err == nil || err.Error() != "Device control response could not be queued\n  system error: transport result 257" {
-		t.Fatalf("oversized result: %v", err)
-	}
-}
-
 func (r registers) Read(offset uint64) (uint64, error) {
 	if r.tick != nil && offset == control.State {
 		if err := r.tick(); err != nil {
@@ -98,7 +73,7 @@ func (r registers) Write(offset, value uint64) error { r.mailbox.Write(offset, v
 
 type rig struct {
 	store     *control.Store
-	backend   *Backend
+	pending   *device.Message
 	mailboxes map[string]*control.Mailbox
 	peers     map[device.PeerID]*endpoint
 	path      device.FileSystem
@@ -120,17 +95,16 @@ func newRig(t *testing.T) *rig {
 			t.Error(err)
 		}
 	})
-	for _, port := range []string{"host", "dpu", "server"} {
+	for _, port := range []string{"host", "dpu-b", "dpu"} {
 		id := device.PeerID(port + "-attachment")
 		r.peers[id] = &endpoint{id: id, port: port, network: r.peers}
+		if port == "dpu" {
+			continue
+		}
 		r.mailboxes[port], err = control.NewMailbox(port, r.peers[id])
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	r.backend, err = NewBackend(r.store, registers{mailbox: r.mailboxes["server"]})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return r
 }
@@ -139,14 +113,14 @@ func (r *rig) exchange(t *testing.T, port string, request control.Request) contr
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	response, err := Exchange(ctx, registers{mailbox: r.mailboxes[port], tick: func() error { return r.backend.Step(ctx) }}, request)
+	response, err := Exchange(ctx, registers{mailbox: r.mailboxes[port], tick: func() error { return r.step(ctx) }}, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return response
 }
 
-func TestSharedModeThroughThreeAttachments(t *testing.T) {
+func TestSharedModeThroughDPUAuthority(t *testing.T) {
 	r := newRig(t)
 	// A guest cannot rewrite the authenticated caller register.
 	r.mailboxes["host"].Write(control.Caller, uint64(control.DPU), 8)
@@ -154,7 +128,7 @@ func TestSharedModeThroughThreeAttachments(t *testing.T) {
 	if denied.Status != control.Denied || denied.Generation != 1 {
 		t.Fatalf("host escalation: %+v", denied)
 	}
-	accepted := r.exchange(t, "dpu", control.Request{Operation: control.SetMode, ID: 2, Mode: control.TrustedHost, Generation: 1})
+	accepted := r.exchange(t, "dpu-b", control.Request{Operation: control.SetMode, ID: 2, Mode: control.TrustedHost, Generation: 1})
 	if accepted.Status != control.OK || accepted.Generation != 2 {
 		t.Fatalf("DPU update: %+v", accepted)
 	}
@@ -173,11 +147,7 @@ func TestSharedModeThroughThreeAttachments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.backend, err = NewBackend(r.store, registers{mailbox: r.mailboxes["server"]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	query = r.exchange(t, "dpu", control.Request{Operation: control.QueryMode, ID: 4})
+	query = r.exchange(t, "dpu-b", control.Request{Operation: control.QueryMode, ID: 4})
 	if query.Snapshot != accepted.Snapshot {
 		t.Fatalf("reset/restart lost device state: %+v", query)
 	}
@@ -186,16 +156,16 @@ func TestSharedModeThroughThreeAttachments(t *testing.T) {
 func TestBackpressureDoesNotApplyModeTwice(t *testing.T) {
 	r := newRig(t)
 	request := control.Request{Operation: control.SetMode, ID: 5, Mode: control.TrustedHost, Generation: 1}
-	client := registers{mailbox: r.mailboxes["dpu"]}
+	client := registers{mailbox: r.mailboxes["dpu-b"]}
 	if err := writeWire(client, control.Input, request.Encode()); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.Write(control.Doorbell, control.Submit); err != nil {
 		t.Fatal(err)
 	}
-	r.peers["server-attachment"].full = true
+	r.peers["dpu-attachment"].full = true
 	for range 3 {
-		if err := r.backend.Step(t.Context()); err != nil {
+		if err := r.step(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -203,11 +173,11 @@ func TestBackpressureDoesNotApplyModeTwice(t *testing.T) {
 	if err != nil || state.Generation != 2 {
 		t.Fatalf("duplicate application: %+v, %v", state, err)
 	}
-	r.peers["server-attachment"].full = false
-	if err := r.backend.Step(t.Context()); err != nil {
+	r.peers["dpu-attachment"].full = false
+	if err := r.step(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.mailboxes["dpu"].Read(control.State, 8); got != control.Ready {
+	if got := r.mailboxes["dpu-b"].Read(control.State, 8); got != control.Ready {
 		t.Fatalf("client state: %d", got)
 	}
 	wire, err := readWire(client, control.Output)
@@ -231,11 +201,11 @@ func TestMailboxRejectsForgedRepliesAndLateCompletions(t *testing.T) {
 		t.Fatal(err)
 	}
 	forged := (control.Response{Operation: control.QueryMode, ID: 30, Status: control.OK, Snapshot: control.Snapshot{Mode: control.TrustedHost, Generation: 900}}).Encode()
-	r.peers["host-attachment"].queue = append(r.peers["host-attachment"].queue, device.Message{From: "dpu-attachment", Data: forged[:]})
+	r.peers["host-attachment"].queue = append(r.peers["host-attachment"].queue, device.Message{From: "dpu-b-attachment", Data: forged[:]})
 	if got := r.mailboxes["host"].Read(control.State, 8); got != control.Busy {
 		t.Fatalf("forged ACK accepted: %d", got)
 	}
-	if err := r.backend.Step(t.Context()); err != nil {
+	if err := r.step(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	r.mailboxes["host"].Reset()
@@ -253,7 +223,7 @@ func TestControlTimeoutAndTerminalStorageFailure(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || diagnostic.Primary(err).Code != diagnostic.CodeTimeout {
 		t.Fatalf("timeout: %v", err)
 	}
-	if len(r.peers["server-attachment"].queue) != 0 {
+	if len(r.peers["dpu-attachment"].queue) != 0 {
 		t.Fatal("canceled command submitted")
 	}
 	timeoutCtx, timeoutCancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
@@ -269,7 +239,7 @@ func TestControlTimeoutAndTerminalStorageFailure(t *testing.T) {
 	if err := r.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.backend.Step(t.Context()); err == nil {
+	if err := r.step(t.Context()); err == nil {
 		t.Fatal("storage failure concealed")
 	}
 	if got := r.mailboxes["host"].Read(control.State, 8); got != control.Idle {
@@ -303,5 +273,41 @@ func TestMailboxMalformedAndReadOnlyRegisters(t *testing.T) {
 	binary.LittleEndian.PutUint32(expected[:4], 0x12345678)
 	if m.Read(control.Input, 8) != binary.LittleEndian.Uint64(expected[:]) {
 		t.Fatal("partial MMIO clobbered adjacent bytes")
+	}
+}
+
+// step supplies a synchronous authority fixture for client BAR tests. Production
+// authority scheduling, persistence and backpressure are covered in firmware.
+func (r *rig) step(ctx context.Context) error {
+	p := r.peers["dpu-attachment"]
+	if r.pending == nil {
+		m, ok := p.TryReceive()
+		if !ok {
+			return nil
+		}
+		request, valid := control.DecodeRequest(m.Data)
+		if !valid {
+			return failure("invalid test request", nil)
+		}
+		role := control.Host
+		if r.peers[m.From].port == "dpu-b" {
+			role = control.DPU
+		}
+		response, err := r.store.Handle(ctx, role, request)
+		if err != nil {
+			return err
+		}
+		wire := response.Encode()
+		r.pending = &device.Message{From: m.From, Data: wire[:]}
+	}
+	if p.TrySend(r.pending.From, r.pending.Data) == device.SendQueued {
+		r.pending = nil
+	}
+	return nil
+}
+
+func TestRemovedServerRoleIsRejected(t *testing.T) {
+	if _, err := control.NewMailbox("server", &endpoint{}); err == nil {
+		t.Fatal("removed server role accepted")
 	}
 }

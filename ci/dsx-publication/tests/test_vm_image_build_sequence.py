@@ -66,6 +66,9 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 bmc = source / "examples/nico-local/bmc"
                 for path in (source / "dante", example, bmc, source / "library/dpu/build", source / "scripts"):
                     path.mkdir(parents=True)
+                rom = source / "devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
+                rom.parent.mkdir(parents=True)
+                rom.write_text('touch "$TEST_ROOT/build-rom.called"\n')
                 (root / "firmware.fd").touch()
                 (source / "dante/image-cache.sh").write_text("")
                 (source / "dante/helper-cache.sh").write_text(
@@ -119,6 +122,7 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 self.assertEqual(cross_arch_calls, 4 if architecture == "amd64" else 0)
                 self.assertEqual(json.loads((root / "stack-cache-hit.json").read_text()), {
                     "accelerator": accelerator, "architecture": host_arch, "helper": b"helper".hex()})
+                self.assertTrue((root / "build-rom.called").exists())
                 self.assertEqual((root / "kvm-required").exists(), builder == "packer" and not images_only)
                 self.assertEqual((root / "build-runtime.sh.called").exists(), not images_only)
 

@@ -6,7 +6,7 @@ version: "0.5"
 name: mlx5-flavor-os
 devices:
   nic:
-    build: ../cmd/mlx5-device
+    build: ../cmd/mlx5-direct
 vms:
   mlx5-flavor-os:
     image: nico-local-dpf/dpu-os
@@ -27,6 +27,3 @@ vms:
         source: nic
         port: dpu-b
         pci_address: "0000:01:00.1"
-      controller:
-        source: nic
-        port: server

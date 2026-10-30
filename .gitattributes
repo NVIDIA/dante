@@ -18,3 +18,5 @@ docs/examples/dsx/nico-sim-acceptance/patches/qa-r15-prefix-readiness.patch whit
 src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/vmctl-bmc-runtime.patch whitespace=-blank-at-eol,-blank-at-eof
 src/vm/devices/mlx5/cmd/mlx5-device-uefi/patches/0001-golan-preserve-probed-driver.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 src/dante/pkg/dsx/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
+src/vm/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
+src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol

@@ -29,7 +29,7 @@ func TestAuthorityPeerSnapshotReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, peers := range []device.Peers{authority.Configuration(), client.Configuration(), AuthorityPeers(packet.NewRouter(reusableTestPeer{network["host"]}).Configuration())} {
+	for _, peers := range []device.Peers{authority.Configuration(), client.Configuration(), packet.NewRouter(reusableTestPeer{network["host"]}).Configuration()} {
 		prefix := device.PeerInfo{ID: "prefix", Port: "dpu"}
 		dst := make([]device.PeerInfo, 1, 4)
 		dst[0] = prefix
@@ -59,7 +59,7 @@ func TestAuthorityPeerSnapshotReuse(t *testing.T) {
 
 func TestClientPeerPollingAllocationAndDisconnect(t *testing.T) {
 	network := testNetworkWithRoster("host", "dpu")
-	peers := AuthorityPeers(packet.NewRouter(reusableTestPeer{network["host"]}).Configuration())
+	peers := packet.NewRouter(reusableTestPeer{network["host"]}).Configuration()
 	c := NewClient(peers, true)
 	c.current = &control.Configuration{}
 	c.current.Generation, c.current.Mode = 1, control.TrustedHost

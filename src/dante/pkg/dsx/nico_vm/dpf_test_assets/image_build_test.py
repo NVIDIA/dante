@@ -73,6 +73,9 @@ class AcceleratorTests(unittest.TestCase):
                 (root / "firmware.fd").touch()
                 (adapter / "image-cache.sh").write_text("")
                 (adapter / "helper-cache.sh").write_text('dante_vm_build_helper() { mkdir -p "$(dirname "$2")"; touch "$2"; }\n')
+                rom_builder = source / 'devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh'
+                rom_builder.parent.mkdir(parents=True)
+                rom_builder.write_text('touch "$TEST_ROOT/rom-built"\n')
                 (example / "host-platform.sh").write_text('''nico_local_select_host_platform() {
   export NICO_LOCAL_HOST_ARCH=aarch64 NICO_LOCAL_IMAGE_ARCH=arm64 NICO_LOCAL_HOST_FIRMWARE="$TEST_ROOT/firmware.fd"
 }
@@ -105,6 +108,7 @@ with open(os.environ['TEST_ROOT'] + '/commands.jsonl', 'a') as stream:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((root / "kvm-required").exists(), not image_only)
                 self.assertTrue((root / "build-bmc.sh.called").exists())
+                self.assertTrue((root / "rom-built").exists())
                 self.assertEqual((root / "build-runtime.sh.called").exists(), not image_only)
                 self.assertEqual((root / "restored").exists(), restore)
                 if restore:

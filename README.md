@@ -220,11 +220,17 @@ The NICo DPF assets from vmctl under
 retain their upstream file-level licenses, chiefly Apache-2.0. The
 [upstream license](src/dante/pkg/dsx/nico_vm/assets/reference/LICENSE) is
 retained with those assets. The mlx5 DMA driver source and Makefiles in this
-snapshot and in `src/vm/devices/mlx5/guest/dma-driver` retain their
-`GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
+snapshot retain their `GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
 [the existing GPL license file](LICENSES/GPL-2.0-or-later.txt); the file name
 does not change those source files' version restriction. See
 `THIRD_PARTY_NOTICE` for the exact paths and attribution.
+
+The RShim userspace DMA C support under
+`src/vm/devices/rshim/guest` and its embedded reference copy retains
+`GPL-2.0-or-later OR BSD-3-Clause`. Its
+[upstream daemon license](LICENSES/RShim-user-space-LICENSE) and the
+[GPL license text](LICENSES/GPL-2.0-or-later.txt) are distributed separately.
+See `THIRD_PARTY_NOTICE` for paths, attribution, and the pinned source revision.
 
 The QEMU native support files under
 [`src/vm/internal/clients/qemu/native`](src/vm/internal/clients/qemu/native)

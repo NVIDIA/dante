@@ -10,7 +10,7 @@ import (
 )
 
 func TestHostAndUplinkFunctionZeroRemainIsolated(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "h", Port: "host"}, {ID: "s", Port: "server"}, {ID: "x", Port: "unknown"}}, result: device.SendQueued}
+	raw := &peers{members: []device.PeerInfo{{ID: "h", Port: "host"}, {ID: "s", Port: "dpu"}, {ID: "x", Port: "unknown"}}, result: device.SendQueued}
 	f := NewFunctions(raw)
 	uplink, err := f.Open(0)
 	if err != nil {

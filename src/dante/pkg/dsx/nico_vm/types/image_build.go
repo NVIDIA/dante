@@ -6,6 +6,9 @@ package types
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type ImageBuildConfig struct {
+	DPUBootDiagnostics *bool             `yaml:"dpu_boot_diagnostics" default:"false" helptext:"Enable stock-BFB initramfs debug shell, block-event capture, libblkid logging, and udev syscall tracing; changes boot timing"`
+	DPUMemoryMiB       int               `yaml:"dpu_memory_mib" default:"12288" helptext:"Memory per stock-BFB DPU in MiB; must be positive"`
+	BFBMode            string            `yaml:"bfb_mode" default:"auto" helptext:"auto selects stock-rshim on ARM64 and repository on AMD64; stock-rshim builds five images and repository builds six"`
 	Architecture       string            `yaml:"architecture" helptext:"Native host architecture, amd64 or arm64; defaults to the build host"`
 	SharedDPUImages    map[string]string `yaml:"shared_dpu_images" helptext:"Verified immutable ARM64 dpu-os and dpu-target images reused by AMD64 native builds"`
 	RegistryInsecure   *bool             `yaml:"registry_insecure" default:"false" helptext:"Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured"`
@@ -27,6 +30,7 @@ type ImageBuildConfig struct {
 }
 
 type ImageBuildResult struct {
+	BFBMode             string `yaml:"bfb_mode"`
 	WorkingDirectory    string `yaml:"working_directory"`
 	StateDirectory      string `yaml:"state_directory"`
 	StackPath           string `yaml:"stack_path"`

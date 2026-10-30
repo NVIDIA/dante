@@ -4,10 +4,14 @@
 package diagnostic
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log"
 	"reflect"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Code is a stable, machine-comparable classification for an error. It is not
@@ -289,3 +293,50 @@ func WithRelated(primary error, related ...error) error {
 	}
 	return &relatedError{primary: primary, related: filtered}
 }
+
+// WithTimeoutSetting names the configuration setting behind a phase deadline.
+// When the phase's own deadline expired, as opposed to its parent's, it
+// annotates the primary timeout diagnostic of err with the configured value and
+// a hint to raise the setting. Diagnostics that already carry a hint and every
+// other error are returned unchanged. The rest of err's chain, such as related
+// cleanup failures and surrounding context, stays rendered and reachable by
+// errors.Is and errors.As. Leading fields are rendered before the diagnostic's own fields.
+func WithTimeoutSetting(parent, phase context.Context, err error, setting string, timeout time.Duration, leading ...Field) error {
+	if err == nil || parent.Err() != nil || !errors.Is(context.Cause(phase), context.DeadlineExceeded) {
+		return err
+	}
+	primary := Primary(err)
+	if primary == nil || primary.Code != CodeTimeout || primary.Hint != "" {
+		return err
+	}
+	annotated := *primary
+	annotated.Fields = append(slices.Clone(leading), primary.Fields...)
+	if !slices.ContainsFunc(annotated.Fields, func(field Field) bool { return field.Label == "configured timeout" }) {
+		annotated.Fields = append(annotated.Fields, Field{Label: "configured timeout", Value: timeout.String()})
+	}
+	annotated.Fields = append(annotated.Fields, Field{Label: "timeout setting", Value: "timeouts." + setting})
+	annotated.Hint = fmt.Sprintf("increase timeouts.%s in .vm.cfg and retry", setting)
+	if primary == err {
+		return &annotated
+	}
+	return &annotatedError{original: err, primary: primary, annotated: &annotated}
+}
+
+// annotatedError presents an error chain with its primary diagnostic replaced
+// by an annotated copy while keeping every other cause of the chain.
+type annotatedError struct {
+	original  error
+	primary   *Error
+	annotated *Error
+}
+
+func (e *annotatedError) Error() string {
+	original, primary := e.original.Error(), e.primary.Error()
+	if !strings.Contains(original, primary) {
+		return e.annotated.Error()
+	}
+	return strings.Replace(original, primary, e.annotated.Error(), 1)
+}
+
+// Unwrap lists the annotated diagnostic first so Primary and IsPrimary see it.
+func (e *annotatedError) Unwrap() []error { return []error{e.annotated, e.original} }

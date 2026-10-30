@@ -202,6 +202,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause | https://proxy.golang.org/modernc.org/mathutil/@v/v1.7.1.zip (license texts below) | vmctl |
 | modernc.org/memory | v1.11.0 | BSD-3-Clause | https://proxy.golang.org/modernc.org/memory/@v/v1.11.0.zip (license texts below) | vmctl |
 | modernc.org/sqlite | v1.56.0 | BSD-3-Clause | https://proxy.golang.org/modernc.org/sqlite/@v/v1.56.0.zip (license texts below) | vmctl |
+| github.com/ulikunitz/xz | v0.5.15 | BSD-3-Clause | https://github.com/ulikunitz/xz/blob/v0.5.15/LICENSE | vmctl |
 
 ## npm dependencies included in production web bundles
 
@@ -357,8 +358,14 @@ retained with the imported snapshot so its license and source provenance remain
 intact when the example is refreshed.
 
 `src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 445 imported files. The source snapshot digest is
-`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
+paths and SHA-256 values of all 813 imported files. The source snapshot digest is
+`d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527`.
+The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
+stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
+with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
+The executable runtime retains baseline `159e079dc087ab78541b13618d1a87da34399bcf`
+with the selective RShim refresh described in `src/vm/UPSTREAM.md`.
+
 Existing upstream headers are preserved, including source files that do not
 carry an SPDX header. Go source and module files are stored with a `.txt`
 suffix and restored to their original names when the snapshot is staged.
@@ -371,8 +378,6 @@ Apache-2.0 license.
 
 The following imported source files retain their `GPL-2.0-only` declarations:
 
-- `src/vm/devices/mlx5/guest/dma-driver/Makefile`
-- `src/vm/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c`
 - `src/dante/pkg/dsx/nico_vm/assets/reference/devices/mlx5/guest/dma-driver/Makefile`
 - `src/dante/pkg/dsx/nico_vm/assets/reference/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c`
 
@@ -381,9 +386,29 @@ The imported Makefiles have no copyright line; their upstream notices are
 preserved without adding an ownership attribution.
 
 The GNU General Public License version 2 text is already distributed in
-`LICENSES/GPL-2.0-or-later.txt`. These four files remain GPL-2.0-only;
+`LICENSES/GPL-2.0-or-later.txt`. These reference files remain GPL-2.0-only;
 the existing license file's name does not permit a later version for them.
 They are not relicensed under DANTE's Apache-2.0 license.
+
+## vmctl RShim userspace DMA support
+
+The imported C sources and headers under `src/vm/devices/rshim/guest/src/`,
+the C harnesses under `src/vm/devices/rshim/guest/tests/`, and the matching
+C sources and headers in
+`src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/guest/src/`
+retain their upstream `GPL-2.0-or-later OR BSD-3-Clause` declarations.
+
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+
+The GPL license text is distributed in `LICENSES/GPL-2.0-or-later.txt`.
+The pinned userspace daemon's upstream license is distributed in
+`LICENSES/RShim-user-space-LICENSE`, copied unchanged from NVIDIA's
+`rshim-user-space` revision `3635c268efac78e2d62e0e874fb8c9ef3f5bfc0d`:
+https://github.com/NVIDIA/rshim-user-space/blob/3635c268efac78e2d62e0e874fb8c9ef3f5bfc0d/LICENSE
+
+The daemon source is downloaded and checksum-verified at image build time.
+Its imported DMA patch and support files preserve their upstream notices;
+DANTE's Apache-2.0 license does not replace their file-level licenses.
 
 ## vmctl QEMU native support
 
@@ -20886,6 +20911,44 @@ specific prior written permission.
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
 ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
 WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+````
+
+
+## xz decompression dependency for the imported VM runtime
+
+### github.com/ulikunitz/xz v0.5.15
+
+Source: https://github.com/ulikunitz/xz/tree/v0.5.15
+
+The following license text is preserved from the pinned module LICENSE file.
+
+````text
+Copyright (c) 2014-2022  Ulrich Kunitz
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* My name, Ulrich Kunitz, may not be used to endorse or promote products
+  derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
 DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
 FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
 DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR

@@ -137,7 +137,7 @@ func TestModeDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostic: %v", err)
 	}
 	_, err = NewMailbox("unknown", nil)
-	if err == nil || err.Error() != "Device control mailbox requires a host, dpu, or server port and peer membership" {
+	if err == nil || err.Error() != "Device control mailbox requires a host, dpu, or dpu-b port and peer membership" {
 		t.Fatalf("mailbox diagnostic: %v", err)
 	}
 }

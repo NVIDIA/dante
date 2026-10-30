@@ -5,7 +5,6 @@ package packet
 
 import (
 	"bytes"
-	"encoding/binary"
 	"github.com/nvidia/dante/src/vm/pkg/device"
 	"testing"
 )
@@ -36,7 +35,7 @@ func (p *peers) TryReceive() (device.Message, bool) {
 }
 
 func TestRouterKeepsControlAndPacketsIndependent(t *testing.T) {
-	raw := &peers{rx: []device.Message{{From: "server", Data: encode(0, make([]byte, 60))}, {From: "server", Data: make([]byte, 32)}}}
+	raw := &peers{rx: []device.Message{{From: "dpu", Data: encode(0, make([]byte, 60))}, {From: "dpu", Data: make([]byte, 32)}}}
 	router := NewRouter(raw)
 	control, ok := router.Control().TryReceive()
 	if !ok || len(control.Data) != 32 {
@@ -51,86 +50,21 @@ func TestRouterKeepsControlAndPacketsIndependent(t *testing.T) {
 	}
 }
 
-func TestClientOnlyAcceptsAuthenticatedServerAndOwnFunction(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}, {ID: "d", Port: "dpu"}}, result: device.SendQueued}
+func TestClientOnlyAcceptsAuthenticatedDPUAndOwnFunction(t *testing.T) {
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}, {ID: "d", Port: "dpu-b"}}, result: device.SendQueued}
 	client := NewClient(raw, 0)
 	frame := make([]byte, 60)
 	frame[0] = 2
 	raw.rx = []device.Message{{From: "d", Data: encode(0, frame)}, {From: "s", Data: encode(1, frame)}, {From: "s", Data: encode(0, frame)}}
 	got, ok := client.TryReceive()
 	if !ok || !bytes.Equal(got, frame) {
-		t.Fatal("server frame missing")
+		t.Fatal("DPU frame missing")
 	}
 	if !client.TryTransmit(frame) || len(raw.tx) != 1 || raw.tx[0].From != "s" {
-		t.Fatal("packet did not go exclusively to server")
+		t.Fatal("packet did not go exclusively to the primary DPU")
 	}
 	if client.TryTransmit(make([]byte, MaxFrame+1)) {
 		t.Fatal("oversized packet accepted")
-	}
-}
-
-func TestPacketBARAuthenticatedOriginAndBackpressure(t *testing.T) {
-	frame := make([]byte, 60)
-	for i := range frame {
-		frame[i] = byte(i)
-	}
-	raw := &peers{members: []device.PeerInfo{{ID: "h", Port: "host"}, {ID: "d", Port: "dpu"}}, rx: []device.Message{{From: "unknown", Data: encode(0, frame)}, {From: "h", Data: encode(2, frame)}}, result: device.SendFull}
-	bar := NewBAR(raw)
-	if bar.Read(RXLength, 8) != 60 || bar.Read(RXOrigin, 8) != 1<<16|2 || bar.Read(RXData, 8) != binary.LittleEndian.Uint64(frame[:8]) {
-		t.Fatal("packet origin/payload")
-	}
-	bar.Write(RXOrigin, 2<<16, 8)
-	if bar.Read(RXOrigin, 8) != 1<<16|2 {
-		t.Fatal("guest changed authenticated origin")
-	}
-	for offset := uint64(0); offset < 64; offset += 8 {
-		bar.Write(TXData+offset, 0xaabbccdd, 8)
-	}
-	bar.Write(TXLength, 60, 8)
-	bar.Write(TXDestination, 2<<16, 8)
-	bar.Write(TXSubmit, 1, 8)
-	if bar.Read(TXResult, 8) != uint64(device.SendFull) || len(raw.tx) != 0 {
-		t.Fatal("ignored backpressure")
-	}
-	raw.result = device.SendQueued
-	bar.Write(TXSubmit, 1, 8)
-	if len(raw.tx) != 1 || raw.tx[0].From != "d" {
-		t.Fatal("wrong packet destination")
-	}
-	bar.Write(RXAck, 1, 8)
-	if bar.Read(RXLength, 8) != 0 {
-		t.Fatal("ack did not release RX")
-	}
-	for _, offset := range []uint64{^uint64(0), ^uint64(0) - 7, BARSize, BARSize - 1} {
-		bar.Write(offset, 1, 8)
-		if bar.Read(offset, 8) != 0 {
-			t.Fatal("out-of-range access")
-		}
-	}
-	bar.Reset()
-	if bar.Read(RXOrigin, 8) != 0 {
-		t.Fatal("reset retained packet")
-	}
-}
-
-func TestPacketBARRecognizesDPUBOrigin(t *testing.T) {
-	frame := make([]byte, 60)
-	for i := range frame {
-		frame[i] = byte(i)
-	}
-	raw := &peers{members: []device.PeerInfo{{ID: "h", Port: "host"}, {ID: "b", Port: "dpu-b"}}, rx: []device.Message{{From: "b", Data: encode(0, frame)}}, result: device.SendQueued}
-	bar := NewBAR(raw)
-	if bar.Read(RXLength, 8) != 60 || bar.Read(RXOrigin, 8) != 3<<16 {
-		t.Fatal("dpu-b origin not recognized")
-	}
-	for offset := uint64(0); offset < 64; offset += 8 {
-		bar.Write(TXData+offset, 0xaabbccdd, 8)
-	}
-	bar.Write(TXLength, 60, 8)
-	bar.Write(TXDestination, 3<<16, 8)
-	bar.Write(TXSubmit, 1, 8)
-	if len(raw.tx) != 1 || raw.tx[0].From != "b" {
-		t.Fatal("wrong packet destination for dpu-b")
 	}
 }
 
@@ -146,7 +80,7 @@ func TestFrameValidation(t *testing.T) {
 }
 
 func TestFunctionMultiplexerPreservesSiblingFramesAndTeardownIsolation(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}, result: device.SendQueued}
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}, result: device.SendQueued}
 	functions := NewFunctions(raw)
 	pf, err := functions.Open(0)
 	if err != nil {

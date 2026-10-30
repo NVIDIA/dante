@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"context"
 	"github.com/nvidia/dante/src/vm/devices/mlx5/control"
-	"github.com/nvidia/dante/src/vm/devices/mlx5/guest"
 	"github.com/nvidia/dante/src/vm/devices/mlx5/management"
 	"github.com/nvidia/dante/src/vm/pkg/device"
 )
@@ -26,10 +26,10 @@ type endpoint struct {
 }
 
 func (e endpoint) List() []device.PeerInfo {
-	return []device.PeerInfo{{ID: "host", Port: "host", Connected: true}, {ID: "dpu", Port: "dpu", Connected: true}, {ID: "server", Port: "server", Connected: true}}
+	return []device.PeerInfo{{ID: "host", Port: "host", Connected: true}, {ID: "dpu-b", Port: "dpu-b", Connected: true}, {ID: "dpu", Port: "dpu", Connected: true}}
 }
 func (e endpoint) TrySend(to device.PeerID, data []byte) device.SendResult {
-	if e.bus.full && e.id == "server" {
+	if e.bus.full && e.id == "dpu" {
 		return device.SendFull
 	}
 	e.bus.queues[to] = append(e.bus.queues[to], device.Message{From: e.id, Data: append([]byte(nil), data...)})
@@ -43,11 +43,6 @@ func (e endpoint) TryReceive() (device.Message, bool) {
 	e.bus.queues[e.id] = q[1:]
 	return q[0], true
 }
-
-type registers struct{ server *management.Server }
-
-func (r registers) Read(o uint64) (uint64, error) { return r.server.Read(o, 8), nil }
-func (r registers) Write(o, v uint64) error       { r.server.Write(o, v, 8); return nil }
 
 func transfer(t *testing.T, g *management.Gateway, space, address uint32, value *uint32) uint32 {
 	t.Helper()
@@ -121,10 +116,9 @@ func nv(kind uint32, data []byte) []byte {
 	return b
 }
 
-func TestOfficialRegisterPathSharesModeAndPersistsAtServer(t *testing.T) {
+func TestOfficialRegisterPathSharesModeAndPersistsAtAuthority(t *testing.T) {
 	network := &bus{queues: make(map[device.PeerID][]device.Message)}
-	host, dpu := management.NewGateway(endpoint{network, "host"}), management.NewGateway(endpoint{network, "dpu"})
-	server := management.NewServer(endpoint{network, "server"})
+	host, dpu := management.NewGateway(endpoint{network, "host"}), management.NewGateway(endpoint{network, "dpu-b"})
 	path := testfs.New(t)
 	if err := control.Initialize(t.Context(), path, control.ZeroTrust); err != nil {
 		t.Fatal(err)
@@ -138,14 +132,11 @@ func TestOfficialRegisterPathSharesModeAndPersistsAtServer(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	backend, err := guest.NewManagementBackend(store, registers{server})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authority := &registerAuthority{store: store, peer: endpoint{network, "dpu"}}
 	exchange := func(g *management.Gateway, reg uint16, method byte, in []byte) ([]byte, byte) {
 		t.Helper()
 		submit(t, g, reg, method, in)
-		if err := backend.Step(t.Context()); err != nil {
+		if err := authority.step(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		return receive(t, g, len(in))
@@ -245,7 +236,7 @@ func TestOfficialRegisterPathSharesModeAndPersistsAtServer(t *testing.T) {
 	network.full = true
 	submit(t, dpu, 0x9024, 2, priv)
 	for range 3 {
-		if err := backend.Step(t.Context()); err != nil {
+		if err := authority.step(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -257,7 +248,7 @@ func TestOfficialRegisterPathSharesModeAndPersistsAtServer(t *testing.T) {
 		t.Fatalf("backpressure reapplied write: %+v", state)
 	}
 	network.full = false
-	if err := backend.Step(t.Context()); err != nil {
+	if err := authority.step(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, status := receive(t, dpu, len(priv)); status != 0 {
@@ -270,13 +261,10 @@ func TestOfficialRegisterPathSharesModeAndPersistsAtServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err = guest.NewManagementBackend(store, registers{server})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authority.store = store
 	out, status = exchange(host, 0x9024, 1, priv)
 	if status != 0 || binary.BigEndian.Uint32(out[12:]) != 0x10000000 {
-		t.Fatalf("server restart lost privilege: %x, %d", out, status)
+		t.Fatalf("authority restart lost privilege: %x, %d", out, status)
 	}
 	if _, status := exchange(host, 0x9024, 2, nv(control.NVGlobalPCI, make([]byte, 12))); status != control.NVWriteDenied {
 		t.Fatalf("restricted host changed NVConfig: %d", status)
@@ -313,19 +301,19 @@ func TestGatewayRejectsMalformedCommandsAndSpoofedOrLateResponses(t *testing.T) 
 	}
 	write(t, g, 10, 0, 0)
 	submit(t, g, 0x9034, 1, make([]byte, 16))
-	old := network.queues["server"][0].Data
+	old := network.queues["dpu"][0].Data
 	f, valid := management.Decode(old)
 	if !valid {
 		t.Fatal("invalid request frame")
 	}
 	f.SetReply()
-	network.queues["host"] = []device.Message{{From: "dpu", Data: f[:]}}
+	network.queues["host"] = []device.Message{{From: "dpu-b", Data: f[:]}}
 	if transfer(t, g, 1, 0, nil)&1 == 0 {
-		t.Fatal("accepted forged server response")
+		t.Fatal("accepted forged authority response")
 	}
 	g.Reset()
 	submit(t, g, 0x9034, 1, make([]byte, 16))
-	network.queues["host"] = []device.Message{{From: "server", Data: f[:]}}
+	network.queues["host"] = []device.Message{{From: "dpu", Data: f[:]}}
 	if transfer(t, g, 1, 0, nil)&1 == 0 {
 		t.Fatal("accepted response from before reset")
 	}
@@ -336,17 +324,51 @@ func TestGatewayRejectsMalformedCommandsAndSpoofedOrLateResponses(t *testing.T) 
 	}
 }
 
-func TestGatewayTimesOutWithoutServerResponse(t *testing.T) {
+func TestGatewayTimesOutWithoutAuthorityResponse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := &bus{queues: make(map[device.PeerID][]device.Message)}
 		gateway := management.NewGateway(endpoint{network, "host"})
 		submit(t, gateway, 0x9034, 1, make([]byte, 16))
 		if transfer(t, gateway, 1, 0, nil)&1 == 0 {
-			t.Fatal("command completed without a server response")
+			t.Fatal("command completed without a authority response")
 		}
 		time.Sleep(3 * time.Second)
 		if status := transfer(t, gateway, 1, 0, nil); status&0xffff != 6<<8 {
 			t.Fatalf("missing backend did not time out: %#x", status)
 		}
 	})
+}
+
+// registerAuthority connects the gateway wire to the production register handler.
+// Asynchronous authority scheduling is exercised by the firmware package.
+type registerAuthority struct {
+	store   *control.Store
+	peer    endpoint
+	pending *device.Message
+}
+
+func (a *registerAuthority) step(ctx context.Context) error {
+	if a.pending == nil {
+		m, ok := a.peer.TryReceive()
+		if !ok {
+			return nil
+		}
+		f, valid := management.Decode(m.Data)
+		if !valid {
+			panic("invalid test frame")
+		}
+		role := control.Host
+		if m.From == "dpu-b" {
+			role = control.DPU
+		}
+		response, err := management.Handle(ctx, a.store, role, f)
+		if err != nil {
+			return err
+		}
+		a.pending = &device.Message{From: m.From, Data: response[:]}
+	}
+	if a.peer.TrySend(a.pending.From, a.pending.Data) == device.SendQueued {
+		a.pending = nil
+	}
+	return nil
 }

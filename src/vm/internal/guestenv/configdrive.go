@@ -63,10 +63,13 @@ func Validate(values map[string]string) error {
 				return invalidEnvironmentName(name)
 			}
 		}
-		if strings.ContainsAny(values[name], "\x00\r\n") {
-			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "guest environment value contains unsupported characters", Fields: []diagnostic.Field{{Label: "variable", Value: name}, {Label: "unsupported characters", Value: "NUL, carriage return, or newline"}}}
+		// Shell quoting preserves LF; YAML normalizes CR and process environments cannot contain NUL.
+		if strings.ContainsAny(values[name], "\x00\r") {
+			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "guest environment value contains unsupported characters", Fields: []diagnostic.Field{{Label: "variable", Value: name}, {Label: "unsupported characters", Value: "NUL or carriage return"}}}
 		}
-		encodedSize += len(name) + len(values[name]) + 4
+		// The rendered NAME='value' line adds four bytes; escaping each
+		// apostrophe expands it from one byte to four.
+		encodedSize += len(name) + len(values[name]) + 4 + 3*strings.Count(values[name], "'")
 		if encodedSize > maxEncodedSize {
 			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "guest environment is too large", Fields: []diagnostic.Field{{Label: "maximum encoded size", Value: fmt.Sprintf("%d bytes", maxEncodedSize)}}}
 		}

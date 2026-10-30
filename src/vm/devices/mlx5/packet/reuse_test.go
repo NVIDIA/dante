@@ -39,7 +39,7 @@ func TestEncodeReuseLengthsAndReservedBytes(t *testing.T) {
 }
 
 func TestClientReusedWirePreservesAcceptedPackets(t *testing.T) {
-	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "server"}}, result: device.SendQueued}
+	raw := &peers{members: []device.PeerInfo{{ID: "s", Port: "dpu"}}, result: device.SendQueued}
 	c := NewClient(raw, 5)
 	first := bytes.Repeat([]byte{0x11}, 1514)
 	second := bytes.Repeat([]byte{0x22}, 60)
@@ -72,7 +72,7 @@ func TestClientReusedWirePreservesAcceptedPackets(t *testing.T) {
 // Copy synchronously like the Peers contract, without allocating in the sink.
 type reuseSink struct{ data [16 + MaxFrame]byte }
 
-func (p *reuseSink) List() []device.PeerInfo            { return []device.PeerInfo{{ID: "s", Port: "server"}} }
+func (p *reuseSink) List() []device.PeerInfo            { return []device.PeerInfo{{ID: "s", Port: "dpu"}} }
 func (p *reuseSink) TryReceive() (device.Message, bool) { return device.Message{}, false }
 func (p *reuseSink) TrySend(_ device.PeerID, b []byte) device.SendResult {
 	copy(p.data[:], b)

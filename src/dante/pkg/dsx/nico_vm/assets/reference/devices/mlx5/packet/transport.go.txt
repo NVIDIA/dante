@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package packet transports Ethernet frames between native client functions and
-// the DPU server. Authentication comes from peer membership, never frame bytes.
+// the primary DPU. Authentication comes from peer membership, never frame bytes.
 package packet
 
 import (
@@ -276,25 +276,25 @@ type Client struct {
 	onDiscard      func()
 	receiveReady   func() bool
 	onReceiveReady func(func() bool)
-	// server and serverResolved cache peerFor(peers, role): role never
+	// peer and peerResolved cache peerFor(peers, role): role never
 	// changes after construction, and peer membership is fixed once peers
 	// is built, so this only needs resolving once instead of calling
 	// List() - and its fresh-slice allocation - on every send and receive.
-	server         device.PeerID
-	serverResolved bool
+	peer         device.PeerID
+	peerResolved bool
 }
 
-// resolvedServer is peerFor(c.peers, c.role), cached after the first call.
-func (c *Client) resolvedServer() device.PeerID {
-	if !c.serverResolved {
-		c.server = peerFor(c.peers, c.role)
-		c.serverResolved = true
+// resolvedPeer is peerFor(c.peers, c.role), cached after the first call.
+func (c *Client) resolvedPeer() device.PeerID {
+	if !c.peerResolved {
+		c.peer = peerFor(c.peers, c.role)
+		c.peerResolved = true
 	}
-	return c.server
+	return c.peer
 }
 
 func NewClient(peers device.Peers, function uint16) *Client {
-	return &Client{peers: peers, function: function, role: "server"}
+	return &Client{peers: peers, function: function, role: "dpu"}
 }
 func (c *Client) TryTransmit(frame []byte) bool {
 	return c.TransmitResult(frame) == device.SendQueued
@@ -311,25 +311,25 @@ func (c *Client) TransmitResult(frame []byte) device.SendResult {
 		return device.SendInvalid
 	}
 	c.txWire = wire
-	server := c.resolvedServer()
-	if server == "" {
+	peer := c.resolvedPeer()
+	if peer == "" {
 		return device.SendDisconnected
 	}
-	return c.peers.TrySend(server, wire)
+	return c.peers.TrySend(peer, wire)
 }
 
 func (c *Client) TryReceive() ([]byte, bool) {
 	if c.closed {
 		return nil, false
 	}
-	server := c.resolvedServer()
+	peer := c.resolvedPeer()
 	for range 32 {
 		message, ok := c.peers.TryReceive()
 		if !ok {
 			return nil, false
 		}
 		fn, frame, valid := decode(message.Data)
-		if valid && message.From == server && fn == c.function && (c.receiveReady == nil || c.receiveReady()) {
+		if valid && message.From == peer && fn == c.function && (c.receiveReady == nil || c.receiveReady()) {
 			copy(message.Data, frame)
 			return message.Data[:len(frame)], true
 		}
@@ -477,7 +477,7 @@ func (f *Functions) wakeSenders() {
 	}
 }
 func (f *Functions) Open(function uint16) (*Client, error) {
-	return f.OpenPeer(function, function, "server")
+	return f.OpenPeer(function, function, "dpu")
 }
 
 // OpenPeer separates the local queue slot from the authenticated remote role
@@ -485,7 +485,7 @@ func (f *Functions) Open(function uint16) (*Client, error) {
 func (f *Functions) OpenPeer(slot, function uint16, role string) (*Client, error) {
 	route := functionRoute{role, function}
 	_, exists := f.routes[route]
-	if slot >= 64 || function >= 64 || f.active[slot] || exists || (role != "server" && role != "host" && role != "dpu") {
+	if slot >= 64 || function >= 64 || f.active[slot] || exists || (role != "host" && role != "dpu") {
 		return nil, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "Device packet function is unavailable or already open"}
 	}
 	if f.routes == nil {
@@ -689,8 +689,8 @@ func (c *Client) TransmitConsume(frame []byte) device.SendResult {
 		device.ReleasePacketConsume(frame)
 		return device.SendInvalid
 	}
-	server := c.resolvedServer()
-	if server == "" {
+	peer := c.resolvedPeer()
+	if peer == "" {
 		device.ReleasePacketConsume(frame)
 		return device.SendDisconnected
 	}
@@ -708,7 +708,7 @@ func (c *Client) TransmitConsume(frame []byte) device.SendResult {
 	clear(wire[12:16])
 	binary.LittleEndian.PutUint16(wire[8:10], c.function)
 	binary.LittleEndian.PutUint16(wire[10:12], uint16(size)) // #nosec G115 -- frame length is validated above as 14..MaxFrame (9238), within uint16.
-	return device.SendConsume(c.peers, server, wire)
+	return device.SendConsume(c.peers, peer, wire)
 }
 
 func (c channel) SendConsume(to device.PeerID, data []byte) device.SendResult {

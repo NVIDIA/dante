@@ -53,6 +53,10 @@ travel only in memory through HTTPS and the configured SSH transport; session
 cleanup is required. A second Forge status read preserves credentials created
 during verification. The backend does not support atomic create-if-absent,
 and its status response conflates missing entries with storage failures.
+Before session authentication, an unauthenticated Redfish service-root probe
+waits up to two minutes, bounded by the caller's deadline. Connection failures
+and HTTP 502/503/504 responses are retried while a BMC backend starts. Session
+authentication is attempted once; authentication failures are not retried.
 `ReconcileBMCRootCredentials` remains the explicit overwrite operation for
 callers that intentionally repair simulator credentials.
 
