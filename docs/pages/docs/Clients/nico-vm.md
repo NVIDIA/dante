@@ -197,7 +197,10 @@ builds only the DPF PXE builder container. The host executable is also available
 when a selected publication workspace enables full DPF static PXE production.
 
 Published VM roots remove their builder's SSH authorization before shutdown.
-Each instance installs its own `VM_SSH_AUTHORIZED_KEY` at first boot. Device
+Each instance installs its own `VM_SSH_AUTHORIZED_KEY` at first boot. The
+nico-local node and BMC hooks also run on later boots: an instance's first boot
+replaces any keys on the disk with that key, and later boots keep keys added
+since and add the key only if it is missing. Device
 filesystems, firmware configuration, VM identities, keys and deployment state
 remain local. Legacy DPU PXE inputs are materialized from a verified flattened
 vmctl export, so a registry hit does not depend on old Packer output paths.
