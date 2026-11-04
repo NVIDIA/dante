@@ -19,6 +19,9 @@ beside `../nico-ui`, whose Guided onboarding flow defines the onboarding skill's
 step order. DANTE's `src/skills` catalog contains CLI-exported workflow skills;
 this package also needs its manifest, Python helpers, tests, and references.
 
+The plugin is covered by DANTE's [Apache-2.0 license](../../../LICENSE).
+Include that root license when exporting this directory as a standalone bundle.
+
 When registering a local marketplace entry, use `dsx-codex-plugin` and point its
 source at this directory, **not the DANTE repository root**. Use Codex's
 `plugin-creator` helpers to register the existing bundle, preserving its manifest.

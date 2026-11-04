@@ -5,6 +5,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+## DANTE source-archive licensing
+
+The embedded reference archive omits the redundant vmctl root `LICENSE`.
+DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
+files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
+The reference manifest and snapshot digest below reflect this packaging change.
+
 ## RShim DMA device and userspace daemon refresh (2026-10-30)
 
 Selectively refresh `devices/rshim/` from vmctl PR 294 revision
@@ -19,8 +26,8 @@ The embedded reference imports runtime dependencies from that core revision,
 stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
-pinned to its original baseline. Its manifest records 813 files and snapshot
-SHA-256 `d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527`.
+pinned to its original baseline. Its manifest records 812 files and snapshot
+SHA-256 `d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned

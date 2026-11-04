@@ -19,7 +19,7 @@ ROOTS = (
     "library/network/tor", "library/roots/ubuntu-26.04-amd64",
     "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
     "library/roots/ubuntu-24.04-arm64", "devices/mlx5", "devices/power_reset_controller",
-    "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
+    "scripts/require-library-kvm.sh", "go.mod", "go.sum",
     "library/bmc/bmc-mock/persistent-accounts.patch",
 )
 EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "testdata", "diagrams", "hbn-fidelity", "cni-attachment"}
@@ -91,6 +91,9 @@ def refresh_runtime(source, destination, profile):
     roots = {"devices/mlx5", "devices/rshim", "devices/power_reset_controller", "pkg/device", "go.mod", "go.sum"}
     for entry in manifest["files"]:
         name, storage = entry["path"], entry["storage"]
+        if name == "LICENSE":
+            # DANTE's root license covers the imported Apache-2.0 source.
+            continue
         target = (destination_path(profile, storage.removeprefix("_dpf/"))
                   if storage.startswith("_dpf/") else destination_path(destination, storage))
         content = target.read_bytes()

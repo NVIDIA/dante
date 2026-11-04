@@ -46,6 +46,9 @@ func TestReferenceArchive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if header.Name == "LICENSE" {
+			t.Fatal("reference archive contains a redundant root license")
+		}
 		if strings.HasSuffix(header.Name, ".go.txt") || strings.Contains(header.Name, "/output/") || strings.HasSuffix(header.Name, "/packer-manifest.json") {
 			t.Fatalf("incorrect snapshot output: %s", header.Name)
 		}
