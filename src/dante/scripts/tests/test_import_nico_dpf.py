@@ -68,6 +68,12 @@ class RuntimeRefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "snapshot checksum mismatch"):
             IMPORTER.refresh_runtime(self.source, self.reference, self.profile)
 
+    def test_runtime_refresh_omits_redundant_root_license(self):
+        self.add_snapshot("LICENSE", "LICENSE", b"upstream root license\n")
+        (self.reference / "manifest.json").write_text(json.dumps(self.manifest))
+        files, _ = IMPORTER.refresh_runtime(self.source, self.reference, self.profile)
+        self.assertNotIn("LICENSE", files)
+
     def test_snapshot_storage_cannot_escape(self):
         self.entries[0]["storage"] = "_dpf/../outside"
         (self.reference / "manifest.json").write_text(json.dumps(self.manifest))
