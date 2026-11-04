@@ -39,6 +39,12 @@ account file before serving requests. The raw upstream patch remains in the
 reference manifest; the combined runtime patch is the build/cache identity.
 The launcher mounts `/var/lib/vm-bmc-mock` read-write and selects `accounts.json`.
 
+On 2026-11-04 the shared patch also records iLO's power entries in the HPE
+event log: "Server power restored." after a completed power-on and "Server power
+removed." after a completed power-off, next to the existing "Server reset."
+completion entry. NICo's restart verification accepts "Server power restored.",
+so a restart done as power off then on is verified the same way as a reset.
+
 The unified patch combines successful-reset event logs and one-shot boot
 handling with DPF's media identity and explicit media boot actions. Periodic
 power observation, unknown-state handling, configurable firmware inventory,

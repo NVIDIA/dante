@@ -222,7 +222,10 @@ The machine-a-tron adapter reports an error for unknown power. Successful
 vmctl resets consume one-shot boot overrides and restore persistent selection;
 ordinary libvirt restart behavior is unchanged. HPE reset-completion entries
 are emitted after the backend command succeeds, not when the request is
-accepted. Command success does not itself prove guest OS readiness.
+accepted. Completed power-on and power-off commands add iLO's "Server power
+restored." and "Server power removed." entries, which NICo also accepts as
+restart evidence after a power cycle done as off then on. Command success does
+not itself prove guest OS readiness.
 
 The same implementation serves the DPF and non-DPF stacks. It also exposes
 DPU `ConfigCd` media and the `VM.BootOnce` action: the backend serializes media

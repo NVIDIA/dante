@@ -332,7 +332,7 @@
      fn get_power_state(&self) -> MockPowerState {
          *self.power_state.read().expect("power state lock poisoned")
      }
-@@ -853,6 +1084,452 @@
+@@ -853,6 +1084,538 @@
      use super::*;
      use crate::test_support::host_info;
      use crate::{HardwareType, MachineRouterOptions, machine_router};
@@ -501,6 +501,92 @@
 +            }
 +            tasks.shutdown().await;
 +        }
++    }
++
++    #[tokio::test]
++    async fn integrated_event_log_records_completed_power_commands() {
++        use axum::body::{Body, to_bytes};
++        use axum::http::Request;
++        use tower::ServiceExt;
++
++        use crate::test_support::{TestCallbacks, host_info};
++        use crate::{HardwareType, MachineRouterOptions, machine_router};
++
++        let (router, state) = machine_router(
++            &host_info(HardwareType::HpeProliantDl380aGen11),
++            Arc::new(TestCallbacks::default()),
++            String::new(),
++            false,
++            MachineRouterOptions::default(),
++        );
++        for reset_type in [
++            ResourceResetType::On,
++            ResourceResetType::ForceOn,
++            ResourceResetType::GracefulShutdown,
++            ResourceResetType::ForceOff,
++            ResourceResetType::ForceRestart,
++            ResourceResetType::Nmi,
++            ResourceResetType::PushPowerButton,
++        ] {
++            state
++                .system_state
++                .record_backend_reset_completed(reset_type);
++        }
++        let response = router
++            .oneshot(
++                Request::builder()
++                    .uri("/redfish/v1/Managers/1/LogServices/IEL/Entries")
++                    .body(Body::empty())
++                    .unwrap(),
++            )
++            .await
++            .unwrap();
++        let entries: serde_json::Value =
++            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
++                .unwrap();
++        let logged = entries["Members"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|entry| {
++                (
++                    entry["MessageId"].as_str().unwrap().to_owned(),
++                    entry["Message"].as_str().unwrap().to_owned(),
++                )
++            })
++            .collect::<Vec<_>>();
++        let expected = [
++            (
++                "ResourceEvent.1.3.ResourcePoweredOn",
++                "Server power restored.",
++            ),
++            (
++                "ResourceEvent.1.3.ResourcePoweredOn",
++                "Server power restored.",
++            ),
++            (
++                "ResourceEvent.1.3.ResourcePoweredOff",
++                "Server power removed.",
++            ),
++            (
++                "ResourceEvent.1.3.ResourcePoweredOff",
++                "Server power removed.",
++            ),
++        ];
++        assert_eq!(
++            logged[..expected.len()]
++                .iter()
++                .map(|(id, message)| (id.as_str(), message.as_str()))
++                .collect::<Vec<_>>(),
++            expected,
++            "completed power-on and power-off commands use iLO's wording"
++        );
++        assert_eq!(
++            logged.len(),
++            expected.len() + 1,
++            "only the restart adds one more entry; NMI and the power button add none"
++        );
++        assert_eq!(logged[expected.len()].1, "Server reset.");
 +    }
 +
 +    #[tokio::test]
@@ -1038,7 +1124,7 @@
  pub(super) fn system_collection(system_id: &str) -> redfish::Collection<'static> {
      let odata_id = format!("/redfish/v1/Systems/{system_id}/LogServices");
      redfish::Collection {
-@@ -196,6 +228,17 @@
+@@ -196,6 +228,39 @@
  }
  
  impl LogEntryDraft {
@@ -1048,6 +1134,28 @@
 +        Self {
 +            message_id: "ResourceEvent.1.3.ResourceStateChanged",
 +            message: "Server reset.".to_owned(),
++            severity: Severity::Ok,
++            origin: system.to_owned(),
++        }
++    }
++
++    /// A backend power-on or power-off command completed successfully, worded as iLO's IEL
++    /// words it. NICo also accepts "Server power restored." as proof of a host restart.
++    pub(crate) fn backend_power_changed(system: &str, powered_on: bool) -> Self {
++        let (message_id, message) = if powered_on {
++            (
++                "ResourceEvent.1.3.ResourcePoweredOn",
++                "Server power restored.",
++            )
++        } else {
++            (
++                "ResourceEvent.1.3.ResourcePoweredOff",
++                "Server power removed.",
++            )
++        };
++        Self {
++            message_id,
++            message: message.to_owned(),
 +            severity: Severity::Ok,
 +            origin: system.to_owned(),
 +        }
@@ -1278,7 +1386,7 @@
  }
  
  #[derive(Default)]
-@@ -283,6 +284,32 @@
+@@ -283,6 +284,41 @@
  
      pub(crate) fn systems(&self) -> &[SingleSystemState<C>] {
          &self.systems
@@ -1291,13 +1399,22 @@
 +    /// Record successful backend reset-command completion, not HTTP acceptance
 +    /// or an independently observed guest boot.
 +    pub(crate) fn record_backend_reset_completed(&self, reset_type: crate::ResourceResetType) {
-+        use crate::ResourceResetType::{ForceRestart, FullPowerCycle, GracefulRestart, PowerCycle};
-+        if !matches!(
-+            reset_type,
-+            GracefulRestart | ForceRestart | PowerCycle | FullPowerCycle
-+        ) {
-+            return;
-+        }
++        use redfish::log_service::LogEntryDraft;
++
++        use crate::ResourceResetType::{
++            ForceOff, ForceOn, ForceRestart, FullPowerCycle, GracefulRestart, GracefulShutdown, On,
++            PowerCycle,
++        };
++        let draft: fn(&str) -> LogEntryDraft = match reset_type {
++            GracefulRestart | ForceRestart | PowerCycle | FullPowerCycle => {
++                LogEntryDraft::backend_reset_completed
++            }
++            On | ForceOn => |system| LogEntryDraft::backend_power_changed(system, true),
++            GracefulShutdown | ForceOff => {
++                |system| LogEntryDraft::backend_power_changed(system, false)
++            }
++            _ => return,
++        };
 +        let Some(log) = self.hpe_reset_log.as_ref() else {
 +            return;
 +        };
@@ -1305,13 +1422,13 @@
 +            return;
 +        };
 +        log.append(
-+            redfish::log_service::LogEntryDraft::backend_reset_completed(&system),
++            draft(&system),
 +            &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
 +        );
      }
  
      pub(crate) fn find(&self, system_id: &str) -> Option<&SingleSystemState<C>> {
-@@ -321,6 +348,17 @@
+@@ -321,6 +357,17 @@
          configs: Vec<SingleSystemConfig<C>>,
          virtual_media_devices: Option<Vec<redfish::virtual_media::DeviceConfig>>,
      ) -> Self {
@@ -1329,7 +1446,7 @@
          let mut virtual_media =
              virtual_media_devices.map(redfish::virtual_media::VirtualMediaState::new);
          let systems = configs
-@@ -334,7 +372,10 @@
+@@ -334,7 +381,10 @@
                  SingleSystemState::new(config, virtual_media)
              })
              .collect();
@@ -1341,7 +1458,7 @@
      }
  
      pub(crate) fn controlled_system(&self) -> Option<&SingleSystemState<C>> {
-@@ -926,7 +967,15 @@
+@@ -926,7 +976,15 @@
      // introduce a deadlock if the API server holds a lock on the row for this machine
      // while issuing a redfish call, and MachineStateMachine is blocked waiting for the row lock
      // to be released.
