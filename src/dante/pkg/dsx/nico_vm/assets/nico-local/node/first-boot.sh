@@ -12,11 +12,29 @@ if [ -n "${VM_SSH_AUTHORIZED_KEY:-}" ]; then
     *) echo "VM_SSH_AUTHORIZED_KEY must be an Ed25519 SSH public key" >&2; exit 1 ;;
   esac
   install -d -o vm -g vm -m 0700 /home/vm/.ssh
+  authorized_keys=/home/vm/.ssh/authorized_keys
+  if [ -L "$authorized_keys" ] || { [ -e "$authorized_keys" ] && [ ! -f "$authorized_keys" ]; }; then
+    echo "$authorized_keys must be a regular file" >&2
+    exit 1
+  fi
+  # This hook can run on every boot. An instance's first boot replaces any keys
+  # the disk carries; later boots keep keys added since and add the key once.
+  instance=$(cat /var/lib/cloud/data/instance-id 2>/dev/null || :)
+  instance_file=/home/vm/.ssh/.vm-first-boot-instance
   key_file=$(mktemp /home/vm/.ssh/.authorized_keys.XXXXXX)
-  printf '%s\n' "$VM_SSH_AUTHORIZED_KEY" >"$key_file"
+  trap 'rm -f "$key_file"' EXIT
+  if [ -f "$instance_file" ] && [ "$(cat "$instance_file")" = "$instance" ] && [ -f "$authorized_keys" ]; then
+    awk 1 "$authorized_keys" >"$key_file"
+  fi
+  grep -qxF "$VM_SSH_AUTHORIZED_KEY" "$key_file" || printf '%s\n' "$VM_SSH_AUTHORIZED_KEY" >>"$key_file"
   chown vm:vm "$key_file"
   chmod 0600 "$key_file"
-  mv "$key_file" /home/vm/.ssh/authorized_keys
+  mv "$key_file" "$authorized_keys"
+  # Record the instance last, so an interrupted first boot replaces the keys again.
+  key_file=$(mktemp /home/vm/.ssh/.vm-first-boot-instance.XXXXXX)
+  printf '%s\n' "$instance" >"$key_file"
+  mv "$key_file" "$instance_file"
+  trap - EXIT
 fi
 : "${ENDPOINT_MAC:?ENDPOINT_MAC is required}"
 : "${ENDPOINT_ADDRESS:?ENDPOINT_ADDRESS is required}"
