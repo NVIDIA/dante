@@ -12,6 +12,15 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Board power device module (2026-11-04)
+
+Add `devices/power_reset_controller/go.mod` from baseline
+`159e079dc087ab78541b13618d1a87da34399bcf`, with DANTE's module-path rewrite,
+like `devices/mlx5` and `devices/rshim`. The earlier selective imports left it
+out, so `vm devices build` refused the directory as a stack's native device
+("device must be its own Go module"). The raw source manifest records the
+upstream file. No other file changes.
+
 ## RShim DMA device and userspace daemon refresh (2026-10-30)
 
 Selectively refresh `devices/rshim/` from vmctl PR 294 revision
