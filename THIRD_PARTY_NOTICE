@@ -56,7 +56,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/dlclark/regexp2 | v1.11.4 | MIT | github.com/dlclark/regexp2 | OVAS CLI (locked-module fallback) |
 | github.com/fatih/color | v1.18.0 | MIT | github.com/fatih/color | OVAS CLI (locked-module fallback) |
 | github.com/ghodss/yaml | v1.0.0 | MIT | https://github.com/ghodss/yaml/blob/v1.0.0/LICENSE | DANTE, OVAS CLI (locked-module fallback) |
-| github.com/go-faster/errors | v0.7.1 | BSD | github.com/go-faster/errors | OVAS CLI (locked-module fallback) |
+| github.com/go-faster/errors | v0.7.1 | BSD-3-Clause | github.com/go-faster/errors | OVAS CLI (locked-module fallback) |
 | github.com/go-faster/jx | v1.1.0 | MIT | github.com/go-faster/jx | OVAS CLI (locked-module fallback) |
 | github.com/go-faster/yaml | v0.4.6 | Apache-2.0 | github.com/go-faster/yaml | OVAS CLI (locked-module fallback) |
 | github.com/go-jose/go-jose/v3 | v3.0.5 | BSD-3-Clause | https://github.com/go-jose/go-jose/blob/v3.0.5/json/LICENSE | DANTE |
@@ -72,7 +72,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/google/go-cmp | v0.6.0 | BSD | github.com/google/go-cmp | OVAS CLI (locked-module fallback) |
 | github.com/google/jsonschema-go | v0.4.3 | MIT | https://github.com/google/jsonschema-go/blob/v0.4.3/LICENSE | DANTE |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | https://github.com/google/uuid/blob/v1.6.0/LICENSE | DANTE |
-| github.com/google/uuid | v1.6.0 | BSD | github.com/google/uuid | OVAS CLI (locked-module fallback) |
+| github.com/google/uuid | v1.6.0 | BSD-3-Clause | github.com/google/uuid | OVAS CLI (locked-module fallback) |
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause | https://github.com/gorilla/websocket/blob/v1.5.3/LICENSE | DANTE |
 | github.com/grpc-ecosystem/grpc-gateway/v2 | v2.29.0 | BSD-3-Clause | https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.29.0/LICENSE | DANTE |
 | github.com/jedib0t/go-pretty | v4.3.0+incompatible | MIT | https://github.com/jedib0t/go-pretty/blob/v4.3.0/LICENSE | DANTE |
@@ -100,7 +100,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/pion/transport/v2 | v2.2.1 | MIT | github.com/pion/transport/v2 | UDP Router (locked-module fallback) |
 | github.com/pion/transport/v3 | v3.0.1 | MIT | github.com/pion/transport/v3 | UDP Router (locked-module fallback) |
 | github.com/pkg/browser | v0.0.0-20240102092130-5ac0b6a4141c | BSD-2-Clause | https://github.com/pkg/browser/blob/5ac0b6a4141c/LICENSE | DANTE |
-| github.com/pmezard/go-difflib | v1.0.0 | BSD | github.com/pmezard/go-difflib | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
+| github.com/pmezard/go-difflib | v1.0.0 | BSD-2-Clause | github.com/pmezard/go-difflib | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
 | github.com/rogpeppe/go-internal | v1.10.0 | BSD | github.com/rogpeppe/go-internal | OVAS CLI (locked-module fallback) |
 | github.com/segmentio/asm | v1.2.0 | MIT | github.com/segmentio/asm | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
 | github.com/spf13/cobra | v1.10.2 | Apache-2.0 | https://github.com/spf13/cobra/blob/v1.10.2/LICENSE.txt | DANTE |
@@ -152,13 +152,13 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | golang.org/x/text | v0.40.0 | BSD-3-Clause | golang.org/x/text | DANTE |
 | golang.org/x/tools | v0.27.0 | BSD | golang.org/x/tools | OVAS CLI (locked-module fallback) |
 | golang.org/x/tools | v0.6.0 | BSD | golang.org/x/tools | UDP Router (locked-module fallback) |
-| golang.org/x/xerrors | v0.0.0-20190717185122-a985d3407aa7 | BSD | golang.org/x/xerrors | UDP Router (locked-module fallback) |
+| golang.org/x/xerrors | v0.0.0-20190717185122-a985d3407aa7 | BSD-3-Clause | golang.org/x/xerrors | UDP Router (locked-module fallback) |
 | google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/api | DANTE |
 | google.golang.org/genproto/googleapis/rpc | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/rpc | DANTE |
 | google.golang.org/grpc | v1.84.0-dev.0.20260810183524-1f4c6f36b067 | Apache-2.0 | google.golang.org/grpc | DANTE |
 | google.golang.org/protobuf | v1.36.11 | BSD-3-Clause | google.golang.org/protobuf | DANTE |
-| gopkg.in/check.v1 | v0.0.0-20161208181325-20d25e280405 | BSD | gopkg.in/check.v1 | UDP Router (locked-module fallback) |
-| gopkg.in/check.v1 | v1.0.0-20201130134442-10cb98267c6c | BSD | gopkg.in/check.v1 | OVAS CLI (locked-module fallback) |
+| gopkg.in/check.v1 | v0.0.0-20161208181325-20d25e280405 | BSD-2-Clause | gopkg.in/check.v1 | UDP Router (locked-module fallback) |
+| gopkg.in/check.v1 | v1.0.0-20201130134442-10cb98267c6c | BSD-2-Clause | gopkg.in/check.v1 | OVAS CLI (locked-module fallback) |
 | gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 | gopkg.in/yaml.v2 | DANTE, OVAS CLI (locked-module fallback) |
 | gopkg.in/yaml.v3 | v3.0.1 | MIT | gopkg.in/yaml.v3 | DANTE |
 | gopkg.in/yaml.v3 | v3.0.1 | Apache-2.0 | gopkg.in/yaml.v3 | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
@@ -382,15 +382,14 @@ and its required build and runtime sources under:
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 This source retains its upstream file-level licenses. Most files use
-Apache-2.0; the GPL-2.0-only DMA driver files are listed below. The complete
-upstream Apache-2.0 license is
-preserved at `src/dante/pkg/dsx/nico_vm/assets/reference/LICENSE`. The copy is
-retained with the imported snapshot so its license and source provenance remain
-intact when the example is refreshed.
+Apache-2.0, covered by DANTE's root `LICENSE`; the GPL-2.0-only DMA driver
+files are listed below. The reference source archive omits the redundant
+Apache-2.0 license copy. The import manifest preserves source provenance
+for the remaining inputs.
 
 `src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 813 imported files. The source snapshot digest is
-`d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527`.
+paths and SHA-256 values of all 812 imported files. The source snapshot digest is
+`d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
 The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
 stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
 with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
@@ -24852,3 +24851,13 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
+
+
+## Dependency inventory scope
+
+The checked-in [dependency inventory](docs/licenses/dependency-inventory.json)
+records the live and embedded Go requirements, resolved Go module graphs,
+Linux/amd64 default-tag package imports (including tests), and runtime npm
+lockfiles. Module graph selection alone does not mean a package is imported
+or shipped. Graph-only records retain their exact versions, license identifiers,
+and upstream source links separately from the required notice entries.

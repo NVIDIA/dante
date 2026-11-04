@@ -1,12 +1,7 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "d236592fb7e7c0eb5cf94ba3ebaf84a827071955b3190b9c0d562f8856b0f527",
+  "snapshot_sha256": "d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15",
   "files": [
-    {
-      "path": "LICENSE",
-      "storage": "LICENSE",
-      "sha256": "4f321b887d0350e672e06c8a8bc85cff17ee2d1f3c360617079041ceee324c81"
-    },
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
       "storage": "devices/mlx5/cmd/mlx5-backend/main.go.txt",

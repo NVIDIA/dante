@@ -211,15 +211,15 @@ directory, with the same
 and [license text](src/dante/pkg/report_visualizer/nico_ui_dist/vendor/kubernetes-LICENSE)
 beside the embedded copy.
 
-The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
-[Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside
-this repository.
+The plugin under `src/dsx/dsx-codex-plugin` is covered by DANTE's
+[Apache-2.0 license](LICENSE). Include the root license when exporting the
+plugin for distribution outside this repository.
 
 The NICo DPF assets from vmctl under
 [`src/dante/pkg/dsx/nico_vm/assets/reference`](src/dante/pkg/dsx/nico_vm/assets/reference)
-retain their upstream file-level licenses, chiefly Apache-2.0. The
-[upstream license](src/dante/pkg/dsx/nico_vm/assets/reference/LICENSE) is
-retained with those assets. The mlx5 DMA driver source and Makefiles in this
+retain their upstream file-level licenses, chiefly Apache-2.0, covered by
+DANTE's [root license](LICENSE). The reference source archive omits the
+redundant Apache-2.0 license copy. The mlx5 DMA driver source and Makefiles in this
 snapshot retain their `GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
 [the existing GPL license file](LICENSES/GPL-2.0-or-later.txt); the file name
 does not change those source files' version restriction. See
