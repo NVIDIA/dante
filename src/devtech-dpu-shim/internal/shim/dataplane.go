@@ -24,6 +24,9 @@ type Projection struct {
 	ImportRTs []string            `json:"import_rts,omitempty"`
 	ExportRTs []string            `json:"export_rts,omitempty"`
 	Metadata  *MetadataProjection `json:"metadata,omitempty"`
+
+	// HostPeers are the host BGP sessions NICo configured in the tenant VRF.
+	HostPeers []HostPeer `json:"host_peers,omitempty"`
 }
 
 // MetadataProjection describes the HBN side of the real DPU-OS metadata
@@ -258,6 +261,9 @@ func extractRoutedDataplane(config map[string]any, interfaces map[string]any) (*
 			}
 			slices.Sort(metadata.Addresses)
 			projection.Metadata = metadata
+		}
+		if projection.HostPeers, err = extractHostPeers(config, bgp, projection.Addresses); err != nil {
+			return nil, err
 		}
 		return projection, nil
 	}

@@ -265,7 +265,17 @@ func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
 	for _, peer := range d.Config.FabricPeerIPs {
 		fmt.Fprintf(&config, "  neighbor %s activate\n", peer)
 	}
-	fmt.Fprintf(&config, " exit-address-family\nexit\nrouter bgp %d vrf %s\n bgp router-id %s\n address-family ipv4 unicast\n  redistribute connected\n exit-address-family\n address-family l2vpn evpn\n  advertise ipv4 unicast\n", p.ASN, p.VRF, p.RouterID)
+	fmt.Fprintf(&config, " exit-address-family\nexit\nrouter bgp %d vrf %s\n bgp router-id %s\n", p.ASN, p.VRF, p.RouterID)
+	// Like HBN, peer passively with only the hosts NICo configured, so host-announced routes
+	// (e.g. MetalLB service VIPs) reach the fabric within NICo's policy.
+	for _, peer := range p.HostPeers {
+		fmt.Fprintf(&config, " neighbor %[1]s remote-as %[2]s\n neighbor %[1]s passive\n", peer.Address, peer.RemoteAS)
+	}
+	config.WriteString(" address-family ipv4 unicast\n  redistribute connected\n")
+	for index, peer := range p.HostPeers {
+		fmt.Fprintf(&config, "  neighbor %[1]s activate\n  neighbor %[1]s route-map HOST-IN-%[2]d in\n  neighbor %[1]s route-map HOST-OUT out\n  neighbor %[1]s maximum-prefix %[3]d\n", peer.Address, index, hostMaxPrefixes)
+	}
+	config.WriteString(" exit-address-family\n address-family l2vpn evpn\n  advertise ipv4 unicast\n")
 	for _, target := range p.ImportRTs {
 		fmt.Fprintf(&config, "  route-target import %s\n", target)
 	}
@@ -273,6 +283,7 @@ func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
 		fmt.Fprintf(&config, "  route-target export %s\n", target)
 	}
 	config.WriteString(" exit-address-family\nexit\n")
+	config.WriteString(hostPolicy(p.HostPeers))
 	image := d.Config.RouterImage
 	if image == "" {
 		image = defaultRouterImage
