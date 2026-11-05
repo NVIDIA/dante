@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX site fabric router (DANTE nico-local-router)
+Wants=network-online.target
+# The boot hook names the fabric and admin0 ports first.
+After=network-online.target vm-nico-node-bootstrap.service
+
+[Service]
+ExecStartPre=-/usr/bin/podman rm --force --ignore nico-local-router
+ExecStart=/usr/bin/podman run --rm --pull never --name nico-local-router --network host --privileged --volume /etc/dsx-router:/configuration:ro localhost/nico/nico-local-router:nico-local sh /configuration/start.sh
+ExecStop=/usr/bin/podman stop --time 10 nico-local-router
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

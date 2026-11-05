@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Adapted from DANTE nico-local/dpu/vm-nico-dhcp-server.service: runs the release
+# binary natively instead of `podman run --network host`. The container's
+# /var/lib/hbn/var/support:/var/support volume is a tmpfiles.d symlink instead.
+
+[Unit]
+Description=Real NICo forge DHCP server (QEMU lab)
+After=network-online.target nico-hardware-shim.service
+Requires=nico-hardware-shim.service
+Before=vm-nico-dpu-agent.service
+
+[Service]
+EnvironmentFile=/etc/vm/environment
+Environment=RUST_LOG=info
+ExecStart=/opt/nico/bin/forge-dhcp-server \
+  --grpc-listen-addr=127.0.0.1:10079 \
+  --metrics-listen-addr=127.0.0.1:10080
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

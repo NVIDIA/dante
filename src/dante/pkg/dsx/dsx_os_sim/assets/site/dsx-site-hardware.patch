@@ -1,0 +1,69 @@
+diff --git a/nico-local/bmc/run-bmc.sh b/nico-local/bmc/run-bmc.sh
+index 986a3f6..cb13f1a 100755
+--- a/nico-local/bmc/run-bmc.sh
++++ b/nico-local/bmc/run-bmc.sh
+@@ -16,7 +16,7 @@ set -eu
+ : "${BMC_DPU_CEC_FIRMWARE:?BMC_DPU_CEC_FIRMWARE is required}"
+ : "${BMC_DPU_NIC_FIRMWARE:?BMC_DPU_NIC_FIRMWARE is required}"
+ 
+-BMC_PORT=${BMC_PORT:-8443}
++BMC_PORT=${BMC_PORT:-443}
+ BMC_DPU_COUNT=${BMC_DPU_COUNT:-1}
+ BMC_DPU_INDEX=${BMC_DPU_INDEX:-0}
+ 
+@@ -39,9 +39,14 @@ done
+ container_name=nico-bmc
+ ready_file=/run/vm-nico-bmc-ready
+ logs_pid=
++tls_temp=
++cert_dir=/var/lib/nico-bmc/tls
+ 
+ cleanup() {
+   rm -f "$ready_file"
++  if [ -n "$tls_temp" ]; then
++    rm -rf "$tls_temp"
++  fi
+   if [ -n "$logs_pid" ]; then
+     kill "$logs_pid" 2>/dev/null || true
+     wait "$logs_pid" 2>/dev/null || true
+@@ -49,6 +54,18 @@ cleanup() {
+ }
+ trap cleanup EXIT
+ 
++install -d -m 0700 "$cert_dir"
++if [ ! -s "$cert_dir/tls.crt" ] || [ ! -s "$cert_dir/tls.key" ]; then
++  tls_temp=$(mktemp -d /var/lib/nico-bmc/.tls.XXXXXX)
++  openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 \
++    -subj '/CN=library-bmc' -addext 'subjectAltName=DNS:library-bmc' \
++    -keyout "$tls_temp/tls.key" -out "$tls_temp/tls.crt" >/dev/null 2>&1
++  install -m 0644 "$tls_temp/tls.crt" "$cert_dir/tls.crt"
++  install -m 0600 "$tls_temp/tls.key" "$cert_dir/tls.key"
++  rm -rf "$tls_temp"
++  tls_temp=
++fi
++
+ interface_for_mac() {
+   wanted=$(printf '%s' "$1" | tr 'A-F' 'a-f')
+   for address_file in /sys/class/net/*/address; do
+@@ -85,9 +102,12 @@ fi
+ # adapter's virtual media record lives in the named Podman volume
+ # vm-bmc-virsh-media, because inserted media outlive the container.
+ install -d -m 0700 /var/lib/vm-bmc-mock
++# No --account-state-file: a restarted BMC comes back with its seed password, which
++# configure-dsx-bmc-auth.sh re-rotates on every run.
+ set -- \
+-  --account-state-file /var/lib/vm-bmc-mock/accounts.json \
+   --port "$BMC_PORT" \
++  --cert-path /run/nico-bmc-tls \
++  --redfish-auth \
+   --machine-role "$BMC_MACHINE_ROLE" \
+   --state-backend libvirt \
+   --hardware-profile "$BMC_HARDWARE_PROFILE" \
+@@ -115,6 +135,7 @@ podman run --detach --replace --name "$container_name" --network host \
+   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
+   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
+   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
++  --volume "$cert_dir":/run/nico-bmc-tls:ro \
+   "$NICO_BMC_IMAGE" "$@" >/dev/null
+ podman logs --follow "$container_name" &
+ logs_pid=$!

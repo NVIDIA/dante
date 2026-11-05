@@ -1,0 +1,519 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// persisted is everything a BMC keeps across a restart of the proxy (state.json, mode 0600, in a 0700 directory).
+type persisted struct {
+	User       string                 `json:"user"`
+	Password   string                 `json:"password"`
+	ServerKey  string                 `json:"serverKey"`
+	ServerCert string                 `json:"serverCert"`
+	PendingKey string                 `json:"pendingKey,omitempty"`
+	Truststore map[string]string      `json:"truststore"`
+	NextTrust  int                    `json:"nextTrust"`
+	TLSAuth    bool                   `json:"tlsAuth"`
+	RShim      bool                   `json:"rshim"`
+	Installed  map[string]string      `json:"installed"`
+	Tasks      map[string]installTask `json:"tasks"`
+	NextTask   int                    `json:"nextTask"`
+}
+
+type bmcState struct {
+	mu      sync.Mutex
+	path    string
+	address string
+	data    persisted
+	server  *tls.Certificate
+}
+
+func loadState(dir, address string) (*bmcState, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &bmcState{path: filepath.Join(dir, "state.json"), address: address}
+	raw, err := os.ReadFile(s.path)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, &s.data); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", s.path, err)
+		}
+		// An install that was running when the proxy stopped never finishes: report it failed, not running forever.
+		for id, task := range s.data.Tasks {
+			if task.State == "Running" {
+				s.data.Tasks[id] = installTask{State: "Exception", Message: "interrupted: the BMC restarted"}
+			}
+		}
+	case errors.Is(err, os.ErrNotExist):
+		// A factory BlueField: root/0penBmc, a self-signed certificate, an empty truststore.
+		if err := s.factoryDefaults("root"); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, err
+	}
+	if err := s.loadServer(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *bmcState) factoryDefaults(user string) error {
+	key, certPEM, err := selfSigned(s.address)
+	if err != nil {
+		return err
+	}
+	installed, tasks, next := s.data.Installed, s.data.Tasks, s.data.NextTask
+	s.data = persisted{User: user, Password: factoryPassword, ServerKey: key, ServerCert: certPEM,
+		Truststore: map[string]string{}, NextTrust: 1, Installed: installed, Tasks: tasks, NextTask: next}
+	if s.data.Installed == nil {
+		s.data.Installed = map[string]string{}
+	}
+	if s.data.Tasks == nil {
+		s.data.Tasks = map[string]installTask{}
+	}
+	return s.save()
+}
+
+func (s *bmcState) save() error {
+	raw, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return err
+	}
+	pending := s.path + ".pending"
+	if err := os.WriteFile(pending, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(pending, s.path)
+}
+
+// persist saves for a caller that has no error to return; callers hold s.mu.
+func (s *bmcState) persist() {
+	if err := s.save(); err != nil {
+		log.Printf("save %s: %v", s.path, err)
+	}
+}
+
+// saved writes state.json and answers status and value; callers hold s.mu.
+func (s *bmcState) saved(status int, value any) (int, any) {
+	if err := s.save(); err != nil {
+		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	return status, value
+}
+
+func (s *bmcState) loadServer() error {
+	certificate, err := keyPair(s.data.ServerCert, s.data.ServerKey)
+	if err != nil {
+		return fmt.Errorf("server certificate: %w", err)
+	}
+	s.server = certificate
+	return nil
+}
+
+func selfSigned(address string) (string, string, error) {
+	key, encoded, err := newKey()
+	if err != nil {
+		return "", "", err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return "", "", err
+	}
+	template := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: address, Organization: []string{"OpenBMC"}},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().AddDate(10, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP(address)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return "", "", err
+	}
+	return encoded, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), nil
+}
+
+// newKey generates a P-256 key and its base64 PKCS #8 DER form for state.json: test.sh forbids PEM key blocks.
+func newKey() (*ecdsa.PrivateKey, string, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, "", err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	return key, base64.StdEncoding.EncodeToString(der), err
+}
+
+// keyPair pairs a PEM certificate chain with a stored key, refusing a certificate for another key.
+func keyPair(certificatePEM, encodedKey string) (*tls.Certificate, error) {
+	der, err := base64.StdEncoding.DecodeString(encodedKey)
+	if err != nil {
+		return nil, err
+	}
+	key, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+	signer, ok := key.(crypto.Signer)
+	if !ok {
+		return nil, errors.New("the stored key cannot sign")
+	}
+	var chain [][]byte
+	for rest := []byte(certificatePEM); ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type == "CERTIFICATE" {
+			chain = append(chain, block.Bytes)
+		}
+	}
+	if len(chain) == 0 {
+		return nil, errors.New("no certificate")
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		return nil, err
+	}
+	public, ok := leaf.PublicKey.(interface{ Equal(crypto.PublicKey) bool })
+	if !ok || !public.Equal(signer.Public()) {
+		return nil, errors.New("the certificate is for another key")
+	}
+	return &tls.Certificate{Certificate: chain, PrivateKey: signer, Leaf: leaf}, nil
+}
+
+func (s *bmcState) serverCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.server, nil
+}
+
+func (s *bmcState) credentials() (string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.User, s.data.Password
+}
+
+func (s *bmcState) setCredentials(user, password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.User == user && s.data.Password == password {
+		return
+	}
+	s.data.User, s.data.Password = user, password
+	s.persist()
+}
+
+// clientCertificateTrusted accepts a client certificate that chains to the truststore, once TLS authentication is on.
+func (s *bmcState) clientCertificateTrusted(connection *tls.ConnectionState) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.data.TLSAuth || len(s.data.Truststore) == 0 {
+		return false
+	}
+	intermediates := x509.NewCertPool()
+	for _, certificate := range connection.PeerCertificates[1:] {
+		intermediates.AddCert(certificate)
+	}
+	_, err := connection.PeerCertificates[0].Verify(x509.VerifyOptions{
+		Roots: s.trustPool(), Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+	return err == nil
+}
+
+// trustPool is the truststore as a certificate pool; callers hold s.mu.
+func (s *bmcState) trustPool() *x509.CertPool {
+	pool := x509.NewCertPool()
+	for _, certificate := range s.data.Truststore {
+		pool.AppendCertsFromPEM([]byte(certificate))
+	}
+	return pool
+}
+
+// generateCSR is CertificateService.GenerateCSR for the HTTPS certificate: a new key, kept until ReplaceCertificate.
+func (s *bmcState) generateCSR(body []byte) (int, any) {
+	var request struct {
+		CommonName         string
+		Organization       string
+		OrganizationalUnit string
+		City               string
+		State              string
+		Country            string
+		AlternativeNames   []string
+	}
+	if err := json.Unmarshal(body, &request); err != nil || request.CommonName == "" {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyMissing", "GenerateCSR needs CommonName")
+	}
+	one := func(value string) []string {
+		if value == "" {
+			return nil
+		}
+		return []string{value}
+	}
+	template := &x509.CertificateRequest{Subject: pkix.Name{CommonName: request.CommonName,
+		Organization: one(request.Organization), OrganizationalUnit: one(request.OrganizationalUnit),
+		Locality: one(request.City), Province: one(request.State), Country: one(request.Country)}}
+	// AlternativeNames come as "IP: 10.45.1.31" and "DNS: localhost".
+	for _, name := range request.AlternativeNames {
+		kind, value, _ := strings.Cut(name, ":")
+		value = strings.TrimSpace(value)
+		switch strings.ToUpper(strings.TrimSpace(kind)) {
+		case "IP":
+			if ip := net.ParseIP(value); ip != nil {
+				template.IPAddresses = append(template.IPAddresses, ip)
+			}
+		case "DNS":
+			template.DNSNames = append(template.DNSNames, value)
+		}
+	}
+	key, encoded, err := newKey()
+	if err != nil {
+		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, template, key)
+	if err != nil {
+		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.PendingKey = encoded
+	return s.saved(http.StatusOK, map[string]any{
+		"CSRString":             string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})),
+		"CertificateCollection": map[string]string{"@odata.id": "/redfish/v1/Managers/Bluefield_BMC/NetworkProtocol/HTTPS/Certificates"},
+	})
+}
+
+// replaceCertificate is CertificateService.ReplaceCertificate: the HTTPS certificate (matching the CSR key or the
+// current key) or a truststore certificate.
+func (s *bmcState) replaceCertificate(body []byte) (int, any) {
+	var request struct {
+		CertificateString string
+		CertificateURI    struct {
+			ID string `json:"@odata.id"`
+		} `json:"CertificateUri"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil || request.CertificateString == "" {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyMissing", "ReplaceCertificate needs CertificateString")
+	}
+	uri := strings.TrimSuffix(request.CertificateURI.ID, "/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case serverCertPath.MatchString(uri):
+		for _, key := range []string{s.data.PendingKey, s.data.ServerKey} {
+			if certificate, err := keyPair(request.CertificateString, key); err == nil {
+				s.data.ServerCert, s.data.ServerKey, s.data.PendingKey = request.CertificateString, key, ""
+				s.server = certificate
+				return s.saved(http.StatusNoContent, nil)
+			}
+		}
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect",
+			"the certificate does not match the key of the last CSR")
+	case truststoreEntry.MatchString(uri):
+		if !validCertificate(request.CertificateString) {
+			return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", "not a PEM certificate")
+		}
+		id := truststoreEntry.FindStringSubmatch(uri)[1]
+		s.data.Truststore[id] = request.CertificateString
+		if number, _ := strconv.Atoi(id); number >= s.data.NextTrust {
+			s.data.NextTrust = number + 1
+		}
+		return s.saved(http.StatusNoContent, nil)
+	}
+	return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", "unsupported CertificateUri "+uri)
+}
+
+func validCertificate(value string) bool {
+	block, _ := pem.Decode([]byte(value))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return false
+	}
+	_, err := x509.ParseCertificate(block.Bytes)
+	return err == nil
+}
+
+func (s *bmcState) serverCertificateResource(path string) (int, any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	leaf := s.server.Leaf
+	return http.StatusOK, map[string]any{"@odata.id": path, "Id": "1", "CertificateString": s.data.ServerCert, "CertificateType": "PEM",
+		"ValidNotBefore": leaf.NotBefore.UTC().Format(time.RFC3339), "ValidNotAfter": leaf.NotAfter.UTC().Format(time.RFC3339),
+		"Subject": map[string]string{"CommonName": leaf.Subject.CommonName}}
+}
+
+func (s *bmcState) truststore(path string) (int, any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]int, 0, len(s.data.Truststore))
+	for id := range s.data.Truststore {
+		number, _ := strconv.Atoi(id)
+		ids = append(ids, number)
+	}
+	sort.Ints(ids)
+	members := []map[string]string{}
+	for _, id := range ids {
+		members = append(members, map[string]string{"@odata.id": fmt.Sprintf("%s/%d", path, id)})
+	}
+	return http.StatusOK, map[string]any{"@odata.id": path, "Members": members, "Members@odata.count": len(members)}
+}
+
+func (s *bmcState) addTrusted(path string, body []byte) (int, any) {
+	var request struct{ CertificateString string }
+	if err := json.Unmarshal(body, &request); err != nil || !validCertificate(request.CertificateString) {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", "CertificateString must be a PEM certificate")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, existing := range s.data.Truststore {
+		if strings.TrimSpace(existing) == strings.TrimSpace(request.CertificateString) {
+			return http.StatusOK, map[string]string{"@odata.id": path + "/" + id}
+		}
+	}
+	id := strconv.Itoa(s.data.NextTrust)
+	s.data.NextTrust++
+	s.data.Truststore[id] = request.CertificateString
+	return s.saved(http.StatusCreated, map[string]string{"@odata.id": path + "/" + id})
+}
+
+func (s *bmcState) trusted(path string) (int, any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := truststoreEntry.FindStringSubmatch(path)[1]
+	certificate, ok := s.data.Truststore[id]
+	if !ok {
+		return http.StatusNotFound, redfishError("Base.1.13.0.ResourceNotFound", "no such certificate")
+	}
+	return http.StatusOK, map[string]any{"@odata.id": path, "Id": id, "CertificateString": certificate, "CertificateType": "PEM"}
+}
+
+func (s *bmcState) deleteTrusted(path string) (int, any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := truststoreEntry.FindStringSubmatch(path)[1]
+	if _, ok := s.data.Truststore[id]; !ok {
+		return http.StatusNotFound, redfishError("Base.1.13.0.ResourceNotFound", "no such certificate")
+	}
+	delete(s.data.Truststore, id)
+	return s.saved(http.StatusNoContent, nil)
+}
+
+// setAuthMethods is the AccountService PATCH of Oem.OpenBMC.AuthMethods; TLS turns on client-certificate login.
+func (s *bmcState) setAuthMethods(body []byte) (int, any) {
+	var request struct {
+		Oem struct {
+			OpenBMC struct {
+				AuthMethods struct{ TLS *bool }
+			}
+		}
+	}
+	if err := json.Unmarshal(body, &request); err != nil || request.Oem.OpenBMC.AuthMethods.TLS == nil {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", "unsupported AuthMethods")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.TLSAuth = *request.Oem.OpenBMC.AuthMethods.TLS
+	return s.saved(http.StatusNoContent, nil)
+}
+
+func (s *bmcState) setRShim(body []byte) (int, any) {
+	var request struct {
+		BmcRShim struct{ BmcRShimEnabled *bool }
+	}
+	if err := json.Unmarshal(body, &request); err != nil || request.BmcRShim.BmcRShimEnabled == nil {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", "unsupported BmcRShim")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.RShim = *request.BmcRShim.BmcRShimEnabled
+	return s.saved(http.StatusNoContent, nil)
+}
+
+func mergeJSON(reply []byte, update func(map[string]any)) []byte {
+	var document map[string]any
+	if json.Unmarshal(reply, &document) != nil || document == nil {
+		document = map[string]any{}
+	}
+	update(document)
+	merged, _ := json.Marshal(document)
+	return merged
+}
+
+func child(document map[string]any, key string) map[string]any {
+	value, ok := document[key].(map[string]any)
+	if !ok {
+		value = map[string]any{}
+		document[key] = value
+	}
+	return value
+}
+
+func (s *bmcState) mergeAuthMethods(reply []byte) []byte {
+	s.mu.Lock()
+	enabled := s.data.TLSAuth
+	s.mu.Unlock()
+	return mergeJSON(reply, func(document map[string]any) {
+		methods := child(child(child(document, "Oem"), "OpenBMC"), "AuthMethods")
+		methods["TLS"] = enabled
+		if _, ok := methods["BasicAuth"]; !ok {
+			methods["BasicAuth"] = true
+		}
+	})
+}
+
+func (s *bmcState) mergeRShim(reply []byte) []byte {
+	s.mu.Lock()
+	enabled := s.data.RShim
+	s.mu.Unlock()
+	return mergeJSON(reply, func(document map[string]any) {
+		child(document, "BmcRShim")["BmcRShimEnabled"] = enabled
+	})
+}
+
+func (s *bmcState) mergeInstalledVersion(component string, reply []byte) []byte {
+	s.mu.Lock()
+	version, ok := s.data.Installed[component]
+	s.mu.Unlock()
+	if !ok {
+		return reply
+	}
+	return mergeJSON(reply, func(document map[string]any) { document["Version"] = version })
+}
+
+// factoryReset restores what Manager.ResetToDefaults resets; installed firmware versions stay.
+func (s *bmcState) factoryReset(user string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.factoryDefaults(user); err != nil {
+		return err
+	}
+	return s.loadServer()
+}

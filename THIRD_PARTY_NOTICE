@@ -463,6 +463,36 @@ The native builder targets QEMU 10.2.4. These files are not relicensed under
 DANTE's Apache-2.0 license. The remaining vmctl import retains its existing
 file-level notices and source manifest.
 
+## DSX OS simulator assets
+
+DANTE includes the DSX OS simulator's dsx-site files under:
+
+`src/dante/pkg/dsx/dsx_os_sim/assets/`
+
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+`site/UPSTREAM.md` records the pinned sources and the carried patches.
+
+Each file has an `Apache-2.0` SPDX header or a `.license` sidecar for formats
+without comments (JSON, patches, package lists). The `dpu-bmc-proxy` Go
+source and module files are stored with a `.txt` suffix. DANTE restores their
+names when it stages the assets.
+
+The DANTE source distribution does not include the sources and images that
+the simulator fetches or builds on the target host. These inputs keep their
+own license terms:
+
+- vmctl and vmctl-library at the revisions in `site/UPSTREAM.md`.
+- NVIDIA infra-controller `crates/bmc-mock` at the pinned revision.
+- The StratumSim image.
+- The Ubuntu 22.04 arm64 cloud image, the Ubuntu and Debian packages in the
+  package locks, and the Go toolchain.
+- The `docker.io/library/ubuntu:22.04` base image of the host container.
+
+Carried `*.patch` files change the pinned vmctl and infra-controller sources
+at build time on the host. The patched sources are not relicensed under
+DANTE's Apache-2.0 license.
+
 ## Copied NVIDIA source under the MIT License
 
 The following copied Repoman files are separately licensed under MIT:

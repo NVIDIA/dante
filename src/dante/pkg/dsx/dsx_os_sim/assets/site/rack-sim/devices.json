@@ -1,0 +1,287 @@
+{
+ "rack_id": "dsx-rack-01",
+ "rack_label": "lab-vera-rubin-rack-01",
+ "devices": [
+  {
+   "label": "lab-vera-rubin-rack-01-ps-1",
+   "kind": "power-shelf",
+   "index": 1,
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:01:01",
+     "ports": {
+      "443": 20000
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-ps-2",
+   "kind": "power-shelf",
+   "index": 2,
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:01:02",
+     "ports": {
+      "443": 20001
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-ps-3",
+   "kind": "power-shelf",
+   "index": 3,
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:01:03",
+     "ports": {
+      "443": 20002
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-ps-4",
+   "kind": "power-shelf",
+   "index": 4,
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:01:04",
+     "ports": {
+      "443": 20003
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-1",
+   "kind": "switch",
+   "index": 1,
+   "nvos_serial": "DSXSIM-NVST-01",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:01",
+     "ports": {
+      "443": 20004
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:01",
+     "ports": {
+      "443": 20005,
+      "22": 20006,
+      "9370": 20007,
+      "9339": 20008
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-2",
+   "kind": "switch",
+   "index": 2,
+   "nvos_serial": "DSXSIM-NVST-02",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:02",
+     "ports": {
+      "443": 20009
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:02",
+     "ports": {
+      "443": 20010,
+      "22": 20011,
+      "9370": 20012,
+      "9339": 20013
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-3",
+   "kind": "switch",
+   "index": 3,
+   "nvos_serial": "DSXSIM-NVST-03",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:03",
+     "ports": {
+      "443": 20014
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:03",
+     "ports": {
+      "443": 20015,
+      "22": 20016,
+      "9370": 20017,
+      "9339": 20018
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-4",
+   "kind": "switch",
+   "index": 4,
+   "nvos_serial": "DSXSIM-NVST-04",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:04",
+     "ports": {
+      "443": 20019
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:04",
+     "ports": {
+      "443": 20020,
+      "22": 20021,
+      "9370": 20022,
+      "9339": 20023
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-5",
+   "kind": "switch",
+   "index": 5,
+   "nvos_serial": "DSXSIM-NVST-05",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:05",
+     "ports": {
+      "443": 20024
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:05",
+     "ports": {
+      "443": 20025,
+      "22": 20026,
+      "9370": 20027,
+      "9339": 20028
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-6",
+   "kind": "switch",
+   "index": 6,
+   "nvos_serial": "DSXSIM-NVST-06",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:06",
+     "ports": {
+      "443": 20029
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:06",
+     "ports": {
+      "443": 20030,
+      "22": 20031,
+      "9370": 20032,
+      "9339": 20033
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-7",
+   "kind": "switch",
+   "index": 7,
+   "nvos_serial": "DSXSIM-NVST-07",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:07",
+     "ports": {
+      "443": 20034
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:07",
+     "ports": {
+      "443": 20035,
+      "22": 20036,
+      "9370": 20037,
+      "9339": 20038
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-8",
+   "kind": "switch",
+   "index": 8,
+   "nvos_serial": "DSXSIM-NVST-08",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:08",
+     "ports": {
+      "443": 20039
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:08",
+     "ports": {
+      "443": 20040,
+      "22": 20041,
+      "9370": 20042,
+      "9339": 20043
+     }
+    }
+   ]
+  },
+  {
+   "label": "lab-vera-rubin-rack-01-nvst-9",
+   "kind": "switch",
+   "index": 9,
+   "nvos_serial": "DSXSIM-NVST-09",
+   "interfaces": [
+    {
+     "id": "bmc",
+     "mac": "02:00:00:04:02:09",
+     "ports": {
+      "443": 20044
+     }
+    },
+    {
+     "id": "nvos",
+     "mac": "02:00:00:04:03:09",
+     "ports": {
+      "443": 20045,
+      "22": 20046,
+      "9370": 20047,
+      "9339": 20048
+     }
+    }
+   ]
+  }
+ ]
+}

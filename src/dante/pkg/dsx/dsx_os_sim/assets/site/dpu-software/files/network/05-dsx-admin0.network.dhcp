@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# dpu-kit: DHCP replacement for the static /etc/systemd/network/05-dsx-admin0.network.
+# Installed only with `install-dpu-software.sh --admin0-dhcp`.
+# Mirrors DANTE's 01-vm-nico-admin.network, minus UseRoutes=no/[Route]: with no
+# fabric NIC the DHCP default route (the OOB gateway) is the only path to the NICo VIPs.
+[Match]
+MACAddress=@DPU_ADMIN_MAC@
+
+[Network]
+DHCP=ipv4
+
+[DHCPv4]
+ClientIdentifier=mac

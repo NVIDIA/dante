@@ -1,0 +1,9 @@
+{
+  "schema": "dsx-site-vmaas-worker-kvm/v2",
+  "edk2": {
+    "package": "qemu-efi-aarch64",
+    "version": "2025.11-3ubuntu7",
+    "sha256": "7c453b7ba6764d73aa8a4be34fe1d71cad452f87bbb50375b21e9ff2f7c7cb4d",
+    "firmware_sha256": "36295dfb89d3fe62b03c96604b48c60441726dad80eccb180d9d60d007a2cf3b"
+  }
+}

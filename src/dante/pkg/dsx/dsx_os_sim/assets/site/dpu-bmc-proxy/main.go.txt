@@ -1,0 +1,392 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// dsx-dpu-bmc-proxy fronts the data hall's BlueField-3 BMCs (bmc-mock) with the Redfish behavior DPF v26.8 needs and
+// bmc-mock lacks: DPU_OS SimpleUpdate (install.go), the HTTPS certificate, truststore and mTLS (state.go),
+// ResetToDefaults with PasswordChangeRequired, BmcRShim and HostRshim. Other requests are forwarded, with the
+// AccountService, Oem/Nvidia and firmware inventory replies patched. The outer host DNATs each BMC's port 443 here.
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	factoryPassword = "0penBmc"
+	maxRequestBytes = 1 << 20
+)
+
+type bmcConfig struct {
+	Name               string `json:"name"`
+	Address            string `json:"address"`
+	Listen             string `json:"listen"`
+	UpstreamCA         string `json:"upstreamCA"`
+	UpstreamServerName string `json:"upstreamServerName"`
+}
+
+type config struct {
+	StateDir     string      `json:"stateDir"`
+	MediaListen  string      `json:"mediaListen"`
+	MediaClients []string    `json:"mediaClients"`
+	BMCs         []bmcConfig `json:"bmcs"`
+}
+
+type bmc struct {
+	config    bmcConfig
+	state     *bmcState
+	upstream  *http.Client
+	media     *mediaStore
+	installMu sync.Mutex
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		log.Fatal("usage: dsx-dpu-bmc-proxy CONFIG.json")
+	}
+	if err := run(os.Args[1]); err != nil {
+		log.Fatalf("dsx-dpu-bmc-proxy: %v", err)
+	}
+}
+
+func run(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var cfg config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	if cfg.StateDir == "" || cfg.MediaListen == "" || len(cfg.BMCs) == 0 {
+		return errors.New("config needs stateDir, mediaListen and bmcs")
+	}
+	media, err := newMediaStore(filepath.Join(cfg.StateDir, "media"), "http://"+cfg.MediaListen, cfg.MediaClients)
+	if err != nil {
+		return err
+	}
+	failures := make(chan error, len(cfg.BMCs)+1)
+	go func() {
+		server := &http.Server{Addr: cfg.MediaListen, Handler: media, ReadHeaderTimeout: 10 * time.Second}
+		failures <- fmt.Errorf("media server: %w", server.ListenAndServe())
+	}()
+	for _, entry := range cfg.BMCs {
+		b, err := newBMC(entry, filepath.Join(cfg.StateDir, entry.Name), media)
+		if err != nil {
+			return fmt.Errorf("%s: %w", entry.Name, err)
+		}
+		go func() { failures <- fmt.Errorf("%s: %w", entry.Name, b.serve()) }()
+	}
+	return <-failures
+}
+
+func newBMC(cfg bmcConfig, stateDir string, media *mediaStore) (*bmc, error) {
+	if net.ParseIP(cfg.Address) == nil || cfg.Listen == "" || cfg.UpstreamCA == "" || cfg.UpstreamServerName == "" {
+		return nil, errors.New("bmc needs address, listen, upstreamCA and upstreamServerName")
+	}
+	pem, err := os.ReadFile(cfg.UpstreamCA)
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("no certificate in %s", cfg.UpstreamCA)
+	}
+	// Pin the BMC's own certificate, captured at bring-up.
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: cfg.UpstreamServerName},
+		DialContext:     (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+	}
+	state, err := loadState(stateDir, cfg.Address)
+	if err != nil {
+		return nil, err
+	}
+	return &bmc{config: cfg, state: state, upstream: &http.Client{Transport: transport, Timeout: 120 * time.Second}, media: media}, nil
+}
+
+func (b *bmc) serve() error {
+	server := &http.Server{
+		Addr:              b.config.Listen,
+		Handler:           b,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       130 * time.Second,
+		WriteTimeout:      600 * time.Second,
+		TLSConfig: &tls.Config{
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: b.state.serverCertificate,
+			// DPF's mTLS client presents its certificate and no password once TLS authentication is on.
+			ClientAuth: tls.RequestClientCert,
+		},
+	}
+	return server.ListenAndServeTLS("", "")
+}
+
+// identity is how a request authenticated: basic credentials (forwarded as given) or a client certificate the
+// truststore accepts (forwarded with the BMC's current credentials).
+type identity struct {
+	user, password string
+	certificate    bool
+}
+
+func (b *bmc) authenticate(request *http.Request) (identity, bool) {
+	if user, password, ok := request.BasicAuth(); ok {
+		return identity{user: user, password: password}, true
+	}
+	if request.TLS != nil && len(request.TLS.PeerCertificates) > 0 && b.state.clientCertificateTrusted(request.TLS) {
+		user, password := b.state.credentials()
+		return identity{user: user, password: password, certificate: true}, true
+	}
+	return identity{}, false
+}
+
+// The proxy's own endpoints accept the BMC's current credentials or a trusted client certificate.
+func (b *bmc) authorized(id identity) bool {
+	if id.certificate {
+		return true
+	}
+	user, password := b.state.credentials()
+	return id.user == user && subtle.ConstantTimeCompare([]byte(id.password), []byte(password)) == 1
+}
+
+var (
+	accountPath     = regexp.MustCompile(`^/redfish/v1/AccountService/Accounts/([A-Za-z0-9_-]+)$`)
+	managerOemPath  = regexp.MustCompile(`^/redfish/v1/Managers/[A-Za-z0-9_-]+/Oem/Nvidia$`)
+	resetDefaults   = regexp.MustCompile(`^/redfish/v1/Managers/[A-Za-z0-9_-]+/Actions/Manager\.ResetToDefaults$`)
+	truststorePath  = regexp.MustCompile(`^/redfish/v1/Managers/[A-Za-z0-9_-]+/Truststore/Certificates$`)
+	truststoreEntry = regexp.MustCompile(`^/redfish/v1/Managers/[A-Za-z0-9_-]+/Truststore/Certificates/([0-9]+)$`)
+	serverCertPath  = regexp.MustCompile(`^/redfish/v1/Managers/[A-Za-z0-9_-]+/NetworkProtocol/HTTPS/Certificates/1$`)
+	inventoryPath   = regexp.MustCompile(`^/redfish/v1/UpdateService/FirmwareInventory/(DPU_UEFI|DPU_BSP|DPU_ATF|DPU_OS)$`)
+	taskPath        = regexp.MustCompile(`^/redfish/v1/TaskService/Tasks/(dsx-dpf-install-[0-9]+)$`)
+)
+
+const (
+	simpleUpdatePath   = "/redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate"
+	accountServicePath = "/redfish/v1/AccountService"
+	generateCSRPath    = "/redfish/v1/CertificateService/Actions/CertificateService.GenerateCSR"
+	replaceCertPath    = "/redfish/v1/CertificateService/Actions/CertificateService.ReplaceCertificate"
+	hostRshimPath      = "/redfish/v1/Systems/Bluefield/Oem/Nvidia/Actions/HostRshim.Set"
+)
+
+func (b *bmc) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	path := strings.TrimSuffix(request.URL.Path, "/")
+	body, err := io.ReadAll(io.LimitReader(request.Body, maxRequestBytes+1))
+	if err != nil || len(body) > maxRequestBytes {
+		writeError(response, http.StatusBadRequest, "Base.1.13.0.GeneralError", "request body is unreadable or too large")
+		return
+	}
+	// The service root is unauthenticated, as on a BlueField BMC.
+	if path == "/redfish/v1" {
+		b.forward(response, request, path, body, identity{})
+		return
+	}
+	id, ok := b.authenticate(request)
+	if !ok {
+		writeError(response, http.StatusUnauthorized, "Base.1.13.0.InsufficientPrivilege", "authentication required")
+		return
+	}
+	// After a factory reset the BMC accepts 0penBmc only to change it, as BlueField does.
+	if !id.certificate && id.password == factoryPassword && !(request.Method == http.MethodPatch && accountPath.MatchString(path)) {
+		if user, password := b.state.credentials(); password == factoryPassword && id.user == user {
+			writeError(response, http.StatusForbidden, "Base.1.13.0.PasswordChangeRequired",
+				"the password for this account must be changed before access is granted")
+			return
+		}
+	}
+	if b.handleLocal(response, request, path, body, id) {
+		return
+	}
+	b.forward(response, request, path, body, id)
+}
+
+// handleLocal serves the endpoints the proxy owns; it reports false to forward the request instead.
+func (b *bmc) handleLocal(response http.ResponseWriter, request *http.Request, path string, body []byte, id identity) bool {
+	local := func(handler func() (int, any)) bool {
+		if !b.authorized(id) {
+			writeError(response, http.StatusUnauthorized, "Base.1.13.0.InsufficientPrivilege", "authentication required")
+			return true
+		}
+		status, value := actionResponse(handler())
+		writeJSON(response, status, value)
+		return true
+	}
+	switch {
+	case request.Method == http.MethodPost && path == simpleUpdatePath:
+		sel, ok, err := parseSimpleUpdate(body)
+		if err != nil {
+			return local(func() (int, any) {
+				return http.StatusBadRequest, redfishError("Base.1.13.0.PropertyValueIncorrect", err.Error())
+			})
+		}
+		if ok {
+			return local(func() (int, any) { return b.simpleUpdate(sel, response.Header()) })
+		}
+	case request.Method == http.MethodGet && taskPath.MatchString(path):
+		return local(func() (int, any) { return b.state.task(taskPath.FindStringSubmatch(path)[1]) })
+	case request.Method == http.MethodPost && resetDefaults.MatchString(path):
+		return local(func() (int, any) { return b.resetToDefaults(request.Header, path, body, id) })
+	case request.Method == http.MethodPost && path == generateCSRPath:
+		return local(func() (int, any) { return b.state.generateCSR(body) })
+	case request.Method == http.MethodPost && path == replaceCertPath:
+		return local(func() (int, any) { return b.state.replaceCertificate(body) })
+	case serverCertPath.MatchString(path) && request.Method == http.MethodGet:
+		return local(func() (int, any) { return b.state.serverCertificateResource(path) })
+	case truststorePath.MatchString(path) && request.Method == http.MethodGet:
+		return local(func() (int, any) { return b.state.truststore(path) })
+	case truststorePath.MatchString(path) && request.Method == http.MethodPost:
+		return local(func() (int, any) { return b.state.addTrusted(path, body) })
+	case truststoreEntry.MatchString(path) && request.Method == http.MethodGet:
+		return local(func() (int, any) { return b.state.trusted(path) })
+	case truststoreEntry.MatchString(path) && request.Method == http.MethodDelete:
+		return local(func() (int, any) { return b.state.deleteTrusted(path) })
+	case path == accountServicePath && request.Method == http.MethodPatch && bytes.Contains(body, []byte("AuthMethods")):
+		return local(func() (int, any) { return b.state.setAuthMethods(body) })
+	case managerOemPath.MatchString(path) && request.Method == http.MethodPatch && bytes.Contains(body, []byte("BmcRShim")):
+		return local(func() (int, any) { return b.state.setRShim(body) })
+	case path == hostRshimPath && request.Method == http.MethodPost:
+		return local(func() (int, any) { return http.StatusNoContent, nil })
+	}
+	return false
+}
+
+// forward relays the request to the BMC, patches the replies DPF reads (AuthMethods, BmcRShim, installed firmware
+// versions) and keeps the credentials of each successful basic-auth request, or the new password it sets.
+func (b *bmc) forward(response http.ResponseWriter, request *http.Request, path string, body []byte, id identity) {
+	upstream, err := b.call(request.Method, request.URL.RequestURI(), body, id, request.Header)
+	if err != nil {
+		log.Printf("%s: %s %s: %v", b.config.Name, request.Method, path, err)
+		writeError(response, http.StatusBadGateway, "Base.1.13.0.GeneralError", "the BMC did not answer")
+		return
+	}
+	defer upstream.Body.Close()
+	reply, err := io.ReadAll(upstream.Body)
+	if err != nil {
+		writeError(response, http.StatusBadGateway, "Base.1.13.0.GeneralError", "the BMC response was unreadable")
+		return
+	}
+	status := upstream.StatusCode
+	if status >= 200 && status < 300 && !id.certificate && id.user != "" {
+		if matches := accountPath.FindStringSubmatch(path); matches != nil && request.Method == http.MethodPatch {
+			var change struct{ Password string }
+			if json.Unmarshal(body, &change) == nil && change.Password != "" && matches[1] == id.user {
+				b.state.setCredentials(id.user, change.Password)
+			}
+		} else {
+			b.state.setCredentials(id.user, id.password)
+		}
+	}
+	if request.Method == http.MethodGet && managerOemPath.MatchString(path) &&
+		(status == http.StatusNotFound || status == http.StatusMethodNotAllowed) {
+		// bmc-mock has no Oem/Nvidia manager resource; a BlueField BMC serves it, and DPF reads BmcRShim from it.
+		reply, status = []byte(fmt.Sprintf(`{"@odata.id":%q}`, path)), http.StatusOK
+		upstream.Header.Set("Content-Type", "application/json")
+	}
+	if request.Method == http.MethodGet && status == http.StatusOK {
+		switch {
+		case path == accountServicePath:
+			reply = b.state.mergeAuthMethods(reply)
+		case managerOemPath.MatchString(path):
+			reply = b.state.mergeRShim(reply)
+		case inventoryPath.MatchString(path):
+			reply = b.state.mergeInstalledVersion(inventoryPath.FindStringSubmatch(path)[1], reply)
+		}
+	}
+	for _, name := range []string{"Content-Type", "Location", "ETag", "Allow", "Retry-After"} {
+		if value := upstream.Header.Get(name); value != "" {
+			response.Header().Set(name, value)
+		}
+	}
+	response.Header().Set("Content-Length", fmt.Sprint(len(reply)))
+	response.WriteHeader(status)
+	_, _ = response.Write(reply)
+}
+
+// call sends one request to the BMC as the given identity.
+func (b *bmc) call(method, requestURI string, body []byte, id identity, headers http.Header) (*http.Response, error) {
+	request, err := http.NewRequest(method, "https://"+b.config.Address+requestURI, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	for name, values := range headers {
+		switch strings.ToLower(name) {
+		case "authorization", "accept-encoding", "connection", "content-length", "host", "transfer-encoding":
+			continue
+		}
+		for _, value := range values {
+			request.Header.Add(name, value)
+		}
+	}
+	if id.user != "" {
+		request.SetBasicAuth(id.user, id.password)
+	}
+	return b.upstream.Do(request)
+}
+
+// resetToDefaults is Manager.ResetToDefaults: bmc-mock resets its own settings; the proxy restores the factory
+// password, certificate, truststore and authentication methods, as a BlueField BMC factory reset does.
+func (b *bmc) resetToDefaults(header http.Header, path string, body []byte, id identity) (int, any) {
+	upstream, err := b.call(http.MethodPost, path, body, id, header)
+	if err != nil {
+		return http.StatusBadGateway, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	upstream.Body.Close()
+	if upstream.StatusCode >= 300 {
+		return upstream.StatusCode, redfishError("Base.1.13.0.GeneralError", "the BMC refused ResetToDefaults: "+upstream.Status)
+	}
+	user, _ := b.state.credentials()
+	change, _ := json.Marshal(map[string]string{"Password": factoryPassword})
+	if err := b.expect(http.MethodPatch, "/redfish/v1/AccountService/Accounts/"+user, change, id); err != nil {
+		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", "restore the factory password: "+err.Error())
+	}
+	if err := b.state.factoryReset(user); err != nil {
+		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	log.Printf("%s: factory reset (password, certificate, truststore, authentication methods)", b.config.Name)
+	return http.StatusNoContent, nil
+}
+
+func redfishError(messageID, message string) map[string]any {
+	return map[string]any{"error": map[string]any{
+		"code": messageID, "message": message,
+		"@Message.ExtendedInfo": []map[string]string{{"MessageId": messageID, "Message": message, "MessageSeverity": "Critical"}},
+	}}
+}
+
+// actionResponse answers a completed action as a BlueField BMC does, 200 with a Base.Success message: DPF decodes
+// every action's body (an empty 204 fails with "unexpected end of JSON input").
+func actionResponse(status int, value any) (int, any) {
+	if status != http.StatusNoContent || value != nil {
+		return status, value
+	}
+	return http.StatusOK, map[string]any{"@Message.ExtendedInfo": []map[string]any{{
+		"@odata.type": "#Message.v1_1_1.Message", "MessageId": "Base.1.13.0.Success",
+		"Message": "The request completed successfully.", "MessageArgs": []string{},
+		"MessageSeverity": "OK", "Resolution": "None",
+	}}}
+}
+
+func writeError(response http.ResponseWriter, status int, messageID, message string) {
+	writeJSON(response, status, redfishError(messageID, message))
+}
+
+func writeJSON(response http.ResponseWriter, status int, value any) {
+	body, _ := json.Marshal(value)
+	response.Header().Set("Content-Type", "application/json")
+	response.Header().Set("Content-Length", fmt.Sprint(len(body)))
+	response.WriteHeader(status)
+	_, _ = response.Write(body)
+}

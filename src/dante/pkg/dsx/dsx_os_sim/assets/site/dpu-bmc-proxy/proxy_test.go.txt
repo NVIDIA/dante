@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseSimpleUpdate(t *testing.T) {
+	// DPF v26.8.0: HTTPS, and an ImageURI without a scheme (RF/installing.go, util.go).
+	body := `{"TransferProtocol":"HTTPS","Targets":["redfish/v1/UpdateService/FirmwareInventory/DPU_OS"],` +
+		`"ImageURI":"10.46.0.1:31443/bfb/??dpf-operator-system-bf-bundle-abc.bfb,bfcfg/dpf-operator-system_dh-dpu_1a2b?/bfb-to-install"}`
+	sel, ok, err := parseSimpleUpdate([]byte(body))
+	if err != nil || !ok {
+		t.Fatalf("parse: %v %v", ok, err)
+	}
+	if sel.url(sel.bfCfg) != "https://10.46.0.1:31443/bfb/bfcfg/dpf-operator-system_dh-dpu_1a2b" ||
+		sel.url(sel.bfb) != "https://10.46.0.1:31443/bfb/dpf-operator-system-bf-bundle-abc.bfb" {
+		t.Fatalf("unexpected selection %+v", sel)
+	}
+	for _, bad := range []string{
+		`{"TransferProtocol":"HTTPS","Targets":["redfish/v1/UpdateService/FirmwareInventory/DPU_OS"],"ImageURI":"8.8.8.8/bfb/??a.bfb,bfcfg/b?/bfb-to-install"}`,
+		`{"TransferProtocol":"HTTPS","Targets":["redfish/v1/UpdateService/FirmwareInventory/DPU_OS"],"ImageURI":"10.0.0.1/bfb/??a.bfb,bfcfg/../b?/bfb-to-install"}`,
+		`{"TransferProtocol":"FTP","Targets":["redfish/v1/UpdateService/FirmwareInventory/DPU_OS"],"ImageURI":"10.0.0.1/bfb/??a.bfb,bfcfg/b?/bfb-to-install"}`,
+	} {
+		if _, _, err := parseSimpleUpdate([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if _, ok, err := parseSimpleUpdate([]byte(`{"Targets":["redfish/v1/UpdateService/FirmwareInventory/BMC_Firmware"]}`)); ok || err != nil {
+		t.Errorf("a non-DPU_OS update is forwarded: %v %v", ok, err)
+	}
+}
+
+func TestBFBVersions(t *testing.T) {
+	inventory := "\x00\x01" + `"Description": "This JSON represents the software inventory",` + "\x00\x02" +
+		`"Members": [` + "\x00" + `{"Name": "BF3_UEFI", "Version": "4.13.0-26-g9c0ed2f"},` + "\x00" +
+		`{"Name": "BF3_BSP", "Version": "4.13.0.13827"},` + "\x00" + `{"Name": "BF3_ATF", "Version": "v2.2(release):4.13.0"}],` +
+		"\x00" + `"Members@odata.count": 3` + "\x00rest of the image"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("\xff", 5000) + inventory))
+	}))
+	defer server.Close()
+	versions, err := bfbVersions(server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if versions["DPU_UEFI"] != "4.13.0-26-g9c0ed2f" || versions["DPU_BSP"] != "4.13.0.13827" {
+		t.Fatalf("unexpected versions %v", versions)
+	}
+}
+
+func TestServerCertificateReplacement(t *testing.T) {
+	state, err := loadState(t.TempDir(), "10.45.1.31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, value := state.generateCSR([]byte(`{"CommonName":"10.45.1.31","AlternativeNames":["IP: 10.45.1.31","DNS: localhost"]}`))
+	if status != http.StatusOK {
+		t.Fatalf("GenerateCSR: %d %v", status, value)
+	}
+	block, _ := pem.Decode([]byte(value.(map[string]any)["CSRString"].(string)))
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil || len(csr.IPAddresses) != 1 || csr.IPAddresses[0].String() != "10.45.1.31" {
+		t.Fatalf("CSR: %v %v", err, csr)
+	}
+	// Sign it as DPF's CA would, then install it.
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "dpf-ca"}, IsCA: true,
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	caDER, _ := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	ca, _ = x509.ParseCertificate(caDER)
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: csr.Subject, IPAddresses: csr.IPAddresses,
+		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, _ := x509.CreateCertificate(rand.Reader, leaf, ca, csr.PublicKey, caKey)
+	body, _ := json.Marshal(map[string]any{
+		"CertificateString": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})),
+		"CertificateType":   "PEM",
+		"CertificateUri":    map[string]string{"@odata.id": "/redfish/v1/Managers/Bluefield_BMC/NetworkProtocol/HTTPS/Certificates/1"},
+	})
+	if status, value := state.replaceCertificate(body); status != http.StatusNoContent {
+		t.Fatalf("ReplaceCertificate: %d %v", status, value)
+	}
+	served, _ := state.serverCertificate(nil)
+	if served.Leaf.Issuer.CommonName != "dpf-ca" {
+		t.Fatalf("the replaced certificate is not served: %v", served.Leaf.Issuer)
+	}
+}
+
+func TestRestartFailsARunningInstall(t *testing.T) {
+	dir := t.TempDir()
+	state, err := loadState(dir, "10.45.1.31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := state.newTask("installing bf-bundle")
+	if state, err = loadState(dir, "10.45.1.31"); err != nil {
+		t.Fatal(err)
+	}
+	if task := state.data.Tasks[id]; task.State != "Exception" {
+		t.Fatalf("task after a restart: %+v, want Exception", task)
+	}
+}
+
+func TestFactoryPasswordRequiresChange(t *testing.T) {
+	state, err := loadState(t.TempDir(), "10.45.1.31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{state: state}
+	request := httptest.NewRequest(http.MethodGet, "/redfish/v1/Managers", nil)
+	request.SetBasicAuth("root", factoryPassword)
+	recorder := httptest.NewRecorder()
+	b.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "PasswordChangeRequired") {
+		t.Fatalf("got %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestActionResponseHasABody(t *testing.T) {
+	status, value := actionResponse(http.StatusNoContent, nil)
+	body, err := json.Marshal(value)
+	if status != http.StatusOK || err != nil {
+		t.Fatalf("actionResponse: %d %v", status, err)
+	}
+	var info struct {
+		Messages []struct{ MessageId string } `json:"@Message.ExtendedInfo"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil || len(info.Messages) != 1 || info.Messages[0].MessageId != "Base.1.13.0.Success" {
+		t.Fatalf("body %s does not decode as DPF's ExtendedInfo: %v", body, err)
+	}
+}
+
+// An install whose bf.cfg matches a medium older than the four newest gets that medium back: add must not let prune
+// remove it (it would return the URL of a deleted file).
+func TestMediaStoreKeepsTheSelectedMedium(t *testing.T) {
+	dir := t.TempDir()
+	store, err := newMediaStore(dir, "http://10.45.1.1:18080/media/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bfCfg := []byte("BFB_CONFIG=synthetic\n")
+	digest := sha256.Sum256(bfCfg)
+	selected := filepath.Join(dir, hex.EncodeToString(digest[:])+".iso")
+	old := time.Now().Add(-time.Hour)
+	for i, name := range []string{selected, "a", "b", "c", "d"} {
+		if i > 0 {
+			name = filepath.Join(dir, strings.Repeat(name, 64)+".iso")
+		}
+		if err := os.WriteFile(name, []byte("iso"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The selected medium is the oldest; the other four are newer.
+		stamp := old.Add(time.Duration(i) * time.Minute)
+		if err := os.Chtimes(name, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url, err := store.add(bfCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "http://10.45.1.1:18080/media/" + hex.EncodeToString(digest[:]) + ".iso"; url != want {
+		t.Fatalf("url %q, want %q", url, want)
+	}
+	if _, err := os.Stat(selected); err != nil {
+		t.Fatalf("the selected medium was pruned: %v", err)
+	}
+	entries, _ := filepath.Glob(filepath.Join(dir, "*.iso"))
+	if len(entries) != 4 {
+		t.Fatalf("%d media kept, want 4", len(entries))
+	}
+}
