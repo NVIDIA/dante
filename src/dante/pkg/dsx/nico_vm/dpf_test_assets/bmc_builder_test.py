@@ -192,6 +192,7 @@ elif args[0]=="wait": print("0")
         for args in calls:
             self.assertEqual(args[args.index("--account-state-file")+1], str(state))
             self.assertIn(str(state.parent)+":"+str(state.parent)+":rw", args)
+            self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
         self.assertEqual(state.parent.stat().st_mode & 0o777, 0o700)
 
 if __name__ == "__main__": unittest.main()

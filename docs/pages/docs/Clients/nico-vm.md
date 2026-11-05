@@ -253,7 +253,10 @@ The shared BMC launcher stores rotated Redfish account credentials in
 container. Credentials survive container replacement and guest reboot. The
 state directory is mode 0700 and account files are written atomically with
 mode 0600. Invalid saved state prevents startup instead of restoring factory
-credentials. Destroying the BMC guest also removes its account state.
+credentials. Destroying the BMC guest also removes its account state. The launcher also
+mounts the named Podman volume `vm-bmc-virsh-media` at `/var/lib/vm-bmc-virsh`,
+where the `vm-bmc-virsh` adapter records which virtual medium backs each
+virtual CD, so that record also survives container replacement.
 Rebuild both the simulator container and BMC VM image to adopt this behavior.
 
 Configure `deploy-nico.deploy-nico-vms.bmc` for the non-DPF stack, or
