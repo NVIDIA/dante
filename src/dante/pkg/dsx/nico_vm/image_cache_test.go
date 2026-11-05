@@ -61,7 +61,7 @@ if [[ $1 == image ]]; then printf 'linux/arm64\n'; fi
 }
 
 func TestPXESupportBuildRequiresExplicitGeneratedInputs(t *testing.T) {
-	_, err := NewLocalClient().BuildSupportImages(BuildSupportImagesRequest{WorkingDirectory: "/tmp/dante/nico-build", InfraControllerPath: "/tmp/source", Registry: "localhost:5000/nico", HardwareShimBinary: "/tmp/shim", IncludePXE: true})
+	_, err := NewLocalClient().BuildSupportImages(BuildSupportImagesRequest{WorkingDirectory: "/tmp/dante/nico-build", InfraControllerPath: "/tmp/source", Registry: "localhost:5000/nico", IncludePXE: true})
 	if err == nil || !strings.Contains(err.Error(), "dpu_image_path") {
 		t.Fatalf("unexpected preflight: %v", err)
 	}
@@ -187,16 +187,16 @@ func TestSupportBuildRequiresEveryPublishedImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var complete, missingHBN strings.Builder
+	var complete, missingRouter strings.Builder
 	for _, spec := range inventory {
 		line := "DANTE_NICO_VM_IMAGE=" + spec.Reference + "\n"
 		complete.WriteString(line)
-		if spec.Key != "nico-vm-hbn-shim" {
-			missingHBN.WriteString(line)
+		if spec.Key != "nico-vm-router" {
+			missingRouter.WriteString(line)
 		}
 	}
-	if _, err := supportImageReferences(req, missingHBN.String(), false); err == nil || !strings.Contains(err.Error(), "doca_hbn") {
-		t.Fatalf("missing HBN image was reported successful: %v", err)
+	if _, err := supportImageReferences(req, missingRouter.String(), false); err == nil || !strings.Contains(err.Error(), "nico-local-router") {
+		t.Fatalf("missing router image was reported successful: %v", err)
 	}
 	refs, err := supportImageReferences(req, complete.String(), false)
 	if err != nil || len(refs) != len(inventory) {

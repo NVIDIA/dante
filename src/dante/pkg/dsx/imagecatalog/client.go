@@ -145,7 +145,7 @@ func nicoRequest(c types.Config) nico_lab.BuildImagesRequest {
 }
 func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
 	registry := c.ImageRegistry.WithDefaults(cachetypes.Config{})
-	return nico_vm.BuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
+	return nico_vm.BuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
 }
 func dpfRequest(c types.Config) nico_vm.DPFBuildSupportImagesRequest {
 	return nico_vm.DPFBuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
@@ -477,9 +477,6 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 		if err := ensureStagingRegistry(c); err != nil {
 			return err
 		}
-		if c.DanteSourcePath == "" {
-			return fmt.Errorf("dante_source_path is required for VM hardware support binaries")
-		}
 		req := supportRequest(c)
 		supportImages, err := nico_vm.SupportImageInventory(req)
 		if err != nil {
@@ -511,21 +508,6 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 			if err := checkout(c, "nico-vm-bmc"); err != nil {
 				return err
 			}
-		}
-		if err := os.MkdirAll(filepath.Dir(req.HardwareShimBinary), 0755); err != nil {
-			return err
-		}
-		command := danteexec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-o", req.HardwareShimBinary, "./cmd/nico-hardware-shim")
-		command.Dir = filepath.Join(c.DanteSourcePath, "src", "devtech-dpu-shim")
-		shimArchitecture := "arm64"
-		if enabled(c.SinglePlatform, false) {
-			shimArchitecture = strings.TrimPrefix(c.Platform, "linux/")
-		}
-		command.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+shimArchitecture, "CGO_ENABLED=0")
-		command.Stdout = os.Stdout
-		command.Stderr = os.Stderr
-		if err := command.Run(); err != nil {
-			return fmt.Errorf("build %s hardware shim: %w", shimArchitecture, err)
 		}
 		refs, err := nico_vm.NewLocalClient().BuildSupportImages(req)
 		if err == nil {

@@ -4,7 +4,6 @@
 package nico_vm
 
 import (
-	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -197,54 +196,6 @@ func TestNativeCNIPolicySurvivesConsumerConfiguration(t *testing.T) {
 	_, err = (cachetypes.Config{DPFCNISource: "unknown"}).NativeDPFCNI()
 	if err == nil {
 		t.Fatal("unknown source policy accepted")
-	}
-}
-
-func TestNativeHBNRejectsHardwareShimArchitectureMismatch(t *testing.T) {
-	for _, arch := range []string{"amd64", "arm64"} {
-		for _, valid := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/%t", arch, valid), func(t *testing.T) {
-				dir := t.TempDir()
-				shim := filepath.Join(dir, "shim")
-				log := filepath.Join(dir, "commands")
-				header := make([]byte, 20)
-				copy(header, []byte{0x7f, 'E', 'L', 'F', 2, 1})
-				machine := uint16(62)
-				if arch == "arm64" {
-					machine = 183
-				}
-				if !valid {
-					machine = 0
-				}
-				binary.LittleEndian.PutUint16(header[18:], machine)
-				if err := os.WriteFile(shim, header, 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$TEST_LOG\"\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
-				cmd := exec.Command("sh", "assets/nico-local/build-hbn-shim.sh", shim, filepath.Join(dir, "runtime"))
-				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "TEST_LOG="+log, "NICO_SERVICE_ARCH="+arch, "NICO_SUPPORT_IMAGES_ONLY=true", "DANTE_NICO_IMAGE_CACHE_SCRIPT=")
-				out, err := cmd.CombinedOutput()
-				if (err == nil) != valid {
-					t.Fatalf("status %v for valid=%t: %s", err, valid, out)
-				}
-				raw, readErr := os.ReadFile(log)
-				if valid {
-					if readErr != nil {
-						t.Fatal(readErr)
-					}
-					if !strings.Contains(string(raw), "--platform linux/"+arch) {
-						t.Fatal("wrong native HBN platform")
-					}
-					if strings.Contains(string(raw), "pause:") {
-						t.Fatal("container publisher must not create guest preload archives")
-					}
-				} else if readErr == nil {
-					t.Fatal("mismatched ELF reached Docker: " + string(raw))
-				}
-			})
-		}
 	}
 }
 

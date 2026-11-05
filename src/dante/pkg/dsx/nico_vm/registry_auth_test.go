@@ -44,7 +44,7 @@ exit 23
 			if deploy {
 				_, err = client.Deploy(DeployRequest{WorkingDirectory: working, InfraControllerPath: "/absent/source", KubeconfigPath: "/absent/kubeconfig", ImageRegistry: config})
 			} else {
-				_, err = client.BuildSupportImages(BuildSupportImagesRequest{WorkingDirectory: working, InfraControllerPath: "/absent/source", Registry: "localhost:5000/nico", HardwareShimBinary: "/absent/shim", ImageRegistry: config})
+				_, err = client.BuildSupportImages(BuildSupportImagesRequest{WorkingDirectory: working, InfraControllerPath: "/absent/source", Registry: "localhost:5000/nico", ImageRegistry: config})
 			}
 			if err == nil {
 				t.Fatal("expected authentication failure")

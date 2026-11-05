@@ -57,7 +57,6 @@ type BuildSupportImagesRequest struct {
 	BMCSourceRevision    string
 	Registry             string
 	Tag                  string
-	HardwareShimBinary   string
 	PXEArtifactBaseImage string
 	DPUImagePath         string
 	IncludePXE           bool
@@ -75,8 +74,6 @@ func supportImageRepositoryName(key string) string {
 		return "build-artifacts-container-cross-aarch64"
 	case "nico-vm-arm64-binaries":
 		return "arm64-binaries"
-	case "nico-vm-hbn-shim":
-		return "doca_hbn"
 	case "nico-vm-router", "nico-vm-socks", "nico-vm-pxe-builder", "nico-vm-pxe-artifacts":
 		return strings.Replace(key, "nico-vm-", "nico-local-", 1)
 	default:
@@ -90,7 +87,7 @@ func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase b
 	if err != nil {
 		return nil, err
 	}
-	names := []string{"nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-bmc-mock", "nico-vm-forge-dpu-agent", "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib", "nico-vm-hbn-shim", "nico-vm-router", "nico-vm-socks", "nico-vm-pxe-builder"}
+	names := []string{"nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-bmc-mock", "nico-vm-forge-dpu-agent", "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib", "nico-vm-router", "nico-vm-socks", "nico-vm-pxe-builder"}
 	if req.IncludePXE {
 		names = append(names, "nico-vm-pxe-artifacts")
 	}
@@ -247,8 +244,8 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	if req.InfraControllerPath == "" || req.Registry == "" || req.HardwareShimBinary == "" {
-		return nil, fmt.Errorf("VM support builds require infra_controller_path, registry and a hardware_shim_binary matching the service architecture")
+	if req.InfraControllerPath == "" || req.Registry == "" {
+		return nil, fmt.Errorf("VM support builds require infra_controller_path and registry")
 	}
 	if req.IncludePXE && (req.DPUImagePath == "" || req.PXEArtifactBaseImage == "") {
 		return nil, fmt.Errorf("PXE container publication requires dpu_image_path (generated qcow2) and pxe_artifact_base_image")
@@ -277,7 +274,6 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 	env := map[string]string{
 		"DANTE_NICO_IMAGE_CACHE_SCRIPT":       cacheScript,
 		"NICO_VM_ASSET_SHA256":                path.Base(assets),
-		"NICO_HARDWARE_SHIM_BINARY":           req.HardwareShimBinary,
 		"NICO_LOCAL_REGISTRY":                 req.Registry,
 		"NICO_LOCAL_BMC_TAG":                  req.Tag,
 		"NICO_LOCAL_DPU_AGENT_BUILD_IMAGE":    req.Registry + "/forge-dpu-agent:" + req.Tag,
@@ -304,7 +300,7 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		env[name] = value
 	}
 	example := path.Join(assets, "examples/nico-local")
-	script := fmt.Sprintf("test -x %s\n", shellQuote(req.HardwareShimBinary))
+	script := ""
 	if req.IncludePXE {
 		script += fmt.Sprintf("test -s %s\n", shellQuote(req.DPUImagePath))
 	}

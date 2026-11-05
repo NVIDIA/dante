@@ -40,7 +40,7 @@ type Config struct {
 type DPFConfig struct {
 	DiscoveryRetrySeconds int   `yaml:"discovery_retry_seconds" default:"0" helptext:"NICo lab controller reboot retry interval; zero preserves the existing setting, otherwise at least 300 seconds"`
 	HostMemoryMiB         int   `yaml:"host_memory_mib" default:"0" helptext:"Managed host RAM in MiB; zero preserves the prepared stack, otherwise at least 4096; DPU memory is unchanged"`
-	Enabled               *bool `yaml:"enabled" default:"true" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf"`
+	Enabled               *bool `yaml:"enabled" default:"true" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf. Must be true: the non-DPF modeled DPUs were removed"`
 	ControlPlaneOnly      *bool `yaml:"control_plane_only" default:"false" helptext:"Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning"`
 }
 
