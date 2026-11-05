@@ -620,7 +620,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined"} {
+	for _, requiredContract := range []string{"--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined"} {
 		if !strings.Contains(contents["examples/nico-local/bmc/run-bmc.sh"], requiredContract) {
 			t.Errorf("BMC runner is missing vmctl simulator contract %q", requiredContract)
 		}
