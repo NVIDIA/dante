@@ -1,0 +1,102 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Destroy dsx-site Task
+
+## Overview
+
+`destroy-dsx-site` stops the dsx-site simulator on the SSH target host. The
+task stages the assets and runs `dsx-site.sh destroy`. The `destroy` stage does
+these steps:
+
+1. Stop and disable the `dsx-site-ds9` and `dsx-site-rack` services.
+2. Stop each VM stack and the VM daemon of `operator`.
+3. Remove the topology markers and the bring-up completion marker.
+4. With `purge: true`, delete `<work_dir>/dsx-site`.
+
+Without `purge`, the state and the artifact cache stay under `work_dir`. A
+later `deploy-dsx-site` uses them again.
+
+With `remove_container: true` and `host_container.enabled: true`, the task then
+stops and removes the host container. `work_dir` stays on the host.
+
+## Parameters
+
+| Parameter | Type | Default | Required | Description |
+|---|---|---|---|---|
+| `skip` | boolean | `false` | No | Skip the dsx-site teardown |
+| `purge` | boolean | `false` | No | Also delete the simulator state under `work_dir`, including the artifact cache |
+| `remove_container` | boolean | `false` | No | Also remove the host container when `host_container` is enabled |
+| `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
+| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests |
+| `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
+| `registry` | string | `""` | No | OCI repository prefix for dsx-site artifacts, for example `registry.example.com/team/dsx-site`. Empty builds every artifact on the host |
+| `registry_user` | string | `""` | No | Registry user name. Environment alias `DSX_SITE_REGISTRY_USER` |
+| `registry_token` | string (secret) | `""` | No | Registry token or password. Environment alias `DSX_SITE_REGISTRY_TOKEN` |
+| `registry_tls_verify` | boolean | `true` | No | Verify the TLS certificate of the registry. Set `false` for a local plain-HTTP registry |
+| `artifact_publish` | boolean | `false` | No | Push the artifacts that this run builds to `registry` |
+| `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
+| `stratum_repository` | string | `https://gitlab-master.nvidia.com/dcgm/stratum/stratum.git` | No | StratumSim source repository (HTTPS). The build uses the commit in the dsx-site StratumSim lock |
+| `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the StratumSim repository and its private Cargo dependencies. Necessary only if the registry does not have the StratumSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
+| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host) |
+| `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
+| `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Ubuntu ports archive base URL (apt mirror for arm64 guest images and single packages) |
+| `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (DPU router image, BMC container build, arm64 iPXE package) |
+| `infra_controller_archive_url` | string | `https://github.com/NVIDIA/infra-controller/archive` | No | Base URL of infra-controller source archives (`<url>/<commit>.tar.gz`) for the BMC container build |
+| `goproxy` | string | `https://proxy.golang.org` | No | Go module proxy for the Go toolchain and the Go builds |
+| `cloud_image_url` | string | `https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img` | No | Ubuntu 22.04 arm64 cloud image (qcow2) for the guest images |
+| `cloud_image_sha256` | string | `e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed` | No | SHA-256 of `cloud_image_url` |
+| `vmctl_repository` | string | `https://github.com/NVIDIA-dev/vmctl.git` | No | vmctl source repository |
+| `vmctl_library_repository` | string | `https://github.com/NVIDIA-dev/vmctl-library.git` | No | vmctl-library source repository |
+| `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
+| `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
+| `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
+| `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 22.04 systemd container on the host |
+| `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
+| `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |
+| `host_container.base_image` | string | `docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | No | Ubuntu 22.04 base image for the container build, pinned by digest |
+
+The target host comes from the workflow's `ssh` settings. Relative
+`tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
+the workspace YAML. The four dsx-site tasks share the site parameters. Give
+each task the same values. The example workspace uses a YAML anchor for them.
+
+## Example
+
+```yaml
+global:
+  environment: noop
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+ssh:
+  ip_address: YOUR_DSX_SITE_HOST
+  user: YOUR_REMOTE_USER
+  ssh_key_path: /absolute/local/path/to/ssh-key
+
+tasks:
+  destroy-dsx-site:
+    work_dir: /var/lib/dsx-site
+    host_container:
+      enabled: true
+    purge: false
+    remove_container: false
+
+workflows:
+  destroy-dsx-site:
+    - destroy-dsx-site
+```
+
+When you run DANTE in Docker, publish the Visualizer port, for example
+`-p 127.0.0.1:8888:8888`. The complete example workspace is
+`docs/examples/dsx/dsx-os-sim/dante.yaml` at the repository root.
+
+## Results
+
+The task has no result fields. In dry-run, the task records the actions and
+does not connect to the host.
