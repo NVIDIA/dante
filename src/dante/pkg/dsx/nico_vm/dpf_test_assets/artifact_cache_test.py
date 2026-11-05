@@ -91,7 +91,8 @@ class ArtifactCacheTest(unittest.TestCase):
             with self.subTest(name=name):
                 path = ASSETS / "nico-local" / name / ("Image.pkr.hcl" if name == "dpu" else "first-boot.sh")
                 content = path.read_text().replace("$${", "${")
-                script = re.search(r"# A published disk.*?\n\s*fi\n", content, re.S).group(0)
+                # Stop at the fi that closes the block, not at a nested one.
+                script = re.search(r"(?m)^([ \t]*)# A published disk.*?\n\1fi\n", content, re.S).group(0)
                 ssh = self.root / name / ".ssh"
                 ssh.mkdir(parents=True)
                 (ssh / "authorized_keys").write_text("builder-key\n")
@@ -106,6 +107,50 @@ class ArtifactCacheTest(unittest.TestCase):
                     env={**os.environ, "VM_SSH_AUTHORIZED_KEY": "unexpected key"})
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((ssh / "authorized_keys").read_text(), "ssh-ed25519 instance-key\n")
+
+    def test_instance_key_keeps_keys_added_after_bringup_on_reboot(self):
+        for name in ("node", "bmc"):
+            with self.subTest(name=name):
+                content = (ASSETS / "nico-local" / name / "first-boot.sh").read_text()
+                script = re.search(r"(?m)^# A published disk.*?\nfi\n", content, re.S).group(0)
+                ssh = self.root / name / ".ssh"
+                ssh.mkdir(parents=True)
+                instance = self.root / name / "instance-id"
+                script = script.replace("/home/vm/.ssh", str(ssh)).replace("-o vm -g vm ", "")
+                script = script.replace('chown vm:vm "$key_file"', ': "$key_file"')
+                script = script.replace("/var/lib/cloud/data/instance-id", str(instance))
+                keys = ssh / "authorized_keys"
+
+                def boot(instance_id):
+                    instance.write_text(instance_id + "\n")
+                    return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
+                        env={**os.environ, "VM_SSH_AUTHORIZED_KEY": "ssh-ed25519 instance-key"})
+
+                keys.write_text("builder-key\n")
+                self.assertEqual(boot("vm-a").returncode, 0)
+                self.assertEqual(keys.read_text(), "ssh-ed25519 instance-key\n")
+                # A key added after bring-up survives reboots of the same instance.
+                keys.write_text(keys.read_text() + "ssh-ed25519 operator-key")
+                for _ in range(2):
+                    self.assertEqual(boot("vm-a").returncode, 0)
+                    self.assertEqual(keys.read_text(),
+                                     "ssh-ed25519 instance-key\nssh-ed25519 operator-key\n")
+                # A new instance from the same disk starts from its own key only.
+                self.assertEqual(boot("vm-b").returncode, 0)
+                self.assertEqual(keys.read_text(), "ssh-ed25519 instance-key\n")
+                self.assertEqual(keys.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(sorted(path.name for path in ssh.iterdir()),
+                                 [".vm-first-boot-instance", "authorized_keys"])
+                # A symlinked authorized_keys is refused and its target left alone.
+                target = self.root / name / "target"
+                target.write_text("sentinel\n")
+                keys.unlink()
+                keys.symlink_to(target)
+                result = boot("vm-b")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("must be a regular file", result.stderr)
+                self.assertEqual(target.read_text(), "sentinel\n")
+                self.assertTrue(keys.is_symlink())
 
     def test_external_recipe_inputs_are_declared_and_adaptation_is_idempotent(self):
         recipe = self.root / "Image.pkr.hcl"
