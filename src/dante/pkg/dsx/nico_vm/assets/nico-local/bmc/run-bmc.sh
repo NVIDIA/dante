@@ -81,7 +81,9 @@ esac
 if ! podman image exists "$NICO_BMC_IMAGE"; then
   podman pull "$NICO_BMC_IMAGE"
 fi
-# Account state survives container replacement and guest reboots.
+# Account state survives container replacement and guest reboots. The virsh
+# adapter's virtual media record lives in the named Podman volume
+# vm-bmc-virsh-media, because inserted media outlive the container.
 install -d -m 0700 /var/lib/vm-bmc-mock
 set -- \
   --account-state-file /var/lib/vm-bmc-mock/accounts.json \
@@ -111,6 +113,7 @@ fi
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
+  --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
   "$NICO_BMC_IMAGE" "$@" >/dev/null
 podman logs --follow "$container_name" &
