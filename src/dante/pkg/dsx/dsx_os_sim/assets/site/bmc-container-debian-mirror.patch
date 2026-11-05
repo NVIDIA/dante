@@ -1,0 +1,76 @@
+Use upstream base images by registry-qualified digest, take the builder's and the runtime's Debian packages
+from one mirror (build argument DEBIAN_MIRROR, default http://deb.debian.org/debian) and pin their versions.
+Applies to NVIDIA/infra-controller 921fe91f crates/bmc-mock/Dockerfile (DANTE's bmc-mock pin).
+
+diff --git a/crates/bmc-mock/Dockerfile b/crates/bmc-mock/Dockerfile
+--- a/crates/bmc-mock/Dockerfile
++++ b/crates/bmc-mock/Dockerfile
+@@ -24,8 +24,8 @@
+ #     -t bmc-mock:latest \
+ #     .
+ 
+-ARG RUST_IMAGE=rust:1.97.1-slim-bookworm@sha256:96c0af8cf054fd006435089f0076729716784ec9be485bd655de59c55df105ce
+-ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
++ARG RUST_IMAGE=docker.io/library/rust:1.97.1-slim-bookworm@sha256:96c0af8cf054fd006435089f0076729716784ec9be485bd655de59c55df105ce
++ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+ 
+ FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS builder
+ 
+@@ -35,23 +35,29 @@
+ ENV VERSION=${VERSION}
+ ENV CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}
+ 
++# Pinned packages come from one Debian mirror (DEBIAN_MIRROR, a deb.debian.org-style archive URL).
++ARG DEBIAN_MIRROR=http://deb.debian.org/debian
++RUN printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s bookworm main\n' "${DEBIAN_MIRROR}" \
++      >/etc/apt/sources.list.d/debian-mirror.list && \
++    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources
++
+ RUN apt-get update && apt-get install -y --no-install-recommends \
+-    git \
+-    pkg-config \
+-    protobuf-compiler \
+-    libprotobuf-dev \
++    git=1:2.39.5-0+deb12u3 \
++    pkg-config=1.8.1-1 \
++    protobuf-compiler=3.21.12-3+deb12u1 \
++    libprotobuf-dev=3.21.12-3+deb12u1 \
+     && case "$(uname -m):${TARGETARCH}" in \
+          x86_64:amd64) \
+-           apt-get install -y --no-install-recommends gcc libc6-dev ;; \
++           apt-get install -y --no-install-recommends gcc=4:12.2.0-3 libc6-dev=2.36-9+deb12u14 ;; \
+          aarch64:arm64) \
+            apt-get install -y --no-install-recommends \
+-             clang gcc libc6-dev mold ;; \
++             clang=1:14.0-55.7~deb12u1 gcc=4:12.2.0-3 libc6-dev=2.36-9+deb12u14 mold=1.10.1+dfsg-1 ;; \
+          aarch64:amd64) \
+            apt-get install -y --no-install-recommends \
+-             gcc-x86-64-linux-gnu libc6-dev-amd64-cross ;; \
++             gcc-x86-64-linux-gnu=4:12.2.0-3 libc6-dev-amd64-cross=2.36-8cross1 ;; \
+          x86_64:arm64) \
+            apt-get install -y --no-install-recommends \
+-             gcc-aarch64-linux-gnu libc6-dev-arm64-cross mold ;; \
++             gcc-aarch64-linux-gnu=4:12.2.0-3 libc6-dev-arm64-cross=2.36-8cross1 mold=1.10.1+dfsg-1 ;; \
+          *) echo "unsupported build/target architecture: $(uname -m)/${TARGETARCH}" >&2; exit 1 ;; \
+        esac \
+     && rm -rf /var/lib/apt/lists/*
+@@ -129,9 +135,17 @@
+ LABEL org.opencontainers.image.description="Redfish BMC simulator with libvirt-backed host control"
+ LABEL org.opencontainers.image.vendor="NVIDIA"
+ 
++# An https DEBIAN_MIRROR needs CA certificates before apt installs them.
++COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
++# Pinned packages come from one Debian mirror (DEBIAN_MIRROR, a deb.debian.org-style archive URL).
++ARG DEBIAN_MIRROR=http://deb.debian.org/debian
++RUN printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s bookworm main\n' "${DEBIAN_MIRROR}" \
++      >/etc/apt/sources.list.d/debian-mirror.list && \
++    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources
++
+ RUN apt-get update && apt-get install -y --no-install-recommends \
+-    ca-certificates \
+-    libvirt-clients \
++    ca-certificates=20230311+deb12u1 \
++    libvirt-clients=9.0.0-4+deb12u2 \
+     && rm -rf /var/lib/apt/lists/*
+ 
+ RUN mkdir -p /opt/carbide

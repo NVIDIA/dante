@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# dsx-site-ds9: the simulator's DS9 racks, 42 Vera Rubin NVL72 racks of StratumSim compute trays, NVLink switch trays
+# and power shelves (the GTC Berlin demo's dataset) whose BMCs, NVOS interfaces and compute trays' boot NICs have fixed
+# addresses on the data hall's ds9-oob and ds9-host segments. The BMC and NVOS addresses are virtual (DANTE's StratumSim
+# dataset design): the data hall reaches them through the DS9 BMC router (`router`).
+#   up       start the racks (idempotent; keeps a loaded dataset)
+#   down     remove the racks
+#   scout    reload the racks with simulated Scout on every compute tray, after the data hall's NICo has predicted their
+#            hosts (Site Explorer); Scout enrolls each tray with NICo's DiscoverMachine (no TPM: NICo attestation off)
+#   dcim     print the nico-admin-cli commands that declare the racks to the data hall's NICo, as a site's DCIM does
+#            (RACK...: only these racks)
+#   router   print the data hall objects of the DS9 BMC router as a JSON List (ds9-router-manifests.py): its Deployment
+#            and Service (NICo's BMC_PROXY target, ds9-bmc-router.ds9-bmc.svc.cluster.local:443), routes and TLS
+#   devices  print the device manifest (racks, devices, interfaces, MACs) as JSON
+#   status   print the racks' interfaces and fixed addresses
+set -euo pipefail
+lib=/usr/local/lib/dsx-site-ds9
+state=/var/lib/dsx-site-ds9
+cmd=${1:-status}
+case $cmd in
+  dcim) shift; exec python3 "$lib/ds9-dcim.py" "$lib/devices.json" /run/ds9-sim "$@" ;;
+  devices) exec cat "$lib/devices.json" ;;
+  status)
+    while read -r name mac net label _; do echo "$name $mac $net $(cat /run/ds9-sim/$name.ip 2>/dev/null || echo -) $label"; done \
+      < /run/ds9-sim/ifaces 2>/dev/null
+    exit 0 ;;
+  router)
+    # The router's TLS key is root's.
+    [[ $EUID -eq 0 ]] || exec sudo -n "$0" "$@"
+    exec python3 "$lib/ds9-router-manifests.py" apply "$lib" /run/ds9-sim ;;
+  up|down|scout) [[ $EUID -eq 0 ]] || exec sudo -n "$0" "$@" ;;
+  *) echo "usage: dsx-site-ds9 up|down|scout|dcim [RACK...]|router|devices|status" >&2; exit 2 ;;
+esac
+DS9_SIM_IMAGE=$(cat "$state/image")
+export DS9_SIM_IMAGE
+case $cmd in
+  down) exec bash "$lib/ds9-up.sh" down "$lib" ;;
+  scout)
+    # Reload with simulated Scout, then wait until every session settles and print the outcome. StratumSim never resends
+    # an uncertain enrollment; only another scout (a fresh config load) retries it.
+    DS9_SCOUT=1 bash "$lib/ds9-up.sh" load "$lib" > /dev/null
+    for _ in $(seq 120); do
+      out=$(ip netns exec ds9 curl -s -m 60 "http://127.0.0.1:8088/api/v1/forge-agent/status" | python3 -c '
+import collections, json, sys
+s = json.load(sys.stdin)["data"]["sessions"]
+c = collections.Counter(x["session_stage"] for x in s)
+print("sessions=%d succeeded=%d %s" % (len(s), c.pop("succeeded", 0), " ".join("%s=%d" % kv for kv in sorted(c.items()))))' 2>/dev/null)
+      [[ -n $out && ! $out =~ (pending|admitting|in_flight) ]] && break
+      sleep 15
+    done
+    echo "${out:-scout: no status}" ;;
+  up) bash "$lib/ds9-up.sh" up "$lib" > /run/dsx-site-ds9-up.log 2>&1 || { tail -n 60 /run/dsx-site-ds9-up.log >&2; exit 1; } ;;
+esac
+echo "dsx-site-ds9 $cmd: $(wc -l < /run/ds9-sim/ifaces) interfaces"

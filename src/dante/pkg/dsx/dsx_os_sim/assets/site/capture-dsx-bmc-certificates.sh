@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
+readonly destination="$root/certificates"
+readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
+readonly bmcs=(
+  csc-host-bmc:10.44.1.14 csc-dpu-bmc:10.44.1.11
+  dhs-host-bmc:10.44.1.24 dhs-dpu-bmc:10.44.1.21
+  dh-host-bmc:10.45.1.34 dh-dpu-bmc:10.45.1.31
+  dh2-host-bmc:10.45.1.44 dh2-dpu-bmc:10.45.1.41
+  dh3-host-bmc:10.45.1.54 dh3-dpu-bmc:10.45.1.51
+)
+# DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
+readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
+selected() { [[ $roles == *" ${1%%-*} "* ]]; }
+declare -A fingerprints=()
+
+sudo -n install -d -m 0755 -o root -g root "$destination"
+for entry in "${bmcs[@]}"; do
+  IFS=: read -r bmc address <<<"$entry"
+  selected "$bmc" || continue
+  authoritative=$(mktemp)
+  presented=$(mktemp)
+  trap 'rm -f -- "$authoritative" "$presented"' EXIT
+
+  # Establish identity through vmctl's host-key-verified guest channel before
+  # accepting the certificate presented on the shared OOB network.
+  "$vm" shell "$bmc" -- sudo cat /var/lib/nico-bmc/tls/tls.crt >"$authoritative"
+  openssl x509 -in "$authoritative" -noout -checkend 3600 >/dev/null
+  openssl x509 -in "$authoritative" -noout -ext subjectAltName |
+    grep -q 'DNS:library-bmc'
+  authoritative_digest=$(openssl x509 -in "$authoritative" -outform DER |
+    sha256sum | awk '{print $1}')
+
+  for attempt in {1..30}; do
+    if timeout 5s openssl s_client -connect "$address:443" -servername library-bmc \
+        -showcerts </dev/null 2>/dev/null |
+        openssl x509 -out "$presented" 2>/dev/null && [[ -s $presented ]]; then
+      break
+    fi
+    sleep 2
+  done
+  [[ -s $presented ]] || {
+    echo "BMC TLS endpoint did not become ready: $bmc ($address)" >&2
+    exit 1
+  }
+  presented_digest=$(openssl x509 -in "$presented" -outform DER |
+    sha256sum | awk '{print $1}')
+  [[ $presented_digest == "$authoritative_digest" ]] || {
+    echo "BMC TLS identity does not match vmctl guest: $bmc ($address)" >&2
+    exit 1
+  }
+  [[ -z ${fingerprints[$authoritative_digest]:-} ]] || {
+    echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$authoritative_digest]}" >&2
+    exit 1
+  }
+  fingerprints[$authoritative_digest]=$bmc
+  sudo -n install -m 0644 -o root -g root "$authoritative" "$destination/$bmc.pem"
+  rm -f -- "$authoritative" "$presented"
+  trap - EXIT
+done

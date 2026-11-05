@@ -97,3 +97,6 @@ func managedHostArchive() ([]byte, string, error) {
 	sum := sha256.Sum256(archive.Bytes())
 	return archive.Bytes(), hex.EncodeToString(sum[:]), nil
 }
+
+// NICoLocalAssets returns the embedded nico-local tree, rooted at nico-local, read-only.
+func NICoLocalAssets() (fs.FS, error) { return fs.Sub(managedHostAssets, "assets/nico-local") }
