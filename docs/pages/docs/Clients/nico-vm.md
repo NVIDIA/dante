@@ -44,11 +44,9 @@ caches, and VM runtime state are excluded.
 
 The DANTE container build compiles `vm` for Linux/amd64 and Linux/arm64 from
 the vendored top-level `src/vm` module, plus the amd64 `vm-bmc-virsh` adapter
-used inside each x86 BMC guest. It also compiles the arm64
-`nico-hardware-shim` and `nico-flint` payloads from
-`src/devtech-dpu-shim`. Install streams the host-architecture `vm` binary;
-deploy streams the BMC adapter and DPU payloads. The managed host therefore
-requires neither vm nor hardware-shim source checkout.
+used inside each x86 BMC guest. Install streams the host-architecture `vm`
+binary; deploy streams the BMC adapter. The managed host therefore requires no
+vm source checkout.
 
 At runtime the client creates a gzip tar archive, computes its SHA-256 digest,
 and stages it under `<working_directory>/assets/<digest>`. A completion marker

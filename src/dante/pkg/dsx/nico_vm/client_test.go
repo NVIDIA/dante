@@ -1124,10 +1124,7 @@ func TestBundledDPUSimulationArchiveIsDeterministic(t *testing.T) {
 		content string
 		mode    os.FileMode
 	}{
-		"linux-amd64/vm-bmc-virsh":           {content: "amd64-bmc-virsh", mode: 0o755},
-		"linux-arm64/nico-hardware-shim":     {content: "arm64-shim", mode: 0o755},
-		"linux-arm64/nico-flint":             {content: "arm64-flint", mode: 0o755},
-		"systemd/nico-hardware-shim.service": {content: "[Service]\n", mode: 0o644},
+		"linux-amd64/vm-bmc-virsh": {content: "amd64-bmc-virsh", mode: 0o755},
 	}
 	for name, artifact := range artifacts {
 		filename := filepath.Join(directory, filepath.FromSlash(name))

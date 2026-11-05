@@ -21,7 +21,6 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		"dante-deploy-nico-microk8s.yaml":  "deploy-nico-microk8s",
 		"dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
 		"dante-nico-microk8s.yaml":         "deploy-and-destroy-nico-microk8s",
-		"dante-nico-vms.yaml":              "deploy-and-destroy-nico-vms",
 	}
 
 	var nicoYAMLs []string
@@ -39,7 +38,6 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		"dante-nico-dpf.yaml",
 		"dante-nico-full-stack.yaml",
 		"dante-nico-microk8s.yaml",
-		"dante-nico-vms.yaml",
 	})
 
 	for filename, workflow := range expected {
@@ -53,28 +51,6 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		deploy := conf.Tasks.DeployNico
 		destroy := conf.Tasks.DestroyNico
 		switch filename {
-		case "dante-nico-vms.yaml":
-			assert.Equal(t, conf.Global.BlockOnExit, "always")
-			assert.Assert(t, conf.Global.Visualizer.Enabled != nil && *conf.Global.Visualizer.Enabled)
-			// Exercise the VM lifecycle against an existing NICo deployment.
-			assert.DeepEqual(t, taskNames, []string{"deploy-nico", "destroy-nico"})
-			assert.Assert(t, *deploy.VMLifecycle)
-			assert.Assert(t, !*deploy.DPFLifecycle.Enabled)
-			assert.Assert(t, *destroy.VMLifecycle)
-			assert.Assert(t, !*destroy.DPFLifecycle.Enabled)
-			assert.Equal(t, deploy.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
-			assert.Equal(t, deploy.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
-			assert.Equal(t, deploy.DeployNicoVms.Machines, 3)
-			assert.Equal(t, deploy.DeployNicoVms.ForceInject, 1)
-			assert.Equal(t, deploy.ExerciseNicoMachineFlow.WorkingDirectory, "/home/ubuntu/nico/vm")
-			assert.Equal(t, deploy.ExerciseNicoMachineFlow.SiteName, "nico-local-dns-lab")
-			assert.Equal(t, destroy.DeregisterNicoMachines.SourcePath, "/home/ubuntu/nico/infra-controller")
-			assert.Equal(t, destroy.DeregisterNicoMachines.SiteName, "nico-local-dns-lab")
-			assert.Assert(t, destroy.DeregisterNicoMachines.DeregisterAll != nil && !*destroy.DeregisterNicoMachines.DeregisterAll)
-			assert.Equal(t, destroy.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
-			assert.Assert(t, destroy.DestroyNicoVms.RemoveVMDir != nil && !*destroy.DestroyNicoVms.RemoveVMDir)
-			assert.Equal(t, destroy.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
-			assert.Assert(t, destroy.UninstallNicoVmPrereqs.RemoveVMDir != nil && !*destroy.UninstallNicoVmPrereqs.RemoveVMDir)
 		case "dante-destroy-nico-microk8s.yaml":
 			assert.DeepEqual(t, taskNames, []string{"destroy-mock-aifactory-data", "destroy-nico"})
 		default:
@@ -100,7 +76,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Equal(t, deploy.DeployNicoVms.Machines, 3)
 			assert.Equal(t, deploy.DeployNicoVms.ForceInject, 1)
 		}
-		if filename != "dante-deploy-nico-microk8s.yaml" && filename != "dante-nico-vms.yaml" {
+		if filename != "dante-deploy-nico-microk8s.yaml" {
 			// destroy-nico deregisters VM-backed Machines immediately after
 			// OpenAPI, destroys the VM lab before the NICo services, and
 			// uninstalls VM prerequisites after registry cleanup (just before

@@ -51,6 +51,3 @@ docker cp "$container:/usr/bin/otelcol-contrib" "$runtime_dir/otelcol-contrib"
 for file in otel_config.yaml otelcol-wrapper otelcol-wrapper-imports otelcol-wrapper-validate; do
   cp "$source_dir/bluefield/otel/$file" "$runtime_dir/$file"
 done
-example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-: "${NICO_HARDWARE_SHIM_BINARY:?DANTE must stage the arm64 hardware shim}"
-"$example_dir/build-hbn-shim.sh" "$NICO_HARDWARE_SHIM_BINARY" "$runtime_dir"
