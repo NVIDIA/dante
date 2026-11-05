@@ -110,6 +110,28 @@ if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
 fi
 
+# virtual_media runs the virsh adapter as bmc-mock does, with its media record.
+virtual_media() {
+  podman run --rm --network host \
+    --security-opt seccomp=unconfined \
+    --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
+    --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
+    --entrypoint /usr/local/libexec/vm-bmc-virsh \
+    "$NICO_BMC_IMAGE" --connect vm:///system "$@"
+}
+
+# bmc-mock starts with no virtual media inserted, but inserted media outlive
+# the container. Eject what a previous BMC run left on the host, as a real BMC
+# reset does, so the host and Redfish agree. Failures leave the media in place.
+if media=$(virtual_media domblklist --details power-target); then
+  for target in $(printf '%s\n' "$media" | awk 'NR > 1 && ($3 == "sdb" || $3 == "sdc") { print $3 }' | sort -u); do
+    virtual_media detach-disk power-target "$target" --persistent >/dev/null ||
+      echo "could not eject virtual media $target left by the previous BMC run" >&2
+  done
+else
+  echo "could not list virtual media left by the previous BMC run" >&2
+fi
+
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
