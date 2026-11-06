@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Checked-in stand-in for the vm-bmc-virsh shim in adapter tests. Called as
+# `virsh --connect test://<control-directory> <command> ...`. The control
+# directory holds the domain state (`power`), the pending selection
+# (`selection`) and a `log` of commands; `<command>-fails` makes that command fail.
+directory=${2#test://}
+shift 2
+printf '%s\n' "$1" >> "$directory/log"
+if [ -e "$directory/$1-fails" ]; then
+  echo "$1 failed" >&2
+  exit 1
+fi
+case "$1" in
+  domstate) cat "$directory/power" ;;
+  dumpxml)
+    printf '%s' '<domain><name>power-target</name><os><type>hvm</type><boot dev="hd"/></os><devices>'
+    printf '%s' '<disk type="file" device="cdrom"><target dev="sdc" bus="sata"/><alias name="ua-bmc-mock-vmedia-ConfigCd"/><readonly/></disk>'
+    printf '%s\n' '</devices></domain>'
+    ;;
+  define|attach-device|update-device|detach-device) cat >/dev/null ;;
+  domblklist) printf 'Type Device Target Source\nfile cdrom sdc vm-media://media-1\n' ;;
+  boot-selection) cat "$directory/selection" ;;
+  boot-default) printf '{"pending":{"boot_device":"disk"}}' > "$directory/selection" ;;
+  boot-once-media)
+    printf '{"pending":{"boot_device":"media","media_id":"%s"}}' "$3" > "$directory/selection"
+    ;;
+  start|reset|reboot|shutdown|destroy) ;;
+  *) exit 1 ;;
+esac

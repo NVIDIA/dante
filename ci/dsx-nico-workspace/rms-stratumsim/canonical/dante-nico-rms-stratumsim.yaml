@@ -11,7 +11,7 @@ global:
     repository: nvcr.io/0494871591892252/devtech-core
     images:
       nico-vm-bmc-mock:
-        tag: 921fe91f7826
+        tag: d9c1c82f70a8
   environment: microk8s
   exec_mode: "standard"
   dry_run_action_log_enabled: false
@@ -230,7 +230,7 @@ tasks:
       runtime_user_id: 0
     deploy-nico-vms:
       bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
+      bmc_source_revision: d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c
       dpf:
         enabled: false
       working_directory: /home/dante-ci/nico/vm

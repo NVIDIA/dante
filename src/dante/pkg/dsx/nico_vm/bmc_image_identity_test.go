@@ -5,11 +5,11 @@ package nico_vm
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,17 +19,20 @@ import (
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
-func TestBMCBuildIdentityTracksOnlySourcePatchAndRecipe(t *testing.T) {
+func TestBMCBuildIdentityTracksOnlySourceAdapterInputsAndRecipe(t *testing.T) {
+	adapterInput := bmcAdapterInputsDir + "/adapter/src/main.rs"
 	assets := fstest.MapFS{
-		bmcRuntimePatchPath: &fstest.MapFile{Data: []byte("pinned patch")},
-		bmcBuildRecipePath:  &fstest.MapFile{Data: []byte("build recipe")},
+		adapterInput:                           &fstest.MapFile{Data: []byte("adapter")},
+		bmcAdapterInputsDir + "/Containerfile": &fstest.MapFile{Data: []byte("containerfile")},
+		bmcAdapterSourcePin:                    &fstest.MapFile{Data: []byte("BMC_SOURCE_REVISION=pinned")},
+		bmcBuildRecipePath:                     &fstest.MapFile{Data: []byte("build recipe")},
 	}
 	repository, revision := DefaultBMCSourceRepository, DefaultBMCSourceRevision
 	original, err := bmcBuildInputDigest(assets, repository, revision)
 	if err != nil || len(original) != 64 {
 		t.Fatalf("invalid BMC input digest: %s %v", original, err)
 	}
-	for _, name := range []string{bmcRuntimePatchPath, bmcBuildRecipePath} {
+	for _, name := range []string{adapterInput, bmcBuildRecipePath} {
 		before := assets[name].Data
 		assets[name].Data = append(append([]byte{}, before...), []byte(" changed")...)
 		changed, err := bmcBuildInputDigest(assets, repository, revision)
@@ -38,20 +41,54 @@ func TestBMCBuildIdentityTracksOnlySourcePatchAndRecipe(t *testing.T) {
 			t.Fatalf("changed %s with the same git revision retained stale identity: %s %v", name, changed, err)
 		}
 	}
+	assets[bmcAdapterInputsDir+"/adapter/src/new.rs"] = &fstest.MapFile{Data: []byte("new")}
+	if added, err := bmcBuildInputDigest(assets, repository, revision); err != nil || added == original {
+		t.Fatalf("an added adapter input retained stale identity: %s %v", added, err)
+	}
+	delete(assets, bmcAdapterInputsDir+"/adapter/src/new.rs")
 	for _, source := range [][2]string{{repository + "-fork", revision}, {repository, strings.Repeat("a", 40)}} {
 		changed, err := bmcBuildInputDigest(assets, source[0], source[1])
 		if err != nil || changed == original {
 			t.Fatalf("changed source retained stale identity: %v %s %v", source, changed, err)
 		}
 	}
+	assets[bmcAdapterSourcePin] = &fstest.MapFile{Data: []byte("BMC_SOURCE_REVISION=other")}
 	assets["assets/adapter/unrelated-runtime.sh"] = &fstest.MapFile{Data: []byte("changed runtime")}
 	unchanged, err := bmcBuildInputDigest(assets, repository, revision)
 	if err != nil || unchanged != original {
-		t.Fatalf("unrelated runtime changed BMC identity: %s %v", unchanged, err)
+		t.Fatalf("source pin text or an unrelated runtime changed BMC identity: %s %v", unchanged, err)
 	}
 	delete(assets, bmcBuildRecipePath)
 	if _, err := bmcBuildInputDigest(assets, repository, revision); err == nil {
 		t.Fatal("accepted a missing build recipe")
+	}
+}
+
+// The shell recipe and the Go identity must agree on the adapter input digest.
+func TestBMCAdapterInputsDigestMatchesBuildRecipe(t *testing.T) {
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		t.Skip("sha256sum is unavailable")
+	}
+	want, err := bmcAdapterInputsDigest(managedHostAssets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `cd "$1" && find . -type f ! -name source.env | LC_ALL=C sort | while IFS= read -r input; do sha256sum "${input#./}"; done | sha256sum`
+	output, err := exec.Command("sh", "-c", script, "sh", filepath.Join("assets", "nico-local", "bmc-mock")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(output))[0]; got != want {
+		t.Fatalf("build-bmc-mock.sh digest %s differs from Go identity %s", got, want)
+	}
+	recipe, err := managedHostAssets.ReadFile(bmcBuildRecipePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fragment := range []string{"find . -type f ! -name source.env | LC_ALL=C sort", `while IFS= read -r input; do sha256sum "${input#./}"; done | sha256sum`} {
+		if !strings.Contains(string(recipe), fragment) {
+			t.Fatalf("build-bmc-mock.sh no longer uses the shared adapter digest recipe: missing %q", fragment)
+		}
 	}
 }
 
@@ -72,8 +109,8 @@ func TestDPFBMCCacheReferencesAgreeAndPreserveExplicitAliases(t *testing.T) {
 		{"generic source tag", cachetypes.Config{Repository: "nvcr.io/org/team"}, "source", canonical},
 		{"generic PXE tag", cachetypes.Config{Repository: "nvcr.io/org/team"}, "0.0.1", canonical},
 		{"bundle alias", cachetypes.Config{Repository: "nvcr.io/org/team", Images: map[string]cachetypes.Reference{
-			"nico-dpf-bmc-mock": {Repository: "nvcr.io/org/other", Path: "selected-bmc", Tag: "nico-local-921fe91f7826-vm-bundle-2.0.2"},
-		}}, "", "nvcr.io/org/other/selected-bmc:nico-local-921fe91f7826-vm-bundle-2.0.2"},
+			"nico-dpf-bmc-mock": {Repository: "nvcr.io/org/other", Path: "selected-bmc", Tag: "nico-local-d9c1c82f70a8-vm-bundle-2.0.2"},
+		}}, "", "nvcr.io/org/other/selected-bmc:nico-local-d9c1c82f70a8-vm-bundle-2.0.2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inventory, err := DPFSupportImageInventory(DPFBuildSupportImagesRequest{ImageRegistry: tc.config, Tag: tc.tag})
@@ -91,13 +128,13 @@ func TestDPFBMCCacheReferencesAgreeAndPreserveExplicitAliases(t *testing.T) {
 			}
 		})
 	}
-	patch, err := managedHostAssets.ReadFile(bmcRuntimePatchPath)
+	inputs, err := bmcAdapterInputsDigest(managedHostAssets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	labels, err := BMCExpectedLabels(strings.Repeat("b", 40))
 	if err != nil || labels["org.opencontainers.image.revision"] != strings.Repeat("b", 40) ||
-		labels["io.dante.bmc.runtime-patch.sha256"] != fmt.Sprintf("%x", sha256.Sum256(patch)) {
+		labels["io.dante.bmc.runtime-patch.sha256"] != inputs {
 		t.Fatalf("custom source labels lost the patched recipe: %v %v", labels, err)
 	}
 }

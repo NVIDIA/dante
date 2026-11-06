@@ -20,7 +20,7 @@ import (
 )
 
 const DefaultBMCSourceRepository = "https://github.com/dsx-ai-factory/infra-controller.git"
-const DefaultBMCSourceRevision = "921fe91f7826bb0947e47c9fda74578c26639e32"
+const DefaultBMCSourceRevision = "d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c"
 
 func bmcSourceCacheConfig(config cachetypes.Config, repository, revision string) (cachetypes.Config, error) {
 	if !config.Enabled() || config.Tag != "" || config.Images["nico-vm-bmc-mock"].Tag != "" {

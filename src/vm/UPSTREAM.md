@@ -204,6 +204,8 @@ The shared guest launcher binds `/var/lib/vm-bmc-mock` into the container and
 passes `--account-state-file`; rebuilt BMC containers and VM images are required
 to deploy the change. The combined patch digest participates in DPF cache
 provenance checks, so an older cached simulator cannot silently satisfy it.
+Since 2026-11-06 upstream bmc-mock persists accounts itself (`--state-file`)
+and the shared patch is retired; see `src/dante/pkg/dsx/nico_vm/assets/UPSTREAM.md`.
 
 This refresh includes state schema 50, stack format 0.6, native DPDK/DOCA mlx5
 support, updated ToR/EVPN routing, DPU OS recipes, and durable boot-intent

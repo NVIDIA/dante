@@ -209,8 +209,8 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 		"nico-dpf-arm64-builder":       "build-artifacts-container-cross-aarch64:b2a72e643609a8c188d06fb31ee2781c638d6bf8",
 		"nico-vm-pxe-builder":          "nico-local-pxe-builder:nico-local-arm64-trixie-v1",
 		"nico-dpf-pxe-builder":         "nico-local-pxe-builder:nico-local",
-		"nico-vm-bmc-mock":             "bmc-mock:921fe91f7826-inputs" + bmcInput,
-		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-921fe91f7826-vm-inputs" + bmcInput,
+		"nico-vm-bmc-mock":             "bmc-mock:d9c1c82f70a8-inputs" + bmcInput,
+		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-d9c1c82f70a8-vm-inputs" + bmcInput,
 		"nico-vm-hbn-shim":             "doca_hbn:0.0.1",
 		"rms":                          "rms-api:5db9c6b3c380",
 		"rms-test-runner":              "dante-local-run:0.0.1",
@@ -570,14 +570,14 @@ func TestVMBMCHasIndependentPinnedSourceAndTag(t *testing.T) {
 	}
 	indexed := indexImages(images)
 	bmc := indexed["nico-vm-bmc-mock"]
-	if bmc.Source.Repository != "https://github.com/dsx-ai-factory/infra-controller.git" || bmc.Source.Revision != "921fe91f7826bb0947e47c9fda74578c26639e32" {
+	if bmc.Source.Repository != "https://github.com/dsx-ai-factory/infra-controller.git" || bmc.Source.Revision != "d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c" {
 		t.Fatalf("wrong BMC source: %+v", bmc.Source)
 	}
 	digest, err := nico_vm.BMCBuildInputDigest(bmc.Source.Repository, bmc.Source.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(bmc.Reference, ":921fe91f7826-inputs"+digest) {
+	if !strings.HasSuffix(bmc.Reference, ":d9c1c82f70a8-inputs"+digest) {
 		t.Fatalf("BMC uses stale generic tag: %s", bmc.Reference)
 	}
 	if indexed["nico-vm-router"].Source != DefaultSources()["nico"] || !strings.HasSuffix(indexed["nico-vm-router"].Reference, ":0.0.1") {

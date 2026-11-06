@@ -218,14 +218,15 @@ EXTERNAL (`4266030000:50500`) tenant export targets. This provides the return
 route for PXE and other site services while a host is still on its tenant
 network, including the discovery-image boot during instance deletion.
 
-The BMC build applies `vmctl-bmc-runtime.patch` so asynchronous VM power
-changes are observed through the actual backend every second. Failed or
-unrecognized reads expose an unknown power state, never a fabricated `Off`.
-The machine-a-tron adapter reports an error for unknown power. Successful
-vmctl resets consume one-shot boot overrides and restore persistent selection;
-ordinary libvirt restart behavior is unchanged. When a lab selects the HPE
-profile, its reset-completion entries are emitted after the backend command
-succeeds, not when the request is accepted. Command success does not itself prove guest OS readiness.
+The BMC image runs `vm-bmc-mock`: upstream `bmc-mock` used as a library, with
+a small VM adapter crate built as a member of the pinned infra-controller
+workspace. Upstream observes asynchronous VM power changes through the backend,
+reports unknown power instead of a fabricated `Off`, records HPE reset-completion
+entries only after the backend command succeeds, and loads durable account
+state with `--state-file`. The adapter sets upstream's
+`restart_loads_persistent_definition`, so successful vmctl resets consume
+one-shot boot overrides and restore persistent selection. Command success does
+not itself prove guest OS readiness.
 
 Host BMCs emulate a Dell PowerEdge R750 (`dell_poweredge_r750`), the profile
 NICo drives with standard Redfish: `ForceRestart` for restarts, no event-log
@@ -236,27 +237,37 @@ with `BMC_HARDWARE_PROFILE` in its environment, for example
 BMC's `Systems` collection instead of assuming a vendor's ID. The host guests
 keep their own SMBIOS vendor.
 
-The same implementation serves the DPF and non-DPF stacks. It also exposes
-DPU `ConfigCd` media and the `VM.BootOnce` action: the backend serializes media
-changes with power operations, checks the exact inserted read-only media
-identity, and avoids replaying a started boot attempt. The shared VM recipe
-supports x86_64 and aarch64; the stack selects the Redfish port and firmware
-versions through environment values.
+The same image serves the DPF and non-DPF stacks. Upstream exposes DPU
+`ConfigCd` media; the adapter adds the VM's media identity (`Oem.VM.MediaId`)
+and the `VM.BootOnce` action, holding upstream's virtual-media drive lock while
+it checks the exact inserted read-only medium, and does not replay a started
+boot attempt. One vendor behavior is still carried as a patch on upstream:
+`hpe-warm-reset.patch` turns an HPE `GracefulRestart` into a backend
+`ForceRestart`. The shared VM recipe supports x86_64 and aarch64; the stack
+selects the Redfish port and firmware versions through environment values.
 
 ### Shared BMC source
 
-Both profiles use `assets/nico-local/build-bmc-mock.sh`, one pinned source,
-and one `vmctl-bmc-runtime.patch`. The default repository is
+Both profiles use `assets/nico-local/build-bmc-mock.sh` and one pinned
+source. The default repository is
 `https://github.com/dsx-ai-factory/infra-controller.git`, commit
-`921fe91f7826bb0947e47c9fda74578c26639e32`. The BMC source is independent of
-the NICo control-plane source. Overrides must accept the shared patch exactly
-(forward or already applied); incompatible revisions fail before publishing.
+`d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c`. The BMC source is independent of
+the NICo control-plane source. The build copies the source into an isolated
+workspace, applies `bmc-mock/hpe-warm-reset.patch`, adds the adapter from
+`bmc-mock/adapter` as `crates/vm-bmc-mock` with its `Cargo.lock.patch`, and
+builds `bmc-mock/Containerfile`. Every step applies exactly; an incompatible
+source revision fails before anything is built or published. For builds behind
+mirrors, `NICO_BMC_RUST_IMAGE`, `NICO_BMC_RUNTIME_IMAGE`,
+`NICO_BMC_DEBIAN_MIRROR` and `NICO_BMC_CARGO_REGISTRY` are passed to the
+Containerfile when set.
 
 Default BMC container cache tags include a hash of the selected source
-repository and commit, runtime patch, and build recipe. Changing the patch
+repository and commit, the adapter inputs (every file under `bmc-mock/` except
+`source.env`), and the build recipe. Changing any of them
 selects a new cache entry without overwriting older bundles. Publication and
-VM preparation verify the selected image's source-revision and patch labels
-before reuse. Explicit registry tag overrides keep their exact references and
+VM preparation verify the selected image's source-revision label and its
+adapter-input digest label (`io.dante.bmc.runtime-patch.sha256`, which keeps its
+earlier name) before reuse. Explicit registry tag overrides keep their exact references and
 must match the selected inputs. Missing canonical images are built from the
 pinned source; mismatched existing images are rejected.
 
@@ -288,7 +299,7 @@ tasks:
   deploy-nico:
     prepare-nico-dpf:
       bmc:
-        revision: "921fe91f7826bb0947e47c9fda74578c26639e32"
+        revision: "d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c"
 ```
 
 To build local simulator changes in the non-DPF profile:

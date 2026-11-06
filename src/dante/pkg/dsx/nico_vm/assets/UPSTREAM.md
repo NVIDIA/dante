@@ -47,6 +47,21 @@ The former separate firmware/boot-order/event-log patches and DPF simulator
 copy have been removed. Both x86_64 and aarch64 guest images use the native
 `vm-bmc-virsh` adapter and daemon power protocol.
 
+On 2026-11-06 the BMC moved from a patched bmc-mock to the `vm-bmc-mock`
+adapter. Upstream infra-controller now carries the event-log, durable-account,
+standalone `ResetToDefaults` and HPE factory-password behavior that
+`vmctl-bmc-runtime.patch` added, plus four library seams (router extension,
+virtual-media drive lock, exclusive libvirt session and the
+`restart_loads_persistent_definition` flag). `nico-local/bmc-mock/adapter`
+serves the VM's media identity and `VM.BootOnce` on those seams and is built as
+`crates/vm-bmc-mock` of the pinned source with `nico-local/bmc-mock/Containerfile`.
+The adapter, its lock update, the Containerfile and `hpe-warm-reset.patch` were
+imported from NVIDIA's vmctl-library (`library/bmc/adapter` and
+`library/bmc/bmc-mock`); the adapted copies here are DANTE source files licensed
+under Apache-2.0. `vmctl-bmc-runtime.patch` was removed, and the default
+source moved to commit `d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c`. `hpe-warm-reset.patch`
+remains until it is decided whether HPE's warm reset belongs upstream.
+
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest

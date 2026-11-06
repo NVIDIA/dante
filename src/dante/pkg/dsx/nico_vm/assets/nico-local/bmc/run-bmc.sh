@@ -125,25 +125,29 @@ fi
 # vm-bmc-virsh-media, because inserted media outlive the container.
 install -d -m 0700 /var/lib/vm-bmc-mock
 set -- \
-  --account-state-file /var/lib/vm-bmc-mock/accounts.json \
+  --state-file /var/lib/vm-bmc-mock/accounts.json \
   --port "$BMC_PORT" \
   --machine-role "$BMC_MACHINE_ROLE" \
   --state-backend libvirt \
   --hardware-profile "$BMC_HARDWARE_PROFILE" \
   --dpu-count "$BMC_DPU_COUNT" \
   --instance-index "$BMC_INSTANCE_INDEX" \
-  --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
-  --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
-  --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
-  --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE" \
   --libvirt-domain power-target \
   --libvirt-uri vm:///system \
   --virsh-path /usr/local/libexec/vm-bmc-virsh
-if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
-  case "$BMC_DPU_BSP_FIRMWARE" in
-    *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
-  esac
-  set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+# bmc-mock rejects DPU firmware options for a machine without DPUs.
+if [ "$BMC_DPU_COUNT" -gt 0 ]; then
+  set -- "$@" \
+    --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
+    --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
+    --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
+    --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE"
+  if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
+    case "$BMC_DPU_BSP_FIRMWARE" in
+      *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
+    esac
+    set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+  fi
 fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
