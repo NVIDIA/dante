@@ -998,7 +998,7 @@ with environment variables:
 | `NICO_HARDWARE_IMAGE_BUILDER` | — | Executable that publishes the stack images instead of `vm stack build`; it reruns only when the manifests or `NICO_HARDWARE_IMAGE_INPUT` change |
 | `NICO_HARDWARE_IMAGE_INPUT` | — | Regular file identifying the builder's images, such as an image lock; required with `NICO_HARDWARE_IMAGE_BUILDER` |
 | `NICO_HARDWARE_PRE_UP_HOOK` | — | Executable run after the networks exist and before the first stack starts |
-| `NICO_HARDWARE_EXPORT_NETWORKS` | `true` | Export the lab networks to the host before and after the stacks start |
+| `NICO_HARDWARE_EXPORT_NETWORKS` | `false` | Export the lab networks to host bridges, for a controller that runs on the host outside the stacks. A controller in the stack (a second manifest) uses the networks directly. With role stacks the networks are exported before the pre-up hook and after the stacks start; with a single manifest, which creates its own networks, after its stack starts |
 
 The BMC guest reads its standalone settings from the VM environment, which
 `hardware_only` sets on every BMC:
