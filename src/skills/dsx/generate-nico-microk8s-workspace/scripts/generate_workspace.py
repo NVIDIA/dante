@@ -683,16 +683,23 @@ def validate_dpf_template(source: str) -> None:
     expect((DESTROY_TASK, "destroy-nico-vms", "dpf", "enabled"), "true")
     expect((DEPLOY_TASK, "checkout-nico-source", "skip"), "true")
     expect((DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS["arm64"])
-    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "false")
+    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "true")
     expect((DEPLOY_TASK, "exercise-nico-machine-flow", "register_only"), "false")
     expect((DEPLOY_TASK, "deploy-nico-vms", "machines"), str(DPF_MACHINE_COUNT))
     # The DPF lifecycle reuses the host's MicroK8s, registry, sources, images,
     # and VM runtime, so destroy-nico must leave all of them in place.
     for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
         expect((DESTROY_TASK, stage, "skip"), "true")
-    expect((DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF"), "true")
-    if not has_block(source, "tasks", "deploy-dpf"):
-        problems.append("standalone deploy-dpf task is required")
+    # NICo's prerequisites install DPF on a fresh host; a standalone
+    # deploy-dpf would need a preinstalled cluster and controllers.
+    try:
+        skip_dpf = get_scalar(source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF")
+    except KeyError:
+        skip_dpf = None
+    if skip_dpf is not None:
+        problems.append("deploy-nico-prerequisites.environment.NICO_SKIP_DPF must be unset")
+    if has_block(source, "tasks", "deploy-dpf"):
+        problems.append("standalone deploy-dpf task must not be selected")
     if problems:
         raise ValueError("DPF template has unexpected settings: " + ", ".join(problems))
 
@@ -823,9 +830,8 @@ def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     analysis = block_text(source, "tasks", DEPLOY_TASK, "analyze-nico-run")
     deferred_analysis = "    analyze-nico-run:\n      skip: true\n"
 
-    blocks = {"deploy-dpf": task_block_with_comments(source, "deploy-dpf"), DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
-    selected = {name: (("deploy-dpf",) + tasks if DEPLOY_TASK in tasks else tasks)
-                for name, tasks in FILE_TASKS.items()}
+    blocks = {DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
+    selected = dict(FILE_TASKS)
     workflows = {
         "dante-deploy-nico-microk8s.yaml": "deploy-nico-microk8s",
         "dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
@@ -855,10 +861,6 @@ def dpf_readme_source(examples: Path) -> str:
         "## Prepare a new Ubuntu 22.04 or 24.04 target host\n", 1,
     )[1].split("## Generate the workspace\n", 1)[0]
     bootstrap = bootstrap.replace("at least 150 GB", "at least 300 GB")
-    bootstrap = bootstrap.replace(
-        "Do not preinstall MicroK8s: the\ngenerated workflow sets `install_if_missing: true` and installs it from the\nconfigured snap channel.",
-        "DPF uses an existing single-node MicroK8s cluster. The generated workflow\nsets `install_if_missing: false`; prepare the cluster before deployment.",
-    )
     bootstrap = bootstrap.replace(
         "Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be\nprovided. That reduced graph deploys the NICo control plane and\nMachine-a-Tron, but it does not exercise the managed-host VM lifecycle.",
         "DPF requires the VM lifecycle; `--no-vm-lifecycle` cannot be combined with `--dpf`.",

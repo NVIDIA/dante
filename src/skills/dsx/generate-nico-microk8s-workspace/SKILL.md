@@ -83,7 +83,7 @@ adding or reordering workflow steps:
 
 Non-NICo tasks such as `populate-mock-aifactory-data` and
 `destroy-mock-aifactory-data`, and the standalone RMS tasks `deploy-rms`
-and `destroy-rms`, and `deploy-dpf` in the DPF profile, remain separate workflow steps around the
+and `destroy-rms`, and `deploy-dpf` in the full-stack profile, remain separate workflow steps around the
 orchestrators. Named workflows that vary a stage for one run, such as the
 cached deploy or warm destroy, use a workflow step's `config:` override on the
 orchestrator instead of a different task list.
@@ -446,12 +446,12 @@ lack `images-machine-validation-arm`.
 
 The DPF workspace is derived from `dante-nico-dpf.yaml`, whose `deploy-nico` and
 `destroy-nico` blocks select `dpf_lifecycle.enabled: true` and carry each
-stage's own `dpf.enabled` settings. The generator places `deploy-dpf` before `deploy-nico` in the deploy file,
-`destroy-nico` in the destroy file, and all three in the combined file.
-NICo prerequisites preserve `NICO_SKIP_DPF: "true"`, because the standalone
-task owns DPF deployment. Prepare the operator values and cluster manifest
-paths declared by that task and the DPF prerequisite controllers before running.
-The generator changes only:
+stage's own `dpf.enabled` settings. The generator places `deploy-nico` in the deploy file,
+`destroy-nico` in the destroy file, and both in the combined file. The profile
+installs MicroK8s when absent (`install_if_missing: true`) and leaves
+`NICO_SKIP_DPF` unset, so NICo's prerequisite stage installs the DPF operator
+and its controllers on a fresh host. The standalone `deploy-dpf` task is not
+selected. The generator changes only:
 
 - `checkout-nico-source`, which the template skips, is replaced by the normal
   template's block so `--repository` and `--revision` take effect;
@@ -461,8 +461,9 @@ The generator changes only:
 - `analyze-nico-run` runs once, in whichever orchestrator runs last.
 
 The generator rejects a DPF template that does not select `dpf_lifecycle` and
-`vm_lifecycle`, enable DPF on its DPF stages, reuse MicroK8s
-(`install_if_missing: false`), wait for provisioning
+`vm_lifecycle`, enable DPF on its DPF stages, install MicroK8s when absent
+(`install_if_missing: true`), leave `NICO_SKIP_DPF` unset, omit `deploy-dpf`,
+wait for provisioning
 (`exercise-nico-machine-flow.register_only: false`), model three machines, or
 retain the host (`skip: true` on `destroy-nico-lab`, `destroy-nico-microk8s`,
 `destroy-nico-registry`, and `uninstall-nico-vm-prereqs`).
@@ -474,7 +475,7 @@ default. Do not append the normal workspace's full-host teardown or
 cached-deploy workflows.
 
 Generate the DPF README from `NICO_DPF_WORKSPACE.md`, including the common
-Ubuntu bootstrap section adjusted to require an existing MicroK8s cluster.
+Ubuntu bootstrap section.
 Document Helm OCI support, passwordless sudo, architecture selection, the
 MicroK8s pod CIDR, and cleanup before switching profiles. Preserve `.env` and
 `reports/` on forced regeneration. Validate all three named workflows in

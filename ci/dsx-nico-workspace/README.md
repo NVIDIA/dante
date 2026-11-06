@@ -96,12 +96,13 @@ existing loopback forward. The generated probe URL follows
 authenticated populated-topology API suite; an empty no-VM lab does not satisfy
 that suite's required rack and allocation collections.
 
-Both profiles explicitly disable nested DPF options on their selected stages
-as well as the DPF lifecycle selector. This keeps image builds, generated Core
-values and prerequisites consistent with `NICO_SKIP_DPF: "true"`. The separate
-generator `--dpf` profile retains its enabled DPF configuration. Since the
-NVUE DPU shim was removed, `canonical/` is generated from the DPF profile and
-`no-vm-lifecycle/` from the normal one.
+Since the NVUE DPU shim was removed, `canonical/` is generated from the DPF
+profile and `no-vm-lifecycle/` from the normal one. The DPF profile installs
+MicroK8s when absent and leaves `NICO_SKIP_DPF` unset, so NICo's prerequisite
+stage installs DPF on a fresh host. The normal profile explicitly disables
+nested DPF options on its selected stages as well as the DPF lifecycle selector,
+which keeps image builds, generated Core values and prerequisites consistent
+with `NICO_SKIP_DPF: "true"`.
 
 ## Updating the snapshot
 
