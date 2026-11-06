@@ -5,6 +5,7 @@ package deploy_nico_vms
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
@@ -12,8 +13,10 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
+	"github.com/nvidia/dante/src/dante/tasks"
 	buildtypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
 	registrytypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/deploy_nico_registry/types"
+	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/deploy_nico_vms/types"
 )
 
 type fakeDirectDiscoveryAPI struct {
@@ -138,4 +141,20 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 			t.Fatal("expected missing artifact base image error")
 		}
 	})
+}
+
+func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
+	enabled, disabled := true, false
+	for name, conf := range map[string]types.Config{
+		"dpf":          {HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &enabled}},
+		"force inject": {HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &disabled}, ForceInject: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Validation fails before any SSH connection is attempted.
+			_, err := Run(tasks.WorkflowConfig{}, conf, &stages.Results{})
+			if err == nil || !strings.Contains(err.Error(), "hardware_only requires") {
+				t.Fatalf("Run error = %v, want a hardware_only validation error", err)
+			}
+		})
+	}
 }
