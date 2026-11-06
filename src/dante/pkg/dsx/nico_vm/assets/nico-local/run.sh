@@ -181,6 +181,14 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
       "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$manifest"
     done
   fi
+  # A controller in the stack (a second manifest) reaches the lab networks
+  # directly; exporting them to host bridges is only for a controller on the
+  # host, outside the stacks, so it is opt-in here.
+  hardware_export_networks=${NICO_HARDWARE_EXPORT_NETWORKS:-false}
+  case "$hardware_export_networks" in
+    true | false) ;;
+    *) echo "NICO_HARDWARE_EXPORT_NETWORKS must be true or false" >&2; exit 2 ;;
+  esac
   # A single manifest declares the lab networks itself, so they exist only
   # after its stack is up; vmctl does not adopt a network created outside the
   # stack. Role stacks share the lab networks, so those are created up front.
@@ -202,7 +210,7 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
   fi
   # Export before the pre-up hook only when the networks already exist; the
   # export after the stacks start covers the single-manifest case.
-  if [ "${NICO_HARDWARE_EXPORT_NETWORKS:-true}" = true ] && [ "$shared_networks_created" = true ]; then
+  if [ "$hardware_export_networks" = true ] && [ "$shared_networks_created" = true ]; then
     VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
   fi
   if [ -n "${NICO_HARDWARE_PRE_UP_HOOK:-}" ]; then
@@ -222,7 +230,7 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
     }
     echo "Hardware stack ready: $manifest"
   done
-  if [ "${NICO_HARDWARE_EXPORT_NETWORKS:-true}" = true ]; then
+  if [ "$hardware_export_networks" = true ]; then
     VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
   fi
   echo "Hardware-only mode: host and DPU guests, BMCs and networks are running; NICo and Kubernetes were not modified"

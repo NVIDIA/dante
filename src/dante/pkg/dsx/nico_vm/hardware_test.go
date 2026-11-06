@@ -243,8 +243,8 @@ func TestRunScriptHardwareOnlyStartsHardwareWithoutNICo(t *testing.T) {
 		"build-bmc-mock.sh",
 		"vm stack build -f " + f.manifest,
 		"vm stack up --force -f " + f.manifest,
-		"export-networks.sh",
 	}
+	// The controller runs in the stack by default, so nothing is exported to the host.
 	if !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
@@ -272,7 +272,11 @@ func TestRunScriptHardwareOnlyStartsHardwareWithoutNICo(t *testing.T) {
 // exporting them first would fail and stop the deploy before any stack starts.
 func TestRunScriptHardwareOnlyExportsNetworksOnlyOnceTheyExist(t *testing.T) {
 	f := newHardwareRunFixture(t)
-	output, calls, err := f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true"})
+	if _, _, err := f.run(t, []string{"NICO_HARDWARE_EXPORT_NETWORKS=yes"}); err == nil {
+		t.Error("NICO_HARDWARE_EXPORT_NETWORKS must be true or false")
+	}
+	// Export is opt-in, for a controller on the host outside the stacks.
+	output, calls, err := f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_EXPORT_NETWORKS=true"})
 	if err != nil {
 		t.Fatalf("fresh single-manifest deploy with network export failed: %v\n%s", err, output)
 	}
@@ -298,7 +302,7 @@ func TestRunScriptHardwareOnlyExportsNetworksOnlyOnceTheyExist(t *testing.T) {
 	}
 	output, calls, err = f.run(t, []string{
 		"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second,
-		"NICO_HARDWARE_PRE_UP_HOOK=" + hook,
+		"NICO_HARDWARE_PRE_UP_HOOK=" + hook, "NICO_HARDWARE_EXPORT_NETWORKS=true",
 	})
 	if err != nil {
 		t.Fatalf("fresh role-stack deploy with network export failed: %v\n%s", err, output)
