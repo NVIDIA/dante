@@ -965,6 +965,51 @@ and waits for the selected BFB to become Ready before enrollment. Set
 `dpf.control_plane_only: true` to reconcile only the DPU-facing API endpoint
 and certificate of an activated deployment.
 
+With `hardware_only: true`, the stage starts only the emulated hardware for an
+external controller: the `4M` host, DPU and BMC guests and their `M+2`
+networks. It builds no NICo software, needs no `infra_controller_path`,
+`kubeconfig_path` or Kubernetes cluster, attaches nothing to NICo, and skips
+direct DPU registration and NICo verification. Every DPU starts from the blank
+target image, so `force_inject` must be `0` and `dpf.enabled` must be `false`.
+BMCs behave as standalone BMCs: authenticated Redfish on port 443, each with its
+own self-signed certificate named after the BMC guest and kept across BMC
+restarts. The certificate and the factory credentials of the BMC profile are
+what the external controller uses to ingest the machines.
+
+```yaml
+tasks:
+  deploy-nico:
+    deploy-nico-vms:
+      hardware_only: true
+      machines: 3
+      force_inject: 0
+      dpf:
+        enabled: false
+      bmc_image: registry.example.com/nico/bmc-mock:published
+```
+
+Callers that run `examples/nico-local/run.sh` directly select the same mode
+with environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NICO_LOCAL_MODE` | `attached` | `attached` builds and attaches NICo; `hardware-only` starts only the hardware and takes no arguments |
+| `NICO_HARDWARE_VM_MANIFESTS` | `NICO_LOCAL_VM_MANIFEST` | Colon-separated stack manifests started one at a time. With more than one, the shared `bmc-admin`, `fabric` and `host-link-N` networks are created first |
+| `NICO_HARDWARE_IMAGE_BUILDER` | — | Executable that publishes the stack images instead of `vm stack build`; it reruns only when the manifests or `NICO_HARDWARE_IMAGE_INPUT` change |
+| `NICO_HARDWARE_IMAGE_INPUT` | — | Regular file identifying the builder's images, such as an image lock; required with `NICO_HARDWARE_IMAGE_BUILDER` |
+| `NICO_HARDWARE_PRE_UP_HOOK` | — | Executable run after the networks exist and before the first stack starts |
+| `NICO_HARDWARE_EXPORT_NETWORKS` | `true` | Export the lab networks to the host before and after the stacks start |
+
+The BMC guest reads its standalone settings from the VM environment, which
+`hardware_only` sets on every BMC:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `BMC_PORT` | `8443` | Redfish listener port |
+| `BMC_REDFISH_AUTH` | `false` | Require Redfish authentication with the profile credentials |
+| `BMC_TLS_CERTIFICATE` | `image` | `image` uses the certificate built into the BMC image; `self-signed` generates a per-BMC certificate once and keeps it across restarts |
+| `BMC_TLS_SERVER_NAME` | `nico-local-<role>-bmc-<index>` | Subject and DNS name of the self-signed certificate; a change replaces the certificate |
+
 VM startup uses the build-produced `deploy-vm.yaml`, which pins native device
 packages by digest and contains no image build recipes. The stage rejects a
 missing or stale deployment stack before activating the lab. This removes
@@ -1005,6 +1050,7 @@ a failed fresh VM launch.
 | `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
 | `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
+| `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0` |
 | `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
 
 #### `recreate-nico-hosts`

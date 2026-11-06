@@ -65,6 +65,15 @@ func (t stage) run(prior *stages.Results) error {
 	if machines < 1 || machines > 99 {
 		return fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
 	}
+	if t.conf.HardwareOnly != nil && *t.conf.HardwareOnly {
+		if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires dpf.enabled: false")
+		}
+		if t.conf.ForceInject != 0 {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU")
+		}
+		return t.deployHardware(prior, workingDirectory, machines)
+	}
 	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
 		if machines != 3 {
 			return fmt.Errorf("DPF modeled hardware requires machines: 3")
@@ -134,6 +143,36 @@ func (t stage) run(prior *stages.Results) error {
 		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
 		VMCount: result.VMCount, MachineCount: result.MachineCount,
 		ForceInjected: result.ForceInjected, MultusAttached: result.MultusAttached,
+		ManagedHosts: managedHostResults(result.ManagedHosts),
+	}
+	return nil
+}
+
+// deployHardware starts the hardware-only lab: no NICo control plane, so no
+// direct DPU discovery and no NICo readiness verification follow.
+func (t stage) deployHardware(prior *stages.Results, workingDirectory string, machines int) error {
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
+	if err != nil {
+		return err
+	}
+	defer closeSSH()
+	result, err := nico_vm.NewClient(sshClient).DeployHardware(nico_vm.HardwareDeployRequest{
+		ImageRegistry: t.conf.ImageRegistry, WorkingDirectory: workingDirectory,
+		BMC: t.conf.BMC, BMCImage: t.conf.BMCImage,
+		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
+		Machines:             machines,
+		NestedVirtualization: t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
+	})
+	if err != nil {
+		return err
+	}
+	prior.DeployNicoVms = &types.Result{
+		WorkingDirectory: result.WorkingDirectory, VMBinaryPath: result.VMBinaryPath,
+		StateDirectory: result.StateDirectory, AssetDirectory: result.AssetDirectory,
+		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
+		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
+		VMCount: result.VMCount, MachineCount: result.MachineCount,
+		HardwareOnly: true,
 		ManagedHosts: managedHostResults(result.ManagedHosts),
 	}
 	return nil
