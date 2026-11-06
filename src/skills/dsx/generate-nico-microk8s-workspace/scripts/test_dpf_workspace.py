@@ -174,10 +174,21 @@ class DPFWorkspaceTest(unittest.TestCase):
         self.assertEqual((self.output / "reports" / "keep.txt").read_text(), "previous run")
 
     def test_cli_default_and_dpf_opt_out(self):
-        for flags, expected in (([], False), (["--dpf"], True), (["--no-dpf"], False)):
+        # The non-DPF VM lab ran the NVUE DPU shim, which Dante no longer
+        # ships, so a generated VM lifecycle defaults to DPF and only a
+        # VM-free graph can opt out.
+        for flags, expected in (
+            ([], True),
+            (["--dpf"], True),
+            (["--no-vm-lifecycle"], False),
+            (["--no-vm-lifecycle", "--no-dpf"], False),
+        ):
             with patch("sys.argv", ["generator", "--workspace-name", "fixture", *flags]):
                 args = parse_args()
                 self.assertEqual(args.dpf, expected)
+        with patch("sys.argv", ["generator", "--workspace-name", "fixture", "--no-dpf"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                parse_args()
 
 
 if __name__ == "__main__":

@@ -16,7 +16,9 @@ import (
 // Exercise the actual generated teardown graph and engine failure policy with
 // synthetic tasks. No failed caller/service cleanup may reach cluster removal.
 func TestRMSTeardownStopsAfterCallerOrServiceFailure(t *testing.T) {
-	order := []string{"destroy-mock-aifactory-data", "destroy-nico/applications", "destroy-rms", "destroy-stratum-sim", "destroy-nico/infrastructure"}
+	// The canonical graph is the DPF lab, whose template carries no mock
+	// AI factory demo data, so teardown starts with the NICo applications.
+	order := []string{"destroy-nico/applications", "destroy-rms", "destroy-stratum-sim", "destroy-nico/infrastructure"}
 	for _, failAt := range []string{"", "destroy-nico/applications", "destroy-rms", "destroy-stratum-sim"} {
 		name := failAt
 		if name == "" {

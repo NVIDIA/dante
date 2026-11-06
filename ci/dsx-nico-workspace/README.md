@@ -99,7 +99,9 @@ that suite's required rack and allocation collections.
 Both profiles explicitly disable nested DPF options on their selected stages
 as well as the DPF lifecycle selector. This keeps image builds, generated Core
 values and prerequisites consistent with `NICO_SKIP_DPF: "true"`. The separate
-generator `--dpf` profile retains its enabled DPF configuration.
+generator `--dpf` profile retains its enabled DPF configuration. Since the
+NVUE DPU shim was removed, `canonical/` is generated from the DPF profile and
+`no-vm-lifecycle/` from the normal one.
 
 ## Updating the snapshot
 

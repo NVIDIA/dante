@@ -142,6 +142,8 @@ tasks:
           nico:
             path: nico
             tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      # Pins the DPF service cache to the NICo commit this workspace targets.
+      source_revision: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       source_path: /home/username1/nico/infra-controller-fork
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
