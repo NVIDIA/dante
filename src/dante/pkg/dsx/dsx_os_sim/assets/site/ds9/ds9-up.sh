@@ -148,6 +148,12 @@ load)
     echo "DS9 racks already loaded"; exit 0
   fi
   python3 "$dir/gen-ds9-subset.py" config "$dir/ds9.yaml" "$dir/devices.json" $run $run/ds9.json "${scout[@]}"
+  # A load replaces every rack simulator (1428 at 42 racks); with Scout on enrolled trays it outlasts StratumSim's
+  # default 60 s API request timeout, which aborts it partway (HTTP 408, part of the racks reloaded). DANTE sets the
+  # fleet submission deadline the same way before its load (nico_factory/scout.go, timeout_seconds default 1800).
+  code=$(nsx curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
+    -d "{\"http_api_request_timeout_secs\": 1800}" $api/api/v1/settings)
+  [[ $code == 200 ]] || { echo "StratumSim settings (API request timeout): HTTP $code" >&2; exit 1; }
   code=$(nsx curl -sS -X POST -H 'Content-Type: application/json' --data-binary @$run/ds9.json $api/api/v1/config/load \
     -o $run/load.out -w '%{http_code}')
   [[ $code == 200 ]] || { echo "StratumSim config load: HTTP $code" >&2; head -c 2000 $run/load.out >&2; exit 1; }
