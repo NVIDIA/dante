@@ -211,8 +211,10 @@ workflow family. The remote-workstation instructions below remain valid.
 
 ## Generate the workspace
 
-The default `--no-dpf` generates the normal NICo workspace described here.
-To enable DPF, add `--dpf`.
+A VM-backed workspace is generated from the DPF template: the non-DPF modeled
+DPUs ran the NVUE DPU shim, which Dante no longer ships. `--dpf` is therefore
+the default, and the normal NICo workspace described here is generated only
+with `--no-vm-lifecycle` (where `--no-dpf` is the default).
 DPF uses the existing single-node MicroK8s cluster and generates its own README;
 see [DPF workspace details](NICO_DPF_WORKSPACE.md). Use `--dpf-host-arch amd64`
 for an x86 target; the DPF default is `arm64`.

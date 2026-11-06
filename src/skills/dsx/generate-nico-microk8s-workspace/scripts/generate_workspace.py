@@ -1101,8 +1101,12 @@ def parse_args() -> argparse.Namespace:
     for plugin in workspace_plugins():
         plugin.register_arguments(parser)
     parser.add_argument(
-        "--dpf", action=argparse.BooleanOptionalAction, default=False,
-        help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
+        "--dpf", action=argparse.BooleanOptionalAction, default=None,
+        help=(
+            "Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template. "
+            "The default whenever the VM lifecycle is generated: the non-DPF VM lab ran the "
+            "NVUE DPU shim, which Dante no longer ships"
+        ),
     )
     parser.add_argument(
         "--dpf-host-arch", choices=tuple(DPF_IMAGE_TARGETS),
@@ -1165,6 +1169,13 @@ def parse_args() -> argparse.Namespace:
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
     for plugin in workspace_plugins():
         plugin.validate_arguments(parser, args, ports)
+    # The non-DPF VM lab ran the NVUE DPU shim, which Dante no longer ships, so
+    # a generated VM lifecycle is always the DPF one.
+    other_mode = args.full_stack or getattr(args, "stratumsim_only", False)
+    if args.dpf is None:
+        args.dpf = not (args.no_vm_lifecycle or other_mode)
+    elif not args.dpf and not (args.no_vm_lifecycle or other_mode):
+        parser.error("--no-dpf requires --no-vm-lifecycle: the non-DPF VM lab ran the NVUE DPU shim, which Dante no longer ships")
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
     if args.output is None:

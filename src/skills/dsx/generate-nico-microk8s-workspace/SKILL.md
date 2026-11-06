@@ -123,8 +123,11 @@ allowed, and each task remains responsible for idempotency when rerun.
 
 ## Generation procedure
 
-Choose the NICo profile before generation. The default `--no-dpf` copies the
-normal VM-backed templates described below. `--dpf` copies the DPF template,
+Choose the NICo profile before generation. A VM-backed workspace is always the
+DPF profile: the non-DPF modeled DPUs ran the NVUE DPU shim, which Dante no
+longer ships, so `--dpf` is the default and `--no-dpf` requires
+`--no-vm-lifecycle`. The normal templates described below remain the base of
+the VM-free (`--no-vm-lifecycle`) graph. `--dpf` copies the DPF template,
 whose orchestrators select `dpf_lifecycle`; follow
 [DPF workspaces](#dpf-workspaces) for its topology, prerequisites, and
 retention policy. Both profiles use the same three workflow filenames and
