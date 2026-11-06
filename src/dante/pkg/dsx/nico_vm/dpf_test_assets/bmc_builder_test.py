@@ -13,7 +13,24 @@ import tempfile
 import unittest
 
 ASSETS = Path(sys.argv.pop(1)).resolve()
-COMMIT = "921fe91f7826bb0947e47c9fda74578c26639e32"
+PIN = dict(line.split("=", 1) for line in (ASSETS/"bmc-mock/source.env").read_text().splitlines()
+           if line and not line.startswith("#"))
+COMMIT = PIN["BMC_SOURCE_REVISION"]
+REPOSITORY = PIN["BMC_SOURCE_REPOSITORY"]
+ADAPTER_INPUTS = {
+    "Containerfile": "FROM scratch\n",
+    "hpe-warm-reset.patch": "--- a/behavior\n+++ b/behavior\n@@ -1 +1 @@\n-old\n+shared\n",
+    "adapter/Cargo.toml": "[package]\nname = \"vm-bmc-mock\"\n",
+    "adapter/Cargo.lock.patch": "--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-upstream\n+upstream with vm-bmc-mock\n",
+    "adapter/src/main.rs": "fn main() {}\n",
+}
+
+def adapter_digest(directory):
+    """The digest build-bmc-mock.sh records: sorted `sha256sum` lines, hashed."""
+    names = sorted(p.relative_to(directory).as_posix() for p in directory.rglob("*")
+                   if p.is_file() and p.name != "source.env")
+    lines = [hashlib.sha256((directory/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in names]
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 class BuilderTests(unittest.TestCase):
     def setUp(self):
@@ -24,17 +41,20 @@ class BuilderTests(unittest.TestCase):
         (self.builder/"bmc-mock").mkdir(parents=True)
         shutil.copy2(ASSETS/"build-bmc-mock.sh", self.builder/"build-bmc-mock.sh")
         shutil.copy2(ASSETS/"bmc-mock/source.env", self.builder/"bmc-mock/source.env")
-        (self.builder/"bmc-mock/vmctl-bmc-runtime.patch").write_text("--- a/behavior\n+++ b/behavior\n@@ -1 +1 @@\n-old\n+shared\n")
+        for name, content in ADAPTER_INPUTS.items():
+            (self.builder/"bmc-mock"/name).parent.mkdir(parents=True, exist_ok=True)
+            (self.builder/"bmc-mock"/name).write_text(content)
         self.source = self.root/"source with spaces"
         (self.source/"crates/bmc-mock").mkdir(parents=True)
-        (self.source/"crates/bmc-mock/Dockerfile").write_text("FROM scratch\n")
+        (self.source/"crates/bmc-mock/Cargo.toml").write_text("[package]\n")
+        (self.source/"Cargo.lock").write_text("upstream\n")
         (self.source/"behavior").write_text("old\n")
         self.bin = self.root/"bin"
         self.bin.mkdir()
         self.log = self.root/"calls.jsonl"
         self.env = {k:v for k,v in os.environ.items() if not k.startswith(("NICO_", "BMC_"))}
         self.env.update(PATH=str(self.bin)+os.pathsep+os.environ["PATH"], TEST_LOG=str(self.log), TEST_SOURCE=str(self.source), TEST_COMMIT=COMMIT)
-        patch_digest = hashlib.sha256((self.builder/"bmc-mock/vmctl-bmc-runtime.patch").read_bytes()).hexdigest()
+        patch_digest = adapter_digest(self.builder/"bmc-mock")
         self.env["TEST_CACHE_IDENTITY"] = COMMIT+" "+patch_digest
         self.tool("docker", '''import json, os, pathlib, sys
 with open(os.environ["TEST_LOG"],"a") as f: f.write(json.dumps(sys.argv)+"\\n")
@@ -43,6 +63,9 @@ if sys.argv[1:3]==["image","inspect"]:
 elif sys.argv[1]!="push":
  source=pathlib.Path(sys.argv[-1])
  assert (source/"behavior").read_text()=="shared\\n"
+ assert (source/"Cargo.lock").read_text()=="upstream with vm-bmc-mock\\n"
+ assert (source/"crates/vm-bmc-mock/src/main.rs").read_text()=="fn main() {}\\n"
+ assert sys.argv[sys.argv.index("--file")+1].endswith("bmc-mock/Containerfile")
 ''')
         # Fake Git is a source-provider fixture; no repository operation is run.
         self.tool("git", '''import json, os, pathlib, shutil, sys, tarfile
@@ -80,7 +103,7 @@ elif "archive" in args:
             self.assertEqual(result.returncode,0,result.stderr)
             fetch=next(call for call in calls if "fetch" in call)
             self.assertEqual(fetch[-1],COMMIT)
-            self.assertEqual(fetch[-2],override.get("NICO_BMC_SOURCE_REPOSITORY","https://github.com/dsx-ai-factory/infra-controller.git"))
+            self.assertEqual(fetch[-2],override.get("NICO_BMC_SOURCE_REPOSITORY",REPOSITORY))
             self.assertIn("org.opencontainers.image.revision="+COMMIT,calls[-1])
 
     def test_local_revision_materialized_without_checkout_in_original(self):
@@ -146,7 +169,7 @@ elif "archive" in args:
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls, [])
         (self.bin/"sha256sum").unlink()
-        (self.builder/"bmc-mock/vmctl-bmc-runtime.patch").unlink()
+        (self.builder/"bmc-mock/hpe-warm-reset.patch").unlink()
         result, calls = self.run_builder(**environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls, [])
@@ -211,7 +234,9 @@ elif args[0]=="wait": print("0")
         for _ in range(2):
             _, _, args = self.run_launcher(launcher)
             self.assertEqual(state.read_text(), '{"fixture":"retained account state"}\n')
-            self.assertEqual(args[args.index("--account-state-file")+1], str(state))
+            self.assertEqual(args[args.index("--state-file")+1], str(state))
+            self.assertNotIn("--account-state-file", args)
+            self.assertIn("--dpu-bmc-firmware", args)
             self.assertIn(str(state.parent)+":"+str(state.parent)+":rw", args)
             self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
         self.assertEqual(state.parent.stat().st_mode & 0o777, 0o700)
@@ -350,5 +375,21 @@ sys.exit(1)
         result, adapter, _ = self.run_launcher(launcher, TEST_MEDIA_FAIL="domblklist")
         self.assertEqual(adapter, [listing])
         self.assertIn("could not list virtual media", result.stderr)
+
+    def test_mirror_settings_pass_validated_build_arguments(self):
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),
+                                      NICO_BMC_DEBIAN_MIRROR="https://mirror.example/debian",
+                                      NICO_BMC_CARGO_REGISTRY="sparse+https://mirror.example/crates/")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("DEBIAN_MIRROR=https://mirror.example/debian",calls[0])
+        self.assertIn("CARGO_REGISTRY=sparse+https://mirror.example/crates/",calls[0])
+        self.log.unlink()
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),NICO_BMC_DEBIAN_MIRROR="http://x/ ; rm")
+        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
+
+    def test_adapter_already_in_source_is_rejected(self):
+        (self.source/"crates/vm-bmc-mock").mkdir()
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
+        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
 
 if __name__ == "__main__": unittest.main()

@@ -22,7 +22,7 @@ dante_bmc_verify_cache_identity() {
   local image=$1 identity
   identity=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "io.dante.bmc.runtime-patch.sha256"}}' "$image") || return 1
   [[ $identity == "$DANTE_DPF_BMC_SOURCE_REVISION $DANTE_DPF_BMC_PATCH_SHA256" ]] || {
-    printf 'BMC image %s does not match the selected source revision and runtime patch: expected %s %s; actual %s\n' \
+    printf 'BMC image %s does not match the selected source revision and adapter inputs: expected %s %s; actual %s\n' \
       "$image" "$DANTE_DPF_BMC_SOURCE_REVISION" "$DANTE_DPF_BMC_PATCH_SHA256" "$identity" >&2
     return 1
   }

@@ -1,0 +1,27 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -12797,6 +12797,24 @@
+ version = "0.9.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
++
++[[package]]
++name = "vm-bmc-mock"
++version = "0.1.0"
++dependencies = [
++ "axum",
++ "bmc-mock",
++ "clap",
++ "eyre",
++ "mac_address",
++ "serde_json",
++ "tempfile",
++ "tokio",
++ "tokio-util",
++ "tower",
++ "tracing",
++ "tracing-subscriber",
++]
+ 
+ [[package]]
+ name = "vte"

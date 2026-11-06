@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Builds the vm-bmc-mock adapter from the workspace build-bmc-mock.sh prepares, for
+# the target platform. The toolchain and runtime images are the digests the
+# pinned upstream bmc-mock Dockerfile uses, and the toolchain matches the
+# workspace's rust-toolchain.toml. The runtime image matches upstream's too:
+# the same certificate paths and libvirt client.
+#
+# For builds behind a mirror, RUST_IMAGE and RUNTIME_IMAGE can name the same
+# digests through a registry mirror, DEBIAN_MIRROR replaces the images' Debian
+# sources with one bookworm mirror URL, and CARGO_REGISTRY replaces crates.io
+# with a sparse registry URL. All are empty or upstream's by default.
+
+ARG RUST_IMAGE=rust:1.97.1-slim-bookworm@sha256:96c0af8cf054fd006435089f0076729716784ec9be485bd655de59c55df105ce
+ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+
+FROM ${RUST_IMAGE} AS builder
+
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+ARG DEBIAN_MIRROR=
+ARG CARGO_REGISTRY=
+ENV VERSION=${VERSION}
+ENV CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}
+
+RUN if [ -n "$DEBIAN_MIRROR" ]; then \
+      printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s bookworm main\n' "$DEBIAN_MIRROR" \
+        >/etc/apt/sources.list.d/mirror.list \
+      && rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && if [ -n "$CARGO_REGISTRY" ]; then \
+      mkdir -p "$CARGO_HOME" \
+      && printf '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "%s"\n' "$CARGO_REGISTRY" \
+        >>"$CARGO_HOME/config.toml"; \
+    fi
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libc6-dev \
+    libprotobuf-dev \
+    pkg-config \
+    protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=false
+WORKDIR /workspace
+COPY . .
+RUN cargo build --locked --release --package vm-bmc-mock \
+    && install -D -m 0755 target/release/vm-bmc-mock /out/vm-bmc-mock
+
+FROM ${RUNTIME_IMAGE}
+
+ARG VERSION
+ARG CI_COMMIT_SHORT_SHA
+ARG DEBIAN_MIRROR=
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.revision="${CI_COMMIT_SHORT_SHA}"
+LABEL org.opencontainers.image.title="vm-bmc-mock"
+LABEL org.opencontainers.image.description="Redfish BMC simulator for VMs: upstream bmc-mock with the VM adapter"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+
+# A mirror is usually HTTPS, which the slim image cannot verify before
+# ca-certificates is installed, so it borrows the builder's bundle first.
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN if [ -n "$DEBIAN_MIRROR" ]; then \
+      printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s bookworm main\n' "$DEBIAN_MIRROR" \
+        >/etc/apt/sources.list.d/mirror.list \
+      && rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libvirt-clients \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/carbide
+
+COPY --from=builder /out/vm-bmc-mock /usr/local/bin/vm-bmc-mock
+COPY crates/bmc-mock/tls.crt /opt/carbide/tls.crt
+COPY crates/bmc-mock/tls.key /opt/carbide/tls.key
+COPY LICENSE /usr/share/doc/vm-bmc-mock/infra-controller/LICENSE
+
+EXPOSE 1266
+
+ENTRYPOINT ["/usr/local/bin/vm-bmc-mock"]
