@@ -241,9 +241,11 @@ The same image serves the DPF and non-DPF stacks. Upstream exposes DPU
 `ConfigCd` media; the adapter adds the VM's media identity (`Oem.VM.MediaId`)
 and the `VM.BootOnce` action, holding upstream's virtual-media drive lock while
 it checks the exact inserted read-only medium, and does not replay a started
-boot attempt. One vendor behavior is still carried as a patch on upstream:
-`hpe-warm-reset.patch` turns an HPE `GracefulRestart` into a backend
-`ForceRestart`. The shared VM recipe supports x86_64 and aarch64; the stack
+boot attempt. Upstream bmc-mock is used unpatched. `run-bmc.sh` turns on the
+adapter's `--hpe-ilo5-legacy-graceful-restart` option, so an HPE BMC serves
+`GracefulRestart` as a `ForceRestart`, as iLO 5 firmware before v2.90 did; NICo
+sends `GracefulRestart` to HPE BMCs when it wants a hard restart. Set
+`BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=false` for current iLO behavior. The shared VM recipe supports x86_64 and aarch64; the stack
 selects the Redfish port and firmware versions through environment values.
 
 ### Shared BMC source
@@ -253,7 +255,7 @@ source. The default repository is
 `https://github.com/dsx-ai-factory/infra-controller.git`, commit
 `d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c`. The BMC source is independent of
 the NICo control-plane source. The build copies the source into an isolated
-workspace, applies `bmc-mock/hpe-warm-reset.patch`, adds the adapter from
+workspace, adds the adapter from
 `bmc-mock/adapter` as `crates/vm-bmc-mock` with its `Cargo.lock.patch`, and
 builds `bmc-mock/Containerfile`. Every step applies exactly; an incompatible
 source revision fails before anything is built or published. For builds behind

@@ -220,7 +220,6 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc/run-bmc.sh":                        false,
 		"examples/nico-local/bmc/vm-nico-bmc.service":               false,
 		"examples/nico-local/bmc-mock/Containerfile":                false,
-		"examples/nico-local/bmc-mock/hpe-warm-reset.patch":         false,
 		"examples/nico-local/bmc-mock/adapter/Cargo.toml":           false,
 		"examples/nico-local/bmc-mock/adapter/Cargo.lock.patch":     false,
 		"examples/nico-local/bmc-mock/adapter/src/main.rs":          false,
@@ -629,7 +628,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"--state-file /var/lib/vm-bmc-mock/accounts.json", "--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "detach-disk power-target", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined"} {
+	for _, requiredContract := range []string{"--state-file /var/lib/vm-bmc-mock/accounts.json", "--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "detach-disk power-target", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined", "--hpe-ilo5-legacy-graceful-restart"} {
 		if !strings.Contains(contents["examples/nico-local/bmc/run-bmc.sh"], requiredContract) {
 			t.Errorf("BMC runner is missing vmctl simulator contract %q", requiredContract)
 		}
@@ -639,7 +638,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "hpe-warm-reset.patch", "adapter/Cargo.lock.patch", "crates/vm-bmc-mock", "tar --exclude=.git", `"$patched_source"`, `--file "$adapter_inputs/Containerfile"`} {
+	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "adapter/Cargo.lock.patch", "crates/vm-bmc-mock", "tar --exclude=.git", `"$patched_source"`, `--file "$adapter_inputs/Containerfile"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
 			t.Errorf("BMC builder is missing isolated adapter build contract %q", requiredContract)
 		}

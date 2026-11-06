@@ -19,7 +19,6 @@ COMMIT = PIN["BMC_SOURCE_REVISION"]
 REPOSITORY = PIN["BMC_SOURCE_REPOSITORY"]
 ADAPTER_INPUTS = {
     "Containerfile": "FROM scratch\n",
-    "hpe-warm-reset.patch": "--- a/behavior\n+++ b/behavior\n@@ -1 +1 @@\n-old\n+shared\n",
     "adapter/Cargo.toml": "[package]\nname = \"vm-bmc-mock\"\n",
     "adapter/Cargo.lock.patch": "--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-upstream\n+upstream with vm-bmc-mock\n",
     "adapter/src/main.rs": "fn main() {}\n",
@@ -62,7 +61,7 @@ if sys.argv[1:3]==["image","inspect"]:
  print(os.environ["TEST_CACHE_IDENTITY"])
 elif sys.argv[1]!="push":
  source=pathlib.Path(sys.argv[-1])
- assert (source/"behavior").read_text()=="shared\\n"
+ assert (source/"behavior").read_text()=="old\\n"  # upstream bmc-mock stays unpatched
  assert (source/"Cargo.lock").read_text()=="upstream with vm-bmc-mock\\n"
  assert (source/"crates/vm-bmc-mock/src/main.rs").read_text()=="fn main() {}\\n"
  assert sys.argv[sys.argv.index("--file")+1].endswith("bmc-mock/Containerfile")
@@ -118,7 +117,7 @@ elif "archive" in args:
         self.assertNotEqual(result.returncode,0)
         self.assertFalse(any(Path(c[0]).name=="docker" for c in calls))
         self.log.unlink()
-        (self.source/"behavior").write_text("incompatible\n")
+        (self.source/"Cargo.lock").write_text("incompatible\n")
         result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
         self.assertNotEqual(result.returncode,0)
         self.assertEqual(calls,[])
@@ -169,7 +168,7 @@ elif "archive" in args:
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls, [])
         (self.bin/"sha256sum").unlink()
-        (self.builder/"bmc-mock/hpe-warm-reset.patch").unlink()
+        (self.builder/"bmc-mock/Containerfile").unlink()
         result, calls = self.run_builder(**environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls, [])

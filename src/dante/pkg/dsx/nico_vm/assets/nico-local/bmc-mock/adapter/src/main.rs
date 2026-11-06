@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bmc_mock::libvirt::{Config, LibvirtActor, LibvirtCallbacks};
 use bmc_mock::mac_address_pool::{
@@ -98,6 +99,13 @@ struct Args {
     libvirt_uri: String,
     #[clap(long, default_value = "/usr/local/libexec/vm-bmc-virsh")]
     virsh_path: PathBuf,
+    /// Run a Redfish `GracefulRestart` as `ForceRestart` on a BMC that reports
+    /// vendor HPE, as HPE iLO 5 firmware before 2.90 did (HPE advisory
+    /// a00133982en_us). Current iLO firmware restarts gracefully, so this is off
+    /// by default; enable it only for a controller that relies on the old
+    /// behavior. BMCs of other vendors are unaffected.
+    #[clap(long)]
+    hpe_ilo5_legacy_graceful_restart: bool,
 }
 
 impl Args {
@@ -251,6 +259,9 @@ async fn start(
         domain: args.libvirt_domain.clone(),
         targets,
     });
+    // Set below, once the router reports the BMC's vendor.
+    let legacy_graceful_restart = Arc::new(AtomicBool::new(false));
+    let restart = legacy_graceful_restart.clone();
     let (router, state) = bmc_mock::machine_router_with_extension(
         &machine_info,
         callbacks.clone(),
@@ -260,8 +271,18 @@ async fn start(
             virtual_media_devices: Some(devices),
             ..MachineRouterOptions::default()
         },
-        |router, state| redfish::extend(router, state, vm),
+        |router, state| redfish::extend(router, state, vm, restart),
     );
+    if args.hpe_ilo5_legacy_graceful_restart {
+        let vendor = redfish::service_root_vendor(&router).await;
+        let enabled = vendor.as_deref() == Some("HPE");
+        legacy_graceful_restart.store(enabled, Ordering::Relaxed);
+        tracing::info!(
+            ?vendor,
+            enabled,
+            "HPE iLO 5 legacy GracefulRestart emulation requested"
+        );
+    }
     let state = Arc::new(state);
     actor.run(&state, tasks, stop).await?;
     Ok(VmBmc {
