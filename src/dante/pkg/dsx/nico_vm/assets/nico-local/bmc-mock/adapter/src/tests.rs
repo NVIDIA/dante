@@ -307,22 +307,33 @@ async fn media_boot_leaves_a_pending_redfish_one_time_override_for_the_next_rese
     bmc.stop().await;
 }
 
-/// HPE iLO warm-resets for `GracefulRestart` even without a running OS. This
-/// relies on `bmc-mock/hpe-warm-reset.patch`, which the build still carries.
+/// `--hpe-ilo5-legacy-graceful-restart` runs an HPE BMC's `GracefulRestart` as a
+/// forced restart, as iLO 5 firmware before 2.90 did. Without it, and for BMCs of
+/// other vendors (a Dell host, or a BlueField DPU in an HPE host), a
+/// `GracefulRestart` stays a graceful reboot.
 #[tokio::test]
-async fn hpe_graceful_restart_is_a_warm_reset() {
+async fn hpe_ilo5_legacy_graceful_restart_is_opt_in() {
+    const LEGACY: &str = "--hpe-ilo5-legacy-graceful-restart";
     for (options, expected) in [
         (
-            &["--hardware-profile", "hpe_proliant_dl380a_gen11"][..],
+            &["--hardware-profile", "hpe_proliant_dl380a_gen11", LEGACY][..],
             "reset",
         ),
-        (&["--hardware-profile", "dell_poweredge_r750"][..], "reboot"),
+        (
+            &["--hardware-profile", "hpe_proliant_dl380a_gen11"][..],
+            "reboot",
+        ),
+        (
+            &["--hardware-profile", "dell_poweredge_r750", LEGACY][..],
+            "reboot",
+        ),
         (
             &[
                 "--hardware-profile",
                 "hpe_proliant_dl380a_gen11",
                 "--machine-role",
                 "dpu",
+                LEGACY,
             ][..],
             "reboot",
         ),
@@ -339,6 +350,19 @@ async fn hpe_graceful_restart_is_a_warm_reset() {
             expected,
             "{options:?}"
         );
+        if options.contains(&LEGACY) {
+            // Other reset types pass through unchanged.
+            let before = bmc.log().len();
+            let (status, _) = bmc
+                .request("POST", &reset, json!({"ResetType": "ForceRestart"}))
+                .await;
+            assert!(status.is_success(), "{options:?}: {status}");
+            assert_eq!(
+                bmc.wait_for_command(before, &["reset", "reboot"]).await,
+                "reset",
+                "{options:?}"
+            );
+        }
         bmc.stop().await;
     }
 }

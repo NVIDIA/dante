@@ -30,9 +30,9 @@ output=${NICO_BMC_OUTPUT:-push}
 case "$output" in push|load) ;; *) echo "unsupported BMC output: $output" >&2; exit 2;; esac
 # The image is the vm-bmc-mock adapter built in the bmc-mock source workspace.
 # Its identity covers every embedded build input (adapter crate, lock update,
-# carried patch and Containerfile), listed as `sha256sum` lines sorted by path.
+# and Containerfile), listed as `sha256sum` lines sorted by path.
 adapter_inputs=$script_dir/bmc-mock
-for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile hpe-warm-reset.patch; do
+for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile; do
   [ -f "$adapter_inputs/$input" ] || { echo "BMC adapter input is missing: $input" >&2; exit 1; }
 done
 patch_checksum=$(cd "$adapter_inputs" && find . -type f ! -name source.env | LC_ALL=C sort | \
@@ -90,15 +90,12 @@ for required in crates/bmc-mock/Cargo.toml Cargo.lock; do
   [ -f "$patched_source/$required" ] || { echo "BMC source is missing $required" >&2; exit 1; }
 done
 [ ! -e "$patched_source/crates/vm-bmc-mock" ] || { echo "BMC source already contains crates/vm-bmc-mock" >&2; exit 1; }
-# Vendor behavior still carried on upstream bmc-mock, then the adapter as a
-# workspace member with its lock update. Exact application only.
-for input in hpe-warm-reset.patch adapter/Cargo.lock.patch; do
-  patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/$input" >/dev/null 2>&1 || {
-    echo "bmc-mock source is incompatible with $input; port and validate it before building this revision" >&2
-    exit 1
-  }
-done
-patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/hpe-warm-reset.patch"
+# Upstream bmc-mock is used unpatched; the adapter joins the workspace with its
+# lock update. Exact application only.
+patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/adapter/Cargo.lock.patch" >/dev/null 2>&1 || {
+  echo "bmc-mock source is incompatible with adapter/Cargo.lock.patch; regenerate it before building this revision" >&2
+  exit 1
+}
 install -d -m 0755 "$patched_source/crates/vm-bmc-mock"
 (cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) | tar -xf - -C "$patched_source/crates/vm-bmc-mock"
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"

@@ -6,11 +6,16 @@
 //! An inserted read-only medium reports its opaque identity as `Oem.VM.MediaId`
 //! and advertises `#VM.BootOnce`. That action boots the controlled system once
 //! from the exact medium the caller names by `Image` and `MediaId`.
+//!
+//! Optionally, an HPE BMC runs `GracefulRestart` as `ForceRestart`, as HPE iLO 5
+//! firmware before 2.90 did; see `legacy_graceful_restart`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::{Json, MatchedPath, Path, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
@@ -24,6 +29,9 @@ use crate::media;
 
 const DEVICE_PATH: &str = "/redfish/v1/Systems/{system_id}/VirtualMedia/{device_id}";
 const BOOT_ONCE_ACTION: &str = "Actions/Oem/VM.BootOnce";
+const RESET_PATH: &str = "/redfish/v1/Systems/{system_id}/Actions/ComputerSystem.Reset";
+/// Larger than any Reset request body; a larger one is rejected.
+const RESET_BODY_LIMIT: usize = 64 * 1024;
 
 /// Where the extensions find the medium behind each drive.
 pub(crate) struct VmMedia {
@@ -59,10 +67,14 @@ impl VmMedia {
 }
 
 /// Adds the extensions to a bmc-mock machine router.
+///
+/// `legacy_graceful_restart` turns on the HPE iLO 5 restart emulation; it is
+/// read per request, so it can be set once the BMC's vendor is known.
 pub(crate) fn extend(
     router: Router<BmcState<LibvirtCallbacks>>,
     state: &BmcState<LibvirtCallbacks>,
     vm: Arc<VmMedia>,
+    legacy_graceful_restart: Arc<AtomicBool>,
 ) -> Router<BmcState<LibvirtCallbacks>> {
     let action_vm = vm.clone();
     router
@@ -82,6 +94,63 @@ pub(crate) fn extend(
                 report_identity(state, request, next, vm.clone())
             },
         ))
+        .layer(axum::middleware::from_fn(
+            move |request: Request, next: Next| {
+                legacy_graceful_restart_layer(request, next, legacy_graceful_restart.clone())
+            },
+        ))
+}
+
+/// The `Vendor` the BMC's Redfish service root reports, if any.
+pub(crate) async fn service_root_vendor(router: &axum::Router) -> Option<String> {
+    use tower::ServiceExt;
+    let request = Request::get("/redfish/v1").body(Body::empty()).ok()?;
+    let response = router.clone().oneshot(request).await.ok()?;
+    if response.status() != StatusCode::OK {
+        return None;
+    }
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .ok()?;
+    let root: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    root.get("Vendor")?.as_str().map(str::to_owned)
+}
+
+/// Runs a `GracefulRestart` reset request as `ForceRestart` while `enabled`.
+///
+/// HPE iLO 5 firmware before 2.90 forced a restart for a Redfish
+/// `GracefulRestart`; HPE documents that as a defect fixed in 2.90 (advisory
+/// a00133982en_us), and current firmware restarts gracefully, which a host
+/// without a running OS may never complete. Some controllers still send
+/// `GracefulRestart` to HPE BMCs expecting the old behavior. Every other request
+/// and reset type passes through unchanged.
+async fn legacy_graceful_restart_layer(
+    request: Request,
+    next: Next,
+    enabled: Arc<AtomicBool>,
+) -> Response {
+    let is_reset = request.method() == Method::POST
+        && request
+            .extensions()
+            .get::<MatchedPath>()
+            .is_some_and(|path| path.as_str() == RESET_PATH);
+    if !is_reset || !enabled.load(Ordering::Relaxed) {
+        return next.run(request).await;
+    }
+    let (mut parts, body) = request.into_parts();
+    let Ok(mut bytes) = axum::body::to_bytes(body, RESET_BODY_LIMIT).await else {
+        return redfish_error(StatusCode::BAD_REQUEST, "could not read the reset request");
+    };
+    if let Ok(mut reset) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && reset.get("ResetType").and_then(serde_json::Value::as_str) == Some("GracefulRestart")
+    {
+        tracing::info!("running GracefulRestart as ForceRestart (HPE iLO 5 before 2.90)");
+        reset["ResetType"] = json!("ForceRestart");
+        bytes = reset.to_string().into();
+        parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    }
+    next.run(Request::from_parts(parts, Body::from(bytes)))
+        .await
 }
 
 fn redfish_error(status: StatusCode, message: &str) -> Response {

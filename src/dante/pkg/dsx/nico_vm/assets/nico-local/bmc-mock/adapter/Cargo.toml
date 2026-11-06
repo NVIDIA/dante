@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The VM BMC: upstream bmc-mock, used as a library, with the VM-specific Redfish
-# extensions (media identity and one-time media boot) layered on top.
+# extensions (media identity and one-time media boot, and an opt-in HPE iLO 5
+# restart emulation) layered on top.
 #
 # Built as a member of the pinned infra-controller workspace: the image build
 # copies this crate to crates/vm-bmc-mock of the verified upstream archive, so the
@@ -27,12 +28,12 @@ mac_address = { workspace = true }
 serde_json = { workspace = true }
 tokio = { features = ["full"], workspace = true }
 tokio-util = { workspace = true }
+tower = { features = ["util"], workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { features = ["env-filter"], workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-tower = { features = ["util"], workspace = true }
 
 [lints]
 workspace = true
