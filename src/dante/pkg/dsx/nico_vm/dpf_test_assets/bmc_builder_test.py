@@ -155,7 +155,7 @@ elif "archive" in args:
         result,calls=self.run_builder(NICO_BMC_SOURCE_REVISION="main")
         self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
 
-    def test_guest_launcher_preserves_and_mounts_account_state(self):
+    def guest_launcher(self):
         guest = self.root/"guest"
         for directory in ("etc/vm", "sys/class/net/eth0", "run", "var/lib/vm-bmc-mock"):
             (guest/directory).mkdir(parents=True)
@@ -176,20 +176,41 @@ elif "archive" in args:
         launcher.write_text(script)
         self.tool("ip", 'print("inet 192.0.2.10/24")\n')
         self.tool("timeout", 'pass\n')
+        # TEST_MEDIA is the adapter's block list; TEST_MEDIA_FAIL fails an adapter command.
         self.tool("podman", '''import json, os, sys
 args=sys.argv[1:]
 if args[0]=="run":
  with open(os.environ["TEST_LOG"],"a") as f: f.write(json.dumps(args)+"\\n")
+ if "--entrypoint" in args:
+  command=args[args.index("--connect")+2]
+  if command in os.environ.get("TEST_MEDIA_FAIL","").split(): sys.exit(1)
+  if command=="domblklist": print("Type Device Target Source\\n"+os.environ.get("TEST_MEDIA",""),end="")
 elif args[0]=="inspect": print("true")
 elif args[0]=="wait": print("0")
 ''')
-        for _ in range(2):
-            result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(state.read_text(), '{"fixture":"retained account state"}\n')
+        return launcher, state
+
+    def run_launcher(self, launcher, **env):
+        result = subprocess.run(["sh", str(launcher)], env=self.env|env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual(len(calls), 2)
+        self.log.unlink()
+        adapter = [args[args.index("--connect"):] for args in calls if "--entrypoint" in args]
         for args in calls:
+            if "--entrypoint" in args:
+                self.assertEqual(args[args.index("--entrypoint")+1], "/usr/local/libexec/vm-bmc-virsh")
+                self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
+                self.assertIn("--rm", args)
+        bmc = [args for args in calls if "--detach" in args]
+        self.assertEqual(len(bmc), 1)
+        self.assertEqual(calls[-1], bmc[0], "media are ejected before the BMC starts")
+        return result, adapter, bmc[0]
+
+    def test_guest_launcher_preserves_and_mounts_account_state(self):
+        launcher, state = self.guest_launcher()
+        for _ in range(2):
+            _, _, args = self.run_launcher(launcher)
+            self.assertEqual(state.read_text(), '{"fixture":"retained account state"}\n')
             self.assertEqual(args[args.index("--account-state-file")+1], str(state))
             self.assertIn(str(state.parent)+":"+str(state.parent)+":rw", args)
             self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
@@ -236,7 +257,9 @@ open(args[args.index("-out")+1],"w").write("certificate for "+args[args.index("-
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.log.unlink()
-        return calls
+        # Leave out the short-lived adapter run that lists leftover virtual media
+        # before bmc-mock starts; these tests cover the bmc-mock run itself.
+        return [args for args in calls if not (args[0] == "run" and "domblklist" in args)]
 
     def test_guest_launcher_defaults_keep_image_certificate_without_redfish_auth(self):
         _, launcher = self.standalone_launcher([])
@@ -285,5 +308,25 @@ open(args[args.index("-out")+1],"w").write("certificate for "+args[args.index("-
             result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 2, setting)
             self.assertFalse(self.log.exists(), setting)
+
+    def test_guest_launcher_ejects_media_left_by_previous_run(self):
+        launcher, _ = self.guest_launcher()
+        listing = ["--connect", "vm:///system", "domblklist", "--details", "power-target"]
+        def detach(target):
+            return ["--connect", "vm:///system", "detach-disk", "power-target", target, "--persistent"]
+        _, adapter, _ = self.run_launcher(launcher)
+        self.assertEqual(adapter, [listing])
+        _, adapter, _ = self.run_launcher(launcher, TEST_MEDIA="file cdrom sdc vm-media://config\n")
+        self.assertEqual(adapter, [listing, detach("sdc")])
+        both = "file cdrom sdc vm-media://config\nfile cdrom sdb vm-media://os\n"
+        _, adapter, _ = self.run_launcher(launcher, TEST_MEDIA=both)
+        self.assertEqual(adapter, [listing, detach("sdb"), detach("sdc")])
+        result, adapter, _ = self.run_launcher(launcher, TEST_MEDIA=both, TEST_MEDIA_FAIL="detach-disk")
+        self.assertEqual(adapter, [listing, detach("sdb"), detach("sdc")])
+        self.assertIn("could not eject virtual media sdb", result.stderr)
+        self.assertIn("could not eject virtual media sdc", result.stderr)
+        result, adapter, _ = self.run_launcher(launcher, TEST_MEDIA_FAIL="domblklist")
+        self.assertEqual(adapter, [listing])
+        self.assertIn("could not list virtual media", result.stderr)
 
 if __name__ == "__main__": unittest.main()
