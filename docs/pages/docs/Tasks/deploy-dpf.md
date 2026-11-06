@@ -24,10 +24,13 @@ DPFOperatorConfig and DPUCluster manifests for your environment.
 `build-dpf` produces DPU **service** charts for consumers to deploy; the DPF
 operator itself can use an already published upstream chart. Neither task
 adds modeled DPU OS, RShim, or simulation patches. Those belong to the NICo VM
-layer. The DPF workspace templates run this task before `deploy-nico` against an
-existing cluster. Their NICo prerequisite stage sets `NICO_SKIP_DPF: "true"`
-to preserve the standalone installation. Other NICo build stages still follow
-their own configuration; selecting `deploy-dpf` does not disable those builds.
+layer. The generated DPF workspace does not use this task: its NICo
+prerequisite stage installs DPF on a fresh host. To install DPF with this task
+instead, run it before `deploy-nico` against an existing cluster and set
+`NICO_SKIP_DPF: "true"` in the NICo prerequisite stage to preserve the
+standalone installation, as the full-stack templates do. Other NICo build stages
+still follow their own configuration; selecting `deploy-dpf` does not disable
+those builds.
 
 ## Parameters
 

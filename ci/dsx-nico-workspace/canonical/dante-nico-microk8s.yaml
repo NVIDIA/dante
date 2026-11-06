@@ -86,25 +86,9 @@ ssh:
   ssh_key_path: ""
   password: ''
 tasks:
-  # Existing MicroK8s and DPF prerequisite controllers are required.
-  deploy-dpf:
-    local: false
-    kubeconfig_path: /home/dante-ci/.kube/config
-    kubectl_path: /snap/microk8s/current/kubectl
-    timeout_seconds: 900
-    chart_registry:
-      enabled: false
-    releases:
-      - name: dpf-operator
-        namespace: dpf-operator-system
-        chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
-        version: v26.4.0
-        values_files: [/home/dante-ci/nico/dpf/operator-values.yaml]
-    service_credentials:
-      - name: hbn-user-password
-        namespace: dpf-operator-system
-        key: password
-    manifests: [/home/dante-ci/nico/dpf/cluster.yaml]
+  # A fresh host needs no preinstalled cluster: deploy-nico-microk8s installs
+  # MicroK8s when absent, and deploy-nico-prerequisites installs the DPF operator
+  # and its controllers because NICO_SKIP_DPF is left unset.
   # deploy-nico runs its stages in a fixed internal order. With dpf_lifecycle
   # enabled, install-nico-vm-prereqs runs before prepare-nico-dpf, which runs
   # before deploy-nico-prerequisites. The generator enables
@@ -162,7 +146,7 @@ tasks:
         chart_version: 0.1.0
         build_version: v0.0.0-dante
     deploy-nico-microk8s:
-      install_if_missing: false
+      install_if_missing: true
       channel: 1.32/stable
       restart_existing: false
       bridge_netfilter: true
@@ -209,7 +193,6 @@ tasks:
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       manage: true
       environment:
-        NICO_SKIP_DPF: "true"
         NICO_SKIP_RMS: 'true'
         VAULT_STATUS_RETRIES: '120'
         VAULT_STATUS_SLEEP_SECONDS: '5'
@@ -359,6 +342,5 @@ tasks:
       registry_name: nico-registry
 workflows:
   deploy-and-destroy-nico-microk8s:
-    - deploy-dpf
     - deploy-nico
     - destroy-nico
