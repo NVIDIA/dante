@@ -96,8 +96,8 @@ func TestPutEnvironmentValueAddsAndRejectsMalformedEnvironment(t *testing.T) {
 // examples/nico-local) and stubs every external command it could call, so the
 // test sees exactly which steps hardware-only mode takes.
 type hardwareRunFixture struct {
-	root, example, log, manifest string
-	env                          []string
+	root, example, log, manifest, networks string
+	env                                    []string
 }
 
 func newHardwareRunFixture(t *testing.T) hardwareRunFixture {
@@ -126,8 +126,16 @@ func newHardwareRunFixture(t *testing.T) hardwareRunFixture {
 	write(filepath.Join(f.example, "run.sh"), string(script))
 	record := "#!/bin/sh\necho \"$(basename \"$0\") $*\" >>\"$TEST_LOG\"\n"
 	// Every control-plane step is stubbed too, so calling one is recorded rather than run.
+	// The export stub fails like the real export-networks.sh when a lab network
+	// does not exist yet.
+	write(filepath.Join(f.example, "export-networks.sh"), `#!/bin/sh
+echo "export-networks.sh" >>"$TEST_LOG"
+for network in bmc-admin fabric $(seq 1 "$NICO_LOCAL_MACHINE_COUNT" | sed 's/^/host-link-/'); do
+  [ -f "$TEST_NETWORKS/$network" ] || { echo "network $network does not exist" >&2; exit 1; }
+done
+`)
 	for _, name := range []string{
-		"build-bmc-mock.sh", "export-networks.sh", "stop-dpu-builds.sh", "build-arm64-nico.sh",
+		"build-bmc-mock.sh", "stop-dpu-builds.sh", "build-arm64-nico.sh",
 		"build-dpu-runtime.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh",
 		"build-socks.sh", "build-pxe-artifacts.sh", "attach-nico.sh", "publish-site-root.sh",
 	} {
@@ -147,13 +155,31 @@ case "$1 ${2:-}" in
       echo "2 nico-local/bmc yes"
     fi
     ;;
-  "network inspect") exit 1 ;;
+  "network inspect") [ -f "$TEST_NETWORKS/$3" ] ;;
+  "network create") echo created >"$TEST_NETWORKS/$5" ;;
+  "stack up")
+    # Like vmctl: a manifest that declares the lab networks creates them, and
+    # refuses to adopt one created outside the stack.
+    if grep -q '^networks:' "$5"; then
+      for network in bmc-admin fabric $(seq 1 "$NICO_LOCAL_MACHINE_COUNT" | sed 's/^/host-link-/'); do
+        if [ -f "$TEST_NETWORKS/$network" ] && [ "$(cat "$TEST_NETWORKS/$network")" != "stack $5" ]; then
+          echo "stack cannot adopt existing network $network" >&2
+          exit 1
+        fi
+        echo "stack $5" >"$TEST_NETWORKS/$network"
+      done
+    fi
+    ;;
 esac
 `)
+	f.networks = filepath.Join(root, "networks")
+	if err := os.MkdirAll(f.networks, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	f.manifest = filepath.Join(root, "state", "vm.yaml")
-	write(f.manifest, "name: nico-local\n")
+	write(f.manifest, "name: nico-local\nnetworks:\n  bmc-admin:\n    mtu: 1500\n")
 	f.env = append(os.Environ(),
-		"TEST_LOG="+f.log, "TEST_IMAGES="+filepath.Join(root, "images-built"),
+		"TEST_LOG="+f.log, "TEST_IMAGES="+filepath.Join(root, "images-built"), "TEST_NETWORKS="+f.networks,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"VM_BIN="+filepath.Join(bin, "vm"), "VM_STATE_DIR="+filepath.Join(root, "state"),
 		"KUBECTL_BIN="+filepath.Join(bin, "kubectl"),
@@ -167,6 +193,13 @@ esac
 func (f hardwareRunFixture) run(t *testing.T, extra []string, args ...string) (string, []string, error) {
 	t.Helper()
 	_ = os.Remove(f.log)
+	// Every run starts from a fresh vmctl state: no lab network exists yet.
+	if err := os.RemoveAll(f.networks); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.networks, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command("sh", append([]string{filepath.Join(f.example, "run.sh")}, args...)...)
 	command.Env = append(append([]string{}, f.env...), extra...)
 	output, err := command.CombinedOutput()
@@ -209,7 +242,6 @@ func TestRunScriptHardwareOnlyStartsHardwareWithoutNICo(t *testing.T) {
 		"vm stack validate -f " + f.manifest,
 		"build-bmc-mock.sh",
 		"vm stack build -f " + f.manifest,
-		"export-networks.sh",
 		"vm stack up --force -f " + f.manifest,
 		"export-networks.sh",
 	}
@@ -236,6 +268,52 @@ func TestRunScriptHardwareOnlyStartsHardwareWithoutNICo(t *testing.T) {
 	}
 }
 
+// A fresh state directory has no lab networks until a stack creates them, so
+// exporting them first would fail and stop the deploy before any stack starts.
+func TestRunScriptHardwareOnlyExportsNetworksOnlyOnceTheyExist(t *testing.T) {
+	f := newHardwareRunFixture(t)
+	output, calls, err := f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true"})
+	if err != nil {
+		t.Fatalf("fresh single-manifest deploy with network export failed: %v\n%s", err, output)
+	}
+	joined := strings.Join(calls, "\n")
+	up := strings.Index(joined, "vm stack up --force -f "+f.manifest)
+	export := strings.Index(joined, "export-networks.sh")
+	if up < 0 || export < up || strings.Count(joined, "export-networks.sh") != 1 {
+		t.Errorf("a single manifest must export its networks once, after its stack is up:\n%s", joined)
+	}
+	if strings.Contains(joined, "vm network create") {
+		t.Errorf("a single manifest declares its own networks; vmctl would refuse to adopt pre-created ones:\n%s", joined)
+	}
+
+	// Role stacks share pre-created networks, so they can be exported before the
+	// pre-up hook as well as after the stacks start.
+	first := filepath.Join(f.root, "state", "stack-csc.yaml")
+	second := filepath.Join(f.root, "state", "stack-dh.yaml")
+	hook := filepath.Join(f.root, "pre-up")
+	for path, content := range map[string]string{first: "name: csc\n", second: "name: dh\n", hook: "#!/bin/sh\necho pre-up >>\"$TEST_LOG\"\n"} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output, calls, err = f.run(t, []string{
+		"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second,
+		"NICO_HARDWARE_PRE_UP_HOOK=" + hook,
+	})
+	if err != nil {
+		t.Fatalf("fresh role-stack deploy with network export failed: %v\n%s", err, output)
+	}
+	joined = strings.Join(calls, "\n")
+	created := strings.LastIndex(joined, "vm network create")
+	firstExport := strings.Index(joined, "export-networks.sh")
+	hookIndex := strings.Index(joined, "pre-up")
+	firstUp := strings.Index(joined, "vm stack up --force -f "+first)
+	lastExport := strings.LastIndex(joined, "export-networks.sh")
+	if created < 0 || firstExport < created || hookIndex < firstExport || firstUp < hookIndex || lastExport <= firstUp {
+		t.Errorf("want networks created, exported, pre-up hook, stacks up, then exported again:\n%s", joined)
+	}
+}
+
 func TestRunScriptAttachedModeStillRequiresNICoBinaries(t *testing.T) {
 	f := newHardwareRunFixture(t)
 	output, _, err := f.run(t, []string{"NICO_LOCAL_MODE=attached"}, "/infra-controller")
@@ -251,16 +329,18 @@ func TestRunScriptHardwareOnlyExternalBuilderAndRoleStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := filepath.Join(f.root, "image.lock")
+	// Role stacks reference the shared lab networks instead of declaring them.
+	first := filepath.Join(f.root, "state", "stack-csc.yaml")
 	second := filepath.Join(f.root, "state", "stack-dh.yaml")
 	hook := filepath.Join(f.root, "pre-up")
-	for path, content := range map[string]string{input: "lock\n", second: "name: dh\n", hook: "#!/bin/sh\necho pre-up >>\"$TEST_LOG\"\n"} {
+	for path, content := range map[string]string{input: "lock\n", first: "name: csc\n", second: "name: dh\n", hook: "#!/bin/sh\necho pre-up >>\"$TEST_LOG\"\n"} {
 		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	extra := []string{
 		"NICO_HARDWARE_IMAGE_BUILDER=" + builder, "NICO_HARDWARE_IMAGE_INPUT=" + input,
-		"NICO_HARDWARE_VM_MANIFESTS=" + f.manifest + ":" + second,
+		"NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second,
 		"NICO_HARDWARE_EXPORT_NETWORKS=false", "NICO_HARDWARE_PRE_UP_HOOK=" + hook,
 		"NICO_LOCAL_NODE_IMAGE=lab/node", "TEST_NODE_IMAGE=lab/node",
 	}
@@ -282,7 +362,7 @@ func TestRunScriptHardwareOnlyExternalBuilderAndRoleStacks(t *testing.T) {
 	}
 	builderIndex := strings.Index(joined, "builder")
 	hookIndex := strings.Index(joined, "pre-up")
-	firstUp := strings.Index(joined, "vm stack up --force -f "+f.manifest)
+	firstUp := strings.Index(joined, "vm stack up --force -f "+first)
 	secondUp := strings.Index(joined, "vm stack up --force -f "+second)
 	if builderIndex < 0 || hookIndex < builderIndex || firstUp < hookIndex || secondUp < firstUp {
 		t.Errorf("want builder, pre-up hook, then each stack in order:\n%s", joined)

@@ -181,8 +181,11 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
       "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$manifest"
     done
   fi
+  # A single manifest declares the lab networks itself, so they exist only
+  # after its stack is up; vmctl does not adopt a network created outside the
+  # stack. Role stacks share the lab networks, so those are created up front.
+  shared_networks_created=false
   if [ "$#" -gt 1 ]; then
-    # Role stacks share the lab networks, so they are created once up front.
     ensure_network() {
       if ! "$VM_BIN" --state-dir "$STATE_DIR" network inspect "$1" >/dev/null 2>&1; then
         "$VM_BIN" --state-dir "$STATE_DIR" network create --mtu "$2" "$1" >/dev/null
@@ -195,8 +198,11 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
       ensure_network "host-link-$network_number" 1500
       network_number=$((network_number + 1))
     done
+    shared_networks_created=true
   fi
-  if [ "${NICO_HARDWARE_EXPORT_NETWORKS:-true}" = true ]; then
+  # Export before the pre-up hook only when the networks already exist; the
+  # export after the stacks start covers the single-manifest case.
+  if [ "${NICO_HARDWARE_EXPORT_NETWORKS:-true}" = true ] && [ "$shared_networks_created" = true ]; then
     VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
   fi
   if [ -n "${NICO_HARDWARE_PRE_UP_HOOK:-}" ]; then
