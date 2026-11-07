@@ -1683,6 +1683,8 @@ elif tool=='vm':
             bmc = stack["vms"][f"nico-local-dpf-{role}-bmc-1"]
             self.assertEqual(bmc["image"]["build"]["path"], str(source/"examples/nico-local/bmc"))
             self.assertEqual(bmc["env"]["BMC_PORT"], {"value":"443"})
+            # Host and DPU BMCs use the Dell profile NICo drives with standard Redfish.
+            self.assertEqual(bmc["env"]["BMC_HARDWARE_PROFILE"], {"value":"dell_poweredge_r750"})
         self.assertEqual((source/"examples/nico-local/build-bmc-mock.sh").read_bytes(),
                          (SNAPSHOT/"examples/nico-local/build-bmc-mock.sh").read_bytes())
         pxe = (source/"library/nico/lab/build-pxe-artifacts.sh").read_text()
