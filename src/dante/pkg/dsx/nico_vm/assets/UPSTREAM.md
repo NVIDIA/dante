@@ -59,7 +59,7 @@ The adapter, its lock update and the Containerfile were
 imported from NVIDIA's vmctl-library (`library/bmc/adapter` and
 `library/bmc/bmc-mock`); the adapted copies here are DANTE source files licensed
 under Apache-2.0. `vmctl-bmc-runtime.patch` was removed, and the default
-source moved to commit `d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c`. `hpe-warm-reset.patch`
+source moved to commit `25655bd505236315190b5019dae3f826048e2042`. `hpe-warm-reset.patch`
 was replaced by the adapter's opt-in `--hpe-ilo5-legacy-graceful-restart`,
 which `nico-local/bmc/run-bmc.sh` enables by default.
 

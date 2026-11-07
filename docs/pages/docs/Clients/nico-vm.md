@@ -253,7 +253,7 @@ selects the Redfish port and firmware versions through environment values.
 Both profiles use `assets/nico-local/build-bmc-mock.sh` and one pinned
 source. The default repository is
 `https://github.com/dsx-ai-factory/infra-controller.git`, commit
-`d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c`. The BMC source is independent of
+`25655bd505236315190b5019dae3f826048e2042`. The BMC source is independent of
 the NICo control-plane source. The build copies the source into an isolated
 workspace, adds the adapter from
 `bmc-mock/adapter` as `crates/vm-bmc-mock` with its `Cargo.lock.patch`, and
@@ -301,7 +301,7 @@ tasks:
   deploy-nico:
     prepare-nico-dpf:
       bmc:
-        revision: "d9c1c82f70a8c0829cb7fb1567676dba9d3dca4c"
+        revision: "25655bd505236315190b5019dae3f826048e2042"
 ```
 
 To build local simulator changes in the non-DPF profile:
