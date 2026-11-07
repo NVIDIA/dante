@@ -100,14 +100,18 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 	}
 }
 
-func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
+func TestNicoDPFExampleDeploysOnAFreshHost(t *testing.T) {
 	conf, err := LoadWorkflowConfig(filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx", "dante-nico-dpf.yaml"))
 	assert.NilError(t, err)
 	assert.Equal(t, conf.Global.BlockOnExit, "always")
 	assert.Assert(t, *conf.Global.Visualizer.Enabled)
 	deploy := conf.Tasks.DeployNico
 	destroy := conf.Tasks.DestroyNico
-	assert.Assert(t, !*deploy.DeployNicoMicrok8s.InstallIfMissing)
+	// A fresh host needs no preinstalled cluster: MicroK8s is installed when
+	// absent, and NICo's prerequisites install DPF (NICO_SKIP_DPF is unset).
+	assert.Assert(t, *deploy.DeployNicoMicrok8s.InstallIfMissing)
+	_, skipDPF := deploy.DeployNicoPrerequisites.Environment["NICO_SKIP_DPF"]
+	assert.Assert(t, !skipDPF, "the DPF example must let deploy-nico-prerequisites install DPF")
 	assert.Assert(t, *deploy.CheckoutNicoSource.Skip, "the DPF example uses an existing NICo checkout")
 	assert.Assert(t, *deploy.BuildNicoImages.DPF.Enabled)
 	assert.Assert(t, *deploy.PrepareNicoLabConfig.DPF.Enabled)
@@ -121,7 +125,7 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	assert.Equal(t, deploy.InstallNicoVmPrereqs.RemoteVMBinaryPath, "")
 	assert.Equal(t, deploy.InstallNicoVmPrereqs.RemoteVMSourcePath, "")
 
-	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["deploy-nico-dpf"]), []string{"deploy-dpf", "deploy-nico"})
+	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["deploy-nico-dpf"]), []string{"deploy-nico"})
 	assert.DeepEqual(t, workflowTaskNames(conf.Workflows["destroy-nico-dpf"]), []string{"destroy-nico"})
 	// With the DPF and VM lifecycles selected, deploy-nico runs
 	// install-nico-vm-prereqs and prepare-nico-dpf before
