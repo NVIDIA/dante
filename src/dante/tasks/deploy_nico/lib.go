@@ -104,6 +104,14 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	if enabled(conf.RecreateHosts) && !enabled(conf.VMLifecycle) {
 		return nil, fmt.Errorf("%s recreate_hosts requires vm_lifecycle: true", TaskName)
 	}
+	// deploy-nico-vms deploys either the DPF modeled topology, whose hosts
+	// recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo
+	// for recreated hosts to re-enter. No supported configuration can run host
+	// recreation, so reject it here, before any deployment work, instead of
+	// failing after deploy-nico-vms has completed.
+	if enabled(conf.RecreateHosts) {
+		return nil, fmt.Errorf("%s recreate_hosts is not supported: deploy-nico-vms deploys the DPF topology, which recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo for recreated hosts to re-enter; remove recreate_hosts or set it to false", TaskName)
+	}
 	if err := validateHardwareOnly(conf); err != nil {
 		return nil, err
 	}

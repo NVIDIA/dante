@@ -62,7 +62,7 @@ type Config struct {
 	DPFLifecycle           DPFLifecycleConfig           `yaml:"dpf_lifecycle" helptext:"Selects the DPF stages (prepare-nico-dpf, with install-nico-vm-prereqs moved ahead of it when vm_lifecycle is enabled)"`
 	SimulatorSiteLifecycle SimulatorSiteLifecycleConfig `yaml:"simulator_site_lifecycle" helptext:"Selects build-nico-simulator-images (after build-nico-images) and register-nico-simulator-site plus import-nico-expected-inventory (after the NICo releases)"`
 	VMLifecycle            *bool                        `yaml:"vm_lifecycle" default:"true" helptext:"Run install-nico-vm-prereqs, deploy-nico-vms, and exercise-nico-machine-flow"`
-	RecreateHosts          *bool                        `yaml:"recreate_hosts" default:"false" helptext:"Run recreate-nico-hosts after deploy-nico-vms; requires vm_lifecycle and uses the deploy-nico-vms configuration"`
+	RecreateHosts          *bool                        `yaml:"recreate_hosts" default:"false" helptext:"Not supported: must be false. deploy-nico-vms requires the DPF topology and recreate-nico-hosts cannot recreate DPF-managed hosts, so initialization rejects true before any deployment work"`
 	HardwareValidation     *bool                        `yaml:"hardware_validation" default:"false" helptext:"Run validate-nico-hardware after the VM lifecycle stages"`
 
 	CheckoutNicoSource          checkout_nico_source.Config           `yaml:"checkout-nico-source" helptext:"Configuration for the checkout-nico-source stage. Clones or updates a pinned unified NICo source checkout"`
