@@ -141,81 +141,7 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	packageMarker := packageOwnershipMarker(workingDirectory)
-	installScript := fmt.Sprintf(`
-working_directory=%s
-runtime_uid=%s
-package_marker=%s
-sudo_cmd() {
-  if [ -n "${SUDO_PASSWORD:-}" ]; then
-    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
-  else
-    sudo -n -- "$@"
-  fi
-}
-[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
-case "$(uname -m)" in
-  x86_64|amd64|aarch64|arm64) ;;
-  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
-esac
-[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
-command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
-. /etc/os-release
-case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
-install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
-dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
-dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-external_hashicorp_source=false
-for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-  [ -f "${source_file}" ] || continue
-  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
-  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
-    external_hashicorp_source=true
-    break
-  fi
-done
-sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
-sudo_cmd apt-get update
-%s
-if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
-  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
-    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
-    exit 1
-  }
-else
-  temporary_marker="${package_marker}.tmp.$$"
-  trap 'rm -f -- "${temporary_marker}"' EXIT
-  : >"${temporary_marker}"
-  for package_name in %s; do
-    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
-      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
-    fi
-  done
-  chmod 0600 "${temporary_marker}"
-  mv -f -- "${temporary_marker}" "${package_marker}"
-  trap - EXIT
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
-%s
-if [ "${external_hashicorp_source}" != true ]; then
-  key_file="$(mktemp)"
-  repository_file="$(mktemp)"
-  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
-  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
-  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
-  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
-  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
-  architecture="$(dpkg --print-architecture)"
-  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
-  printf '%%s\n' "${repository}" >"${repository_file}"
-  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
-  sudo_cmd apt-get update
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
-printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
+	installScript := hostPackagesRemoteScript(workingDirectory, uidExpression)
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
@@ -1237,6 +1163,115 @@ node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-heade
 [ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
 `, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
+}
+
+// hostPackagesRemoteScript installs the VM host's apt packages, vm's pinned
+// passt release, and packer. vm host setup runs later with --skip-deps, so this
+// script must supply every dependency vm doctor requires.
+func hostPackagesRemoteScript(workingDirectory, uidExpression string) string {
+	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	packageMarker := packageOwnershipMarker(workingDirectory)
+	return fmt.Sprintf(`
+working_directory=%s
+runtime_uid=%s
+package_marker=%s
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
+case "$(uname -m)" in
+  x86_64|amd64|aarch64|arm64) ;;
+  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
+esac
+[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
+command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
+. /etc/os-release
+case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
+install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
+dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
+dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
+external_hashicorp_source=false
+for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "${source_file}" ] || continue
+  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
+  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
+    external_hashicorp_source=true
+    break
+  fi
+done
+sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
+sudo_cmd apt-get update
+%s
+if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
+  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
+    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
+    exit 1
+  }
+else
+  temporary_marker="${package_marker}.tmp.$$"
+  trap 'rm -f -- "${temporary_marker}"' EXIT
+  : >"${temporary_marker}"
+  for package_name in %s; do
+    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
+      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
+    fi
+  done
+  chmod 0600 "${temporary_marker}"
+  mv -f -- "${temporary_marker}" "${package_marker}"
+  trap - EXIT
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
+%s
+%sif [ "${external_hashicorp_source}" != true ]; then
+  key_file="$(mktemp)"
+  repository_file="$(mktemp)"
+  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
+  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
+  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
+  architecture="$(dpkg --print-architecture)"
+  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
+  printf '%%s\n' "${repository}" >"${repository_file}"
+  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
+  sudo_cmd apt-get update
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
+printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true), installPasstRemoteScript())
+}
+
+// vm doctor requires passt at the path of vm's pinned source release
+// (src/vm/internal/clients/passt). vm's own installer runs only without
+// --skip-deps, so build the same release here; tests keep the pins in sync.
+const (
+	passtVersion      = "2026_01_20.386b5f5"
+	passtExecutable   = "/usr/local/lib/vm/passt/" + passtVersion + "/passt"
+	passtSourceURL    = "https://archive.ubuntu.com/ubuntu/pool/universe/p/passt/passt_0.0~git20260120.386b5f5.orig.tar.xz"
+	passtSourceSHA256 = "cc0a86b0ac28e1e5b2a4243bcf7fa84b14dd91c7dc883a78896060111e12d105"
+)
+
+// installPasstRemoteScript reuses an installed executable, like vm's installer.
+func installPasstRemoteScript() string {
+	return fmt.Sprintf(`passt_executable=%s
+if [ ! -x "${passt_executable}" ]; then
+  passt_build="$(mktemp -d)"
+  trap 'rm -rf -- "${passt_build}"' EXIT
+  curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 --output "${passt_build}/source.tar.xz" %s
+  printf '%%s  %%s\n' %s "${passt_build}/source.tar.xz" | sha256sum --check --quiet -
+  mkdir "${passt_build}/source"
+  tar -xJf "${passt_build}/source.tar.xz" --strip-components=1 -C "${passt_build}/source"
+  make -C "${passt_build}/source" VERSION=%s passt
+  sudo_cmd install -D -m 0755 "${passt_build}/source/passt" "${passt_executable}"
+  rm -rf -- "${passt_build}"
+  trap - EXIT
+fi
+`, shellQuote(passtExecutable), shellQuote(passtSourceURL), shellQuote(passtSourceSHA256), shellQuote(passtVersion))
 }
 
 // Select from the refreshed apt metadata before recording package ownership.
