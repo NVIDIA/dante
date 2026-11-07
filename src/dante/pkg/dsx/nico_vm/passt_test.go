@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico_vm
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const vendoredVMSource = "../../../../vm"
+
+func readVendoredVMFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(vendoredVMSource, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func submatch(t *testing.T, pattern, text, name string) string {
+	t.Helper()
+	match := regexp.MustCompile(pattern).FindStringSubmatch(text)
+	if match == nil {
+		t.Fatalf("%s: pattern %q not found", name, pattern)
+	}
+	return match[1]
+}
+
+// vm doctor fails unless passt is at vm's pinned release path; DANTE runs
+// vm host setup with --skip-deps, so DANTE must install that same release.
+func TestPasstPinMatchesVendoredVMRequirement(t *testing.T) {
+	hostcheck := readVendoredVMFile(t, "internal/hostcheck/live.go")
+	if !strings.Contains(hostcheck, `{Name: "passt", Executable: passt.Executable, Required: true}`) {
+		t.Fatal("vendored vm no longer requires passt at passt.Executable; update installPasstRemoteScript")
+	}
+	installer := readVendoredVMFile(t, "internal/clients/passt/install.go")
+	version := submatch(t, `const Version = "([^"]+)"`, installer, "passt install.go")
+	prefix := submatch(t, `const Executable = "([^"]+)" \+ Version \+ "/passt"`, installer, "passt install.go")
+	script := readVendoredVMFile(t, "internal/clients/passt/install.sh")
+	url := submatch(t, `(?m)^\s*(https://\S+\.tar\.xz)\s*$`, script, "passt install.sh")
+	sha := submatch(t, `(?m)^expected=([0-9a-f]{64})$`, script, "passt install.sh")
+	if passtVersion != version || passtExecutable != prefix+version+"/passt" || passtSourceURL != url || passtSourceSHA256 != sha {
+		t.Fatalf("DANTE passt pin (%s, %s, %s, %s) differs from vendored vm (%s, %s, %s, %s)",
+			passtVersion, passtExecutable, passtSourceURL, passtSourceSHA256, version, prefix+version+"/passt", url, sha)
+	}
+}
+
+func TestHostPackagesRemoteScriptInstallsPasstForVMDoctor(t *testing.T) {
+	script := hostPackagesRemoteScript("/home/devtech1/nico/vm", "1001")
+	runtimeInstall := strings.Index(script, "apt-get install -y "+strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}"))
+	passt := strings.Index(script, installPasstRemoteScript())
+	uid := strings.Index(script, "DANTE_NICO_VM_UID=")
+	if runtimeInstall < 0 || passt < runtimeInstall || uid < passt {
+		t.Fatalf("host package script must build passt after installing its build packages (apt=%d passt=%d uid=%d)", runtimeInstall, passt, uid)
+	}
+	for _, required := range []string{"build-essential", "curl", "xz-utils"} {
+		if !strings.Contains(shellJoin(runtimePackages), required) {
+			t.Fatalf("runtime packages must include %s to build passt", required)
+		}
+	}
+}
+
+func TestInstallPasstRemoteScriptInstallsPinnedRelease(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "calls")
+	stubs := `set -euo pipefail
+log=` + shellQuote(log) + `
+curl() { printf 'curl %s\n' "${*: -1}" >>"$log"; touch "${@: -2:1}"; }
+sha256sum() { printf 'sha256sum %s\n' "$(cat)" >>"$log"; }
+tar() { :; }
+make() { printf 'make %s\n' "$3" >>"$log"; touch "$2/passt"; }
+sudo_cmd() { printf 'sudo %s\n' "$*" >>"$log"; }
+`
+	if output, err := exec.Command("bash", "-c", stubs+installPasstRemoteScript()).CombinedOutput(); err != nil {
+		t.Fatalf("passt install script: %v\n%s", err, output)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := string(data)
+	for _, want := range []string{
+		"curl " + passtSourceURL + "\n",
+		"sha256sum " + passtSourceSHA256 + "  ",
+		"make VERSION=" + passtVersion + "\n",
+		"/source/passt " + passtExecutable + "\n",
+		"sudo install -D -m 0755 ",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls missing %q:\n%s", want, calls)
+		}
+	}
+}

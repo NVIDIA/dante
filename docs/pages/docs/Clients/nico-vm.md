@@ -16,7 +16,7 @@ The client owns lifecycle operations plus one-shot Machine-flow phases:
 
 | Operation | Behavior |
 | --- | --- |
-| `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`, including a real rootless user/network namespace policy probe. |
+| `Install` | Installs x86 and ARM VM/PXE build dependencies and builds the `vm` runtime's pinned `passt` release at the path `vm doctor` requires (reusing an installed executable), stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`, including a real rootless user/network namespace policy probe. |
 | `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, and reuses input-matched VM images or builds missing/stale images. It starts a bootstrap topology, exports `M+2` networks, snapshots and reconciles the test-only NICo site settings, disables Site Explorer Machine creation, attaches NICo, publishes the live `site-root` certificate through NICo PXE, and only then starts the directly injected DPUs and their BMCs from the complete `4M`-VM manifest. |
 | `WaitForDPUDiscovery` | Waits only for selected DPU guests to obtain their DHCP-created NICo Machine-interface IDs, returning no certificate material. |
 | `Verify` | Checks complete VM, network, Multus, BMC, PXE, and NICo readiness after the task has made any required direct Forge discovery calls, including NICo-issued agent certificates for the first `N` groups. |
