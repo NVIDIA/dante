@@ -91,7 +91,7 @@ These top-level keys are what most operators change. All are optional.
 | `dpf_lifecycle.enabled` | boolean | `false` | Run `prepare-nico-dpf` before `deploy-nico-prerequisites`. When `vm_lifecycle` is also enabled, `install-nico-vm-prereqs` is moved ahead of `prepare-nico-dpf`, because DPF preparation consumes its result. |
 | `simulator_site_lifecycle.enabled` | boolean | `false` | Run `build-nico-simulator-images` after `build-nico-images`, and `register-nico-simulator-site` plus `import-nico-expected-inventory` after the NICo releases. |
 | `vm_lifecycle` | boolean | `true` | Run `install-nico-vm-prereqs`, `deploy-nico-vms`, and `exercise-nico-machine-flow`. Set `false` when the host cannot provide `/dev/kvm` and `/dev/vhost-vsock`; the managed-host VM fleet is then not validated. |
-| `recreate_hosts` | boolean | `false` | Run `recreate-nico-hosts` after `deploy-nico-vms`. Requires `vm_lifecycle: true` (task initialization fails otherwise) and reuses the `deploy-nico-vms` block for the VM topology. |
+| `recreate_hosts` | boolean | `false` | Not supported; must be `false`. `deploy-nico-vms` requires the DPF topology and `recreate-nico-hosts` cannot recreate DPF-managed hosts, so task initialization rejects `true` before any deployment work. |
 | `hardware_validation` | boolean | `false` | Run `validate-nico-hardware` after the VM lifecycle stages. |
 | `build-nico-vm-images.enabled` | boolean | `false` | Build native VM disks after VM prerequisites; requires DPF and VM lifecycles. |
 | `build-nico-vm-runtime.enabled` | boolean | `false` | Build VM runtime artifacts after VM disks and before DPF preparation. |
@@ -147,8 +147,7 @@ always-run stages then execute and the task returns every error.
 14. Simulator site — only with `simulator_site_lifecycle.enabled`:
     `register-nico-simulator-site`, then `import-nico-expected-inventory`
 15. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
-    (unless it already ran in step 10), `deploy-nico-vms`,
-    `recreate-nico-hosts` (only with `recreate_hosts`), then
+    (unless it already ran in step 10), `deploy-nico-vms`, then
     `exercise-nico-machine-flow`
 16. `validate-nico-hardware` — only with `hardware_validation`
 
@@ -1074,7 +1073,10 @@ a failed fresh VM launch.
 
 #### `recreate-nico-hosts`
 
-Runs only with `recreate_hosts: true`. Recreates the selected managed-host
+Not available in the supported deployment mode: it does not support the DPF
+modeled topology that `deploy-nico-vms` requires, and `deploy-nico` rejects
+`recreate_hosts: true` during initialization. The stage and its settings are
+kept for a later DPF implementation. It recreates the selected managed-host
 guests from the current `deploy-nico-vms` inputs after a recreate-class change
 such as `deploy-nico-vms.nested_virtualization`. DPUs, BMCs, networks, and
 NICo attachments stay up; the hosts re-enter NICo through PXE and the deploy

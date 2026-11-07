@@ -129,6 +129,22 @@ func TestInitTaskRejectsHardwareOnlyWithStagesThatNeedNICo(t *testing.T) {
 	assert.NilError(t, err)
 }
 
+// recreate_hosts has no supported deployment path: deploy-nico-vms requires
+// DPF and recreate-nico-hosts rejects it. Initialization must fail before any
+// stage runs rather than after deploy-nico-vms has completed.
+func TestInitTaskRejectsRecreateHostsWithDPFTopology(t *testing.T) {
+	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true), RecreateHosts: boolPtr(true)}
+	conf.DeployNicoVms.DPF.Enabled = boolPtr(true)
+	conf.ExerciseNicoMachineFlow.Skip = boolPtr(true)
+	task, err := InitTask(workflowConfig(conf, nil))
+	assert.ErrorContains(t, err, "recreate_hosts is not supported")
+	assert.Assert(t, task == nil)
+
+	conf.RecreateHosts = boolPtr(false)
+	_, err = InitTask(workflowConfig(conf, nil))
+	assert.NilError(t, err)
+}
+
 func skippedDeployConfig() types.Config {
 	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false)}
 	conf.SimulatorSiteLifecycle.Enabled = boolPtr(true)
