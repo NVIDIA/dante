@@ -4,7 +4,7 @@
 # Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
 # Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
 # Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
-# ARM64 modeled-DPF host: build native services; prepare-nico-dpf builds firmware.
+# ARM64 modeled-DPF host: build native services; deploy-nico builds the VM artifacts.
 # On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
 # Replace the host, username, paths, and immutable image tag before running.
 # The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
