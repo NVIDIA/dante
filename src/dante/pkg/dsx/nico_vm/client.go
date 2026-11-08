@@ -28,6 +28,8 @@ var runtimePackages = []string{
 	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
 	"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv",
 	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
+	// clang and lld-link build the RShim EFI loader (devices/rshim/bootmedia/loader/build.sh).
+	"clang", "lld",
 }
 
 var retainedRuntimePackages = map[string]struct{}{
