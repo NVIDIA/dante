@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -93,6 +94,41 @@ sudo_cmd() { printf 'sudo %s\n' "$*" >>"$log"; }
 	} {
 		if !strings.Contains(calls, want) {
 			t.Fatalf("calls missing %q:\n%s", want, calls)
+		}
+	}
+}
+
+// rshimLoaderToolPackages maps each tool the RShim EFI loader build checks for
+// to the Ubuntu package that provides it on PATH.
+var rshimLoaderToolPackages = map[string]string{
+	"clang":    "clang",
+	"lld-link": "lld",
+}
+
+// VM image builds compile the RShim EFI loader on the VM host, and vm host
+// setup runs with --skip-deps, so DANTE's package list must provide its tools.
+func TestRuntimePackagesProvideRShimLoaderBuildTools(t *testing.T) {
+	const loader = "devices/rshim/bootmedia/loader/build.sh"
+	for _, path := range []string{
+		filepath.Join(vendoredVMSource, loader),
+		filepath.Join("assets/reference", loader),
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools := strings.Fields(submatch(t, `(?m)^for tool in ([^;]+); do$`, string(data), path))
+		if len(tools) == 0 {
+			t.Fatalf("%s: no required tools found", path)
+		}
+		for _, tool := range tools {
+			pkg, known := rshimLoaderToolPackages[tool]
+			if !known {
+				t.Fatalf("%s requires %s; add its package to runtimePackages and rshimLoaderToolPackages", path, tool)
+			}
+			if !slices.Contains(runtimePackages, pkg) {
+				t.Fatalf("%s requires %s, but runtimePackages lacks %s", path, tool, pkg)
+			}
 		}
 	}
 }
