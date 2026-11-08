@@ -36,6 +36,7 @@ containers first; it does not build the NICo application service stack.
 | `scout_binary_path` | required | ARM64 Scout extracted from the matching published build-artifacts container. |
 | `registry` | required | Existing local HTTP registry/repository prefix for pulled BMC staging. |
 | `image_tag` | required | Pinned NICo image revision. |
+| `chart_version` | `1.0.0` | DPF service chart version recorded with the artifacts. `prepare-nico-dpf` binds only to artifacts recorded with its `dpf.chart_version`, so use the same value. |
 | `image_registry` | global registry | Published BMC container source (NVCR by default). |
 | `accelerator` | `auto` | Probe KVM by creating an empty VM; fall back to TCG software emulation when unavailable. Set `kvm` to require hardware acceleration or `tcg` to avoid KVM. |
 | `image_builder` | `packer` | `packer` provisions booted guests over SSH. `native` provisions the reviewed host-architecture disk recipes in a matching privileged container without emulating package installation or compilation. |

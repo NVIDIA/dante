@@ -72,6 +72,21 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertNotIn("NICO_SKIP_DPF", dn["deploy-nico-prerequisites"]["environment"])
                         self.assertEqual(dn["prepare-nico-dpf"]["dpf"]["registry"], "nico-test.invalid:5000/nico")
                         self.assertEqual(dn["prepare-nico-dpf"]["working_directory"], "/home/tester/nico/vm")
+                        # A fresh host has no VM artifacts: deploy-nico builds them on
+                        # the target, with the settings prepare-nico-dpf binds to.
+                        images, runtime = dn["build-nico-vm-images"], dn["build-nico-vm-runtime"]
+                        prepare = dn["prepare-nico-dpf"]
+                        for stage in (images, runtime):
+                            self.assertTrue(stage["enabled"])
+                            self.assertFalse(stage["local"])
+                            self.assertEqual(stage["working_directory"], prepare["working_directory"])
+                        self.assertEqual(images["vm_binary_path"], "/home/tester/nico/vm/bin/vm")
+                        self.assertEqual(images["source_path"], dn["configure-nico"]["source_path"])
+                        for key in ("registry", "image_tag", "chart_version", "scout_binary_path"):
+                            self.assertEqual(images[key], prepare["dpf"][key], key)
+                        self.assertEqual(images["image_tag"], "a" * 40)
+                        self.assertEqual(images["scout_binary_path"], dn["build-nico-images"]["source_path"]
+                                         + "/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout")
                         for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
                                       "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
                             self.assertTrue(dn[stage]["dpf"]["enabled"], stage)
@@ -165,6 +180,15 @@ class DPFWorkspaceTest(unittest.TestCase):
              "install_if_missing: true"),
             (dpf.replace("        NICO_SKIP_RMS: 'true'\n", "        NICO_SKIP_DPF: \"true\"\n        NICO_SKIP_RMS: 'true'\n", 1),
              "NICO_SKIP_DPF must be unset"),
+            # prepare-nico-dpf fails on a fresh host unless deploy-nico builds
+            # the VM artifacts it binds to.
+            (dpf.replace("    build-nico-vm-images:\n      enabled: true\n", "    build-nico-vm-images:\n      enabled: false\n", 1),
+             "build-nico-vm-images.enabled: true"),
+            (dpf.replace("    build-nico-vm-runtime:\n      enabled: true\n", "    build-nico-vm-runtime:\n      enabled: false\n", 1),
+             "build-nico-vm-runtime.enabled: true"),
+            (dpf.replace("      image_tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA\n      chart_version: 0.1.0\n",
+                         "      image_tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA\n      chart_version: 1.0.0\n", 1),
+             "build-nico-vm-images.chart_version: 0.1.0"),
         ):
             with self.subTest(message=message):
                 self.assertNotEqual(edited, dpf)

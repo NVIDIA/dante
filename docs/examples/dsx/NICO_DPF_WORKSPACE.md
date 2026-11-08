@@ -21,8 +21,10 @@ Each workflow runs the single
 [`deploy-nico`](../../pages/docs/Tasks/deploy-nico.md) or
 [`destroy-nico`](../../pages/docs/Tasks/destroy-nico.md) task with
 `dpf_lifecycle.enabled: true`. Deploy prepares the NICo checkout, builds
-service images and charts, installs or reuses MicroK8s, and runs the `prepare-nico-dpf`
-stage to prepare the modeled hardware before Core starts. Its
+service images and charts, installs or reuses MicroK8s, builds the modeled VM
+artifacts on the target (`build-nico-vm-images`, then `build-nico-vm-runtime`),
+and runs the `prepare-nico-dpf` stage to prepare the modeled hardware before
+Core starts. Its
 `deploy-nico-vms` stage completes DPF lab configuration and the BFB readiness
 gate, and its `exercise-nico-machine-flow` stage registers three DPF Expected
 Machines, waits for controller-driven provisioning, and verifies the
@@ -81,8 +83,12 @@ The key stays on the workstation and is mounted read-only into DANTE.
 
 ARM64 DPF uses the native service target for both registry cache hits and
 source builds, including source revisions without
-`images-machine-validation-arm`. `prepare-nico-dpf` builds its modeled
-firmware. The DPF lifecycle verifies OperationalReady, Expected Machine
+`images-machine-validation-arm`. `build-nico-vm-images` and
+`build-nico-vm-runtime` build the modeled VM disks, firmware, and runtime
+helpers in the `install-nico-vm-prereqs` working directory, and
+`prepare-nico-dpf` binds to them. Keep the build stages' `working_directory`,
+`registry`, `image_tag`, `chart_version`, and `scout_binary_path` equal to
+`prepare-nico-dpf`'s; the generator rejects a template where they differ. The DPF lifecycle verifies OperationalReady, Expected Machine
 associations, and MachineReady; the separate machine-validation artifact is
 used by the non-DPF lifecycle.
 
@@ -218,8 +224,10 @@ The DPF profile installs everything it needs on a fresh host. The
 `deploy-nico-microk8s` stage installs MicroK8s from the configured snap channel
 when it is absent (`install_if_missing: true`), and `deploy-nico-prerequisites`
 installs the DPF operator and its controllers, because the profile leaves
-`NICO_SKIP_DPF` unset. Simulation-specific DPU OS and RShim adaptations remain
-in the VM deployment layer.
+`NICO_SKIP_DPF` unset. `deploy-nico` builds the modeled VM artifacts on the
+target before `prepare-nico-dpf`, so no prebuilt VM workspace or bundle is
+needed. Simulation-specific DPU OS and RShim adaptations remain in the VM
+deployment layer.
 
 To install DPF yourself instead, for example on an existing cluster that
 already runs DPF, add the standalone
