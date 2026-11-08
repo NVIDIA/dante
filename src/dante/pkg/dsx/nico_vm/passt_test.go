@@ -132,3 +132,22 @@ func TestRuntimePackagesProvideRShimLoaderBuildTools(t *testing.T) {
 		}
 	}
 }
+
+// VM image builds compile native devices, which the vendored vm builds only
+// with Go at least godevice's minimum: its managed toolchain or a new enough
+// go on PATH. vm host setup runs with --skip-deps, so DANTE must request the
+// managed toolchain with --device-builds.
+func TestHostSetupRequestsVendoredVMDeviceBuildToolchain(t *testing.T) {
+	commands := readVendoredVMFile(t, "internal/cli/command_tree.go")
+	if !strings.Contains(commands, `boolOption("device-builds",`) {
+		t.Fatal("vendored vm no longer offers host setup --device-builds; update configureHostPolicyRemoteScript")
+	}
+	setup := readVendoredVMFile(t, "internal/host/setup.go")
+	if !regexp.MustCompile(`(?s)if options\.DeviceBuilds \{\s*if !options\.SkipDeps \{.*?\}\s*install := m\.InstallGo`).MatchString(setup) {
+		t.Fatal("vendored vm no longer installs its Go toolchain with --device-builds --skip-deps; update configureHostPolicyRemoteScript")
+	}
+	script := configureHostPolicyRemoteScript("/home/devtech1/nico/vm/bin/vm", 1001)
+	if !strings.Contains(script, "setup_options+=(--device-builds)") || !strings.Contains(script, `host setup "${setup_options[@]}" --skip-deps`) {
+		t.Fatal("host setup must request --device-builds when vm supports it")
+	}
+}

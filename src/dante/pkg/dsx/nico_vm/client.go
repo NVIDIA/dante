@@ -357,7 +357,13 @@ if host_setup_help="$("${vm_binary}" host setup --help 2>/dev/null)" &&
   # Root can read the user's private Docker keychain; pass only its path across
   # sudo so registry authentication and the selected project cache survive.
   state_directory="$(dirname "$(dirname "${vm_binary}")")/state"
-  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
+  setup_options=(--apply --development --native-devices)
+  # VM image builds compile native devices, which need vm's managed Go
+  # toolchain; --skip-deps leaves it out unless --device-builds asks for it.
+  if printf '%%s\n' "${host_setup_help}" | grep -q -- '--device-builds'; then
+    setup_options+=(--device-builds)
+  fi
+  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup "${setup_options[@]}" --skip-deps --user-id "${runtime_uid}"
   # This profile was installed above for this executable. vm-dev now owns its
   # attachment; remove the competing compatibility profile before daemon setup.
   sudo_cmd apparmor_parser -R "${profile_path}"

@@ -1755,11 +1755,13 @@ func TestDeployDryRunScalesAndPartitionsManagedHosts(t *testing.T) {
 
 func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		supported bool
-		status    int
+		name         string
+		supported    bool
+		deviceBuilds bool
+		status       int
 	}{
-		{"legacy", false, 0}, {"native", true, 0}, {"failed-native", true, 42},
+		{"legacy", false, false, 0}, {"native", true, false, 0}, {"failed-native", true, false, 42},
+		{"device-builds", true, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1767,6 +1769,9 @@ func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
 			help := "exit 1"
 			if tc.supported {
 				help = "echo --native-devices"
+			}
+			if tc.deviceBuilds {
+				help = "echo --native-devices --device-builds"
 			}
 			if err := os.WriteFile(vm, []byte("#!/bin/sh\n"+help+"\n"), 0700); err != nil {
 				t.Fatal(err)
@@ -1793,7 +1798,11 @@ sudo_cmd() {
 			}
 			want := ""
 			if tc.supported {
-				want = "env DOCKER_CONFIG=/fixture/docker-auth " + vm + " --state-dir " + filepath.Join(filepath.Dir(root), "state") + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
+				options := "--apply --development --native-devices"
+				if tc.deviceBuilds {
+					options += " --device-builds"
+				}
+				want = "env DOCKER_CONFIG=/fixture/docker-auth " + vm + " --state-dir " + filepath.Join(filepath.Dir(root), "state") + " host setup " + options + " --skip-deps --user-id 1000\n"
 				if tc.status == 0 {
 					want += "apparmor_parser -R /fixture/compatibility-profile\nrm -- /fixture/compatibility-profile\n"
 				}
