@@ -4,7 +4,7 @@
 # Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
 # Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
 # Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
-# ARM64 modeled-DPF host: build native services; prepare-nico-dpf builds firmware.
+# ARM64 modeled-DPF host: build native services; deploy-nico builds the VM artifacts.
 # On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
 # Replace the host, username, paths, and immutable image tag before running.
 # The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
@@ -174,12 +174,31 @@ tasks:
     install-nico-vm-prereqs:
       working_directory: /home/username1/nico/vm
       runtime_user_id: 0
+    # prepare-nico-dpf consumes the VM artifacts these two stages build on the
+    # target, in the workspace install-nico-vm-prereqs prepared. It binds only
+    # to artifacts built with its own working directory, registry, image tag,
+    # chart version, and Scout binary, so those values match prepare-nico-dpf.
+    build-nico-vm-images:
+      enabled: true
+      local: false
+      working_directory: /home/username1/nico/vm
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      vm_binary_path: /home/username1/nico/vm/bin/vm
+      scout_binary_path: /home/username1/nico/infra-controller-fork/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
+      registry: nico-host-1:5000/nico
+      image_tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      chart_version: 0.1.0
+    build-nico-vm-runtime:
+      enabled: true
+      local: false
+      working_directory: /home/username1/nico/vm
     prepare-nico-dpf:
       dpf:
         enabled: true
         registry: nico-host-1:5000/nico
         image_tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
         chart_version: 0.1.0
+        scout_binary_path: /home/username1/nico/infra-controller-fork/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
         pod_cidr: 10.1.0.0/16
       working_directory: /home/username1/nico/vm
       source_path: /home/username1/nico/infra-controller-fork-dante-lab

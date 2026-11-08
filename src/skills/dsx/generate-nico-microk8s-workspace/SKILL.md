@@ -450,7 +450,11 @@ stage's own `dpf.enabled` settings. The generator places `deploy-nico` in the de
 `destroy-nico` in the destroy file, and both in the combined file. The profile
 installs MicroK8s when absent (`install_if_missing: true`) and leaves
 `NICO_SKIP_DPF` unset, so NICo's prerequisite stage installs the DPF operator
-and its controllers on a fresh host. The standalone `deploy-dpf` task is not
+and its controllers on a fresh host. `deploy-nico` also enables
+`build-nico-vm-images` and `build-nico-vm-runtime`, which build the modeled VM
+artifacts on the target before `prepare-nico-dpf` binds to them; their
+working directory, registry, image tag, chart version, and Scout path must
+match `prepare-nico-dpf`'s. The standalone `deploy-dpf` task is not
 selected. The generator changes only:
 
 - `checkout-nico-source`, which the template skips, is replaced by the normal

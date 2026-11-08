@@ -686,6 +686,26 @@ def validate_dpf_template(source: str) -> None:
     expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "true")
     expect((DEPLOY_TASK, "exercise-nico-machine-flow", "register_only"), "false")
     expect((DEPLOY_TASK, "deploy-nico-vms", "machines"), str(DPF_MACHINE_COUNT))
+    # prepare-nico-dpf needs VM artifacts that only these stages build on a
+    # fresh host, and binds only to artifacts built with its own settings.
+    for stage in ("build-nico-vm-images", "build-nico-vm-runtime"):
+        expect((DEPLOY_TASK, stage, "enabled"), "true")
+        expect((DEPLOY_TASK, stage, "local"), "false")
+    prepare = ("tasks", DEPLOY_TASK, "prepare-nico-dpf")
+    for stage, key, prepare_keys in (
+        ("build-nico-vm-images", "working_directory", ("working_directory",)),
+        ("build-nico-vm-runtime", "working_directory", ("working_directory",)),
+        ("build-nico-vm-images", "registry", ("dpf", "registry")),
+        ("build-nico-vm-images", "image_tag", ("dpf", "image_tag")),
+        ("build-nico-vm-images", "chart_version", ("dpf", "chart_version")),
+        ("build-nico-vm-images", "scout_binary_path", ("dpf", "scout_binary_path")),
+    ):
+        try:
+            wanted = get_scalar(source, *prepare, *prepare_keys)
+        except KeyError:
+            problems.append(f"{DEPLOY_TASK}.prepare-nico-dpf.{'.'.join(prepare_keys)} must be set")
+            continue
+        expect((DEPLOY_TASK, stage, key), wanted)
     # The DPF lifecycle reuses the host's MicroK8s, registry, sources, images,
     # and VM runtime, so destroy-nico must leave all of them in place.
     for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):

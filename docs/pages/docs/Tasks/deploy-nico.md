@@ -634,7 +634,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.dpu_boot_diagnostics` | boolean | `false` | Enable stock-RShim initramfs serial root shell, verbose boot logs, block-event capture, libblkid debug logs, and udev syscall tracing. Passed to the orchestrated VM image build; separately built artifacts must match. Applies on fresh provisioning. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
-| `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result |
+| `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result. Must equal `build-nico-vm-images.chart_version`, which the VM artifacts record. |
 | `dpf.scout_binary_path` | string | — | Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output |
 | `dpf.pxe_artifact_base_image` | string | — | Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag |
 | `dpf.host_pxe_artifact_image` | string | — | Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag |
