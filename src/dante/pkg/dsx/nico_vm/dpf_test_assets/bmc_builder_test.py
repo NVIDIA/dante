@@ -203,7 +203,7 @@ elif "archive" in args:
 args=sys.argv[1:]
 if args[0]=="run":
  with open(os.environ["TEST_LOG"],"a") as f: f.write(json.dumps(args)+"\\n")
- if "--entrypoint" in args:
+ if "--connect" in args:
   command=args[args.index("--connect")+2]
   if command in os.environ.get("TEST_MEDIA_FAIL","").split(): sys.exit(1)
   if command=="domblklist": print("Type Device Target Source\\n"+os.environ.get("TEST_MEDIA",""),end="")
@@ -217,9 +217,9 @@ elif args[0]=="wait": print("0")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.log.unlink()
-        adapter = [args[args.index("--connect"):] for args in calls if "--entrypoint" in args]
+        adapter = [args[args.index("--connect"):] for args in calls if "--detach" not in args]
         for args in calls:
-            if "--entrypoint" in args:
+            if "--detach" not in args:
                 self.assertEqual(args[args.index("--entrypoint")+1], "/usr/local/libexec/vm-bmc-virsh")
                 self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
                 self.assertIn("--rm", args)
@@ -256,6 +256,16 @@ elif args[0]=="wait": print("0")
         self.assertEqual(result.returncode, 2)
         self.assertIn("invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART", result.stderr)
         self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
+    def test_guest_launcher_runs_the_adapter_entrypoint(self):
+        # An image without the adapter (a stale or upstream-only bmc-mock under
+        # the same tag) must fail to start, not serve without the VM extensions.
+        launcher, _ = self.guest_launcher()
+        _, _, args = self.run_launcher(launcher)
+        self.assertIn("--entrypoint", args)
+        entrypoint = args.index("--entrypoint")
+        self.assertEqual(args[entrypoint+1], "/usr/local/bin/vm-bmc-mock")
+        self.assertLess(entrypoint, args.index("nico/bmc:test"), "podman reads it before the image")
 
     def test_mirror_settings_pass_validated_build_arguments(self):
         result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),
