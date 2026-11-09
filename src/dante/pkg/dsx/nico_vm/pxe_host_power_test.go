@@ -21,8 +21,16 @@ func TestHostPXEPreservesControllerPowerAfterPreparingFabric(t *testing.T) {
 		"pxe-boot-hosts.sh":         string(script),
 		"uname":                     "#!/bin/sh\necho aarch64\n",
 		"configure-admin-fabric.sh": "#!/bin/sh\nprintf 'fabric %s\\n' \"$NICO_LOCAL_HOST_NUMBERS\" >> \"$TEST_LOG\"\n",
-		"jq":                        "#!/bin/sh\ncat >/dev/null\necho On\n",
-		"vm":                        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TEST_LOG\"\nprintf '{}\\n'\n",
+		// A Dell-profile BMC: the host system ID is read from the Systems collection.
+		"vm": "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TEST_LOG\"\nfor last; do :; done\ncase \"$last\" in\n" +
+			"  */redfish/v1/Systems) printf '{\"Members\":[{\"@odata.id\":\"/redfish/v1/Systems/System.Embedded.1\"}]}\\n' ;;\n" +
+			"  */redfish/v1/Systems/System.Embedded.1) printf '{\"PowerState\":\"On\"}\\n' ;;\n" +
+			"  */redfish/v1/Systems/System.Embedded.1/Actions/ComputerSystem.Reset) printf '{}\\n' ;;\n" +
+			"  */redfish/v1/Systems/*) echo \"unexpected system: $last\" >&2; exit 22 ;;\n" +
+			"  *) printf '{}\\n' ;;\nesac\n",
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("PXE helper requires jq")
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0755); err != nil {
@@ -55,6 +63,9 @@ func TestHostPXEPreservesControllerPowerAfterPreparingFabric(t *testing.T) {
 				}
 			}
 		}
+	}
+	if strings.Contains(string(commands), "/redfish/v1/Systems/1") {
+		t.Fatalf("PXE helper used a vendor-specific system ID instead of the discovered one:\n%s", commands)
 	}
 	if patches["nico-local-host-bmc-1"] != 2 || patches["nico-local-host-bmc-2"] != 2 || resets["nico-local-host-bmc-1"] != 0 || resets["nico-local-host-bmc-2"] != 1 {
 		t.Fatalf("PXE settings or reset ownership incorrect: patches=%v resets=%v\n%s", patches, resets, commands)

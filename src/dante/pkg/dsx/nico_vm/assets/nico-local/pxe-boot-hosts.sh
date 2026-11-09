@@ -25,20 +25,29 @@ for number in $HOST_NUMBERS; do
   esac
   machine="nico-local-host-$number"
   bmc="nico-local-host-bmc-$number"
-  "$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
+  # The host BMC's system ID depends on its hardware profile (Dell:
+  # System.Embedded.1, HPE: 1), so read it from the Systems collection.
+  system=$("$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
     curl --fail --silent --show-error --insecure \
       --user "$BMC_USERNAME:$BMC_PASSWORD" \
-      --header 'Content-Type: application/json' \
-      --request PATCH \
-      --data '{"Boot":{"BootSourceOverrideEnabled":"Disabled","BootSourceOverrideTarget":"None"}}' \
-      'https://127.0.0.1:8443/redfish/v1/Systems/1/settings' >/dev/null
-  "$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
-    curl --fail --silent --show-error --insecure \
-      --user "$BMC_USERNAME:$BMC_PASSWORD" \
-      --header 'Content-Type: application/json' \
-      --request PATCH \
-      --data '{"Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Pxe"}}' \
-      'https://127.0.0.1:8443/redfish/v1/Systems/1/settings' >/dev/null
+      'https://127.0.0.1:8443/redfish/v1/Systems' |
+    jq --exit-status --raw-output \
+      'if (.Members | length) == 1 then .Members[0]["@odata.id"] else error("expected exactly one host system") end')
+  case "$system" in
+    /redfish/v1/Systems/*) ;;
+    *) echo "$bmc reported an unexpected host system: $system" >&2; exit 1 ;;
+  esac
+  for override in \
+    '{"Boot":{"BootSourceOverrideEnabled":"Disabled","BootSourceOverrideTarget":"None"}}' \
+    '{"Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Pxe"}}'; do
+    "$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
+      curl --fail --silent --show-error --insecure \
+        --user "$BMC_USERNAME:$BMC_PASSWORD" \
+        --header 'Content-Type: application/json' \
+        --request PATCH \
+        --data "$override" \
+        "https://127.0.0.1:8443$system" >/dev/null
+  done
   case " ${NICO_LOCAL_PRESERVE_POWER_HOST_NUMBERS:-} " in
     *" $number "*)
       echo "$machine PXE prepared; NICo owns its power cycle"
@@ -48,7 +57,7 @@ for number in $HOST_NUMBERS; do
   power_state=$("$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
     curl --fail --silent --show-error --insecure \
       --user "$BMC_USERNAME:$BMC_PASSWORD" \
-      'https://127.0.0.1:8443/redfish/v1/Systems/1' | jq --raw-output '.PowerState')
+      "https://127.0.0.1:8443$system" | jq --raw-output '.PowerState')
   if [ "$power_state" = Off ]; then
     reset_type=On
   else
@@ -60,6 +69,6 @@ for number in $HOST_NUMBERS; do
       --header 'Content-Type: application/json' \
       --request POST \
       --data "{\"ResetType\":\"$reset_type\"}" \
-      'https://127.0.0.1:8443/redfish/v1/Systems/1/Actions/ComputerSystem.Reset' >/dev/null
+      "https://127.0.0.1:8443$system/Actions/ComputerSystem.Reset" >/dev/null
   echo "$machine started for NICo PXE through its Redfish BMC"
 done
