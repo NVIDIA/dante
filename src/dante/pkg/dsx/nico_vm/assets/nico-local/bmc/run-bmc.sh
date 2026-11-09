@@ -73,9 +73,13 @@ if [ "$BMC_TLS_CERTIFICATE" = self-signed ]; then
   if [ ! -s "$tls_directory/tls.crt" ] || [ ! -s "$tls_directory/tls.key" ] ||
     [ "$(cat "$tls_directory/server-name" 2>/dev/null)" != "$BMC_TLS_SERVER_NAME" ]; then
     tls_temporary=$(mktemp -d "$tls_directory/.new.XXXXXX")
-    openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
+    if ! openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
       -subj "/CN=$BMC_TLS_SERVER_NAME" -addext "subjectAltName=DNS:$BMC_TLS_SERVER_NAME" \
-      -keyout "$tls_temporary/tls.key" -out "$tls_temporary/tls.crt" >/dev/null 2>&1
+      -keyout "$tls_temporary/tls.key" -out "$tls_temporary/tls.crt" >"$tls_temporary/openssl.log" 2>&1; then
+      echo "failed to generate the self-signed BMC certificate for $BMC_TLS_SERVER_NAME:" >&2
+      cat "$tls_temporary/openssl.log" >&2
+      exit 1
+    fi
     install -m 0644 "$tls_temporary/tls.crt" "$tls_directory/tls.crt"
     install -m 0600 "$tls_temporary/tls.key" "$tls_directory/tls.key"
     printf '%s\n' "$BMC_TLS_SERVER_NAME" >"$tls_directory/server-name"

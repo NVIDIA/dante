@@ -302,6 +302,28 @@ open(args[args.index("-out")+1],"w").write("certificate for "+args[args.index("-
         self.assertIn("/CN=lab-host-bmc-9", third[0])
         self.assertEqual((tls/"server-name").read_text(), "lab-host-bmc-9\n")
 
+    def test_guest_launcher_reports_certificate_generation_failure(self):
+        guest, launcher = self.standalone_launcher([
+            "BMC_PORT=443", "BMC_REDFISH_AUTH=true",
+            "BMC_TLS_CERTIFICATE=self-signed", "BMC_TLS_SERVER_NAME=lab-host-bmc-2",
+        ])
+        # OpenSSL fails after writing a partial certificate, as it can when
+        # the guest disk is full.
+        self.tool("openssl", '''import sys
+args=sys.argv[1:]
+open(args[args.index("-out")+1],"w").write("partial\\n")
+sys.stderr.write("req: unable to write certificate: No space left on device\\n")
+sys.exit(1)
+''')
+        result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        # The cause reaches the BMC service log instead of a bare exit status.
+        self.assertIn("lab-host-bmc-2", result.stderr)
+        self.assertIn("No space left on device", result.stderr)
+        self.assertFalse(self.log.exists(), "bmc-mock must not start without its certificate")
+        tls = guest/"var/lib/nico-bmc/tls"
+        self.assertEqual(sorted(path.name for path in tls.iterdir()), [])
+
     def test_guest_launcher_rejects_invalid_standalone_settings(self):
         for setting in ("BMC_REDFISH_AUTH=yes", "BMC_TLS_CERTIFICATE=acme", "BMC_TLS_SERVER_NAME=bad_name", "BMC_TLS_SERVER_NAME=-lead"):
             _, launcher = self.standalone_launcher([setting])
