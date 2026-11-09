@@ -625,7 +625,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC runner is missing vmctl simulator contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"BF-25.10-24", "4.13.2-12-g943a91640d", "00.02.0195.0000_n02", "32.47.3576", "nico_bmc_virsh_binary", "/etc/vm/nico-local-defaults"} {
+	for _, requiredContract := range []string{"BF-25.10-24", "4.13.2-12-g943a91640d", "00.02.0195.0000_n02", "32.47.3576", "nico_bmc_virsh_binary", "/etc/vm/nico-local-defaults", "BMC_HARDWARE_PROFILE='dell_poweredge_r750'"} {
 		if !strings.Contains(contents["examples/nico-local/bmc/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
@@ -635,8 +635,9 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
 		}
 	}
-	// NICo verifies restarts through timestamped HPE manager IEL entries.
-	// The active patch must distinguish backend success from mere acceptance.
+	// The default lab emulates Dell host BMCs, but the runtime patch keeps the
+	// HPE manager IEL entries for labs that select the HPE profile. NICo verifies
+	// HPE restarts through them, so they must record backend success only.
 	for _, requiredContract := range []string{"record_backend_reset_completed", `INTEGRATED_EVENT_LOG: &str = "IEL"`, "Created%20ge%20", "Server reset.", "failed backend command is not a completed reset"} {
 		if !strings.Contains(contents["examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch"], requiredContract) {
 			t.Errorf("bmc-mock runtime patch is missing contract %q", requiredContract)
