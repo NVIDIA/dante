@@ -976,6 +976,13 @@ own self-signed certificate named after the BMC guest and kept across BMC
 restarts. The certificate and the factory credentials of the BMC profile are
 what the external controller uses to ingest the machines.
 
+`deploy-nico` checks this mode when the task initializes, before any stage
+runs. With `vm_lifecycle` and `hardware_only` enabled, it requires
+`dpf.enabled: false`, `force_inject: 0`, `recreate_hosts: false` and
+`exercise-nico-machine-flow.skip: true`, because those stages need a NICo
+control plane after `deploy-nico-vms`. The stages before the VM lifecycle still
+run unless they are skipped (see [Overview](#overview)).
+
 ```yaml
 tasks:
   deploy-nico:
@@ -986,6 +993,8 @@ tasks:
       dpf:
         enabled: false
       bmc_image: registry.example.com/nico/bmc-mock:published
+    exercise-nico-machine-flow:
+      skip: true
 ```
 
 Callers that run `examples/nico-local/run.sh` directly select the same mode
@@ -1050,7 +1059,7 @@ a failed fresh VM launch.
 | `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
 | `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
-| `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0` |
+| `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0`; `deploy-nico` also requires `recreate_hosts: false` and `exercise-nico-machine-flow.skip: true` |
 | `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
 
 #### `recreate-nico-hosts`
