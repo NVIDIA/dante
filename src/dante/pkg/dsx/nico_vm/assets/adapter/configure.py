@@ -423,6 +423,8 @@ def prepare(runtime, snapshot, config):
             env.update({key: {"value": value} for key, value in {
                 "BMC_MAC": vm["nics"][0]["mac"], "BMC_MACHINE_ROLE": role,
                 "BMC_INSTANCE_INDEX": str(number), "BMC_PORT": "443", "BMC_NTP_SERVER": "",
+                # NICo drives Dell host BMCs with standard Redfish; see bmc/Image.pkr.hcl.
+                "BMC_HARDWARE_PROFILE": "dell_poweredge_r750",
                 "BMC_DPU_BMC_FIRMWARE": "BF-25.10-20", "BMC_DPU_BSP_FIRMWARE": "4.13.2",
                 "BMC_DPU_NIC_FIRMWARE": "32.47.2682",
                 "NICO_REDFISH_HOST_MAC": f"02:00:00:{number:02x}:00:02",

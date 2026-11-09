@@ -59,6 +59,18 @@ trap 'exit 143' TERM
 bmc_read() {
   vm shell "$1" -- curl --max-time 10 --fail --silent --show-error --insecure "https://127.0.0.1:8443$2"
 }
+# The host system ID depends on the BMC hardware profile (Dell:
+# System.Embedded.1, HPE: 1); the DPU BMC always serves Systems/Bluefield.
+role_system() {
+  case "$2" in
+    host)
+      bmc_read "$1" /redfish/v1/Systems | jq -er '
+        if (.Members | length) == 1 and (.Members[0]["@odata.id"] | startswith("/redfish/v1/Systems/"))
+        then .Members[0]["@odata.id"] else error("expected exactly one host system") end'
+      ;;
+    dpu) printf '%s\n' /redfish/v1/Systems/Bluefield ;;
+  esac
+}
 effective_boot() {
   # The BMC profile starts with an empty optional override. It serializes no
   # override keys until a PATCH, whereas clearing one serializes Disabled.
@@ -77,7 +89,7 @@ effective_boot() {
 for number in $NICO_LOCAL_BMC_NUMBERS; do
   for role in $BMC_ROLES; do
     bmc="nico-local-$role-bmc-$number"
-    case "$role" in host) system=/redfish/v1/Systems/1 ;; dpu) system=/redfish/v1/Systems/Bluefield ;; esac
+    system=$(role_system "$bmc" "$role")
     bmc_read "$bmc" "$system" > "$evidence/$bmc.before.json"
     effective_boot "$evidence/$bmc.before.json" > "$evidence/$bmc.before.effective-boot.json"
     jq -e '.BootSourceOverrideEnabled == "Disabled"' "$evidence/$bmc.before.effective-boot.json" >/dev/null || {
@@ -137,7 +149,7 @@ for number in $NICO_LOCAL_BMC_NUMBERS; do
       done
       printf "BMC image verified: %s (%s); previous configuration: %s\n" "$image" "$image_id" "$backup"
     ' sh "$NICO_LOCAL_BMC_IMAGE"
-    case "$role" in host) system=/redfish/v1/Systems/1 ;; dpu) system=/redfish/v1/Systems/Bluefield ;; esac
+    system=$(role_system "$bmc" "$role")
     bmc_read "$bmc" "$system" > "$evidence/$bmc.after.json"
     effective_boot "$evidence/$bmc.after.json" > "$evidence/$bmc.after.effective-boot.json"
     after=$(protected_boots)
