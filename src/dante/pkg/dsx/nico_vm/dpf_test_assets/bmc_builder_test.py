@@ -240,6 +240,39 @@ elif args[0]=="wait": print("0")
             self.assertIn("vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", args)
         self.assertEqual(state.parent.stat().st_mode & 0o777, 0o700)
 
+    def test_guest_launcher_hpe_legacy_restart_is_opt_in(self):
+        # The default lab emulates Dell BMCs; the iLO 5 legacy restart is for
+        # labs that select the HPE profile and ask for it.
+        launcher, _ = self.guest_launcher()
+        legacy = "--hpe-ilo5-legacy-graceful-restart"
+        _, _, args = self.run_launcher(launcher)
+        self.assertNotIn(legacy, args)
+        _, _, args = self.run_launcher(launcher, BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART="false")
+        self.assertNotIn(legacy, args)
+        _, _, args = self.run_launcher(launcher, BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART="true")
+        self.assertIn(legacy, args)
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART": "yes"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART", result.stderr)
+        self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
+    def test_mirror_settings_pass_validated_build_arguments(self):
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),
+                                      NICO_BMC_DEBIAN_MIRROR="https://mirror.example/debian",
+                                      NICO_BMC_CARGO_REGISTRY="sparse+https://mirror.example/crates/")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("DEBIAN_MIRROR=https://mirror.example/debian",calls[0])
+        self.assertIn("CARGO_REGISTRY=sparse+https://mirror.example/crates/",calls[0])
+        self.log.unlink()
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),NICO_BMC_DEBIAN_MIRROR="http://x/ ; rm")
+        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
+
+    def test_adapter_already_in_source_is_rejected(self):
+        (self.source/"crates/vm-bmc-mock").mkdir()
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
+        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
+
     def standalone_launcher(self, extra_environment):
         guest = self.root/"guest"
         for directory in ("etc/vm", "sys/class/net/eth0", "run", "var/lib/vm-bmc-mock"):
@@ -374,21 +407,5 @@ sys.exit(1)
         result, adapter, _ = self.run_launcher(launcher, TEST_MEDIA_FAIL="domblklist")
         self.assertEqual(adapter, [listing])
         self.assertIn("could not list virtual media", result.stderr)
-
-    def test_mirror_settings_pass_validated_build_arguments(self):
-        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),
-                                      NICO_BMC_DEBIAN_MIRROR="https://mirror.example/debian",
-                                      NICO_BMC_CARGO_REGISTRY="sparse+https://mirror.example/crates/")
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn("DEBIAN_MIRROR=https://mirror.example/debian",calls[0])
-        self.assertIn("CARGO_REGISTRY=sparse+https://mirror.example/crates/",calls[0])
-        self.log.unlink()
-        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),NICO_BMC_DEBIAN_MIRROR="http://x/ ; rm")
-        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
-
-    def test_adapter_already_in_source_is_rejected(self):
-        (self.source/"crates/vm-bmc-mock").mkdir()
-        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
-        self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
 
 if __name__ == "__main__": unittest.main()
