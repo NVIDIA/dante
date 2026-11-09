@@ -155,7 +155,9 @@ fi
 # NICo sends GracefulRestart to HPE BMCs when it wants a hard restart, which
 # only iLO 5 firmware before v2.90 serves as one. vm-bmc-mock keeps that
 # behavior on request, and applies it only where the BMC reports Vendor HPE.
-case "${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-true}" in
+# The default lab emulates Dell BMCs, so a lab that selects the HPE profile
+# turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
+case "${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}" in
   true) set -- "$@" --hpe-ilo5-legacy-graceful-restart ;;
   false) ;;
   *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;

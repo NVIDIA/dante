@@ -241,12 +241,15 @@ The same image serves the DPF and non-DPF stacks. Upstream exposes DPU
 `ConfigCd` media; the adapter adds the VM's media identity (`Oem.VM.MediaId`)
 and the `VM.BootOnce` action, holding upstream's virtual-media drive lock while
 it checks the exact inserted read-only medium, and does not replay a started
-boot attempt. Upstream bmc-mock is used unpatched. `run-bmc.sh` turns on the
-adapter's `--hpe-ilo5-legacy-graceful-restart` option, so an HPE BMC serves
-`GracefulRestart` as a `ForceRestart`, as iLO 5 firmware before v2.90 did; NICo
-sends `GracefulRestart` to HPE BMCs when it wants a hard restart. Set
-`BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=false` for current iLO behavior. The shared VM recipe supports x86_64 and aarch64; the stack
-selects the Redfish port and firmware versions through environment values.
+boot attempt. Upstream bmc-mock is used unpatched. An HPE BMC serves
+`GracefulRestart` as a graceful restart, as current iLO firmware does. NICo
+sends `GracefulRestart` to HPE BMCs when it wants a hard restart, so a lab that
+selects the HPE profile should set `BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true`.
+`run-bmc.sh` then passes the adapter's `--hpe-ilo5-legacy-graceful-restart`
+option, and the BMC serves `GracefulRestart` as a `ForceRestart`, as iLO 5
+firmware before v2.90 did. The option has no effect on other vendors' BMCs. The
+shared VM recipe supports x86_64 and aarch64; the stack selects the Redfish port
+and firmware versions through environment values.
 
 ### Shared BMC source
 
