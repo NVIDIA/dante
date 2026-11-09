@@ -193,8 +193,11 @@ else
   echo "could not list virtual media left by the previous BMC run" >&2
 fi
 
+# Name the adapter's entrypoint, so an image without vm-bmc-mock fails to start
+# instead of serving Redfish without the VM extensions.
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
+  --entrypoint /usr/local/bin/vm-bmc-mock \
   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
