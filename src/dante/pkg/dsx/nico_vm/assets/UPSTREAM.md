@@ -61,7 +61,8 @@ imported from NVIDIA's vmctl-library (`library/bmc/adapter` and
 under Apache-2.0. `vmctl-bmc-runtime.patch` was removed, and the default
 source moved to commit `25655bd505236315190b5019dae3f826048e2042`. `hpe-warm-reset.patch`
 was replaced by the adapter's opt-in `--hpe-ilo5-legacy-graceful-restart`,
-which `nico-local/bmc/run-bmc.sh` enables by default.
+which `nico-local/bmc/run-bmc.sh` enables only when
+`BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true`.
 
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
