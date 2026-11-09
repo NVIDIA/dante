@@ -135,7 +135,7 @@ build {
   provisioner "file" {
     destination = "/tmp/nico-local-defaults"
     content     = <<-ENVIRONMENT
-      BMC_HARDWARE_PROFILE='hpe_proliant_dl380a_gen11'
+      BMC_HARDWARE_PROFILE='dell_poweredge_r750'
       BMC_DPU_COUNT='1'
       BMC_DPU_INDEX='0'
       BMC_DPU_BMC_FIRMWARE='${var.nico_dpu_bmc_firmware}'
