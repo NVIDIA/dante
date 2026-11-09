@@ -5,7 +5,6 @@
 
 import argparse
 import copy
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -181,9 +180,7 @@ def vmctl_selection(manifest, directory):
         path = root / Path(entry["path"]).name
         if path.is_symlink() or not path.is_file():
             raise ValueError("vmctl selection requires regular executable files")
-        with path.open("rb") as stream:
-            actual = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual != entry.get("sha256"):
+        if BUNDLE.VMCTL.file_digest(path) != entry.get("sha256"):
             raise ValueError("Downloaded vmctl executable no longer matches the bundle")
     vm = next(entry for entry in executables if entry["path"] == "bin/vm")
     return {"local_vm_binary_path": str(root / "vm"), "vm_binary_sha256": vm["sha256"],
