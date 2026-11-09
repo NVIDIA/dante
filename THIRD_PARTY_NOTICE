@@ -389,7 +389,7 @@ for the remaining inputs.
 
 `src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
 paths and SHA-256 values of all 812 imported files. The source snapshot digest is
-`d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
+`31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da`.
 The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
 stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
 with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
