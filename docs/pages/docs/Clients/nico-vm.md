@@ -223,9 +223,18 @@ changes are observed through the actual backend every second. Failed or
 unrecognized reads expose an unknown power state, never a fabricated `Off`.
 The machine-a-tron adapter reports an error for unknown power. Successful
 vmctl resets consume one-shot boot overrides and restore persistent selection;
-ordinary libvirt restart behavior is unchanged. HPE reset-completion entries
-are emitted after the backend command succeeds, not when the request is
-accepted. Command success does not itself prove guest OS readiness.
+ordinary libvirt restart behavior is unchanged. When a lab selects the HPE
+profile, its reset-completion entries are emitted after the backend command
+succeeds, not when the request is accepted. Command success does not itself prove guest OS readiness.
+
+Host BMCs emulate a Dell PowerEdge R750 (`dell_poweredge_r750`), the profile
+NICo drives with standard Redfish: `ForceRestart` for restarts, no event-log
+restart verification, and the standard forced factory-password change. The
+image sets this default in `/etc/vm/nico-local-defaults`; a VM can override it
+with `BMC_HARDWARE_PROFILE` in its environment, for example
+`hpe_proliant_dl380a_gen11`. Helper scripts read the host system ID from the
+BMC's `Systems` collection instead of assuming a vendor's ID. The host guests
+keep their own SMBIOS vendor.
 
 The same implementation serves the DPF and non-DPF stacks. It also exposes
 DPU `ConfigCd` media and the `VM.BootOnce` action: the backend serializes media
