@@ -12,6 +12,19 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Python 3.10 file hashing (2026-11-08)
+
+DANTE-local change to `devices/rshim/standalone/boot.py` and
+`devices/rshim/standalone/dms-probe.sh`, and to their copies in the embedded
+DPF reference (`src/dante/pkg/dsx/nico_vm/assets/reference`), together with
+the reference's `stock/examples/nico-local/rshim/publish-stock-bfb.py` and
+`stock/examples/nico-local/rshim/verify.sh`. These scripts called
+`hashlib.file_digest`, which Python 3.11 added; Ubuntu 22.04 hosts run
+Python 3.10. They now hash in 1 MiB blocks with `hashlib.sha256`, which
+produces the same SHA-256 values, so behaviour is unchanged. The raw source
+manifest records the modified reference files; its snapshot SHA-256 is now
+`31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da`.
+
 ## Board power device module (2026-11-04)
 
 Add `devices/power_reset_controller/go.mod` from baseline
