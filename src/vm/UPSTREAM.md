@@ -36,7 +36,7 @@ stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
 pinned to its original baseline. Its manifest records 812 files and snapshot
-SHA-256 `d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
+SHA-256 `31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned

@@ -14,8 +14,12 @@ import threading
 import time
 
 source = pathlib.Path(sys.argv[1])
+# hashlib.file_digest needs Python 3.11; Ubuntu 22.04 hosts run 3.10.
+checksum = hashlib.sha256()
 with source.open('rb') as stream:
-    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    for block in iter(lambda: stream.read(1 << 20), b''):
+        checksum.update(block)
+digest = checksum.hexdigest()
 assert digest == '691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1', digest
 end = time.monotonic() + 90
 while not pathlib.Path('/dev/rshim0/boot').exists():
