@@ -25,7 +25,7 @@ func TestBMCImageUpgradePreservesEffectiveBootSettings(t *testing.T) {
 		if reverse {
 			order[0], order[1] = order[1], order[0]
 		}
-		value := map[string]any{"BootOptions": map[string]any{"@odata.id": "/redfish/v1/Systems/1/BootOptions"}, "BootOrder": order}
+		value := map[string]any{"BootOptions": map[string]any{"@odata.id": "/redfish/v1/Systems/System.Embedded.1/BootOptions"}, "BootOrder": order}
 		for key, entry := range override {
 			value[key] = entry
 		}
@@ -42,6 +42,7 @@ func TestBMCImageUpgradePreservesEffectiveBootSettings(t *testing.T) {
 		errText       string
 		deployed      bool
 		changedBootID bool
+		systems       string
 	}{
 		{name: "cleared override to fresh default", before: boot(disabled, false), after: boot(nil, false), deployed: true},
 		{name: "fresh default already deployed", before: boot(nil, false), after: boot(nil, false), deployed: true},
@@ -50,6 +51,10 @@ func TestBMCImageUpgradePreservesEffectiveBootSettings(t *testing.T) {
 		{name: "null override", before: boot(map[string]any{"BootSourceOverrideEnabled": nil}, false), errText: "active or unknown boot override"},
 		{name: "partial override", before: boot(map[string]any{"BootSourceOverrideTarget": "Pxe"}, false), errText: "active or unknown boot override"},
 		{name: "host reboot", before: boot(disabled, false), after: boot(nil, false), errText: "runtime or unexpected boot setting changed", deployed: true, changedBootID: true},
+		// The host system ID comes from the BMC's Systems collection, not a
+		// vendor-specific constant; an ambiguous collection stops before rollout.
+		{name: "ambiguous host system", before: boot(disabled, false), errText: "expected exactly one host system",
+			systems: `{"Members":[{"@odata.id":"/redfish/v1/Systems/System.Embedded.1"},{"@odata.id":"/redfish/v1/Systems/2"}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -69,6 +74,9 @@ case "$1" in
       while [ "$#" -gt 1 ]; do shift; done
       case "$1" in
         */BootOptions) printf '{"Members":[{"@odata.id":"/Boot0000"},{"@odata.id":"/Boot0001"}]}\n' ;;
+        */redfish/v1/Systems) cat "$TEST_DIR/systems.json" ;;
+        */redfish/v1/Systems/System.Embedded.1) if [ -f "$TEST_DIR/deployed" ]; then cat "$TEST_DIR/after.json"; else cat "$TEST_DIR/before.json"; fi ;;
+        */redfish/v1/Systems/*) echo "unexpected system read: $1" >&2; exit 22 ;;
         *) if [ -f "$TEST_DIR/deployed" ]; then cat "$TEST_DIR/after.json"; else cat "$TEST_DIR/before.json"; fi ;;
       esac
     else
@@ -79,7 +87,11 @@ case "$1" in
   *) exit 99 ;;
 esac
 `
-			for name, content := range map[string]string{"upgrade.sh": string(script), "vm": fakeVM, "before.json": tc.before, "after.json": tc.after} {
+			systems := tc.systems
+			if systems == "" {
+				systems = `{"Members":[{"@odata.id":"/redfish/v1/Systems/System.Embedded.1"}]}`
+			}
+			for name, content := range map[string]string{"upgrade.sh": string(script), "vm": fakeVM, "before.json": tc.before, "after.json": tc.after, "systems.json": systems} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -115,6 +127,10 @@ esac
 			if tc.errText != "" {
 				if len(evidence) != 1 {
 					t.Fatalf("failure evidence directories: %v", evidence)
+				}
+				if tc.systems != "" {
+					// Host system discovery fails before any boot evidence is read.
+					return
 				}
 				for _, name := range []string{"nico-local-host-bmc-3.before.json", "nico-local-host-bmc-3.before.effective-boot.json"} {
 					if _, err := os.Stat(filepath.Join(evidence[0], name)); err != nil {
