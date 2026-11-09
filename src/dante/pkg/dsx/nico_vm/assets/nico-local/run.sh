@@ -222,12 +222,29 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
   fi
   # One stack at a time: host VMs starting together can fail QEMU's KVM CPU
   # probe under nested virtualization.
+  stack_up_log="$phase_dir/stack-up.log"
   for manifest in "$@"; do
     echo "Starting hardware stack: $manifest"
-    "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$manifest" || {
+    if "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$manifest" >"$stack_up_log" 2>&1; then
+      cat "$stack_up_log"
+    elif grep -q "stack machine configuration changed" "$stack_up_log"; then
+      # vmctl does not recreate machines whose image or environment changed,
+      # for example a new BMC image, or the standalone BMC settings on a lab
+      # first started in attached mode. Recreate this stack, as attached mode
+      # does; shared networks created outside the stack are kept.
+      cat "$stack_up_log" >&2
+      echo "Recreating hardware stack $manifest after its machine configuration changed" >&2
+      VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"
+      "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$manifest"
+      "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$manifest" || {
+        echo "hardware stack failed: $manifest" >&2
+        exit 1
+      }
+    else
+      cat "$stack_up_log" >&2
       echo "hardware stack failed: $manifest" >&2
       exit 1
-    }
+    fi
     echo "Hardware stack ready: $manifest"
   done
   if [ "$hardware_export_networks" = true ]; then

@@ -96,8 +96,8 @@ func TestPutEnvironmentValueAddsAndRejectsMalformedEnvironment(t *testing.T) {
 // examples/nico-local) and stubs every external command it could call, so the
 // test sees exactly which steps hardware-only mode takes.
 type hardwareRunFixture struct {
-	root, example, log, manifest, networks string
-	env                                    []string
+	root, example, log, manifest, networks, drift string
+	env                                           []string
 }
 
 func newHardwareRunFixture(t *testing.T) hardwareRunFixture {
@@ -138,6 +138,7 @@ done
 		"build-bmc-mock.sh", "stop-dpu-builds.sh", "build-arm64-nico.sh",
 		"build-dpu-runtime.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh",
 		"build-socks.sh", "build-pxe-artifacts.sh", "attach-nico.sh", "publish-site-root.sh",
+		"unexport-networks.sh",
 	} {
 		write(filepath.Join(f.example, name), record)
 	}
@@ -158,6 +159,16 @@ case "$1 ${2:-}" in
   "network inspect") [ -f "$TEST_NETWORKS/$3" ] ;;
   "network create") echo created >"$TEST_NETWORKS/$5" ;;
   "stack up")
+    # Like vmctl: a stack whose machines changed in a recreate-class field
+    # (image, environment) is refused until it is taken down.
+    if [ -f "$TEST_DRIFT/$(basename "$5")" ]; then
+      echo "error: stack machine configuration changed (machine nico-local-host-bmc-1, changed field environment)" >&2
+      exit 1
+    fi
+    if [ -f "$TEST_STACK_UP_FAILS" ]; then
+      echo "error: machine failed to start" >&2
+      exit 1
+    fi
     # Like vmctl: a manifest that declares the lab networks creates them, and
     # refuses to adopt one created outside the stack.
     if grep -q '^networks:' "$5"; then
@@ -170,8 +181,22 @@ case "$1 ${2:-}" in
       done
     fi
     ;;
+  "stack down")
+    # Taking a stack down removes its machines and the networks it owns.
+    eval "manifest=\${$#}"
+    rm -f "$TEST_DRIFT/$(basename "$manifest")"
+    for network in "$TEST_NETWORKS"/*; do
+      if [ -f "$network" ] && [ "$(cat "$network")" = "stack $manifest" ]; then
+        rm -f "$network"
+      fi
+    done
+    ;;
 esac
 `)
+	f.drift = filepath.Join(root, "drift")
+	if err := os.MkdirAll(f.drift, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	f.networks = filepath.Join(root, "networks")
 	if err := os.MkdirAll(f.networks, 0o755); err != nil {
 		t.Fatal(err)
@@ -180,6 +205,7 @@ esac
 	write(f.manifest, "name: nico-local\nnetworks:\n  bmc-admin:\n    mtu: 1500\n")
 	f.env = append(os.Environ(),
 		"TEST_LOG="+f.log, "TEST_IMAGES="+filepath.Join(root, "images-built"), "TEST_NETWORKS="+f.networks,
+		"TEST_DRIFT="+f.drift, "TEST_STACK_UP_FAILS="+filepath.Join(root, "stack-up-fails"),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"VM_BIN="+filepath.Join(bin, "vm"), "VM_STATE_DIR="+filepath.Join(root, "state"),
 		"KUBECTL_BIN="+filepath.Join(bin, "kubectl"),
@@ -390,5 +416,76 @@ func TestRunScriptHardwareOnlyExternalBuilderAndRoleStacks(t *testing.T) {
 	}
 	if _, _, err := f.run(t, append(extra, "NICO_HARDWARE_IMAGE_INPUT=")); err == nil {
 		t.Error("an external builder without an image input must be rejected")
+	}
+}
+
+// vmctl refuses to start a stack whose machines changed in a recreate-class
+// field, such as a new BMC image or the standalone BMC settings that
+// hardware_only adds to an existing attached lab. A rerun must recreate that
+// stack, as attached mode does, instead of failing on every later attempt.
+func TestRunScriptHardwareOnlyRecreatesAStackWhoseMachinesChanged(t *testing.T) {
+	f := newHardwareRunFixture(t)
+	mark := func(manifest string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(f.drift, filepath.Base(manifest)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(f.manifest)
+	output, calls, err := f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_EXPORT_NETWORKS=true"})
+	if err != nil {
+		t.Fatalf("a changed single-manifest stack must be recreated: %v\n%s", err, output)
+	}
+	want := []string{
+		"vm stack validate -f " + f.manifest,
+		"vm stack build -f " + f.manifest,
+		"vm stack up --force -f " + f.manifest,
+		"unexport-networks.sh",
+		"vm stack down --force --remove-orphans -f " + f.manifest,
+		"vm stack up --force -f " + f.manifest,
+		"export-networks.sh",
+	}
+	if !reflect.DeepEqual(calls[1:], want) {
+		t.Errorf("calls =\n%s\nwant (after configure-vm-cache.py)\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.Contains(output, "stack machine configuration changed") {
+		t.Errorf("the vmctl refusal must stay visible in the output:\n%s", output)
+	}
+
+	// With role stacks only the changed stack is recreated; the shared
+	// networks, created outside the stacks, stay in place.
+	first := filepath.Join(f.root, "state", "stack-csc.yaml")
+	second := filepath.Join(f.root, "state", "stack-dh.yaml")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("name: "+filepath.Base(path)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(second)
+	output, calls, err = f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second})
+	if err != nil {
+		t.Fatalf("a changed role stack must be recreated: %v\n%s", err, output)
+	}
+	joined := strings.Join(calls, "\n")
+	if strings.Contains(joined, "stack down --force --remove-orphans -f "+first) || strings.Count(joined, "vm stack up --force -f "+second) != 2 ||
+		!strings.Contains(joined, "vm stack down --force --remove-orphans -f "+second) {
+		t.Errorf("want only the changed role stack recreated:\n%s", joined)
+	}
+	for _, network := range []string{"bmc-admin", "fabric", "host-link-1", "host-link-2"} {
+		if _, err := os.Stat(filepath.Join(f.networks, network)); err != nil {
+			t.Errorf("recreating a role stack removed shared network %s", network)
+		}
+	}
+
+	// Any other start failure still stops the deploy, without a teardown.
+	if err := os.WriteFile(filepath.Join(f.root, "stack-up-fails"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, calls, err = f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true"})
+	if err == nil || !strings.Contains(output, "hardware stack failed: "+f.manifest) || !strings.Contains(output, "machine failed to start") {
+		t.Errorf("a stack start failure must fail the deploy with the vmctl error: %v\n%s", err, output)
+	}
+	if strings.Contains(strings.Join(calls, "\n"), "stack down") {
+		t.Errorf("a start failure that is not a configuration change must not take the stack down:\n%s", strings.Join(calls, "\n"))
 	}
 }
