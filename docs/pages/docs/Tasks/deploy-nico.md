@@ -626,7 +626,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
-| `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the existing MicroK8s control plane |
+| `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the MicroK8s control plane |
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
