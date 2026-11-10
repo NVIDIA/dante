@@ -40,21 +40,36 @@ install_items+=" /etc/systemd/system/dante-sysroot-requeue.service /etc/systemd/
 CONF
 
     # Use the target's installed kernels, never the installer's running kernel.
-    local count=0 modules version image listing
+    local count=0 modules version image backup
     for modules in /lib/modules/*; do
         [ -d "$modules" ] || continue
         version=${modules##*/}
         [ -f "/boot/vmlinuz-$version" ] || continue
         image="/boot/initrd.img-$version"
-        dracut --force "$image" "$version"
-        listing=$(lsinitrd "$image")
-        grep -q 'dante-sysroot-requeue.service' <<<"$listing"
-        grep -q 'initrd.target.wants/dante-sysroot-requeue.service' <<<"$listing"
-        grep -q 'usr/bin/grep$' <<<"$listing"
+        backup="$image.dante-sysroot-requeue.orig"
+        [ ! -e "$image" ] || cp -a "$image" "$backup"
+        if ! rebuild "$image" "$version"; then
+            # Keep a bootable initramfs: the unit is a recovery aid, not a
+            # requirement for the first boot.
+            [ ! -e "$backup" ] || mv -f "$backup" "$image"
+            printf 'DANTE_SYSROOT_REQUEUE_INITRAMFS_FAILED kernel=%s: restored the original initramfs\n' "$version" >&2
+            return 1
+        fi
+        rm -f "$backup"
         count=$((count+1))
         printf 'DANTE_SYSROOT_REQUEUE_INITRAMFS_READY kernel=%s\n' "$version"
     done
-    [ "$count" -gt 0 ]
+    [ "$count" -gt 0 ] || { echo 'DANTE_SYSROOT_REQUEUE_INITRAMFS_FAILED: no installed kernel found' >&2; return 1; }
+}
+
+# Rebuild one initramfs and confirm that it carries the unit and grep.
+rebuild() {
+    local image=$1 version=$2 listing
+    dracut --force "$image" "$version" || return
+    listing=$(lsinitrd "$image") || return
+    grep -q 'dante-sysroot-requeue.service' <<<"$listing" || return
+    grep -q 'initrd.target.wants/dante-sysroot-requeue.service' <<<"$listing" || return
+    grep -q 'usr/bin/grep$' <<<"$listing" || return
 }
 
 main </dev/null
