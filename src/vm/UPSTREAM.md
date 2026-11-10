@@ -29,7 +29,7 @@ VM host and imported `tomllib`, which Python 3.11 added. It now falls back to
 `install-nico-vm-prereqs`) when `tomllib` is missing; the parser is the same.
 
 The reference manifest records the modified reference files; its snapshot
-SHA-256 is now `e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37`.
+SHA-256 is now `5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1`.
 `source-manifest.sha256` keeps the raw upstream hashes of the vendored runtime
 files. Remove this section when vmctl replaces `hashlib.file_digest` and
 `tomllib` in these scripts and DANTE refreshes from that revision.
@@ -68,10 +68,15 @@ shim rejected these command forms, so every VM BMC stopped at startup with
 
 The earlier forms (`attach-device ... --persistent` and `detach-disk`) are
 unchanged. `bmc_mock_forms_test.go` covers the new forms and the rejected
-ones. `source-manifest.sha256` still records the upstream files. The
-embedded DPF reference keeps the upstream shim until vmctl-library takes this
-change. The adapter's `testdata/vm-bmc-virsh` stand-in now rejects the forms
-the shim rejects.
+ones. `source-manifest.sha256` still records the upstream files.
+
+DPF labs build `vm-bmc-virsh` from the embedded DPF reference
+(`src/dante/pkg/dsx/nico_vm/assets/reference`), not from `src/vm`. The
+reference copies of `client.go` and `media.go` have the same change, with
+the reference's `github.com/nvidia-dev/vmctl` import path. The reference
+manifest records them, and its snapshot digest below includes them. The
+adapter's `testdata/vm-bmc-virsh` stand-in now rejects the forms the shim
+rejects.
 
 ## RShim DMA device and userspace daemon refresh (2026-10-30)
 
@@ -88,7 +93,7 @@ stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
 pinned to its original baseline. Its manifest records 812 files and snapshot
-SHA-256 `e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37`.
+SHA-256 `5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned
