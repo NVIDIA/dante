@@ -163,6 +163,26 @@ func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
 	}
 }
 
+// hardware_only runs ahead of the DPF-only checks (DPF requires machines: 3),
+// so any machine count in range passes validation and the stage goes on to
+// connect to the host. Keep the hardware_only branch first when the DPF
+// checks change.
+func TestHardwareOnlyAcceptsAnyMachineCountBeforeDPFChecks(t *testing.T) {
+	enabled, disabled := true, false
+	for _, machines := range []int{1, 2, 5} {
+		conf := types.Config{HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &disabled}, Machines: machines}
+		_, err := Run(tasks.WorkflowConfig{}, conf, &stages.Results{})
+		if err == nil {
+			t.Fatalf("machines %d: Run succeeded without an SSH target", machines)
+		}
+		for _, validation := range []string{"hardware_only", "machines", "DPF", "dpf.enabled"} {
+			if strings.Contains(err.Error(), validation) {
+				t.Fatalf("machines %d: hardware_only failed validation instead of reaching the SSH connection: %v", machines, err)
+			}
+		}
+	}
+}
+
 // prepare-nico-dpf results mean DPF preparation ran for nothing; hardware_only
 // rejects them instead of ignoring them.
 func TestHardwareOnlyRejectsPreparedDPF(t *testing.T) {
