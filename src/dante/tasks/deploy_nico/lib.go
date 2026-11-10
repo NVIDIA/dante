@@ -130,6 +130,9 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 		if err := deploy_nico_vms.ValidateConfig(conf.DeployNicoVms); err != nil {
 			return nil, fmt.Errorf("%s %w", TaskName, err)
 		}
+		if ignored := deploy_nico_vms.IgnoredFields(conf.DeployNicoVms); len(ignored) > 0 && !enabled(conf.DeployNicoVms.Skip) {
+			log.Warn(TaskName+" deploy-nico-vms ignores settings of the removed non-DPF lab; remove them", "settings", strings.Join(ignored, ", "))
+		}
 	}
 	return &Task{conf: conf, workflowConf: c}, nil
 }

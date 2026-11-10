@@ -4,6 +4,7 @@
 package deploy_nico
 
 import (
+	"strings"
 	"testing"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -273,4 +274,57 @@ func TestInitTaskRejectsVMLifecycleWithoutDPF(t *testing.T) {
 		_, err := InitTask(workflowConfig(conf, nil))
 		assert.NilError(t, err)
 	}
+}
+
+// deploy-nico-vms settings that configured the removed non-DPF lab, or that
+// only hardware_only reads, must be rejected instead of silently ignored.
+func TestInitTaskRejectsDeployNicoVmsSettingsTheModeIgnores(t *testing.T) {
+	for name, test := range map[string]struct {
+		mutate       func(*types.Config)
+		hardwareOnly bool
+	}{
+		"dpu_agent_image":          {mutate: func(c *types.Config) { c.DeployNicoVms.DPUAgentImage = "agent:1" }, hardwareOnly: true},
+		"dhcp_server_image":        {mutate: func(c *types.Config) { c.DeployNicoVms.DHCPServerImage = "dhcp:1" }, hardwareOnly: true},
+		"pxe_artifact_image":       {mutate: func(c *types.Config) { c.DeployNicoVms.PXEArtifactImage = "pxe:1" }, hardwareOnly: true},
+		"pxe_builder_base_image":   {mutate: func(c *types.Config) { c.DeployNicoVms.PXEBuilderBaseImage = "base:1" }, hardwareOnly: true},
+		"core_image":               {mutate: func(c *types.Config) { c.DeployNicoVms.CoreImage = "core:1" }, hardwareOnly: true},
+		"runtime_image":            {mutate: func(c *types.Config) { c.DeployNicoVms.RuntimeImage = "runtime:1" }, hardwareOnly: true},
+		"dpu_factory_bmc_password": {mutate: func(c *types.Config) { c.DeployNicoVms.DPUFactoryBMCPassword = "x" }, hardwareOnly: true},
+		"sudo_password":            {mutate: func(c *types.Config) { c.DeployNicoVms.SudoPassword = "x" }},
+		"bmc":                      {mutate: func(c *types.Config) { c.DeployNicoVms.BMC.SourcePath = "/src/bmc" }},
+		"bmc_image":                {mutate: func(c *types.Config) { c.DeployNicoVms.BMCImage = "bmc:1" }},
+		"force_inject":             {mutate: func(c *types.Config) { c.DeployNicoVms.ForceInject = 1 }},
+		"nested_virtualization":    {mutate: func(c *types.Config) { c.DeployNicoVms.NestedVirtualization = boolPtr(true) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conf := dpfVMConfig()
+			test.mutate(&conf)
+			_, err := InitTask(workflowConfig(conf, nil))
+			assert.ErrorContains(t, err, name)
+
+			conf = types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true)}
+			conf.DeployNicoVms.HardwareOnly = boolPtr(true)
+			conf.DeployNicoVms.DPF.Enabled = boolPtr(false)
+			conf.ExerciseNicoMachineFlow.Skip = boolPtr(true)
+			test.mutate(&conf)
+			_, err = InitTask(workflowConfig(conf, nil))
+			if test.hardwareOnly {
+				assert.ErrorContains(t, err, name)
+			} else if name != "force_inject" {
+				assert.NilError(t, err, "hardware_only reads %s", name)
+			}
+		})
+	}
+
+	// The DPF template and older generated workspaces still set these; the
+	// stage ignores them, so they are accepted with a warning.
+	conf := dpfVMConfig()
+	conf.DeployNicoVms.InfraControllerPath = "/home/user/nico/infra-controller"
+	conf.DeployNicoVms.KubeconfigPath = "/home/user/.kube/config"
+	conf.DeployNicoVms.KubectlPath = "/snap/microk8s/current/kubectl"
+	conf.DeployNicoVms.BMCSourceRepository = "https://example.invalid/infra-controller.git"
+	conf.DeployNicoVms.BMCSourceRevision = strings.Repeat("a", 40)
+	conf.DeployNicoVms.PXEArtifactBaseImage = "127.0.0.1:5000/nico/nico:tag"
+	_, err := InitTask(workflowConfig(conf, nil))
+	assert.NilError(t, err)
 }
