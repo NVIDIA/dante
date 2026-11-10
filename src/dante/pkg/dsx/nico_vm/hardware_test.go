@@ -352,11 +352,18 @@ func TestRunScriptHardwareOnlyExportsNetworksOnlyOnceTheyExist(t *testing.T) {
 	}
 }
 
-func TestRunScriptAttachedModeStillRequiresNICoBinaries(t *testing.T) {
+// The attached mode built DPUs that ran the NVUE DPU shim, which DANTE no
+// longer ships. It must fail before it builds or starts anything.
+func TestRunScriptRejectsAttachedMode(t *testing.T) {
 	f := newHardwareRunFixture(t)
-	output, _, err := f.run(t, []string{"NICO_LOCAL_MODE=attached"}, "/infra-controller")
-	if err == nil || !strings.Contains(output, "nico-hardware-shim") {
-		t.Fatalf("attached mode must still require the staged NICo binaries: %v\n%s", err, output)
+	for _, mode := range [][]string{{"NICO_LOCAL_MODE=attached"}, {"NICO_LOCAL_MODE="}} {
+		output, calls, err := f.run(t, mode, "/infra-controller")
+		if err == nil || !strings.Contains(output, "no longer supported") {
+			t.Fatalf("%v must be rejected: %v\n%s", mode, err, output)
+		}
+		if strings.Join(calls, "") != "" {
+			t.Errorf("%v ran commands before it was rejected: %v", mode, calls)
+		}
 	}
 }
 

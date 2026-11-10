@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -138,92 +137,6 @@ func (c Client) RearmHosts(req RearmHostsRequest) error {
 		return fmt.Errorf("re-arm NICo host VMs for PXE: %w", err)
 	}
 	return nil
-}
-
-// WaitForDPUDiscovery waits only for the selected DPUs to obtain the
-// Machine-interface IDs required by Forge's direct discovery call.
-func (c Client) WaitForDPUDiscovery(req DPUDiscoveryRequest) ([]DPUDiscoveryObservation, error) {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return nil, err
-	}
-	numbers, err := normalizeDPUNumberSlice(req.DPUNumbers)
-	if err != nil {
-		return nil, err
-	}
-	if req.TimeoutSeconds == 0 {
-		req.TimeoutSeconds = 300
-	}
-	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 3600 {
-		return nil, fmt.Errorf("NICo DPU discovery timeout must be between 1 and 3600 seconds")
-	}
-	if dante_exec.DefaultExecMode == "dry-run" {
-		if _, err := c.run("# selected DPU Machine interface identities would be observed\n"); err != nil {
-			return nil, err
-		}
-		observations := make([]DPUDiscoveryObservation, 0, len(numbers))
-		for _, number := range numbers {
-			observations = append(observations, DPUDiscoveryObservation{
-				Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number),
-				MachineInterfaceID: fmt.Sprintf("00000000-0000-4000-8000-%012d", number), Ready: true,
-			})
-		}
-		return observations, nil
-	}
-
-	values := make([]string, 0, len(numbers))
-	for _, number := range numbers {
-		values = append(values, strconv.Itoa(number))
-	}
-	script := fmt.Sprintf(`
-vm_binary=%s
-state_directory=%s
-dpu_numbers=%s
-deadline=$(( $(date +%%s) + %d ))
-while :; do
-  pending=
-  for number in ${dpu_numbers}; do
-    machine="nico-local-dpu-${number}"
-    if ! output=$(timeout --signal=TERM --kill-after=2s 20s \
-      "${vm_binary}" --state-dir "${state_directory}" shell "${machine}" -- sh -ec '
-        test -f /run/vm-behavioral-dpu-ready
-        ip -4 -o address show dev admin0 | grep -E "inet 192[.]168[.](49|50)[.]" >/dev/null
-        interface_id=$(sudo -n sed -n "s/^DPU_MACHINE_INTERFACE_ID=//p" /etc/vm/environment | tail -n 1)
-        case "$interface_id" in
-          ????????-????-????-????-????????????) ;;
-          *) exit 1 ;;
-        esac
-        printf "DANTE_DPU_MACHINE_INTERFACE_ID=%%s\n" "$interface_id"
-      ' 2>/dev/null); then
-      pending="${pending} ${machine}"
-      continue
-    fi
-    interface_id=$(printf '%%s\n' "${output}" | sed -n 's/^DANTE_DPU_MACHINE_INTERFACE_ID=//p' | tail -n 1)
-    printf 'DANTE_DPU_DISCOVERY_%%s=%%s\n' "${number}" "${interface_id}"
-  done
-  [ -z "${pending}" ] && break
-  [ "$(date +%%s)" -lt "${deadline}" ] || {
-    echo "timed out waiting for directly injected DPU discovery identities:${pending}" >&2
-    exit 1
-  }
-  sleep 5
-done
-`, shellQuote(path.Join(workingDirectory, "bin", "vm")), shellQuote(path.Join(workingDirectory, "state")), shellQuote(strings.Join(values, " ")), req.TimeoutSeconds)
-	output, err := c.run(script)
-	if err != nil {
-		return nil, fmt.Errorf("wait for directly injected DPU discovery identities: %w", err)
-	}
-	observations := make([]DPUDiscoveryObservation, 0, len(numbers))
-	for _, number := range numbers {
-		interfaceID := strings.ToLower(strings.TrimSpace(markerValue(output, fmt.Sprintf("DANTE_DPU_DISCOVERY_%d", number))))
-		if _, err := uuid.Parse(interfaceID); err != nil {
-			return nil, fmt.Errorf("observe nico-local-dpu-%d discovery identity: invalid NICo Machine interface ID", number)
-		}
-		observations = append(observations, DPUDiscoveryObservation{
-			Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number), MachineInterfaceID: interfaceID, Ready: true,
-		})
-	}
-	return observations, nil
 }
 
 // ObserveDPUAgent performs one immediate readiness observation without sleeping.

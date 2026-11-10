@@ -1010,7 +1010,7 @@ with environment variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `NICO_LOCAL_MODE` | `attached` | `attached` builds and attaches NICo; `hardware-only` starts only the hardware and takes no arguments |
+| `NICO_LOCAL_MODE` | — | Must be `hardware-only`: start only the hardware; the script takes no arguments. The `attached` mode, which built and attached NICo with the NVUE DPU shim, was removed, and an unset value is rejected |
 | `NICO_HARDWARE_VM_MANIFESTS` | `NICO_LOCAL_VM_MANIFEST` | Colon-separated stack manifests started one at a time. With more than one, the shared `bmc-admin`, `fabric` and `host-link-N` networks are created first. `down.sh` takes down the same stacks and, with more than one, the shared networks |
 | `NICO_HARDWARE_IMAGE_BUILDER` | — | Executable that publishes the stack images instead of `vm stack build`; it reruns only when the manifests or `NICO_HARDWARE_IMAGE_INPUT` change |
 | `NICO_HARDWARE_IMAGE_INPUT` | — | Regular file identifying the builder's images, such as an image lock; required with `NICO_HARDWARE_IMAGE_BUILDER` |
