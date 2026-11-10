@@ -667,6 +667,18 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertTrue((root/'etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service').is_symlink())
         self.assertEqual((root/'boot'/('initrd.img-' + version)).read_text(), 'rebuilt initramfs')
 
+    def test_sysroot_requeue_install_failure_is_logged_and_the_bfb_install_continues(self):
+        # The unit only recovers a rare initramfs hang. A failure to install
+        # it must not fail the BFB install, and must leave a bootable initramfs.
+        result, root, version = self.run_sysroot_requeue_hook(dracut_status=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('DANTE_SYSROOT_REQUEUE_INITRAMFS_READY', result.stdout)
+        self.assertIn(f'DANTE_SYSROOT_REQUEUE_INITRAMFS_FAILED kernel={version}', result.stderr)
+        self.assertIn('DANTE_SYSROOT_REQUEUE_INSTALL_FAILED: continuing the BFB install', result.stderr)
+        self.assertIn('DANTE_TEST_HOOK_CONTINUED', result.stdout)
+        self.assertEqual((root/'boot'/('initrd.img-' + version)).read_text(), 'original initramfs')
+        self.assertFalse(list((root/'boot').glob('*.orig')))
+
     def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example = self.runtime/"source/examples/nico-local-dpf"
