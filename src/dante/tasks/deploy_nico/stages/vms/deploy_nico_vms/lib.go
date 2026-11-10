@@ -74,6 +74,9 @@ func (t stage) run(prior *stages.Results) error {
 		}
 		return t.deployHardware(prior, workingDirectory, machines)
 	}
+	if t.conf.ExportNetworks != nil && *t.conf.ExportNetworks {
+		return fmt.Errorf("deploy-nico-vms hardware_export_networks requires hardware_only: true")
+	}
 	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
 		if machines != 3 {
 			return fmt.Errorf("DPF modeled hardware requires machines: 3")
@@ -168,6 +171,7 @@ func (t stage) deployHardware(prior *stages.Results, workingDirectory string, ma
 		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
 		Machines:             machines,
 		SudoPassword:         t.sudoPassword(),
+		ExportNetworks:       t.conf.ExportNetworks != nil && *t.conf.ExportNetworks,
 		NestedVirtualization: t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
 	})
 	if err != nil {

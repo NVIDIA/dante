@@ -976,6 +976,17 @@ own self-signed certificate named after the BMC guest and kept across BMC
 restarts. The certificate and the factory credentials of the BMC profile are
 what the external controller uses to ingest the machines.
 
+The external controller must serve DHCP on the `bmc-admin` network. Each BMC
+guest waits up to 600 seconds for a DHCP lease and starts its Redfish listener
+only after it gets one; in attached mode NICo's DHCP server provides that
+lease. The stage does not wait for the BMCs, so it reports success once the
+guests start. A controller that runs as a second stack on the same `vm`
+daemon reaches `bmc-admin` directly. For a controller on the host, set
+`hardware_export_networks: true`: after the stack starts, the stage exports
+the lab networks to the host bridges `nico-vm-admin`, `nico-vm-fabric` and
+`nico-vm-host-N`, using `sudo_password` (or `ssh.password`) for the bridge
+operations.
+
 `deploy-nico` checks this mode when the task initializes, before any stage
 runs. With `vm_lifecycle` and `hardware_only` enabled, it requires
 `dpf.enabled: false`, `force_inject: 0`, `recreate_hosts: false` and
@@ -1060,6 +1071,7 @@ a failed fresh VM launch.
 | `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
 | `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0`; `deploy-nico` also requires `recreate_hosts: false` and `exercise-nico-machine-flow.skip: true` |
+| `hardware_export_networks` | boolean | `false` | With `hardware_only`, export the lab networks to the host bridges `nico-vm-admin`, `nico-vm-fabric` and `nico-vm-host-N` after the stack starts, for a controller that runs on the host. The controller must serve DHCP on `bmc-admin`. Rejected without `hardware_only` |
 | `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
 
 #### `recreate-nico-hosts`

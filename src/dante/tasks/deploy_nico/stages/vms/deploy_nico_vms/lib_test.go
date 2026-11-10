@@ -159,6 +159,15 @@ func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
 	}
 }
 
+func TestHardwareExportNetworksRequiresHardwareOnly(t *testing.T) {
+	enabled, disabled := true, false
+	conf := types.Config{DPF: types.DPFConfig{Enabled: &disabled}, ExportNetworks: &enabled}
+	_, err := Run(tasks.WorkflowConfig{}, conf, &stages.Results{})
+	if err == nil || !strings.Contains(err.Error(), "hardware_export_networks requires hardware_only") {
+		t.Fatalf("Run error = %v, want a hardware_export_networks validation error", err)
+	}
+}
+
 // Hardware-only mode passes the same sudo password as attached mode, so the
 // host network export and unexport work on hosts that need one.
 func TestSudoPasswordFallsBackToSSHPassword(t *testing.T) {

@@ -511,6 +511,8 @@ func TestHardwareDeployEnvironment(t *testing.T) {
 		"NICO_LOCAL_VM_MANIFEST":     "/work/vm/state/dante-phases/vm.yaml",
 		// The network export and unexport scripts use it for sudo -S.
 		"SUDO_PASSWORD": "sudo-secret",
+		// Exporting is opt-in; a controller in the stack needs no host bridges.
+		"NICO_HARDWARE_EXPORT_NETWORKS": "false",
 	} {
 		if got, ok := env[key]; !ok || got != want {
 			t.Errorf("%s = %q (set %t), want %q", key, got, ok, want)
@@ -520,6 +522,10 @@ func TestHardwareDeployEnvironment(t *testing.T) {
 		if _, ok := env[forbidden]; ok {
 			t.Errorf("hardware-only mode must not pass the NICo input %s", forbidden)
 		}
+	}
+	req.ExportNetworks = true
+	if got := hardwareDeployEnvironment(req, "/work/vm", "/work/vm/assets/digest", "/work/vm/tools/t", "/work/vm/state/dante-phases/vm.yaml")["NICO_HARDWARE_EXPORT_NETWORKS"]; got != "true" {
+		t.Errorf("hardware_export_networks must opt in to the export, got %q", got)
 	}
 	req.BMCImage = "registry.example.com/nico/bmc-mock:published"
 	env = hardwareDeployEnvironment(req, "/work/vm", "/work/vm/assets/digest", "/work/vm/tools/t", "/work/vm/state/dante-phases/vm.yaml")

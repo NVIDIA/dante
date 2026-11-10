@@ -33,6 +33,9 @@ type HardwareDeployRequest struct {
 	// SudoPassword feeds sudo -S for the host network export and
 	// unexport; empty uses sudo -n.
 	SudoPassword string
+	// ExportNetworks exports the lab networks to host bridges after the
+	// stack starts, for a controller that runs on the host.
+	ExportNetworks bool
 	// NestedVirtualization starts ARM64 managed hosts with the virtual EL2
 	// exposed (machine virt,virtualization=on) so their guests can run KVM.
 	NestedVirtualization bool
@@ -191,21 +194,22 @@ func (c Client) DeployHardware(req HardwareDeployRequest) (DeployResult, error) 
 func hardwareDeployEnvironment(req HardwareDeployRequest, workingDirectory, assetDirectory, toolDirectory, stackPath string) map[string]string {
 	stateDirectory := path.Join(workingDirectory, "state")
 	return map[string]string{
-		"VM_BIN":                     path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":               stateDirectory,
-		"NICO_LOCAL_MODE":            "hardware-only",
-		"NICO_VM_ASSET_SHA256":       path.Base(assetDirectory),
-		"NICO_BMC_VIRSH_BINARY":      path.Join(toolDirectory, "linux-amd64", "vm-bmc-virsh"),
-		"NICO_VM_PHASE_DIR":          path.Join(stateDirectory, "dante-phases"),
-		"NICO_LOCAL_BMC_IMAGE":       req.BMCImage,
-		"NICO_BMC_SOURCE_PATH":       req.BMC.SourcePath,
-		"NICO_BMC_SOURCE_REPOSITORY": req.BMC.Repository,
-		"NICO_BMC_SOURCE_REVISION":   req.BMC.Revision,
-		"NICO_LOCAL_SKIP_BMC_BUILD":  strconv.FormatBool(req.BMCImage != ""),
-		"NICO_LOCAL_MACHINE_COUNT":   strconv.Itoa(req.Machines),
-		"NICO_LOCAL_FORCE_INJECT":    "0",
-		"NICO_LOCAL_VM_MANIFEST":     stackPath,
-		"SUDO_PASSWORD":              req.SudoPassword,
+		"VM_BIN":                        path.Join(workingDirectory, "bin", "vm"),
+		"VM_STATE_DIR":                  stateDirectory,
+		"NICO_LOCAL_MODE":               "hardware-only",
+		"NICO_VM_ASSET_SHA256":          path.Base(assetDirectory),
+		"NICO_BMC_VIRSH_BINARY":         path.Join(toolDirectory, "linux-amd64", "vm-bmc-virsh"),
+		"NICO_VM_PHASE_DIR":             path.Join(stateDirectory, "dante-phases"),
+		"NICO_LOCAL_BMC_IMAGE":          req.BMCImage,
+		"NICO_BMC_SOURCE_PATH":          req.BMC.SourcePath,
+		"NICO_BMC_SOURCE_REPOSITORY":    req.BMC.Repository,
+		"NICO_BMC_SOURCE_REVISION":      req.BMC.Revision,
+		"NICO_LOCAL_SKIP_BMC_BUILD":     strconv.FormatBool(req.BMCImage != ""),
+		"NICO_LOCAL_MACHINE_COUNT":      strconv.Itoa(req.Machines),
+		"NICO_LOCAL_FORCE_INJECT":       "0",
+		"NICO_LOCAL_VM_MANIFEST":        stackPath,
+		"SUDO_PASSWORD":                 req.SudoPassword,
+		"NICO_HARDWARE_EXPORT_NETWORKS": strconv.FormatBool(req.ExportNetworks),
 	}
 }
 
