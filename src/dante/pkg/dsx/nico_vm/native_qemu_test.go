@@ -53,14 +53,18 @@ func TestInstallVMDaemonConfiguresNativeQEMUBeforeSetup(t *testing.T) {
 }
 
 type nativeQEMUHost struct {
-	configHome, nativeBin, pathBin string
+	configHome, nativeBin, pathBin, stubBin string
+	// daemonPath is the PATH that the systemctl stub reports for the user
+	// manager. It defaults to pathBin.
+	daemonPath string
 }
 
 func newNativeQEMUHost(t *testing.T) nativeQEMUHost {
 	t.Helper()
 	root := t.TempDir()
-	h := nativeQEMUHost{configHome: filepath.Join(root, "config"), nativeBin: filepath.Join(root, "native", "bin"), pathBin: filepath.Join(root, "path")}
-	for _, directory := range []string{h.nativeBin, h.pathBin} {
+	h := nativeQEMUHost{configHome: filepath.Join(root, "config"), nativeBin: filepath.Join(root, "native", "bin"), pathBin: filepath.Join(root, "path"), stubBin: filepath.Join(root, "stub")}
+	h.daemonPath = h.pathBin
+	for _, directory := range []string{h.nativeBin, h.pathBin, h.stubBin} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -82,8 +86,9 @@ func (h nativeQEMUHost) dropin() string {
 
 func (h nativeQEMUHost) run(t *testing.T) (string, error) {
 	t.Helper()
+	writeExecutable(t, filepath.Join(h.stubBin, "systemctl"), "#!/bin/sh\ncase \"$*\" in\n  '--user show-environment') printf 'HOME=/home/devtech1\\nPATH=%s\\n' '"+h.daemonPath+"' ;;\n  *) exit 1 ;;\nesac\n")
 	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.nativeBin))
-	command.Env = []string{"HOME=" + filepath.Dir(h.configHome), "XDG_CONFIG_HOME=" + h.configHome, "PATH=" + h.pathBin + ":/usr/bin:/bin"}
+	command.Env = []string{"HOME=" + filepath.Dir(h.configHome), "XDG_CONFIG_HOME=" + h.configHome, "PATH=" + h.stubBin + ":" + h.pathBin + ":/usr/bin:/bin"}
 	output, err := command.CombinedOutput()
 	return string(output), err
 }
@@ -218,5 +223,31 @@ func TestNativeQEMUDropInTreatsUnparsedVersionsAsOld(t *testing.T) {
 				t.Fatalf("version output vm cannot parse must select vm's QEMU:\n%s", got)
 			}
 		})
+	}
+}
+
+// TestNativeQEMUDropInProbesTheDaemonPATH covers a newer QEMU on the install
+// shell's PATH (for example ~/.local/bin) that the daemon does not see: the
+// daemon resolves the old system QEMU, so the drop-in must still be written.
+func TestNativeQEMUDropInProbesTheDaemonPATH(t *testing.T) {
+	h := newNativeQEMUHost(t)
+	daemonBin := filepath.Join(filepath.Dir(h.pathBin), "daemon")
+	if err := os.MkdirAll(daemonBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.daemonPath = daemonBin
+	for _, architecture := range []string{"aarch64", "x86_64"} {
+		h.systemQEMU(t, architecture, "10.1.0")
+		writeExecutable(t, filepath.Join(daemonBin, "qemu-system-"+architecture), "#!/bin/sh\necho 'QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.27)'\n")
+	}
+	if output, err := h.run(t); err != nil {
+		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	}
+	got, err := os.ReadFile(h.dropin())
+	if err != nil {
+		t.Fatalf("the daemon's old QEMU must be replaced: %v", err)
+	}
+	if !strings.Contains(string(got), "VM_QEMU_SYSTEM_AARCH64=") || !strings.Contains(string(got), "VM_QEMU_SYSTEM_X86_64=") {
+		t.Fatalf("drop-in = %q", got)
 	}
 }

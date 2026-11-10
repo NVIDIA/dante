@@ -755,11 +755,26 @@ if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
     exit 1
   }
 fi
+# vm-daemon.service sets no PATH, so the daemon finds qemu-system-<arch> on the
+# user manager's PATH. This shell's PATH also has ~/.local/bin and ~/bin, so
+# probe the manager's PATH, or systemd's default when the manager is down.
+native_qemu_daemon_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p' | head -n 1 || true)"
+if [ -z "${native_qemu_daemon_path}" ]; then
+  native_qemu_daemon_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+IFS=: read -r -a native_qemu_daemon_path_entries <<<"${native_qemu_daemon_path}"
 native_qemu_environment=""
 for native_qemu_architecture in aarch64 x86_64; do
   native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
   [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ] || continue
-  system_qemu="$(command -v "qemu-system-${native_qemu_architecture}" || true)"
+  system_qemu=""
+  for native_qemu_path_entry in "${native_qemu_daemon_path_entries[@]}"; do
+    case "${native_qemu_path_entry}" in /*) ;; *) continue ;; esac
+    if [ -f "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ] && [ -x "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ]; then
+      system_qemu="${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}"
+      break
+    fi
+  done
   system_qemu_version=""
   if [ -n "${system_qemu}" ]; then
     # Accept only the X.Y.Z form that vm's own version parser accepts; any
