@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 #
 # Builds the vm-bmc-mock adapter from the workspace build-bmc-mock.sh prepares, for
 # the target platform. The toolchain and runtime images are the digests the
@@ -58,7 +58,7 @@ LABEL org.opencontainers.image.version="${VERSION}"
 LABEL org.opencontainers.image.revision="${CI_COMMIT_SHORT_SHA}"
 LABEL org.opencontainers.image.title="vm-bmc-mock"
 LABEL org.opencontainers.image.description="Redfish BMC simulator for VMs: upstream bmc-mock with the VM adapter"
-LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.licenses="MIT AND Apache-2.0"
 
 # A mirror is usually HTTPS, which the slim image cannot verify before
 # ca-certificates is installed, so it borrows the builder's bundle first.

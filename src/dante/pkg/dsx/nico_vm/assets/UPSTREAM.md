@@ -57,8 +57,9 @@ serves the VM's media identity and `VM.BootOnce` on those seams and is built as
 `crates/vm-bmc-mock` of the pinned source with `nico-local/bmc-mock/Containerfile`.
 The adapter, its lock update and the Containerfile were
 imported from NVIDIA's vmctl-library (`library/bmc/adapter` and
-`library/bmc/bmc-mock`); the adapted copies here are DANTE source files licensed
-under Apache-2.0. `vmctl-bmc-runtime.patch` was removed, and the default
+`library/bmc/bmc-mock`). The copies keep their upstream copyright and MIT
+license notices, and `THIRD_PARTY_NOTICE` lists them; the image license label
+is `MIT AND Apache-2.0`, as upstream. `vmctl-bmc-runtime.patch` was removed, and the default
 source moved to commit `25655bd505236315190b5019dae3f826048e2042`. `hpe-warm-reset.patch`
 was replaced by the adapter's opt-in `--hpe-ilo5-legacy-graceful-restart`,
 which `nico-local/bmc/run-bmc.sh` enables only when

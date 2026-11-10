@@ -39,6 +39,11 @@ final verdict:
   those Kit component files. Do not treat the identifier alone as a mismatch
   with DANTE's top-level Apache-2.0 license, and do not rewrite it to
   `Apache-2.0`. Continue to report unrelated findings in that subtree.
+- Existing `MIT` SPDX identifiers under
+  `src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/` are intentional.
+  Those files are copied from NVIDIA's vmctl-library and keep their upstream
+  license; `THIRD_PARTY_NOTICE` lists them. Do not rewrite them to
+  `Apache-2.0`.
 - `LicenseRef-NVIDIA-Branding` is the intentional license for NVIDIA branding
   assets. Its definition is `LICENSES/LicenseRef-NVIDIA-Branding.txt`, and
   matching `.license` sidecars must not be relabeled as `Apache-2.0` or counted
