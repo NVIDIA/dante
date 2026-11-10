@@ -263,12 +263,7 @@ tasks:
         global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       timeout_seconds: 1800
     deploy-nico-vms:
-      bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: 25655bd505236315190b5019dae3f826048e2042
       working_directory: /home/username1/nico/vm
-      infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
-      kubeconfig_path: /home/username1/.kube/config
-      kubectl_path: /snap/microk8s/current/kubectl
       machines: 3
       dpf:
         enabled: true

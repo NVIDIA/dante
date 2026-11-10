@@ -46,9 +46,9 @@ func hardwareOnlyFields(conf types.Config) []configField {
 
 // IgnoredFields returns the settings that the selected mode does not read but
 // that DANTE accepts, so that workspaces generated before the non-DPF lab was
-// removed keep working. The DPF template still sets the paths and the BMC
-// source pins, and a cached deploy sets pxe_artifact_base_image. The caller
-// reports them as warnings.
+// removed keep working. The DPF template no longer sets any of them, but a
+// cached deploy sets pxe_artifact_base_image. The caller reports them as
+// warnings.
 func IgnoredFields(conf types.Config) []string {
 	fields := []configField{
 		{"infra_controller_path", strings.TrimSpace(conf.InfraControllerPath) != ""},
