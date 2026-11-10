@@ -514,11 +514,23 @@ func TestRunScriptHardwareOnlyRecreatesAStackWhoseMachinesChanged(t *testing.T) 
 		}
 	}
 	mark(second)
-	output, calls, err = f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second})
+	hook := filepath.Join(f.root, "pre-up")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho pre-up >>\"$TEST_LOG\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output, calls, err = f.run(t, []string{
+		"NICO_LOCAL_SKIP_BMC_BUILD=true", "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second,
+		"NICO_HARDWARE_EXPORT_NETWORKS=true", "NICO_HARDWARE_PRE_UP_HOOK=" + hook,
+	})
 	if err != nil {
 		t.Fatalf("a changed role stack must be recreated: %v\n%s", err, output)
 	}
 	joined := strings.Join(calls, "\n")
+	// The shared bridges, and what the pre-up hook attached to them, survive
+	// the recreation; the hook runs once.
+	if strings.Contains(joined, "unexport-networks.sh") || strings.Count(joined, "pre-up") != 1 {
+		t.Errorf("recreating a role stack must keep the shared network exports:\n%s", joined)
+	}
 	if strings.Contains(joined, "stack down --force --remove-orphans -f "+first) || strings.Count(joined, "vm stack up --force -f "+second) != 2 ||
 		!strings.Contains(joined, "vm stack down --force --remove-orphans -f "+second) {
 		t.Errorf("want only the changed role stack recreated:\n%s", joined)

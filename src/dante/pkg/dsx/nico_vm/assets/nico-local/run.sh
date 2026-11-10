@@ -235,10 +235,15 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
       # vmctl does not recreate machines whose image or environment changed,
       # for example a new BMC image, or the standalone BMC settings on a lab
       # first started in attached mode. Recreate this stack, as attached mode
-      # does; shared networks created outside the stack are kept.
+      # does. A single manifest owns the lab networks, so their host exports
+      # are withdrawn before it goes down and restored after the stacks
+      # start. Role stacks share networks created outside them: those, their
+      # exports and anything the pre-up hook attached stay in place.
       cat "$stack_up_log" >&2
       echo "Recreating hardware stack $manifest after its machine configuration changed" >&2
-      VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"
+      if [ "$shared_networks_created" = false ]; then
+        VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"
+      fi
       "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$manifest"
       "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$manifest" || {
         echo "hardware stack failed: $manifest" >&2
