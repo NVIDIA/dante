@@ -185,3 +185,51 @@ func TestVMImageBuildNativeEnvironmentRequiresImmutableSelection(t *testing.T) {
 		t.Fatal("native dry run created a workspace")
 	}
 }
+
+// DANTE streams the image build script to bash on stdin. Nested scripts that
+// read stdin must not consume the rest of it.
+func TestImageBuildScriptSurvivesNestedStdinReaders(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		redirected bool
+	}{{name: "redirected", redirected: true}, {name: "without redirects fails", redirected: false}} {
+		t.Run(test.name, func(t *testing.T) {
+			working := t.TempDir()
+			runtime := filepath.Join(working, "dpf/runtime")
+			snapshot := filepath.Join(working, "dpf/snapshots/test")
+			reader := "cat >/dev/null\n"
+			files := map[string]string{
+				filepath.Join(runtime, ".dante-owned"):                                          runtime + "\n",
+				filepath.Join(runtime, "environment"):                                           "export DANTE_TEST_ENVIRONMENT=1\n",
+				filepath.Join(runtime, "source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"): reader,
+				filepath.Join(runtime, "source/dante/build.sh"):                                 reader,
+				filepath.Join(snapshot, "dante/reset-runtime.sh"):                               reader,
+				filepath.Join(snapshot, "dante/configure.py"):                                   "import sys\nsys.stdin.read()\n",
+				filepath.Join(working, "input/vm"):                                              "vm binary\n",
+				filepath.Join(working, "input/forge-scout"):                                     "scout\n",
+			}
+			for name, content := range files {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(content), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := vmImageBuildScript(working, snapshot, filepath.Join(working, "input/vm"), filepath.Join(working, "input/forge-scout"), "")
+			if !test.redirected {
+				script = strings.ReplaceAll(script, " </dev/null", "")
+			}
+			cmd := exec.Command("bash", "-s")
+			cmd.Stdin = strings.NewReader(remoteShellPrefix() + script + "echo DANTE_TEST_IMAGE_BUILD_FINISHED\n")
+			output, err := cmd.CombinedOutput()
+			finished := strings.Contains(string(output), "DANTE_TEST_IMAGE_BUILD_FINISHED")
+			if test.redirected && (err != nil || !finished) {
+				t.Fatalf("image build script stopped early: %v\n%s", err, output)
+			}
+			if !test.redirected && finished {
+				t.Fatalf("a nested stdin reader did not consume the script; the test proves nothing:\n%s", output)
+			}
+		})
+	}
+}

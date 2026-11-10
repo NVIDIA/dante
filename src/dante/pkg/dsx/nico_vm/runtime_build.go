@@ -55,11 +55,8 @@ func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeB
 	if err != nil {
 		return result, err
 	}
-	// The script ends with the same check. Repeat it here so a script that
-	// stopped early, for example after a nested command consumed the streamed
-	// script on stdin, can never be reported as a completed build.
-	if _, err := c.run("test -s " + shellQuote(result.ReceiptPath)); err != nil {
-		return result, fmt.Errorf("runtime build did not write its receipt %s: %w", result.ReceiptPath, err)
+	if err := c.requireRuntimeReceipt(result.ReceiptPath); err != nil {
+		return result, err
 	}
 	if env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] == "true" {
 		result.CacheImages, err = runtimeCacheReferences(output, env)
@@ -73,6 +70,17 @@ func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeB
 	}
 	result.Complete = true
 	return result, nil
+}
+
+// requireRuntimeReceipt repeats the final check of the runtime build script,
+// so that a script that stopped early, for example after a nested command
+// consumed the streamed script on stdin, can never be reported as a completed
+// build.
+func (c Client) requireRuntimeReceipt(path string) error {
+	if _, err := c.run("test -s " + shellQuote(path)); err != nil {
+		return fmt.Errorf("runtime build did not write its receipt %s: %w", path, err)
+	}
+	return nil
 }
 
 // vmRuntimeBuildScript returns the script that packages the runtime

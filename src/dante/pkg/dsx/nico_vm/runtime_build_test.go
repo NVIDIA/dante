@@ -160,3 +160,26 @@ func TestRuntimeBuildScriptSurvivesNestedStdinReaders(t *testing.T) {
 		})
 	}
 }
+
+// The Go-side receipt check is what catches a runtime build script that
+// stopped early with status 0, because the in-script check can be consumed
+// by the same nested stdin reader.
+func TestRuntimeBuildRequiresANonEmptyReceipt(t *testing.T) {
+	receipt := filepath.Join(t.TempDir(), "runtime-artifacts.json")
+	client := NewLocalClient()
+	if err := client.requireRuntimeReceipt(receipt); err == nil || !strings.Contains(err.Error(), "did not write its receipt") {
+		t.Fatalf("missing receipt accepted: %v", err)
+	}
+	if err := os.WriteFile(receipt, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.requireRuntimeReceipt(receipt); err == nil {
+		t.Fatal("empty receipt accepted")
+	}
+	if err := os.WriteFile(receipt, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.requireRuntimeReceipt(receipt); err != nil {
+		t.Fatalf("recorded receipt rejected: %v", err)
+	}
+}
