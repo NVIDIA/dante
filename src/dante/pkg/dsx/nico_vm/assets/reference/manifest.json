@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da",
+  "snapshot_sha256": "e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -1620,7 +1620,7 @@
     {
       "path": "examples/nico-local-dpf/hbn/select-chart.py",
       "storage": "examples/nico-local-dpf/hbn/select-chart.py",
-      "sha256": "e33006893c9c99c6505e674be4d656e134fe1e1922b2a833e8a5e547f414523f"
+      "sha256": "6aca46feb37d4c1f5bbfe61b726659180e4fa2fa55fcd936801d80dfaad99822"
     },
     {
       "path": "examples/nico-local-dpf/host-os/05-nico-local-admin.network",
