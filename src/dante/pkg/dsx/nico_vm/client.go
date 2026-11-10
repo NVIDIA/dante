@@ -642,7 +642,9 @@ printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
   echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
   exit 1
 }
-if [ -n "${dante_kvm_affinity}" ]; then
+# locate_vm_daemon_process sets daemon_pid to the vm daemon process below the
+# service MainPID, or fails Install.
+locate_vm_daemon_process() {
   expected_vm_binary="$(readlink -f "${vm_binary}")"
   service_active=false
   main_pid=""
@@ -689,6 +691,9 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
   [ -n "${daemon_pid}" ] || { echo "vm user runtime daemon process was not found below service MainPID ${main_pid}" >&2; exit 1; }
+}
+if [ -n "${dante_kvm_affinity}" ]; then
+  locate_vm_daemon_process
   actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
   [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
     echo "vm user runtime daemon CPU affinity mismatch: expected ${dante_kvm_affinity}, found ${actual_affinity:-none}" >&2
@@ -707,8 +712,46 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
 fi
-`, shellQuote(vmBinary), affinityScript, nativeQEMUScript)
+%s
+`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, verifyVMDaemonNativeQEMURemoteScript)
 }
+
+// verifyVMDaemonNativeQEMURemoteScript runs after vm setup restarts the daemon.
+// For each variable that the native QEMU drop-in sets, it checks that the
+// loaded unit and the running vm daemon process carry the effective value:
+// the last drop-in in lexical order that sets the variable wins, so a VMaaS
+// 60- override of the aarch64 QEMU is expected. A drop-in that the user
+// manager does not read, or a launcher that drops the variable, fails Install
+// here instead of at the first guest start.
+const verifyVMDaemonNativeQEMURemoteScript = `
+if [ -n "${native_qemu_environment}" ]; then
+  [ -n "${daemon_pid:-}" ] || locate_vm_daemon_process
+  native_qemu_loaded_environment="$(systemctl --user show vm-daemon.service -p Environment --value)"
+  while IFS= read -r native_qemu_line; do
+    [ -n "${native_qemu_line}" ] || continue
+    native_qemu_entry="${native_qemu_line#Environment=}"
+    native_qemu_variable="${native_qemu_entry%%=*}"
+    native_qemu_expected=""
+    for native_qemu_conf in "${native_qemu_directory}"/*.conf; do
+      [ -f "${native_qemu_conf}" ] || continue
+      native_qemu_value="$(sed -n "s/^Environment=${native_qemu_variable}=//p" "${native_qemu_conf}" | tail -n 1)"
+      [ -z "${native_qemu_value}" ] || native_qemu_expected="${native_qemu_value}"
+    done
+    case " ${native_qemu_loaded_environment} " in
+      *" ${native_qemu_variable}=${native_qemu_expected} "*) ;;
+      *)
+        echo "vm-daemon.service does not load ${native_qemu_variable}=${native_qemu_expected}: ${native_qemu_loaded_environment:-no Environment}" >&2
+        exit 1
+        ;;
+    esac
+    tr '\0' '\n' <"/proc/${daemon_pid}/environ" | grep -Fqx -- "${native_qemu_variable}=${native_qemu_expected}" || {
+      echo "vm user runtime daemon (PID ${daemon_pid}) does not run with ${native_qemu_variable}=${native_qemu_expected}" >&2
+      exit 1
+    }
+    printf 'vm-daemon runs with %s=%s\n' "${native_qemu_variable}" "${native_qemu_expected}"
+  done <<<"${native_qemu_environment}"
+fi
+`
 
 // nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
 // installs (src/vm internal/nativeqemu Root + "/current/bin").
