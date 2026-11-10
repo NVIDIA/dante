@@ -56,8 +56,13 @@ virtual-media drive lock, exclusive libvirt session and the
 serves the VM's media identity and `VM.BootOnce` on those seams and is built as
 `crates/vm-bmc-mock` of the pinned source with `nico-local/bmc-mock/Containerfile`.
 The adapter, its lock update and the Containerfile were
-imported from NVIDIA's vmctl-library (`library/bmc/adapter` and
-`library/bmc/bmc-mock`). The copies keep their upstream copyright and MIT
+imported from NVIDIA's vmctl-library `584fbdde7454a907425876c4ab349c5c4fddff4d`
+(`library/bmc/adapter` and `library/bmc/bmc-mock/Containerfile`). They match
+that revision except for one Containerfile comment, which names
+`build-bmc-mock.sh` instead of `assemble.sh`, and `adapter/testdata/vm-bmc-virsh`,
+which accepts only the argument forms that DANTE's `vm-bmc-virsh` shim accepts
+and renders the bmc-mock drives (see the shim note in `src/vm/UPSTREAM.md`).
+Compare the copies with that revision when the adapter is refreshed. The copies keep their upstream copyright and MIT
 license notices, and `THIRD_PARTY_NOTICE` lists them; the image license label
 is `MIT AND Apache-2.0`, as upstream. `vmctl-bmc-runtime.patch` was removed, and the default
 source moved to commit `25655bd505236315190b5019dae3f826048e2042`. `hpe-warm-reset.patch`
