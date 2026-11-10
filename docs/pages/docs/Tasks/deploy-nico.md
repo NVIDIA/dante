@@ -1043,33 +1043,33 @@ a failed fresh VM launch.
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
 | `working_directory` | string | — | Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs |
-| `infra_controller_path` | string | — | Non-DPF only. Remote unified infra-controller checkout used for ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
-| `kubeconfig_path` | string | — | Non-DPF only. Remote kubeconfig for the single-node NICo MicroK8s cluster |
-| `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Non-DPF only. Remote kubectl executable used for Multus attachment and NICo readiness |
-| `bmc.source_path` | string | — | Non-DPF only. Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
-| `bmc.repository` | string | Shared infra-controller repository | Non-DPF only. Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | Non-DPF only. Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
-| `bmc_source_repository`, `bmc_source_revision` | string | — | Non-DPF only. Legacy non-DPF aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. |
-| `bmc_image` | string | — | Non-DPF only. BMC mock image consumed by the VM stack; the embedded builder default is used when empty |
-| `dpu_agent_image` | string | — | Non-DPF only. ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty |
-| `dhcp_server_image` | string | — | Non-DPF only. ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty |
-| `pxe_artifact_image` | string | — | Non-DPF only. PXE artifact image injected into nico-pxe; the embedded builder default is used when empty |
-| `pxe_builder_base_image` | string | — | Non-DPF only. Base image used to prepare the native-architecture PXE build container |
-| `pxe_artifact_base_image` | string | — | Non-DPF only. ARM64 boot-artifact image used by the generated native-architecture PXE artifact image; defaults to boot-artifacts-aarch64 published by build-nico-images, using loopback when DANTE deployed the registry on the build host |
-| `core_image` | string | — | Non-DPF only. NICo Core image copied into the DPU agent image |
-| `runtime_image` | string | — | Non-DPF only. Runtime base image for the DPU agent image |
+| `infra_controller_path` | string | — | Ignored with a warning: the removed non-DPF lab used it. Accepted so older workspaces still load; remove it. |
+| `kubeconfig_path` | string | — | Ignored with a warning: the removed non-DPF lab used it. Accepted so older workspaces still load; remove it. |
+| `kubectl_path` | string | — | Ignored with a warning: the removed non-DPF lab used it. Accepted so older workspaces still load; remove it. |
+| `bmc.source_path` | string | — | `hardware_only` only; `deploy-nico` rejects it with `dpf.enabled: true`. Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
+| `bmc.repository` | string | Shared infra-controller repository | `hardware_only` only; `deploy-nico` rejects it with `dpf.enabled: true`. Optional simulator source repository; requires a full revision. |
+| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | `hardware_only` only; `deploy-nico` rejects it with `dpf.enabled: true`. Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc_source_repository`, `bmc_source_revision` | string | — | `hardware_only` only: legacy aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. Ignored with a warning with `dpf.enabled: true`. |
+| `bmc_image` | string | — | `hardware_only` only; `deploy-nico` rejects it with `dpf.enabled: true`. BMC mock image consumed by the VM stack; the embedded builder default is used when empty. |
+| `dpu_agent_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
+| `dhcp_server_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
+| `pxe_artifact_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
+| `pxe_builder_base_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
+| `pxe_artifact_base_image` | string | — | Ignored with a warning: the removed non-DPF lab used it. Accepted so older workspaces still load; remove it. |
+| `core_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
+| `runtime_image` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. |
 | `machines` | integer | `3` | Number of managed-host groups; DPF requires `3` |
-| `force_inject` | integer | `0` | Non-DPF only. Number of leading managed-host groups to inject through the direct agent-registration path; remaining groups are reserved for full lifecycle onboarding |
-| `dpu_factory_bmc_password` | string | `0penBmc` | Non-DPF only. Factory root password exposed by disposable DPU BMCs and seeded as NICo's global DPU factory default (secret) Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
-| `sudo_password` | string | — | Non-DPF only. Optional sudo password for Multus and host bridge operations; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
+| `force_inject` | integer | `0` | Must be `0`. Direct DPU injection belonged to the removed non-DPF lab; `deploy-nico` rejects any other value. |
+| `dpu_factory_bmc_password` | string | — | Removed with the non-DPF lab; `deploy-nico` rejects a value. (secret) |
+| `sudo_password` | string | — | `hardware_only` only: sudo password for host bridge operations; defaults to ssh.password. Rejected with `dpf.enabled: true`. (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
 | `dpf` | object | — | Modeled-DPU deployment through DPF; enabled by default |
-| `dpf.enabled` | boolean | `true` | Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf. Must be `true`: the non-DPF modeled DPUs were removed |
+| `dpf.enabled` | boolean | `true` | Deploy the prepared three-host DPF topology; requires prepare-nico-dpf. Must be `true` unless `hardware_only` is set: the non-DPF modeled DPUs attached to NICo were removed. |
 | `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
 | `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
 | `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0`; no `bundle.reference`; `deploy-nico` also requires `recreate_hosts: false`, `exercise-nico-machine-flow.skip: true` and `dpf_lifecycle.enabled: false` |
 | `hardware_export_networks` | boolean | `false` | With `hardware_only`, export the lab networks to the host bridges `nico-vm-admin`, `nico-vm-fabric` and `nico-vm-host-N` after the stack starts, for a controller that runs on the host. The controller must serve DHCP on `bmc-admin`. Rejected without `hardware_only` |
-| `nested_virtualization` | boolean | `false` | Non-DPF only. Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
+| `nested_virtualization` | boolean | `false` | `hardware_only` only; `deploy-nico` rejects it with `dpf.enabled: true`. Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). No effect on amd64 hosts. |
 
 #### `recreate-nico-hosts`
 
