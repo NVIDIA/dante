@@ -4,6 +4,8 @@
 
 import json
 import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -178,6 +180,25 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     generate_workspace(**arguments)
                 self.assertFalse(output.exists())
+
+    def test_dpf_rejects_a_force_inject_count_before_writing(self) -> None:
+        # Only the removed non-DPF VM lab read --force-inject. The DPF lab
+        # must reject a changed count instead of silently dropping it.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "workspace"
+            with self.assertRaisesRegex(ValueError, "force_inject does not apply to the DPF lab"):
+                generate_workspace(
+                    repo_root=REPO_ROOT, output=output, workspace_name="dpf-force-inject",
+                    visualizer_port=8888, openapi_port=8091, force=False,
+                    git_sha="956544eb66ab86b60df9452d9ec649a711f82304",
+                    dpf=True, force_inject=2,
+                )
+            self.assertFalse(output.exists())
+        command = [sys.executable, str(Path(__file__).with_name("generate_workspace.py")),
+                   "--workspace-name", "dpf-force-inject", "--force-inject", "0"]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--force-inject applies only to the removed non-DPF VM lab", result.stderr)
 
     def test_render_workflow_bounds_diagnostic_logs(self) -> None:
         source = template("dante-deploy-nico-microk8s.yaml")
