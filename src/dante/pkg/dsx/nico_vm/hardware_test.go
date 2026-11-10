@@ -124,6 +124,11 @@ func newHardwareRunFixture(t *testing.T) hardwareRunFixture {
 		}
 	}
 	write(filepath.Join(f.example, "run.sh"), string(script))
+	down, err := managedHostAssets.ReadFile("assets/nico-local/down.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(f.example, "down.sh"), string(down))
 	record := "#!/bin/sh\necho \"$(basename \"$0\") $*\" >>\"$TEST_LOG\"\n"
 	// Every control-plane step is stubbed too, so calling one is recorded rather than run.
 	// The export stub fails like the real export-networks.sh when a lab network
@@ -138,7 +143,7 @@ done
 		"build-bmc-mock.sh", "stop-dpu-builds.sh", "build-arm64-nico.sh",
 		"build-dpu-runtime.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh",
 		"build-socks.sh", "build-pxe-artifacts.sh", "attach-nico.sh", "publish-site-root.sh",
-		"unexport-networks.sh",
+		"unexport-networks.sh", "stop-power-controller.sh", "detach-nico.sh",
 	} {
 		write(filepath.Join(f.example, name), record)
 	}
@@ -160,6 +165,7 @@ case "$1 ${2:-}" in
     ;;
   "network inspect") [ -f "$TEST_NETWORKS/$3" ] ;;
   "network create") echo created >"$TEST_NETWORKS/$5" ;;
+  "network destroy") rm -f "$TEST_NETWORKS/$3" ;;
   "stack up")
     # Like vmctl: a stack whose machines changed in a recreate-class field
     # (image, environment) is refused until it is taken down.
@@ -641,5 +647,49 @@ func TestDeployHardwareDryRunReportsTheLab(t *testing.T) {
 	}
 	if _, err := NewClient(nil).DeployHardware(HardwareDeployRequest{WorkingDirectory: "/home/devtech1/nico/vm", Machines: 100}); err == nil {
 		t.Error("an out-of-range machine count must be rejected")
+	}
+}
+
+// down.sh takes down every hardware role stack and the shared networks that
+// run.sh created outside them, not only NICO_LOCAL_VM_MANIFEST.
+func TestDownScriptRemovesHardwareRoleStacksAndSharedNetworks(t *testing.T) {
+	f := newHardwareRunFixture(t)
+	first := filepath.Join(f.root, "state", "stack-csc.yaml")
+	second := filepath.Join(f.root, "state", "stack-dh.yaml")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("name: "+filepath.Base(path)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifests := "NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second
+	if output, _, err := f.run(t, []string{"NICO_LOCAL_SKIP_BMC_BUILD=true", manifests}); err != nil {
+		t.Fatalf("hardware-only run failed: %v\n%s", err, output)
+	}
+	_ = os.Remove(f.log)
+	command := exec.Command("sh", filepath.Join(f.example, "down.sh"))
+	command.Env = append(append([]string{}, f.env...), manifests, "NICO_VM_SNAPSHOT_DIR="+filepath.Join(f.root, "state", "nico-attachment-snapshot"))
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("down.sh failed: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(f.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := string(calls)
+	for _, manifest := range []string{first, second} {
+		if !strings.Contains(joined, "vm stack down --force --remove-orphans -f "+manifest) {
+			t.Errorf("down.sh did not take down %s:\n%s", manifest, joined)
+		}
+	}
+	if strings.Contains(joined, "-f "+f.manifest) {
+		t.Errorf("down.sh must use the hardware manifest list instead of NICO_LOCAL_VM_MANIFEST:\n%s", joined)
+	}
+	entries, err := os.ReadDir(f.networks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("down.sh left %d shared networks:\n%s", len(entries), joined)
 	}
 }

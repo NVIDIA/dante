@@ -47,7 +47,39 @@ if ! VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.
   echo "warning: failed to withdraw one or more VM network exports; continuing cleanup" >&2
   cleanup_failed=1
 fi
-if [ -x "$VM_BIN" ]; then
+if [ -x "$VM_BIN" ] && [ -n "${NICO_HARDWARE_VM_MANIFESTS:-}" ]; then
+  # Hardware-only mode with its own manifest list: take every stack down,
+  # then the shared networks that run.sh created outside role stacks.
+  old_ifs=$IFS
+  IFS=:
+  # shellcheck disable=SC2086
+  set -- $NICO_HARDWARE_VM_MANIFESTS
+  IFS=$old_ifs
+  stacks_down=true
+  for manifest in "$@"; do
+    if ! "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$manifest"; then
+      echo "warning: failed to destroy the hardware stack $manifest" >&2
+      cleanup_failed=1
+      stacks_down=false
+    fi
+  done
+  if [ "$#" -gt 1 ] && [ "$stacks_down" = true ]; then
+    machine_count=${NICO_LOCAL_MACHINE_COUNT:-$(cat "$phase_dir/machine-count" 2>/dev/null || printf '3')}
+    shared_networks="bmc-admin fabric"
+    number=1
+    while [ "$number" -le "$machine_count" ]; do
+      shared_networks="$shared_networks host-link-$number"
+      number=$((number + 1))
+    done
+    for network in $shared_networks; do
+      if "$VM_BIN" --state-dir "$STATE_DIR" network inspect "$network" >/dev/null 2>&1 &&
+        ! "$VM_BIN" --state-dir "$STATE_DIR" network destroy "$network" >/dev/null; then
+        echo "warning: failed to destroy the shared hardware network $network" >&2
+        cleanup_failed=1
+      fi
+    done
+  fi
+elif [ -x "$VM_BIN" ]; then
   if ! "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$VM_MANIFEST"; then
     echo "warning: failed to destroy the NICo VM stack" >&2
     cleanup_failed=1
