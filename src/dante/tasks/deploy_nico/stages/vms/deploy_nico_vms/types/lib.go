@@ -33,6 +33,7 @@ type Config struct {
 	SudoPassword          string                  `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for Multus and host bridge operations; defaults to ssh.password"`
 	DPF                   DPFConfig               `yaml:"dpf" helptext:"Modeled-DPU deployment through DPF; enabled by default"`
 	HardwareOnly          *bool                   `yaml:"hardware_only" default:"false" helptext:"Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires dpf.enabled: false and force_inject: 0"`
+	ExportNetworks        *bool                   `yaml:"hardware_export_networks" default:"false" helptext:"With hardware_only, export the lab networks to host bridges (nico-vm-admin, nico-vm-fabric, nico-vm-host-N) after the stack starts, for a controller that runs on the host. The controller must serve DHCP on bmc-admin; BMCs start Redfish only after they get a lease"`
 	NestedVirtualization  *bool                   `yaml:"nested_virtualization" default:"false" helptext:"Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts"`
 }
 
