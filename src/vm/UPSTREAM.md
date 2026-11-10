@@ -43,6 +43,36 @@ out, so `vm devices build` refused the directory as a stack's native device
 ("device must be its own Go module"). The raw source manifest records the
 upstream file. No other file changes.
 
+## BMC virsh shim: bmc-mock 25655bd5 command forms (2026-11-10)
+
+DANTE-local change to `library/bmc/shims/virsh/internal/client.go` and
+`media.go`, not yet in vmctl-library (main `e603fe9` has the old code). The
+bmc-mock pin `25655bd505236315190b5019dae3f826048e2042` creates its CD-ROM
+drives at startup and changes media in place
+(`crates/bmc-mock/src/libvirt/media_lifecycle.rs` and `commands.rs`). The
+shim rejected these command forms, so every VM BMC stopped at startup with
+"unsupported command dumpxml". The shim now:
+
+- Accepts `dumpxml <domain>` (the live definition) and renders it the same as
+  `dumpxml --inactive <domain>`. The vm daemon keeps one definition.
+- Renders the bmc-mock CD-ROM drives as `<disk>` devices in both definitions:
+  `ConfigCd` on `sdc` (alias `ua-bmc-mock-vmedia-ConfigCd`) and the host OS
+  CD `Cd` on `sdb` (alias `ua-bmc-mock-vmedia-Cd`). bmc-mock finds them and
+  does not attach them. A DPU BMC configures only `ConfigCd` and ignores `sdb`.
+- Accepts `update-device <domain> /dev/stdin` with `--config`, `--live` or
+  `--live --config`. An HTTP or HTTPS source on `sdc` downloads and inserts
+  the medium through the daemon; an empty `sdc` ejects and destroys it. The
+  daemon keeps one medium, at `sdc`, so `sdb` accepts only an empty drive.
+- Accepts `attach-device <domain> /dev/stdin` with the same flags for an empty
+  owned drive, as a no-op. The drives are always present.
+
+The earlier forms (`attach-device ... --persistent` and `detach-disk`) are
+unchanged. `bmc_mock_forms_test.go` covers the new forms and the rejected
+ones. `source-manifest.sha256` still records the upstream files. The
+embedded DPF reference keeps the upstream shim until vmctl-library takes this
+change. The adapter's `testdata/vm-bmc-virsh` stand-in now rejects the forms
+the shim rejects.
+
 ## RShim DMA device and userspace daemon refresh (2026-10-30)
 
 Selectively refresh `devices/rshim/` from vmctl PR 294 revision

@@ -13,15 +13,42 @@ if [ -e "$directory/$1-fails" ]; then
   echo "$1 failed" >&2
   exit 1
 fi
+# Like the shim, accept only the argument forms it accepts and fail the rest.
+reject() {
+  echo "vm-bmc-virsh: BMC virsh command is invalid: $*" >&2
+  exit 1
+}
 case "$1" in
   domstate) cat "$directory/power" ;;
   dumpxml)
+    case "$#:$2" in
+      2:power-target|3:--inactive) ;;
+      *) reject "$@" ;;
+    esac
+    [ "$(eval "printf '%s' \"\${$#}\"")" = power-target ] || reject "$@"
     printf '%s' '<domain><name>power-target</name><os><type>hvm</type><boot dev="hd"/></os><devices>'
+    printf '%s' '<disk type="file" device="cdrom"><target dev="sdb" bus="sata"/><alias name="ua-bmc-mock-vmedia-Cd"/><readonly/></disk>'
     printf '%s' '<disk type="file" device="cdrom"><target dev="sdc" bus="sata"/><alias name="ua-bmc-mock-vmedia-ConfigCd"/><readonly/></disk>'
     printf '%s\n' '</devices></domain>'
     ;;
-  define|attach-device|update-device|detach-device) cat >/dev/null ;;
-  domblklist) printf 'Type Device Target Source\nfile cdrom sdc vm-media://media-1\n' ;;
+  define)
+    [ "$#" -eq 2 ] || reject "$@"
+    cat >/dev/null
+    ;;
+  attach-device|update-device)
+    [ "$#" -ge 4 ] && [ "$2" = power-target ] || reject "$@"
+    command=$1 file=$3
+    shift 3
+    case "$command:$*" in
+      *:--config|*:--live|*:'--live --config'|attach-device:--persistent) ;;
+      *) reject "$command" "$@" ;;
+    esac
+    cat "$file" >/dev/null
+    ;;
+  domblklist)
+    [ "$#" -eq 3 ] && [ "$2" = --details ] && [ "$3" = power-target ] || reject "$@"
+    printf 'Type Device Target Source\nfile cdrom sdc vm-media://media-1\n'
+    ;;
   boot-selection) cat "$directory/selection" ;;
   boot-default) printf '{"pending":{"boot_device":"disk"}}' > "$directory/selection" ;;
   boot-once-media)
