@@ -1275,8 +1275,11 @@ Lifecycle areas the run could not prove are recorded as `not_exercised` or
 
 This example is based on
 [`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml).
-It deploys NICo on MicroK8s with the VM lifecycle enabled and the optional DPF
-and simulator-site stages disabled.
+It deploys the NICo control plane on MicroK8s with the VM lifecycle and the
+optional DPF and simulator-site stages disabled. The non-DPF managed-host VM
+lab ran the NVUE DPU shim, which DANTE no longer ships;
+[`dante-nico-dpf.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-dpf.yaml)
+deploys the modeled VM lab with DPF.
 
 ```yaml
 global:
@@ -1341,7 +1344,7 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
-    vm_lifecycle: true
+    vm_lifecycle: false
     recreate_hosts: false
     hardware_validation: false
 
@@ -1367,7 +1370,7 @@ tasks:
       source_path: /home/username1/nico/infra-controller-fork
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-      target: images-arm64
+      target: images
       builder_name: dante-nico-nico-host-1
       include_machine_a_tron: false
 
@@ -1426,30 +1429,17 @@ tasks:
       organization: test-org
       timeout_seconds: 1800
 
-    install-nico-vm-prereqs:
-      working_directory: /home/username1/nico/vm
-
-    deploy-nico-vms:
-      working_directory: /home/username1/nico/vm
-      infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
-      kubeconfig_path: /home/username1/.kube/config
-      machines: 3
-      force_inject: 1
-
-    exercise-nico-machine-flow:
-      working_directory: /home/username1/nico/vm
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      site_name: nico-workspace-1-lab
-
     diagnose-nico:
       tail_lines: 200
       follow_seconds: 0
 
     validate-nico:
       stability_seconds: 60
-      api_validation_mode: lifecycle
+      api_validation_mode: probe
       environment_type: simulator
-      expected_machine_count: 3
+      expected_machine_count: 0
+      api_url: http://127.0.0.1:18388/readyz
+      api_expected_status: 200
 
     analyze-nico-run:
       title: NICo Workspace 1 Diagnostics
@@ -1485,7 +1475,7 @@ complete variants are in `docs/examples/dsx/`:
 
 | Example | Selection |
 | --- | --- |
-| [`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml) | MicroK8s, VM lifecycle |
+| [`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml) | MicroK8s control plane only (`vm_lifecycle: false`) |
 | [`dante-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-microk8s.yaml) | MicroK8s deploy followed by `destroy-nico` in one workspace |
 | [`dante-nico-dpf.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-dpf.yaml) | `dpf_lifecycle.enabled: true` with the nested stage `dpf` blocks |
 

@@ -506,7 +506,10 @@ def validate_selection(name: str, rendered: str, dpf: bool) -> None:
         raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
     flags = {
         ("dpf_lifecycle", "enabled"): dpf,
-        ("vm_lifecycle",): True,
+        # Only the DPF template carries the VM lifecycle. The non-DPF templates
+        # deploy the control plane only: their managed-host VM lab ran the NVUE
+        # DPU shim, which Dante no longer ships.
+        ("vm_lifecycle",): dpf,
     }
     deploy_flags = {
         ("simulator_site_lifecycle", "enabled"): False,
@@ -630,7 +633,6 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
         required = (
             "        validate-nico-registry:\n",
             "            - nico/nico\n",
-            "          pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
         )
         missing = [setting.strip() for setting in required if setting not in body]
         if "        build-nico-images:\n          skip: true\n" not in body:
@@ -652,7 +654,7 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
         missing = [setting.strip() for setting in required if setting not in body]
         retained = [
             f"must retain {stage}"
-            for stage in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
+            for stage in ("destroy-nico-registry",)
             if f"        {stage}:\n          skip: true\n" not in body
         ]
         if missing or retained:
@@ -804,21 +806,6 @@ def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str
         raise ValueError(f"failed to rewrite minimum_disk_gb in {name}") from None
 
 
-def apply_vm_partition(name: str, rendered: str, machines: int, force_inject: int) -> str:
-    """Set the scalable VM topology and its two onboarding populations."""
-    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-vms"):
-        return rendered
-    try:
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "machines"), machines)
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "force_inject"), force_inject)
-        rendered = set_scalar(
-            rendered, ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"), machines,
-        )
-    except KeyError:
-        raise ValueError(f"failed to apply the NICo VM machine partition in {name}") from None
-    return rendered
-
-
 def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     """Derive the three DPF workflow files from the DPF template.
 
@@ -925,6 +912,11 @@ def generate_workspace(
         raise ValueError("machines must be between 1 and 99")
     if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
+    if not dpf and not no_vm_lifecycle:
+        raise ValueError(
+            "the non-DPF VM lifecycle was removed with the NVUE DPU shim; "
+            "select dpf, or no_vm_lifecycle for a control-plane-only workspace"
+        )
     if dpf:
         if no_vm_lifecycle or machines != DPF_MACHINE_COUNT:
             raise ValueError(f"--dpf requires the VM lifecycle and --machines {DPF_MACHINE_COUNT}")
@@ -977,10 +969,7 @@ def generate_workspace(
             validate_core_image_contract(name, rendered, target_host)
             validate_prerequisite_opt_outs(name, rendered)
             validate_repeat_deployment_contract(name, rendered, target_host)
-            if no_vm_lifecycle:
-                rendered = strip_vm_lifecycle(name, rendered)
-            else:
-                rendered = apply_vm_partition(name, rendered, machines, force_inject)
+            rendered = strip_vm_lifecycle(name, rendered)
         if minimum_disk_gb is not None:
             rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
         if (
@@ -1125,7 +1114,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=None,
         help=(
-            "Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template. "
+            "Select dpf_lifecycle (DPF with 13 VMs; MicroK8s is installed when absent) from the DPF template. "
             "The default whenever the VM lifecycle is generated: the non-DPF VM lab ran the "
             "NVUE DPU shim, which Dante no longer ships"
         ),
