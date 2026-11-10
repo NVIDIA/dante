@@ -493,7 +493,7 @@ func TestRunScriptHardwareOnlyRecreatesAStackWhoseMachinesChanged(t *testing.T) 
 // The run.sh environment is the contract between DeployHardware and
 // nico-local's hardware-only mode.
 func TestHardwareDeployEnvironment(t *testing.T) {
-	req := HardwareDeployRequest{Machines: 2, BMC: BMCSourceConfig{Repository: "https://example.com/bmc.git", Revision: "abc"}}
+	req := HardwareDeployRequest{Machines: 2, BMC: BMCSourceConfig{Repository: "https://example.com/bmc.git", Revision: "abc"}, SudoPassword: "sudo-secret"}
 	env := hardwareDeployEnvironment(req, "/work/vm", "/work/vm/assets/digest", "/work/vm/tools/t", "/work/vm/state/dante-phases/vm.yaml")
 	for key, want := range map[string]string{
 		"VM_BIN":                     "/work/vm/bin/vm",
@@ -509,6 +509,8 @@ func TestHardwareDeployEnvironment(t *testing.T) {
 		"NICO_LOCAL_MACHINE_COUNT":   "2",
 		"NICO_LOCAL_FORCE_INJECT":    "0",
 		"NICO_LOCAL_VM_MANIFEST":     "/work/vm/state/dante-phases/vm.yaml",
+		// The network export and unexport scripts use it for sudo -S.
+		"SUDO_PASSWORD": "sudo-secret",
 	} {
 		if got, ok := env[key]; !ok || got != want {
 			t.Errorf("%s = %q (set %t), want %q", key, got, ok, want)

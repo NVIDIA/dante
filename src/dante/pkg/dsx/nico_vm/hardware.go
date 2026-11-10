@@ -30,6 +30,9 @@ type HardwareDeployRequest struct {
 	BMCSourceRepository string
 	BMCSourceRevision   string
 	Machines            int
+	// SudoPassword feeds sudo -S for the host network export and
+	// unexport; empty uses sudo -n.
+	SudoPassword string
 	// NestedVirtualization starts ARM64 managed hosts with the virtual EL2
 	// exposed (machine virt,virtualization=on) so their guests can run KVM.
 	NestedVirtualization bool
@@ -202,6 +205,7 @@ func hardwareDeployEnvironment(req HardwareDeployRequest, workingDirectory, asse
 		"NICO_LOCAL_MACHINE_COUNT":   strconv.Itoa(req.Machines),
 		"NICO_LOCAL_FORCE_INJECT":    "0",
 		"NICO_LOCAL_VM_MANIFEST":     stackPath,
+		"SUDO_PASSWORD":              req.SudoPassword,
 	}
 }
 
