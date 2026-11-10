@@ -107,11 +107,24 @@ class FileDigestFallbackTest(unittest.TestCase):
 
     def test_no_file_digest_calls_remain(self):
         # Hosts, BMCs and guests may run Python 3.10, which lacks file_digest.
-        roots = [ASSETS, VENDORED_VM / 'devices', REPOSITORY_SOURCE / 'pkg/nvcf_sample']
-        call = re.compile(r'hashlib\.file_digest\(')
+        # Also scan Python that Go code embeds, and the bundle consumer in
+        # ci/dsx-publication. Tests may name the API to remove it.
+        roots = [ASSETS, VENDORED_VM / 'devices', REPOSITORY_SOURCE / 'pkg/nvcf_sample', HERE.parent,
+                 REPOSITORY_SOURCE.parent.parent / 'ci/dsx-publication']
+        call = re.compile(r'hashlib\.file_digest\s*\(|from\s+hashlib\s+import\b[^\n]*\bfile_digest\b')
         found = [str(path) for root in roots for path in root.rglob('*')
-                 if path.is_file() and path.suffix in ('.py', '.sh', '') and call.search(path.read_text(errors='ignore'))]
+                 if path.is_file() and path.suffix in ('.py', '.sh', '.go', '')
+                 and 'tests' not in path.parts and path.parent != HERE and not path.name.endswith('_test.go')
+                 and call.search(path.read_text(errors='ignore'))]
         self.assertEqual(found, [])
+
+    def test_guard_matches_every_file_digest_form(self):
+        call = re.compile(r'hashlib\.file_digest\s*\(|from\s+hashlib\s+import\b[^\n]*\bfile_digest\b')
+        for source in ('hashlib.file_digest(f, "sha256")', 'hashlib.file_digest (f, "sha256")',
+                       'from hashlib import sha256, file_digest'):
+            self.assertIsNotNone(call.search(source), source)
+        for source in ('def file_digest(path):', '# replaces hashlib.file_digest on Python 3.10'):
+            self.assertIsNone(call.search(source), source)
 
 
 if __name__ == '__main__':
