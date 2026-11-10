@@ -158,3 +158,16 @@ func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
 		})
 	}
 }
+
+// Hardware-only mode passes the same sudo password as attached mode, so the
+// host network export and unexport work on hosts that need one.
+func TestSudoPasswordFallsBackToSSHPassword(t *testing.T) {
+	w := tasks.WorkflowConfig{}
+	w.SSH.Password = "ssh-secret"
+	if got := (stage{workflowConf: w}).sudoPassword(); got != "ssh-secret" {
+		t.Errorf("sudo password = %q, want the SSH password", got)
+	}
+	if got := (stage{conf: types.Config{SudoPassword: "sudo-secret"}, workflowConf: w}).sudoPassword(); got != "sudo-secret" {
+		t.Errorf("sudo password = %q, want sudo_password", got)
+	}
+}

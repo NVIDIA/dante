@@ -98,10 +98,7 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
-	sudoPassword := t.conf.SudoPassword
-	if sudoPassword == "" {
-		sudoPassword = t.workflowConf.SSH.Password
-	}
+	sudoPassword := t.sudoPassword()
 	dpuFactoryBMCPassword := t.conf.DPUFactoryBMCPassword
 	if dpuFactoryBMCPassword == "" {
 		dpuFactoryBMCPassword = "0penBmc"
@@ -148,6 +145,15 @@ func (t stage) run(prior *stages.Results) error {
 	return nil
 }
 
+// sudoPassword is the configured sudo_password, or the SSH password when it
+// is empty, for host network operations.
+func (t stage) sudoPassword() string {
+	if t.conf.SudoPassword != "" {
+		return t.conf.SudoPassword
+	}
+	return t.workflowConf.SSH.Password
+}
+
 // deployHardware starts the hardware-only lab: no NICo control plane, so no
 // direct DPU discovery and no NICo readiness verification follow.
 func (t stage) deployHardware(prior *stages.Results, workingDirectory string, machines int) error {
@@ -161,6 +167,7 @@ func (t stage) deployHardware(prior *stages.Results, workingDirectory string, ma
 		BMC: t.conf.BMC, BMCImage: t.conf.BMCImage,
 		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
 		Machines:             machines,
+		SudoPassword:         t.sudoPassword(),
 		NestedVirtualization: t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
 	})
 	if err != nil {
