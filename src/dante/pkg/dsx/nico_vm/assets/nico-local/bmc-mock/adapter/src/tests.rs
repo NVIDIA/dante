@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
 
 //! End-to-end tests: the adapter's CLI, upstream's libvirt actor and Redfish
 //! router, and `testdata/vm-bmc-virsh` standing in for the shim.
