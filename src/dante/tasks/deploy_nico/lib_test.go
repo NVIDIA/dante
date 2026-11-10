@@ -254,7 +254,7 @@ func TestInitTaskRejectsVMLifecycleWithoutDPF(t *testing.T) {
 			conf := dpfVMConfig()
 			conf.DeployNicoVms.DPF.Enabled = value
 			_, err := InitTask(workflowConfig(conf, nil))
-			assert.ErrorContains(t, err, "requires dpf.enabled: true or hardware_only: true")
+			assert.ErrorContains(t, err, "dpf.enabled must be true unless hardware_only: true")
 		})
 	}
 	conf := dpfVMConfig()

@@ -94,7 +94,7 @@ func ValidateConfig(conf types.Config) error {
 		return fmt.Errorf("deploy-nico-vms hardware_export_networks requires hardware_only: true")
 	}
 	if !enabled(conf.DPF.Enabled) {
-		return fmt.Errorf("deploy-nico-vms requires dpf.enabled: true or hardware_only: true; the non-DPF modeled DPUs attached to NICo ran the NVUE DPU shim, which DANTE no longer ships. Set vm_lifecycle: false to deploy only the control plane")
+		return fmt.Errorf("deploy-nico-vms dpf.enabled must be true unless hardware_only: true; the non-DPF modeled DPUs attached to NICo ran the NVUE DPU shim, which DANTE no longer ships. Set vm_lifecycle: false to deploy only the control plane")
 	}
 	if conf.Machines != 0 && conf.Machines != 3 {
 		return fmt.Errorf("DPF modeled hardware requires machines: 3")
