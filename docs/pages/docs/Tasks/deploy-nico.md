@@ -929,6 +929,12 @@ to one homogeneous CPU class on ARM64), and finishes with `vm doctor`. Package,
 `kvm` group, and lingering ownership markers let `uninstall-nico-vm-prereqs`
 remove only what DANTE added.
 
+The host scripts that later stages run support Python 3.10.12 or later, so an
+Ubuntu 22.04 host needs current `jammy-updates` packages (Ubuntu 22.04.0 ships
+3.10.4, which lacks the `tarfile` extraction filters). Python 3.10 has no
+`tomllib`, so the stage also installs `python3-tomli`, which the DPF scripts
+use in its place.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo VM prerequisite installation |
