@@ -11,7 +11,13 @@
 # when /sysroot is still not mounted after initrd-fs.target. In a normal boot
 # /sysroot is mounted and the unit does nothing.
 set -euo pipefail
-cat >/etc/systemd/system/dante-sysroot-requeue.service <<'UNIT'
+
+# The bf.cfg install hook pipes this script into bash, which reads a piped
+# script as it runs it. Define every step in a function and run it with stdin
+# closed, so that dracut, lsinitrd or any other child cannot read the rest of
+# the script.
+main() {
+    cat >/etc/systemd/system/dante-sysroot-requeue.service <<'UNIT'
 [Unit]
 Description=Start the root file system mount again if the initramfs lost its job
 DefaultDependencies=no
@@ -26,26 +32,29 @@ ExecStart=/bin/sh -c 'grep -q " /sysroot " /proc/mounts && exit 0; echo "dante-s
 [Install]
 WantedBy=initrd.target
 UNIT
-install -d -m 0755 /etc/systemd/system/initrd.target.wants
-ln -sfn ../dante-sysroot-requeue.service /etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service
-install -d -m 0755 /etc/dracut.conf.d
-cat >/etc/dracut.conf.d/90-dante-sysroot-requeue.conf <<'CONF'
+    install -d -m 0755 /etc/systemd/system/initrd.target.wants
+    ln -sfn ../dante-sysroot-requeue.service /etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service
+    install -d -m 0755 /etc/dracut.conf.d
+    cat >/etc/dracut.conf.d/90-dante-sysroot-requeue.conf <<'CONF'
 install_items+=" /etc/systemd/system/dante-sysroot-requeue.service /etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service /usr/bin/grep "
 CONF
 
-# Use the target's installed kernels, never the installer's running kernel.
-count=0
-for modules in /lib/modules/*; do
-    [ -d "$modules" ] || continue
-    version=${modules##*/}
-    [ -f "/boot/vmlinuz-$version" ] || continue
-    image="/boot/initrd.img-$version"
-    dracut --force "$image" "$version"
-    listing=$(lsinitrd "$image")
-    grep -q 'dante-sysroot-requeue.service' <<<"$listing"
-    grep -q 'initrd.target.wants/dante-sysroot-requeue.service' <<<"$listing"
-    grep -q 'usr/bin/grep$' <<<"$listing"
-    count=$((count+1))
-    printf 'DANTE_SYSROOT_REQUEUE_INITRAMFS_READY kernel=%s\n' "$version"
-done
-[ "$count" -gt 0 ]
+    # Use the target's installed kernels, never the installer's running kernel.
+    local count=0 modules version image listing
+    for modules in /lib/modules/*; do
+        [ -d "$modules" ] || continue
+        version=${modules##*/}
+        [ -f "/boot/vmlinuz-$version" ] || continue
+        image="/boot/initrd.img-$version"
+        dracut --force "$image" "$version"
+        listing=$(lsinitrd "$image")
+        grep -q 'dante-sysroot-requeue.service' <<<"$listing"
+        grep -q 'initrd.target.wants/dante-sysroot-requeue.service' <<<"$listing"
+        grep -q 'usr/bin/grep$' <<<"$listing"
+        count=$((count+1))
+        printf 'DANTE_SYSROOT_REQUEUE_INITRAMFS_READY kernel=%s\n' "$version"
+    done
+    [ "$count" -gt 0 ]
+}
+
+main </dev/null
