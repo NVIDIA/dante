@@ -548,9 +548,12 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertIn('rd.systemd.mask=dracut-cmdline-ask.service',
                       flavor['grub']['kernelParameters'])
         self.assertIn('rd.udev.log_level=debug', flavor['grub']['kernelParameters'])
-        capture = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
+        installed = [gzip.decompress(base64.b64decode(payload)).decode() for payload in
+                     re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)]
+        self.assertEqual(installed[0], (SNAPSHOT/'dante/install-sysroot-requeue.sh').read_text())
+        capture = [script for script in installed if 'dante-udev-capture' in script]
         self.assertEqual(len(capture), 1)
-        script = gzip.decompress(base64.b64decode(capture[0])).decode()
+        script = capture[0]
         self.assertEqual(script, (SNAPSHOT/'dante/install-udev-capture.sh').read_text())
         self.assertIn('Before=systemd-udev-trigger.service', script)
         self.assertIn('/modules.d/99dante-udev-capture', script)
@@ -580,6 +583,34 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertNotIn('uname -r', script)
         subprocess.run(['bash', '-n'], input=script, text=True, check=True)
         subprocess.run(['bash', '-n'], input=hook, text=True, check=True)
+
+    def test_stock_bfb_installs_the_sysroot_requeue_unit_in_every_boot(self):
+        # A hard reset can leave the initramfs waiting forever after udev
+        # re-probes the root partition during the journal replay. The bf.cfg
+        # install hook must add the recovery unit without boot diagnostics.
+        self.config['dpu_boot_diagnostics'] = False
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source'/'stock')
+        hook = '\n'.join(flavor['bfcfgParameters'])
+        payloads = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
+        self.assertEqual(len(payloads), 1)
+        script = gzip.decompress(base64.b64decode(payloads[0])).decode()
+        self.assertEqual(script, (SNAPSHOT/'dante/install-sysroot-requeue.sh').read_text())
+        self.assertLess(hook.index(payloads[0]), hook.index('chroot /mnt update-grub'))
+        self.assertNotIn('rd.debug', flavor['grub']['kernelParameters'])
+        for contract in ('ConditionPathExists=/etc/initrd-release', 'After=initrd-fs.target',
+                         'Before=initrd.target dracut-mount.service dracut-pre-pivot.service',
+                         'grep -q " /sysroot " /proc/mounts && exit 0', 'udevadm settle -t 60',
+                         'systemctl start initrd-root-fs.target && exec systemctl start initrd-parse-etc.service',
+                         'initrd.target.wants/dante-sysroot-requeue.service',
+                         '/etc/dracut.conf.d/90-dante-sysroot-requeue.conf', 'dracut --force "$image" "$version"'):
+            self.assertIn(contract, script)
+        self.assertNotIn('uname -r', script)
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        subprocess.run(['bash', '-n'], input=hook, text=True, check=True)
+        # The unit rides in the installer payload; keep bf.cfg under the vendor's 128 KiB limit.
+        self.assertLess(len('\n'.join(flavor['bfcfgParameters']).encode()), 128 * 1024)
 
     def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
