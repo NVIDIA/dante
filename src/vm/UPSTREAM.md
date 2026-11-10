@@ -227,15 +227,15 @@ python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
 The 2026-10-08 refresh adds BMC account persistence, a fixed 32-port ToR,
 mlx5 VF queue-capacity recovery, standalone image validation, and bounded
 virtual-media reservations and guest BMC connections. The raw upstream BMC
-persistence patch is recorded in the DPF manifest. DANTE ports it to its newer
-pinned infra-controller source in the shared `vmctl-bmc-runtime.patch`, including
-both generated-server entry points and the upstream credential-reload tests.
-The shared guest launcher binds `/var/lib/vm-bmc-mock` into the container and
-passes `--account-state-file`; rebuilt BMC containers and VM images are required
-to deploy the change. The combined patch digest participates in DPF cache
-provenance checks, so an older cached simulator cannot silently satisfy it.
-Since 2026-11-06 upstream bmc-mock persists accounts itself (`--state-file`)
-and the shared patch is retired; see `src/dante/pkg/dsx/nico_vm/assets/UPSTREAM.md`.
+persistence patch is recorded in the DPF manifest. In this refresh DANTE ported
+it to its newer pinned infra-controller source in the shared
+`vmctl-bmc-runtime.patch`, including both generated-server entry points and the
+upstream credential-reload tests. The shared guest launcher bound
+`/var/lib/vm-bmc-mock` into the container and passed `--account-state-file`,
+and the combined patch digest took part in DPF cache provenance checks.
+Since 2026-11-06 upstream bmc-mock persists accounts itself (`--state-file`),
+the shared patch is retired, and the adapter input digest replaces the patch
+digest in those checks; see `src/dante/pkg/dsx/nico_vm/assets/UPSTREAM.md`.
 
 This refresh includes state schema 50, stack format 0.6, native DPDK/DOCA mlx5
 support, updated ToR/EVPN routing, DPU OS recipes, and durable boot-intent
