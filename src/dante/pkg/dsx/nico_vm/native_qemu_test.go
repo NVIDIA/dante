@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,13 +90,20 @@ func (h nativeQEMUHost) dropin() string {
 
 func (h nativeQEMUHost) run(t *testing.T) (string, error) {
 	t.Helper()
-	writeExecutable(t, filepath.Join(h.stubBin, "systemctl"), "#!/bin/sh\ncase \"$*\" in\n  '--user show-environment') printf 'HOME=/home/devtech1\\nPATH=%s\\n' '"+h.daemonPath+"' ;;\n  *) exit 1 ;;\nesac\n")
+	return h.runWith(t, "")
+}
+
+// runWith runs the native QEMU script followed by suffix. The systemctl stub
+// reports the loaded vm-daemon.service Environment from stub/loaded-environment.
+func (h nativeQEMUHost) runWith(t *testing.T, suffix string) (string, error) {
+	t.Helper()
+	writeExecutable(t, filepath.Join(h.stubBin, "systemctl"), "#!/bin/sh\ncase \"$*\" in\n  '--user show-environment') printf 'HOME=/home/devtech1\\nPATH=%s\\n' '"+h.daemonPath+"' ;;\n  '--user show vm-daemon.service -p Environment --value') cat '"+filepath.Join(h.stubBin, "loaded-environment")+"' ;;\n  *) exit 1 ;;\nesac\n")
 	help := "echo 'Usage: vm host setup [--apply] [--native-devices]'"
 	if h.legacyRuntime {
 		help = "echo 'Usage: vm host setup [--apply]'"
 	}
 	writeExecutable(t, h.vmBinary, "#!/bin/sh\n[ \"$*\" = 'host setup --help' ] || exit 2\n"+help+"\n")
-	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.vmBinary, h.nativeBin))
+	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.vmBinary, h.nativeBin)+suffix)
 	command.Env = []string{"HOME=" + filepath.Dir(h.configHome), "XDG_CONFIG_HOME=" + h.configHome, "PATH=" + h.stubBin + ":" + h.pathBin + ":/usr/bin:/bin"}
 	output, err := command.CombinedOutput()
 	return string(output), err
@@ -289,5 +297,75 @@ func TestNativeQEMUDropInProbesTheDaemonPATH(t *testing.T) {
 	}
 	if !strings.Contains(string(got), "VM_QEMU_SYSTEM_AARCH64=") || !strings.Contains(string(got), "VM_QEMU_SYSTEM_X86_64=") {
 		t.Fatalf("drop-in = %q", got)
+	}
+}
+
+func TestNativeQEMUDropInIsVerifiedOnTheRunningDaemon(t *testing.T) {
+	const vmaasQEMU = "/opt/qemu/bin/qemu-system-aarch64"
+	for _, tc := range []struct {
+		name                   string
+		vmaas, dropAArch64Live bool
+		loaded                 func(h nativeQEMUHost) string
+		wantError              string
+	}{
+		{name: "native-qemu-live"},
+		{name: "vmaas-aarch64-wins", vmaas: true},
+		{name: "daemon-lacks-override", dropAArch64Live: true, wantError: "does not run with VM_QEMU_SYSTEM_AARCH64="},
+		{name: "unit-not-loaded", loaded: func(nativeQEMUHost) string { return "" }, wantError: "vm-daemon.service does not load VM_QEMU_SYSTEM_AARCH64="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newNativeQEMUHost(t)
+			h.systemQEMU(t, "x86_64", "6.2.0")
+			h.systemQEMU(t, "aarch64", "6.2.0")
+			aarch64 := filepath.Join(h.nativeBin, "qemu-system-aarch64")
+			x86 := filepath.Join(h.nativeBin, "qemu-system-x86_64")
+			if tc.vmaas {
+				aarch64 = vmaasQEMU
+				if err := os.MkdirAll(filepath.Dir(h.dropin()), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(filepath.Dir(h.dropin()), "60-dante-vmaas-qemu.conf"), []byte("# Managed by DANTE install-vmaas-host-qemu.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_AARCH64="+vmaasQEMU+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			loaded := "VM_QEMU_SYSTEM_AARCH64=" + aarch64 + " VM_QEMU_SYSTEM_X86_64=" + x86 + "\n"
+			if tc.loaded != nil {
+				loaded = tc.loaded(h)
+			}
+			if err := os.WriteFile(filepath.Join(h.stubBin, "loaded-environment"), []byte(loaded), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			daemon := exec.Command("sleep", "60")
+			daemon.Env = []string{"VM_QEMU_SYSTEM_X86_64=" + x86}
+			if !tc.dropAArch64Live {
+				daemon.Env = append(daemon.Env, "VM_QEMU_SYSTEM_AARCH64="+aarch64)
+			}
+			if err := daemon.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
+			output, err := h.runWith(t, fmt.Sprintf("\ndaemon_pid=%d\n%s", daemon.Process.Pid, verifyVMDaemonNativeQEMURemoteScript))
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("verify: %v\n%s", err, output)
+				}
+				if !strings.Contains(output, "vm-daemon runs with VM_QEMU_SYSTEM_AARCH64="+aarch64) || !strings.Contains(output, "vm-daemon runs with VM_QEMU_SYSTEM_X86_64="+x86) {
+					t.Fatalf("output does not confirm the live overrides:\n%s", output)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(output, tc.wantError) {
+				t.Fatalf("want failure %q: %v\n%s", tc.wantError, err, output)
+			}
+		})
+	}
+}
+
+func TestInstallVMDaemonVerifiesNativeQEMUAfterSetup(t *testing.T) {
+	script := installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
+	setup := strings.Index(script, `setup_output="$("${vm_binary}" setup 2>&1)"`)
+	verify := strings.Index(script, verifyVMDaemonNativeQEMURemoteScript)
+	if setup < 0 || verify < setup {
+		t.Fatal("the running daemon's QEMU override must be verified after vm setup restarts it")
 	}
 }
