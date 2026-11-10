@@ -98,9 +98,9 @@ func putEnvironmentValue(vm map[string]any, name, value string) error {
 	return nil
 }
 
-// DeployHardware starts the hardware-only lab. It reuses Deploy's staging
-// (assets, DPU simulation tools, vm binary) and runs nico-local in
-// hardware-only mode, which builds only NICo-free images.
+// DeployHardware starts the hardware-only lab. It stages the assets, the DPU
+// simulation tools and the vm binary, and runs nico-local in hardware-only
+// mode, which builds only NICo-free images.
 func (c Client) DeployHardware(req HardwareDeployRequest) (DeployResult, error) {
 	if strings.TrimSpace(req.BMCImage) != "" && req.BMC != (BMCSourceConfig{}) {
 		return DeployResult{}, fmt.Errorf("bmc source overrides cannot be combined with bmc_image, which skips the source build")
