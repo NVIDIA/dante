@@ -72,6 +72,12 @@ func (t stage) run(prior *stages.Results) error {
 		if t.conf.ForceInject != 0 {
 			return fmt.Errorf("deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU")
 		}
+		if t.conf.Bundle.Reference != "" {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires no bundle.reference; it builds its own hardware images")
+		}
+		if prior.PrepareNicoDpf != nil {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires no prepare-nico-dpf results; it does not use DPF")
+		}
 		return t.deployHardware(prior, workingDirectory, machines)
 	}
 	if t.conf.ExportNetworks != nil && *t.conf.ExportNetworks {

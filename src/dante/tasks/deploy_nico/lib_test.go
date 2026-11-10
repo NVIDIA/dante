@@ -109,6 +109,8 @@ func TestInitTaskRejectsHardwareOnlyWithStagesThatNeedNICo(t *testing.T) {
 		"force injection": {func(c *types.Config) { c.DeployNicoVms.ForceInject = 1 }, "force_inject: 0"},
 		"recreate hosts":  {func(c *types.Config) { c.RecreateHosts = boolPtr(true) }, "recreate_hosts"},
 		"machine flow":    {func(c *types.Config) { c.ExerciseNicoMachineFlow.Skip = boolPtr(false) }, "exercise-nico-machine-flow.skip: true"},
+		"dpf lifecycle":   {func(c *types.Config) { c.DPFLifecycle.Enabled = boolPtr(true) }, "dpf_lifecycle.enabled: false"},
+		"bundle":          {func(c *types.Config) { c.DeployNicoVms.Bundle.Reference = "registry.example.com/nico/vm-bundle:1" }, "bundle.reference"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conf := hardwareOnly()
