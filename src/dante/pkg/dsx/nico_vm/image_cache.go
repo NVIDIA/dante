@@ -278,8 +278,6 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		"DANTE_NICO_IMAGE_CACHE_SCRIPT":       cacheScript,
 		"NICO_VM_ASSET_SHA256":                path.Base(assets),
 		"NICO_HARDWARE_SHIM_BINARY":           req.HardwareShimBinary,
-		"NICO_BMC_SOURCE_REPOSITORY":          "",
-		"NICO_BMC_SOURCE_REVISION":            req.BMCSourceRevision,
 		"NICO_LOCAL_REGISTRY":                 req.Registry,
 		"NICO_LOCAL_BMC_TAG":                  req.Tag,
 		"NICO_LOCAL_DPU_AGENT_BUILD_IMAGE":    req.Registry + "/forge-dpu-agent:" + req.Tag,
@@ -302,18 +300,15 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		env["NICO_BMC_PLATFORM"] = "linux/" + architecture
 		env["NICO_SUPPORT_IMAGES_ONLY"] = "true"
 	}
+	for name, value := range supportBMCSourceEnv(req) {
+		env[name] = value
+	}
 	example := path.Join(assets, "examples/nico-local")
 	script := fmt.Sprintf("test -x %s\n", shellQuote(req.HardwareShimBinary))
 	if req.IncludePXE {
 		script += fmt.Sprintf("test -s %s\n", shellQuote(req.DPUImagePath))
 	}
-	bmcSource := req.BMCSourcePath
-	if bmcSource == "" {
-		bmcSource = req.InfraControllerPath
-	}
-	// The BMC compatibility patch follows a newer upstream API than some
-	// production NICo pins. Keep its simulator-only source independently pinned.
-	script += fmt.Sprintf("%s %s\n", shellQuote(path.Join(example, "build-bmc-mock.sh")), shellQuote(bmcSource))
+	script += shellQuote(path.Join(example, "build-bmc-mock.sh")) + "\n"
 	for _, name := range []string{"build-arm64-nico.sh", "build-dpu-runtime.sh", "build-dpu-agent.sh", "build-dhcp-server.sh"} {
 		script += fmt.Sprintf("%s %s\n", shellQuote(path.Join(example, name)), shellQuote(req.InfraControllerPath))
 	}
@@ -328,6 +323,23 @@ func (c Client) BuildSupportImages(req BuildSupportImagesRequest) ([]string, err
 		return nil, err
 	}
 	return supportImageReferences(req, output, danteexec.DefaultExecMode == "dry-run")
+}
+
+// supportBMCSourceEnv selects the BMC source as Deploy does. The pinned BMC
+// revision follows a newer upstream API than some production NICo pins, so the
+// NICo checkout is never the BMC source: build-bmc-mock.sh fetches the
+// configured repository and revision on a cache miss. An explicit BMC checkout
+// goes in NICO_BMC_SOURCE_PATH, which also bypasses the published cache.
+func supportBMCSourceEnv(req BuildSupportImagesRequest) map[string]string {
+	env := map[string]string{
+		"NICO_BMC_SOURCE_PATH":       req.BMCSourcePath,
+		"NICO_BMC_SOURCE_REPOSITORY": "",
+		"NICO_BMC_SOURCE_REVISION":   req.BMCSourceRevision,
+	}
+	if req.BMCSourcePath == "" {
+		env["NICO_BMC_SOURCE_REPOSITORY"] = req.BMCSourceRepository
+	}
+	return env
 }
 
 func supportImageReferences(req BuildSupportImagesRequest, output string, dryRun bool) ([]string, error) {
