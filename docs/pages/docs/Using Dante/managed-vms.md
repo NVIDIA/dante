@@ -12,6 +12,12 @@ NICo Infrastructure lists hosts discovered by the selected NICo site, so its
 count can be lower than the VM count. A running VM is not necessarily a discovered
 or Ready NICo machine.
 
+VM creation copies a non-DPF managed-host group and waits for its DPU to
+project the admin network through the NVUE DPU shim. DPF DPUs do not run that
+shim, so the Visualizer refuses to start creation for a DPF lab (a
+`manifest_file` with `nico-local-dpf-` VMs) and asks for `inventory_only: true`
+instead.
+
 For a fixed VM topology, set `inventory_only: true` under
 `global.visualizer.managed_vms`. Inventory and NICo associations remain visible;
 create and creation-job retry requests return HTTP 405. Use NICo or LaunchLayer to provision
