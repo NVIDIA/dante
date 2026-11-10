@@ -976,27 +976,23 @@ qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
 qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
 native_qemu_dropin="${affinity_directory}/%s"
 native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
-if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
-  test -x "${vm_binary}" || {
-    echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
-    exit 1
-  }
-  "${vm_binary}" setup --uninstall
-fi
-managed_runtime_removed=false
-managed_affinity_removed=false
+# Validate every DANTE-managed file before changing anything, so a refusal
+# leaves the daemon and its drop-ins as they were.
+remove_qemu_dropin=false
+remove_native_qemu_dropin=false
+remove_affinity_dropin=false
+remove_launcher=false
 if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
   [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
     echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
     exit 1
   }
-  IFS= read -r installed_qemu_marker < "${qemu_dropin}"
+  IFS= read -r installed_qemu_marker < "${qemu_dropin}" || true
   [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
     echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
     exit 1
   }
-  rm -f -- "${qemu_dropin}"
-  managed_runtime_removed=true
+  remove_qemu_dropin=true
 fi
 if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
   [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
@@ -1008,22 +1004,19 @@ if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
     echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
     exit 1
   }
-  rm -f -- "${native_qemu_dropin}"
-  managed_runtime_removed=true
+  remove_native_qemu_dropin=true
 fi
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
     echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
     exit 1
   }
-  IFS= read -r installed_marker < "${affinity_dropin}"
+  IFS= read -r installed_marker < "${affinity_dropin}" || true
   [ "${installed_marker}" = "${affinity_marker}" ] || {
     echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
     exit 1
   }
-  rm -f -- "${affinity_dropin}"
-  managed_runtime_removed=true
-  managed_affinity_removed=true
+  remove_affinity_dropin=true
 fi
 if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
   [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
@@ -1031,10 +1024,33 @@ if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
     exit 1
   }
   installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
-  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${managed_affinity_removed}" != true ]; then
+  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${remove_affinity_dropin}" != true ]; then
     echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
     exit 1
   fi
+  remove_launcher=true
+fi
+if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
+  test -x "${vm_binary}" || {
+    echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
+    exit 1
+  }
+  "${vm_binary}" setup --uninstall
+fi
+managed_runtime_removed=false
+if [ "${remove_qemu_dropin}" = true ]; then
+  rm -f -- "${qemu_dropin}"
+  managed_runtime_removed=true
+fi
+if [ "${remove_native_qemu_dropin}" = true ]; then
+  rm -f -- "${native_qemu_dropin}"
+  managed_runtime_removed=true
+fi
+if [ "${remove_affinity_dropin}" = true ]; then
+  rm -f -- "${affinity_dropin}"
+  managed_runtime_removed=true
+fi
+if [ "${remove_launcher}" = true ]; then
   rm -f -- "${launcher_path}"
   managed_runtime_removed=true
 fi

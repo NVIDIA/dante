@@ -369,3 +369,49 @@ func TestInstallVMDaemonVerifiesNativeQEMUAfterSetup(t *testing.T) {
 		t.Fatal("the running daemon's QEMU override must be verified after vm setup restarts it")
 	}
 }
+
+// TestUninstallRefusesUnmanagedNativeQEMUDropInBeforeAnyChange runs the
+// uninstall script with an unmanaged 55- drop-in next to managed 50- and 60-
+// drop-ins. Uninstall must refuse before vm setup --uninstall or any removal.
+func TestUninstallRefusesUnmanagedNativeQEMUDropInBeforeAnyChange(t *testing.T) {
+	root := t.TempDir()
+	configHome := filepath.Join(root, "config")
+	unitDirectory := filepath.Join(configHome, "systemd", "user")
+	dropinDirectory := filepath.Join(unitDirectory, "vm-daemon.service.d")
+	binDirectory := filepath.Join(root, "bin")
+	for _, directory := range []string{dropinDirectory, binDirectory} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := filepath.Join(root, "calls")
+	files := map[string]string{
+		filepath.Join(unitDirectory, "vm-daemon.service"):            "# Managed by vm setup.\n",
+		filepath.Join(dropinDirectory, "50-dante-kvm-affinity.conf"): "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n",
+		filepath.Join(dropinDirectory, "60-dante-vmaas-qemu.conf"):   "# Managed by DANTE install-vmaas-host-qemu.\n[Service]\n",
+		filepath.Join(dropinDirectory, nativeQEMUDropInName):         "[Service]\nEnvironment=VM_QEMU_SYSTEM_X86_64=/opt/qemu/bin/qemu-system-x86_64\n",
+	}
+	for filename, contents := range files {
+		if err := os.WriteFile(filename, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vmBinary := filepath.Join(binDirectory, "vm")
+	writeExecutable(t, vmBinary, "#!/usr/bin/env bash\necho \"vm $*\" >>"+shellQuote(calls)+"\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n")
+	writeExecutable(t, filepath.Join(binDirectory, "systemctl"), "#!/usr/bin/env bash\necho \"systemctl $*\" >>"+shellQuote(calls)+"\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n")
+	command := exec.Command("bash", "-euo", "pipefail", "-c", uninstallVMDaemonRemoteScript(vmBinary))
+	command.Env = append(os.Environ(), "XDG_CONFIG_HOME="+configHome, "PATH="+binDirectory+":"+os.Getenv("PATH"))
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "refusing unmanaged native QEMU drop-in") {
+		t.Fatalf("an unmanaged 55- drop-in must be refused: %v\n%s", err, output)
+	}
+	for filename, contents := range files {
+		got, err := os.ReadFile(filename)
+		if err != nil || string(got) != contents {
+			t.Errorf("refused uninstall changed %s: %q, %v", filename, got, err)
+		}
+	}
+	if recorded, err := os.ReadFile(calls); err == nil {
+		t.Fatalf("refused uninstall ran commands:\n%s", recorded)
+	}
+}
