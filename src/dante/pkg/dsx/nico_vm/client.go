@@ -626,7 +626,7 @@ esac
 
 func installVMDaemonRemoteScript(vmBinary string) string {
 	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
-	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(nativeQEMUBinDirectory)
+	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeQEMUBinDirectory)
 	return fmt.Sprintf(`
 vm_binary=%s
 %s
@@ -728,9 +728,25 @@ const nativeQEMUDropInName = "55-dante-native-qemu.conf"
 // VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
 // --native-devices has already installed the QEMU this selects. Hosts whose
 // system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
-func configureVMDaemonNativeQEMURemoteScript(nativeBinDirectory string) string {
+//
+// When the system QEMU is older than 8.0 and vm's QEMU is missing or also too
+// old, Install fails here, before any guest starts, if the runtime offers
+// vm host setup --native-devices (and so uses managed passt). Older runtimes
+// without that option keep the system QEMU, as before.
+func configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeBinDirectory string) string {
 	return fmt.Sprintf(`
+native_qemu_vm_binary=%s
 dante_native_qemu_bin=%s
+native_qemu_runtime_supported=false
+if native_qemu_host_setup_help="$("${native_qemu_vm_binary}" host setup --help 2>/dev/null)" &&
+   printf '%%s\n' "${native_qemu_host_setup_help}" | grep -q -- '--native-devices'; then
+  native_qemu_runtime_supported=true
+fi
+native_qemu_version() {
+  # Accept only the X.Y.Z form that vm's own version parser accepts; any
+  # other output counts as an old or unusable QEMU.
+  "$1" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true
+}
 if [ -n "${XDG_CONFIG_HOME:-}" ]; then
   native_qemu_config_home="${XDG_CONFIG_HOME}"
 else
@@ -766,7 +782,6 @@ IFS=: read -r -a native_qemu_daemon_path_entries <<<"${native_qemu_daemon_path}"
 native_qemu_environment=""
 for native_qemu_architecture in aarch64 x86_64; do
   native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
-  [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ] || continue
   system_qemu=""
   for native_qemu_path_entry in "${native_qemu_daemon_path_entries[@]}"; do
     case "${native_qemu_path_entry}" in /*) ;; *) continue ;; esac
@@ -777,12 +792,23 @@ for native_qemu_architecture in aarch64 x86_64; do
   done
   system_qemu_version=""
   if [ -n "${system_qemu}" ]; then
-    # Accept only the X.Y.Z form that vm's own version parser accepts; any
-    # other output counts as an old or unusable QEMU.
-    system_qemu_version="$("${system_qemu}" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true)"
+    system_qemu_version="$(native_qemu_version "${system_qemu}")"
   fi
   if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
     continue
+  fi
+  native_qemu_executable_version=""
+  if [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ]; then
+    native_qemu_executable_version="$(native_qemu_version "${native_qemu_executable}")"
+  fi
+  if [ -z "${native_qemu_executable_version}" ] || [ "${native_qemu_executable_version%%%%.*}" -lt 8 ]; then
+    if [ "${native_qemu_runtime_supported}" != true ]; then
+      printf 'note: %%s guests keep system QEMU %%s; this vm runtime does not offer host setup --native-devices\n' "${native_qemu_architecture}" "${system_qemu_version:-missing}"
+      continue
+    fi
+    printf 'no QEMU 8.0 or newer for %%s guests: system QEMU is %%s and vm QEMU %%s is %%s; managed passt networking needs 8.0. Rerun install-nico-vm-prereqs with a vm runtime whose host setup --native-devices installs vm QEMU.\n' \
+      "${native_qemu_architecture}" "${system_qemu_version:-missing}" "${native_qemu_executable}" "${native_qemu_executable_version:-missing}" >&2
+    exit 1
   fi
   case "${native_qemu_architecture}" in
     aarch64) native_qemu_variable=VM_QEMU_SYSTEM_AARCH64 ;;
@@ -805,7 +831,7 @@ if [ -n "${native_qemu_environment}" ]; then
 else
   rm -f -- "${native_qemu_dropin}"
 fi
-`, shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
+`, shellQuote(vmBinary), shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
