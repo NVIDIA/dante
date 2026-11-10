@@ -626,8 +626,10 @@ esac
 
 func installVMDaemonRemoteScript(vmBinary string) string {
 	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
+	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(nativeQEMUBinDirectory)
 	return fmt.Sprintf(`
 vm_binary=%s
+%s
 %s
 setup_output="$("${vm_binary}" setup 2>&1)" || {
   status=$?
@@ -705,7 +707,83 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
 fi
-`, shellQuote(vmBinary), affinityScript)
+`, shellQuote(vmBinary), affinityScript, nativeQEMUScript)
+}
+
+// nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
+// installs (src/vm internal/nativeqemu Root + "/current/bin").
+const nativeQEMUBinDirectory = "/usr/local/lib/vm/qemu/current/bin"
+
+// nativeQEMUDropInName sorts before the VMaaS host QEMU drop-in
+// (vmaas.HostQEMUDropInName), so an install-vmaas-host-qemu override wins.
+const nativeQEMUDropInName = "55-dante-native-qemu.conf"
+
+// configureVMDaemonNativeQEMURemoteScript points vm-daemon.service at vm's own
+// QEMU for each guest architecture whose system QEMU is older than 8.0.
+//
+// vm starts machines without native devices with the qemu-system-<arch> on
+// PATH, and managed passt egress needs QEMU 8.0 or newer. Ubuntu 22.04 ships
+// QEMU 6.2, so the lab's BMC guests failed to start there ("QEMU is too old for
+// managed passt networking"). vm reads VM_QEMU_SYSTEM_AARCH64 and
+// VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
+// --native-devices has already installed the QEMU this selects. Hosts whose
+// system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
+func configureVMDaemonNativeQEMURemoteScript(nativeBinDirectory string) string {
+	return fmt.Sprintf(`
+dante_native_qemu_bin=%s
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  native_qemu_config_home="${XDG_CONFIG_HOME}"
+else
+  test -n "${HOME:-}" || { echo "HOME is required to configure the vm-daemon.service QEMU" >&2; exit 1; }
+  native_qemu_config_home="${HOME}/.config"
+fi
+case "${native_qemu_config_home}" in
+  /*) ;;
+  *) echo "vm user configuration directory is not absolute: ${native_qemu_config_home}" >&2; exit 1 ;;
+esac
+native_qemu_directory="${native_qemu_config_home}/systemd/user/vm-daemon.service.d"
+native_qemu_dropin="${native_qemu_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+fi
+native_qemu_environment=""
+for native_qemu_architecture in aarch64 x86_64; do
+  native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
+  [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ] || continue
+  system_qemu="$(command -v "qemu-system-${native_qemu_architecture}" || true)"
+  system_qemu_version=""
+  if [ -n "${system_qemu}" ]; then
+    system_qemu_version="$("${system_qemu}" --version 2>/dev/null | sed -n 's/^QEMU emulator version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  fi
+  if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
+    continue
+  fi
+  case "${native_qemu_architecture}" in
+    aarch64) native_qemu_variable=VM_QEMU_SYSTEM_AARCH64 ;;
+    x86_64) native_qemu_variable=VM_QEMU_SYSTEM_X86_64 ;;
+  esac
+  native_qemu_environment="${native_qemu_environment}Environment=${native_qemu_variable}=${native_qemu_executable}"$'\n'
+  printf 'vm-daemon QEMU for %%s guests: %%s (system QEMU %%s is older than 8.0)\n' "${native_qemu_architecture}" "${native_qemu_executable}" "${system_qemu_version:-missing}"
+done
+if [ -n "${native_qemu_environment}" ]; then
+  mkdir -p -- "${native_qemu_directory}"
+  native_qemu_temporary="$(mktemp "${native_qemu_dropin}.XXXXXX")"
+  printf '%%s\n[Service]\n%%s' "${native_qemu_marker}" "${native_qemu_environment}" > "${native_qemu_temporary}"
+  chmod 0644 "${native_qemu_temporary}"
+  mv -f -- "${native_qemu_temporary}" "${native_qemu_dropin}"
+else
+  rm -f -- "${native_qemu_dropin}"
+fi
+`, shellQuote(nativeBinDirectory), nativeQEMUDropInName)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -805,6 +883,8 @@ launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
 qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
 qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
+native_qemu_dropin="${affinity_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
@@ -825,6 +905,19 @@ if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
     exit 1
   }
   rm -f -- "${qemu_dropin}"
+  managed_runtime_removed=true
+fi
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  rm -f -- "${native_qemu_dropin}"
   managed_runtime_removed=true
 fi
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
@@ -866,7 +959,7 @@ if systemctl --user is-active --quiet vm-daemon.service; then
   echo "vm user runtime daemon remains active after uninstall" >&2
   exit 1
 fi
-`, shellQuote(vmBinary))
+`, shellQuote(vmBinary), nativeQEMUDropInName)
 }
 
 func (c Client) stageVMBinary(req InstallRequest, target string) error {

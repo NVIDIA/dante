@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico_vm
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestNativeQEMUDropInMatchesVendoredVM checks the vm contracts that the
+// native QEMU drop-in relies on: the daemon environment overrides, the native
+// QEMU installation path, and the QEMU 8.0 minimum for managed passt egress.
+func TestNativeQEMUDropInMatchesVendoredVM(t *testing.T) {
+	version := readVendoredVMFile(t, "internal/clients/qemu/version.go")
+	for _, declaration := range []string{`EnvQEMUSystemAArch64 = "VM_QEMU_SYSTEM_AARCH64"`, `EnvQEMUSystemX86_64  = "VM_QEMU_SYSTEM_X86_64"`} {
+		if !strings.Contains(version, declaration) {
+			t.Fatalf("vendored vm no longer declares %s; update configureVMDaemonNativeQEMURemoteScript", declaration)
+		}
+	}
+	if !strings.Contains(version, "if major < 8 {") || !strings.Contains(version, "QEMU is too old for managed passt networking") {
+		t.Fatal("vendored vm changed its managed passt QEMU minimum; update configureVMDaemonNativeQEMURemoteScript")
+	}
+	runtime := readVendoredVMFile(t, "internal/nativeqemu/runtime.go")
+	if !strings.Contains(runtime, `const Root = "/usr/local/lib/vm/qemu"`) || !strings.Contains(runtime, `filepath.Join(current, "bin", filepath.Base(executable))`) {
+		t.Fatal("vendored vm moved its native QEMU executables; update nativeQEMUBinDirectory")
+	}
+	if nativeQEMUBinDirectory != "/usr/local/lib/vm/qemu/current/bin" {
+		t.Fatalf("nativeQEMUBinDirectory = %q", nativeQEMUBinDirectory)
+	}
+	vmaas, err := os.ReadFile("../vmaas/hostqemu.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(vmaas), `HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"`) || !(nativeQEMUDropInName < "60-dante-vmaas-qemu.conf") {
+		t.Fatal("the native QEMU drop-in must sort before the VMaaS host QEMU drop-in so install-vmaas-host-qemu wins")
+	}
+}
+
+func TestInstallVMDaemonConfiguresNativeQEMUBeforeSetup(t *testing.T) {
+	script := installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
+	dropin := strings.Index(script, nativeQEMUDropInName)
+	setup := strings.Index(script, `setup_output="$("${vm_binary}" setup 2>&1)"`)
+	if dropin < 0 || setup < 0 || dropin > setup {
+		t.Fatal("the native QEMU drop-in must be written before vm setup restarts vm-daemon.service")
+	}
+	if !strings.Contains(uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"), nativeQEMUDropInName) {
+		t.Fatal("uninstall must remove the managed native QEMU drop-in")
+	}
+}
+
+type nativeQEMUHost struct {
+	configHome, nativeBin, pathBin string
+}
+
+func newNativeQEMUHost(t *testing.T) nativeQEMUHost {
+	t.Helper()
+	root := t.TempDir()
+	h := nativeQEMUHost{configHome: filepath.Join(root, "config"), nativeBin: filepath.Join(root, "native", "bin"), pathBin: filepath.Join(root, "path")}
+	for _, directory := range []string{h.nativeBin, h.pathBin} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, architecture := range []string{"aarch64", "x86_64"} {
+		writeExecutable(t, filepath.Join(h.nativeBin, "qemu-system-"+architecture), "#!/bin/sh\necho 'QEMU emulator version 10.2.4'\n")
+	}
+	return h
+}
+
+func (h nativeQEMUHost) systemQEMU(t *testing.T, architecture, version string) {
+	t.Helper()
+	writeExecutable(t, filepath.Join(h.pathBin, "qemu-system-"+architecture), "#!/bin/sh\necho 'QEMU emulator version "+version+" (Debian 1:"+version+"+dfsg)'\necho 'Copyright (c) 2003-2021 Fabrice Bellard and the QEMU Project developers'\n")
+}
+
+func (h nativeQEMUHost) dropin() string {
+	return filepath.Join(h.configHome, "systemd", "user", "vm-daemon.service.d", nativeQEMUDropInName)
+}
+
+func (h nativeQEMUHost) run(t *testing.T) (string, error) {
+	t.Helper()
+	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.nativeBin))
+	command.Env = []string{"HOME=" + filepath.Dir(h.configHome), "XDG_CONFIG_HOME=" + h.configHome, "PATH=" + h.pathBin + ":/usr/bin:/bin"}
+	output, err := command.CombinedOutput()
+	return string(output), err
+}
+
+func writeExecutable(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(contents), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeQEMUDropInSelectsVMQEMUForOldSystemQEMU(t *testing.T) {
+	h := newNativeQEMUHost(t)
+	// Ubuntu 22.04: QEMU 6.2 for both guest architectures.
+	h.systemQEMU(t, "x86_64", "6.2.0")
+	h.systemQEMU(t, "aarch64", "6.2.0")
+	output, err := h.run(t)
+	if err != nil {
+		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	}
+	got, err := os.ReadFile(h.dropin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# Managed by DANTE install-nico-vm-prereqs for managed passt networking.\n[Service]\n" +
+		"Environment=VM_QEMU_SYSTEM_AARCH64=" + filepath.Join(h.nativeBin, "qemu-system-aarch64") + "\n" +
+		"Environment=VM_QEMU_SYSTEM_X86_64=" + filepath.Join(h.nativeBin, "qemu-system-x86_64") + "\n"
+	if string(got) != want {
+		t.Fatalf("drop-in = %q, want %q", got, want)
+	}
+	info, err := os.Stat(h.dropin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("drop-in mode = %v", info.Mode().Perm())
+	}
+	if !strings.Contains(output, "system QEMU 6.2 is older than 8.0") {
+		t.Fatalf("output does not report the selection:\n%s", output)
+	}
+	// A rerun is idempotent.
+	if output, err := h.run(t); err != nil {
+		t.Fatalf("rerun: %v\n%s", err, output)
+	}
+	again, _ := os.ReadFile(h.dropin())
+	if string(again) != want {
+		t.Fatalf("rerun changed the drop-in: %q", again)
+	}
+}
+
+func TestNativeQEMUDropInKeepsNewSystemQEMU(t *testing.T) {
+	h := newNativeQEMUHost(t)
+	// Ubuntu 24.04 arm64: QEMU 8.2 for aarch64, an old x86_64 emulator.
+	h.systemQEMU(t, "aarch64", "8.2.2")
+	h.systemQEMU(t, "x86_64", "7.2.0")
+	if output, err := h.run(t); err != nil {
+		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	}
+	got, err := os.ReadFile(h.dropin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "VM_QEMU_SYSTEM_AARCH64") || !strings.Contains(string(got), "VM_QEMU_SYSTEM_X86_64=") {
+		t.Fatalf("only the old x86_64 emulator must be replaced:\n%s", got)
+	}
+	// Once every system QEMU is new enough, the managed drop-in goes away.
+	h.systemQEMU(t, "x86_64", "10.0.0")
+	if output, err := h.run(t); err != nil {
+		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(h.dropin()); !os.IsNotExist(err) {
+		t.Fatalf("stale managed drop-in remains: %v", err)
+	}
+}
+
+func TestNativeQEMUDropInNeedsTheNativeInstallation(t *testing.T) {
+	h := newNativeQEMUHost(t)
+	h.systemQEMU(t, "x86_64", "6.2.0")
+	h.systemQEMU(t, "aarch64", "6.2.0")
+	if err := os.RemoveAll(h.nativeBin); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := h.run(t); err != nil {
+		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(h.dropin()); !os.IsNotExist(err) {
+		t.Fatalf("a drop-in must not name a QEMU that is not installed: %v", err)
+	}
+}
+
+func TestNativeQEMUDropInRefusesUnmanagedFile(t *testing.T) {
+	h := newNativeQEMUHost(t)
+	h.systemQEMU(t, "x86_64", "6.2.0")
+	h.systemQEMU(t, "aarch64", "6.2.0")
+	if err := os.MkdirAll(filepath.Dir(h.dropin()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.dropin(), []byte("[Service]\nEnvironment=VM_QEMU_SYSTEM_X86_64=/opt/qemu/bin/qemu-system-x86_64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, err := h.run(t)
+	if err == nil || !strings.Contains(output, "refusing unmanaged native QEMU drop-in") {
+		t.Fatalf("an unmanaged drop-in must be refused: %v\n%s", err, output)
+	}
+	got, _ := os.ReadFile(h.dropin())
+	if !strings.Contains(string(got), "/opt/qemu/bin/qemu-system-x86_64") {
+		t.Fatalf("the unmanaged drop-in was changed: %q", got)
+	}
+}
