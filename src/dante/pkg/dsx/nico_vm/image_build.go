@@ -174,6 +174,8 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if req.SetupDaemon != nil && *req.SetupDaemon {
 		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))
 	}
+	// DANTE streams this script to bash on stdin. Nested scripts read
+	// /dev/null so that none of them can consume the rest of it.
 	script := fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
 working=%s
@@ -184,7 +186,7 @@ mkdir -p "$working/dpf" "$working/bin"
 exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9
 [[ ! -e "$runtime" || ( -f "$runtime/.dante-owned" && ! -L "$runtime/.dante-owned" && $(cat "$runtime/.dante-owned") == "$runtime" ) ]] || { echo 'refusing unowned VM build workspace' >&2; exit 1; }
-bash "$snapshot/dante/reset-runtime.sh" "$runtime" "$snapshot"
+bash "$snapshot/dante/reset-runtime.sh" "$runtime" "$snapshot" </dev/null
 mkdir -p "$runtime"
 printf '%%s\n' "$runtime" >"$runtime/.dante-owned"
 vm_source=%s
@@ -197,11 +199,11 @@ if ! cmp -s "$vm_source" "$working/bin/vm"; then
 fi
 test -x %s
 %s
-python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot"
+python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot" </dev/null
 source "$runtime/environment"
 export DANTE_DPF_RUNTIME="$runtime"
-bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
-bash "$runtime/source/dante/build.sh"
+bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh" </dev/null
+bash "$runtime/source/dante/build.sh" </dev/null
 `, shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
 	if _, err = c.runWithEnv(script, env); err != nil {
 		return result, err
