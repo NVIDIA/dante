@@ -107,3 +107,36 @@ jobs:
             --vmctl "$RUNNER_TEMP/dante-native-handoff-vm" --packer "$packer_binary"
       - name: Test native guest process and mount cleanup
         run: sudo -n python3 ci/dsx-publication/tests/smoke_native_guest_cleanup.py
+
+  # VM hosts may run Ubuntu 22.04, whose Python is 3.10. Run the host-script
+  # checks with that interpreter and its packaged PyYAML and tomli.
+  python310-host-scripts:
+    name: Host scripts on Ubuntu 22.04 Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Ubuntu 22.04 Python packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            ca-certificates git python3 python3-yaml python3-tomli
+          python3 --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test host scripts with Python 3.10
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        working-directory: src/dante/pkg/dsx/nico_vm
+        run: |
+          python3 dpf_test_assets/python310_compat_test.py -v
+          python3 dpf_test_assets/file_digest_fallback_test.py -v
+          python3 dpf_test_assets/preflight_test.py assets/adapter/preflight.sh -v
+      - name: Test the bundle consumer with Python 3.10
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s ci/dsx-publication/tests -p test_configure_bundle.py -v
