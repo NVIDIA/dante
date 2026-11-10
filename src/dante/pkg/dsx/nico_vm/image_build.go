@@ -174,9 +174,19 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if req.SetupDaemon != nil && *req.SetupDaemon {
 		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))
 	}
-	// DANTE streams this script to bash on stdin. Nested scripts read
-	// /dev/null so that none of them can consume the rest of it.
-	script := fmt.Sprintf(`set -euo pipefail
+	script := vmImageBuildScript(req.WorkingDirectory, snapshot, req.VMBinaryPath, req.ScoutBinaryPath, daemonSetup)
+	if _, err = c.runWithEnv(script, env); err != nil {
+		return result, err
+	}
+	result.Complete = true
+	return result, nil
+}
+
+// vmImageBuildScript returns the script that builds the DPF VM images. DANTE
+// streams it to bash on stdin, so every nested script reads /dev/null: a child
+// that read stdin would consume the rest of the script.
+func vmImageBuildScript(workingDirectory, snapshot, vmBinaryPath, scoutBinaryPath, daemonSetup string) string {
+	return fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
 working=%s
 runtime="$working/dpf/runtime"
@@ -204,12 +214,7 @@ source "$runtime/environment"
 export DANTE_DPF_RUNTIME="$runtime"
 bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh" </dev/null
 bash "$runtime/source/dante/build.sh" </dev/null
-`, shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
-	if _, err = c.runWithEnv(script, env); err != nil {
-		return result, err
-	}
-	result.Complete = true
-	return result, nil
+`, shellQuote(workingDirectory), shellQuote(snapshot), shellQuote(vmBinaryPath), shellQuote(scoutBinaryPath), daemonSetup)
 }
 
 func vmImageBuildEnvironment(config cachetypes.Config, artifactCache bool) (map[string]string, error) {
