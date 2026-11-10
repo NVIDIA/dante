@@ -905,10 +905,13 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 		{[]string{"tasks", "prepare-rms-stratumsim-assets", "chart_path"}, chartPath},
 		{[]string{"tasks", rmsDeployTask, "chart_path"}, chartPath},
 	}
-	for _, stage := range []struct{ task, name string }{{deployTask, "deploy-nico-vms"}, {destroyTask, "destroy-nico-vms"}} {
-		if _, err := lookup(root, "tasks", stage.task, stage.name); err == nil {
-			entries = append(entries, override{[]string{"tasks", stage.task, stage.name, "kubeconfig_path"}, target.Kubeconfig})
-		}
+	// destroy-nico-vms reads its kubeconfig. deploy-nico-vms ignores it with a
+	// warning, so update it only in an older workspace that still sets it.
+	if _, err := lookup(root, "tasks", destroyTask, "destroy-nico-vms"); err == nil {
+		entries = append(entries, override{[]string{"tasks", destroyTask, "destroy-nico-vms", "kubeconfig_path"}, target.Kubeconfig})
+	}
+	if _, err := lookup(root, "tasks", deployTask, "deploy-nico-vms", "kubeconfig_path"); err == nil {
+		entries = append(entries, override{[]string{"tasks", deployTask, "deploy-nico-vms", "kubeconfig_path"}, target.Kubeconfig})
 	}
 	if deploy {
 		secrets := []string{}
