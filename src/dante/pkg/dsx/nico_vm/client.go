@@ -762,7 +762,9 @@ for native_qemu_architecture in aarch64 x86_64; do
   system_qemu="$(command -v "qemu-system-${native_qemu_architecture}" || true)"
   system_qemu_version=""
   if [ -n "${system_qemu}" ]; then
-    system_qemu_version="$("${system_qemu}" --version 2>/dev/null | sed -n 's/^QEMU emulator version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+    # Accept only the X.Y.Z form that vm's own version parser accepts; any
+    # other output counts as an old or unusable QEMU.
+    system_qemu_version="$("${system_qemu}" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true)"
   fi
   if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
     continue
