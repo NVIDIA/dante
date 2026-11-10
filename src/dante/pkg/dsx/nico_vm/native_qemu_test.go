@@ -132,6 +132,13 @@ func TestNativeQEMUDropInSelectsVMQEMUForOldSystemQEMU(t *testing.T) {
 	if string(again) != want {
 		t.Fatalf("rerun changed the drop-in: %q", again)
 	}
+	entries, err := os.ReadDir(filepath.Dir(h.dropin()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("the drop-in directory holds more than the drop-in: %v", entries)
+	}
 }
 
 func TestNativeQEMUDropInKeepsNewSystemQEMU(t *testing.T) {
