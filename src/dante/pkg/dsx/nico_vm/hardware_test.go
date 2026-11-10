@@ -489,3 +489,85 @@ func TestRunScriptHardwareOnlyRecreatesAStackWhoseMachinesChanged(t *testing.T) 
 		t.Errorf("a start failure that is not a configuration change must not take the stack down:\n%s", strings.Join(calls, "\n"))
 	}
 }
+
+// The run.sh environment is the contract between DeployHardware and
+// nico-local's hardware-only mode.
+func TestHardwareDeployEnvironment(t *testing.T) {
+	req := HardwareDeployRequest{Machines: 2, BMC: BMCSourceConfig{Repository: "https://example.com/bmc.git", Revision: "abc"}}
+	env := hardwareDeployEnvironment(req, "/work/vm", "/work/vm/assets/digest", "/work/vm/tools/t", "/work/vm/state/dante-phases/vm.yaml")
+	for key, want := range map[string]string{
+		"VM_BIN":                     "/work/vm/bin/vm",
+		"VM_STATE_DIR":               "/work/vm/state",
+		"NICO_LOCAL_MODE":            "hardware-only",
+		"NICO_VM_ASSET_SHA256":       "digest",
+		"NICO_BMC_VIRSH_BINARY":      "/work/vm/tools/t/linux-amd64/vm-bmc-virsh",
+		"NICO_VM_PHASE_DIR":          "/work/vm/state/dante-phases",
+		"NICO_LOCAL_BMC_IMAGE":       "",
+		"NICO_BMC_SOURCE_REPOSITORY": "https://example.com/bmc.git",
+		"NICO_BMC_SOURCE_REVISION":   "abc",
+		"NICO_LOCAL_SKIP_BMC_BUILD":  "false",
+		"NICO_LOCAL_MACHINE_COUNT":   "2",
+		"NICO_LOCAL_FORCE_INJECT":    "0",
+		"NICO_LOCAL_VM_MANIFEST":     "/work/vm/state/dante-phases/vm.yaml",
+	} {
+		if got, ok := env[key]; !ok || got != want {
+			t.Errorf("%s = %q (set %t), want %q", key, got, ok, want)
+		}
+	}
+	for _, forbidden := range []string{"NICO_HARDWARE_SHIM_BINARY", "NICO_FLINT_BINARY", "NICO_HARDWARE_SHIM_SERVICE", "KUBECONFIG", "KUBECTL_BIN"} {
+		if _, ok := env[forbidden]; ok {
+			t.Errorf("hardware-only mode must not pass the NICo input %s", forbidden)
+		}
+	}
+	req.BMCImage = "registry.example.com/nico/bmc-mock:published"
+	env = hardwareDeployEnvironment(req, "/work/vm", "/work/vm/assets/digest", "/work/vm/tools/t", "/work/vm/state/dante-phases/vm.yaml")
+	if env["NICO_LOCAL_SKIP_BMC_BUILD"] != "true" || env["NICO_LOCAL_BMC_IMAGE"] != req.BMCImage {
+		t.Errorf("bmc_image must skip the BMC build: %v", env)
+	}
+}
+
+// Hardware-only preflight checks only what the mode uses: no NICo build
+// tools and no Kubernetes; Docker and the local registry only when DANTE
+// builds the BMC image.
+func TestDeployHardwareRemoteScriptChecksOnlyHardwarePrerequisites(t *testing.T) {
+	script := deployHardwareRemoteScript("/work/vm/assets/digest", "/work/vm")
+	for _, required := range []string{
+		"for command in packer python3 tar",
+		`if [ "${NICO_LOCAL_SKIP_BMC_BUILD}" != true ]; then`,
+		"for command in curl docker git patch",
+		"docker buildx version",
+		"127.0.0.1:5000/v2/",
+		"PKR_VAR_nico_local_x86_accelerator=kvm",
+		"PKR_VAR_nico_local_arm_accelerator=kvm",
+		`"${VM_BIN}" doctor`,
+		`"${asset_root}/examples/nico-local/run.sh"`,
+	} {
+		if !strings.Contains(script, required) {
+			t.Errorf("hardware-only preflight is missing %q", required)
+		}
+	}
+	for _, forbidden := range []string{"kubectl", "get nodes", "go jq make", "binfmt_misc", "infra_source", `"${vm_binary}" setup`} {
+		if strings.Contains(script, forbidden) {
+			t.Errorf("hardware-only preflight checks %q, which the mode does not use", forbidden)
+		}
+	}
+	registry := strings.Index(script, "127.0.0.1:5000/v2/")
+	gate := strings.Index(script, `if [ "${NICO_LOCAL_SKIP_BMC_BUILD}" != true ]; then`)
+	if gate < 0 || registry < gate {
+		t.Error("the Docker and registry checks must apply only when DANTE builds the BMC image")
+	}
+}
+
+func TestDeployHardwareDryRunReportsTheLab(t *testing.T) {
+	useDryRun(t)
+	result, err := NewClient(nil).DeployHardware(HardwareDeployRequest{WorkingDirectory: "/home/devtech1/nico/vm", Machines: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MachineCount != 2 || result.VMCount != 8 || len(result.ManagedHosts) != 2 || result.ForceInjected != 0 {
+		t.Fatalf("unexpected hardware-only deploy result: %#v", result)
+	}
+	if _, err := NewClient(nil).DeployHardware(HardwareDeployRequest{WorkingDirectory: "/home/devtech1/nico/vm", Machines: 100}); err == nil {
+		t.Error("an out-of-range machine count must be rejected")
+	}
+}
