@@ -7605,7 +7605,7 @@
     },
     {
       "name": "vmctl NICo DPF source snapshot",
-      "version": "snapshot-sha256:31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da",
+      "version": "snapshot-sha256:e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37",
       "license": "Apache-2.0",
       "path": "src/dante/pkg/dsx/nico_vm/assets/reference",
       "source_offer": true,

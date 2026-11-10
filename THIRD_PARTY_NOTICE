@@ -387,9 +387,10 @@ files are listed below. The reference source archive omits the redundant
 Apache-2.0 license copy. The import manifest preserves source provenance
 for the remaining inputs.
 
-`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 812 imported files. The source snapshot digest is
-`31d8efc36342f261518809b990d85846e43d5de140e5ad720c7bcbfb83c2a7da`.
+`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the packaged
+input paths and SHA-256 values of all 812 imported files. The source
+snapshot digest is
+`e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37`.
 The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
 stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
 with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
