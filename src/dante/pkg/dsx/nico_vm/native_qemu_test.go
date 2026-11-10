@@ -53,7 +53,9 @@ func TestInstallVMDaemonConfiguresNativeQEMUBeforeSetup(t *testing.T) {
 }
 
 type nativeQEMUHost struct {
-	configHome, nativeBin, pathBin, stubBin string
+	configHome, nativeBin, pathBin, stubBin, vmBinary string
+	// legacyRuntime makes the vm stub omit host setup --native-devices.
+	legacyRuntime bool
 	// daemonPath is the PATH that the systemctl stub reports for the user
 	// manager. It defaults to pathBin.
 	daemonPath string
@@ -64,6 +66,7 @@ func newNativeQEMUHost(t *testing.T) nativeQEMUHost {
 	root := t.TempDir()
 	h := nativeQEMUHost{configHome: filepath.Join(root, "config"), nativeBin: filepath.Join(root, "native", "bin"), pathBin: filepath.Join(root, "path"), stubBin: filepath.Join(root, "stub")}
 	h.daemonPath = h.pathBin
+	h.vmBinary = filepath.Join(root, "vm")
 	for _, directory := range []string{h.nativeBin, h.pathBin, h.stubBin} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
@@ -87,7 +90,12 @@ func (h nativeQEMUHost) dropin() string {
 func (h nativeQEMUHost) run(t *testing.T) (string, error) {
 	t.Helper()
 	writeExecutable(t, filepath.Join(h.stubBin, "systemctl"), "#!/bin/sh\ncase \"$*\" in\n  '--user show-environment') printf 'HOME=/home/devtech1\\nPATH=%s\\n' '"+h.daemonPath+"' ;;\n  *) exit 1 ;;\nesac\n")
-	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.nativeBin))
+	help := "echo 'Usage: vm host setup [--apply] [--native-devices]'"
+	if h.legacyRuntime {
+		help = "echo 'Usage: vm host setup [--apply]'"
+	}
+	writeExecutable(t, h.vmBinary, "#!/bin/sh\n[ \"$*\" = 'host setup --help' ] || exit 2\n"+help+"\n")
+	command := exec.Command("bash", "-c", "set -euo pipefail\n"+configureVMDaemonNativeQEMURemoteScript(h.vmBinary, h.nativeBin))
 	command.Env = []string{"HOME=" + filepath.Dir(h.configHome), "XDG_CONFIG_HOME=" + h.configHome, "PATH=" + h.stubBin + ":" + h.pathBin + ":/usr/bin:/bin"}
 	output, err := command.CombinedOutput()
 	return string(output), err
@@ -172,14 +180,46 @@ func TestNativeQEMUDropInKeepsNewSystemQEMU(t *testing.T) {
 }
 
 func TestNativeQEMUDropInNeedsTheNativeInstallation(t *testing.T) {
+	for _, tc := range []struct {
+		name, nativeVersion string
+	}{
+		{name: "missing"},
+		{name: "too-old", nativeVersion: "7.2.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newNativeQEMUHost(t)
+			h.systemQEMU(t, "x86_64", "6.2.0")
+			h.systemQEMU(t, "aarch64", "6.2.0")
+			if tc.nativeVersion == "" {
+				if err := os.RemoveAll(h.nativeBin); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeExecutable(t, filepath.Join(h.nativeBin, "qemu-system-aarch64"), "#!/bin/sh\necho 'QEMU emulator version "+tc.nativeVersion+"'\n")
+			}
+			output, err := h.run(t)
+			if err == nil || !strings.Contains(output, "no QEMU 8.0 or newer for aarch64 guests") || !strings.Contains(output, "--native-devices") {
+				t.Fatalf("Install must fail before any guest starts: %v\n%s", err, output)
+			}
+			if _, err := os.Stat(h.dropin()); !os.IsNotExist(err) {
+				t.Fatalf("a failed Install must not write a drop-in: %v", err)
+			}
+		})
+	}
+	// A runtime without host setup --native-devices keeps the system QEMU.
 	h := newNativeQEMUHost(t)
+	h.legacyRuntime = true
 	h.systemQEMU(t, "x86_64", "6.2.0")
 	h.systemQEMU(t, "aarch64", "6.2.0")
 	if err := os.RemoveAll(h.nativeBin); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := h.run(t); err != nil {
-		t.Fatalf("configure native QEMU: %v\n%s", err, output)
+	output, err := h.run(t)
+	if err != nil {
+		t.Fatalf("a legacy runtime must keep the system QEMU: %v\n%s", err, output)
+	}
+	if !strings.Contains(output, "does not offer host setup --native-devices") {
+		t.Fatalf("output does not explain the legacy case:\n%s", output)
 	}
 	if _, err := os.Stat(h.dropin()); !os.IsNotExist(err) {
 		t.Fatalf("a drop-in must not name a QEMU that is not installed: %v", err)
