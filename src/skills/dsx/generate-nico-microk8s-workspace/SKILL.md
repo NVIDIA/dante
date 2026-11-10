@@ -235,8 +235,6 @@ target host itself.
      --visualizer-port 8889 \
      --openapi-port 8092 \
      --kubernetes-proxy-port 18002 \
-     --machines 3 \
-     --force-inject 1 \
      --repository https://github.com/OWNER/infra-controller.git \
      --revision BRANCH_OR_COMMIT
    ```
@@ -272,13 +270,10 @@ target host itself.
    client accepts unencrypted private keys; it does not prompt for a key
    passphrase or use an SSH agent. When `--ssh-key-path` is omitted, preserve
    the canonical empty `ssh_key_path` and password-based flow.
-   `--machines M` sets `deploy-nico.deploy-nico-vms.machines`; that stage
-   creates `4M` guests and `M+2` networks. `--force-inject N` sets
-   `deploy-nico.deploy-nico-vms.force_inject` and must be in `0..M`; the first
-   `N` groups use direct DPU-agent registration and the
-   `exercise-nico-machine-flow` stage fully onboards groups `N+1..M`. The
-   generator also sets `deploy-nico.validate-nico.expected_machine_count` to
-   `M`. Defaults `M=3` and `N=1` intentionally cover both onboarding paths.
+   The generated VM lab is the DPF lab, which requires `--machines 3`.
+   `--force-inject` no longer changes the workspace: direct DPU-agent
+   registration belonged to the removed non-DPF VM lab, which ran the NVUE DPU
+   shim that DANTE no longer ships.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -585,12 +580,11 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Normal NICo workspaces select `vm_lifecycle: true` with
-  `deploy-nico-vms.machines: M` and `force_inject: N`, and no other optional
-  lifecycle; reduced workspaces select `vm_lifecycle: false` and carry no VM
-  stage configuration.
+- Normal (non-DPF) NICo workspaces deploy the control plane only: they select
+  `vm_lifecycle: false` and carry no VM stage configuration. The non-DPF VM lab
+  ran the NVUE DPU shim, which DANTE no longer ships.
 - DPF workspaces select `dpf_lifecycle.enabled: true` on both orchestrators,
-  reuse existing MicroK8s, model three machines with
+  install MicroK8s when it is absent, model three machines with
   `exercise-nico-machine-flow.register_only: false`, and skip the lab,
   MicroK8s, registry, and VM-prerequisite teardown stages.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a

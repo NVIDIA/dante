@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# Existing single-node MicroK8s, a dedicated NICo site, and a prepared NICo checkout.
+# Single-node MicroK8s (installed when absent), a dedicated NICo site, and a prepared NICo checkout.
 # Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
-# Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
+# Workers + DPUs need 132 GiB, plus BMCs, ToR, the NICo control plane and build headroom.
 # Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
 # ARM64 modeled-DPF host: build native services; deploy-nico builds the VM artifacts.
 # On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
@@ -305,7 +305,7 @@ tasks:
       follow_seconds: 0
       registry_name: nico-registry
     analyze-nico-run:
-      title: NICo DPF on existing MicroK8s
+      title: NICo DPF on MicroK8s
       include_system_snapshot: true
       include_system_artifacts: true
       include_metrics: true
@@ -360,7 +360,7 @@ tasks:
     uninstall-nico-vm-prereqs:
       skip: true
     analyze-nico-run:
-      title: NICo DPF on existing MicroK8s
+      title: NICo DPF on MicroK8s
       include_system_snapshot: true
       include_system_artifacts: true
       include_metrics: true
