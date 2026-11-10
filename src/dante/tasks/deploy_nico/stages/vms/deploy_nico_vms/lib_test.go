@@ -33,7 +33,7 @@ func TestRunRequiresDPF(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			conf := types.Config{DPF: types.DPFConfig{Enabled: enabled}}
 			err := stage{conf: conf}.run(&stages.Results{})
-			if err == nil || !strings.Contains(err.Error(), "dpf.enabled: true") {
+			if err == nil || !strings.Contains(err.Error(), "dpf.enabled must be true unless hardware_only") {
 				t.Fatalf("non-DPF deployment was not rejected: %v", err)
 			}
 		})
