@@ -271,7 +271,7 @@ target host itself.
    passphrase or use an SSH agent. When `--ssh-key-path` is omitted, preserve
    the canonical empty `ssh_key_path` and password-based flow.
    The generated VM lab is the DPF lab, which requires `--machines 3`.
-   `--force-inject` no longer changes the workspace: direct DPU-agent
+   The generator rejects a non-default `--force-inject` (default 1): direct DPU-agent
    registration belonged to the removed non-DPF VM lab, which ran the NVUE DPU
    shim that DANTE no longer ships.
 3. If the skill is exported outside the Dante checkout, pass the checkout root

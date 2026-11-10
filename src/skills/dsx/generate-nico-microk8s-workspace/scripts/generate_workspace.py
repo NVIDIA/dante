@@ -912,6 +912,8 @@ def generate_workspace(
         raise ValueError("machines must be between 1 and 99")
     if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
+    if dpf and force_inject != DEFAULT_FORCE_INJECT_COUNT:
+        raise ValueError("force_inject does not apply to the DPF lab")
     if not dpf and not no_vm_lifecycle:
         raise ValueError(
             "the non-DPF VM lifecycle was removed with the NVUE DPU shim; "
@@ -1187,6 +1189,8 @@ def parse_args() -> argparse.Namespace:
         args.dpf = not (args.no_vm_lifecycle or other_mode)
     elif not args.dpf and not (args.no_vm_lifecycle or other_mode):
         parser.error("--no-dpf requires --no-vm-lifecycle: the non-DPF VM lab ran the NVUE DPU shim, which Dante no longer ships")
+    if args.dpf and args.force_inject != DEFAULT_FORCE_INJECT_COUNT:
+        parser.error("--force-inject applies only to the removed non-DPF VM lab; the DPF lab does not read it")
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
     if args.output is None:
