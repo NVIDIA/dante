@@ -2007,6 +2007,22 @@ exit 73
         self.assertNotEqual(second, third)
         self.assertEqual((third_runtime/"mkosi-cache/download.deb").read_text(), "package cache")
 
+    def test_artifact_cache_follows_every_installed_os_script(self):
+        # stock_bfb.py embeds these scripts in the generated flavor, so an
+        # edit to only one of them must select new generated artifacts.
+        configure = module("configure")
+        _, first = configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        for number, name in enumerate(["install-sysroot-requeue.sh", "install-udev-capture.sh"]):
+            with self.subTest(script=name):
+                snapshot = self.runtime.parent/f"changed-{number}"
+                shutil.copytree(SNAPSHOT, snapshot)
+                script = snapshot/"dante"/name
+                script.write_text(script.read_text() + "# changed\n")
+                runtime = self.runtime.parent/f"runtime-{number}"
+                runtime.mkdir()
+                _, changed = configure.bind_artifact_cache(runtime, snapshot, self.config)
+                self.assertNotEqual(first, changed)
+
     def test_completed_cni_package_cannot_hide_changed_registry_inputs(self):
         configure = module("configure")
         with mock.patch.dict(os.environ, {"DANTE_DPF_CNI_CACHE_IMAGE": "nvcr.io/org/team/cni:inputs-old"}):
