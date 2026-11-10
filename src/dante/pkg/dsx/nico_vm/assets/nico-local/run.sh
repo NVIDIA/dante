@@ -154,21 +154,25 @@ if [ "$NICO_LOCAL_MODE" = hardware-only ]; then
     stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m):$(sha256sum "$@" "$image_input" | sha256sum | awk '{ print $1 }')"
     stack_cache_stamp="$phase_dir/hardware-stack-images-input.sha256"
     hardware_node_image=${NICO_LOCAL_NODE_IMAGE:-$node_image}
-    image_exists() {
-      "$VM_BIN" --state-dir "$STATE_DIR" image list | awk -v name="$1" '
-        NR > 1 && $2 == name && $NF == "yes" { found = 1 }
-        END { exit(found ? 0 : 1) }
-      '
+    # Print the first image that is not present: the node and BMC images,
+    # then every image a hardware manifest references. stack up needs all
+    # of them, so a missing one must fail before the stamp is written.
+    missing_hardware_image() {
+      present_images=$("$VM_BIN" --state-dir "$STATE_DIR" image list | awk 'NR > 1 && $NF == "yes" { print $2 }')
+      for required_image in "$hardware_node_image" nico-local/bmc $(sed -n "s/^[[:space:]]*image:[[:space:]]*[\"']\{0,1\}\([^\"'[:space:]]*\).*/\1/p" "$@" | sort -u); do
+        printf '%s\n' "$present_images" | grep -Fqx -- "$required_image" || {
+          printf '%s\n' "$required_image"
+          return 0
+        }
+      done
+      return 1
     }
-    hardware_stack_images_exist() {
-      image_exists "$hardware_node_image" && image_exists nico-local/bmc
-    }
-    if ! hardware_stack_images_exist || [ ! -f "$stack_cache_stamp" ] || [ "$(cat "$stack_cache_stamp")" != "$stack_input_digest" ]; then
+    if missing_hardware_image "$@" >/dev/null || [ ! -f "$stack_cache_stamp" ] || [ "$(cat "$stack_cache_stamp")" != "$stack_input_digest" ]; then
       "$NICO_HARDWARE_IMAGE_BUILDER"
-      hardware_stack_images_exist || {
-        echo "hardware image builder did not publish $hardware_node_image and nico-local/bmc" >&2
+      if missing_image=$(missing_hardware_image "$@"); then
+        echo "hardware image builder did not publish $missing_image, which the hardware stacks use" >&2
         exit 1
-      }
+      fi
       printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
     fi
   else
