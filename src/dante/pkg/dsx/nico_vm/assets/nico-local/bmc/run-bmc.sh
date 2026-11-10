@@ -46,6 +46,16 @@ for firmware in \
     *[!A-Za-z0-9_./,:=@-]*|'') echo "invalid DPU firmware configuration" >&2; exit 2 ;;
   esac
 done
+# NICo sends GracefulRestart to HPE BMCs when it wants a hard restart, which
+# only iLO 5 firmware before v2.90 serves as one. vm-bmc-mock keeps that
+# behavior on request, and applies it only where the BMC reports Vendor HPE.
+# The default lab emulates Dell BMCs, so a lab that selects the HPE profile
+# turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
+hpe_legacy_restart=${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}
+case "$hpe_legacy_restart" in
+  true|false) ;;
+  *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -152,16 +162,9 @@ fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
 fi
-# NICo sends GracefulRestart to HPE BMCs when it wants a hard restart, which
-# only iLO 5 firmware before v2.90 serves as one. vm-bmc-mock keeps that
-# behavior on request, and applies it only where the BMC reports Vendor HPE.
-# The default lab emulates Dell BMCs, so a lab that selects the HPE profile
-# turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
-case "${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}" in
-  true) set -- "$@" --hpe-ilo5-legacy-graceful-restart ;;
-  false) ;;
-  *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
-esac
+if [ "$hpe_legacy_restart" = true ]; then
+  set -- "$@" --hpe-ilo5-legacy-graceful-restart
+fi
 if [ "$BMC_REDFISH_AUTH" = true ]; then
   set -- "$@" --redfish-auth
 fi
