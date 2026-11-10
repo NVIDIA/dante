@@ -164,7 +164,8 @@ func TestNativeQEMUDropInSelectsVMQEMUForOldSystemQEMU(t *testing.T) {
 
 func TestNativeQEMUDropInKeepsNewSystemQEMU(t *testing.T) {
 	h := newNativeQEMUHost(t)
-	// Ubuntu 24.04 arm64: QEMU 8.2 for aarch64, an old x86_64 emulator.
+	// A synthetic mixed host: QEMU 8.2 for aarch64 and an old x86_64
+	// emulator. (Ubuntu 24.04 ships 8.2.2 for both architectures.)
 	h.systemQEMU(t, "aarch64", "8.2.2")
 	h.systemQEMU(t, "x86_64", "7.2.0")
 	if output, err := h.run(t); err != nil {

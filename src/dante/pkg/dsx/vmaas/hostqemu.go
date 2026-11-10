@@ -33,7 +33,8 @@ const (
 	// the /opt/qemu build instead of the first qemu-system-aarch64 on PATH.
 	HostQEMUEnvironmentVariable = "VM_QEMU_SYSTEM_AARCH64"
 	// HostQEMUDropInName sorts after install-nico-vm-prereqs' 50- affinity
-	// drop-in; uninstall-nico-vm-prereqs removes it when it carries
+	// and 55- native QEMU drop-ins, so its aarch64 QEMU wins over the 55-
+	// one; uninstall-nico-vm-prereqs removes it when it carries
 	// hostQEMUDropInMarker.
 	HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"
 	hostQEMUDropInMarker = "# Managed by DANTE install-vmaas-host-qemu."
