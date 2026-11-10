@@ -154,6 +154,8 @@ case "$1 ${2:-}" in
     if [ -f "$TEST_IMAGES" ]; then
       echo "1 $TEST_NODE_IMAGE yes"
       echo "2 nico-local/bmc yes"
+      # A builder lists any further images it publishes in the marker file.
+      awk '{ print NR + 2, $1, "yes" }' "$TEST_IMAGES"
     fi
     ;;
   "network inspect") [ -f "$TEST_NETWORKS/$3" ] ;;
@@ -416,6 +418,56 @@ func TestRunScriptHardwareOnlyExternalBuilderAndRoleStacks(t *testing.T) {
 	}
 	if _, _, err := f.run(t, append(extra, "NICO_HARDWARE_IMAGE_INPUT=")); err == nil {
 		t.Error("an external builder without an image input must be rejected")
+	}
+}
+
+// An external builder must publish every image the hardware manifests use.
+// A missing one fails before stack up and before the input stamp is written,
+// so the next run retries the builder instead of trusting the stamp.
+func TestRunScriptHardwareOnlyChecksEveryManifestImage(t *testing.T) {
+	f := newHardwareRunFixture(t)
+	builder := filepath.Join(f.root, "build-images")
+	input := filepath.Join(f.root, "image.lock")
+	first := filepath.Join(f.root, "state", "stack-csc.yaml")
+	second := filepath.Join(f.root, "state", "stack-dh.yaml")
+	for path, content := range map[string]string{
+		input:  "lock\n",
+		first:  "name: csc\nvms:\n  host:\n    image: lab/node\n",
+		second: "name: dh\nvms:\n  dpu:\n    image: \"nico-local/dpu-target\"\n",
+		// This builder publishes the node and BMC images but not the DPU target.
+		builder: "#!/bin/sh\necho builder >>\"$TEST_LOG\"\ntouch \"$TEST_IMAGES\"\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extra := []string{
+		"NICO_HARDWARE_IMAGE_BUILDER=" + builder, "NICO_HARDWARE_IMAGE_INPUT=" + input,
+		"NICO_HARDWARE_VM_MANIFESTS=" + first + ":" + second,
+		"NICO_LOCAL_NODE_IMAGE=lab/node", "TEST_NODE_IMAGE=lab/node",
+	}
+	output, calls, err := f.run(t, extra)
+	if err == nil || !strings.Contains(output, "did not publish nico-local/dpu-target") {
+		t.Fatalf("a missing manifest image must fail the run: %v\n%s", err, output)
+	}
+	if strings.Contains(strings.Join(calls, "\n"), "stack up") {
+		t.Errorf("a missing image must fail before any stack starts:\n%s", strings.Join(calls, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "state", "dante-phases", "hardware-stack-images-input.sha256")); !os.IsNotExist(err) {
+		t.Errorf("a missing image must not record the builder input as built: %v", err)
+	}
+
+	// The next run reruns the builder; once it publishes the image, the stacks start.
+	if err := os.WriteFile(builder, []byte("#!/bin/sh\necho builder >>\"$TEST_LOG\"\necho nico-local/dpu-target >\"$TEST_IMAGES\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output, calls, err = f.run(t, extra)
+	if err != nil {
+		t.Fatalf("hardware-only run failed: %v\n%s", err, output)
+	}
+	joined := strings.Join(calls, "\n")
+	if !strings.Contains(joined, "builder") || !strings.Contains(joined, "vm stack up --force -f "+second) {
+		t.Errorf("want the builder rerun and the stacks started:\n%s", joined)
 	}
 }
 
