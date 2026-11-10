@@ -778,14 +778,19 @@ for native_qemu_architecture in aarch64 x86_64; do
 done
 if [ -n "${native_qemu_environment}" ]; then
   mkdir -p -- "${native_qemu_directory}"
-  native_qemu_temporary="$(mktemp "${native_qemu_dropin}.XXXXXX")"
+  # A hidden temporary name that systemd ignores; the trap removes it if the
+  # write is interrupted, so it cannot block rmdir during uninstall.
+  native_qemu_temporary="$(mktemp "${native_qemu_directory}/.%s.XXXXXX")"
+  trap 'rm -f -- "${native_qemu_temporary:-}"' EXIT
   printf '%%s\n[Service]\n%%s' "${native_qemu_marker}" "${native_qemu_environment}" > "${native_qemu_temporary}"
   chmod 0644 "${native_qemu_temporary}"
   mv -f -- "${native_qemu_temporary}" "${native_qemu_dropin}"
+  native_qemu_temporary=""
+  trap - EXIT
 else
   rm -f -- "${native_qemu_dropin}"
 fi
-`, shellQuote(nativeBinDirectory), nativeQEMUDropInName)
+`, shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
