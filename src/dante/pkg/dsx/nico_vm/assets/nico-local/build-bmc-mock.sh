@@ -28,6 +28,10 @@ platform=${NICO_BMC_PLATFORM:-linux/amd64}
 case "$platform" in linux/amd64|linux/arm64) ;; *) echo "unsupported BMC platform: $platform" >&2; exit 2;; esac
 output=${NICO_BMC_OUTPUT:-push}
 case "$output" in push|load) ;; *) echo "unsupported BMC output: $output" >&2; exit 2;; esac
+for setting in RUST_IMAGE RUNTIME_IMAGE DEBIAN_MIRROR CARGO_REGISTRY; do
+  eval "value=\${NICO_BMC_$setting:-}"
+  case "$value" in *[!A-Za-z0-9._:/@+-]*) echo "invalid NICO_BMC_$setting" >&2; exit 2;; esac
+done
 # The image is the vm-bmc-mock adapter built in the bmc-mock source workspace.
 # Its identity covers every embedded build input (adapter crate, lock update,
 # and Containerfile), listed as `sha256sum` lines sorted by path.
@@ -99,12 +103,12 @@ patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$
 install -d -m 0755 "$patched_source/crates/vm-bmc-mock"
 (cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) | tar -xf - -C "$patched_source/crates/vm-bmc-mock"
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"
-# Optional mirrors for the Containerfile's images, Debian sources and crates.io.
+# Optional mirrors for the Containerfile's images, Debian sources and crates.io,
+# validated before any work above.
 set --
 for setting in RUST_IMAGE RUNTIME_IMAGE DEBIAN_MIRROR CARGO_REGISTRY; do
   eval "value=\${NICO_BMC_$setting:-}"
   [ -n "$value" ] || continue
-  case "$value" in *[!A-Za-z0-9._:/@+-]*) echo "invalid NICO_BMC_$setting" >&2; exit 2;; esac
   set -- "$@" --build-arg "$setting=$value"
 done
 docker buildx build --platform "$platform" "--$output" "$@" \

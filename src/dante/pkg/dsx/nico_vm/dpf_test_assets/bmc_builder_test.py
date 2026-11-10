@@ -251,6 +251,9 @@ elif args[0]=="wait": print("0")
         self.assertNotIn(legacy, args)
         _, _, args = self.run_launcher(launcher, BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART="true")
         self.assertIn(legacy, args)
+        # The setting is checked before the DHCP wait: without a BMC interface,
+        # an invalid value still reports itself.
+        (self.root/"guest/sys/class/net/eth0/address").unlink()
         result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART": "yes"},
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 2)
@@ -277,6 +280,10 @@ elif args[0]=="wait": print("0")
         self.log.unlink()
         result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source),NICO_BMC_DEBIAN_MIRROR="http://x/ ; rm")
         self.assertNotEqual(result.returncode,0); self.assertEqual(calls,[])
+        # The check runs before the source is read, so a missing source is not reached.
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.root/"missing"),NICO_BMC_RUST_IMAGE="rust image")
+        self.assertEqual(result.returncode,2,result.stderr); self.assertEqual(calls,[])
+        self.assertIn("invalid NICO_BMC_RUST_IMAGE",result.stderr)
 
     def test_adapter_already_in_source_is_rejected(self):
         (self.source/"crates/vm-bmc-mock").mkdir()
