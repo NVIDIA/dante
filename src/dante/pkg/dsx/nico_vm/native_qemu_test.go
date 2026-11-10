@@ -121,7 +121,7 @@ func TestNativeQEMUDropInSelectsVMQEMUForOldSystemQEMU(t *testing.T) {
 	if info.Mode().Perm() != 0o644 {
 		t.Fatalf("drop-in mode = %v", info.Mode().Perm())
 	}
-	if !strings.Contains(output, "system QEMU 6.2 is older than 8.0") {
+	if !strings.Contains(output, "system QEMU 6.2.0 is older than 8.0") {
 		t.Fatalf("output does not report the selection:\n%s", output)
 	}
 	// A rerun is idempotent.
@@ -191,5 +191,25 @@ func TestNativeQEMUDropInRefusesUnmanagedFile(t *testing.T) {
 	got, _ := os.ReadFile(h.dropin())
 	if !strings.Contains(string(got), "/opt/qemu/bin/qemu-system-x86_64") {
 		t.Fatalf("the unmanaged drop-in was changed: %q", got)
+	}
+}
+
+func TestNativeQEMUDropInTreatsUnparsedVersionsAsOld(t *testing.T) {
+	for _, output := range []string{"QEMU emulator version 8.2", "QEMU emulator version 9", "qemu 9.0.0"} {
+		t.Run(output, func(t *testing.T) {
+			h := newNativeQEMUHost(t)
+			h.systemQEMU(t, "aarch64", "10.0.0")
+			writeExecutable(t, filepath.Join(h.pathBin, "qemu-system-x86_64"), "#!/bin/sh\necho '"+output+"'\n")
+			if output, err := h.run(t); err != nil {
+				t.Fatalf("configure native QEMU: %v\n%s", err, output)
+			}
+			got, err := os.ReadFile(h.dropin())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(got), "VM_QEMU_SYSTEM_X86_64=") || strings.Contains(string(got), "VM_QEMU_SYSTEM_AARCH64") {
+				t.Fatalf("version output vm cannot parse must select vm's QEMU:\n%s", got)
+			}
+		})
 	}
 }
