@@ -35,13 +35,17 @@ equipment:
 // does not depend on regenerated CI snapshots.
 func baseConfig(t *testing.T, selfTarget bool) []byte {
 	t.Helper()
+	// The non-DPF example is control-plane only (vm_lifecycle: false), the
+	// shape --self-target composes. The tool checks only the lifecycle
+	// selection, so the VM-lifecycle case flips it, as the generated DPF
+	// workspace selects it.
 	data := string(readFile(t, filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx", "dante-nico-microk8s.yaml")))
-	if selfTarget {
-		if strings.Count(data, "    vm_lifecycle: true\n") != 2 || strings.Count(data, "      expected_machine_count: 3\n") != 1 {
-			t.Fatal("canonical NICo example changed its VM lifecycle selection")
-		}
-		data = strings.ReplaceAll(data, "    vm_lifecycle: true\n", "    vm_lifecycle: false\n")
-		data = strings.Replace(data, "      expected_machine_count: 3\n", "      expected_machine_count: 0\n", 1)
+	if strings.Count(data, "    vm_lifecycle: false\n") != 2 || strings.Count(data, "      expected_machine_count: 0\n") != 1 {
+		t.Fatal("canonical NICo example changed its VM lifecycle selection")
+	}
+	if !selfTarget {
+		data = strings.ReplaceAll(data, "    vm_lifecycle: false\n", "    vm_lifecycle: true\n")
+		data = strings.Replace(data, "      expected_machine_count: 0\n", "      expected_machine_count: 3\n", 1)
 	}
 	return []byte(data)
 }
@@ -276,6 +280,10 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 				t.Fatal("cluster kubeconfig not updated")
 			}
 			for _, stage := range []struct{ task, name string }{{deployTask, "deploy-nico-vms"}, {destroyTask, "destroy-nico-vms"}} {
+				// The control-plane-only example carries no VM stage blocks.
+				if _, err := lookup(root, "tasks", stage.task, stage.name); err != nil {
+					continue
+				}
 				if scalar(t, root, "tasks", stage.task, stage.name, "kubeconfig_path") != "/custom/kube/config" {
 					t.Fatal("VM kubeconfig not updated")
 				}

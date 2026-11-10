@@ -44,36 +44,18 @@ func (t stage) run(prior *stages.Results) error {
 	if workingDirectory == "" && prior.InstallNicoVmPrereqs != nil {
 		workingDirectory = prior.InstallNicoVmPrereqs.WorkingDirectory
 	}
-	if t.conf.HardwareOnly != nil && *t.conf.HardwareOnly {
+	if err := ValidateConfig(t.conf); err != nil {
+		return err
+	}
+	if enabled(t.conf.HardwareOnly) {
 		machines := t.conf.Machines
 		if machines == 0 {
 			machines = 3
-		}
-		if machines < 1 || machines > 99 {
-			return fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
-		}
-		if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
-			return fmt.Errorf("deploy-nico-vms hardware_only requires dpf.enabled: false")
-		}
-		if t.conf.ForceInject != 0 {
-			return fmt.Errorf("deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU")
-		}
-		if t.conf.Bundle.Reference != "" {
-			return fmt.Errorf("deploy-nico-vms hardware_only requires no bundle.reference; it builds its own hardware images")
 		}
 		if prior.PrepareNicoDpf != nil {
 			return fmt.Errorf("deploy-nico-vms hardware_only requires no prepare-nico-dpf results; it does not use DPF")
 		}
 		return t.deployHardware(prior, workingDirectory, machines)
-	}
-	if t.conf.ExportNetworks != nil && *t.conf.ExportNetworks {
-		return fmt.Errorf("deploy-nico-vms hardware_export_networks requires hardware_only: true")
-	}
-	if t.conf.DPF.Enabled == nil || !*t.conf.DPF.Enabled {
-		return fmt.Errorf("deploy-nico-vms requires dpf.enabled: true or hardware_only: true; the non-DPF modeled DPUs attached to NICo ran the NVUE DPU shim, which DANTE no longer ships")
-	}
-	if t.conf.Machines != 0 && t.conf.Machines != 3 {
-		return fmt.Errorf("DPF modeled hardware requires machines: 3")
 	}
 	return t.deployDPF(prior, workingDirectory)
 }

@@ -124,6 +124,13 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 			return nil, fmt.Errorf("%s runs exercise-nico-machine-flow, which submits non-idempotent NICo mutations; it requires max_retries: 1, min_successes: 1, and num_executions no greater than 1 (or vm_lifecycle: false, or exercise-nico-machine-flow.skip: true)", TaskName)
 		}
 	}
+	// deploy-nico-vms runs after the control plane is deployed, so a setting it
+	// cannot use must fail here instead of hours into the run.
+	if enabled(conf.VMLifecycle) {
+		if err := deploy_nico_vms.ValidateConfig(conf.DeployNicoVms); err != nil {
+			return nil, fmt.Errorf("%s %w", TaskName, err)
+		}
+	}
 	return &Task{conf: conf, workflowConf: c}, nil
 }
 

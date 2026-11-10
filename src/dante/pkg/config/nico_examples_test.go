@@ -56,46 +56,31 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		default:
 			assert.Equal(t, deploy.ExportNicoKubeconfig.OutputPath, "kubeconfig/nico-microk8s.yaml")
 			assert.Assert(t, deploy.BuildNicoImages.IncludeMachineATron != nil && !*deploy.BuildNicoImages.IncludeMachineATron)
-			// deploy-nico installs VM prerequisites, deploys the VMs, and
-			// exercises the full Machine lifecycle after site-agent only when
-			// the VM lifecycle is selected without DPF (DPF moves the VM
-			// prerequisites ahead of prepare-nico-dpf).
+			// The non-DPF managed-host VM lab ran the NVUE DPU shim, which
+			// DANTE no longer ships, so these profiles deploy only the control
+			// plane. dante-nico-dpf.yaml carries the modeled VM lab.
 			assert.Equal(t, deploy.ClusterBackend, "microk8s")
-			assert.Assert(t, *deploy.VMLifecycle, "%s must run the VM lifecycle", filename)
-			assert.Assert(t, !*deploy.DPFLifecycle.Enabled, "%s must install VM prerequisites after site-agent", filename)
-			assert.Assert(t, !*deploy.ExerciseNicoMachineFlow.Skip && !*deploy.ExerciseNicoMachineFlow.RegisterOnly,
-				"%s must exercise the full Machine lifecycle after deploying VMs", filename)
+			assert.Assert(t, !*deploy.VMLifecycle, "%s must not select the removed non-DPF VM lab", filename)
+			assert.Assert(t, !*deploy.DPFLifecycle.Enabled, "%s is the non-DPF profile", filename)
+			assert.Equal(t, deploy.DeployNicoVms.WorkingDirectory, "", "%s must not configure deploy-nico-vms", filename)
 			deployIndex := slices.Index(taskNames, "deploy-nico")
 			populateIndex := slices.Index(taskNames, "populate-mock-aifactory-data")
 			assert.Assert(t, deployIndex >= 0 && populateIndex == deployIndex+1,
-				"%s must populate mock data after the VM lifecycle", filename)
-			assert.Equal(t, deploy.InstallNicoVmPrereqs.WorkingDirectory, "/home/username1/nico/vm")
-			assert.Equal(t, deploy.DeployNicoVms.WorkingDirectory, "/home/username1/nico/vm")
-			assert.Equal(t, deploy.DeployNicoVms.InfraControllerPath, "/home/username1/nico/infra-controller-fork-dante-lab")
-			assert.Equal(t, deploy.DeployNicoVms.KubeconfigPath, "/home/username1/.kube/config")
-			assert.Equal(t, deploy.DeployNicoVms.Machines, 3)
-			assert.Equal(t, deploy.DeployNicoVms.ForceInject, 1)
+				"%s must populate mock data after deploy-nico", filename)
 		}
 		if filename != "dante-deploy-nico-microk8s.yaml" {
-			// destroy-nico deregisters VM-backed Machines immediately after
-			// OpenAPI, destroys the VM lab before the NICo services, and
-			// uninstalls VM prerequisites after registry cleanup (just before
-			// analysis) only when the VM lifecycle is selected without DPF.
+			// The control-plane-only profile has no VM lab to tear down.
 			assert.Equal(t, destroy.ClusterBackend, "microk8s")
-			assert.Assert(t, *destroy.VMLifecycle, "%s must tear down the VM lifecycle", filename)
-			assert.Assert(t, !*destroy.DPFLifecycle.Enabled, "%s must destroy VM networking before NICo services", filename)
+			assert.Assert(t, !*destroy.VMLifecycle, "%s must not select the removed non-DPF VM lab", filename)
+			assert.Assert(t, !*destroy.DPFLifecycle.Enabled, "%s is the non-DPF profile", filename)
 			assert.Equal(t, conf.GetTaskControlConfig("destroy-nico").RunWhen, tasks.RunWhen(tasks.RunWhenAlways))
 			// Mock data lives in the NICo databases that destroy-nico removes.
 			destroyMockIndex := slices.Index(taskNames, "destroy-mock-aifactory-data")
 			destroyIndex := slices.Index(taskNames, "destroy-nico")
 			assert.Assert(t, destroyMockIndex >= 0 && destroyIndex == destroyMockIndex+1,
 				"%s must destroy mock data before destroy-nico", filename)
-			assert.Equal(t, destroy.DestroyNicoVms.WorkingDirectory, "/home/username1/nico/vm")
-			assert.Equal(t, destroy.DestroyNicoVms.KubeconfigPath, "/home/username1/.kube/config")
-			assert.Assert(t, destroy.DestroyNicoVms.RemoveVMDir != nil && !*destroy.DestroyNicoVms.RemoveVMDir)
-			assert.Equal(t, destroy.UninstallNicoVmPrereqs.WorkingDirectory, "/home/username1/nico/vm")
-			assert.Assert(t, destroy.UninstallNicoVmPrereqs.RemoveVMDir != nil && !*destroy.UninstallNicoVmPrereqs.RemoveVMDir)
-			assert.Assert(t, !*destroy.DestroyNicoRegistry.Skip && !*destroy.UninstallNicoVmPrereqs.Skip)
+			assert.Equal(t, destroy.DestroyNicoVms.WorkingDirectory, "", "%s must not configure destroy-nico-vms", filename)
+			assert.Assert(t, !*destroy.DestroyNicoRegistry.Skip)
 		}
 	}
 }

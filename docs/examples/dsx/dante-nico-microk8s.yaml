@@ -83,7 +83,7 @@ tasks:
   # deploy-nico runs every NICo stage in its fixed internal order: source,
   # build host, registry, images, registry validation, MicroK8s, kubeconfig
   # export, lab config, configure, prerequisites, core, REST, OpenAPI, Flow,
-  # site-agent, the VM lifecycle, and finally diagnose, validate, and analyze
+  # site-agent, and finally diagnose, validate, and analyze
   # (which always run, even after a failed stage; analysis is deferred to
   # destroy-nico below).
   deploy-nico:
@@ -96,7 +96,10 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
-    vm_lifecycle: true
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
+    vm_lifecycle: false
     recreate_hosts: false
     hardware_validation: false
 
@@ -136,7 +139,7 @@ tasks:
       source_path: /home/username1/nico/infra-controller-fork
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-      target: images-arm64
+      target: images
       bfb_kernel_version: ""
       builder_name: dante-nico-nico-host-1
       registry_insecure: true
@@ -242,30 +245,6 @@ tasks:
         global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       timeout_seconds: 1800
 
-    install-nico-vm-prereqs:
-      working_directory: /home/username1/nico/vm
-      runtime_user_id: 0
-
-    deploy-nico-vms:
-      bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: 25655bd505236315190b5019dae3f826048e2042
-      dpf:
-        enabled: false
-      working_directory: /home/username1/nico/vm
-      infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
-      kubeconfig_path: /home/username1/.kube/config
-      kubectl_path: /snap/microk8s/current/kubectl
-      machines: 3
-      force_inject: 1
-
-    exercise-nico-machine-flow:
-      dpf:
-        enabled: false
-      working_directory: /home/username1/nico/vm
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      site_name: nico-workspace-1-lab
-      register_only: false
-
     diagnose-nico:
       source_path: /home/username1/nico/infra-controller-fork-dante-lab
       namespaces:
@@ -298,9 +277,11 @@ tasks:
         - name: nico-rest
         - name: flow
       stability_seconds: 60
-      api_validation_mode: lifecycle
+      api_validation_mode: probe
       environment_type: simulator
-      expected_machine_count: 3
+      expected_machine_count: 0
+      api_url: http://127.0.0.1:18388/readyz
+      api_expected_status: 200
 
   populate-mock-aifactory-data:
     # This combined template is intended only for an isolated demo deployment.
@@ -334,25 +315,15 @@ tasks:
     cluster_backend: microk8s
     dpf_lifecycle:
       enabled: false
-    vm_lifecycle: true
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
+    vm_lifecycle: false
     best_effort: true
 
     destroy-nico-openapi:
       confirm: true
       container_name: dante-nico-openapi
-
-    deregister-nico-machines:
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      site_name: nico-workspace-1-lab
-      deregister_all: true
-
-    destroy-nico-vms:
-      dpf:
-        enabled: false
-      working_directory: /home/username1/nico/vm
-      kubeconfig_path: /home/username1/.kube/config
-      kubectl_path: /snap/microk8s/current/kubectl
-      cleanup_expected_machines: false
 
     destroy-nico-site-agent:
       confirm: true
@@ -400,10 +371,6 @@ tasks:
       name: nico-registry
       data_volume: nico-registry-data
       remove_data_volume: true
-
-    uninstall-nico-vm-prereqs:
-      working_directory: /home/username1/nico/vm
-      runtime_user_id: 0
 
     analyze-nico-run:
       title: NICo MicroK8s Deploy and Destroy

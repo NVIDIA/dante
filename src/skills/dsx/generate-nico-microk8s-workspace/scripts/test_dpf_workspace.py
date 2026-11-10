@@ -127,17 +127,20 @@ class DPFWorkspaceTest(unittest.TestCase):
                     self.assertTrue(flow["dpf"]["enabled"])
                     self.assertFalse(flow["register_only"])
 
-    def test_default_and_explicit_opt_out_preserve_normal_workflows(self):
-        self.generate()
-        original = {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES}
-        configs = self.generate(dpf=False, force=True)
-        self.assertEqual(original, {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES})
+    def test_non_dpf_workspace_is_control_plane_only(self):
+        # The non-DPF VM lab ran the NVUE DPU shim, which Dante no longer
+        # ships: without DPF, only the VM-free control-plane graph remains.
+        with self.assertRaisesRegex(ValueError, "non-DPF VM lifecycle was removed"):
+            self.generate()
+        self.assertFalse(self.output.exists())
+        configs = self.generate(dpf=False, no_vm_lifecycle=True)
         dn = configs[WORKFLOW_FILES[0]]["tasks"]["deploy-nico"]
         self.assertFalse(dn["dpf_lifecycle"]["enabled"])
-        self.assertEqual(dn["build-nico-images"]["target"], "images-arm64")
-        self.assertEqual(dn["deploy-nico-vms"]["force_inject"], 1)
+        self.assertFalse(dn["vm_lifecycle"])
+        self.assertEqual(dn["build-nico-images"]["target"], "images")
         self.assertEqual(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
-        self.assertNotIn("prepare-nico-dpf", dn)
+        for stage in ("prepare-nico-dpf", "install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow"):
+            self.assertNotIn(stage, dn)
 
     def test_rejects_incompatible_options_before_writing(self):
         for options in (
@@ -214,7 +217,7 @@ class DPFWorkspaceTest(unittest.TestCase):
         self.assertEqual(readme.count("127.0.0.1:9888:9888"), commands)
         (self.output / ".env").write_text("SSH_USER=preserve\nSSH_PASSWORD=\n")
         (self.output / "reports" / "keep.txt").write_text("previous run")
-        self.generate(force=True)
+        self.generate(dpf=True, force=True)
         self.assertEqual((self.output / ".env").read_text(), "SSH_USER=preserve\nSSH_PASSWORD=\n")
         self.assertEqual((self.output / "reports" / "keep.txt").read_text(), "previous run")
 

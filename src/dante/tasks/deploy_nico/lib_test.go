@@ -58,6 +58,7 @@ func TestInitTaskRejectsWorkflowControlsThatCanReplayMachineFlowMutations(t *tes
 
 func TestInitTaskAcceptsSingleAttemptControls(t *testing.T) {
 	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true)}
+	conf.DeployNicoVms.DPF.Enabled = boolPtr(true)
 	_, err := InitTask(workflowConfig(conf, map[string]tasks.TaskControlConfig{
 		TaskName: {MaxRetries: 1, MinSuccesses: 1},
 	}))
@@ -71,6 +72,7 @@ func TestInitTaskAllowsRetriesWithoutMachineFlow(t *testing.T) {
 	assert.NilError(t, err)
 
 	conf.VMLifecycle = boolPtr(true)
+	conf.DeployNicoVms.DPF.Enabled = boolPtr(true)
 	conf.ExerciseNicoMachineFlow.Skip = boolPtr(true)
 	_, err = InitTask(workflowConfig(conf, control))
 	assert.NilError(t, err)
@@ -230,4 +232,45 @@ func TestVMPrerequisitesRunAgainWhenSelected(t *testing.T) {
 	assert.NilError(t, task.deployVMs(result))
 	assert.Equal(t, result.InstallNicoVmPrereqs.WorkingDirectory, "/srv/nico/new-vms")
 	assert.Equal(t, previous.WorkingDirectory, "/srv/nico/old-vms")
+}
+
+func dpfVMConfig() types.Config {
+	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true)}
+	conf.DeployNicoVms.DPF.Enabled = boolPtr(true)
+	conf.DeployNicoVms.Machines = 3
+	conf.ExerciseNicoMachineFlow.Skip = boolPtr(true)
+	return conf
+}
+
+// The non-DPF modeled DPUs ran the NVUE DPU shim, which DANTE no longer
+// ships. The VM lifecycle without DPF or hardware_only must fail before the
+// control plane is deployed, not in deploy-nico-vms hours later.
+func TestInitTaskRejectsVMLifecycleWithoutDPF(t *testing.T) {
+	_, err := InitTask(workflowConfig(dpfVMConfig(), nil))
+	assert.NilError(t, err)
+	for name, value := range map[string]*bool{"unset": nil, "disabled": boolPtr(false)} {
+		t.Run(name, func(t *testing.T) {
+			conf := dpfVMConfig()
+			conf.DeployNicoVms.DPF.Enabled = value
+			_, err := InitTask(workflowConfig(conf, nil))
+			assert.ErrorContains(t, err, "requires dpf.enabled: true or hardware_only: true")
+		})
+	}
+	conf := dpfVMConfig()
+	conf.DeployNicoVms.Machines = 4
+	_, err = InitTask(workflowConfig(conf, nil))
+	assert.ErrorContains(t, err, "machines: 3")
+
+	// Without the VM lifecycle, or with deploy-nico-vms skipped, the stage
+	// never runs and its settings are not checked.
+	for _, mutate := range []func(*types.Config){
+		func(c *types.Config) { c.VMLifecycle = boolPtr(false) },
+		func(c *types.Config) { c.DeployNicoVms.Skip = boolPtr(true) },
+	} {
+		conf := dpfVMConfig()
+		conf.DeployNicoVms.DPF.Enabled = boolPtr(false)
+		mutate(&conf)
+		_, err := InitTask(workflowConfig(conf, nil))
+		assert.NilError(t, err)
+	}
 }
