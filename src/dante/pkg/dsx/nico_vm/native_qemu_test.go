@@ -415,3 +415,38 @@ func TestUninstallRefusesUnmanagedNativeQEMUDropInBeforeAnyChange(t *testing.T) 
 		t.Fatalf("refused uninstall ran commands:\n%s", recorded)
 	}
 }
+
+// TestUninstallRemovesOnlyTheManagedNativeQEMUDropIn covers a host where the
+// 55- drop-in is the only DANTE file left: uninstall removes it and reloads
+// the user manager.
+func TestUninstallRemovesOnlyTheManagedNativeQEMUDropIn(t *testing.T) {
+	root := t.TempDir()
+	configHome := filepath.Join(root, "config")
+	dropinDirectory := filepath.Join(configHome, "systemd", "user", "vm-daemon.service.d")
+	binDirectory := filepath.Join(root, "bin")
+	for _, directory := range []string{dropinDirectory, binDirectory} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := filepath.Join(root, "calls")
+	dropin := filepath.Join(dropinDirectory, nativeQEMUDropInName)
+	if err := os.WriteFile(dropin, []byte("# Managed by DANTE install-nico-vm-prereqs for managed passt networking.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_X86_64=/usr/local/lib/vm/qemu/current/bin/qemu-system-x86_64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, filepath.Join(binDirectory, "systemctl"), "#!/usr/bin/env bash\necho \"$*\" >>"+shellQuote(calls)+"\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n")
+	command := exec.Command("bash", "-euo", "pipefail", "-c", uninstallVMDaemonRemoteScript(filepath.Join(binDirectory, "vm")))
+	command.Env = append(os.Environ(), "XDG_CONFIG_HOME="+configHome, "PATH="+binDirectory+":"+os.Getenv("PATH"))
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, output)
+	}
+	for _, removed := range []string{dropin, dropinDirectory} {
+		if _, err := os.Lstat(removed); !os.IsNotExist(err) {
+			t.Errorf("uninstall left %s: %v", removed, err)
+		}
+	}
+	recorded, _ := os.ReadFile(calls)
+	if !strings.Contains(string(recorded), "--user daemon-reload\n") {
+		t.Fatalf("uninstall must reload the user manager:\n%s", recorded)
+	}
+}
