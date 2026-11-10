@@ -16,6 +16,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	buildtypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
 	registrytypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/deploy_nico_registry/types"
+	dpftypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf/types"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/deploy_nico_vms/types"
 )
 
@@ -145,9 +146,12 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 
 func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
 	enabled, disabled := true, false
+	bundle := types.Config{HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &disabled}}
+	bundle.Bundle.Reference = "registry.example.com/nico/vm-bundle:1"
 	for name, conf := range map[string]types.Config{
 		"dpf":          {HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &enabled}},
 		"force inject": {HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &disabled}, ForceInject: 1},
+		"bundle":       bundle,
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Validation fails before any SSH connection is attempted.
@@ -156,6 +160,19 @@ func TestHardwareOnlyRejectsControlPlanePopulations(t *testing.T) {
 				t.Fatalf("Run error = %v, want a hardware_only validation error", err)
 			}
 		})
+	}
+}
+
+// prepare-nico-dpf results mean DPF preparation ran for nothing; hardware_only
+// rejects them instead of ignoring them.
+func TestHardwareOnlyRejectsPreparedDPF(t *testing.T) {
+	enabled, disabled := true, false
+	conf := types.Config{HardwareOnly: &enabled, DPF: types.DPFConfig{Enabled: &disabled}}
+	prior := &stages.Results{}
+	prior.PrepareNicoDpf = &dpftypes.Result{}
+	_, err := Run(tasks.WorkflowConfig{}, conf, prior)
+	if err == nil || !strings.Contains(err.Error(), "hardware_only requires no prepare-nico-dpf") {
+		t.Fatalf("Run error = %v, want a prepare-nico-dpf validation error", err)
 	}
 }
 

@@ -132,6 +132,10 @@ func validateHardwareOnly(conf types.Config) error {
 	switch {
 	case enabled(vms.DPF.Enabled):
 		return fmt.Errorf("%s deploy-nico-vms hardware_only requires dpf.enabled: false", TaskName)
+	case enabled(conf.DPFLifecycle.Enabled):
+		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use DPF; set dpf_lifecycle.enabled: false", TaskName)
+	case vms.Bundle.Reference != "":
+		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use a VM bundle; remove deploy-nico-vms.bundle.reference", TaskName)
 	case vms.ForceInject != 0:
 		return fmt.Errorf("%s deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU", TaskName)
 	case enabled(conf.RecreateHosts):

@@ -991,7 +991,9 @@ operations.
 runs. With `vm_lifecycle` and `hardware_only` enabled, it requires
 `dpf.enabled: false`, `force_inject: 0`, `recreate_hosts: false` and
 `exercise-nico-machine-flow.skip: true`, because those stages need a NICo
-control plane after `deploy-nico-vms`. The stages before the VM lifecycle still
+control plane after `deploy-nico-vms`. It also rejects
+`dpf_lifecycle.enabled: true` and `deploy-nico-vms.bundle.reference`, because
+hardware-only mode uses neither the DPF artifacts nor a VM bundle. The stages before the VM lifecycle still
 run unless they are skipped (see [Overview](#overview)).
 
 ```yaml
@@ -1070,7 +1072,7 @@ a failed fresh VM launch.
 | `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
 | `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
 | `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
-| `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0`; `deploy-nico` also requires `recreate_hosts: false` and `exercise-nico-machine-flow.skip: true` |
+| `hardware_only` | boolean | `false` | Start only the emulated hardware (hosts, DPUs, their BMCs and networks) for an external controller: no NICo builds, infra-controller checkout, Kubernetes or attachment. BMCs serve authenticated Redfish on port 443 with their own self-signed certificates. Requires `dpf.enabled: false` and `force_inject: 0`; no `bundle.reference`; `deploy-nico` also requires `recreate_hosts: false`, `exercise-nico-machine-flow.skip: true` and `dpf_lifecycle.enabled: false` |
 | `hardware_export_networks` | boolean | `false` | With `hardware_only`, export the lab networks to the host bridges `nico-vm-admin`, `nico-vm-fabric` and `nico-vm-host-N` after the stack starts, for a controller that runs on the host. The controller must serve DHCP on `bmc-admin`. Rejected without `hardware_only` |
 | `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
 
