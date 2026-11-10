@@ -249,6 +249,14 @@ elif args[0]=="wait": print("0")
         self.assertNotIn(legacy, args)
         _, _, args = self.run_launcher(launcher, BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART="false")
         self.assertNotIn(legacy, args)
+        # A request on a non-HPE profile fails before anything starts.
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART": "true"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires an hpe_* BMC_HARDWARE_PROFILE", result.stderr)
+        self.assertFalse(self.log.exists())
+        environment = self.root/"guest/etc/vm/environment"
+        environment.write_text(environment.read_text().replace("generic_ami", "hpe_proliant_dl380a_gen11"))
         _, _, args = self.run_launcher(launcher, BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART="true")
         self.assertIn(legacy, args)
         # The setting is checked before the DHCP wait: without a BMC interface,

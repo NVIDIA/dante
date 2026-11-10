@@ -52,8 +52,11 @@ done
 # The default lab emulates Dell BMCs, so a lab that selects the HPE profile
 # turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
 hpe_legacy_restart=${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}
-case "$hpe_legacy_restart" in
-  true|false) ;;
+# The adapter would ignore the setting for another vendor, so a request for
+# it on a non-HPE profile is a configuration error.
+case "$hpe_legacy_restart:$BMC_HARDWARE_PROFILE" in
+  true:hpe_*|false:*) ;;
+  true:*) echo "BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true requires an hpe_* BMC_HARDWARE_PROFILE" >&2; exit 2 ;;
   *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
 esac
 
