@@ -18,9 +18,9 @@ import (
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
-// bmcAdapterInputsDir holds the vm-bmc-mock adapter crate, its lock update, the
-// patch still carried on bmc-mock and the Containerfile. source.env only names
-// the source, which the identity records separately.
+// bmcAdapterInputsDir holds the vm-bmc-mock adapter crate, its lock update and
+// the Containerfile. source.env only names the source, which the identity
+// records separately.
 const bmcAdapterInputsDir = "assets/nico-local/bmc-mock"
 const bmcAdapterSourcePin = bmcAdapterInputsDir + "/source.env"
 const bmcBuildRecipePath = "assets/nico-local/build-bmc-mock.sh"
