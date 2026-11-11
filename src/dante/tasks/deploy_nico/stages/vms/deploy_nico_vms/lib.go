@@ -65,6 +65,24 @@ func (t stage) run(prior *stages.Results) error {
 	if machines < 1 || machines > 99 {
 		return fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
 	}
+	if t.conf.HardwareOnly != nil && *t.conf.HardwareOnly {
+		if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires dpf.enabled: false")
+		}
+		if t.conf.ForceInject != 0 {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU")
+		}
+		if t.conf.Bundle.Reference != "" {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires no bundle.reference; it builds its own hardware images")
+		}
+		if prior.PrepareNicoDpf != nil {
+			return fmt.Errorf("deploy-nico-vms hardware_only requires no prepare-nico-dpf results; it does not use DPF")
+		}
+		return t.deployHardware(prior, workingDirectory, machines)
+	}
+	if t.conf.ExportNetworks != nil && *t.conf.ExportNetworks {
+		return fmt.Errorf("deploy-nico-vms hardware_export_networks requires hardware_only: true")
+	}
 	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
 		if machines != 3 {
 			return fmt.Errorf("DPF modeled hardware requires machines: 3")
@@ -89,10 +107,7 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
-	sudoPassword := t.conf.SudoPassword
-	if sudoPassword == "" {
-		sudoPassword = t.workflowConf.SSH.Password
-	}
+	sudoPassword := t.sudoPassword()
 	dpuFactoryBMCPassword := t.conf.DPUFactoryBMCPassword
 	if dpuFactoryBMCPassword == "" {
 		dpuFactoryBMCPassword = "0penBmc"
@@ -134,6 +149,47 @@ func (t stage) run(prior *stages.Results) error {
 		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
 		VMCount: result.VMCount, MachineCount: result.MachineCount,
 		ForceInjected: result.ForceInjected, MultusAttached: result.MultusAttached,
+		ManagedHosts: managedHostResults(result.ManagedHosts),
+	}
+	return nil
+}
+
+// sudoPassword is the configured sudo_password, or the SSH password when it
+// is empty, for host network operations.
+func (t stage) sudoPassword() string {
+	if t.conf.SudoPassword != "" {
+		return t.conf.SudoPassword
+	}
+	return t.workflowConf.SSH.Password
+}
+
+// deployHardware starts the hardware-only lab: no NICo control plane, so no
+// direct DPU discovery and no NICo readiness verification follow.
+func (t stage) deployHardware(prior *stages.Results, workingDirectory string, machines int) error {
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
+	if err != nil {
+		return err
+	}
+	defer closeSSH()
+	result, err := nico_vm.NewClient(sshClient).DeployHardware(nico_vm.HardwareDeployRequest{
+		ImageRegistry: t.conf.ImageRegistry, WorkingDirectory: workingDirectory,
+		BMC: t.conf.BMC, BMCImage: t.conf.BMCImage,
+		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
+		Machines:             machines,
+		SudoPassword:         t.sudoPassword(),
+		ExportNetworks:       t.conf.ExportNetworks != nil && *t.conf.ExportNetworks,
+		NestedVirtualization: t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
+	})
+	if err != nil {
+		return err
+	}
+	prior.DeployNicoVms = &types.Result{
+		WorkingDirectory: result.WorkingDirectory, VMBinaryPath: result.VMBinaryPath,
+		StateDirectory: result.StateDirectory, AssetDirectory: result.AssetDirectory,
+		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
+		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
+		VMCount: result.VMCount, MachineCount: result.MachineCount,
+		HardwareOnly: true,
 		ManagedHosts: managedHostResults(result.ManagedHosts),
 	}
 	return nil

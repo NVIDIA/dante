@@ -87,6 +87,48 @@ func TestInitTaskRequiresVMLifecycleForRecreateHosts(t *testing.T) {
 	assert.ErrorContains(t, err, "recreate_hosts")
 }
 
+// hardware_only starts hardware without a NICo control plane. Settings that
+// need NICo after deploy-nico-vms must fail at initialization, before the
+// expensive stages run, instead of after the hardware is deployed.
+func TestInitTaskRejectsHardwareOnlyWithStagesThatNeedNICo(t *testing.T) {
+	hardwareOnly := func() types.Config {
+		conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true)}
+		conf.DeployNicoVms.HardwareOnly = boolPtr(true)
+		conf.DeployNicoVms.DPF.Enabled = boolPtr(false)
+		conf.ExerciseNicoMachineFlow.Skip = boolPtr(true)
+		return conf
+	}
+	_, err := InitTask(workflowConfig(hardwareOnly(), nil))
+	assert.NilError(t, err)
+
+	for name, test := range map[string]struct {
+		configure func(*types.Config)
+		want      string
+	}{
+		"dpf":             {func(c *types.Config) { c.DeployNicoVms.DPF.Enabled = boolPtr(true) }, "dpf.enabled: false"},
+		"force injection": {func(c *types.Config) { c.DeployNicoVms.ForceInject = 1 }, "force_inject: 0"},
+		"recreate hosts":  {func(c *types.Config) { c.RecreateHosts = boolPtr(true) }, "recreate_hosts"},
+		"machine flow":    {func(c *types.Config) { c.ExerciseNicoMachineFlow.Skip = boolPtr(false) }, "exercise-nico-machine-flow.skip: true"},
+		"dpf lifecycle":   {func(c *types.Config) { c.DPFLifecycle.Enabled = boolPtr(true) }, "dpf_lifecycle.enabled: false"},
+		"bundle":          {func(c *types.Config) { c.DeployNicoVms.Bundle.Reference = "registry.example.com/nico/vm-bundle:1" }, "bundle.reference"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conf := hardwareOnly()
+			test.configure(&conf)
+			_, err := InitTask(workflowConfig(conf, nil))
+			assert.ErrorContains(t, err, test.want)
+		})
+	}
+
+	// The stage does not run without vm_lifecycle or when it is skipped.
+	conf := hardwareOnly()
+	conf.RecreateHosts = boolPtr(false)
+	conf.ExerciseNicoMachineFlow.Skip = boolPtr(false)
+	conf.DeployNicoVms.Skip = boolPtr(true)
+	_, err = InitTask(workflowConfig(conf, nil))
+	assert.NilError(t, err)
+}
+
 func skippedDeployConfig() types.Config {
 	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false)}
 	conf.SimulatorSiteLifecycle.Enabled = boolPtr(true)
