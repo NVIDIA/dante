@@ -1565,6 +1565,8 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	unit := filepath.Join(unitDirectory, "vm-daemon.service")
 	dropin := filepath.Join(dropinDirectory, "50-dante-kvm-affinity.conf")
 	qemuDropin := filepath.Join(dropinDirectory, "60-dante-vmaas-qemu.conf")
+	nativeQEMUDropin := filepath.Join(dropinDirectory, nativeQEMUDropInName)
+	calls := filepath.Join(root, "systemctl-calls")
 	vmBinary := filepath.Join(binDirectory, "vm")
 	launcher := filepath.Join(binDirectory, "vm-daemon-kvm-launcher")
 	systemctl := filepath.Join(binDirectory, "systemctl")
@@ -1572,12 +1574,13 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 		contents string
 		mode     os.FileMode
 	}{
-		unit:       {contents: "# Managed by vm setup.\n", mode: 0o644},
-		dropin:     {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
-		qemuDropin: {contents: "# Managed by DANTE install-vmaas-host-qemu.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64\n", mode: 0o644},
-		launcher:   {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
-		vmBinary:   {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
-		systemctl:  {contents: "#!/usr/bin/env bash\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
+		unit:             {contents: "# Managed by vm setup.\n", mode: 0o644},
+		dropin:           {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
+		qemuDropin:       {contents: "# Managed by DANTE install-vmaas-host-qemu.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64\n", mode: 0o644},
+		nativeQEMUDropin: {contents: "# Managed by DANTE install-nico-vm-prereqs for managed passt networking.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_X86_64=/usr/local/lib/vm/qemu/current/bin/qemu-system-x86_64\n", mode: 0o644},
+		launcher:         {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
+		vmBinary:         {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
+		systemctl:        {contents: "#!/usr/bin/env bash\necho \"$*\" >>" + shellQuote(calls) + "\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
 	}
 	for filename, file := range files {
 		if err := os.WriteFile(filename, []byte(file.contents), file.mode); err != nil {
@@ -1590,10 +1593,14 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("legacy uninstall failed: %v\n%s", err, output)
 	}
-	for _, removed := range []string{unit, dropin, qemuDropin, launcher, dropinDirectory} {
+	for _, removed := range []string{unit, dropin, qemuDropin, nativeQEMUDropin, launcher, dropinDirectory} {
 		if _, err := os.Lstat(removed); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("legacy uninstall left %s: %v", removed, err)
 		}
+	}
+	recorded, err := os.ReadFile(calls)
+	if err != nil || !strings.Contains(string(recorded), "--user daemon-reload\n") {
+		t.Fatalf("uninstall must reload the user manager after removing drop-ins: %v\n%s", err, recorded)
 	}
 }
 
@@ -1756,11 +1763,13 @@ func TestDeployDryRunScalesAndPartitionsManagedHosts(t *testing.T) {
 
 func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		supported bool
-		status    int
+		name         string
+		supported    bool
+		deviceBuilds bool
+		status       int
 	}{
-		{"legacy", false, 0}, {"native", true, 0}, {"failed-native", true, 42},
+		{"legacy", false, false, 0}, {"native", true, false, 0}, {"failed-native", true, false, 42},
+		{"device-builds", true, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1768,6 +1777,9 @@ func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
 			help := "exit 1"
 			if tc.supported {
 				help = "echo --native-devices"
+			}
+			if tc.deviceBuilds {
+				help = "echo --native-devices --device-builds"
 			}
 			if err := os.WriteFile(vm, []byte("#!/bin/sh\n"+help+"\n"), 0700); err != nil {
 				t.Fatal(err)
@@ -1794,7 +1806,11 @@ sudo_cmd() {
 			}
 			want := ""
 			if tc.supported {
-				want = "env DOCKER_CONFIG=/fixture/docker-auth " + vm + " --state-dir " + filepath.Join(filepath.Dir(root), "state") + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
+				options := "--apply --development --native-devices"
+				if tc.deviceBuilds {
+					options += " --device-builds"
+				}
+				want = "env DOCKER_CONFIG=/fixture/docker-auth " + vm + " --state-dir " + filepath.Join(filepath.Dir(root), "state") + " host setup " + options + " --skip-deps --user-id 1000\n"
 				if tc.status == 0 {
 					want += "apparmor_parser -R /fixture/compatibility-profile\nrm -- /fixture/compatibility-profile\n"
 				}
