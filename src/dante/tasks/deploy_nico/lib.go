@@ -104,6 +104,9 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	if enabled(conf.RecreateHosts) && !enabled(conf.VMLifecycle) {
 		return nil, fmt.Errorf("%s recreate_hosts requires vm_lifecycle: true", TaskName)
 	}
+	if err := validateHardwareOnly(conf); err != nil {
+		return nil, err
+	}
 	// exercise-nico-machine-flow submits non-idempotent NICo mutations. As a
 	// standalone task it refused retrying control settings; it now runs inside
 	// deploy-nico, so the same guard applies to deploy-nico's own settings.
@@ -117,6 +120,31 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 }
 
 func (t Task) GetName() string { return TaskName }
+
+// validateHardwareOnly rejects, before any stage runs, settings that need a
+// NICo control plane after a hardware-only deploy-nico-vms. The stage itself
+// repeats its own checks for callers that bypass task initialization.
+func validateHardwareOnly(conf types.Config) error {
+	vms := conf.DeployNicoVms
+	if !enabled(conf.VMLifecycle) || !enabled(vms.HardwareOnly) || enabled(vms.Skip) {
+		return nil
+	}
+	switch {
+	case enabled(vms.DPF.Enabled):
+		return fmt.Errorf("%s deploy-nico-vms hardware_only requires dpf.enabled: false", TaskName)
+	case enabled(conf.DPFLifecycle.Enabled):
+		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use DPF; set dpf_lifecycle.enabled: false", TaskName)
+	case vms.Bundle.Reference != "":
+		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use a VM bundle; remove deploy-nico-vms.bundle.reference", TaskName)
+	case vms.ForceInject != 0:
+		return fmt.Errorf("%s deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU", TaskName)
+	case enabled(conf.RecreateHosts):
+		return fmt.Errorf("%s recreate_hosts re-enters hosts into NICo and does not support deploy-nico-vms hardware_only", TaskName)
+	case !enabled(conf.ExerciseNicoMachineFlow.Skip):
+		return fmt.Errorf("%s deploy-nico-vms hardware_only starts no NICo control plane; set exercise-nico-machine-flow.skip: true", TaskName)
+	}
+	return nil
+}
 
 func validateArtifactBuildStages(conf types.Config) error {
 	if (enabled(conf.BuildNicoVmImages.Enabled) || enabled(conf.BuildNicoVmRuntime.Enabled)) && (!enabled(conf.DPFLifecycle.Enabled) || !enabled(conf.VMLifecycle)) {
