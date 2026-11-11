@@ -28,6 +28,8 @@ var runtimePackages = []string{
 	"python3-yaml", "python3-tomli", "ripgrep", "openssl", "iptables", "skopeo",
 	"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv",
 	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
+	// clang and lld-link build the RShim EFI loader (devices/rshim/bootmedia/loader/build.sh).
+	"clang", "lld",
 }
 
 var retainedRuntimePackages = map[string]struct{}{
@@ -141,81 +143,7 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	packageMarker := packageOwnershipMarker(workingDirectory)
-	installScript := fmt.Sprintf(`
-working_directory=%s
-runtime_uid=%s
-package_marker=%s
-sudo_cmd() {
-  if [ -n "${SUDO_PASSWORD:-}" ]; then
-    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
-  else
-    sudo -n -- "$@"
-  fi
-}
-[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
-case "$(uname -m)" in
-  x86_64|amd64|aarch64|arm64) ;;
-  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
-esac
-[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
-command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
-. /etc/os-release
-case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
-install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
-dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
-dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-external_hashicorp_source=false
-for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-  [ -f "${source_file}" ] || continue
-  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
-  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
-    external_hashicorp_source=true
-    break
-  fi
-done
-sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
-sudo_cmd apt-get update
-%s
-if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
-  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
-    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
-    exit 1
-  }
-else
-  temporary_marker="${package_marker}.tmp.$$"
-  trap 'rm -f -- "${temporary_marker}"' EXIT
-  : >"${temporary_marker}"
-  for package_name in %s; do
-    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
-      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
-    fi
-  done
-  chmod 0600 "${temporary_marker}"
-  mv -f -- "${temporary_marker}" "${package_marker}"
-  trap - EXIT
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
-%s
-if [ "${external_hashicorp_source}" != true ]; then
-  key_file="$(mktemp)"
-  repository_file="$(mktemp)"
-  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
-  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
-  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
-  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
-  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
-  architecture="$(dpkg --print-architecture)"
-  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
-  printf '%%s\n' "${repository}" >"${repository_file}"
-  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
-  sudo_cmd apt-get update
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
-printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
+	installScript := hostPackagesRemoteScript(workingDirectory, uidExpression)
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
@@ -429,7 +357,13 @@ if host_setup_help="$("${vm_binary}" host setup --help 2>/dev/null)" &&
   # Root can read the user's private Docker keychain; pass only its path across
   # sudo so registry authentication and the selected project cache survive.
   state_directory="$(dirname "$(dirname "${vm_binary}")")/state"
-  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
+  setup_options=(--apply --development --native-devices)
+  # VM image builds compile native devices, which need vm's managed Go
+  # toolchain; --skip-deps leaves it out unless --device-builds asks for it.
+  if printf '%%s\n' "${host_setup_help}" | grep -q -- '--device-builds'; then
+    setup_options+=(--device-builds)
+  fi
+  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup "${setup_options[@]}" --skip-deps --user-id "${runtime_uid}"
   # This profile was installed above for this executable. vm-dev now owns its
   # attachment; remove the competing compatibility profile before daemon setup.
   sudo_cmd apparmor_parser -R "${profile_path}"
@@ -692,8 +626,10 @@ esac
 
 func installVMDaemonRemoteScript(vmBinary string) string {
 	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
+	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeQEMUBinDirectory)
 	return fmt.Sprintf(`
 vm_binary=%s
+%s
 %s
 setup_output="$("${vm_binary}" setup 2>&1)" || {
   status=$?
@@ -706,7 +642,9 @@ printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
   echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
   exit 1
 }
-if [ -n "${dante_kvm_affinity}" ]; then
+# locate_vm_daemon_process sets daemon_pid to the vm daemon process below the
+# service MainPID, or fails Install.
+locate_vm_daemon_process() {
   expected_vm_binary="$(readlink -f "${vm_binary}")"
   service_active=false
   main_pid=""
@@ -753,6 +691,9 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
   [ -n "${daemon_pid}" ] || { echo "vm user runtime daemon process was not found below service MainPID ${main_pid}" >&2; exit 1; }
+}
+if [ -n "${dante_kvm_affinity}" ]; then
+  locate_vm_daemon_process
   actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
   [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
     echo "vm user runtime daemon CPU affinity mismatch: expected ${dante_kvm_affinity}, found ${actual_affinity:-none}" >&2
@@ -771,7 +712,169 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
 fi
-`, shellQuote(vmBinary), affinityScript)
+%s
+`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, verifyVMDaemonNativeQEMURemoteScript)
+}
+
+// verifyVMDaemonNativeQEMURemoteScript runs after vm setup restarts the daemon.
+// For each variable that the native QEMU drop-in sets, it checks that the
+// loaded unit and the running vm daemon process carry the effective value:
+// the last drop-in in lexical order that sets the variable wins, so a VMaaS
+// 60- override of the aarch64 QEMU is expected. A drop-in that the user
+// manager does not read, or a launcher that drops the variable, fails Install
+// here instead of at the first guest start.
+const verifyVMDaemonNativeQEMURemoteScript = `
+if [ -n "${native_qemu_environment}" ]; then
+  [ -n "${daemon_pid:-}" ] || locate_vm_daemon_process
+  native_qemu_loaded_environment="$(systemctl --user show vm-daemon.service -p Environment --value)"
+  while IFS= read -r native_qemu_line; do
+    [ -n "${native_qemu_line}" ] || continue
+    native_qemu_entry="${native_qemu_line#Environment=}"
+    native_qemu_variable="${native_qemu_entry%%=*}"
+    native_qemu_expected=""
+    for native_qemu_conf in "${native_qemu_directory}"/*.conf; do
+      [ -f "${native_qemu_conf}" ] || continue
+      native_qemu_value="$(sed -n "s/^Environment=${native_qemu_variable}=//p" "${native_qemu_conf}" | tail -n 1)"
+      [ -z "${native_qemu_value}" ] || native_qemu_expected="${native_qemu_value}"
+    done
+    case " ${native_qemu_loaded_environment} " in
+      *" ${native_qemu_variable}=${native_qemu_expected} "*) ;;
+      *)
+        echo "vm-daemon.service does not load ${native_qemu_variable}=${native_qemu_expected}: ${native_qemu_loaded_environment:-no Environment}" >&2
+        exit 1
+        ;;
+    esac
+    tr '\0' '\n' <"/proc/${daemon_pid}/environ" | grep -Fqx -- "${native_qemu_variable}=${native_qemu_expected}" || {
+      echo "vm user runtime daemon (PID ${daemon_pid}) does not run with ${native_qemu_variable}=${native_qemu_expected}" >&2
+      exit 1
+    }
+    printf 'vm-daemon runs with %s=%s\n' "${native_qemu_variable}" "${native_qemu_expected}"
+  done <<<"${native_qemu_environment}"
+fi
+`
+
+// nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
+// installs (src/vm internal/nativeqemu Root + "/current/bin").
+const nativeQEMUBinDirectory = "/usr/local/lib/vm/qemu/current/bin"
+
+// nativeQEMUDropInName sorts before the VMaaS host QEMU drop-in
+// (vmaas.HostQEMUDropInName), so an install-vmaas-host-qemu override wins.
+const nativeQEMUDropInName = "55-dante-native-qemu.conf"
+
+// configureVMDaemonNativeQEMURemoteScript points vm-daemon.service at vm's own
+// QEMU for each guest architecture whose system QEMU is older than 8.0.
+//
+// vm starts machines without native devices with the qemu-system-<arch> on
+// PATH, and managed passt egress needs QEMU 8.0 or newer. Ubuntu 22.04 ships
+// QEMU 6.2, so the lab's BMC guests failed to start there ("QEMU is too old for
+// managed passt networking"). vm reads VM_QEMU_SYSTEM_AARCH64 and
+// VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
+// --native-devices has already installed the QEMU this selects. Hosts whose
+// system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
+//
+// When the system QEMU is older than 8.0 and vm's QEMU is missing or also too
+// old, Install fails here, before any guest starts, if the runtime offers
+// vm host setup --native-devices (and so uses managed passt). Older runtimes
+// without that option keep the system QEMU, as before.
+func configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeBinDirectory string) string {
+	return fmt.Sprintf(`
+native_qemu_vm_binary=%s
+dante_native_qemu_bin=%s
+native_qemu_runtime_supported=false
+if native_qemu_host_setup_help="$("${native_qemu_vm_binary}" host setup --help 2>/dev/null)" &&
+   printf '%%s\n' "${native_qemu_host_setup_help}" | grep -q -- '--native-devices'; then
+  native_qemu_runtime_supported=true
+fi
+native_qemu_version() {
+  # Accept only the X.Y.Z form that vm's own version parser accepts; any
+  # other output counts as an old or unusable QEMU.
+  "$1" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true
+}
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  native_qemu_config_home="${XDG_CONFIG_HOME}"
+else
+  test -n "${HOME:-}" || { echo "HOME is required to configure the vm-daemon.service QEMU" >&2; exit 1; }
+  native_qemu_config_home="${HOME}/.config"
+fi
+case "${native_qemu_config_home}" in
+  /*) ;;
+  *) echo "vm user configuration directory is not absolute: ${native_qemu_config_home}" >&2; exit 1 ;;
+esac
+native_qemu_directory="${native_qemu_config_home}/systemd/user/vm-daemon.service.d"
+native_qemu_dropin="${native_qemu_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+fi
+# vm-daemon.service sets no PATH, so the daemon finds qemu-system-<arch> on the
+# user manager's PATH. This shell's PATH also has ~/.local/bin and ~/bin, so
+# probe the manager's PATH, or systemd's default when the manager is down.
+native_qemu_daemon_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p' | head -n 1 || true)"
+if [ -z "${native_qemu_daemon_path}" ]; then
+  native_qemu_daemon_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+IFS=: read -r -a native_qemu_daemon_path_entries <<<"${native_qemu_daemon_path}"
+native_qemu_environment=""
+for native_qemu_architecture in aarch64 x86_64; do
+  native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
+  system_qemu=""
+  for native_qemu_path_entry in "${native_qemu_daemon_path_entries[@]}"; do
+    case "${native_qemu_path_entry}" in /*) ;; *) continue ;; esac
+    if [ -f "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ] && [ -x "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ]; then
+      system_qemu="${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}"
+      break
+    fi
+  done
+  system_qemu_version=""
+  if [ -n "${system_qemu}" ]; then
+    system_qemu_version="$(native_qemu_version "${system_qemu}")"
+  fi
+  if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
+    continue
+  fi
+  native_qemu_executable_version=""
+  if [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ]; then
+    native_qemu_executable_version="$(native_qemu_version "${native_qemu_executable}")"
+  fi
+  if [ -z "${native_qemu_executable_version}" ] || [ "${native_qemu_executable_version%%%%.*}" -lt 8 ]; then
+    if [ "${native_qemu_runtime_supported}" != true ]; then
+      printf 'note: %%s guests keep system QEMU %%s; this vm runtime does not offer host setup --native-devices\n' "${native_qemu_architecture}" "${system_qemu_version:-missing}"
+      continue
+    fi
+    printf 'no QEMU 8.0 or newer for %%s guests: system QEMU is %%s and vm QEMU %%s is %%s; managed passt networking needs 8.0. Rerun install-nico-vm-prereqs with a vm runtime whose host setup --native-devices installs vm QEMU.\n' \
+      "${native_qemu_architecture}" "${system_qemu_version:-missing}" "${native_qemu_executable}" "${native_qemu_executable_version:-missing}" >&2
+    exit 1
+  fi
+  case "${native_qemu_architecture}" in
+    aarch64) native_qemu_variable=VM_QEMU_SYSTEM_AARCH64 ;;
+    x86_64) native_qemu_variable=VM_QEMU_SYSTEM_X86_64 ;;
+  esac
+  native_qemu_environment="${native_qemu_environment}Environment=${native_qemu_variable}=${native_qemu_executable}"$'\n'
+  printf 'vm-daemon QEMU for %%s guests: %%s (system QEMU %%s is older than 8.0)\n' "${native_qemu_architecture}" "${native_qemu_executable}" "${system_qemu_version:-missing}"
+done
+if [ -n "${native_qemu_environment}" ]; then
+  mkdir -p -- "${native_qemu_directory}"
+  # A hidden temporary name that systemd ignores; the trap removes it if the
+  # write is interrupted, so it cannot block rmdir during uninstall.
+  native_qemu_temporary="$(mktemp "${native_qemu_directory}/.%s.XXXXXX")"
+  trap 'rm -f -- "${native_qemu_temporary:-}"' EXIT
+  printf '%%s\n[Service]\n%%s' "${native_qemu_marker}" "${native_qemu_environment}" > "${native_qemu_temporary}"
+  chmod 0644 "${native_qemu_temporary}"
+  mv -f -- "${native_qemu_temporary}" "${native_qemu_dropin}"
+  native_qemu_temporary=""
+  trap - EXIT
+else
+  rm -f -- "${native_qemu_dropin}"
+fi
+`, shellQuote(vmBinary), shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -871,6 +974,62 @@ launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
 qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
 qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
+native_qemu_dropin="${affinity_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
+# Validate every DANTE-managed file before changing anything, so a refusal
+# leaves the daemon and its drop-ins as they were.
+remove_qemu_dropin=false
+remove_native_qemu_dropin=false
+remove_affinity_dropin=false
+remove_launcher=false
+if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
+  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
+    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_qemu_marker < "${qemu_dropin}" || true
+  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
+    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  remove_qemu_dropin=true
+fi
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  remove_native_qemu_dropin=true
+fi
+if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_marker < "${affinity_dropin}" || true
+  [ "${installed_marker}" = "${affinity_marker}" ] || {
+    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  remove_affinity_dropin=true
+fi
+if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
+  [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
+    echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
+    exit 1
+  }
+  installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
+  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${remove_affinity_dropin}" != true ]; then
+    echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
+    exit 1
+  fi
+  remove_launcher=true
+fi
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
@@ -879,44 +1038,19 @@ if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   "${vm_binary}" setup --uninstall
 fi
 managed_runtime_removed=false
-managed_affinity_removed=false
-if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
-  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
-    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_qemu_marker < "${qemu_dropin}"
-  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
-    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
-    exit 1
-  }
+if [ "${remove_qemu_dropin}" = true ]; then
   rm -f -- "${qemu_dropin}"
   managed_runtime_removed=true
 fi
-if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
-  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
-    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_marker < "${affinity_dropin}"
-  [ "${installed_marker}" = "${affinity_marker}" ] || {
-    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
-    exit 1
-  }
+if [ "${remove_native_qemu_dropin}" = true ]; then
+  rm -f -- "${native_qemu_dropin}"
+  managed_runtime_removed=true
+fi
+if [ "${remove_affinity_dropin}" = true ]; then
   rm -f -- "${affinity_dropin}"
   managed_runtime_removed=true
-  managed_affinity_removed=true
 fi
-if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
-  [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
-    echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
-    exit 1
-  }
-  installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
-  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${managed_affinity_removed}" != true ]; then
-    echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
-    exit 1
-  fi
+if [ "${remove_launcher}" = true ]; then
   rm -f -- "${launcher_path}"
   managed_runtime_removed=true
 fi
@@ -932,7 +1066,7 @@ if systemctl --user is-active --quiet vm-daemon.service; then
   echo "vm user runtime daemon remains active after uninstall" >&2
   exit 1
 fi
-`, shellQuote(vmBinary))
+`, shellQuote(vmBinary), nativeQEMUDropInName)
 }
 
 func (c Client) stageVMBinary(req InstallRequest, target string) error {
@@ -1237,6 +1371,115 @@ node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-heade
 [ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
 `, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
+}
+
+// hostPackagesRemoteScript installs the VM host's apt packages, vm's pinned
+// passt release, and packer. vm host setup runs later with --skip-deps, so this
+// script must supply every dependency vm doctor requires.
+func hostPackagesRemoteScript(workingDirectory, uidExpression string) string {
+	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	packageMarker := packageOwnershipMarker(workingDirectory)
+	return fmt.Sprintf(`
+working_directory=%s
+runtime_uid=%s
+package_marker=%s
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
+case "$(uname -m)" in
+  x86_64|amd64|aarch64|arm64) ;;
+  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
+esac
+[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
+command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
+. /etc/os-release
+case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
+install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
+dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
+dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
+external_hashicorp_source=false
+for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "${source_file}" ] || continue
+  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
+  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
+    external_hashicorp_source=true
+    break
+  fi
+done
+sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
+sudo_cmd apt-get update
+%s
+if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
+  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
+    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
+    exit 1
+  }
+else
+  temporary_marker="${package_marker}.tmp.$$"
+  trap 'rm -f -- "${temporary_marker}"' EXIT
+  : >"${temporary_marker}"
+  for package_name in %s; do
+    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
+      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
+    fi
+  done
+  chmod 0600 "${temporary_marker}"
+  mv -f -- "${temporary_marker}" "${package_marker}"
+  trap - EXIT
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
+%s
+%sif [ "${external_hashicorp_source}" != true ]; then
+  key_file="$(mktemp)"
+  repository_file="$(mktemp)"
+  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
+  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
+  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
+  architecture="$(dpkg --print-architecture)"
+  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
+  printf '%%s\n' "${repository}" >"${repository_file}"
+  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
+  sudo_cmd apt-get update
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
+printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true), installPasstRemoteScript())
+}
+
+// vm doctor requires passt at the path of vm's pinned source release
+// (src/vm/internal/clients/passt). vm's own installer runs only without
+// --skip-deps, so build the same release here; tests keep the pins in sync.
+const (
+	passtVersion      = "2026_01_20.386b5f5"
+	passtExecutable   = "/usr/local/lib/vm/passt/" + passtVersion + "/passt"
+	passtSourceURL    = "https://archive.ubuntu.com/ubuntu/pool/universe/p/passt/passt_0.0~git20260120.386b5f5.orig.tar.xz"
+	passtSourceSHA256 = "cc0a86b0ac28e1e5b2a4243bcf7fa84b14dd91c7dc883a78896060111e12d105"
+)
+
+// installPasstRemoteScript reuses an installed executable, like vm's installer.
+func installPasstRemoteScript() string {
+	return fmt.Sprintf(`passt_executable=%s
+if [ ! -x "${passt_executable}" ]; then
+  passt_build="$(mktemp -d)"
+  trap 'rm -rf -- "${passt_build}"' EXIT
+  curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 --output "${passt_build}/source.tar.xz" %s
+  printf '%%s  %%s\n' %s "${passt_build}/source.tar.xz" | sha256sum --check --quiet -
+  mkdir "${passt_build}/source"
+  tar -xJf "${passt_build}/source.tar.xz" --strip-components=1 -C "${passt_build}/source"
+  make -C "${passt_build}/source" VERSION=%s passt
+  sudo_cmd install -D -m 0755 "${passt_build}/source/passt" "${passt_executable}"
+  rm -rf -- "${passt_build}"
+  trap - EXIT
+fi
+`, shellQuote(passtExecutable), shellQuote(passtSourceURL), shellQuote(passtSourceSHA256), shellQuote(passtVersion))
 }
 
 // Select from the refreshed apt metadata before recording package ownership.
