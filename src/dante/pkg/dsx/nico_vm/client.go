@@ -25,7 +25,7 @@ var runtimePackages = []string{
 	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
-	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
+	"python3-yaml", "python3-tomli", "ripgrep", "openssl", "iptables", "skopeo",
 	"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv",
 	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
 }

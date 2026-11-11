@@ -19,8 +19,12 @@ def output(*args):
 
 
 def digest(path):
+    # hashlib.file_digest needs Python 3.11; Ubuntu 22.04 hosts run 3.10.
+    checksum = hashlib.sha256()
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for block in iter(lambda: stream.read(1 << 20), b''):
+            checksum.update(block)
+    return checksum.hexdigest()
 
 
 def replace(path, content, mode):

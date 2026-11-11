@@ -62,8 +62,12 @@ fi
 if [[ -n $official_bfb ]]; then
     python3 - "$official_bfb" <<'VERIFY'
 import hashlib, sys
+# hashlib.file_digest needs Python 3.11; Ubuntu 22.04 hosts run 3.10.
+checksum = hashlib.sha256()
 with open(sys.argv[1], 'rb') as image:
-    digest = hashlib.file_digest(image, 'sha256').hexdigest()
+    for block in iter(lambda: image.read(1 << 20), b''):
+        checksum.update(block)
+digest = checksum.hexdigest()
 assert digest == '691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1', digest
 VERIFY
     vm cp "$official_bfb" rshim-host:/tmp/official.bfb
