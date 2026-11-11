@@ -90,6 +90,27 @@ class LifecycleTests(unittest.TestCase):
             self.life.prepare_source()
         self.assertFalse((self.life.state / "sources").exists())
 
+    def test_checksums_work_without_python_311_file_digest(self):
+        # Ubuntu 22.04's Python 3.10 has no hashlib.file_digest.
+        with patch.dict(hashlib.__dict__):
+            hashlib.__dict__.pop("file_digest", None)
+            for payload in (b"", b"source payload" * 100000):
+                with self.subTest(size=len(payload)):
+                    self.assertEqual(module.sha256_stream(io.BytesIO(payload)), hashlib.sha256(payload).hexdigest())
+            self.archive("repository/.bazelversion")
+            self.assertEqual((self.life.prepare_source() / ".bazelversion").read_text(), "9.1.1")
+            source = self.life.state / "bazel-source"
+            source.mkdir()
+            (source / ".bazelversion").write_text("9.1.1")
+            binary = b"test bazel executable"
+            def download(url, target):
+                target.write_bytes((hashlib.sha256(binary).hexdigest() + "  bazel").encode() if url.endswith(".sha256") else binary)
+            with patch.object(self.life, "download", side_effect=download), patch.object(module.platform, "machine", return_value="aarch64"):
+                executable = self.life.ensure_build_tools(source)
+                # A second call verifies the cached binary.
+                self.assertEqual(self.life.ensure_build_tools(source), executable)
+            self.assertEqual(executable.read_bytes(), binary)
+
     def test_source_archive_cannot_escape_state(self):
         self.archive("../../escape")
         with self.assertRaises(tarfile.TarError):

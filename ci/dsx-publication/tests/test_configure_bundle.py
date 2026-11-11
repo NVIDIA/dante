@@ -214,6 +214,13 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different bundle"):
             self.configure(vmctl_directory=directory)
 
+    def test_downloaded_vmctl_is_verified_without_python_311_file_digest(self):
+        # Bundle consumers run python3 on the controller or deployment host;
+        # Ubuntu 22.04's Python 3.10 has no hashlib.file_digest.
+        with mock.patch.dict(hashlib.__dict__):
+            hashlib.__dict__.pop("file_digest", None)
+            self.test_downloaded_vmctl_is_bound_to_bundle_and_projected_to_install_stage()
+
     def test_missing_unknown_ambiguous_or_dependency_chart_choices_fail(self):
         for selections in ([], ["missing=1.0.0"], ["parent=unknown"], ["child=2.0.0"],
                            ["parent=1.0.0+source.abc", "parent=1.0.0+source.abc"]):

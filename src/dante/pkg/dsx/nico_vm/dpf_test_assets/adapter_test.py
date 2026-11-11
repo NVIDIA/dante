@@ -17,7 +17,10 @@ import sys
 import tempfile
 import tarfile
 import threading
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (Ubuntu 22.04): python3-tomli
+    import tomli as tomllib
 import unittest
 from unittest import mock
 import yaml

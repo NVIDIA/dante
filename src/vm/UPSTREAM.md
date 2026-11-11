@@ -12,6 +12,28 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Python 3.10 file hashing and TOML parsing (2026-11-08)
+
+DANTE-local change to `devices/rshim/standalone/boot.py` and
+`devices/rshim/standalone/dms-probe.sh`, and to their copies in the embedded
+DPF reference (`src/dante/pkg/dsx/nico_vm/assets/reference`), together with
+the reference's `stock/examples/nico-local/rshim/publish-stock-bfb.py` and
+`stock/examples/nico-local/rshim/verify.sh`. These scripts called
+`hashlib.file_digest`, which Python 3.11 added; Ubuntu 22.04 hosts run
+Python 3.10. They now hash in 1 MiB blocks with `hashlib.sha256`, which
+produces the same SHA-256 values, so behaviour is unchanged.
+
+The reference's `examples/nico-local-dpf/hbn/select-chart.py` also runs on the
+VM host and imported `tomllib`, which Python 3.11 added. It now falls back to
+`tomli` (Ubuntu 22.04 package `python3-tomli`, installed by
+`install-nico-vm-prereqs`) when `tomllib` is missing; the parser is the same.
+
+The reference manifest records the modified reference files; its snapshot
+SHA-256 is now `e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37`.
+`source-manifest.sha256` keeps the raw upstream hashes of the vendored runtime
+files. Remove this section when vmctl replaces `hashlib.file_digest` and
+`tomllib` in these scripts and DANTE refreshes from that revision.
+
 ## Board power device module (2026-11-04)
 
 Add `devices/power_reset_controller/go.mod` from baseline
@@ -36,7 +58,7 @@ stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
 pinned to its original baseline. Its manifest records 812 files and snapshot
-SHA-256 `d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
+SHA-256 `e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned

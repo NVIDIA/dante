@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15",
+  "snapshot_sha256": "e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -1100,7 +1100,7 @@
     {
       "path": "devices/rshim/standalone/boot.py",
       "storage": "devices/rshim/standalone/boot.py",
-      "sha256": "a197a285260213cdb4b1c25a5bb55d0d76e70bbab2985916792a7d8d82f13535"
+      "sha256": "beb1e2d1b0af89a61e8f66c94d6caaee908a5b2fe0e6f6ab2c3568bb99754097"
     },
     {
       "path": "devices/rshim/standalone/boot.yaml",
@@ -1165,7 +1165,7 @@
     {
       "path": "devices/rshim/standalone/dms-probe.sh",
       "storage": "devices/rshim/standalone/dms-probe.sh",
-      "sha256": "2988949c10bb94669cfbf48a6792bd1cea15936b4f538bbbc361d791f5d2d0f9"
+      "sha256": "29294ec01b77a6f0b8d240e7e13ddb05d42d6c4a37a70e26bd13c7bf0aa9fad1"
     },
     {
       "path": "devices/rshim/standalone/images/target/build/Image.pkr.hcl",
@@ -1620,7 +1620,7 @@
     {
       "path": "examples/nico-local-dpf/hbn/select-chart.py",
       "storage": "examples/nico-local-dpf/hbn/select-chart.py",
-      "sha256": "e33006893c9c99c6505e674be4d656e134fe1e1922b2a833e8a5e547f414523f"
+      "sha256": "6aca46feb37d4c1f5bbfe61b726659180e4fa2fa55fcd936801d80dfaad99822"
     },
     {
       "path": "examples/nico-local-dpf/host-os/05-nico-local-admin.network",
@@ -3650,12 +3650,12 @@
     {
       "path": "stock/examples/nico-local/rshim/publish-stock-bfb.py",
       "storage": "stock/examples/nico-local/rshim/publish-stock-bfb.py",
-      "sha256": "281b916040c98cdec46ccd81a68319fc939608d85b3088d8fc3ea9c34ed87ac8"
+      "sha256": "63dcfd6deaba3dc9256545b5cad9d50787168000418ccf9b13b5e5036cf25578"
     },
     {
       "path": "stock/examples/nico-local/rshim/verify.sh",
       "storage": "stock/examples/nico-local/rshim/verify.sh",
-      "sha256": "8495812722055bc5b620ca88d421811a2d1e6254b64e45297b46286e9a14e236"
+      "sha256": "2b6b989f3bec405e88de0531d5680ce2a1314b329391df8ec1197c45daf50c11"
     },
     {
       "path": "stock/examples/nico-local/rshim/vsock-ssh.py",
