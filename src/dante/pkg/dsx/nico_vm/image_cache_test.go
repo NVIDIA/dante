@@ -233,7 +233,7 @@ exit 0
 	cmd := exec.Command("sh", "assets/nico-local/build-bmc-mock.sh", filepath.Join(dir, "absent-source"))
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DANTE_NICO_IMAGE_CACHE_SCRIPT="+helperPath)
 	output, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(output), "/bmc-mock:921fe91f7826") {
+	if err != nil || !strings.Contains(string(output), "/bmc-mock:25655bd50523") {
 		t.Fatalf("cached BMC required source or used wrong source tag: %v %s", err, output)
 	}
 }
@@ -308,5 +308,28 @@ fi
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "pulled AMD64 BMC") || !strings.Contains(string(out), "DANTE_NICO_VM_IMAGE=") {
 		t.Fatalf("wrong publication platform: %v %s", err, out)
+	}
+}
+
+func TestSupportBuildFetchesTheBMCSourceInsteadOfUsingNICo(t *testing.T) {
+	// Without an explicit BMC checkout, the builder fetches the configured
+	// repository and revision; the NICo checkout need not contain the pin.
+	pinned := BuildSupportImagesRequest{InfraControllerPath: "/src/nico", BMCSourceRepository: "https://example.com/bmc.git", BMCSourceRevision: DefaultBMCSourceRevision}
+	env := supportBMCSourceEnv(pinned)
+	if env["NICO_BMC_SOURCE_PATH"] != "" || env["NICO_BMC_SOURCE_REPOSITORY"] != pinned.BMCSourceRepository || env["NICO_BMC_SOURCE_REVISION"] != DefaultBMCSourceRevision {
+		t.Fatalf("pinned BMC source env = %v", env)
+	}
+	// An explicit checkout is passed as NICO_BMC_SOURCE_PATH, which the builder
+	// treats as a local override that a published cache hit must not hide.
+	local := pinned
+	local.BMCSourcePath = "/src/bmc"
+	env = supportBMCSourceEnv(local)
+	if env["NICO_BMC_SOURCE_PATH"] != "/src/bmc" || env["NICO_BMC_SOURCE_REPOSITORY"] != "" || env["NICO_BMC_SOURCE_REVISION"] != DefaultBMCSourceRevision {
+		t.Fatalf("local BMC source env = %v", env)
+	}
+	for _, value := range env {
+		if value == pinned.InfraControllerPath {
+			t.Fatalf("NICo checkout used as the BMC source: %v", env)
+		}
 	}
 }

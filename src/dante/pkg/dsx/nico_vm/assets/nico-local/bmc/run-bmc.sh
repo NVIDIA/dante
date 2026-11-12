@@ -46,6 +46,19 @@ for firmware in \
     *[!A-Za-z0-9_./,:=@-]*|'') echo "invalid DPU firmware configuration" >&2; exit 2 ;;
   esac
 done
+# NICo sends GracefulRestart to HPE BMCs when it wants a hard restart, which
+# only iLO 5 firmware before v2.90 serves as one. vm-bmc-mock keeps that
+# behavior on request, and applies it only where the BMC reports Vendor HPE.
+# The default lab emulates Dell BMCs, so a lab that selects the HPE profile
+# turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
+hpe_legacy_restart=${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}
+# The adapter would ignore the setting for another vendor, so a request for
+# it on a non-HPE profile is a configuration error.
+case "$hpe_legacy_restart:$BMC_HARDWARE_PROFILE" in
+  true:hpe_*|false:*) ;;
+  true:*) echo "BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true requires an hpe_* BMC_HARDWARE_PROFILE" >&2; exit 2 ;;
+  *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -125,28 +138,35 @@ fi
 # vm-bmc-virsh-media, because inserted media outlive the container.
 install -d -m 0700 /var/lib/vm-bmc-mock
 set -- \
-  --account-state-file /var/lib/vm-bmc-mock/accounts.json \
+  --state-file /var/lib/vm-bmc-mock/accounts.json \
   --port "$BMC_PORT" \
   --machine-role "$BMC_MACHINE_ROLE" \
   --state-backend libvirt \
   --hardware-profile "$BMC_HARDWARE_PROFILE" \
   --dpu-count "$BMC_DPU_COUNT" \
   --instance-index "$BMC_INSTANCE_INDEX" \
-  --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
-  --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
-  --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
-  --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE" \
   --libvirt-domain power-target \
   --libvirt-uri vm:///system \
   --virsh-path /usr/local/libexec/vm-bmc-virsh
-if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
-  case "$BMC_DPU_BSP_FIRMWARE" in
-    *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
-  esac
-  set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+# bmc-mock rejects DPU firmware options for a machine without DPUs.
+if [ "$BMC_DPU_COUNT" -gt 0 ]; then
+  set -- "$@" \
+    --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
+    --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
+    --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
+    --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE"
+  if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
+    case "$BMC_DPU_BSP_FIRMWARE" in
+      *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
+    esac
+    set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+  fi
 fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
+fi
+if [ "$hpe_legacy_restart" = true ]; then
+  set -- "$@" --hpe-ilo5-legacy-graceful-restart
 fi
 if [ "$BMC_REDFISH_AUTH" = true ]; then
   set -- "$@" --redfish-auth
@@ -179,8 +199,11 @@ else
   echo "could not list virtual media left by the previous BMC run" >&2
 fi
 
+# Name the adapter's entrypoint, so an image without vm-bmc-mock fails to start
+# instead of serving Redfish without the VM extensions.
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
+  --entrypoint /usr/local/bin/vm-bmc-mock \
   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \

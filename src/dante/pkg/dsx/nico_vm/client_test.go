@@ -219,7 +219,12 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc/first-boot.sh":                     false,
 		"examples/nico-local/bmc/run-bmc.sh":                        false,
 		"examples/nico-local/bmc/vm-nico-bmc.service":               false,
-		"examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch":      false,
+		"examples/nico-local/bmc-mock/Containerfile":                false,
+		"examples/nico-local/bmc-mock/adapter/Cargo.toml":           false,
+		"examples/nico-local/bmc-mock/adapter/Cargo.lock.patch":     false,
+		"examples/nico-local/bmc-mock/adapter/src/main.rs":          false,
+		"examples/nico-local/bmc-mock/adapter/src/media.rs":         false,
+		"examples/nico-local/bmc-mock/adapter/src/redfish.rs":       false,
 		"examples/nico-local/node/Image.pkr.hcl":                    false,
 		"examples/nico-local/node-arm64/Image.pkr.hcl":              false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                     false,
@@ -278,7 +283,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/node/Image.pkr.hcl" || name == "examples/nico-local/node-arm64/Image.pkr.hcl" ||
 			name == "examples/nico-local/dpu-target/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
-			name == "examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch" ||
+			name == "examples/nico-local/bmc-mock/adapter/src/main.rs" ||
+			name == "examples/nico-local/bmc-mock/adapter/src/media.rs" ||
+			name == "examples/nico-local/bmc-mock/adapter/src/redfish.rs" ||
+			name == "examples/nico-local/bmc-mock/Containerfile" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
@@ -620,7 +628,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "detach-disk power-target", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined"} {
+	for _, requiredContract := range []string{"--state-file /var/lib/vm-bmc-mock/accounts.json", "--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "detach-disk power-target", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined", "--hpe-ilo5-legacy-graceful-restart", "--entrypoint /usr/local/bin/vm-bmc-mock"} {
 		if !strings.Contains(contents["examples/nico-local/bmc/run-bmc.sh"], requiredContract) {
 			t.Errorf("BMC runner is missing vmctl simulator contract %q", requiredContract)
 		}
@@ -630,17 +638,29 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "vmctl-bmc-runtime.patch", "tar --exclude=.git", `"$patched_source"`} {
+	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "adapter/Cargo.lock.patch", "crates/vm-bmc-mock", "tar --exclude=.git", `"$patched_source"`, `--file "$adapter_inputs/Containerfile"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
-			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
+			t.Errorf("BMC builder is missing isolated adapter build contract %q", requiredContract)
 		}
 	}
-	// The default lab emulates Dell host BMCs, but the runtime patch keeps the
-	// HPE manager IEL entries for labs that select the HPE profile. NICo verifies
-	// HPE restarts through them, so they must record backend success only.
-	for _, requiredContract := range []string{"record_backend_reset_completed", `INTEGRATED_EVENT_LOG: &str = "IEL"`, "Created%20ge%20", "Server reset.", "failed backend command is not a completed reset"} {
-		if !strings.Contains(contents["examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch"], requiredContract) {
-			t.Errorf("bmc-mock runtime patch is missing contract %q", requiredContract)
+	if strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], "vmctl-bmc-runtime.patch") {
+		t.Error("BMC builder still applies the retired runtime patch")
+	}
+	// The VM Redfish contract (media identity, one-time media boot) lives in
+	// the adapter; restarts load the persistent definition through upstream's flag.
+	for _, requiredContract := range []string{"restart_loads_persistent_definition"} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/adapter/src/main.rs"], requiredContract) {
+			t.Errorf("vm-bmc-mock adapter is missing contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"VM.BootOnce", "MediaId"} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/adapter/src/redfish.rs"], requiredContract) {
+			t.Errorf("vm-bmc-mock adapter is missing Redfish contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"cargo build --locked --release --package vm-bmc-mock", `ENTRYPOINT ["/usr/local/bin/vm-bmc-mock"]`} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/Containerfile"], requiredContract) {
+			t.Errorf("BMC Containerfile is missing contract %q", requiredContract)
 		}
 	}
 	if strings.Contains(contents["examples/nico-local/run.sh"], "nico_forge_root_ca") ||

@@ -47,6 +47,29 @@ The former separate firmware/boot-order/event-log patches and DPF simulator
 copy have been removed. Both x86_64 and aarch64 guest images use the native
 `vm-bmc-virsh` adapter and daemon power protocol.
 
+On 2026-11-06 the BMC moved from a patched bmc-mock to the `vm-bmc-mock`
+adapter. Upstream infra-controller now carries the event-log, durable-account,
+standalone `ResetToDefaults` and HPE factory-password behavior that
+`vmctl-bmc-runtime.patch` added, plus four library seams (router extension,
+virtual-media drive lock, exclusive libvirt session and the
+`restart_loads_persistent_definition` flag). `nico-local/bmc-mock/adapter`
+serves the VM's media identity and `VM.BootOnce` on those seams and is built as
+`crates/vm-bmc-mock` of the pinned source with `nico-local/bmc-mock/Containerfile`.
+The adapter, its lock update and the Containerfile were
+imported from NVIDIA's vmctl-library `584fbdde7454a907425876c4ab349c5c4fddff4d`
+(`library/bmc/adapter` and `library/bmc/bmc-mock/Containerfile`). They match
+that revision except for one Containerfile comment, which names
+`build-bmc-mock.sh` instead of `assemble.sh`, and `adapter/testdata/vm-bmc-virsh`,
+which accepts only the argument forms that DANTE's `vm-bmc-virsh` shim accepts
+and renders the bmc-mock drives (see the shim note in `src/vm/UPSTREAM.md`).
+Compare the copies with that revision when the adapter is refreshed. The copies keep their upstream copyright and MIT
+license notices, and `THIRD_PARTY_NOTICE` lists them; the image license label
+is `MIT AND Apache-2.0`, as upstream. `vmctl-bmc-runtime.patch` was removed, and the default
+source moved to commit `25655bd505236315190b5019dae3f826048e2042`. `hpe-warm-reset.patch`
+was replaced by the adapter's opt-in `--hpe-ilo5-legacy-graceful-restart`,
+which `nico-local/bmc/run-bmc.sh` enables only when
+`BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true`.
+
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
