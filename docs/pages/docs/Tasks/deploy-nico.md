@@ -623,7 +623,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `source_path` | string | — | Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results |
 | `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
 | `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
@@ -1059,7 +1059,7 @@ a failed fresh VM launch.
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable used for Multus attachment and NICo readiness |
 | `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
 | `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `bmc_source_repository`, `bmc_source_revision` | string | — | Legacy non-DPF aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. |
 | `bmc_image` | string | — | BMC mock image consumed by the VM stack; the embedded builder default is used when empty |
 | `dpu_agent_image` | string | — | ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty |

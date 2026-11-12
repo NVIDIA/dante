@@ -67,7 +67,7 @@ tasks:
         revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
       nico-vm-bmc:
         repository: https://github.com/dsx-ai-factory/infra-controller.git
-        revision: 921fe91f7826bb0947e47c9fda74578c26639e32
+        revision: 25655bd505236315190b5019dae3f826048e2042
       stratum:
         repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
         revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361

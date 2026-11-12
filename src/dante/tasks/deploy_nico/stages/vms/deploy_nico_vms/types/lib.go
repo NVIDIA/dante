@@ -18,7 +18,7 @@ type Config struct {
 	KubeconfigPath        string                  `yaml:"kubeconfig_path" path:"true" helptext:"Remote kubeconfig for the single-node NICo MicroK8s cluster"`
 	KubectlPath           string                  `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable used for Multus attachment and NICo readiness"`
 	BMCImage              string                  `yaml:"bmc_image" helptext:"BMC mock image consumed by the VM stack; the embedded builder default is used when empty"`
-	BMCSourceRepository   string                  `yaml:"bmc_source_repository" helptext:"Separate simulator source cloned on a BMC cache miss; must support the embedded runtime patch"`
+	BMCSourceRepository   string                  `yaml:"bmc_source_repository" helptext:"Separate simulator source cloned on a BMC cache miss; must accept the embedded vm-bmc-mock adapter build"`
 	BMCSourceRevision     string                  `yaml:"bmc_source_revision" helptext:"Pinned simulator source revision for BMC source fallback"`
 	DPUAgentImage         string                  `yaml:"dpu_agent_image" helptext:"ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty"`
 	DHCPServerImage       string                  `yaml:"dhcp_server_image" helptext:"ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty"`

@@ -11,13 +11,18 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
-const bmcRuntimePatchPath = "assets/nico-local/bmc-mock/vmctl-bmc-runtime.patch"
+// bmcAdapterInputsDir holds the vm-bmc-mock adapter crate, its lock update and
+// the Containerfile. source.env only names the source, which the identity
+// records separately.
+const bmcAdapterInputsDir = "assets/nico-local/bmc-mock"
+const bmcAdapterSourcePin = bmcAdapterInputsDir + "/source.env"
 const bmcBuildRecipePath = "assets/nico-local/build-bmc-mock.sh"
 
 // BMCImageCacheIdentityVersion identifies qualified cache tags and label validation.
@@ -25,7 +30,38 @@ const BMCImageCacheIdentityVersion = 1
 
 var bmcRevisionPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// BMCBuildInputDigest identifies the source and the embedded patch/build recipe.
+// bmcAdapterInputsDigest matches build-bmc-mock.sh: the SHA-256 of
+// `sha256sum` lines for every adapter input, sorted by path.
+func bmcAdapterInputsDigest(assets fs.FS) (string, error) {
+	var names []string
+	err := fs.WalkDir(assets, bmcAdapterInputsDir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && name != bmcAdapterSourcePin {
+			names = append(names, strings.TrimPrefix(name, bmcAdapterInputsDir+"/"))
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("list BMC adapter inputs: %w", err)
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("BMC adapter inputs are missing")
+	}
+	sort.Strings(names)
+	manifest := sha256.New()
+	for _, name := range names {
+		data, err := fs.ReadFile(assets, bmcAdapterInputsDir+"/"+name)
+		if err != nil {
+			return "", fmt.Errorf("read BMC adapter input %s: %w", name, err)
+		}
+		fmt.Fprintf(manifest, "%x  %s\n", sha256.Sum256(data), name)
+	}
+	return fmt.Sprintf("%x", manifest.Sum(nil)), nil
+}
+
+// BMCBuildInputDigest identifies the source, the adapter inputs and the build recipe.
 // Unrelated VM and runtime assets do not invalidate this container cache.
 func BMCBuildInputDigest(repository, revision string) (string, error) {
 	return bmcBuildInputDigest(managedHostAssets, repository, revision)
@@ -39,17 +75,24 @@ func bmcBuildInputDigest(assets fs.FS, repository, revision string) (string, err
 	for _, input := range []struct {
 		name string
 		data []byte
-	}{{"schema", []byte("dante-bmc-image-inputs-v1")}, {"repository", []byte(repository)}, {"revision", []byte(revision)}} {
+	}{{"schema", []byte("dante-bmc-image-inputs-v2")}, {"repository", []byte(repository)}, {"revision", []byte(revision)}} {
 		fmt.Fprintf(hash, "%d:%s%d:", len(input.name), input.name, len(input.data))
 		hash.Write(input.data)
 	}
-	for _, name := range []string{bmcRuntimePatchPath, bmcBuildRecipePath} {
-		data, err := fs.ReadFile(assets, name)
-		if err != nil {
-			return "", fmt.Errorf("read BMC cache input %s: %w", name, err)
-		}
-		fmt.Fprintf(hash, "%d:%s%d:", len(name), name, len(data))
-		hash.Write(data)
+	inputs, err := bmcAdapterInputsDigest(assets)
+	if err != nil {
+		return "", err
+	}
+	recipe, err := fs.ReadFile(assets, bmcBuildRecipePath)
+	if err != nil {
+		return "", fmt.Errorf("read BMC cache input %s: %w", bmcBuildRecipePath, err)
+	}
+	for _, input := range []struct {
+		name string
+		data []byte
+	}{{bmcAdapterInputsDir, []byte(inputs)}, {bmcBuildRecipePath, recipe}} {
+		fmt.Fprintf(hash, "%d:%s%d:", len(input.name), input.name, len(input.data))
+		hash.Write(input.data)
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
@@ -59,13 +102,15 @@ func BMCExpectedLabels(revision string) (map[string]string, error) {
 	if !bmcRevisionPattern.MatchString(revision) {
 		return nil, fmt.Errorf("BMC cache labels require a full lowercase source commit")
 	}
-	patch, err := managedHostAssets.ReadFile(bmcRuntimePatchPath)
+	inputs, err := bmcAdapterInputsDigest(managedHostAssets)
 	if err != nil {
 		return nil, err
 	}
+	// The label keeps its name for cache and publication compatibility; it now
+	// carries the adapter input digest rather than one runtime patch's digest.
 	return map[string]string{
 		"org.opencontainers.image.revision": revision,
-		"io.dante.bmc.runtime-patch.sha256": fmt.Sprintf("%x", sha256.Sum256(patch)),
+		"io.dante.bmc.runtime-patch.sha256": inputs,
 	}, nil
 }
 

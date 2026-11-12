@@ -281,10 +281,10 @@ platform. Change the selected source revision/tag when publishing changed
 source; an unchanged tag is not a general source-content comparison. Some
 grouped builds can rebuild local images while publishing only missing ones.
 BMC cache tags include a full hash of their source repository and commit,
-runtime patch, and build recipe. A patch change therefore selects a new image
-even when the upstream commit stays unchanged. Before accepting a cached BMC,
-publication verifies its architecture, source revision, and runtime-patch
-labels. Missing public-source images are built; private bundle images must be
+the vm-bmc-mock adapter inputs, and the build recipe. An adapter change
+therefore selects a new image even when the upstream commit stays unchanged.
+Before accepting a cached BMC, publication verifies its architecture, source
+revision, and adapter-input (`io.dante.bmc.runtime-patch.sha256`) labels. Missing public-source images are built; private bundle images must be
 importable from their seed references. Conflicting or missing labels fail before
 the image is added to a bundle. Explicit image/tag overrides remain exact and
 must pass the same checks.

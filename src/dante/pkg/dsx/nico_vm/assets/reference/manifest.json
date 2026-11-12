@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "e6ef07a2099df7768a4116caf96ee56468080187a7e6a30c87018e651ffc0d37",
+  "snapshot_sha256": "5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -2205,12 +2205,12 @@
     {
       "path": "library/bmc/shims/virsh/internal/client.go",
       "storage": "library/bmc/shims/virsh/internal/client.go.txt",
-      "sha256": "84e46d97a2585d17e4442da263e909bcce1e51f6ed3a2dd2ed839ce1748ce7ae"
+      "sha256": "b9ff9cc6df98390bdd74894dd704b867ca8e26b31e4ae3d18430eb9cdd8888e5"
     },
     {
       "path": "library/bmc/shims/virsh/internal/media.go",
       "storage": "library/bmc/shims/virsh/internal/media.go.txt",
-      "sha256": "77181b5b5f15b29bf7892c7efb448018bdc8fb784a56061c40ff77afa7c42c0e"
+      "sha256": "170e3fb512e4456d4e5323cbe79d59b56c178ac14f7f3eb91df127984d6e36c9"
     },
     {
       "path": "library/dpu/build-inputs.sh",
