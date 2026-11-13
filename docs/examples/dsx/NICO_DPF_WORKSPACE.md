@@ -5,6 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo with DPF on MicroK8s
 
+For a full DSX workflow covering NICo, RMS, StratumSIM, DPF and vmctl, use
+the [DSX workflow guide](DSX_WORKSPACE.md). This guide describes the existing
+NICo/DPF component profile and preserves its saved workflow names.
+
 This workspace deploys NICo with DPF on an existing
 single-node MicroK8s cluster. Its 13 VMs are a ToR plus three groups of host,
 DPU, host BMC, and DPU BMC. DPF installs the DPU OS and schedules DPU services.

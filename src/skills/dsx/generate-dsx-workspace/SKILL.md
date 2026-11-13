@@ -56,6 +56,13 @@ Templates live in `docs/examples/dsx/`, with DPF configuration under
 when needed. Keep existing report filenames/graphs intact for checkpoint
 recovery; the new public names do not rename historical workspaces.
 
+Use DSX terminology for workflow names, prompts and public guide links; the
+[DSX workflow guide](../../../../docs/examples/dsx/DSX_WORKSPACE.md) is the
+documentation entrypoint. Backend stage configuration keys, including
+`deploy-nico-microk8s` and `destroy-nico-microk8s`, retain their runtime-defined
+names. Do not rename stage keys, kubeconfig paths or the shared renderer to
+change workflow terminology.
+
 ## Runtime and evidence
 
 Keep `global.block_on_exit: always`, Visualizer enabled and bound to `0.0.0.0`

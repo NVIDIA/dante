@@ -1,20 +1,20 @@
 # Full DSX teardown
 
-Use `--full-destroy` for a separate workspace containing only
+Use `--full-dsx-destroy` for a separate workspace containing only
 `destroy-dsx-full.yaml`, workflow
 `destroy-dsx-full`. This profile does not emit the legacy three files.
 It copies the canonical full teardown template rather than transforming a
 deployment workflow. It selects both VM and DPF cleanup.
 
 The prompt "Do a full DSX destroy workflow on <target>" selects this profile.
-`--full-dsx-destroy` is an equivalent CLI alias. Resolve the existing deploy
+`--full-destroy` remains an equivalent CLI alias. Resolve the existing deploy
 workspace for that target first; preserve its workspace name, SSH target/user,
 remote root, component names and exact NICo/DPF builder names. A new local report
 workspace must still clean the existing remote deployment identity.
 
 | Argument | Meaning |
 | --- | --- |
-| `--full-destroy` | Select the destroy-only profile; mutually exclusive with other profiles. |
+| `--full-dsx-destroy` / `--full-destroy` | Select the destroy-only profile; mutually exclusive with other profiles. |
 | `--full-destroy-root` | Required existing deployment root, exactly `/home/<remote-user>/nico/<deployment>`. |
 | `--cleanup-builder-name` | Required exact existing DANTE-owned Buildx builder beginning with `dante-`. |
 | `--cleanup-dpf-builder-name` | Second builder from `tasks.build-dpf.builder_name` when separate from the NICo builder; omitted for older single-builder deployments. |
@@ -30,10 +30,10 @@ do not use a newly invented remote root to clean an old deployment.
 
 ```bash
 python3 src/skills/dsx/generate-dsx-workspace/scripts/generate_workspace.py \
-  --dante-repo "$PWD" --output /tmp/nico-full-destroy \
+  --dante-repo "$PWD" --output /tmp/dsx-full-destroy \
   --workspace-name nico-workspace-1 --target-host nico-host-1 \
   --remote-user username1 --ssh-key-path "$HOME/.ssh/id_ed25519" \
-  --full-destroy --full-destroy-root /home/username1/nico/nico-workspace-1 \
+  --full-dsx-destroy --full-destroy-root /home/username1/nico/nico-workspace-1 \
   --cleanup-builder-name dante-nico-nico-host-1 \
   --cleanup-dpf-builder-name dante-dpf-nico-workspace-1
 ```

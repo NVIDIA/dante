@@ -1,16 +1,21 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate legacy NICo MicroK8s VM-backed and StratumSIM-only workspaces. Full DSX lifecycle requests use the generate-dsx-workspace skill.
+description: Generate existing NICo component and StratumSIM-only workspace profiles. Use generate-dsx-workspace for DSX full deploy, destroy, redeploy and resume requests.
 ---
 
-# Generate NICo MicroK8s Workspace
+# Generate NICo Component Workspaces
 
-Use this skill when asked to create, refresh, or normalize a DANTE workspace
-for NICo on a host with MicroK8s, including when DANTE runs on that same host.
+Use this compatibility entrypoint for existing NICo component profiles,
+including when DANTE runs on the target host. Its historical skill name and
+generated workflow names remain valid for those profiles.
 
 For full DSX deployment, full or warm teardown, redeployment and checkpoint
 resume, use [generate-dsx-workspace](../generate-dsx-workspace/SKILL.md).
 The DSX skill owns those canonical profiles and their public workflow names.
+Requests such as "Do a full DSX deploy workflow on <remote-host>" and
+"Do a DSX warm destroy and DSX full deploy on <remote-host>" must use that
+skill, rather than the component profiles below. Use DSX terminology in prompts
+and full-stack handoffs; preserve a saved run's actual names when resuming it.
 
 ## Workspaces using a published NGC bundle
 

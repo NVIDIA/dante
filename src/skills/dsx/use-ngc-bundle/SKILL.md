@@ -159,8 +159,15 @@ python3 "$DANTE_TOOLS/ci/dsx-publication/configure-bundle.py" \
 That example selects Vault only. Add the deployment's other chart selections
 and project its other workflow files before replacing the originals.
 
-For a new NICo workspace, use
-[generate-nico-microk8s-workspace](../generate-nico-microk8s-workspace/SKILL.md)
+For full DSX workflow requests, use
+[generate-dsx-workspace](../generate-dsx-workspace/SKILL.md) with the selected
+compatible source, then apply the bundle to each requested configuration. Keep
+the DSX workflow filenames and prompts. The `ci-nico` example above describes
+the existing NICo component profile; select a bundle profile only after
+verifying that it covers the requested deployment.
+
+For an existing NICo component profile, use the
+[component workspace skill](../generate-nico-microk8s-workspace/SKILL.md)
 with the selected source, then apply the bundle to its generated configuration.
 For an existing workspace, preserve hosts, topology, ports, SSH settings,
 credentials, and unrelated task options. Keep output beside its input YAML so

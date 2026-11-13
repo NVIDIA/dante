@@ -1,5 +1,10 @@
 # Run NICo workflows from Spark itself
 
+For full-stack requests, use the host-neutral prompts in the
+[DSX workflow guide](DSX_WORKSPACE.md), such as "Do a full DSX deploy workflow
+on <remote-host>". The component-profile example below retains its existing
+workflow names; colocated execution does not select a different DSX task list.
+
 DANTE can run entirely from Spark, without a laptop or separate controller
 machine. Keep the checkout, image build, workspace, SSH key, datasets, reports,
 and runner on Spark. DANTE runs in Docker on the same Spark that hosts NICo.

@@ -1,13 +1,13 @@
 # Full DSX build and deployment
 
-Use `--full-deploy` for an ARM64 single-node remote Linux lab containing NICo, RMS,
+Use `--full-dsx-deploy` for an ARM64 single-node remote Linux lab containing NICo, RMS,
 StratumSIM, DPF and the modeled VM stack. Use the canonical
 `docs/examples/dsx/deploy-dsx-full.yaml` and its
 `full-deploy-inputs/` assets. Do not assemble a different task graph or patch
 generated YAML. Do not combine this profile with `--dpf`, `--full-stack`,
 `--full-destroy`, or `--no-vm-lifecycle`.
 
-`--full-dsx-deploy` is an equivalent CLI alias. Natural-language requests such
+`--full-deploy` remains an equivalent CLI alias. Natural-language requests such
 as "do a full DSX deploy workflow on <hostname-or-IP>" select this profile and
 its complete sequence. The target suffix is optional when the selected workspace
 already identifies the host. Infer known inputs from that workspace, verify them, and ask
@@ -40,7 +40,7 @@ machine enrollment gate. Do not weaken them to obtain a successful workflow.
 
 | Argument | Requirement |
 | --- | --- |
-| `--full-deploy` | Select this deploy-only profile. |
+| `--full-dsx-deploy` / `--full-deploy` | Select this deploy-only profile. |
 | `--full-deploy-inputs` | Required path to private JSON with the exact inputs below. No credentials. |
 | `--full-deploy-dataset` | Required nonempty equipment YAML, copied to `datasets/equipment.yaml`. |
 | `--workspace-name` | New deployment identity; target root is `/home/<remote-user>/nico/<workspace-name>`. |
@@ -73,10 +73,10 @@ remove these architecture and virtualization requirements.
 
 ```bash
 python3 src/skills/dsx/generate-dsx-workspace/scripts/generate_workspace.py \
-  --dante-repo "$PWD" --output /tmp/nico-full-deploy \
+  --dante-repo "$PWD" --output /tmp/dsx-full-deploy \
   --workspace-name nico-full-lab --target-host nico-host-1 \
   --remote-user username1 --ssh-key-path "$HOME/.ssh/id_ed25519" \
-  --full-deploy --full-deploy-inputs /absolute/path/to/private-inputs.json \
+  --full-dsx-deploy --full-deploy-inputs /absolute/path/to/private-inputs.json \
   --full-deploy-dataset /absolute/path/to/equipment.yaml
 ```
 
