@@ -23,7 +23,7 @@ func TestPublishVMImagesUsesExplicitDestinations(t *testing.T) {
 	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
-	req := vmtypes.ImagePublishConfig{StateDirectory: filepath.Join(directory, "state"), VMBinaryPath: binary, Images: []vmtypes.ImagePublication{{Image: "nico-local-dpf/dpu-os", Destination: "127.0.0.1:5000/nico/dpu-os:v1"}}}
+	req := vmtypes.ImagePublishConfig{StateDirectory: filepath.Join(directory, "state"), VMBinaryPath: binary, Images: []vmtypes.ImagePublication{{Image: "nico-local-dpf/dpu-target", Destination: "127.0.0.1:5000/nico/dpu-target:v1"}}}
 	result, err := PublishVMImages(req)
 	if err != nil || !result.Complete {
 		t.Fatalf("%+v %v", result, err)
@@ -32,7 +32,7 @@ func TestPublishVMImagesUsesExplicitDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := strings.Join([]string{"--state-dir", req.StateDirectory, "image", "push", req.Images[0].Image, req.Images[0].Destination, "--state-dir", req.StateDirectory, "image", "inspect", "127.0.0.1:5000/nico/dpu-os@" + digest, ""}, "\n")
+	expected := strings.Join([]string{"--state-dir", req.StateDirectory, "image", "push", req.Images[0].Image, req.Images[0].Destination, "--state-dir", req.StateDirectory, "image", "inspect", "127.0.0.1:5000/nico/dpu-target@" + digest, ""}, "\n")
 	if len(result.Images) != 1 || result.Images[0].Digest != digest || result.Images[0].VMHash != vmHash || result.Images[0].Architecture != "arm64" {
 		t.Fatalf("missing verified publication metadata: %+v", result)
 	}

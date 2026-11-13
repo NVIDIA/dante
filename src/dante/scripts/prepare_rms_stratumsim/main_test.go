@@ -30,16 +30,15 @@ equipment:
         password: private-dataset-password
 `
 
-// baseConfig returns the combined NICo configuration the generator emits for
-// the requested target mode, derived from the canonical example so the test
-// does not depend on regenerated CI snapshots.
+// baseConfig uses a frozen control-plane profile to exercise add-on composition
+// and mock-data preservation independently of the VM provisioning templates.
 func baseConfig(t *testing.T, selfTarget bool) []byte {
 	t.Helper()
 	// The non-DPF example is control-plane only (vm_lifecycle: false), the
 	// shape --self-target composes. The tool checks only the lifecycle
 	// selection, so the VM-lifecycle case flips it, as the generated DPF
 	// workspace selects it.
-	data := string(readFile(t, filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx", "dante-nico-microk8s.yaml")))
+	data := string(readFile(t, filepath.Join("testdata", "nico-control-plane.yaml")))
 	if strings.Count(data, "    vm_lifecycle: false\n") != 2 || strings.Count(data, "      expected_machine_count: 0\n") != 1 {
 		t.Fatal("canonical NICo example changed its VM lifecycle selection")
 	}

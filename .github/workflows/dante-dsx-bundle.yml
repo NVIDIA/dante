@@ -62,10 +62,6 @@ on:
         description: "Per-build-job timeout; 1–1440 minutes. Each job gets its own limit."
         type: string
         default: "1440"
-      finalize_run_id:
-        description: "Optional: finalize a completed full first-attempt run with successful components. Tag and repository must match; build inputs are ignored."
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -84,7 +80,6 @@ env:
 
 jobs:
   prepare:
-    if: ${{ inputs.finalize_run_id == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -333,81 +328,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
           overwrite: true
-  vm-images-amd64:
-    name: vm-images-amd64
-    needs: [prepare, images, vm-images-arm64]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.build_vm_images == 'true' && needs.images.result == 'success' && needs.vm-images-arm64.result == 'success' }}
-    runs-on: ${{ inputs.amd64_runner }}
-    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: workflow-tools
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: publisher
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: publisher/src/dante/go.mod
-          cache-dependency-path: |
-            publisher/src/dante/go.sum
-            publisher/src/vm/go.sum
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
-        with:
-          version: 1.3.4
-      - name: Install VM publication prerequisites
-        run: |
-          python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-prerequisites-amd64 -- bash -euo pipefail -c '
-            bash workflow-tools/ci/dsx-publication/install-prerequisites.sh vm-images
-            python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
-          '
-      - name: Retrieve native container inputs
-        uses: actions/download-artifact@v4
-        with:
-          name: dsx-bundle-images-amd64-${{ github.run_id }}
-          path: ${{ runner.temp }}/dsx-vm-images
-      - name: Retrieve shared ARM64 guest inputs
-        uses: actions/download-artifact@v4
-        with:
-          name: dsx-bundle-images-arm64-${{ github.run_id }}
-          path: ${{ runner.temp }}/dsx-arm-images
-      - name: Retrieve verified ARM64 DPU disks
-        uses: actions/download-artifact@v4
-        with:
-          name: dsx-bundle-vm-images-arm64-${{ github.run_id }}
-          path: ${{ runner.temp }}/dsx-arm-vm
-      - name: Publish amd64 VM host profile
-        env:
-          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
-          DSX_WORKFLOW: images-publish-all
-          DSX_IMAGE_GROUPS: nico,vm-support
-          DSX_IMAGE_PLATFORM: linux/amd64
-          DSX_VM_ARCH: amd64
-          DSX_BUILD_NATIVE: 'false'
-          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
-          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
-          DSX_IMAGES_REPORT: ${{ runner.temp }}/dsx-vm-images/bundle-images.json
-          DSX_ARM_IMAGES_REPORT: ${{ runner.temp }}/dsx-arm-images/bundle-images.json
-          DSX_ARM_VM_REPORT: ${{ runner.temp }}/dsx-arm-vm/vm-images.json
-        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage vm-images-amd64 -- bash workflow-tools/ci/dsx-publication/run-publication.sh vm-images "$GITHUB_WORKSPACE/publisher"
-      - name: Upload VM host profile reports
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dsx-bundle-vm-images-amd64-${{ github.run_id }}
-          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}-vm-images-amd64/reports
-          if-no-files-found: warn
-          retention-days: 14
-          overwrite: true
   charts:
     needs: prepare
     if: ${{ needs.prepare.outputs.build_charts == 'true' }}
@@ -529,7 +449,7 @@ jobs:
           retention-days: 14
           overwrite: true
   bundle:
-    needs: [prepare, native-amd64, images, vm-images-arm64, vm-images-amd64, charts, vmctl]
+    needs: [prepare, native-amd64, images, vm-images-arm64, charts, vmctl]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -559,40 +479,6 @@ jobs:
         shell: bash
         run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage finalize -- bash workflow-tools/ci/dsx-publication/run-bundle.sh finalize "$RUNNER_TEMP/dsx-bundle-reports"
       - name: Upload bundle manifest
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dsx-bundle-manifest-${{ github.run_id }}
-          path: ${{ runner.temp }}/dante-bundle-${{ github.run_id }}-${{ github.run_attempt }}/reports
-          if-no-files-found: warn
-          retention-days: 14
-          overwrite: true
-  recover:
-    if: ${{ inputs.finalize_run_id != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: workflow-tools
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
-        with:
-          version: 1.3.4
-      - name: Install manifest assembly dependencies
-        run: python3 -m pip install PyYAML==6.0.3
-      - name: Verify original reports and finalize existing bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
-          DSX_PRODUCER_RUN: ${{ inputs.finalize_run_id }}
-          DSX_COMPONENTS: all
-        shell: bash
-        run: python3 workflow-tools/ci/dsx-publication/run-stage.py --stage recover -- bash workflow-tools/ci/dsx-publication/run-bundle.sh recover "$DSX_PRODUCER_RUN"
-      - name: Upload recovered bundle manifest
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:

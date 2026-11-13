@@ -49,31 +49,3 @@ func TestShippedNicoWorkspacesPassInitTask(t *testing.T) {
 	}
 	assert.Assert(t, checked >= 6, "found only %d workspaces that configure deploy-nico", checked)
 }
-
-// testdata/dpf-canonical-workspace is a frozen copy of the generated canonical
-// DPF workspace, with placeholder hosts, from before the DPF template dropped
-// the settings that deploy-nico-vms now ignores. It is not a snapshot that the
-// generator refreshes: later changes to the deploy-nico checks must keep
-// accepting it, so that workspaces generated earlier still load. Replace it
-// with the workspace that the fresh-host E2E for this change runs once that
-// run passes.
-func TestInitTaskAcceptsTheFrozenCanonicalDPFWorkspace(t *testing.T) {
-	matches, err := filepath.Glob("testdata/dpf-canonical-workspace/*.yaml")
-	assert.NilError(t, err)
-	assert.Equal(t, len(matches), 3)
-	for _, file := range matches {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			source, err := os.ReadFile(file)
-			assert.NilError(t, err)
-			if !strings.Contains(string(source), "\n  deploy-nico:\n") {
-				return // the destroy-only file
-			}
-			conf, err := config.LoadWorkflowConfig(file)
-			assert.NilError(t, err)
-			deploy := conf.Tasks.DeployNico
-			assert.Assert(t, *deploy.VMLifecycle && *deploy.DPFLifecycle.Enabled && *deploy.DeployNicoVms.DPF.Enabled)
-			_, err = InitTask(conf)
-			assert.NilError(t, err)
-		})
-	}
-}

@@ -14,7 +14,7 @@ def register_arguments(parser):
 def validate_arguments(parser, args, ports):
     if not args.dsx_redeploy:
         return
-    if args.full_deploy or args.full_destroy or args.warm_destroy or args.dpf or args.full_stack or args.no_vm_lifecycle:
+    if args.full_deploy or args.full_destroy or args.warm_destroy or args.full_stack:
         parser.error("--dsx-redeploy selects both phases; omit standalone profile flags")
     if args.force:
         parser.error("--dsx-redeploy creates a fresh plan; regenerate corrections in the selected phase workspace")

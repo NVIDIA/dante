@@ -67,10 +67,6 @@ class FileDigestFallbackTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'checksum mismatch.*' + PAYLOAD_SHA256):
             module.publish(self.payload, pin={'sha256': '0' * 64})
 
-    def test_hbn_upgrade_digest(self):
-        module = load(ASSETS / 'nico-local/dpu/upgrade-hbn-image.py')
-        self.assertEqual(module.digest(self.payload), PAYLOAD_SHA256)
-
     def test_standalone_rshim_boot_checks_the_image(self):
         # The image is not the pinned BFB, so the script stops at its checksum
         # assertion and reports the digest it computed.

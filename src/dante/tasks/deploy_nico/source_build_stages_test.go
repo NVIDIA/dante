@@ -27,6 +27,7 @@ func sourceBuildConfig(t *testing.T) types.Config {
 	assert.NilError(t, defaults.Set(&conf.BuildNicoVmRuntime))
 	conf.BuildNicoVmImages.Enabled, conf.BuildNicoVmRuntime.Enabled = boolPtr(true), boolPtr(true)
 	images := &conf.BuildNicoVmImages
+	images.Architecture = "arm64"
 	images.Local, conf.BuildNicoVmRuntime.Local = boolPtr(false), boolPtr(false)
 	images.WorkingDirectory = conf.InstallNicoVmPrereqs.WorkingDirectory
 	images.SourcePath, images.VMBinaryPath, images.ScoutBinaryPath = "/srv/nico/source", "/srv/nico/vms/bin/vm", "/srv/nico/source/scout"
@@ -64,7 +65,7 @@ func TestVMArtifactStagesRunAfterPrerequisitesAndContinueIntoDPF(t *testing.T) {
 	assert.Assert(t, err != nil)
 	assert.Assert(t, out.DeployNico.InstallNicoVmPrereqs != nil)
 	assert.Assert(t, out.DeployNico.BuildNicoVmImages != nil)
-	assert.Assert(t, out.DeployNico.BuildNicoVmRuntime != nil)
+	assert.Assert(t, out.DeployNico.BuildNicoVmRuntime != nil, "runtime was not reached: %v", err)
 	assert.Equal(t, out.DeployNico.BuildNicoVmRuntime.WorkingDirectory, conf.InstallNicoVmPrereqs.WorkingDirectory)
 	assert.Assert(t, !out.DeployNico.BuildNicoVmImages.Complete && !out.DeployNico.BuildNicoVmRuntime.Complete)
 }

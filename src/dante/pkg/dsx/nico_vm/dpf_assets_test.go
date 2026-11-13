@@ -34,8 +34,8 @@ func TestReferenceArchive(t *testing.T) {
 	}
 	defer compressed.Close()
 	archive := tar.NewReader(compressed)
-	required := map[string]bool{"go.mod": false, "examples/nico-local-dpf/vm.yaml": false, "examples/nico-local-dpf/prepare.sh": false, "examples/nico-local-dpf/src/bmc-proxy/main.go": false, "library/nico/lab/attach-nico.sh": false, "dante-source-manifest.json": false}
-	for _, name := range []string{"devices/power_reset_controller/main.go", "devices/power_reset_controller/go.mod", "devices/mlx5/guest/dma-driver/Makefile", "library/dpu/build/install-mlx5-driver.sh", "library/dpu/mlx5-backend-network"} {
+	required := map[string]bool{"go.mod": false, "examples/nico-local-dpf/vm.yaml": false, "examples/nico-local-dpf/render-stack.py": false, "examples/nico-local-dpf/src/bmc-proxy/main.go": false, "library/nico/lab/attach-nico.sh": false, "dante-source-manifest.json": false}
+	for _, name := range []string{"devices/power_reset_controller/main.go", "devices/power_reset_controller/go.mod", "devices/mlx5/guest/dma-driver/Makefile", "stock/library/dpu/build/native-ovs.sh"} {
 		required[name] = false
 	}
 	for {
@@ -58,7 +58,7 @@ func TestReferenceArchive(t *testing.T) {
 		if strings.HasSuffix(header.Name, ".sh") && header.Mode&0o111 == 0 {
 			t.Fatalf("script not executable: %s", header.Name)
 		}
-		if header.Name == "library/dpu/mlx5-backend-network" && header.Mode&0o111 == 0 {
+		if header.Name == "stock/library/dpu/build/native-ovs.sh" && header.Mode&0o111 == 0 {
 			t.Fatal("extensionless packet backend helper is not executable")
 		}
 	}

@@ -102,7 +102,6 @@ tasks:
     simulator_site_lifecycle:
       enabled: false
     vm_lifecycle: true
-    recreate_hosts: false
     hardware_validation: false
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
@@ -271,9 +270,6 @@ tasks:
       timeout_seconds: 1800
     deploy-nico-vms:
       working_directory: /home/dante-ci/nico/vm
-      machines: 3
-      dpf:
-        enabled: true
     exercise-nico-machine-flow:
       working_directory: /home/dante-ci/nico/vm
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
@@ -319,9 +315,6 @@ tasks:
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       site_name: dsx-nico-lab
       deregister_all: true
-    destroy-nico-openapi:
-      confirm: true
-      container_name: dante-nico-openapi-dsx-nico
     destroy-nico-site-agent:
       confirm: true
       wait_timeout_seconds: 300

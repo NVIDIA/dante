@@ -33,18 +33,13 @@ NICO_PATHS = (
 SNAPSHOT_PATHS = (
     "go.mod", "go.sum", "internal/", "pkg/", "devices/",
     "examples/nico-local-dpf/src/", "examples/nico-local-dpf/host/",
-    "examples/nico-local-dpf/dpu-target/", "library/dpu/shims/",
     "library/bmc/shims/", "library/nico/lab/cmd/",
 )
 VMCTL_PATHS = (
     "src/vm/", "ci/vmctl-artifacts/",
-    NICO_VM + "assets/nico-local/blank-host/",
-    NICO_VM + "assets/nico-local/dpu-target/",
-    NICO_DPF + "assets/host/", NICO_DPF + "assets/dpu-target/",
+    NICO_DPF + "assets/host/",
     *(NICO_VM + "assets/adapter/" + name for name in (
-        "helper-cache.sh", "configure-helpers.py", "configure-vm-cache.py",
-        "bmc-completion.go.txt", "firmware-completion.go.txt",
-        "nico-local-firmware-ack.service")),
+        "helper-cache.sh", "configure-helpers.py", "configure-vm-cache.py")),
 )
 
 

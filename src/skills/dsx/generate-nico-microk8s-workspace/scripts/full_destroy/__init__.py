@@ -29,7 +29,7 @@ def validate_arguments(parser, args, ports):
         if args.full_destroy_root or args.cleanup_builder_name or args.cleanup_dpf_builder_name:
             parser.error("cleanup paths and builders require full/warm destroy or --dsx-redeploy")
         return
-    if args.dpf or args.full_stack or args.no_vm_lifecycle or getattr(args, "full_deploy", False):
+    if args.full_stack or getattr(args, "full_deploy", False):
         parser.error("--full-destroy is a separate profile with both VM and DPF cleanup enabled")
     warm = args.warm_destroy or redeploy == "warm"
     if not args.full_destroy_root or (not warm and not args.cleanup_builder_name):

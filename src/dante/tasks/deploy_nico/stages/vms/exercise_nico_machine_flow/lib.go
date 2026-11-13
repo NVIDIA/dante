@@ -39,13 +39,6 @@ type machineFlowSession interface {
 	ListMachineValidationRuns(context.Context, string) ([]nico.MachineValidationRun, nico.LifecycleOperationResult, error)
 }
 
-type machineFlowVM interface {
-	RearmDPUs(nico_vm.RearmDPUsRequest) error
-	RearmHosts(nico_vm.RearmHostsRequest) error
-	ObserveDPUAgent(string, int) (nico_vm.DPUAgentObservation, error)
-	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
-}
-
 // Run executes the exercise-nico-machine-flow stage: Onboards managed VMs
 // through Expected Machines, observes DPF provisioning when enabled, or
 // exercises the NICo PXE and Machine lifecycle. It records its result on
@@ -62,12 +55,6 @@ func (t stage) run(prior *stages.Results) error {
 	if t.conf.Skip != nil && *t.conf.Skip {
 		log.Notice(stageName + " skipped")
 		return nil
-	}
-	if prior.DeployNicoVms != nil && prior.DeployNicoVms.DPFEnabled && (t.conf.DPF.Enabled == nil || !*t.conf.DPF.Enabled) {
-		return fmt.Errorf("DPF-mode VMs require DPF Expected Machine enrollment")
-	}
-	if prior.DeployNicoVms != nil && !prior.DeployNicoVms.DPFEnabled && t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
-		return fmt.Errorf("DPF machine flow requires DPF-mode VMs")
 	}
 	resolved, err := t.resolveInputs(prior)
 	if err != nil {
@@ -132,20 +119,13 @@ func (t stage) run(prior *stages.Results) error {
 	if err != nil {
 		return t.finish(prior, result, fmt.Errorf("open authenticated NICo machine-flow session: %w", err))
 	}
-	vmClient := nico_vm.NewClient(sshClient)
 	result, err = t.runMachineFlow(
-		context.Background(), result, session, vmClient, func(workingDirectory string) error {
+		context.Background(), result, session, func(workingDirectory string) error {
 			return observeDPF(sshClient, workingDirectory)
 		}, resolved.topology,
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
 			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
-		},
-		func(ctx context.Context, result *types.Result) error {
-			return setDPUBootOverrides(ctx, result, remoteNICo)
-		},
-		func(ctx context.Context, result *types.Result) (map[string]string, error) {
-			return observeCoreMachineStates(ctx, result, remoteNICo)
 		},
 	)
 	if err == nil && result.DPF != nil && result.DPF.Verified && result.Passed {
@@ -175,9 +155,6 @@ func (t stage) resolveInputs(prior *stages.Results) (resolvedInputs, error) {
 			resolved.workingDirectory = strings.TrimSpace(prior.DeployNicoVms.WorkingDirectory)
 		}
 		for _, host := range prior.DeployNicoVms.ManagedHosts {
-			if host.ForceInjected {
-				continue
-			}
 			resolved.topology = append(resolved.topology, nico_vm.ManagedHostTopology{
 				Number: host.Number, HostName: host.HostName, DPUName: host.DPUName,
 				HostBMCName: host.HostBMCName, BMCMACAddress: host.BMCMACAddress,
@@ -186,31 +163,10 @@ func (t stage) resolveInputs(prior *stages.Results) (resolvedInputs, error) {
 			})
 		}
 	}
-	if len(resolved.topology) == 0 && !hasDeployTopology {
-		// Not chained after deploy-nico-vms in this workflow run (e.g. a
-		// standalone -t rerun), so there's no ManagedHosts report to read
-		// ForceInjected from. Derive the same topology deploy-nico-vms
-		// itself would have produced from this task's own machines/
-		// force_inject config and exclude the force-injected leading
-		// hosts here too: they boot directly rather than through PXE/BMC
-		// discovery, so Core links them through Site Explorer instead of
-		// this flow's Expected Machine registration, and their
-		// CoreMachineLinked polling would otherwise never observe a
-		// candidate and time out (confirmed live: a standalone rerun
-		// hung the whole task waiting on a force-injected host stuck at
-		// "Core link has no Machine candidate" while its two real
-		// PXE-discovered siblings had already linked).
-		machines := t.conf.Machines
-		if machines <= 0 {
-			machines = 3
-		}
-		for _, host := range nico_vm.ManagedHostTopologyForCount(machines, t.conf.ForceInject) {
-			if host.ForceInjected {
-				continue
-			}
-			resolved.topology = append(resolved.topology, host)
-		}
+	if !hasDeployTopology {
+		resolved.topology = nico_vm.DefaultManagedHostTopology()
 	}
+
 	for _, candidate := range []string{
 		valueOrEmpty(prior.ConfigureNico, func() string { return prior.ConfigureNico.SourcePath }),
 		valueOrEmpty(prior.CheckoutNicoSource, func() string { return prior.CheckoutNicoSource.SourcePath }),
@@ -241,18 +197,13 @@ func (t stage) runMachineFlow(
 	ctx context.Context,
 	result *types.Result,
 	api machineFlowSession,
-	vm machineFlowVM,
 	observeDPF func(string) error,
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
-	setBootOverrides func(context.Context, *types.Result) error,
-	coreMachineStates func(context.Context, *types.Result) (map[string]string, error),
 ) (*types.Result, error) {
 	conf := normalizedConfig(t.conf)
-	if conf.PowerMachineNumber == 0 {
-		conf.PowerMachineNumber = topology[0].Number
-	}
+
 	discoveryCtx, cancelDiscovery := context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	site, err := t.pollSite(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api, conf.SiteName)
 	cancelDiscovery()
@@ -306,151 +257,7 @@ func (t stage) runMachineFlow(
 		result.Passed = true
 		return result, nil
 	}
-	if conf.DPF.Enabled != nil && *conf.DPF.Enabled {
-		return t.runDPFObservation(ctx, result, api, len(topology), observeDPF)
-	}
-	if setBootOverrides == nil {
-		return result, errors.New("set NICo DPU boot overrides: callback is required")
-	}
-	if err := setBootOverrides(ctx, result); err != nil {
-		return result, fmt.Errorf("set NICo DPU boot overrides: %w", err)
-	}
-	result.Operations = append(result.Operations, localOperation(
-		"set-dpu-boot-overrides", "gRPC", "forge.Forge/SetMachineBootOverride", "Configured",
-	))
-
-	numbers := make([]int, 0, len(topology))
-	for _, host := range topology {
-		numbers = append(numbers, host.Number)
-	}
-	if err := vm.RearmDPUs(nico_vm.RearmDPUsRequest{
-		WorkingDirectory: result.WorkingDirectory, DPUNumbers: numbers,
-		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
-	}); err != nil {
-		return result, err
-	}
-	result.Operations = append(result.Operations, localOperation("rearm-dpus-for-pxe", "VM", "vm://nico-local/dpu", "DPUs re-armed for NICo PXE"))
-
-	enrollmentCtx, cancelEnrollment := context.WithTimeout(ctx, time.Duration(conf.DPUEnrollmentTimeoutSeconds)*time.Second)
-	err = t.pollDPUEnrollment(enrollmentCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, vm, numbers)
-	cancelEnrollment()
-	if err != nil {
-		return result, err
-	}
-	sudoPassword := conf.SudoPassword
-	if sudoPassword == "" {
-		sudoPassword = t.workflowConf.SSH.Password
-	}
-	if coreMachineStates == nil {
-		return result, errors.New("observe NICo Core Machine states before host rearm: callback is required")
-	}
-	states, err := coreMachineStates(ctx, result)
-	if err != nil {
-		return result, fmt.Errorf("observe NICo Core Machine states before host rearm: %w", err)
-	}
-	preservePowerHostNumbers := make([]int, 0, len(numbers))
-	for _, expected := range result.ExpectedMachines {
-		machineID := coreMachineID(expected)
-		state := states[machineID]
-		// NICo owns the host-wide power cycle during DPU discovery and
-		// initialization. Powering it on here can strand Core waiting for Off.
-		if strings.HasPrefix(state, "DPUDiscovering/") || strings.HasPrefix(state, "DPUInitializing/") {
-			recordTransition(result, "host-vm", expected.Name, "NICoOwnsPowerCycle", machineID+": "+state)
-			preservePowerHostNumbers = append(preservePowerHostNumbers, expected.Number)
-		}
-	}
-	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
-		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
-		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
-		SudoPassword: sudoPassword, PreservePowerHostNumbers: preservePowerHostNumbers,
-	}); err != nil {
-		return result, err
-	}
-	result.Operations = append(result.Operations, localOperation("rearm-hosts-for-pxe", "VM", "vm://nico-local/host", "Host PXE prepared; NICo-owned power cycles preserved"))
-
-	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
-	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
-	cancelDiscovery()
-	if err != nil {
-		return result, err
-	}
-	for _, expected := range result.ExpectedMachines {
-		readyCtx, cancelReady := context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
-		err = t.pollMachineReady(readyCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api, expected.MachineID, "post-enrollment-machine-readiness")
-		cancelReady()
-		if err != nil {
-			return result, err
-		}
-	}
-
-	target, err := expectedMachineByNumber(result.ExpectedMachines, conf.PowerMachineNumber)
-	if err != nil {
-		return result, err
-	}
-	before, err := vm.ObserveHostBoot(result.WorkingDirectory, conf.PowerMachineNumber, "")
-	if err != nil {
-		return result, fmt.Errorf("observe host before NICo power action: %w", err)
-	}
-	result.Power = &types.PowerResult{MachineNumber: conf.PowerMachineNumber, MachineID: target.MachineID, Action: conf.PowerAction, BeforeBootID: before.BootID}
-	acknowledge := conf.AcknowledgeAttachedInstance != nil && *conf.AcknowledgeAttachedInstance
-	operation, err := api.PowerMachine(ctx, target.MachineID, conf.PowerAction, acknowledge)
-	appendOperations(result, operation)
-	if err != nil {
-		return result, fmt.Errorf("submit NICo Machine power action exactly once: %w", err)
-	}
-	powerCtx, cancelPower := context.WithTimeout(ctx, time.Duration(conf.PowerTimeoutSeconds)*time.Second)
-	after, err := t.pollHostReboot(powerCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, vm, conf.PowerMachineNumber, before.BootID, target.MachineID)
-	cancelPower()
-	if err != nil {
-		return result, err
-	}
-	result.Power.AfterBootID = after.BootID
-	powerReadyCtx, cancelPowerReady := context.WithTimeout(ctx, time.Duration(conf.PowerTimeoutSeconds)*time.Second)
-	err = t.pollMachineReady(powerReadyCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api, target.MachineID, "post-power-machine-readiness")
-	cancelPowerReady()
-	if err != nil {
-		return result, err
-	}
-	result.Power.TerminalState, result.Power.Passed = "Ready", true
-
-	if conf.RunMachineValidation == nil || *conf.RunMachineValidation {
-		run, startOp, startErr := api.StartMachineValidation(ctx, target.MachineID)
-		appendOperations(result, startOp)
-		result.Validation = &types.ValidationResult{ValidationID: run.ValidationID, MachineID: target.MachineID}
-		if startErr != nil {
-			return result, fmt.Errorf("start asynchronous Machine validation exactly once: %w", startErr)
-		}
-		validationCtx, cancelValidation := context.WithTimeout(ctx, time.Duration(conf.ValidationTimeoutSeconds)*time.Second)
-		terminal, pollErr := t.pollMachineValidation(validationCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api, target.MachineID, run.ValidationID)
-		cancelValidation()
-		result.Validation.TerminalState = terminal.Status.State
-		result.Validation.Passed = pollErr == nil && terminal.Status.State == "Success"
-		if pollErr != nil {
-			return result, pollErr
-		}
-	}
-	result.Passed = true
-	return result, nil
-}
-
-func setDPUBootOverrides(ctx context.Context, result *types.Result, client nico.Client) (err error) {
-	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
-	if err != nil {
-		return fmt.Errorf("create NICo Forge-admin client certificate for DPU boot overrides: %w", err)
-	}
-	defer func() {
-		if revokeErr := client.RevokeClientCertificate(certificate); revokeErr != nil {
-			err = errors.Join(err, revokeErr)
-		}
-	}()
-	macAddresses := make([]string, 0, len(result.ExpectedMachines))
-	for _, machine := range result.ExpectedMachines {
-		macAddresses = append(macAddresses, fmt.Sprintf("02:00:00:%02x:00:03", machine.Number))
-	}
-	return client.SetMachineBootOverrides(ctx, certificate, nico.MachineBootOverrideRequest{
-		MACAddresses: macAddresses,
-		CustomPXE:    "chain ${base-url}/internal/aarch64/nico-local-dpu-imager.efi loglevel=7 console=tty0 console=ttyAMA0",
-	})
+	return t.runDPFObservation(ctx, result, api, len(topology), observeDPF)
 }
 
 func (t stage) finish(prior *stages.Results, result *types.Result, err error) error {
@@ -499,18 +306,6 @@ func normalizedConfig(conf types.Config) types.Config {
 	}
 	if conf.DiscoveryTimeoutSeconds <= 0 {
 		conf.DiscoveryTimeoutSeconds = 3600
-	}
-	if conf.DPUEnrollmentTimeoutSeconds <= 0 {
-		conf.DPUEnrollmentTimeoutSeconds = 1200
-	}
-	if conf.PowerTimeoutSeconds <= 0 {
-		conf.PowerTimeoutSeconds = 300
-	}
-	if conf.ValidationTimeoutSeconds <= 0 {
-		conf.ValidationTimeoutSeconds = 7200
-	}
-	if strings.TrimSpace(conf.PowerAction) == "" {
-		conf.PowerAction = "ForceRestart"
 	}
 	return conf
 }
@@ -591,24 +386,9 @@ func coreMachineID(expected types.ExpectedMachineResult) string {
 	return strings.TrimSpace(expected.CoreMachineCandidateID)
 }
 
-func observeCoreMachineStates(ctx context.Context, result *types.Result, client nico.Client) (states map[string]string, err error) {
-	ids := make([]string, 0, len(result.ExpectedMachines))
-	for _, expected := range result.ExpectedMachines {
-		ids = append(ids, coreMachineID(expected))
-	}
-	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		err = errors.Join(err, client.RevokeClientCertificate(certificate))
-	}()
-	return client.GetCoreMachineStates(ctx, certificate, ids)
-}
-
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
-		IsDPFEnabled: conf.DPF.Enabled != nil && *conf.DPF.Enabled,
+		IsDPFEnabled: true,
 		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},
@@ -651,5 +431,4 @@ func valueOrEmpty[T any](pointer *T, value func() string) string {
 	return value()
 }
 
-var _ machineFlowVM = nico_vm.Client{}
 var _ machineFlowSession = (*nico.MachineFlowSession)(nil)

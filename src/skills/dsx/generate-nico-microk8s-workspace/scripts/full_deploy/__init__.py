@@ -26,10 +26,8 @@ def validate_arguments(parser, args, ports):
         if args.full_deploy_inputs or args.full_deploy_dataset:
             parser.error("full deployment inputs require --full-deploy")
         return
-    if args.full_destroy or args.warm_destroy or args.dpf or args.full_stack or args.no_vm_lifecycle:
+    if args.full_destroy or args.warm_destroy or args.full_stack:
         parser.error("--full-deploy is a separate profile; do not combine workflow families")
-    if args.machines != 3:
-        parser.error("the modeled DPF topology requires --machines 3")
     if not args.full_deploy_inputs or not args.full_deploy_dataset:
         parser.error("--full-deploy requires --full-deploy-inputs and --full-deploy-dataset")
 
