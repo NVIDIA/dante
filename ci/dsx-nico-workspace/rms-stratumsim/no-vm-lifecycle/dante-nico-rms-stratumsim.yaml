@@ -93,7 +93,6 @@ tasks:
     simulator_site_lifecycle:
       enabled: false
     vm_lifecycle: false
-    recreate_hosts: false
     hardware_validation: false
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git

@@ -10,7 +10,6 @@ import (
 )
 
 type Config struct {
-	Bundle           vmtypes.BundleConfig    `yaml:"bundle" helptext:"Complete published VM artifact bundle; empty reuses the prepared local workspace"`
 	BMC              vmtypes.BMCSourceConfig `yaml:"bmc" helptext:"Shared BMC simulator source and revision overrides"`
 	ChartRegistry    charttypes.Config       `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry    cachetypes.Config       `yaml:"image_registry" helptext:"Published cache for patched DPF BMC and OVS CNI containers"`
@@ -25,7 +24,6 @@ type Config struct {
 type DPFConfig struct {
 	DPUBootDiagnostics    *bool  `yaml:"dpu_boot_diagnostics" default:"false" helptext:"Enable stock-BFB initramfs diagnostics on newly provisioned DPUs; deploy-nico passes this selection to its VM image build stage"`
 	DPUMemoryMiB          int    `yaml:"dpu_memory_mib" default:"12288" helptext:"Memory per stock-BFB DPU in MiB; must be positive; must match the disk-build configuration"`
-	BFBMode               string `yaml:"bfb_mode" default:"auto" helptext:"auto selects stock-rshim on ARM64 and repository on AMD64; published catalogs must match the selected mode"`
 	BridgePolicy          string `yaml:"bridge_policy" default:"reject" helptext:"Existing lab bridge policy: reject, or adopt-empty for unowned bridges with no ports or global addresses"`
 	ServiceImageTag       string `yaml:"service_image_tag" helptext:"DPF service container tag; defaults to image_tag; independent of the NICo/PXE base image revision"`
 	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`

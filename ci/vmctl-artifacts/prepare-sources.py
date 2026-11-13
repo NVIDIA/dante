@@ -68,9 +68,6 @@ def prepare(repository, destination):
     helper_adapter = helper.with_name("configure-helpers.py")
     (adapter / helper_adapter.name).write_bytes(helper_adapter.read_bytes())
     (adapter / helper_adapter.name).chmod(0o755)
-    for name in ("bmc-completion.go.txt", "firmware-completion.go.txt", "nico-local-firmware-ack.service"):
-        (adapter / name).write_bytes(helper_adapter.with_name(name).read_bytes())
-        (adapter / name).chmod(0o644)
     spec = importlib.util.spec_from_file_location("configure_helpers", helper_adapter)
     module = importlib.util.module_from_spec(spec)
     # This directory is embedded into DANTE; importing must not create pyc

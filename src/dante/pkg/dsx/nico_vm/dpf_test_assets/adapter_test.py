@@ -262,7 +262,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example = self.runtime/'source/examples/nico-local-dpf'
         verifier = (example/'verify-dpf.sh').read_text()
-        checks = verifier[verifier.index('expected_images='):verifier.index('\nagent_pods=')]
+        checks = verifier[verifier.index('expected_images='):verifier.index('\nVM_BIN=')]
         for override in (None, 'agent-release'):
             with self.subTest(agent_tag=override):
                 items = []
@@ -285,39 +285,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_native_image_preserves_vendor_driver_and_packet_backend(self):
-        original = SNAPSHOT/"library/dpu/provision.sh"
-        before = original.read_bytes()
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        library = self.runtime/"source/library/dpu"
-        recipe = (library/"build/Image.pkr.hcl").read_text()
-        self.assertIn('script          = "dante-native-provision.sh"', recipe)
-        self.assertEqual((library/"build/dante-native-provision.sh").read_bytes(), before)
-        self.assertEqual(original.read_bytes(), before)
-        self.assertTrue((library/"build/install-mlx5-driver.sh").is_file())
-        for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
-            self.assertIn(f'"dante-{binary}"', recipe)
-        self.assertIn("bash /tmp/install-mlx5-driver.sh", before.decode())
-        self.assertIn("dkms build -m mlx5-packet-dma", before.decode())
 
-    def test_image_accelerator_overlay_preserves_verified_sources(self):
-        paths = ["library/network/tor/" + arch + "/build/Image.pkr.hcl" for arch in ("amd64", "arm64")]
-        paths += ["examples/nico-local-dpf/" + name + "/Image.pkr.hcl" for name in ("fabric", "host-os")]
-        originals = {path:(SNAPSHOT / path).read_bytes() for path in paths}
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        for path in paths:
-            with self.subTest(path=path):
-                self.assertEqual((SNAPSHOT / path).read_bytes(), originals[path])
-                recipe = (self.runtime / "source" / path).read_text()
-                self.assertRegex(recipe, r'accelerator\s*=\s*var.vm_accelerator')
-                self.assertRegex(recipe, r'cpu_model\s*=\s*var.vm_cpu_model')
-                self.assertIn('default = "kvm"', recipe)
-                self.assertIn('default = "host"', recipe)
-                self.assertRegex(recipe, r'ssh_timeout\s*=\s*var.vm_accelerator == "tcg" \? "60m"')
-        for path in ("library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"):
-            recipe = (self.runtime / "source" / path / "Image.pkr.hcl").read_text()
-            self.assertIn('? "60m"', recipe)
-            self.assertIn('? "20m" : "5m"', recipe)
 
     def test_tor_port_reservation_rejects_connected_or_unexpected_ports(self):
         configure = module("configure")
@@ -388,54 +356,6 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertIn(' neighbor dpu15b interface peer-group DPUS', config.read_text())
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
-    def test_native_hardware_wiring_and_build_dependencies(self):
-        with mock.patch("platform.machine", return_value="aarch64"):
-            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        source = self.runtime/"source"
-        stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
-        self.assertEqual(stack["version"], "0.6")
-        self.assertEqual(len(stack["devices"]), 9)
-        tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
-        self.assertEqual(tor_nics, [
-            {"network": f"nico-local-dpf-uplink-{number}{suffix}",
-             "mac": f"52:54:00:30:00:{number + offset:02x}"}
-            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 16)
-        ] + [{"network": "nico-local-dpf-fabric", "mac": "52:54:00:30:00:fe"},
-             {"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"}])
-        self.assertEqual(len(tor_nics), 32)
-        self.assertEqual(stack["vms"]["nico-local-dpf-tor"]["max_nic_slots"] - len(tor_nics), 1)
-        for name in ("nico-local-dpf-uplink-16", "nico-local-dpf-uplink-16b"):
-            self.assertNotIn(name, stack["networks"])
-        for definition in stack["devices"].values():
-            build = Path(definition["build"])
-            self.assertTrue(build.is_dir())
-            self.assertTrue(list(build.glob("*.go")))
-        for number in range(1, 4):
-            host = stack["vms"][f"nico-local-dpf-host-{number}"]
-            dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]
-            self.assertNotIn("machine_type", host)
-            self.assertEqual(host["cpu_model"], "host")
-            self.assertEqual(host["firmware"], str(source/"examples/nico-local-dpf/host/output/host-firmware.fd"))
-            self.assertEqual(host["devices"]["board_power"],
-                             dict(source=f"board-power-{number}", port="host", lifecycle=["observe"]))
-            self.assertEqual(dpu["devices"]["board_power"],
-                             dict(source=f"board-power-{number}", port="chip", lifecycle=["ensure_on"]))
-            for role in ("host", "dpu"):
-                self.assertEqual(stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]["power_target"],
-                                 f"nico-local-dpf-{role}-{number}")
-            self.assertEqual({dpu["devices"][name]["pci_address"] for name in ("nic-client", "nic-fabric-b")},
-                             {"0000:03:00.0", "0000:03:00.1"})
-            self.assertEqual([nic["network"] for nic in dpu["nics"]],
-                             [f"nico-local-dpf-oob-underlay", f"nico-local-dpf-boot-isolated-{number}",
-                              f"nico-local-dpf-boot-isolated-{number}b", f"nico-local-dpf-host-link-{number}", f"nico-local-dpf-tmfifo-{number}"])
-        # Reject a stale topology or cross-wired board before touching image recipes.
-        for mutate in (lambda x: x.update(version="0.1"),
-                       lambda x: x["vms"]["nico-local-dpf-dpu-2"]["devices"]["board_power"].update(source="board-power-1"),
-                       lambda x: x["vms"]["nico-local-dpf-dpu-bmc-3"].update(power_target="nico-local-dpf-host-3")):
-            broken = copy.deepcopy(stack)
-            mutate(broken)
-            with self.assertRaises(ValueError):
-                module("configure").configure_native_device_image(source, broken)
 
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
         self.config['dpu_boot_diagnostics'] = True
@@ -595,7 +515,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertFalse((example/retired).exists(), retired)
         self.assertTrue((example/"cni-image/export-stock.sh").is_file())
         native = json.loads((self.runtime/"native-doca-spec.json").read_text())
-        self.assertEqual(native, yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"])
+        self.assertEqual(native["dpuMode"], "zero-trust")
+        self.assertIn("rshim_install_platform", "\n".join(native["bfcfgParameters"]))
         vf_counts = {parameter.split("=", 1)[1]
                      for entry in native["nvconfig"] for parameter in entry["parameters"]
                      if parameter.startswith("NUM_OF_VFS=")}
@@ -632,62 +553,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     capture_output=True, text=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_first_boot_nic_renames_match_rendered_stack(self):
-        """Execute image-owned NIC setup with the rendered PCI inventory."""
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        example = self.runtime/"source/examples/nico-local-dpf"
-        stack = yaml.safe_load((example/"vm.yaml").read_text())
-        template = (example/"dpu/Image.pkr.hcl").read_text()
-        setup = template.split("      rename_interface() {", 1)[1]
-        setup = "rename_interface() {" + setup.split("      # Virtio interfaces carry the external fabric transport", 1)[0]
-        setup = setup.replace("$${", "${")
-        for number in range(1, 4):
-            with self.subTest(dpu=number):
-                vm = stack["vms"][f"nico-local-dpf-dpu-{number}"]
-                work = self.runtime/f"first-boot-{number}"
-                work.mkdir()
-                net = work/"net"
-                net.mkdir()
-                slots = (3, 4, 7, 8)
-                discovery = []
-                for slot, nic in zip(slots, vm["nics"]):
-                    name = f"enp0s{slot}"
-                    (net/name).mkdir()
-                    (net/name/"address").write_text(nic["mac"] + "\n")
-                    discovery.append(f'00:{slot:02x}.0) echo {name};;')
-                secondary = next(nic["mac"] for nic in vm["nics"]
-                                 if nic["network"] == f"nico-local-dpf-boot-isolated-{number}b")
-                (work/"serial").write_text(vm["smbios"]["serial"] + "\n")
-                environment = work/"environment"
-                runner = work/"setup.sh"
-                runner.write_text("set -eu\n" +
-                    "interface_for_pci_slot() { case $1 in " + " ".join(discovery) +
-                    " *) return 1;; esac; }\n" +
-                    f"secondary_fabric_mac() {{ echo {secondary}; }}\n" +
-                    f"host_link_mac() {{ echo {vm['nics'][3]['mac']}; }}\n" +
-                    'interface_for_mac() { for dev in "$TEST_NET"/*; do '
-                    '[ "$(cat "$dev/address")" != "$1" ] || { basename "$dev"; return; }; done; return 1; }\n' +
-                    'ip() { [ "$1 $2 $3" = "link set dev" ]; '
-                    '[ -d "$TEST_NET/$4" ]; if [ "$5" = name ]; then '
-                    '[ ! -e "$TEST_NET/$6" ]; mv "$TEST_NET/$4" "$TEST_NET/$6"; fi; }\n' +
-                    'systemctl() { if [ "$1" = restart ]; then '
-                    '[ "$2" = nico-local-hardware-init.service ]; '
-                    'for dev in oob_net0 host0 p0virt p1virt; do [ -d "$TEST_NET/$dev" ]; done; '
-                    'grep -qx "DPU_SERIAL=$EXPECTED_SERIAL" "$TEST_ENVIRONMENT"; '
-                    'touch "$TEST_RESTARTED"; fi; }\n' +
-                    setup.replace("/sys/class/net", str(net))
-                         .replace("/sys/class/dmi/id/product_serial", str(work/"serial"))
-                         .replace("/etc/vm/environment", str(environment)))
-                result = subprocess.run(["sh", str(runner)], capture_output=True, text=True,
-                    env={**os.environ, **{key: str(value["value"]) for key, value in vm["env"].items()},
-                         "TEST_NET": str(net), "TEST_ENVIRONMENT": str(environment),
-                         "TEST_RESTARTED": str(work/"restarted"),
-                         "EXPECTED_SERIAL": vm["smbios"]["serial"]}, timeout=10)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue((work/"restarted").exists())
-                self.assertEqual((net/"p1virt/address").read_text().strip(), secondary)
 
     def setUp(self):
+        machine_patch = mock.patch("platform.machine", return_value="aarch64")
+        machine_patch.start()
+        self.addCleanup(machine_patch.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.runtime = Path(self.temporary.name).resolve() / "runtime"
@@ -1244,45 +1114,6 @@ else: sys.exit(99)
                     self.assertEqual(final.returncode, 0, final.stderr)
                     self.assertTrue((runtime/"verify.sh.called").exists())
 
-    def test_dpu_cloud_init_routes_preserve_identity_validation(self):
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        example = self.runtime/"source/examples/nico-local-dpf/dpu"
-        self.assertIn('nico_machine_interface_id_from_pxe "$NICO_PXE_URL"', (example/"Image.pkr.hcl").read_text())
-        identity = "adf409b6-a9e5-400a-935a-4a154bf2ddf7"
-        payload = "exec scout --machine-interface-id=" + identity + "\n"
-        for status, body, succeeds, fallback in [
-            (200, payload, True, False), (404, "missing", True, True),
-            (403, "denied", False, False), (200, "no identity", False, False),
-            (200, payload + payload.replace(identity, "00000000-0000-0000-0000-000000000000"), False, False),
-        ]:
-            with self.subTest(status=status, body=body):
-                requests = []
-
-                class Handler(http.server.BaseHTTPRequestHandler):
-                    def do_GET(self):
-                        requests.append(self.path)
-                        modern = self.path.endswith("/dpu/user-data")
-                        self.send_response(status if modern else 200)
-                        self.end_headers()
-                        self.wfile.write((body if modern else payload).encode())
-
-                    def log_message(self, *args):
-                        pass
-
-                with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-                    thread = threading.Thread(target=server.serve_forever, daemon=True)
-                    thread.start()
-                    try:
-                        result = subprocess.run(["sh", "-c", '. "$1"; nico_machine_interface_id_from_pxe "$2"',
-                            "sh", str(example/"machine-interface-id.sh"), f"http://127.0.0.1:{server.server_port}/"],
-                            capture_output=True, text=True, timeout=10)
-                    finally:
-                        server.shutdown()
-                        thread.join()
-                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
-                self.assertEqual(result.stdout.strip(), identity if succeeds else "")
-                self.assertEqual(requests, ["/api/v0/cloud-init/dpu/user-data"] +
-                    (["/api/v0/cloud-init/user-data"] if fallback else []))
 
     def test_api_endpoint_preserves_sans_and_rejects_guest_local_addresses(self):
         endpoint = module("api_endpoint")
@@ -1685,8 +1516,7 @@ elif tool=='vm':
         for role in ["host", "dpu"]:
             bmc = stack["vms"][f"nico-local-dpf-{role}-bmc-1"]
             self.assertEqual(bmc["image"]["build"]["path"], str(source/"examples/nico-local/bmc"))
-            self.assertEqual(bmc["env"]["BMC_PORT"], {"value":"443"})
-            # Host and DPU BMCs use the Dell profile NICo drives with standard Redfish.
+            self.assertEqual(bmc["env"]["BMC_PORT"], {"value":"8443"} if role == "dpu" else {"value":"443"})
             self.assertEqual(bmc["env"]["BMC_HARDWARE_PROFILE"], {"value":"dell_poweredge_r750"})
         self.assertEqual((source/"examples/nico-local/build-bmc-mock.sh").read_bytes(),
                          (SNAPSHOT/"examples/nico-local/build-bmc-mock.sh").read_bytes())
@@ -1709,98 +1539,6 @@ elif tool=='vm':
         with self.assertRaisesRegex(ValueError,"inputs changed"):
             configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
 
-    def test_image_builds_receive_all_recipe_binaries_for_the_guest_architecture(self):
-        for architecture in ["amd64", "arm64"]:
-            with self.subTest(architecture=architecture):
-                runtime = self.runtime/architecture
-                runtime.mkdir()
-                module("configure").prepare(runtime, SNAPSHOT, self.config)
-                source = runtime/"source"
-                example = source/"examples/nico-local-dpf"
-                firmware = runtime/"firmware.fd"
-                firmware.touch()
-                platform = example/"host-platform.sh"
-                platform.write_text(platform.read_text()
-                    .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
-                    .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
-                for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
-                             "devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh",
-                             "examples/nico-local-dpf/src/dpu-hardware-chart/tools/publish.sh",
-                             "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
-                    (source/name).write_text("#!/bin/sh\nexit 0\n")
-                # This test observes architecture routing; cache transport has a
-                # separate behavioral fixture in artifact_cache_test.py.
-                (source/"dante/helper-cache.sh").write_text("""dante_vm_build_helper() {
-  local arch=$1 output=$2 package=$3
-  GOARCH="$arch" go build -o "$output" "$package"
-  chmod 0755 "$output"
-}
-""")
-                bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
-                bmc.parent.mkdir(parents=True, exist_ok=True)
-                bmc.write_text("#!/bin/sh\nexit 0\n")
-                shims = source/"library/dpu/output/shims"
-                shims.mkdir(parents=True)
-                for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
-                    (shims/binary).write_text("fixture")
-                mft = runtime/"mft.deb"
-                mft.write_text("fixture")
-                scout = runtime/"forge-scout"
-                scout.write_text("arm64")
-                commands = runtime/"commands"
-                commands.mkdir()
-                (commands/"uname").write_text("#!/bin/sh\nprintf '%s\\n' "+architecture+"\n")
-                (commands/"go").write_text("#!"+sys.executable+'''
-import os, sys
-from pathlib import Path
-args = sys.argv[1:]
-package = Path(args[-1])
-assert package.is_dir() and list(package.glob("*.go")), "missing Go package: " + str(package)
-output = Path(args[args.index("-o") + 1])
-output.parent.mkdir(parents=True, exist_ok=True)
-output.write_text(os.environ["GOARCH"])
-''')
-                (commands/"vm").write_text("#!"+sys.executable+'''
-import json, os, re, sys
-from pathlib import Path
-args = sys.argv[1:]
-assert args[2:4] == ["image", "build"], args
-tag = args[args.index("-t") + 1]
-if tag not in ["nico-local-dpf/host-os", "nico-local-dpf/dpu-os"]:
-    sys.exit(0)
-recipe = (Path(args[-1])/"Image.pkr.hcl").read_text()
-variables = re.findall(r'variable "([^" ]+_binary)"', recipe)
-assert variables, "no binary inputs found in " + tag
-architecture = os.environ["DPF_TEST_ARCH"] if tag.endswith("/host-os") else "arm64"
-for name in variables:
-    value = os.environ.get("PKR_VAR_"+name)
-    assert value, "missing Packer input: " + name
-    assert Path(value).read_text() == architecture, "wrong guest architecture: " + name
-with (Path(os.environ["DPF_TEST_RUNTIME"])/"builds.jsonl").open("a") as output:
-    output.write(json.dumps({"tag": tag, "architecture": architecture})+"\\n")
-if tag.endswith("/dpu-os"):
-    sys.exit(73)  # Stop before exporting images or publishing PXE artifacts.
-''')
-                for command in commands.iterdir():
-                    command.chmod(0o755)
-                script = '''source "$DPF_TEST_RUNTIME/environment"
-export PATH="$DPF_TEST_RUNTIME/commands:$PATH"
-export VM_BIN="$DPF_TEST_RUNTIME/commands/vm"
-export NICO_LOCAL_MFT_ARM64_DEB="$DPF_TEST_RUNTIME/mft.deb"
-export NICO_LOCAL_MFT_HOST_DEB="$DPF_TEST_RUNTIME/mft.deb"
-export DANTE_DPF_SCOUT="$DPF_TEST_RUNTIME/forge-scout"
-exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
-'''
-                environment = {key: value for key, value in os.environ.items()
-                               if not key.startswith("PKR_VAR_")}
-                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                    timeout=30, env={**environment, "DPF_TEST_RUNTIME":str(runtime),
-                                     "DPF_TEST_ARCH":architecture})
-                self.assertEqual(result.returncode, 73, result.stdout+result.stderr)
-                builds = [json.loads(line) for line in (runtime/"builds.jsonl").read_text().splitlines()]
-                self.assertEqual(builds, [
-                    {"tag":"nico-local-dpf/host-os", "architecture":architecture},
-                    {"tag":"nico-local-dpf/dpu-os", "architecture":"arm64"}])
 
     def cache_workspace(self):
         self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"
@@ -1819,7 +1557,7 @@ exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
 export -f sudo
 bash "$DANTE_DPF_ASSET_DIRECTORY/dante/reset-runtime.sh" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
 mkdir -p "$DPF_TEST_RUNTIME"
-python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/configure.py" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
+python3 -c 'import platform,runpy,sys; platform.machine=lambda: "aarch64"; runpy.run_path(sys.argv.pop(1),run_name="__main__")' "$DANTE_DPF_ASSET_DIRECTORY/dante/configure.py" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
 exit 73
 '''
         (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")

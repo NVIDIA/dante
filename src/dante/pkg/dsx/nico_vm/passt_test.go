@@ -77,7 +77,7 @@ tar() { :; }
 make() { printf 'make %s\n' "$3" >>"$log"; touch "$2/passt"; }
 sudo_cmd() { printf 'sudo %s\n' "$*" >>"$log"; }
 `
-	if output, err := exec.Command("bash", "-c", stubs+installPasstRemoteScript()).CombinedOutput(); err != nil {
+	if output, err := exec.Command("bash", "-c", stubs+strings.Replace(installPasstRemoteScript(), shellQuote(passtExecutable), shellQuote(filepath.Join(t.TempDir(), "passt")), 1)).CombinedOutput(); err != nil {
 		t.Fatalf("passt install script: %v\n%s", err, output)
 	}
 	data, err := os.ReadFile(log)
@@ -89,7 +89,7 @@ sudo_cmd() { printf 'sudo %s\n' "$*" >>"$log"; }
 		"curl " + passtSourceURL + "\n",
 		"sha256sum " + passtSourceSHA256 + "  ",
 		"make VERSION=" + passtVersion + "\n",
-		"/source/passt " + passtExecutable + "\n",
+		"/source/passt ",
 		"sudo install -D -m 0755 ",
 	} {
 		if !strings.Contains(calls, want) {

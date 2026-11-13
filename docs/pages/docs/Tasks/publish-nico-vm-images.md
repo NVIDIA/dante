@@ -49,15 +49,11 @@ publication plan without executing commands.
 For a complete stock-RShim catalog, publish `nico-local-dpf/host` as
 `host-blank`, `nico-local-dpf/host-os` as `host-os`,
 `nico-local-dpf/dpu-target` as `dpu-target`, `nico-local-dpf/fabric:latest` as
-`fabric`, and `nico-local/bmc-aarch64` as `bmc-arm64`. Stock mode does not build
-or publish `dpu-os`; its build result's `dpu_image_path` is empty. Use immutable
-digests from the publication results in `image_registry.vm_images`. The restore
-path checks the BMC's RShim build-input hashes and rejects legacy BMC images.
-The consolidated native bundle publisher retains the six-image repository
-profile; it does not publish a stock-RShim bundle.
-The v1 VM-bundle restore path also retains repository mode on ARM64 instead of
-applying the source-build `auto` default. Stock-RShim bundles are rejected;
-use a source build for stock-BFB provisioning.
+`fabric`, and `nico-local/bmc-aarch64` as `bmc-arm64`. The official BFB
+provides the DPU OS. Use immutable digests from the publication results in
+`image_registry.vm_images`. The restore path verifies the BMC's RShim
+build-input provenance. The consolidated bundle publisher uses this same
+five-image ARM64 catalog.
 
 | Result | Description |
 | --- | --- |

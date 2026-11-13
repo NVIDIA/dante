@@ -19,8 +19,6 @@ func TestDPFNestedConfiguration(t *testing.T) {
       dpf: {enabled: true, service_registry: "registry.example/nico"}
     deploy-nico-prerequisites:
       dpf: {enabled: true, dpu_interface: eno1, dpu_cluster_vip: "192.0.2.10"}
-    exercise-nico-machine-flow:
-      dpf: {enabled: true}
 `
 	conf, err := LoadWorkflowConfigFromLiteral(settings)
 	if err != nil {
@@ -38,9 +36,6 @@ func TestDPFNestedConfiguration(t *testing.T) {
 	if prereqs.Enabled == nil || !*prereqs.Enabled || prereqs.DPUInterface != "eno1" || prereqs.DPUClusterVIP != "192.0.2.10" {
 		t.Fatalf("prerequisite options were lost: %+v", prereqs)
 	}
-	if !*conf.Tasks.DeployNico.ExerciseNicoMachineFlow.DPF.Enabled {
-		t.Fatal("registration did not enable DPF")
-	}
 	rendered, err := yaml.Marshal(conf.Tasks.DeployNico.BuildNicoImages)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +51,7 @@ func TestDPFConfigurationDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	deployNico := conf.Tasks.DeployNico
-	for _, enabled := range []*bool{deployNico.BuildNicoImages.DPF.Enabled, deployNico.PrepareNicoLabConfig.DPF.Enabled, deployNico.DeployNicoPrerequisites.DPF.Enabled, deployNico.ExerciseNicoMachineFlow.DPF.Enabled} {
+	for _, enabled := range []*bool{deployNico.BuildNicoImages.DPF.Enabled, deployNico.PrepareNicoLabConfig.DPF.Enabled, deployNico.DeployNicoPrerequisites.DPF.Enabled} {
 		if enabled == nil || !*enabled {
 			t.Fatal("DPF must default to enabled")
 		}

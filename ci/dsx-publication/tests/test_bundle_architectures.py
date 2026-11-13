@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise complete dual-host bundles and architecture-specific consumption."""
+"""Exercise complete ARM64 VM bundles and architecture-specific consumption."""
 
 import copy
 import hashlib
@@ -30,13 +30,13 @@ class ArchitectureBundleTests(unittest.TestCase):
         write_reports(self.root, reports or component_reports3())
         return bundle.assemble(self.root, EXPECTED3, self.registry)
 
-    def test_complete_bundle_keeps_both_host_profiles_and_shared_arm_dpu_targets(self):
+    def test_complete_bundle_keeps_arm64_host_profile_and_stock_dpu_target(self):
         data = self.assemble()
         self.assertEqual(data["schema_version"], 3)
-        self.assertEqual(set(data["vm_profiles"]), {"amd64", "arm64"})
+        self.assertEqual(set(data["vm_profiles"]), {"arm64"})
         for architecture, profile in data["vm_profiles"].items():
             self.assertEqual(profile["host_architecture"], architecture)
-            self.assertEqual(len(profile["vm_images"]), 6)
+            self.assertEqual(len(profile["vm_images"]), 5)
             for image in profile["vm_images"]:
                 expected = "arm64" if image["name"] in ("dpu-os", "dpu-target") else architecture
                 self.assertEqual(image["architecture"], expected)
@@ -47,13 +47,13 @@ class ArchitectureBundleTests(unittest.TestCase):
         self.assertNotIn("vm_profile", data)
 
     def test_missing_wrong_host_or_wrong_guest_profiles_never_complete(self):
-        path = "dsx-bundle-vm-images-amd64-1/vm-images.json"
-        for mutation in (lambda report: report.update(host_architecture="arm64"),
+        path = "dsx-bundle-vm-images-arm64-1/vm-images.json"
+        for mutation in (lambda report: report.update(host_architecture="amd64"),
                          lambda report: report["vm_images"].pop(),
                          lambda report: report.update(nico_source_revision="d" * 40),
-                         lambda report: next(x for x in report["vm_images"] if x["name"] == "host-os").update(architecture="arm64"),
-                         lambda report: next(x for x in report["vm_images"] if x["name"] == "dpu-os").update(architecture="amd64"),
-                         lambda report: report["vm_runtime"][-1].update(platform="linux/arm64")):
+                         lambda report: next(x for x in report["vm_images"] if x["name"] == "host-os").update(architecture="amd64"),
+                         lambda report: next(x for x in report["vm_images"] if x["name"] == "dpu-target").update(architecture="amd64"),
+                         lambda report: report["vm_runtime"][-1].update(platform="linux/amd64")):
             reports = component_reports3()
             mutation(reports[path])
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
@@ -76,23 +76,6 @@ class ArchitectureBundleTests(unittest.TestCase):
             mutate(candidate)
             with self.subTest(mutation=mutate), self.assertRaises(ValueError):
                 bundle.manifest_fields(candidate)
-
-    def test_shared_dpu_disks_must_have_identical_content_and_inputs_on_both_hosts(self):
-        for name in ("dpu-os", "dpu-target"):
-            for field, value in (("digest", "sha256:" + "d" * 64), ("input_key", "a" * 64)):
-                reports = component_reports3()
-                report = reports["dsx-bundle-vm-images-amd64-1/vm-images.json"]
-                image = next(item for item in report["vm_images"] if item["name"] == name)
-                previous_key = image["input_key"]
-                image[field] = value
-                if field == "input_key":
-                    image["build_input"]["hash"] = "sha256:" + value
-                    image["cache_reference"] = REPOSITORY + "/vmctl-images:" + bundle.VMCTL.TAGS.image_tag("inputs-" + value, EXPECTED3["tag"])
-                    cache = next(item for item in report["vm_image_cache"] if item["input_key"] == previous_key)
-                    cache.update(input_key=value, reference=image["cache_reference"])
-                with self.subTest(name=name, field=field), self.assertRaisesRegex(ValueError, "same verified ARM64 DPU disks"):
-                    self.assemble(reports)
-        self.registry.resolve.assert_not_called()
 
     def test_only_explicit_binary_payloads_can_keep_arm_guest_target(self):
         data = self.assemble()
@@ -164,7 +147,7 @@ class ArchitectureConfigurationTests(unittest.TestCase):
                                       chart=["parent=1.0"], **kwargs)
 
     def test_explicit_architecture_selects_only_matching_host_disks_and_runtime(self):
-        for architecture in ("amd64", "arm64"):
+        for architecture in ("arm64",):
             with self.subTest(architecture=architecture):
                 data = self.configure(architecture=architecture)
                 images = data["global"]["image_registry"]
@@ -184,21 +167,21 @@ class ArchitectureConfigurationTests(unittest.TestCase):
         directory.mkdir()
         executables = []
         for name in ("vm", "vm-library"):
-            content = ("amd64 " + name).encode()
+            content = ("arm64 " + name).encode()
             (directory / name).write_bytes(content)
-            executables.append({"path": "bin/" + name, "architecture": "amd64", "sha256": hashlib.sha256(content).hexdigest()})
+            executables.append({"path": "bin/" + name, "architecture": "arm64", "sha256": hashlib.sha256(content).hexdigest()})
         artifact = {"kind": "cli", "reference": REPOSITORY + "/vmctl-cli:amd64", "digest": DIGEST,
-                    "platform": "linux/amd64", "executables": executables}
+                    "platform": "linux/arm64", "executables": executables}
         self.data["vmctl"] = [artifact]
         receipt = dict(artifact, schema_version=1, **{key: self.data[key] for key in ("repository", "tag", "publisher_commit")})
         (directory / "selection.json").write_text(json.dumps(receipt))
         with self.assertRaisesRegex(ValueError, "architecture differs"):
-            self.configure(architecture="arm64", vmctl_directory=directory)
+            self.configure(architecture="amd64", vmctl_directory=directory)
         self.assertFalse(self.output.exists())
         selected = self.configure(vmctl_directory=directory)
-        self.assertIn(":v2-amd64-", self.data["vm_profiles"]["amd64"]["vm_images"][0]["reference"])
+        self.assertIn(":v2-arm64-", self.data["vm_profiles"]["arm64"]["vm_images"][0]["reference"])
         self.assertEqual(selected["global"]["image_registry"]["images"]["nico-dpf-pxe-static"],
-                         self.data["vm_profiles"]["amd64"]["runtime_image_registry"]["nico-dpf-pxe-static"])
+                         self.data["vm_profiles"]["arm64"]["runtime_image_registry"]["nico-dpf-pxe-static"])
 
 
 if __name__ == "__main__":

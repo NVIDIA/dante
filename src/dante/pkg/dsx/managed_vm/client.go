@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -129,12 +128,7 @@ func Run(ctx context.Context, c Config, j Job) {
 		_ = Save(directory, j)
 		return
 	}
-	fabric, err := nico_vm.AdminFabricScript()
-	if err != nil {
-		fail("Could not prepare VM admin network setup")
-		return
-	}
-	if err := os.WriteFile(filepath.Join(directory, "configure-admin-fabric.sh"), fabric, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "configure-admin-fabric.sh"), adminFabricScript, 0600); err != nil {
 		fail("Could not stage VM admin network setup")
 		return
 	}
@@ -171,3 +165,6 @@ func Run(ctx context.Context, c Config, j Job) {
 		}
 	}
 }
+
+//go:embed configure-admin-fabric.sh
+var adminFabricScript []byte
