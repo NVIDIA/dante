@@ -18,6 +18,7 @@ import (
 func TestMigratedNicoWorkflowsUseRegisteredTasks(t *testing.T) {
 	for _, name := range []string{
 		"ci/workspaces/dsx/dante.yaml",
+		"docs/examples/dsx/dante-nico-dpf.yaml",
 		"docs/examples/dsx/nico-simulator-factory/dante.yaml",
 	} {
 		t.Run(name, func(t *testing.T) {

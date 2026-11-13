@@ -332,8 +332,6 @@ tasks:
       skip: true
     import-nico-expected-inventory:
       skip: true
-    recreate-nico-hosts:
-      skip: true
     validate-nico-hardware:
       skip: true
   deploy-stratum-sim:
@@ -501,8 +499,6 @@ workflows:
         skip: true
       exercise-nico-machine-flow:
         skip: true
-      recreate-nico-hosts:
-        skip: true
       register-nico-simulator-site:
         skip: true
       import-nico-expected-inventory:
@@ -575,8 +571,6 @@ workflows:
         skip: false
       exercise-nico-machine-flow:
         skip: false
-      recreate-nico-hosts:
-        skip: true
       register-nico-simulator-site:
         skip: true
       import-nico-expected-inventory:

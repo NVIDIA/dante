@@ -57,14 +57,6 @@ jobs:
           sudo apt-get install --yes --no-install-recommends shellcheck unzip qemu-utils qemu-system-x86 openssh-client gcc libc6-dev util-linux
           python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-      - name: Install pinned Packer for native recipe checks
-        run: |
-          source ci/dsx-publication/install-prerequisites.sh
-          host_arch=$(dpkg --print-architecture)
-          root_command=(sudo -n)
-          download_dir=$(mktemp -d "$RUNNER_TEMP/dante-packer.XXXXXXXX")
-          trap 'rm -rf "$download_dir"' EXIT
-          install_packer
       - name: Check shell syntax and scripts
         run: |
           for script in ci/dsx-publication/*.sh ci/dsx-publication/buck2; do
@@ -80,34 +72,6 @@ jobs:
             .github/workflows/dante-dsx-publication-checks.yml
       - name: Test publication tooling
         run: python3 -m unittest discover -s ci/dsx-publication/tests -p 'test*.py' -v
-      - name: Test native recipes through real Packer
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          CHECKPOINT_DISABLE: "1"
-        run: |
-          export DANTE_TEST_PACKER
-          DANTE_TEST_PACKER=$(command -v packer)
-          "$DANTE_TEST_PACKER" version
-          python3 src/dante/pkg/dsx/nico_vm/dpf_test_assets/native_image_recipes_test.py -v
-      - name: Test and build vmctl for native disk handoff checks
-        working-directory: src/vm
-        env:
-          GOWORK: "off"
-          GOTOOLCHAIN: go1.26.7
-        run: |
-          go test -mod=readonly ./internal/build
-          go build -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/dante-native-handoff-vm" ./cmd/vm
-      - name: Test native disk handoff as the runner user
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          CHECKPOINT_DISABLE: "1"
-        run: |
-          packer_binary=$(command -v packer)
-          python3 ci/dsx-publication/tests/smoke_native_vm_handoff.py \
-            --vmctl "$RUNNER_TEMP/dante-native-handoff-vm" --packer "$packer_binary"
-      - name: Test native guest process and mount cleanup
-        run: sudo -n python3 ci/dsx-publication/tests/smoke_native_guest_cleanup.py
-
   # VM hosts may run Ubuntu 22.04, whose Python is 3.10. Run the host-script
   # checks with that interpreter and its packaged PyYAML and tomli.
   python310-host-scripts:

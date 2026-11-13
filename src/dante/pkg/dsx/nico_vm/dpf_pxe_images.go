@@ -23,8 +23,6 @@ type DPFBuildPXEImagesRequest struct {
 	ScoutBinaryPath      string
 	PXEArtifactBaseImage string
 	HostPXEArtifactImage string
-	DPUVMIPath           string
-	HostVMIPath          string
 	Registry             string
 	Tag                  string
 	Architecture         string
@@ -97,9 +95,6 @@ func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]stri
 	if !req.BuilderOnly && (req.SourcePath == "" || req.ScoutBinaryPath == "" || req.PXEArtifactBaseImage == "") {
 		return nil, fmt.Errorf("DPF static PXE requires source_path, scout_binary_path and pxe_artifact_base_image")
 	}
-	if req.HostVMIPath != "" && req.DPUVMIPath == "" {
-		return nil, fmt.Errorf("DPF host VMI requires a DPU VMI")
-	}
 	if req.Tag == "" {
 		req.Tag = "0.0.1"
 	}
@@ -140,14 +135,14 @@ func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]stri
 		"VM_BIN": vmBinary, "VM_STATE_DIR": path.Join(req.WorkingDirectory, "state"),
 		"DANTE_DPF_SNAPSHOT": snapshot, "DANTE_DPF_RUNTIME": runtimeDir, "DANTE_DPF_SOURCE": path.Join(runtimeDir, "source"),
 		"DANTE_DPF_NICO_SOURCE": req.SourcePath, "DANTE_DPF_SCOUT": req.ScoutBinaryPath, "DANTE_DPF_HOST_PXE_IMAGE": req.HostPXEArtifactImage,
-		"DANTE_DPF_DPU_VMI": req.DPUVMIPath, "DANTE_DPF_HOST_VMI": req.HostVMIPath, "DANTE_DPF_PXE_BUILDER_ONLY": strconv.FormatBool(req.BuilderOnly),
-		"VM_NICO_ENVIRONMENT_FILE":             path.Join(runtimeDir, "environment"),
-		"NICO_LOCAL_PXE_BUILDER_IMAGE":         req.Registry + "/nico-dpf-pxe-builder:" + req.Tag,
-		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":   req.PXEArtifactBaseImage,
-		"NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE": req.Registry + "/nico-dpf-pxe-static:" + req.Tag,
-		"NICO_LOCAL_PXE_ARTIFACT_IMAGE":        req.Registry + "/nico-dpf-pxe-artifacts:" + req.Tag,
-		"NICO_LOCAL_OCI_APPEND":                path.Join(runtimeDir, "bin/oci-append"), "NICO_LOCAL_INSTALLER_MEDIA": path.Join(runtimeDir, "bin/installer-media"),
-		"NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT": path.Join(runtimeDir, "install-images"), "NICO_LOCAL_DPU_IMAGE_AS_BFB": "true",
+		"DANTE_DPF_PXE_BUILDER_ONLY":             strconv.FormatBool(req.BuilderOnly),
+		"VM_NICO_ENVIRONMENT_FILE":               path.Join(runtimeDir, "environment"),
+		"NICO_LOCAL_PXE_BUILDER_IMAGE":           req.Registry + "/nico-dpf-pxe-builder:" + req.Tag,
+		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":     req.PXEArtifactBaseImage,
+		"NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE":   req.Registry + "/nico-dpf-pxe-static:" + req.Tag,
+		"NICO_LOCAL_PXE_ARTIFACT_IMAGE":          req.Registry + "/nico-dpf-pxe-artifacts:" + req.Tag,
+		"NICO_LOCAL_OCI_APPEND":                  path.Join(runtimeDir, "bin/oci-append"),
+		"NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT": path.Join(runtimeDir, "install-images"),
 	} {
 		env[key] = value
 	}
@@ -174,7 +169,7 @@ func (c Client) buildDPFPXEImages(req DPFBuildPXEImagesRequest) (map[string]stri
 	}
 	if req.ImageRegistry.Enabled() {
 		for _, spec := range specs {
-			if spec.Key == "nico-dpf-pxe-artifacts" && req.DPUVMIPath == "" {
+			if spec.Key == "nico-dpf-pxe-artifacts" {
 				continue
 			}
 			if refs[spec.Key] == "" {

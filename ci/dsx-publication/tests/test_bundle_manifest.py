@@ -64,17 +64,16 @@ def publisher_files(root):
     for path in ("src/dante/scripts/publish_dsx_images/main.go", "src/dante/scripts/publish_dsx_charts/main.go",
                  "src/dante/scripts/build_dsx_bundle/main.go", "ci/vmctl-artifacts/build-arm64.sh",
                  "ci/vmctl-artifacts/prepare-sources.py",
-                 *("src/dante/pkg/dsx/nico_vm/assets/adapter/" + name for name in
-                   ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"))):
+                 ):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()
     bundle.write_json(root / "ci/dsx-publication/publisher-capabilities.json", {
         "schema_version": 1, "bundle_schema_versions": [2, 3], "vm_image_catalog": sorted(bundle.VM_IMAGE_NAMES),
-        "runtime_cache_publication": True, "native_vm_provisioning": 1,
-        "native_vm_host_architectures": ["amd64", "arm64"], "shared_dpu_architecture": "arm64",
+        "runtime_cache_publication": True, "stock_bfb_provisioning": True,
+        "native_vm_host_architectures": ["arm64"],
         "container_architectures": ["amd64", "arm64"]})
-    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache" yaml:"image_builder" yaml:"native_builder_image"'),
+    for path, text in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", 'yaml:"accelerator" yaml:"artifact_cache"'),
                        ("src/dante/pkg/dsx/imagecache/types/config.go", 'yaml:"vm_images,omitempty"')):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -110,7 +109,7 @@ def component_reports3(tag=TAG):
         "repository": REPOSITORY, "images": {"nico": {"repository": REPOSITORY, "path": "nico",
                                                         "tag": image["reference"].rsplit(":", 1)[1]}}})
     reports["dsx-bundle-images-joined-1/bundle-images.json"] = images
-    for arch in ("amd64", "arm64"):
+    for arch in ("arm64",):
         reports[f"dsx-bundle-vm-images-{arch}-1/vm-images.json"] = vm_report(tag, arch)
     for name, report in reports.items():
         report["tag" if "charts" in name else "bundle_tag"] = tag
@@ -140,7 +139,7 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(len(report[field]), 1)
             self.assertTrue(report[field][0]["reference"].startswith(REPOSITORY + "/"))
             self.assertEqual(report[field][0]["digest"], DIGEST)
-        self.assertEqual(len(report["vm_images"]), 6)
+        self.assertEqual(len(report["vm_images"]), 5)
         self.assertEqual(len(report["vm_runtime"]), 4)
         checked = [call.args[0] for call in self.registry.resolve.call_args_list]
         expected_references = {entry["reference"] for field in bundle.manifest_fields(report) for entry in report[field]}

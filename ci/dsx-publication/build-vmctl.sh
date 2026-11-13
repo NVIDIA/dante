@@ -52,11 +52,7 @@ PY
 build_vmctl_helpers() {
   local source_root=$1 output_root=$2 arm64_cc=$3 amd64_cc=$4
   local architecture output helper main package
-  # These packages are required by both supported deployment generations.
-  # Older snapshots also include replaced networking tools; discover those
-  # from the verified source rather than requiring removed packages on dev.
-  for helper in firmware-media hardware-init firmware-installer host-firmware-installer \
-    tenant-bgp bmc-proxy dhcp-relay registry-proxy installer-media; do
+  for helper in host-firmware-installer tenant-bgp bmc-proxy dhcp-relay registry-proxy; do
     [[ -f $source_root/examples/nico-local-dpf/src/$helper/main.go ]] || {
       echo "Required vmctl helper source is missing: $helper" >&2; return 1;
     }
@@ -72,8 +68,6 @@ build_vmctl_helpers() {
       dante_vm_build_helper "$architecture" "$output/$helper" "$package"
     done
     dante_vm_build_helper "$architecture" "$output/mlx5-control" "$source_root/devices/mlx5/cmd/mlx5-control"
-    dante_vm_build_helper "$architecture" "$output/nico-hardware-shim" "$source_root/library/dpu/shims/nvue/cmd/nico-hardware-shim" '-ldflags=-s -w'
-    dante_vm_build_helper "$architecture" "$output/nico-flint" "$source_root/library/dpu/shims/flint/cmd/nico-flint" '-ldflags=-s -w'
     dante_vm_build_helper "$architecture" "$output/vm-bmc-virsh" "$source_root/library/bmc/shims/virsh/cmd/vm-bmc-virsh" '-ldflags=-s -w'
     dante_vm_build_helper "$architecture" "$output/nico-local-tftpd" "$source_root/library/nico/lab/cmd/nico-local-tftpd/main.go"
     dante_vm_build_helper "$architecture" "$output/oci-append" "$source_root/library/nico/lab/cmd/nico-local-oci-append/main.go"

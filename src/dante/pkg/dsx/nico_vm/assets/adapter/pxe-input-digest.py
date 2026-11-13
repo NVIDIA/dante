@@ -56,7 +56,7 @@ if mode == "static":
     for path in sorted(assets.rglob("*")):
         # The pinned PXE recipe writes this output back into the asset tree.
         # Hashing it would make each build invalidate its own cached inputs.
-        if path.is_file() and path.relative_to(assets).as_posix() != "dpu-installer-template.img":
+        if path.is_file():
             file(str(path.relative_to(assets)), path)
 else:
     digest.update(sys.argv[3].encode())

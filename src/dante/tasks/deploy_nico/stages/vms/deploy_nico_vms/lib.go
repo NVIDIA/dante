@@ -4,9 +4,6 @@
 package deploy_nico_vms
 
 import (
-	"fmt"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -24,8 +21,7 @@ type stage struct {
 }
 
 // Run executes the deploy-nico-vms stage: Deploys the prepared three-host DPF
-// managed-host VM lab, or with hardware_only only the emulated hardware for an
-// external controller. It records its result on prior.DeployNicoVms so later
+// managed-host VM lab. It records its result on prior.DeployNicoVms so later
 // stages can consume it, and also returns it.
 func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*types.Result, error) {
 	err := stage{conf: conf, workflowConf: w}.run(prior)
@@ -44,61 +40,7 @@ func (t stage) run(prior *stages.Results) error {
 	if workingDirectory == "" && prior.InstallNicoVmPrereqs != nil {
 		workingDirectory = prior.InstallNicoVmPrereqs.WorkingDirectory
 	}
-	if err := ValidateConfig(t.conf); err != nil {
-		return err
-	}
-	if enabled(t.conf.HardwareOnly) {
-		machines := t.conf.Machines
-		if machines == 0 {
-			machines = 3
-		}
-		if prior.PrepareNicoDpf != nil {
-			return fmt.Errorf("deploy-nico-vms hardware_only requires no prepare-nico-dpf results; it does not use DPF")
-		}
-		return t.deployHardware(prior, workingDirectory, machines)
-	}
 	return t.deployDPF(prior, workingDirectory)
-}
-
-// sudoPassword is the configured sudo_password, or the SSH password when it
-// is empty, for host network operations.
-func (t stage) sudoPassword() string {
-	if t.conf.SudoPassword != "" {
-		return t.conf.SudoPassword
-	}
-	return t.workflowConf.SSH.Password
-}
-
-// deployHardware starts the hardware-only lab: no NICo control plane, so no
-// direct DPU discovery and no NICo readiness verification follow.
-func (t stage) deployHardware(prior *stages.Results, workingDirectory string, machines int) error {
-	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
-	if err != nil {
-		return err
-	}
-	defer closeSSH()
-	result, err := nico_vm.NewClient(sshClient).DeployHardware(nico_vm.HardwareDeployRequest{
-		ImageRegistry: t.conf.ImageRegistry, WorkingDirectory: workingDirectory,
-		BMC: t.conf.BMC, BMCImage: t.conf.BMCImage,
-		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
-		Machines:             machines,
-		SudoPassword:         t.sudoPassword(),
-		ExportNetworks:       t.conf.ExportNetworks != nil && *t.conf.ExportNetworks,
-		NestedVirtualization: t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
-	})
-	if err != nil {
-		return err
-	}
-	prior.DeployNicoVms = &types.Result{
-		WorkingDirectory: result.WorkingDirectory, VMBinaryPath: result.VMBinaryPath,
-		StateDirectory: result.StateDirectory, AssetDirectory: result.AssetDirectory,
-		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
-		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
-		VMCount: result.VMCount, MachineCount: result.MachineCount,
-		HardwareOnly: true,
-		ManagedHosts: managedHostResults(result.ManagedHosts),
-	}
-	return nil
 }
 
 func managedHostResults(hosts []nico_vm.ManagedHostTopology) []types.ManagedHostTopology {
@@ -110,7 +52,6 @@ func managedHostResults(hosts []nico_vm.ManagedHostTopology) []types.ManagedHost
 			DPUBMCMACAddress:     host.DPUBMCMACAddress,
 			DPUFactoryMACAddress: host.DPUFactoryMACAddress,
 			ChassisSerial:        host.ChassisSerial, DPUSerial: host.DPUSerial,
-			ForceInjected: host.ForceInjected,
 		})
 	}
 	return results

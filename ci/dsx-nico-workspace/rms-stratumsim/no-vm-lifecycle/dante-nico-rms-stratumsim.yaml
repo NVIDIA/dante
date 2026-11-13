@@ -96,7 +96,6 @@ tasks:
     # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
     # deploys the modeled VM lab with DPF.
     vm_lifecycle: false
-    recreate_hosts: false
     hardware_validation: false
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git

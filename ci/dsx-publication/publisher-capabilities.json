@@ -8,19 +8,16 @@
     "host-blank",
     "host-os",
     "dpu-target",
-    "dpu-os",
     "fabric",
     "bmc-arm64"
   ],
   "runtime_cache_publication": true,
-  "native_vm_provisioning": 1,
   "native_vm_host_architectures": [
-    "amd64",
     "arm64"
   ],
-  "shared_dpu_architecture": "arm64",
   "container_architectures": [
     "amd64",
     "arm64"
-  ]
+  ],
+  "stock_bfb_provisioning": true
 }

@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 
 ROOTS = (
-    "examples/nico-local-dpf", "library/nico", "library/bmc", "library/dpu",
+    "examples/nico-local-dpf", "library/nico", "library/bmc",
     "library/network/tor", "library/roots/ubuntu-26.04-amd64",
     "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
     "library/roots/ubuntu-24.04-arm64", "devices/mlx5", "devices/power_reset_controller",
@@ -24,9 +24,9 @@ ROOTS = (
 )
 EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "testdata", "diagrams", "hbn-fidelity", "cni-attachment"}
 EXCLUDED_FILES = {"packer-manifest.json"}
-EXCLUDED_PATHS = {"library/bmc/provision.sh", "library/bmc/run-bmc-mock.sh", "library/bmc/vm-bmc-mock.service"}
+EXCLUDED_PATHS = {"stock/examples/nico-local/rshim/profile-test.py", "library/nico/lab/Image.pkr.hcl", "library/nico/lab/provision.sh", "library/nico/lab/build-go-tools.sh", "examples/nico-local-dpf/prepare.sh", "examples/nico-local-dpf/test.sh", "examples/nico-local-dpf/verify-installer-media.sh", "library/nico/lab/publish-dpu-image.sh", "library/nico/lab/boot-artifacts/disk-imaging.sh", "library/bmc/provision.sh", "library/bmc/run-bmc-mock.sh", "library/bmc/vm-bmc-mock.service"}
 # DANTE supplies NICo images through build-nico-images; these vmctl recipes are unused.
-EXCLUDED_TREES = ("library/nico/images", "library/nico/images-arm64",
+EXCLUDED_TREES = ("examples/nico-local-dpf/base", "examples/nico-local-dpf/dpu-target", "examples/nico-local-dpf/src/firmware-installer", "examples/nico-local-dpf/src/firmware-media", "examples/nico-local-dpf/src/hardware-init", "examples/nico-local-dpf/src/installer-media", "examples/nico-local-dpf/src/internal/installermedia", "library/nico/images", "library/nico/images-arm64",
                   "library/bmc/bmc-mock", "library/bmc/build", "library/bmc/arm64", "examples/nico-local-dpf/bmc")
 IMPORT = re.compile(rb'"github.com/nvidia-dev/vmctl/([^"\s]+)"')
 
@@ -38,6 +38,8 @@ def source_files(root, relative):
     for item in sorted(candidate.rglob("*") if candidate.is_dir() else [candidate]):
         name = item.relative_to(root)
         if any(part in EXCLUDED for part in name.parts) or item.name in EXCLUDED_FILES or not item.is_file():
+            continue
+        if name.is_relative_to("examples/nico-local-dpf/dpu") and item.suffix not in {".jq", ".awk"} and item.name != "wait-dpf-health.sh":
             continue
         if str(name) in EXCLUDED_PATHS:
             continue

@@ -23,14 +23,13 @@ func TestCoreLinkRecoveryDoesNotReplayMachineMutations(t *testing.T) {
 	task := stage{conf: types.Config{
 		SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1,
 		DiscoveryTimeoutSeconds: 5, RegisterOnly: &enabled,
-		DPF: types.DPFConfig{Enabled: &enabled},
 	}}
 	topology := nico_vm.DefaultManagedHostTopology()
-	api, vm := &fakeMachineFlowAPI{}, &fakeMachineFlowVM{}
+	api := &fakeMachineFlowAPI{}
 	enableCalls, observations := 0, 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/vm", topology: topology,
-	}), api, vm, nil, topology, func(context.Context) error {
+	}), api, nil, topology, func(context.Context) error {
 		enableCalls++
 		return nil
 	}, func(ctx context.Context, result *types.Result) error {
@@ -58,14 +57,12 @@ func TestCoreLinkRecoveryDoesNotReplayMachineMutations(t *testing.T) {
 			}
 			return links, nil
 		})
-	}, func(context.Context, *types.Result) error {
-		return errors.New("register-only must not set boot overrides")
-	}, nil)
+	})
 	if err != nil || !result.Passed || observations != 5 {
 		t.Fatalf("passed=%v observations=%d error=%v", result.Passed, observations, err)
 	}
-	if api.ensureCalls != 3 || enableCalls != 1 || vm.rearmCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 {
-		t.Fatalf("mutations: enrollment=%d enable=%d rearm=%d power=%d validation=%d", api.ensureCalls, enableCalls, vm.rearmCalls, api.powerCalls, api.validationCalls)
+	if api.ensureCalls != 3 || enableCalls != 1 || api.powerCalls != 0 || api.validationCalls != 0 {
+		t.Fatalf("mutations: enrollment=%d enable=%d power=%d validation=%d", api.ensureCalls, enableCalls, api.powerCalls, api.validationCalls)
 	}
 	for _, expected := range result.ExpectedMachines {
 		if expected.CoreMachineCandidateID == "" || expected.MachineID != "" {
