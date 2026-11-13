@@ -166,10 +166,7 @@ ensure_workspace() {
     local repository="${5}"
     local revision="${6}"
     local git_sha="${7}"
-    local no_vm_lifecycle="${8}"
-    local disk_floor="${9}"
-    local machines="${10}"
-    local force_inject="${11}"
+    local disk_floor="${8}"
 
     if [[ -f "${dir}/dante-deploy-nico-microk8s.yaml" ]]; then
         log "Reusing the workspace already generated at ${dir}"
@@ -185,13 +182,10 @@ ensure_workspace() {
         --repository "${repository}"
         --revision "${revision}"
         --image-repository "${DSX_IMAGE_REPOSITORY:-nvcr.io/0494871591892252/devtech-core}"
-        --machines "${machines}"
-        --force-inject "${force_inject}"
     )
     [[ -n "${git_sha}" ]] && args+=(--git-sha "${git_sha}")
-    if [[ "${no_vm_lifecycle}" == true ]]; then
-        args+=(--no-vm-lifecycle --minimum-disk-gb "${disk_floor}")
-    fi
+    args+=(--minimum-disk-gb "${disk_floor}")
+
 
     log "Generating the workspace at ${dir}"
     python3 "${ROOT}/${GENERATOR}" "${args[@]}"
@@ -287,16 +281,12 @@ main() {
     local teardown=false
     local self_target=false
     local disk_floor="50"
-    local machines="3"
-    local force_inject="1"
 
     while [[ $# -gt 0 ]]; do
         case "${1}" in
             --workflow) workflow="${2:-}"; shift 2 ;;
             --self-target) self_target=true; shift ;;
             --disk-floor-gb) disk_floor="${2:-}"; shift 2 ;;
-            --machines) machines="${2:-}"; shift 2 ;;
-            --force-inject) force_inject="${2:-}"; shift 2 ;;
             --target-host) target_host="${2:-}"; shift 2 ;;
             --remote-user) remote_user="${2:-}"; shift 2 ;;
             --repository) repository="${2:-}"; shift 2 ;;
@@ -326,10 +316,7 @@ main() {
     [[ -n "${remote_user}" ]] || fail "--remote-user is required; see --help"
     [[ -n "${repository}" ]] || fail "--repository is required; see --help"
     [[ -n "${revision}" ]] || fail "--revision is required; see --help"
-    [[ "${machines}" =~ ^[0-9]+$ ]] && (( machines >= 1 && machines <= 99 )) ||
-        fail "--machines must be between 1 and 99, got: ${machines}"
-    [[ "${force_inject}" =~ ^[0-9]+$ ]] && (( force_inject <= machines )) ||
-        fail "--force-inject must be between 0 and --machines, got: ${force_inject}"
+
 
     case "${exec_mode}" in
         standard | dry-run) ;;
@@ -394,13 +381,13 @@ main() {
         if [[ ! -f "${workspace_dir}/${config}" ]]; then
             ensure_workspace "${workspace_dir}/.nico-base" "${workspace_name}" "${target_host}" \
                 "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
-                "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
+                "${disk_floor}"
         fi
         prepare_rms_stratumsim_workspace "${workspace_dir}" "${target_host}" "${remote_user}" "${exec_mode}" "${workflow}" "${self_target}"
     else
         ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
             "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
-            "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
+            "${disk_floor}"
     fi
 
     # Checked before the binary is built so a graph mismatch fails in seconds
@@ -411,8 +398,6 @@ main() {
         if [[ "${self_target}" == true ]]; then
             snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/no-vm-lifecycle"
         fi
-    elif [[ "${self_target}" == true ]]; then
-        snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/no-vm-lifecycle"
     fi
     assert_graph_matches_snapshot "${workspace_dir}" "${snapshot}"
 
@@ -431,11 +416,11 @@ main() {
     if is_rms_stratumsim_workflow "${workflow}"; then
         log "Scope:       Full NICo, MicroK8s, RMS and StratumSIM lifecycle"
     else
-        log "VM groups:   ${machines} (${force_inject} direct, $((machines - force_inject)) full lifecycle)"
+        log "VM topology: three DPF host/DPU pairs and six BMCs"
     fi
     log "Exec mode:   ${exec_mode}"
     if [[ "${self_target}" == true ]]; then
-        log "Self-target: this machine, without the VM lifecycle. Does not prove a Spark works."
+        log "Self-target: this machine, using the DPF VM lifecycle."
     fi
     if [[ "${exec_mode}" == "standard" ]]; then
         log "This run mutates ${target_host} for real."

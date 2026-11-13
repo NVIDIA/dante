@@ -7,11 +7,6 @@ Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/ski
 - `src/skills/dsx` for DSX and NICo workflows.
 - `src/skills/csp` for provider-agnostic cloud workflows.
 
-The `manage-ec2-test-environment` skill manages independent EC2 hosts for
-modeled NICo/DPF tests. Follow the
-[EC2 test environment guide](ec2-test-environment.md) for cloud lifecycle and
-workload preparation.
-
 The DSX collection also includes
 `generate-nico-microk8s-workspace`, which creates the three canonical
 NICo/MicroK8s workflow files and keeps runtime artifacts under each
@@ -71,20 +66,10 @@ across all three YAML files, Docker port publication, and README links. The
 default output is `$HOME/<workspace-name>`; `--output` accepts an
 explicit destination when needed.
 
-Use `--dpf` to generate a NICo deployment with DPF and 13 VMs on existing single-node
-MicroK8s. The default `--no-dpf` keeps the normal NICo workflow. Both choices
-produce the same three filenames and workflow names, with a matching README.
-
-| Generator option | Default | Description |
-| --- | --- | --- |
-| `--dpf` / `--no-dpf` | `--no-dpf` | Enable the modeled DPF deployment. |
-| `--dpf-host-arch` | `arm64` | Target architecture: `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF preparation builds the modeled ARM firmware. |
-
-For example, add `--dpf --dpf-host-arch arm64` to the generator command.
-DPF uses exactly three managed hosts. It requires the VM lifecycle and retains
-MicroK8s, the registry, images, source checkouts, and VM runtime during cleanup.
-Clean up with the existing
-workspace before regenerating it for the other profile.
+The default workspace deploys DPF and 13 VMs on an existing single-node
+MicroK8s cluster. It uses the official BFB unchanged and exactly three managed
+hosts. Cleanup retains MicroK8s, the registry, images, source checkouts, and VM
+runtime. StratumSIM workspaces use the separate `--stratumsim` option.
 
 The generated README includes engine-owned workflow recovery commands:
 `--resume` continues the latest compatible incomplete run, while
@@ -94,11 +79,8 @@ individual NICo tasks remain responsible for idempotency when rerun.
 
 The deploy and combined workflows export the Lens kubeconfig to
 `reports/<run-id>/kubeconfig/nico-microk8s.yaml`. Logs, diagnostics,
-and analysis stay under the same run directory. The normal NICo workflows
-explicitly build and registry-check the fixed-`linux/amd64` Machine-a-Tron
-image, deploy a ten-instance `nico-mat` simulator fleet, and include that
-namespace in diagnostics and validation. They disable the redundant root
-`dante-actions.jsonl` directly in DANTE configuration.
+and analysis stay under the same run directory. The workspace disables the
+redundant root `dante-actions.jsonl` in DANTE configuration.
 
 Run IDs use only
 `YYYY-MM-DD_HH-MM-SS-<16 lowercase ASCII letters or digits>`; the skill never

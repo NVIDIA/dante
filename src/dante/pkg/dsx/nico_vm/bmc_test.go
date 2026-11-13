@@ -4,12 +4,8 @@
 package nico_vm
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
-	"io"
 	"os/exec"
-	"strings"
+
 	"testing"
 )
 
@@ -48,51 +44,3 @@ func TestSharedBMCBuilder(t *testing.T) {
 }
 
 // Both deployed profiles must consume identical recipes and simulator patches.
-func TestProfilesShareBMCAssets(t *testing.T) {
-	read := func(payload []byte) map[string][]byte {
-		compressed, err := gzip.NewReader(bytes.NewReader(payload))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer compressed.Close()
-		archive := tar.NewReader(compressed)
-		assets := map[string][]byte{}
-		for {
-			header, err := archive.Next()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(header.Name, "__pycache__") || strings.HasSuffix(header.Name, ".pyc") {
-				t.Fatalf("generated cache in source archive: %s", header.Name)
-			}
-			if strings.HasPrefix(header.Name, "examples/nico-local/bmc/") || strings.HasPrefix(header.Name, "examples/nico-local/bmc-mock/") || header.Name == "examples/nico-local/build-bmc-mock.sh" {
-				body, err := io.ReadAll(archive)
-				if err != nil {
-					t.Fatal(err)
-				}
-				assets[header.Name] = body
-			}
-		}
-		return assets
-	}
-	normal, _, err := managedHostArchive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dpf, _, err := DPFArchive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, b := read(normal), read(dpf)
-	if len(a) == 0 || len(a) != len(b) {
-		t.Fatalf("shared BMC asset counts: %d != %d", len(a), len(b))
-	}
-	for name, content := range a {
-		if !bytes.Equal(content, b[name]) {
-			t.Errorf("profiles disagree on shared BMC asset %s", name)
-		}
-	}
-}

@@ -59,8 +59,6 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --visualizer-port 8888 \
   --openapi-port 8091 \
   --kubernetes-proxy-port 18001 \
-  --dpf \
-  --dpf-host-arch DPF_HOST_ARCH \
   --repository https://github.com/OWNER/infra-controller.git \
   --revision BRANCH_OR_COMMIT
 ```
@@ -74,8 +72,6 @@ The key stays on the workstation and is mounted read-only into DANTE.
 
 | Option | Default | Behavior |
 | --- | --- | --- |
-| `--dpf` / `--no-dpf` | `--no-dpf` | Enable or disable DPF in the generated NICo workspace. |
-| `--dpf-host-arch` | `arm64` | `arm64` selects `images` for native services; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
 | `--machines` | `3` | DPF deployment requires exactly three managed hosts. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
 
@@ -84,7 +80,7 @@ source builds, including source revisions without
 `images-machine-validation-arm`. `prepare-nico-dpf` builds its modeled
 firmware. The DPF lifecycle verifies OperationalReady, Expected Machine
 associations, and MachineReady; the separate machine-validation artifact is
-used by the non-DPF lifecycle.
+used by other deployment families.
 
 The generator sets the top-level `deploy-nico.dpf_lifecycle.enabled` and
 `destroy-nico.dpf_lifecycle.enabled` selectors, which run the DPF stages and
@@ -215,7 +211,7 @@ DPF readiness requires deployment on the selected target.
 ### Standalone DPF deployment
 
 The DPF profile runs `deploy-dpf` before `deploy-nico`, including in the
-combined deploy/destroy workflow. Normal non-DPF profiles are unchanged.
+combined deploy/destroy workflow. VM provisioning uses DPF and the official NVIDIA BFB.
 `deploy-dpf` uses the existing MicroK8s kubeconfig and the pinned published
 DPF operator chart. Before deployment, install DPF's prerequisite controllers
 (cert-manager, Kamaji, Argo CD, maintenance-operator, and NFD) and prepare

@@ -282,6 +282,5 @@ if FAKE_DPUSETS='{"items":[{"spec":{"dpuTemplate":{"spec":{"dpuFlavor":"carbide-
 fi
 test ! -e "$FAKE_OPERATIONS"
 grep -Fxq 'Cannot release a DPU flavor referenced by an independently owned DPUSet' "$work_dir/external-set.log"
-grep -Fq '/tmp/nico-local-configure-static-dpf --image-build' "$repo_root/library/nico/lab/provision.sh"
 
 echo 'Static DPF flavor configuration legally replaces the immutable object and is restart-idempotent.'

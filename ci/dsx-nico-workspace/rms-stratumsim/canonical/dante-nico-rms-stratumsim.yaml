@@ -93,7 +93,6 @@ tasks:
     simulator_site_lifecycle:
       enabled: false
     vm_lifecycle: true
-    recreate_hosts: false
     hardware_validation: false
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
@@ -229,19 +228,8 @@ tasks:
       working_directory: /home/dante-ci/nico/vm
       runtime_user_id: 0
     deploy-nico-vms:
-      bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: 25655bd505236315190b5019dae3f826048e2042
-      dpf:
-        enabled: false
       working_directory: /home/dante-ci/nico/vm
-      infra_controller_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-      kubeconfig_path: "/home/dante-ci/.kube/config"
-      kubectl_path: /snap/microk8s/current/kubectl
-      machines: 3
-      force_inject: 1
     exercise-nico-machine-flow:
-      dpf:
-        enabled: false
       working_directory: /home/dante-ci/nico/vm
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       site_name: dsx-nico-lab
@@ -324,8 +312,6 @@ tasks:
       site_name: dsx-nico-lab
       deregister_all: true
     destroy-nico-vms:
-      dpf:
-        enabled: false
       working_directory: /home/dante-ci/nico/vm
       kubeconfig_path: "/home/dante-ci/.kube/config"
       kubectl_path: /snap/microk8s/current/kubectl

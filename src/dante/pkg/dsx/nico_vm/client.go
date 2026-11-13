@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -1105,273 +1104,8 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 	return nil
 }
 
-func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
-	if strings.TrimSpace(req.BMCImage) != "" && req.BMC != (BMCSourceConfig{}) {
-		return DeployResult{}, fmt.Errorf("bmc source overrides cannot be combined with bmc_image, which skips the source build")
-	}
-	if req.BMC.Repository == "" && req.BMC.SourcePath == "" {
-		req.BMC.Repository = req.BMCSourceRepository
-	}
-	if req.BMC.Revision == "" {
-		req.BMC.Revision = req.BMCSourceRevision
-	}
-	if err := ValidateBMCSource(req.BMC); err != nil {
-		return DeployResult{}, err
-	}
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if req.Machines == 0 {
-		req.Machines = defaultMachineCount
-	}
-	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
-		return DeployResult{}, err
-	}
-	for _, field := range []struct {
-		name  string
-		value *string
-	}{
-		{name: "infra_controller_path", value: &req.InfraControllerPath},
-		{name: "kubeconfig_path", value: &req.KubeconfigPath},
-	} {
-		*field.value = strings.TrimSpace(*field.value)
-		if *field.value == "" {
-			return DeployResult{}, fmt.Errorf("%s is required", field.name)
-		}
-		*field.value, err = validateRemotePath(field.name, *field.value)
-		if err != nil {
-			return DeployResult{}, err
-		}
-	}
-	for _, value := range []*string{
-		&req.BMCImage,
-		&req.DPUAgentImage,
-		&req.DHCPServerImage,
-		&req.PXEArtifactImage,
-		&req.PXEBuilderBaseImage,
-		&req.PXEArtifactBaseImage,
-		&req.CoreImage,
-		&req.RuntimeImage,
-	} {
-		*value = strings.TrimSpace(*value)
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
-		return DeployResult{}, err
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	hostArchitecture, err := c.targetArchitecture()
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if req.NestedVirtualization && hostArchitecture == "arm64" {
-		if _, err := c.runWithEnv(nestedVirtualizationPreflightScript, map[string]string{
-			"VM_BIN":                     path.Join(workingDirectory, "bin", "vm"),
-			"NICO_LOCAL_NESTED_FIRMWARE": nestedVirtualizationFirmware,
-		}); err != nil {
-			return DeployResult{}, fmt.Errorf("nested virtualization preflight: %w", err)
-		}
-	}
-	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	stackPath, err := c.stageStackManifest(workingDirectory, "vm.yaml", manifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	bootstrapStackPath := stackPath
-	deferredStackPath := stackPath
-	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
-	if renderErr != nil {
-		return DeployResult{}, renderErr
-	}
-	bootstrapStackPath, err = c.stageStackManifest(workingDirectory, "bootstrap-vm.yaml", bootstrapManifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	deferredManifest, renderErr := renderDeferredStackManifest(req.Machines, req.ForceInject, hostArchitecture)
-	if renderErr != nil {
-		return DeployResult{}, renderErr
-	}
-	deferredStackPath, err = c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	toolDirectory, toolSHA256, err := c.stageDPUSimulationTools(workingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	vmBinary := path.Join(workingDirectory, "bin", "vm")
-	stateDirectory := path.Join(workingDirectory, "state")
-	assetSHA256 := path.Base(assetDirectory)
-	env := map[string]string{
-		"VM_BIN":                              vmBinary,
-		"VM_STATE_DIR":                        stateDirectory,
-		"NICO_VM_ASSET_SHA256":                assetSHA256,
-		"KUBECTL_BIN":                         req.KubectlPath,
-		"KUBECONFIG":                          req.KubeconfigPath,
-		"NICO_BMC_VIRSH_BINARY":               path.Join(toolDirectory, "linux-amd64", "vm-bmc-virsh"),
-		"NICO_HARDWARE_SHIM_BINARY":           path.Join(toolDirectory, "linux-arm64", "nico-hardware-shim"),
-		"NICO_FLINT_BINARY":                   path.Join(toolDirectory, "linux-arm64", "nico-flint"),
-		"NICO_HARDWARE_SHIM_SERVICE":          path.Join(toolDirectory, "systemd", "nico-hardware-shim.service"),
-		"NICO_VM_PHASE_DIR":                   path.Join(stateDirectory, "dante-phases"),
-		"NICO_VM_SNAPSHOT_DIR":                path.Join(stateDirectory, "dante-phases", "nico-attachment-snapshot"),
-		"NICO_LOCAL_MKOSI_CACHE":              path.Join(stateDirectory, "mkosi-cache"),
-		"NICO_LOCAL_CARGO_HOME":               path.Join(stateDirectory, "cargo-home"),
-		"SUDO_PASSWORD":                       req.SudoPassword,
-		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
-		"NICO_BMC_SOURCE_PATH":                req.BMC.SourcePath,
-		"NICO_BMC_SOURCE_REPOSITORY":          req.BMC.Repository,
-		"NICO_BMC_SOURCE_REVISION":            req.BMC.Revision,
-		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
-		"NICO_LOCAL_DPU_AGENT_IMAGE":          req.DPUAgentImage,
-		"NICO_LOCAL_SKIP_DPU_AGENT_BUILD":     strconv.FormatBool(strings.TrimSpace(req.DPUAgentImage) != ""),
-		"NICO_LOCAL_DHCP_SERVER_IMAGE":        req.DHCPServerImage,
-		"NICO_LOCAL_SKIP_DHCP_SERVER_BUILD":   strconv.FormatBool(strings.TrimSpace(req.DHCPServerImage) != ""),
-		"NICO_LOCAL_PXE_ARTIFACT_IMAGE":       req.PXEArtifactImage,
-		"NICO_LOCAL_PXE_ARTIFACT_BUILD_IMAGE": req.PXEArtifactImage,
-		"NICO_LOCAL_PXE_BUILDER_BASE_IMAGE":   req.PXEBuilderBaseImage,
-		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":  req.PXEArtifactBaseImage,
-		"NICO_LOCAL_CORE_IMAGE":               req.CoreImage,
-		"NICO_LOCAL_RUNTIME_IMAGE":            req.RuntimeImage,
-		"NICO_LOCAL_DPU_FACTORY_BMC_PASSWORD": req.DPUFactoryBMCPassword,
-		"NICO_LOCAL_MACHINE_COUNT":            strconv.Itoa(req.Machines),
-		"NICO_LOCAL_FORCE_INJECT":             strconv.Itoa(req.ForceInject),
-		"NICO_LOCAL_TENANT_SITE_PREFIX":       nico.TenantSitePrefix,
-		"NICO_LOCAL_VM_MANIFEST":              stackPath,
-		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
-		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
-	}
-	cacheConfig, err := bmcSourceCacheConfig(req.ImageRegistry, req.BMC.Repository, req.BMC.Revision)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	cacheScript, err := c.stageImageCache(assetDirectory, cacheConfig, "")
-	if err != nil {
-		return DeployResult{}, err
-	}
-	env["DANTE_NICO_IMAGE_CACHE_SCRIPT"] = cacheScript
-	artifactEnvironment, err := VMArtifactCacheEnvironment(req.ImageRegistry)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	for key, value := range artifactEnvironment {
-		env[key] = value
-	}
-	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
-	if _, err := c.runWithEnv(deployScript, env); err != nil {
-		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
-	}
-	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, MultusAttached: true, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, nil
-}
-
 // Verify checks the attached VM lab after the caller has completed any direct
 // Forge Machine discovery required by the force-injected population.
-func (c Client) Verify(req VerifyRequest) error {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return err
-	}
-	if req.Machines == 0 {
-		req.Machines = defaultMachineCount
-	}
-	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
-		return err
-	}
-	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
-	if req.KubeconfigPath == "" {
-		return fmt.Errorf("kubeconfig_path is required")
-	}
-	req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
-	if err != nil {
-		return err
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return err
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return err
-	}
-	env := map[string]string{
-		"VM_BIN":                   path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":             path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":              req.KubectlPath,
-		"KUBECONFIG":               req.KubeconfigPath,
-		"NICO_LOCAL_BMC_IMAGE":     strings.TrimSpace(req.BMCImage),
-		"NICO_LOCAL_MACHINE_COUNT": strconv.Itoa(req.Machines),
-		"NICO_LOCAL_FORCE_INJECT":  strconv.Itoa(req.ForceInject),
-		"NICO_LOCAL_VM_MANIFEST":   path.Join(workingDirectory, "state", "dante-phases", "vm.yaml"),
-	}
-	script := fmt.Sprintf("%s\nsha256sum %s | awk '{ print $1 }' >%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "verify.sh")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "vm.yaml")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "deploy-complete")))
-	if _, err := c.runWithEnv(script, env); err != nil {
-		return fmt.Errorf("verify NICo managed-host VMs: %w", err)
-	}
-	return nil
-}
-
-func deployRemoteScript(assetDirectory, infraControllerPath, workingDirectory string) string {
-	return fmt.Sprintf(`
-asset_root=%s
-infra_source=%s
-install -d -m 0755 "${NICO_VM_PHASE_DIR}"
-test -x "${VM_BIN}" || { echo "workspace-local vm binary is unavailable: ${VM_BIN}" >&2; exit 1; }
-[ "$(uname -s)" = Linux ] || { echo "NICo VM deployment requires Linux" >&2; exit 1; }
-case "$(uname -m)" in
-  x86_64|amd64)
-    export PKR_VAR_nico_local_x86_accelerator=kvm
-    export PKR_VAR_nico_local_arm_accelerator=tcg
-    ;;
-  aarch64|arm64)
-    export PKR_VAR_nico_local_x86_accelerator=tcg
-    export PKR_VAR_nico_local_arm_accelerator=kvm
-    ;;
-  *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
-esac
-test -x "${KUBECTL_BIN}" || { echo "kubectl is unavailable: ${KUBECTL_BIN}" >&2; exit 1; }
-test -r "${KUBECONFIG}" || { echo "kubeconfig is unavailable: ${KUBECONFIG}" >&2; exit 1; }
-for command in curl docker go jq make packer patch tar; do
-  command -v "${command}" >/dev/null || { echo "required NICo VM deployment command is unavailable: ${command}" >&2; exit 1; }
-done
-docker info >/dev/null
-docker buildx version >/dev/null
-%s
-build_probe_image=docker.io/library/debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
-for build_platform in linux/amd64 linux/arm64; do
-  if ! printf 'FROM %%s\nRUN /bin/true\n' "${build_probe_image}" |
-    docker buildx build --platform "${build_platform}" --no-cache --progress=plain --output type=cacheonly -; then
-    echo "Docker Buildx cannot execute ${build_platform} build containers; rerun install-nico-vm-prereqs to activate cross-architecture binfmt support" >&2
-    exit 1
-  fi
-done
-curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
-  echo "a Docker registry is required on 127.0.0.1:5000" >&2
-  exit 1
-}
-%s
-"${VM_BIN}" doctor
-node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-headers | awk '$2 !~ /NotReady/ { count++ } END { print count+0 }')"
-[ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
-"${asset_root}/examples/nico-local/run.sh" "${infra_source}"
-`, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
-}
 
 // hostPackagesRemoteScript installs the VM host's apt packages, vm's pinned
 // passt release, and packer. vm host setup runs later with --skip-deps, so this
@@ -1526,104 +1260,6 @@ binfmt_interpreter="$(awk '$1 == "interpreter" { print $2 }' "${binfmt_handler}"
 }`
 }
 
-func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
-	if req.KubeconfigPath != "" {
-		req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
-		if err != nil {
-			return DestroyResult{}, err
-		}
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory, req.RemoveVMDir))
-	if err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("prepare NICo managed-host VM destruction: %w", err)
-	}
-	if markerValue(preflightOutput, "DANTE_NICO_VM_NOT_INSTALLED") == "true" {
-		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	env := map[string]string{
-		"VM_BIN":               path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":         path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":          req.KubectlPath,
-		"KUBECONFIG":           req.KubeconfigPath,
-		"NICO_VM_PHASE_DIR":    path.Join(workingDirectory, "state", "dante-phases"),
-		"NICO_VM_SNAPSHOT_DIR": path.Join(workingDirectory, "state", "dante-phases", "nico-attachment-snapshot"),
-		"SUDO_PASSWORD":        req.SudoPassword,
-	}
-	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory, req.RemoveVMDir)
-	if _, err := c.runWithEnv(destroyScript, env); err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("destroy NICo managed-host VMs: %w", err)
-	}
-	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func prepareDestroyRemoteScript(workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-working_directory=%s
-remove_vm_dir=%t
-vm_binary="${working_directory}/bin/vm"
-state_directory="${working_directory}/state"
-if [ ! -x "${vm_binary}" ]; then
-  if [ -e "${state_directory}/state.db" ] || [ -d "${state_directory}/machines" ]; then
-    echo "workspace-local vm binary is missing while VM state remains: ${state_directory}" >&2
-    exit 1
-  fi
-  if [ "${remove_vm_dir}" = true ]; then
-    rm -rf -- "${working_directory}"
-  fi
-  printf 'DANTE_NICO_VM_NOT_INSTALLED=true\n'
-fi
-`, shellQuote(workingDirectory), removeVMDir)
-}
-
-func destroyRemoteScript(assetDirectory, workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-asset_root=%s
-working_directory=%s
-remove_vm_dir=%t
-cleanup_failed=0
-if ! bash -euo pipefail -c %s; then
-  echo "warning: vm user daemon is not ready; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! "${asset_root}/examples/nico-local/down.sh"; then
-  echo "warning: NICo VM stack cleanup reported an error; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to uninstall the vm user daemon; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to restore DANTE-owned user lingering; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if [ "${remove_vm_dir}" = true ]; then
-  if ! rm -rf -- "${working_directory}"; then
-    echo "warning: failed to remove the NICo VM working directory" >&2
-    cleanup_failed=1
-  fi
-fi
-exit "${cleanup_failed}"
-`, shellQuote(assetDirectory), shellQuote(workingDirectory), removeVMDir, shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
-}
-
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
 	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
 	if err != nil {
@@ -1709,44 +1345,6 @@ fi
 		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
 	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func (c Client) stageAssets(workingDirectory string) (string, error) {
-	archive, digest, err := managedHostArchive()
-	if err != nil {
-		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
-	}
-	target := path.Join(workingDirectory, "assets", digest)
-	inputScript := fmt.Sprintf(`set -euo pipefail
-target=%s
-if [ -f "${target}/.complete" ]; then
-  cat >/dev/null
-  exit 0
-fi
-temporary="${target}.tmp.$$"
-trap 'rm -rf -- "${temporary}"' EXIT
-install -d -m 0755 "$(dirname "${target}")"
-rm -rf -- "${temporary}"
-install -d -m 0755 "${temporary}"
-tar -xzf - -C "${temporary}"
-touch "${temporary}/.complete"
-rm -rf -- "${target}"
-mv "${temporary}" "${target}"
-`, shellQuote(target))
-	command := "bash -c " + shellQuote(inputScript)
-	var stageErr error
-	if c.local {
-		cmd := dante_exec.Command("bash", "-c", inputScript)
-		cmd.Stdin = bytes.NewReader(archive)
-		stageErr = cmd.Run()
-	} else {
-		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
-	}
-	if stageErr != nil {
-		err := stageErr
-		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
-	}
-	return target, nil
 }
 
 func validateWorkingDirectory(value string) (string, error) {
@@ -1850,29 +1448,40 @@ func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
 }
 
-// nestedVirtualizationPreflightScript checks, before any guest is created,
-// the three station-side prerequisites nested_virtualization relies on. Each
-// failure names the step that provides it, so a fresh bring-up fails fast
-// with a fix instead of producing hosts that hang in firmware or in the
-// guest kernel.
-const nestedVirtualizationPreflightScript = `
-set -eu
-grep -qw 'kvm-arm.mode=nested' /proc/cmdline || {
-  echo "PRECONDITION FAILED: the host kernel was not booted with kvm-arm.mode=nested (see /proc/cmdline); add it to GRUB_CMDLINE_LINUX, update-grub and reboot before deploying nested-virtualization hosts" >&2
-  exit 1
+func (c Client) stageAssets(workingDirectory string) (string, error) {
+	archive, digest, err := DPFArchive()
+	if err != nil {
+		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
+	}
+	target := path.Join(workingDirectory, "assets", digest)
+	inputScript := fmt.Sprintf(`set -euo pipefail
+target=%s
+if [ -f "${target}/.complete" ]; then
+  cat >/dev/null
+  exit 0
+fi
+temporary="${target}.tmp.$$"
+trap 'rm -rf -- "${temporary}"' EXIT
+install -d -m 0755 "$(dirname "${target}")"
+rm -rf -- "${temporary}"
+install -d -m 0755 "${temporary}"
+tar -xzf - -C "${temporary}"
+touch "${temporary}/.complete"
+rm -rf -- "${target}"
+mv "${temporary}" "${target}"
+`, shellQuote(target))
+	command := "bash -c " + shellQuote(inputScript)
+	var stageErr error
+	if c.local {
+		cmd := dante_exec.Command("bash", "-c", inputScript)
+		cmd.Stdin = bytes.NewReader(archive)
+		stageErr = cmd.Run()
+	} else {
+		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
+	}
+	if stageErr != nil {
+		err := stageErr
+		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
+	}
+	return target, nil
 }
-[ -r "${NICO_LOCAL_NESTED_FIRMWARE}" ] || {
-  echo "PRECONDITION FAILED: ${NICO_LOCAL_NESTED_FIRMWARE} is missing; run install-vmaas-host-qemu (it installs the edk2 build that boots at EL2) before deploy-nico-vms" >&2
-  exit 1
-}
-daemon_pid="$(pgrep -f "^${VM_BIN} daemon$" | head -1 || true)"
-[ -n "${daemon_pid}" ] || { echo "PRECONDITION FAILED: the vm daemon for ${VM_BIN} is not running; run install-nico-vm-prereqs" >&2; exit 1; }
-override="$(tr '\0' '\n' <"/proc/${daemon_pid}/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)"
-[ -n "${override}" ] && [ -x "${override}" ] || {
-  echo "PRECONDITION FAILED: the running vm daemon has no VM_QEMU_SYSTEM_AARCH64 override (nested guests need QEMU 10.1+); run install-vmaas-host-qemu after install-nico-vm-prereqs so the daemon is restarted with it" >&2
-  exit 1
-}
-"${override}" -machine virt,help 2>/dev/null | grep -qE '^[[:space:]]*virtualization=' || {
-  echo "PRECONDITION FAILED: ${override} has no virtualization machine option" >&2; exit 1; }
-echo "nested virtualization preflight: kvm-arm.mode=nested, firmware ${NICO_LOCAL_NESTED_FIRMWARE}, daemon QEMU ${override}"
-`

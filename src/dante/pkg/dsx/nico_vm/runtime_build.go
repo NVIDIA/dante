@@ -21,9 +21,6 @@ func BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult,
 
 func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeBuildResult, error) {
 	result := vmtypes.RuntimeBuildResult{}
-	if err := ValidateVMBundle(req.Bundle, true); err != nil {
-		return result, err
-	}
 	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
 		return result, err
 	}
@@ -90,10 +87,6 @@ fi
 		if err != nil {
 			return result, err
 		}
-	}
-	result.BundleReference, err = c.publishVMBundle(req.Bundle, req.WorkingDirectory, snapshot)
-	if err != nil {
-		return result, err
 	}
 	result.Complete = true
 	return result, nil

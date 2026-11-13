@@ -143,10 +143,7 @@ func normalize(c types.Config) (types.Config, error) {
 func nicoRequest(c types.Config) nico_lab.BuildImagesRequest {
 	return nico_lab.BuildImagesRequest{SourceRevision: c.Sources["nico"].Revision, SourcePath: sourcePath(c, "nico"), Registry: c.StagingRegistry, Tag: c.NicoTag, Target: c.NicoTarget, Architecture: strings.TrimPrefix(c.Platform, "linux/"), SinglePlatform: enabled(c.SinglePlatform, false), BuilderName: c.BuilderName, PackagingBuilderName: c.PackagingBuilderName, BFBKernelVersion: c.BFBKernelVersion, ReuseBuilder: enabled(c.ReuseBuilder, false), RegistryInsecure: true, IncludeMachineATron: enabled(c.IncludeMachineATron, true), DPFEnabled: enabled(c.IncludeDPF, true), DPFChartVersion: "0.1.0", DPFBuildVersion: "v0.0.1", Timeout: c.TimeoutSeconds, ImageRegistry: c.ImageRegistry, ChartRegistry: c.ChartRegistry}
 }
-func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
-	registry := c.ImageRegistry.WithDefaults(cachetypes.Config{})
-	return nico_vm.BuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), BMCSourceRepository: c.Sources["nico-vm-bmc"].Repository, BMCSourceRevision: c.Sources["nico-vm-bmc"].Revision, Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
-}
+
 func dpfRequest(c types.Config) nico_vm.DPFBuildSupportImagesRequest {
 	return nico_vm.DPFBuildSupportImagesRequest{SinglePlatform: enabled(c.SinglePlatform, false), Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
 }
@@ -158,7 +155,6 @@ func dpfPXERequest(c types.Config) nico_vm.DPFBuildPXEImagesRequest {
 	return nico_vm.DPFBuildPXEImagesRequest{
 		WorkingDirectory: filepath.Join(c.WorkDir, "dpf-pxe"), SourcePath: sourcePath(c, "nico"), ScoutBinaryPath: scout,
 		PXEArtifactBaseImage: c.DPFPXEBaseImage, HostPXEArtifactImage: c.DPFHostPXEImage,
-		DPUVMIPath: c.DPFDPUVMIPath, HostVMIPath: c.DPFHostVMIPath,
 		Registry: c.StagingRegistry, Tag: "0.0.1", Architecture: strings.TrimPrefix(c.Platform, "linux/"),
 		BuilderOnly: !enabled(c.IncludeDPFPXE, false), ImageRegistry: c.ImageRegistry,
 	}
@@ -223,17 +219,12 @@ func Inventory(config types.Config) ([]types.Image, error) {
 			if group == "nico" {
 				specs, err = nico_lab.ImageInventory(nicoRequest(c))
 			} else {
-				specs, err = nico_vm.SupportImageInventory(supportRequest(c))
+				specs, err = nico_vm.DPFSupportImageInventory(dpfRequest(c))
 			}
 			if err != nil {
 				return nil, err
 			}
 			if group == "vm-support" && enabled(c.IncludeDPF, true) {
-				extra, e := nico_vm.DPFSupportImageInventory(dpfRequest(c))
-				if e != nil {
-					return nil, e
-				}
-				specs = append(specs, extra...)
 				pxe, e := nico_vm.DPFPXEImageInventory(dpfPXERequest(c))
 				if e != nil {
 					return nil, e
@@ -471,79 +462,13 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 		_, err := rms_test.PublishImages(ctx, rmsTestRequest(c))
 		return err
 	case "vm-support":
-		if err := checkout(c, "nico"); err != nil {
-			return err
+		_, supportErr := nico_vm.DPFBuildSupportImages(dpfRequest(c))
+		if supportErr == nil {
+			markImagePrefixAvailable(result, "nico-dpf-bmc-mock", "nico-dpf-ovs-cni")
 		}
-		if err := ensureStagingRegistry(c); err != nil {
-			return err
-		}
-		if c.DanteSourcePath == "" {
-			return fmt.Errorf("dante_source_path is required for VM hardware support binaries")
-		}
-		req := supportRequest(c)
-		supportImages, err := nico_vm.SupportImageInventory(req)
-		if err != nil {
-			return err
-		}
-		bmcRef := ""
-		for _, image := range supportImages {
-			if image.Key == "nico-vm-bmc-mock" {
-				bmcRef = image.Reference
-			}
-		}
-		if bmcRef == "" {
-			return fmt.Errorf("VM support inventory has no BMC cache reference")
-		}
-		bmcPlatform := "linux/amd64"
-		if enabled(c.SinglePlatform, false) {
-			bmcPlatform = c.Platform
-		}
-		cached, err := imagecache.Pull(bmcRef, bmcPlatform, "")
-		if err != nil {
-			return err
-		}
-		if cached {
-			if err := nico_vm.ValidateBMCImage(ctx, bmcRef, bmcPlatform, req.BMCSourceRevision); err != nil {
-				return err
-			}
-		}
-		if !cached {
-			if err := checkout(c, "nico-vm-bmc"); err != nil {
-				return err
-			}
-		}
-		if err := os.MkdirAll(filepath.Dir(req.HardwareShimBinary), 0755); err != nil {
-			return err
-		}
-		command := danteexec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-o", req.HardwareShimBinary, "./cmd/nico-hardware-shim")
-		command.Dir = filepath.Join(c.DanteSourcePath, "src", "devtech-dpu-shim")
-		shimArchitecture := "arm64"
-		if enabled(c.SinglePlatform, false) {
-			shimArchitecture = strings.TrimPrefix(c.Platform, "linux/")
-		}
-		command.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+shimArchitecture, "CGO_ENABLED=0")
-		command.Stdout = os.Stdout
-		command.Stderr = os.Stderr
-		if err := command.Run(); err != nil {
-			return fmt.Errorf("build %s hardware shim: %w", shimArchitecture, err)
-		}
-		refs, err := nico_vm.NewLocalClient().BuildSupportImages(req)
-		if err == nil {
-			err = resolveInputDerivedReferences(c, result, group, refs, "nico-vm-")
-			if err == nil {
-				markImagePrefixAvailable(result, "nico-vm-")
-			}
-		}
-		if enabled(c.IncludeDPF, true) {
-			_, dpfErr := nico_vm.DPFBuildSupportImages(dpfRequest(c))
-			err = errors.Join(err, dpfErr)
-			if dpfErr == nil {
-				markImagePrefixAvailable(result, "nico-dpf-bmc-mock", "nico-dpf-ovs-cni")
-			}
-			pxeRefs, pxeErr := nico_vm.DPFBuildPXEImages(dpfPXERequest(c))
-			err = errors.Join(err, pxeErr, recordDPFPXEReferences(c, result, pxeRefs))
-		}
-		return err
+		pxeRefs, pxeErr := nico_vm.DPFBuildPXEImages(dpfPXERequest(c))
+		return errors.Join(supportErr, pxeErr, recordDPFPXEReferences(c, result, pxeRefs))
+
 	}
 	return fmt.Errorf("unknown image group %q", group)
 }
@@ -554,44 +479,6 @@ func rmsTestRequest(c types.Config) rms_test.PublishImagesRequest {
 		module = filepath.Join(c.DanteSourcePath, "src", "dante")
 	}
 	return rms_test.PublishImagesRequest{RuntimeDir: filepath.Join(c.WorkDir, "rms-test-runtime"), DanteSourcePath: module, DeviceSourcePath: sourcePath(c, "stratum-tests"), DeviceRevision: c.Sources["stratum-tests"].Revision, RMSPath: sourcePath(c, "rms-tests"), RMSRevision: c.Sources["rms-tests"].Revision, Platform: c.Platform, ImageRegistry: c.ImageRegistry}
-}
-
-func resolveInputDerivedReferences(c types.Config, result *types.Result, group string, references []string, prefixes ...string) error {
-	specs, err := nico_vm.SupportImageInventory(supportRequest(c))
-	if err != nil {
-		return err
-	}
-	bases, err := imageReferenceBases(c.ImageRegistry, specs)
-	if err != nil {
-		return err
-	}
-	for index := range result.Images {
-		image := &result.Images[index]
-		if image.Group != group || !image.InputDerived {
-			continue
-		}
-		if len(prefixes) != 0 && !hasImagePrefix(image.Key, prefixes) {
-			continue
-		}
-		base, ok := bases[image.Key]
-		if !ok {
-			return fmt.Errorf("unknown generated VM image %s", image.Key)
-		}
-		match := ""
-		for _, ref := range references {
-			if strings.HasPrefix(ref, base+"-inputs") {
-				if match != "" && match != ref {
-					return fmt.Errorf("multiple generated references reported for %s", image.Key)
-				}
-				match = ref
-			}
-		}
-		if match == "" {
-			return fmt.Errorf("builder did not report the input-derived reference for %s", image.Key)
-		}
-		image.Reference = match
-	}
-	return nil
 }
 
 func hasImagePrefix(key string, prefixes []string) bool {
@@ -645,7 +532,7 @@ func recordDPFPXEReferences(c types.Config, result *types.Result, references map
 			if image.InputDerived {
 				image.Status = "awaiting-build-inputs"
 			}
-			if image.Key == "nico-dpf-pxe-artifacts" && c.DPFDPUVMIPath == "" {
+			if image.Key == "nico-dpf-pxe-artifacts" {
 				failures = append(failures, fmt.Errorf("include_dpf_pxe requires dpf_dpu_vmi_path to publish generated firmware"))
 			} else {
 				failures = append(failures, fmt.Errorf("DPF PXE builder did not report a published reference for %s", image.Key))

@@ -42,18 +42,6 @@ work_dir=$(mktemp -d /var/tmp/nico-local-pxe.XXXXXX)''')
     text = replace(text, '''printf '%s\\n' "$artifact_image"''', '''dante_dpf_publish_static "$artifact_image" "$image_arch"
 printf '%s\\n' "$artifact_image"''')
     pxe.write_text(text)
-    final = source / "library/nico/lab/publish-dpu-image.sh"
-    text = replace(final.read_text(), "set -euo pipefail\n", "set -euo pipefail\n" + hook)
-    text = replace(text, "work_dir=$(mktemp -d /var/tmp/nico-local-install-images.XXXXXX)", '''if dante_dpf_restore_final "$@"; then
-  exit 0
-else
-  cache_status=$?
-  [[ "$cache_status" == 3 ]] || exit "$cache_status"
-fi
-work_dir=$(mktemp -d /var/tmp/nico-local-install-images.XXXXXX)''')
-    text = replace(text, '''printf '%s\\n' "$artifact_image"''', '''dante_dpf_publish_final "$artifact_image"
-printf '%s\\n' "$artifact_image"''')
-    final.write_text(text)
 
 
 def standalone(runtime, source):
@@ -70,7 +58,6 @@ def standalone(runtime, source):
         ("mkosi_cache=/var/cache/nico-local-mkosi", "mkosi_cache=" + shlex.quote(str(runtime / "mkosi-cache")), 1),
         ("/usr/share/nico/forge-scout", shlex.quote(os.environ.get("DANTE_DPF_SCOUT", "")), 2),
         ("/usr/local/libexec/nico-local-oci-append", shlex.quote(str(runtime / "bin/oci-append")), 2),
-        ("/usr/local/libexec/nico-local-installer-media", shlex.quote(str(runtime / "bin/installer-media")), 1),
         ('rm -rf "$mkosi_cache"\nsync\nfstrim --all --verbose', "# Retain the dedicated package cache.", 1),
         ("fstrim --all --verbose", "# No host filesystem trim.", 1),
     ]:

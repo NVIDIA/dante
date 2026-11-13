@@ -40,22 +40,6 @@ def configure_service_verifier(example):
     replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
 
 
-def configure_boot_verifier(example, bfb_mode):
-    """Require installation evidence from the selected provisioning path."""
-    if bfb_mode == "repository":
-        return
-    if bfb_mode != "stock-rshim":
-        raise ValueError("unsupported BFB verification mode: " + bfb_mode)
-    verifier = example / "verify-dpf.sh"
-    # The firmware-media helper writes this receipt only for repository images.
-    # Stock BFB installation is verified through its BMC and running guest.
-    replace_checked(verifier, '''  "$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
-    sudo test -s /var/lib/nico-local/dpf-firmware-media.sha256
-''', '')
-    replace_checked(verifier, 'agent_pods=$(dpu_kube get pods -n "$namespace"',
-                    'VM_BIN="$VM_BIN" bash "${DANTE_DPF_SOURCE:?}/stock/examples/nico-local/rshim/verify.sh" </dev/null\n\n'
-                    'agent_pods=$(dpu_kube get pods -n "$namespace"')
-
 
 def configure_external_fmds_verifier(example, adapter):
     """Adapt only a copied verifier to the NICo external-update metric contract."""
@@ -96,17 +80,6 @@ def configure_native_device_image(source, stack):
                 raise ValueError("invalid native DPU PCI attachment: " + name)
         if stack["vms"][f"nico-local-dpf-host-{number}"]["devices"].get("nic") != dict(source=nic, port="host"):
             raise ValueError("invalid native host NIC attachment")
-    library = source / "library/dpu"
-    recipe = library / "build/Image.pkr.hcl"
-    # Cache the provisioner and generated backend bytes inside the recipe directory.
-    # Keep upstream's vendor driver, DMA helper, and separate software OVS intact.
-    provision = library / "build/dante-native-provision.sh"
-    provision.write_bytes((library / "provision.sh").read_bytes())
-    provision.chmod(0o755)
-    replace_checked(recipe, 'script          = "../provision.sh"',
-                    'script          = "dante-native-provision.sh"')
-    for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
-        replace_checked(recipe, f'"../output/shims/{binary}"', f'"dante-{binary}"')
 
 
 def configure_device_modules(source):
@@ -148,7 +121,7 @@ variable "vm_cpu_model" {
                 raise ValueError("VM image accelerator recipe contract changed: " + str(recipe))
         recipe.write_text(text + variables)
     recipes += ["library/roots/" + name + "/build" for name in ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64", "ubuntu-26.04-amd64")]
-    recipes += ["library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"]
+    recipes += ["examples/nico-local/bmc"]
     for directory in recipes:
         recipe = source / directory / "Image.pkr.hcl"
         text = recipe.read_text()
@@ -249,7 +222,7 @@ def bind_artifact_cache(runtime, snapshot, config):
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
                  "dante/install-udev-capture.sh",
-                 "dante/dpu-cloud-init.sh", "examples/nico-local/build-bmc-mock.sh"]:
+                 "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
     for shared in sorted((snapshot / "examples/nico-local").rglob("*")):
         if shared.is_file():
@@ -360,7 +333,6 @@ def configure_tor_ports(source, stack):
     example = source / "examples/nico-local-dpf"
     replace_checked(example / "fabric/first-boot.sh", "seq 1 16", "seq 1 15")
     replace_checked(example / "fabric/first-boot.sh", "awk -v count=16", "awk -v count=15")
-    replace_checked(example / "dpu/native-stack.jq", "range(1;17)", "range(1;16)")
 
 
 def prepare(runtime, snapshot, config):
@@ -432,22 +404,11 @@ def prepare(runtime, snapshot, config):
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     native_spec = runtime / "native-doca-spec.json"
     native_spec.write_text(json.dumps(yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"]))
-    bfb_mode = config.get("bfb_mode") or "auto"
-    if bfb_mode == "auto":
-        bfb_mode = "stock-rshim" if arch == "aarch64" else "repository"
-    if bfb_mode not in ("stock-rshim", "repository") or (bfb_mode == "stock-rshim" and arch != "aarch64"):
-        raise ValueError("stock-rshim BFB provisioning requires a native ARM64 host")
-    diagnostics = config.get("dpu_boot_diagnostics", False)
-    if type(diagnostics) is not bool:
-        raise ValueError("dpu_boot_diagnostics must be a boolean")
-    if diagnostics and bfb_mode != "stock-rshim":
-        raise ValueError("dpu_boot_diagnostics requires stock-rshim BFB mode")
-    if bfb_mode == "stock-rshim":
-        stock_helper = importlib.util.spec_from_file_location("stock_bfb", source/"dante/stock_bfb.py")
-        stock_module = importlib.util.module_from_spec(stock_helper)
-        stock_helper.loader.exec_module(stock_module)
-        stock_module.prepare(source, runtime, stack, dict(config, bfb_mode=bfb_mode), native_spec)
-        stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
+    stock_helper = importlib.util.spec_from_file_location("stock_bfb", source/"dante/stock_bfb.py")
+    stock_module = importlib.util.module_from_spec(stock_helper)
+    stock_helper.loader.exec_module(stock_module)
+    stock_module.prepare(source, runtime, stack, config, native_spec)
+    stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     registry, repository = config["registry"].split("/", 1)
     bfb_service = yaml.safe_load((lab/"k8s/dpf-bfb-registry-service.yaml").read_text())
     bfb_ports = [port["nodePort"] for port in bfb_service["spec"]["ports"] if port["name"] == "http"]
@@ -471,7 +432,6 @@ def prepare(runtime, snapshot, config):
         "DANTE_DPF_SCOUT":config["scout_binary_path"], "DANTE_DPF_NICO_SOURCE":config["source_path"],
         "DANTE_DPF_HOST_PXE_IMAGE":config["host_pxe_artifact_image"],
         "DANTE_DPF_CNI_INPUT":config["cni_artifacts_directory"],
-        "DANTE_DPF_BFB_MODE":bfb_mode,
         "DANTE_DPF_BFB_NODE_PORT":str(bfb_ports[0]),
         "VM_BIN":config["working_directory"]+"/bin/vm", "VM_STATE_DIR":config["working_directory"]+"/state",
         "KUBECTL_BIN":config["kubectl_path"], "KUBECONFIG":config["kubeconfig_path"],
@@ -486,7 +446,6 @@ def prepare(runtime, snapshot, config):
         "NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE":pxe_repository+":"+config["image_tag"]+"-dpf-pxe-static",
         "NICO_LOCAL_PXE_ARTIFACT_IMAGE":pxe_repository+":"+config["image_tag"]+"-dpf-pxe",
         "NICO_LOCAL_OCI_APPEND":str(runtime/"bin/oci-append"),
-        "NICO_LOCAL_DPU_IMAGE_AS_BFB":"true",
         "NICO_LOCAL_NATIVE_DOCA_SPEC":str(native_spec),
         "NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT":str(runtime/"install-images"),
         "NICO_LOCAL_DPU_IMAGE_METADATA_DIR":str(runtime/"install-images/dpu"),
@@ -513,12 +472,6 @@ def prepare(runtime, snapshot, config):
     replace_checked(compatibility, '  openssl req -x509', '  if [ -s "$certificate" ] && [ -s "$key" ] && openssl x509 -checkend 86400 -noout -in "$certificate" >/dev/null; then return; fi\n  openssl req -x509')
     # Publish through the same explicit HTTP transport as the CNI image;
     # do not require changing the existing Docker daemon's registry settings.
-    interface_helper = example/"dpu/machine-interface-id.sh"
-    interface_helper.write_text(interface_helper.read_text() + "\n" + (source/"dante/dpu-cloud-init.sh").read_text())
-    replace_checked(example/"dpu/Image.pkr.hcl", '''          curl --fail --silent --show-error \\
-            --retry 12 --retry-all-errors --retry-delay 2 --connect-timeout 5 \\
-            "$${NICO_PXE_URL%/}/api/v0/cloud-init/user-data" |
-            nico_machine_interface_id_from_user_data''', '''          nico_machine_interface_id_from_pxe "$NICO_PXE_URL"''')
     # Only host-side executables need path adaptations; guest paths stay intact.
     pxe = lab/"build-pxe-artifacts.sh"
     replace_checked(pxe,"source_root=/usr/share/nico-local/source", "source_root="+shlex.quote(config["source_path"]))
@@ -526,7 +479,6 @@ def prepare(runtime, snapshot, config):
     replace_checked(pxe,"mkosi_cache=/var/cache/nico-local-mkosi", "mkosi_cache="+shlex.quote(str(cache/"mkosi")))
     replace_checked(pxe,"/usr/share/nico/forge-scout",shlex.quote(config["scout_binary_path"]),2)
     replace_checked(pxe,"/usr/local/libexec/nico-local-oci-append",shlex.quote(str(runtime/"bin/oci-append")),2)
-    replace_checked(pxe,"/usr/local/libexec/nico-local-installer-media",shlex.quote(str(runtime/"bin/installer-media")))
     replace_checked(pxe,'rm -rf "$mkosi_cache"\nsync\nfstrim --all --verbose', '# Guest image disk reclamation is intentionally omitted on the existing host.')
     replace_checked(pxe,'fstrim --all --verbose', '# No host filesystem trim.')
     # Privileged builder containers leave root-owned files in this exact mktemp
@@ -591,18 +543,12 @@ def prepare(runtime, snapshot, config):
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
     configure_service_verifier(example)
-    configure_boot_verifier(example, bfb_mode)
     configure_external_fmds_verifier(example, source/"dante")
     configure_image_build_acceleration(source)
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")
     cache_module = importlib.util.module_from_spec(cache_spec)
     cache_spec.loader.exec_module(cache_module)
-    cache_module.configure(source, Path(config["working_directory"])/"state", "dpf")
-    if os.environ.get("DANTE_DPF_VM_IMAGES_ONLY") == "true" and os.environ.get("DANTE_VM_IMAGE_BUILDER") == "native":
-        native_spec = importlib.util.spec_from_file_location("native_recipes", source/"dante/native-image-recipes.py")
-        native_module = importlib.util.module_from_spec(native_spec)
-        native_spec.loader.exec_module(native_module)
-        native_module.configure(source, os.environ["DANTE_VM_NATIVE_BUILDER_IMAGE"])
+    cache_module.configure(source, Path(config["working_directory"])/"state")
     replace_checked(lab/"seed-credentials.sh",'image: "$registry/nico/nvmetal-carbide:$tag"','image: "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY/nico:$tag"')
 
 

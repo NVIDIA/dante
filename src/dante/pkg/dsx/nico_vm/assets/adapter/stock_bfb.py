@@ -68,8 +68,6 @@ def prepare_flavor(stock, diagnostics=False):
 
 
 def prepare(source, runtime, stack, config, flavor_path):
-    if config.get('bfb_mode', 'stock-rshim') != 'stock-rshim':
-        return
     stock = source / 'stock'
     profile = stock / 'examples/nico-local/rshim'
     pin = json.loads((stock / 'examples/rshim/stock-bfb.json').read_text())
@@ -122,7 +120,6 @@ def prepare(source, runtime, stack, config, flavor_path):
     (bmc / 'run-rshim-proxy.sh').write_text('''#!/usr/bin/env bash
 set -euo pipefail
 source /etc/vm/environment
-export NICO_LOCAL_BFB_MODE=stock-rshim
 state=/var/lib/nico-local/bmc
 install -d -m 0700 "$state"
 if [[ ! -s $state/redfish.crt || ! -s $state/redfish.key ]]; then
@@ -148,11 +145,9 @@ WantedBy=multi-user.target
     text = replace_once(text, '  [ "$candidate" != lo ] || continue',
                         '  [ "$candidate" != lo ] || continue\n  [ "$candidate" != tmfifo_net0 ] || continue')
     text += '''
-if [ "${NICO_LOCAL_BFB_MODE:-}" = stock-rshim ]; then
-  systemctl enable --now nico-local-rshim.service
-  timeout 60s sh -c 'until test -c /dev/rshim0/boot; do sleep 1; done'
-  systemctl enable --now vm-nico-rshim-proxy.service
-fi
+systemctl enable --now nico-local-rshim.service
+timeout 60s sh -c 'until test -c /dev/rshim0/boot; do sleep 1; done'
+systemctl enable --now vm-nico-rshim-proxy.service
 '''
     first_boot.write_text(text)
     for number in range(1, 4):
@@ -168,7 +163,7 @@ fi
         bmc_vm['memory_mib'] = max(bmc_vm.get('memory_mib', 0), 2048)
         bmc_vm['machine_type'] = 'virt,iommu=smmuv3'
         bmc_vm['env'].update({key: {'value': value} for key, value in {
-            'NICO_LOCAL_BFB_MODE': 'stock-rshim', 'BMC_PORT': '8443',
+            'BMC_PORT': '8443',
             'BMC_DPU_BSP_FIRMWARE': pin['versions']['bsp'],
             'BMC_DPU_UEFI_FIRMWARE': pin['versions']['uefi'],
         }.items()})
@@ -176,41 +171,6 @@ fi
         dpu['devices']['rshim'] = {'source': name, 'port': 'chip'}
         dpu['nics'].append({'network': network, 'mac': '02:00:00:00:00:01'})
         dpu['memory_mib'] = dpu_memory
-    # Keep DANTE's externally reachable Redfish listeners, forwarding to the
-    # guest-owned RShim service so host code never opens /dev/rshimN itself.
-    helper = source / 'examples/nico-local-dpf/src/bmc-proxy/main.go'
-    text = helper.read_text()
-    text = replace_once(text, 'func (p *proxy) serveHTTP(response http.ResponseWriter, request *http.Request) error {',
-                        '''func (p *proxy) serveHTTP(response http.ResponseWriter, request *http.Request) error {
-    if os.Getenv("DANTE_DPF_STOCK_REDFISH") == "true" {
-        return p.forwardStockRedfish(response, request)
-    }''')
-    helper.write_text(text)
-    (helper.parent / 'dante_stock_forward.go').write_text('''// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
-package main
-import (
-    "errors"
-    "io"
-    "net"
-    "net/http"
-)
-func (p *proxy) forwardStockRedfish(w http.ResponseWriter, r *http.Request) (result error) {
-    upstream, err := p.upstreamURL(r.Context(), r.URL.RequestURI())
-    if err != nil { return err }
-    upstream.Host = net.JoinHostPort(upstream.Hostname(), "443")
-    body, err := readRequestBody(r, r.URL.Path == simpleUpdatePath)
-    if err != nil { return err }
-    response, err := p.do(r.Context(), r.Method, upstream, r.Header, body)
-    if err != nil { return err }
-    defer func() { result = errors.Join(result, response.Body.Close()) }()
-    data, err := io.ReadAll(io.LimitReader(response.Body, 16*1024*1024+1))
-    if err != nil { return err }
-    if len(data) > 16*1024*1024 { return errors.New("guest Redfish response exceeds 16 MiB") }
-    copyResponse(w, response.StatusCode, response.Header, data)
-    return nil
-}
-''')
 
 
 def authorize(runtime):

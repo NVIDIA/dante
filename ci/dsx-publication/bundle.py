@@ -25,13 +25,13 @@ PARTIAL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PARTIAL)
 MEDIA_TYPE = "application/vnd.nvidia.dante.bundle.v1+json"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
-VM_IMAGE_NAMES = {"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"}
+VM_IMAGE_NAMES = {"host-blank", "host-os", "dpu-target", "fabric", "bmc-arm64"}
 RUNTIME_INPUTS = {"nico-dpf-pxe-static": 32, "nico-dpf-pxe-artifacts": 32, "nico-dpf-ovs-cni": 64}
 RUNTIME_PAYLOAD = "nico-vm-runtime-payload"
 REGISTRY_WORKERS = 4
 RUNTIME_FILES = {
-    *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "installer-media", "oci-append")),
-    *("boot-artifacts/" + name for name in ("firmware-installer", "host-firmware-installer", "nico-local-tftpd", "dpu-installer-template.img")),
+    *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "oci-append")),
+    *("boot-artifacts/" + name for name in ("host-firmware-installer", "nico-local-tftpd")),
     *("install-images/" + name + "/" + field for name in ("dpu", "host") for field in ("top-hash", "layer-sha256")),
     *("cni/" + name for name in ("cni-image.id", "cni-image.ref", "cni-image.tar.gz")),
     "runtime-inputs.json",
@@ -183,13 +183,13 @@ def validate_vm_catalog(data):
     for entry in [*images, *runtime, *cache]:
         reference_identity(data["repository"], entry)
     architecture = data.get("host_architecture", "arm64")
-    if architecture not in ("amd64", "arm64"):
+    if architecture != "arm64":
         raise ValueError("VM profile requires a supported native host architecture")
     names = (VM_IMAGE_NAMES - {"bmc-arm64"}) | {"bmc-" + architecture}
     if len(images) != len(names) or {entry.get("name") for entry in images} != names:
-        raise ValueError("Bundle requires all six unique provisioned VM images")
+        raise ValueError("Bundle requires all five unique provisioned VM images")
     for entry in images:
-        guest_architecture = "arm64" if entry["name"] in ("dpu-os", "dpu-target") else architecture
+        guest_architecture = "arm64" if entry["name"] == "dpu-target" else architecture
         if (entry.get("architecture") != guest_architecture or not DIGEST.fullmatch(entry.get("vm_hash", ""))
                 or not DIGEST.fullmatch(entry.get("build_input", {}).get("hash", ""))):
             raise ValueError("VM image has invalid architecture or build provenance")
@@ -260,15 +260,10 @@ def vm_profile_data(data, architecture):
 
 def validate_vm_profiles(data):
     profiles = data.get("vm_profiles", {})
-    if set(profiles) != {"amd64", "arm64"}:
-        raise ValueError("Bundle requires complete AMD64 and ARM64 VM host profiles")
+    if set(profiles) != {"arm64"}:
+        raise ValueError("Bundle requires the complete ARM64 VM host profile")
     for architecture in profiles:
         validate_vm_catalog(vm_profile_data(data, architecture))
-    for name in ("dpu-os", "dpu-target"):
-        guests = [{(image["digest"], image["input_key"]) for image in profile["vm_images"]
-                   if image["name"] == name} for profile in profiles.values()]
-        if guests[0] != guests[1]:
-            raise ValueError("VM host profiles must share the same verified ARM64 DPU disks: " + name)
     revisions = {profile.get("nico_source_revision") for profile in profiles.values()}
     if len(revisions) != 1:
         raise ValueError("VM host profiles were built from different NICo sources")
@@ -377,7 +372,7 @@ def manifest_fields(data):
 
 def read_vm_profiles(root, expected):
     profiles = {}
-    for architecture in ("amd64", "arm64"):
+    for architecture in ("arm64",):
         report = single_report(root, f"dsx-bundle-vm-images-{architecture}-*/vm-images.json")
         validate_component(report, expected)
         if report.get("host_architecture") != architecture:
@@ -409,16 +404,7 @@ def validate_publisher(source):
             or set(capability.get("vm_image_catalog", [])) != VM_IMAGE_NAMES
             or capability.get("runtime_cache_publication") is not True):
         raise ValueError("Selected publisher source does not support the full schema3 VM/runtime bundle")
-    if (set(capability.get("native_vm_host_architectures", [])) != {"amd64", "arm64"}
-            or capability.get("shared_dpu_architecture") != "arm64"
-            or capability.get("container_architectures") != ["amd64", "arm64"]):
-        raise ValueError("Selected publisher source lacks both native host architectures; select a newer source_ref")
-    if capability.get("native_vm_provisioning") != 1:
-        raise ValueError("Selected publisher source lacks native VM provisioning for both host architectures; select a newer source_ref")
-    for name in ("native-image-recipes.py", "native-image-builder.py", "native-image-container.sh", "native-image.Dockerfile"):
-        if not (source / "src/dante/pkg/dsx/nico_vm/assets/adapter" / name).is_file():
-            raise ValueError("Selected publisher source lacks native VM provisioning for both host architectures: " + name)
-    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache", "image_builder", "native_builder_image")),
+    for file, fields in (("src/dante/pkg/dsx/nico_vm/types/image_build.go", ("accelerator", "artifact_cache")),
                          ("src/dante/pkg/dsx/imagecache/types/config.go", ("vm_images",))):
         path = source / file
         if not path.is_file() or any('yaml:"' + field not in path.read_text() for field in fields):

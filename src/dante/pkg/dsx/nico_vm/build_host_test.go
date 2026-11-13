@@ -18,7 +18,7 @@ func TestRemoteVMBuildDryRunNeverTouchesControllerFilesystem(t *testing.T) {
 	t.Cleanup(func() { danteexec.DefaultExecMode = old })
 	dir := filepath.Join(t.TempDir(), "remote-only")
 	yes := true
-	req := vmtypes.ImageBuildConfig{WorkingDirectory: dir, SourcePath: "/remote/source", VMBinaryPath: "/remote/bin/vm", ScoutBinaryPath: "/remote/scout", Registry: "spark:5000/nico", ImageTag: "pinned", ImageRegistry: cachetypes.Config{Repository: "spark:5000/nico"}, BuildSupportImages: &yes}
+	req := vmtypes.ImageBuildConfig{Architecture: "arm64", WorkingDirectory: dir, SourcePath: "/remote/source", VMBinaryPath: "/remote/bin/vm", ScoutBinaryPath: "/remote/scout", Registry: "spark:5000/nico", ImageTag: "pinned", ImageRegistry: cachetypes.Config{Repository: "spark:5000/nico"}, BuildSupportImages: &yes}
 	result, err := NewClient(nil).BuildVMImages(req)
 	if err != nil || result.Complete {
 		t.Fatalf("remote image dry-run: %+v %v", result, err)

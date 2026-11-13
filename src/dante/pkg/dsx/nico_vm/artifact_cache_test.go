@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"runtime"
+
 	"strings"
 	"testing"
 
@@ -36,7 +36,7 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 
 func TestPublishedVMImageEnvironment(t *testing.T) {
 	images := map[string]string{}
-	for _, name := range []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64"} {
+	for _, name := range []string{"host-blank", "host-os", "dpu-target", "fabric", "bmc-arm64"} {
 		images[name] = "nvcr.io/org/team/nico-vm-" + name + "@sha256:" + strings.Repeat("a", 64)
 	}
 	config := cachetypes.Config{Repository: "nvcr.io/org/team", VMImages: images}
@@ -45,19 +45,9 @@ func TestPublishedVMImageEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	var selected map[string]string
-	if err := json.Unmarshal([]byte(env["DANTE_VM_IMAGES_JSON"]), &selected); err != nil || len(selected) != 6 || selected["host-os"] != images["host-os"] {
+	if err := json.Unmarshal([]byte(env["DANTE_VM_IMAGES_JSON"]), &selected); err != nil || len(selected) != 5 || selected["host-os"] != images["host-os"] {
 		t.Fatalf("published disks were not retained: %v %v", selected, err)
 	}
-	images["bmc-amd64"] = images["bmc-arm64"]
-	delete(images, "bmc-arm64")
-	if _, err := VMArtifactCacheEnvironment(config); err != nil {
-		t.Fatalf("AMD64 host profile rejected: %v", err)
-	}
-	images["bmc-arm64"] = images["bmc-amd64"]
-	if _, err := VMArtifactCacheEnvironment(config); err == nil {
-		t.Fatal("mixed host profile catalogs accepted")
-	}
-	delete(images, "bmc-amd64")
 	for _, invalid := range []string{"nvcr.io/other/team/image@sha256:" + strings.Repeat("a", 64), "nvcr.io/org/team/image:mutable", "nvcr.io/org/team/image@sha256:bad", "$(id)"} {
 		images["host-os"] = invalid
 		if _, err := VMArtifactCacheEnvironment(config); err == nil {
@@ -100,20 +90,6 @@ func TestVMArtifactBundleEnvironment(t *testing.T) {
 		if _, err := VMArtifactCacheEnvironment(config); err == nil {
 			t.Fatalf("invalid bundle selection accepted: %+v", config)
 		}
-	}
-}
-
-func TestDPFCompletionProtocol(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the copied firmware helper uses Linux block-device interfaces")
-	}
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is required for completion protocol tests")
-	}
-	command := exec.Command("python3", "dpf_test_assets/completion_test.py", "-v")
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("completion protocol tests: %v\n%s", err, output)
 	}
 }
 

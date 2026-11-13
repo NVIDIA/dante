@@ -38,7 +38,6 @@ tasks:
     vm_binary_path: /var/tmp/dante-dsx-bundle/bin/vm
     images:
       - {image: nico-local-dpf/host, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-host-blank:v1'}
-      - {image: nico-local-dpf/dpu-os, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-dpu-os:v1'}
       - {image: nico-local-dpf/host-os, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-host-os:v1'}
       - {image: nico-local-dpf/dpu-target, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-dpu-target:v1'}
       - {image: nico-local-dpf/fabric:latest, destination: 'nvcr.io/0494871591892252/devtech-core/nico-vm-fabric:v1'}

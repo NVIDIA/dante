@@ -51,12 +51,8 @@ elif args[:2] == ["stack", "build"]:
 
 class ImageBuildSequenceTests(unittest.TestCase):
     def test_explicit_images_and_stack_share_resolved_build_settings(self):
-        cases = [("native", True, "arm64", "tcg", "cortex-a72"),
-                 ("native", False, "arm64", "tcg", "cortex-a72"),
-                 ("packer", True, "arm64", "tcg", "cortex-a72"),
-                 ("packer", False, "arm64", "kvm", "host"),
-                 ("packer", True, "amd64", "tcg", "qemu64"),
-                 ("packer", False, "amd64", "kvm", "host")]
+        cases = [("packer", True, "arm64", "tcg", "cortex-a72"),
+                 ("packer", False, "arm64", "kvm", "host")]
         for builder, images_only, architecture, accelerator, cpu in cases:
             with self.subTest(builder=builder, images_only=images_only, architecture=architecture), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
@@ -64,12 +60,15 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 source = root / "source"
                 example = source / "examples/nico-local-dpf"
                 bmc = source / "examples/nico-local/bmc"
-                for path in (source / "dante", example, bmc, source / "library/dpu/build", source / "scripts"):
+                for path in (source / "dante", example, bmc, source / "library/bmc/output/shims", source / "devices/mlx5/cmd/mlx5-device-uefi", source / "devices/rshim/bootmedia/loader", source / "scripts"):
                     path.mkdir(parents=True)
                 rom = source / "devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
-                rom.parent.mkdir(parents=True)
+                rom.parent.mkdir(parents=True, exist_ok=True)
                 rom.write_text('touch "$TEST_ROOT/build-rom.called"\n')
                 (root / "firmware.fd").touch()
+                (root / "inputs").mkdir()
+                (source / "devices/rshim/bootmedia/loader/build.sh").write_text("")
+                (source / "dante/stock_bfb.py").write_text("")
                 (source / "dante/image-cache.sh").write_text("")
                 (source / "dante/helper-cache.sh").write_text(
                     'dante_vm_build_helper() { mkdir -p "$(dirname "$2")"; printf helper > "$2"; }\n')
@@ -96,7 +95,7 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 environment.update(TEST_ROOT=str(root), DANTE_DPF_SOURCE=str(source), DANTE_DPF_RUNTIME=str(root),
                                    TEST_HOST_ARCH=host_arch, TEST_IMAGE_ARCH=architecture,
                                    VM_BIN=str(vm), VM_STATE_DIR=str(root / "state"), DANTE_DPF_SCOUT=str(root / "scout"),
-                                   DANTE_DPF_VM_IMAGES_ONLY=str(images_only).lower(), DANTE_VM_IMAGE_BUILDER=builder,
+                                   DANTE_DPF_VM_IMAGES_ONLY=str(images_only).lower(),
                                    DANTE_VM_IMAGE_ACCELERATOR="tcg", DANTE_VM_IMAGES_JSON="", DANTE_VM_IMAGE_REBUILD="false")
                 result = subprocess.run(["bash", str(BUILD_SCRIPT)], env=environment,
                                         capture_output=True, text=True, timeout=30)
@@ -104,10 +103,11 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 calls = [json.loads(line) for line in (root / "commands.jsonl").read_text().splitlines()]
                 image_builds = [call for call in calls if call["args"][:2] == ["image", "build"]]
                 stack_builds = [call for call in calls if call["args"][:2] == ["stack", "build"]]
-                self.assertEqual(len(image_builds), 9)
+                self.assertEqual(len(image_builds), 6)
                 self.assertEqual(len(stack_builds), 1)
                 self.assertEqual(stack_builds[0]["args"], ["stack", "build", "-f", str(example / "vm.yaml")])
                 self.assertEqual(calls[-1], stack_builds[0])
+                self.assertEqual(sum(call["args"][:2] == ["image", "export"] for call in calls), 1)
                 arm_tags = {"library/ubuntu-24.04-arm64:latest", "library/dpu:latest",
                             "nico-local-dpf/dpu-os", "nico-local-dpf/dpu-target"}
                 cross_arch_calls = 0

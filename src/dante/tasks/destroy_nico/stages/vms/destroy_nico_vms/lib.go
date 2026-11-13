@@ -4,10 +4,8 @@
 package destroy_nico_vms
 
 import (
-	"fmt"
-
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
+
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	stages "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages"
@@ -39,13 +37,6 @@ func (t stage) run(prior *stages.Results) error {
 		log.Notice(stageName + " skipped")
 		return nil
 	}
-	dpf := t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled
-	if dpf && t.conf.RemoveVMDir != nil && *t.conf.RemoveVMDir {
-		return fmt.Errorf("DPF cleanup retains build inputs; use uninstall-nico-vm-prereqs with remove_vm_dir after destroying the DPF stack")
-	}
-	if !dpf && prior.Deploy.DeployNicoVms != nil && prior.Deploy.DeployNicoVms.DPFEnabled {
-		return fmt.Errorf("destroy-nico-vms must set dpf.enabled for a DPF deployment")
-	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 	if err != nil {
 		return err
@@ -58,26 +49,5 @@ func (t stage) run(prior *stages.Results) error {
 	if len(removedExpectedMachines) > 0 {
 		log.Notice("Removed DANTE-owned NICo Expected Machines", "count", len(removedExpectedMachines))
 	}
-	if dpf {
-		return t.destroyDPF(sshClient, prior, removedExpectedMachines)
-	}
-	sudoPassword := t.conf.SudoPassword
-	if sudoPassword == "" {
-		sudoPassword = t.workflowConf.SSH.Password
-	}
-	result, err := nico_vm.NewClient(sshClient).Destroy(nico_vm.DestroyRequest{
-		WorkingDirectory: t.conf.WorkingDirectory, RemoveVMDir: t.conf.RemoveVMDir != nil && *t.conf.RemoveVMDir,
-		KubeconfigPath: t.conf.KubeconfigPath,
-		KubectlPath:    t.conf.KubectlPath, SudoPassword: sudoPassword,
-	})
-	if err != nil {
-		return err
-	}
-	prior.DestroyNicoVms = &types.Result{
-		WorkingDirectory: result.WorkingDirectory, StackRemoved: result.StackRemoved,
-		NetworksDetached: result.NetworksDetached, MultusRemoved: result.MultusRemoved,
-		DaemonRemoved: result.DaemonRemoved, WorkspaceRemoved: result.WorkspaceRemoved,
-		ExpectedMachinesRemoved: len(removedExpectedMachines), RemovedExpectedMachineIDs: removedExpectedMachines,
-	}
-	return nil
+	return t.destroyDPF(sshClient, prior, removedExpectedMachines)
 }
