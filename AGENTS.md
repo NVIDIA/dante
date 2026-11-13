@@ -9,6 +9,34 @@ module and lifecycle helper live in `iac/one_shots/aws/dsx-test-hosts/`; the
 [environment guide](docs/pages/docs/Using%20Dante/ec2-test-environment.md)
 documents host setup and modeled workload preparation.
 
+## Full DSX Workflows
+
+For requests such as "do a full DSX deploy workflow", "do a full DSX destroy
+workflow", or "do a full DSX resume workflow", use the repository-shared
+[`generate-dsx-workspace`](src/skills/dsx/generate-dsx-workspace/SKILL.md)
+skill. Deploy selects `--full-dsx-deploy` (alias `--full-deploy`); destroy selects
+`--full-dsx-destroy` (alias `--full-destroy`) with the existing deployment's
+identity and cleanup paths. Warm destroy selects `--warm-dsx-destroy`. A request
+such as "DSX warm destroy and DSX full deploy" selects `--dsx-redeploy warm`;
+full destroy followed by full deploy selects `--dsx-redeploy full`. Each emits
+separate destroy/deploy workspaces, with deployment gated on successful terminal
+cleanup and resource checks. Use `deploy-dsx-full.yaml`, `destroy-dsx-full.yaml`
+and `destroy-dsx-warm.yaml` as the public generated filenames.
+Resume follows the skill's full-resume reference:
+reuse the matching workspace, workflow and report checkpoint with DANTE's
+`--resume` flags rather than generating a new workspace. These operations cover
+NICo, RMS, StratumSIM, DPF and the modeled vmctl stack.
+Resolve the remote hostname/IP and pinned inputs from the request or selected
+workspace. The prompt does not require a host when the selected workspace
+already identifies it; otherwise ask which remote host to use. The named host
+takes precedence over prior context. Do not default to Spark or reuse another
+host's credentials, paths, IPs or node identity. Verify host compatibility and
+ask only for required information that is unavailable. Show the generated task
+list or resume boundary, validate, and execute the requested operation. Preserve
+the selected checkout and local work. A combined request authorizes both phases
+in the stated order; a standalone operation does not imply another phase.
+Do not start a second runner when the selected workflow is already running.
+
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is

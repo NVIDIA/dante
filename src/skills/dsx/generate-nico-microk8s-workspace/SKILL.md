@@ -1,12 +1,16 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE NICo MicroK8s workspace, choosing the VM-backed family with or without DPF or the separate StratumSIM-only deploy and destroy family, with run-scoped reports and kubeconfig.
+description: Generate legacy NICo MicroK8s VM-backed and StratumSIM-only workspaces. Full DSX lifecycle requests use the generate-dsx-workspace skill.
 ---
 
 # Generate NICo MicroK8s Workspace
 
 Use this skill when asked to create, refresh, or normalize a DANTE workspace
 for NICo on a host with MicroK8s, including when DANTE runs on that same host.
+
+For full DSX deployment, full or warm teardown, redeployment and checkpoint
+resume, use [generate-dsx-workspace](../generate-dsx-workspace/SKILL.md).
+The DSX skill owns those canonical profiles and their public workflow names.
 
 ## Workspaces using a published NGC bundle
 
@@ -36,6 +40,8 @@ and keep browser access loopback-only. Do not claim a live colocated deployment
 or a speedup from source inspection or a generator test.
 
 ## Source of truth
+
+For full DSX workflows, follow the [DSX workspace skill](../generate-dsx-workspace/SKILL.md).
 
 For NICo with StratumSIM only, read [StratumSIM-only workspaces](references/stratumsim.md)
 and use `--stratumsim-only`. That mode uses separate templates and emits two
