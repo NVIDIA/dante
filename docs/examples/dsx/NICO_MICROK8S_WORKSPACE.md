@@ -3,7 +3,12 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# NICo MicroK8s workspace
+# NICo component workspace
+
+For full-stack deployment, full or warm teardown, redeployment and resume, use
+the [DSX workflow guide](DSX_WORKSPACE.md) and its DSX prompts and workflow names.
+This guide documents the existing NICo component profile; its historical
+filenames and workflow names remain valid for that profile and saved runs.
 
 The workspace runs DANTE on the operator's macOS or Linux workstation and uses
 DANTE's SSH client for NICo build, MicroK8s deployment, validation, diagnostics,

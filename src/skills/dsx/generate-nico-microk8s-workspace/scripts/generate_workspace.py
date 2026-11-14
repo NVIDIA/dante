@@ -1021,12 +1021,15 @@ def generate_workspace(
         env_path.chmod(0o600)
 
 
-def workspace_plugins():
+def workspace_plugins(names=None):
     """Load optional workflow families; removing a plugin leaves legacy generation usable."""
     import importlib
     import importlib.util
     plugins = []
-    for name in ("stratumsim",):
+    # The DSX entrypoint supplies its own families; legacy callers retain theirs.
+    if names is None:
+        names = ("stratumsim",)
+    for name in names:
         entrypoint = Path(__file__).resolve().parent / name / "__init__.py"
         if not entrypoint.is_file():
             continue
@@ -1037,7 +1040,7 @@ def workspace_plugins():
     return plugins
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(plugin_names=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
         "--output",
@@ -1098,7 +1101,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         plugin.register_arguments(parser)
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
@@ -1146,7 +1149,7 @@ def parse_args() -> argparse.Namespace:
         help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
     )
     args = parser.parse_args()
-    if args.bfb_kernel_version and (args.full_stack or args.stratumsim_only):
+    if args.bfb_kernel_version and (args.full_stack or getattr(args, "stratumsim_only", False)):
         parser.error("--bfb-kernel-version requires the physical NICo VM workspace")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
@@ -1163,7 +1166,7 @@ def parse_args() -> argparse.Namespace:
     if not 1 <= args.kubernetes_proxy_port <= 65535:
         parser.error("--kubernetes-proxy-port must be between 1 and 65535")
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         plugin.validate_arguments(parser, args, ports)
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
@@ -1172,8 +1175,8 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> None:
-    args = parse_args()
+def main(plugin_names=None) -> None:
+    args = parse_args(plugin_names)
     if args.full_stack:
         generate_full_stack_workspace(
             repo_root=args.dante_repo,
@@ -1188,7 +1191,7 @@ def main() -> None:
             chart_repository=args.chart_repository,
         )
         return
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         if plugin.generate_if_selected(args):
             return
     generate_workspace(

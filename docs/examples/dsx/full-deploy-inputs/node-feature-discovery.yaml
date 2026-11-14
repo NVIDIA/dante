@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Match NICo's PCI network-device labels on an otherwise vanilla single node.
+master:
+  affinity: {}
+gc:
+  affinity: {}
+worker:
+  enable: true
+  hostNetwork: true
+  tolerations:
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+  config:
+    sources:
+      pci:
+        deviceClassWhitelist: ["0200"]
+        deviceLabelFields: [class, vendor, device]

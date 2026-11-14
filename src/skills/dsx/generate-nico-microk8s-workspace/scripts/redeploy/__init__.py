@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Generate two canonical workspaces and their ordered redeployment plan."""
+import copy
+import json
+from pathlib import Path
+import tempfile
+
+
+def register_arguments(parser):
+    parser.add_argument("--dsx-redeploy", choices=("warm", "full"), help="Generate separate destroy and full-deploy workspaces with an explicit success gate between them")
+
+
+def validate_arguments(parser, args, ports):
+    if not args.dsx_redeploy:
+        return
+    if args.full_deploy or args.full_destroy or args.warm_destroy or args.dpf or args.full_stack or args.no_vm_lifecycle:
+        parser.error("--dsx-redeploy selects both phases; omit standalone profile flags")
+    if args.force:
+        parser.error("--dsx-redeploy creates a fresh plan; regenerate corrections in the selected phase workspace")
+    # Both phases operate on the selected deployment identity. In particular,
+    # warm retention must not accidentally apply to a different remote root.
+    expected = "/home/" + args.remote_user + "/nico/" + args.workspace_name
+    if args.full_destroy_root != expected:
+        parser.error("--dsx-redeploy requires the selected workspace identity to match --full-destroy-root")
+
+
+def generate_if_selected(args):
+    if not args.dsx_redeploy:
+        return False
+    from full_deploy import FILE as DEPLOY_FILE, generate_if_selected as deploy
+    from full_destroy import FILE as DESTROY_FILE, WARM_FILE, generate_if_selected as destroy
+    output = args.output.expanduser().resolve()
+    if output.exists() and any(output.iterdir()):
+        raise FileExistsError("redeployment requires a new local plan workspace; existing reports are never replaced")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    destroy_file = WARM_FILE if args.dsx_redeploy == "warm" else DESTROY_FILE
+    # Render both canonical graphs off to the side. An invalid deployment input
+    # cannot leave a usable destroy-only half of a requested redeployment plan.
+    with tempfile.TemporaryDirectory(prefix=".dsx-plan-", dir=output.parent) as tmp:
+        staged = Path(tmp)
+        first = copy.deepcopy(args)
+        first.full_destroy = args.dsx_redeploy == "full"
+        first.warm_destroy = args.dsx_redeploy == "warm"
+        first.dsx_redeploy = None
+        first.output = staged / "destroy"
+        first.final_output = output / "destroy"
+        destroy(first)
+        second = copy.deepcopy(args)
+        second.full_deploy = True
+        second.dsx_redeploy = None
+        second.output = staged / "deploy"
+        deploy(second)
+        plan = {
+            "schema_version": 1,
+            "operation": "dsx-redeploy",
+            "destroy_mode": args.dsx_redeploy,
+            "target": {"host": args.target_host, "user": args.remote_user, "remote_root": args.full_destroy_root},
+            "phases": [
+                {"id": "destroy", "workspace": "destroy", "config": destroy_file,
+                 "workflow": Path(destroy_file).stem},
+                {"id": "deploy", "workspace": "deploy", "config": DEPLOY_FILE,
+                 "workflow": Path(DEPLOY_FILE).stem, "requires_phase": "destroy",
+                 "requires_terminal_status": "completed", "requires_resource_checks": True},
+            ],
+        }
+        (staged / "dsx-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        (staged / "README.md").write_text(
+            "# DSX redeployment plan\n\n"
+            "Execute the separate destroy/ and deploy/ workflows in dsx-plan.json order. "
+            "The deployment phase requires a successful terminal destroy report and resource checks. "
+            "Use separate reports and runners; do not mix their task lists. "
+            "Resume the interrupted phase through its existing report instead of repeating completed phases.\n")
+        if output.exists():
+            output.rmdir()  # Only an empty destination was accepted above.
+        staged.rename(output)
+    return True
