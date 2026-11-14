@@ -1097,9 +1097,11 @@ else: sys.exit(99)
                 if scenario=="timeout": self.assertEqual(result.returncode,17)
 
     def test_deploy_requires_setup_before_reporting_vms_ready(self):
-        for outcome,enrolled in [(0,False),(17,False),(17,True)]:
-            with self.subTest(outcome=outcome,enrolled=enrolled):
-                working=self.runtime/(str(outcome)+str(enrolled))
+        for outcome,enrolled,prepared,prepare_outcome in [
+                (0,False,False,0), (17,False,False,0), (17,True,False,0),
+                (0,False,True,0), (0,False,False,23), (0,True,True,0)]:
+            with self.subTest(outcome=outcome,enrolled=enrolled,prepared=prepared,prepare_outcome=prepare_outcome):
+                working=self.runtime/f"{outcome}-{enrolled}-{prepared}-{prepare_outcome}"
                 runtime=working/"dpf/runtime"
                 source=runtime/"source"
                 adapter=source/"dante"
@@ -1108,7 +1110,14 @@ else: sys.exit(99)
                 for directory in [adapter,lab,example]:directory.mkdir(parents=True,exist_ok=True)
                 (runtime/".dante-owned").write_text(str(runtime)+"\n")
                 for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
+                preparation_marker=runtime/"stock-targets-prepared"
+                if prepared: preparation_marker.touch()
+                prepare_targets=source/"stock/examples/nico-local/rshim/prepare-targets.sh"
+                prepare_targets.parent.mkdir(parents=True)
+                prepare_calls=runtime/"prepare-targets.called"
+                prepare_targets.write_text(f'printf "%s\\n" "$*" > "{prepare_calls}"\nexit {prepare_outcome}\n')
                 vm=runtime/"vm"
+                vm_calls=runtime/"vm.called"
                 machines = [{'name': 'nico-local-dpf-tor', 'nics': [
                     {'network_name': network} for network in
                     [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,16) for suffix in ('','b')]
@@ -1119,7 +1128,7 @@ else: sys.exit(99)
                                  for suffix,port in [('', 'dpu'),('b','dpu-b')]],
                         'devices': [{'name': port, 'port': port, 'descriptor': {'ports': {port: {'network': True}}}}
                                     for port in ('dpu','dpu-b')]})
-                vm.write_text("#!/bin/sh\ncat >/dev/null\ncat <<'JSON'\n"+json.dumps({'machines':machines})+"\nJSON\n");vm.chmod(0o755)
+                vm.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{vm_calls}"\n'+"cat >/dev/null\ncat <<'JSON'\n"+json.dumps({'machines':machines})+"\nJSON\n");vm.chmod(0o755)
                 (example/'dpu').mkdir()
                 (example/'dpu/native-stack.jq').write_text((SNAPSHOT/'examples/nico-local-dpf/dpu/native-stack.jq').read_text().replace('range(1;17)', 'range(1;16)'))
                 (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport DANTE_DPF_RUNTIME="{runtime}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
@@ -1159,11 +1168,18 @@ else: sys.exit(99)
                 shutil.copyfile(SNAPSHOT/"dante/pxe-ready.sh",validation/"pxe-ready.sh")
                 (adapter/"pxe-ready.sh").write_text("stale readiness adapter\n")
                 (adapter/"wait-bfb.sh").write_text('exit 99\n')
-                result=subprocess.run(["bash","-s"],input=(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh").read_text(),env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
-                self.assertEqual(result.returncode,0 if enrolled else outcome,result.stderr)
+                environment={key:value for key,value in os.environ.items() if key!="DANTE_DPF_BFB_MODE"}
+                result=subprocess.run(["bash","-s"],input=(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh").read_text(),env={**environment,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
+                should_prepare=not enrolled and not prepared
+                expected=0 if enrolled else (prepare_outcome if should_prepare and prepare_outcome else outcome)
+                self.assertEqual(result.returncode,expected,result.stderr)
+                self.assertEqual(prepare_calls.exists(),should_prepare)
+                if should_prepare: self.assertEqual(prepare_calls.read_text(),"1 2 3\n")
+                self.assertEqual(preparation_marker.exists(),prepared or (should_prepare and prepare_outcome==0))
+                self.assertEqual(vm_calls.exists(),not enrolled)
                 self.assertEqual((adapter/"pxe-ready.sh").read_bytes(),(validation/"pxe-ready.sh").read_bytes())
-                self.assertEqual((runtime/"deployed").exists(),enrolled or outcome==0)
-                self.assertEqual((runtime/"verified").exists(),not enrolled and outcome==0)
+                self.assertEqual((runtime/"deployed").exists(),expected==0)
+                self.assertEqual((runtime/"verified").exists(),not enrolled and expected==0)
 
     def test_wait_does_not_repeat_setup_or_verify_after_failure(self):
         for scenario in ['ready', 'wait-failure', 'scrape-retry', 'scrape-stuck', 'permanent']:
