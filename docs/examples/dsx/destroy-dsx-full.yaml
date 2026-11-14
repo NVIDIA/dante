@@ -1,0 +1,226 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/username1/.kube/config
+
+ssh:
+  ip_address: nico-host-1
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  # Stop NICo callers before removing attached services. The final invocation
+  # removes DPF before its modeled VMs, then deletes the owned infrastructure.
+  destroy-nico:
+    run_when: healthy
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: true
+    vm_lifecycle: true
+    best_effort: false
+
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi
+
+    deregister-nico-machines:
+      source_path: @REMOTE_ROOT@/infra-controller-dante-lab
+      site_name: nico-workspace-1-lab
+      deregister_all: true
+
+    destroy-nico-vms:
+      dpf:
+        enabled: true
+      working_directory: @REMOTE_ROOT@/vm
+      kubeconfig_path: /home/username1/.kube/config
+      kubectl_path: /snap/microk8s/current/kubectl
+      cleanup_expected_machines: false
+
+    destroy-nico-site-agent:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-flow:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-rest:
+      confirm: true
+      source_path: @REMOTE_ROOT@/infra-controller-dante-lab
+      wait_timeout_seconds: 300
+
+    destroy-nico-core:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-prerequisites:
+      confirm: true
+      source_path: @REMOTE_ROOT@/infra-controller-dante-lab
+
+    destroy-nico-lab:
+      skip: false
+      confirm: true
+      clean_nico: false
+      source_path: @REMOTE_ROOT@/infra-controller
+      lab_source_path: @REMOTE_ROOT@/infra-controller-dante-lab
+      remove_source: true
+      remove_images: true
+      image_repository_prefix: nico-host-1:5000/nico
+      remove_build_cache: true
+      build_cache_builder: "@BUILD_CACHE_BUILDER@"
+      build_cache_filter: description~=nico|infra-controller
+      uninstall_k3s: false
+      remove_registry: false
+
+    destroy-nico-microk8s:
+      confirm: true
+      reset: true
+      remove_snap: true
+
+    destroy-nico-registry:
+      confirm: true
+      name: nico-registry
+      data_volume: nico-registry-data
+      remove_data_volume: true
+
+    uninstall-nico-vm-prereqs:
+      working_directory: @REMOTE_ROOT@/vm
+      runtime_user_id: 0
+      # Delete cached disks only after the owned VM stack was removed successfully.
+      remove_vm_dir: true
+
+    analyze-nico-run:
+      title: DSX full destroy
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+
+  destroy-stratum-sim:
+    run_when: healthy
+    confirm: true
+    namespace: "@STRATUM_NAMESPACE@"
+    name: "@STRATUM_NAME@"
+    skip_if_microk8s_absent: true
+
+  destroy-rms:
+    run_when: healthy
+    namespace: "@RMS_NAMESPACE@"
+    release: "@RMS_RELEASE@"
+    # Keep the runtime caller check; phase applications must stop NICo first.
+    clients_detached: false
+    skip_if_microk8s_absent: true
+
+workflows:
+  destroy-dsx-full:
+    - name: destroy-nico
+      config:
+        phase: applications
+        analyze-nico-run:
+          skip: true
+    - destroy-stratum-sim
+    - destroy-rms
+    # Full deploy builds DPF services with a second dedicated builder. Remove
+    # only that explicitly selected cache here; runtime teardown remains last.
+    - name: destroy-nico
+      config:
+        phase: infrastructure
+        vm_lifecycle: false
+        dpf_lifecycle:
+          enabled: false
+        destroy-nico-prerequisites:
+          skip: true
+        destroy-nico-lab:
+          skip: @DPF_CACHE_SKIP@
+          clean_nico: false
+          source_path: ""
+          lab_source_path: ""
+          remove_source: false
+          remove_images: false
+          remove_build_cache: true
+          build_cache_builder: "@DPF_CACHE_BUILDER@"
+          build_cache_filter: ""
+          uninstall_k3s: false
+          remove_registry: false
+        destroy-nico-microk8s:
+          skip: true
+        destroy-nico-registry:
+          skip: true
+        uninstall-nico-vm-prereqs:
+          skip: true
+        analyze-nico-run:
+          skip: true
+    - name: destroy-nico
+      config:
+        phase: infrastructure
+
+tofu:
+  iac_directory: /iac

@@ -1,0 +1,81 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# DSX workflows
+
+Use the [generate-dsx-workspace skill](../../../src/skills/dsx/generate-dsx-workspace/SKILL.md)
+to build and deploy NICo, RMS, StratumSIM, DPF and the modeled vmctl stack,
+tear down that stack, or resume an existing run. The generator supplies the
+canonical task sequence and deployment configuration; do not assemble a task
+list or patch the generated YAML by hand.
+
+## Prompts and workflow names
+
+Replace `<remote-host>` with the target hostname or IP. Omit the suffix when
+the selected workspace already identifies the host. Requests use DSX terminology
+regardless of the host's hardware brand.
+
+| Prompt | Generator selection | Workflow |
+| --- | --- | --- |
+| Do a full DSX deploy workflow on `<remote-host>`. | `--full-dsx-deploy` | `deploy-dsx-full` |
+| Do a full DSX destroy workflow on `<remote-host>`. | `--full-dsx-destroy` | `destroy-dsx-full` |
+| Do a DSX warm destroy workflow on `<remote-host>`. | `--warm-dsx-destroy` | `destroy-dsx-warm` |
+| Do a DSX warm destroy and DSX full deploy on `<remote-host>`. | `--dsx-redeploy warm` | `destroy-dsx-warm`, then a separate `deploy-dsx-full` |
+| Do a DSX full destroy and DSX full deploy on `<remote-host>`. | `--dsx-redeploy full` | `destroy-dsx-full`, then a separate `deploy-dsx-full` |
+| Do a full DSX resume workflow on `<remote-host>`. | Engine checkpoints in the existing workspace | The existing interrupted workflow |
+
+Each standalone workflow's YAML filename matches its workflow name, for example
+`deploy-dsx-full.yaml`. Combined requests generate `dsx-plan.json` and separate
+destroy and deploy workspaces. Deployment starts only after teardown succeeds
+and its resource checks pass. Resume preserves the selected report's original
+filenames, task graph and completed work.
+
+## Generate and run
+
+The current full deployment profile requires ARM64 Linux, usable KVM/vhost-vsock
+and the documented host prerequisites. It configures MicroK8s and three modeled
+machines. Follow the [host bootstrap instructions](NICO_MICROK8S_WORKSPACE.md#prepare-a-new-ubuntu-2204-or-2404-target-host)
+and the [full deployment inputs and sequence](../../../src/skills/dsx/generate-dsx-workspace/references/full-deploy.md).
+The private inputs JSON records exact source revisions and verified target
+settings; the equipment YAML supplies the simulator dataset. Keep credentials
+outside those files.
+
+Run from the DANTE checkout with the actual target identity and existing SSH key:
+
+```bash
+python3 src/skills/dsx/generate-dsx-workspace/scripts/generate_workspace.py \
+  --dante-repo "$PWD" --output /tmp/dsx-full-deploy \
+  --workspace-name dsx-lab --target-host remote-host.example \
+  --remote-user operator --ssh-key-path "$HOME/.ssh/id_ed25519" \
+  --full-dsx-deploy \
+  --full-deploy-inputs /absolute/path/to/private-inputs.json \
+  --full-deploy-dataset /absolute/path/to/equipment.yaml
+```
+
+| Procedure | Parameters, sequence and execution guidance |
+| --- | --- |
+| Full deployment | [Build inputs, required tasks, staging and launch](../../../src/skills/dsx/generate-dsx-workspace/references/full-deploy.md) |
+| Full teardown | [Existing deployment identity, cleanup paths and builders](../../../src/skills/dsx/generate-dsx-workspace/references/full-destroy.md) |
+| Warm teardown | [Required identity and retained resources](../../../src/skills/dsx/generate-dsx-workspace/references/warm-destroy.md) |
+| Destroy followed by deployment | [Separate workspaces, plan parameters and success gate](../../../src/skills/dsx/generate-dsx-workspace/references/redeploy.md) |
+| Resume | [Run selection, partial-state checks and engine arguments](../../../src/skills/dsx/generate-dsx-workspace/references/full-resume.md) |
+
+Generation does not execute the workflow. Show the generated task list, stage
+the generated DPF inputs, validate a separate dry-run copy, and launch using the
+generated README. It includes target-specific mounts and Visualizer settings.
+Keep `global.block_on_exit: always`, enable the Visualizer, and publish its
+configured port on host loopback. Verify terminal task reports and resource
+readiness before reporting completion.
+
+## Existing component workspaces
+
+The [NICo component guide](NICO_MICROK8S_WORKSPACE.md) and
+[NICo/DPF component guide](NICO_DPF_WORKSPACE.md) document existing component
+profiles and their saved workflow names. Use them for those profiles and
+historical runs; use the DSX skill for full-stack requests.
+
+Workflow naming does not change backend configuration: nested stage keys such
+as `deploy-nico-microk8s` and `destroy-nico-microk8s`, and existing kubeconfig
+paths, retain their runtime-defined names.

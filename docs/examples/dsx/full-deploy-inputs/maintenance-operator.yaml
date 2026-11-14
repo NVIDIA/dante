@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Use upstream NICo DPF settings without requiring kubeadm node-role labels.
+operatorConfig:
+  deploy: true
+  maxParallelOperations: 60%
+operator:
+  affinity: {}

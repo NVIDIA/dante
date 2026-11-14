@@ -64,8 +64,14 @@ use the guide's rendered bootstrap with `--prepare-existing`; preserve keys,
 state and private Terraform source copies. DANTE installs its exact QEMU,
 Packer, firmware and VM runtime; avoid competing installations.
 
-Use the existing `generate-nico-microk8s-workspace` skill when generating
-workflows. Its source templates and generator live beside this skill in the
+For full DSX deploy, destroy, redeploy or resume requests on an EC2 host, use
+[generate-dsx-workspace](../generate-dsx-workspace/SKILL.md) and the same
+host-neutral DSX prompts used for other remote targets. Verify the full
+profile's requirements before selecting it.
+
+For the NICo/DPF component tests described here, use the compatibility
+[component workspace skill](../generate-nico-microk8s-workspace/SKILL.md).
+Its source templates and generator live beside this skill in the
 repository; read its `SKILL.md` when applying it. Generate with `--dpf
 --dpf-host-arch arm64 --machines 3` and compatible immutable NICo and DANTE
 revisions. Preserve the baseline three YAMLs and prepare an execution copy.

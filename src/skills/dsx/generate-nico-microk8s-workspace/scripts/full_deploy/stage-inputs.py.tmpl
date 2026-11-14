@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Stage only generated DPF configuration; never provision or deploy anything."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+import os
+
+payload = json.loads(@PAYLOAD_JSON@)
+root = Path(payload["remote_root"])
+directory = root / "config/dpf"
+owner = directory / ".dante-full-deploy-inputs"
+for path in [directory, *directory.parents]:
+    if path.is_symlink():
+        raise ValueError("refusing a symlink in the configuration staging path")
+if owner.exists() and owner.read_text() != str(root):
+    raise ValueError("configuration staging ownership mismatch")
+files = {}
+for name, item in payload["files"].items():
+    if Path(name).name != name or not name.endswith(".yaml"):
+        raise ValueError("invalid generated configuration filename")
+    content = base64.b64decode(item["base64"], validate=True)
+    if hashlib.sha256(content).hexdigest() != item["sha256"]:
+        raise ValueError("generated configuration checksum mismatch")
+    path = directory / name
+    if path.is_symlink() or (path.exists() and not owner.exists() and path.read_bytes() != content):
+        raise ValueError("refusing to replace unowned configuration")
+    files[name] = content
+# Finish checksum and ownership checks before creating or replacing any file.
+os.umask(0o077)
+directory.mkdir(parents=True, exist_ok=True)
+for name, content in files.items():
+    (directory / name).write_bytes(content)
+owner.write_text(str(root))
+print("Prepared " + str(len(files)) + " verified DPF configuration files in " + str(directory))

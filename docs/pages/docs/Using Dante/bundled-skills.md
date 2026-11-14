@@ -12,10 +12,10 @@ modeled NICo/DPF tests. Follow the
 [EC2 test environment guide](ec2-test-environment.md) for cloud lifecycle and
 workload preparation.
 
-The DSX collection also includes
-`generate-nico-microk8s-workspace`, which creates the three canonical
-NICo/MicroK8s workflow files and keeps runtime artifacts under each
-`reports/<run-id>/` directory. It also copies the complete workspace README.
+The DSX collection includes `generate-dsx-workspace` for full deployment,
+full or warm teardown, separate destroy/deploy plans and checkpoint resume.
+It keeps runtime artifacts under each `reports/<run-id>/` directory and
+generates a workspace README with the selected workflow's launch instructions.
 The generated YAML owns stable runtime settings such as execution mode,
 Visualizer enablement/bind/port, and `block_on_exit`; Docker commands retain
 only container concerns such as mounts, credential files, host port
@@ -53,56 +53,38 @@ Container images set `DANTE_SKILLS_DIR=/dante/src/skills`. Local builds resolve 
 
 Every skill directory must include `SKILL.md`. Optional agent metadata can live at `agents/openai.yaml`. Validation checks require `name` and `description` frontmatter, parse optional `agents/openai.yaml`, reject duplicate skill names, and guard against stale MIG examples such as `gpu.Mig` or using `+gfx` in Kubernetes workload resource request names.
 
-## NICo MicroK8s Workspace
+## DSX Workspaces
 
-Use `/generate-nico-microk8s-workspace` to create or normalize a NICo
-workspace. It generates only:
+Use `/generate-dsx-workspace` for the full NICo, RMS, StratumSIM, DPF and
+modeled vmctl stack. Follow the [DSX workflow guide](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/DSX_WORKSPACE.md)
+for verified inputs, target requirements, generation and execution.
 
-```text
-dante-deploy-nico-microk8s.yaml
-dante-destroy-nico-microk8s.yaml
-dante-nico-microk8s.yaml
-```
+| Prompt | Workflow |
+| --- | --- |
+| Do a full DSX deploy workflow on `<remote-host>`. | `deploy-dsx-full` in `deploy-dsx-full.yaml` |
+| Do a full DSX destroy workflow on `<remote-host>`. | `destroy-dsx-full` in `destroy-dsx-full.yaml` |
+| Do a DSX warm destroy workflow on `<remote-host>`. | `destroy-dsx-warm` in `destroy-dsx-warm.yaml` |
+| Do a DSX warm destroy and DSX full deploy on `<remote-host>`. | Separate warm-destroy and full-deploy workflows |
+| Do a DSX full destroy and DSX full deploy on `<remote-host>`. | Separate full-destroy and full-deploy workflows |
+| Do a full DSX resume workflow on `<remote-host>`. | Resume the existing interrupted workflow |
 
-The bundled `scripts/generate_workspace.py` requires a logical workspace name,
-such as `nico-workspace-1` or `nico-workspace-2`. It renders Docker container names as
-`dante-local-run-<workspace-name>` and keeps a selected Visualizer port aligned
-across all three YAML files, Docker port publication, and README links. The
-default output is `$HOME/<workspace-name>`; `--output` accepts an
-explicit destination when needed.
+The target can be any host meeting the selected profile's requirements. The
+suffix is optional when the selected workspace already identifies it. The
+current full-deploy profile requires ARM64 Linux, MicroK8s and KVM/vhost-vsock.
+Show the generated task list before launching. A combined request generates
+`dsx-plan.json`; deploy starts only after the separate destroy succeeds and
+resource checks pass. Generation itself does not launch either workflow.
 
-Use `--dpf` to generate a NICo deployment with DPF and 13 VMs on existing single-node
-MicroK8s. The default `--no-dpf` keeps the normal NICo workflow. Both choices
-produce the same three filenames and workflow names, with a matching README.
+The generated README includes engine-owned recovery commands: `--resume`
+continues the latest compatible incomplete run, while
+`--resume-report <run-id> --resume-from <task>[#occurrence]` selects an exact
+boundary. Preserve the existing run's recorded names and graph when resuming.
 
-| Generator option | Default | Description |
-| --- | --- | --- |
-| `--dpf` / `--no-dpf` | `--no-dpf` | Enable the modeled DPF deployment. |
-| `--dpf-host-arch` | `arm64` | Target architecture: `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF preparation builds the modeled ARM firmware. |
-
-For example, add `--dpf --dpf-host-arch arm64` to the generator command.
-DPF uses exactly three managed hosts. It requires the VM lifecycle and retains
-MicroK8s, the registry, images, source checkouts, and VM runtime during cleanup.
-Clean up with the existing
-workspace before regenerating it for the other profile.
-
-The generated README includes engine-owned workflow recovery commands:
-`--resume` continues the latest compatible incomplete run, while
-`--resume-report <run-id> --resume-from <task>[#occurrence]` selects and rewinds
-an exact boundary. The generator does not add resume configuration to the YAML;
-individual NICo tasks remain responsible for idempotency when rerun.
-
-The deploy and combined workflows export the Lens kubeconfig to
-`reports/<run-id>/kubeconfig/nico-microk8s.yaml`. Logs, diagnostics,
-and analysis stay under the same run directory. The normal NICo workflows
-explicitly build and registry-check the fixed-`linux/amd64` Machine-a-Tron
-image, deploy a ten-instance `nico-mat` simulator fleet, and include that
-namespace in diagnostics and validation. They disable the redundant root
-`dante-actions.jsonl` directly in DANTE configuration.
-
-Run IDs use only
-`YYYY-MM-DD_HH-MM-SS-<16 lowercase ASCII letters or digits>`; the skill never
-adds stage or hardware prefixes.
+The [NICo component guide](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
+and [NICo/DPF component guide](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/NICO_DPF_WORKSPACE.md)
+retain the existing component profiles for compatibility. Their saved names
+and backend-specific configuration keys are unchanged; full-stack requests
+use the DSX skill.
 
 When updating skills, compare the guidance with the current Dante tasks they reference, especially:
 

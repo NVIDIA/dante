@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Matches Kamaji 1.2.0's etcd chart names and generated TLS secrets. The pinned
+# DPF Kamaji handler explicitly selects the DataStore named default.
+apiVersion: kamaji.clastix.io/v1alpha1
+kind: DataStore
+metadata:
+  name: default
+spec:
+  driver: etcd
+  endpoints:
+    - kamaji-etcd-0.kamaji-etcd.dpf-operator-system.svc.cluster.local:2379
+  tlsConfig:
+    certificateAuthority:
+      certificate:
+        secretReference: {keyPath: ca.crt, name: kamaji-etcd-certs, namespace: dpf-operator-system}
+      privateKey:
+        secretReference: {keyPath: ca.key, name: kamaji-etcd-certs, namespace: dpf-operator-system}
+    clientCertificate:
+      certificate:
+        secretReference: {keyPath: tls.crt, name: kamaji-etcd-root-client-certs, namespace: dpf-operator-system}
+      privateKey:
+        secretReference: {keyPath: tls.key, name: kamaji-etcd-root-client-certs, namespace: dpf-operator-system}
