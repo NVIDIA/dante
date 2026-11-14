@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# NICo's pinned DPF values, with scheduling unconstrained for a single-node
+# MicroK8s host that does not carry kubeadm control-plane labels.
+applicationSet:
+  replicas: 0
+dex:
+  enabled: false
+notifications:
+  enabled: false
+global:
+  podLabels:
+    ovn.dpu.nvidia.com/skip-injection: ""
+  affinity:
+    nodeAffinity:
+      type: none
+redis:
+  image:
+    repository: mirror.gcr.io/redis
+configs:
+  params:
+    application.namespaces: dpf-operator-system

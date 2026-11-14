@@ -23,7 +23,7 @@ live observability, and run reports to NICo's unified REST, workflow, Core, and
 site-control services; their host-cluster dependencies; DPF-based BlueField DPU
 operations; and the managed compute, DPU, and fabric infrastructure.
 
-[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
+[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/DSX_WORKSPACE.md)
 
 The [DSX Codex plugin](src/dsx/dsx-codex-plugin/README.md) adds NICo inspection,
 readiness diagnostics, reusable connections, guided onboarding, and public-source
@@ -109,11 +109,13 @@ docker run --rm dante-local-run --help
 ```
 
 Workflows use a workspace directory containing a DANTE YAML configuration and
-any environment file required by that workflow. For example, run the complete
-NICo deployment workflow for a generated NICo workspace with:
+any environment file required by that workflow. Use the
+[DSX workspace generator](docs/examples/dsx/DSX_WORKSPACE.md) for requests such
+as "Do a full DSX deploy workflow on <remote-host>". For a generated full DSX
+workspace, the deployment command uses:
 
 ```bash
-WORKSPACE="$HOME/nico-workspace-1"
+WORKSPACE="$HOME/dsx-lab"
 
 docker run --rm -it \
   --name dante-local-run \
@@ -123,8 +125,8 @@ docker run --rm -it \
   dante-local-run:latest \
   execute \
   --workspace /workspace \
-  --config dante-deploy-nico-microk8s.yaml \
-  --workflow deploy-nico-microk8s
+  --config deploy-dsx-full.yaml \
+  --workflow deploy-dsx-full
 ```
 
 Open <http://127.0.0.1:8888> to follow tasks while the workflow runs and to
@@ -135,14 +137,16 @@ automatically. Visualizer enablement, bind address, and port are also defined in
 the YAML; Docker only publishes that configured container port to the host.
 
 The workspace must contain the named configuration and a `.env` file with the
-credentials required by the target. Continue with the
+credentials required by the target. Follow its generated README to stage DPF
+inputs and include any selected external SSH-key mounts in the launch command.
+Continue with the
 [workflow reference](docs/pages/docs/Using%20Dante/workflow-reference.md) or
 choose one of the supported deployment guides:
 
 <details>
 <summary>Deployment guides</summary>
 
-1. [DSX NICo Deployment Guide](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
+1. [DSX Deployment Guide](docs/examples/dsx/DSX_WORKSPACE.md)
 2. [NemoClaw Deployment Guide](docs/pages/docs/Tasks/deploy-nemoclaw.md)
 3. [OVS Deployment Guide](docs/pages/docs/Dante%20by%20Example/validate-nvcf-cluster.md)
 
@@ -243,3 +247,7 @@ are not licensed under Apache-2.0. The Apache License does not grant trademark
 or branding rights. See [Branding and trademarks](BRANDING.md) and the
 [NVIDIA branding asset notice](LICENSES/LicenseRef-NVIDIA-Branding.txt) for
 details.
+
+## External materials
+
+NOTICE AND DISCLAIMER: This software automatically retrieves, accesses or interacts with external materials. Those retrieved materials are not distributed with this software and are governed solely by separate terms, conditions and licenses. You are solely responsible for finding, reviewing and complying with all applicable terms, conditions, and licenses, and for verifying the security, integrity and suitability of any retrieved materials for your specific use case. This software is provided "AS IS", without warranty of any kind. The author makes no representations or warranties regarding any retrieved materials, and assumes no liability for any losses, damages, liabilities or legal consequences from your use or inability to use this software or any retrieved materials. Use this software and the retrieved materials at your own risk.

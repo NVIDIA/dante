@@ -1,0 +1,82 @@
+---
+name: generate-dsx-workspace
+description: Generate and operate host-neutral DSX full deploy, full or warm destroy, warm/full destroy followed by full deploy, and checkpoint resume workflows for NICo, RMS, StratumSIM, DPF and the modeled VM stack.
+---
+
+# Generate DSX Workspaces
+
+Use this skill for full DSX lifecycle requests. The component scope is NICo,
+RMS, StratumSIM, DPF and the modeled vmctl stack. Use the canonical generator
+and profiles; do not reconstruct task graphs or manually patch generated YAML.
+
+## Request routing
+
+The `on <remote-host>` suffix accepts a hostname/IP and is optional when the
+selected workspace identifies the target. An explicit target takes precedence;
+ask for the host only when it is unavailable. Discover and verify that host's
+SSH identity, build paths, API address and node name instead of reusing another
+host's values. The current full-deploy profile requires ARM64 Linux, MicroK8s,
+KVM/vhost-vsock and the documented operator-owned host prerequisites.
+
+| Request | Generator / execution route |
+| --- | --- |
+| "Do a DSX full deploy" or "Do a full DSX deploy workflow" | `--full-dsx-deploy`; [full deployment](references/full-deploy.md). |
+| "Do a DSX full destroy" or "Do a full DSX destroy workflow" | `--full-dsx-destroy`; [full teardown](references/full-destroy.md). |
+| "Do a DSX warm destroy" | `--warm-dsx-destroy`; [warm teardown](references/warm-destroy.md). |
+| "Do a DSX warm destroy and DSX full deploy" | `--dsx-redeploy warm`; [separate sequential workflows](references/redeploy.md). |
+| "Do a DSX full destroy and DSX full deploy" | `--dsx-redeploy full`; [separate sequential workflows](references/redeploy.md). |
+| "Do a DSX resume" or "Do a full DSX resume workflow" | [Resume](references/full-resume.md) the existing selected run or interrupted plan phase using engine checkpoints. |
+
+Generation alone does not launch a workflow. A request to deploy, destroy or
+resume authorizes the named operation. For a combined request, show both task
+lists and execute destroy first; start a brand-new full-deploy workflow only
+after its terminal success and resource checks. Preserve separate configs,
+reports and runners. Stop on failure. Resume the incomplete phase rather than
+repeating a successful destroy or starting duplicate runners.
+
+Use the existing deployment identity for teardown and retained-input redeploys.
+Reuse verified pinned inputs/dataset from its selected workspace, ask only for
+missing required information, preserve the selected checkout and local changes,
+and do not create a branch solely to generate workspaces. No quoted example
+prompt authorizes a live action.
+
+## Canonical interface
+
+Entrypoint: `scripts/generate_workspace.py` from this skill directory.
+
+| Generated file | Workflow |
+| --- | --- |
+| `deploy-dsx-full.yaml` | `deploy-dsx-full` |
+| `destroy-dsx-full.yaml` | `destroy-dsx-full` |
+| `destroy-dsx-warm.yaml` | `destroy-dsx-warm` |
+| `dsx-plan.json` | Ordered references to separate destroy/deploy workspaces; not a mixed task graph. |
+
+Templates live in `docs/examples/dsx/`, with DPF configuration under
+`full-deploy-inputs/`. Correct those canonical inputs, regenerate and stage them
+when needed. Keep existing report filenames/graphs intact for checkpoint
+recovery; the new public names do not rename historical workspaces.
+
+Use DSX terminology for workflow names, prompts and public guide links; the
+[DSX workflow guide](../../../../docs/examples/dsx/DSX_WORKSPACE.md) is the
+documentation entrypoint. Backend stage configuration keys, including
+`deploy-nico-microk8s` and `destroy-nico-microk8s`, retain their runtime-defined
+names. Do not rename stage keys, kubeconfig paths or the shared renderer to
+change workflow terminology.
+
+## Runtime and evidence
+
+Keep `global.block_on_exit: always`, Visualizer enabled and bound to `0.0.0.0`
+inside workflow containers, and publish its YAML port on host `127.0.0.1`.
+Mount the external SSH key read-only; protect credential environment files and
+never put tokens/passwords in input manifests. Do not override block-on-exit
+through the environment when YAML defines it.
+
+Validate a separate copy with `global.exec_mode: dry-run`, the same Visualizer
+and block settings, and an absolute `tofu.iac_directory` for the selected
+checkout. Run the generator tests for profile changes. A successful dry-run or
+running cursor is not lifecycle completion: require terminal task reports and
+direct checks. Preserve failure evidence and strict enrollment/readiness gates;
+do not add unrelated runtime fixes or automatically replay uncertain enrollment.
+
+When consuming a named NGC bundle, follow the repository's use-ngc-bundle skill
+first and preserve its exact manifest references and compatible source inputs.

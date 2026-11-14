@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Install the controller/webhook before its DataStore to avoid a fresh-cluster
+# bootstrap cycle. deploy-dpf applies datastore.yaml after Helm readiness.
+defaultDatastoreName: ""
+replicaCount: 1
+resources: null
+affinity: {}
+image:
+  repository: ghcr.io/nvidia/kamaji
+  tag: v1.34.0-25.9.3
+kamaji-etcd:
+  fullnameOverride: kamaji-etcd
+  replicas: 1
+  affinity: {}
+  jobs:
+    affinity: {}
+  persistentVolumeClaim:
+    storageClassName: local-path-persistent
+  datastore:
+    enabled: false
