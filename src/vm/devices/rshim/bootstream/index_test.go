@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,26 @@ func TestIndexRejectsTruncationAndResourceLimits(t *testing.T) {
 		if _, err := Index(t.Context(), bytes.NewReader(data), int64(len(data)), limit); !errors.Is(err, ErrLimit) {
 			t.Fatalf("limit=%+v error=%v", limit, err)
 		}
+	}
+	// An empty stream is missing data, not an overrun.
+	for _, index := range []func(int64) error{
+		func(size int64) error {
+			_, err := Index(t.Context(), bytes.NewReader(nil), size, Limits{1024, 4})
+			return err
+		},
+		func(size int64) error {
+			_, _, err := IndexBoot(t.Context(), bytes.NewReader(nil), size, Limits{1024, 4})
+			return err
+		},
+	} {
+		for _, size := range []int64{0, -1} {
+			if err := index(size); !errors.Is(err, ErrFormat) || errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "stream is empty") {
+				t.Fatalf("size %d: %v", size, err)
+			}
+		}
+	}
+	if _, err := Index(t.Context(), bytes.NewReader(data), int64(len(data)), Limits{int64(len(data)) - 1, 4}); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "outside the allowed range") {
+		t.Fatalf("overrun: %v", err)
 	}
 	data[0] = 0
 	_, err := Index(t.Context(), bytes.NewReader(data), int64(len(data)), Limits{1024, 4})
