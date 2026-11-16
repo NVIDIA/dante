@@ -20,7 +20,7 @@ class DPFWorkspaceTests(unittest.TestCase):
         generator.generate_workspace(repo_root=REPO,output=output,workspace_name="dpf-test",
             visualizer_port=8889,openapi_port=8092,kubernetes_proxy_port=18002,
             target_host="spark3",remote_user="dt-admin",repository="https://example.invalid/nico.git",
-            revision="a"*40,git_sha="a"*40,force=options.get("force",False),
+            revision=options.get("revision", "a"*40),git_sha="a"*40,force=options.get("force",False),
             ssh_key_path=options.get("ssh_key_path"))
     def test_generated_deployments_prepare_vm_artifacts_on_the_target(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -45,6 +45,16 @@ class DPFWorkspaceTests(unittest.TestCase):
                     self.assertEqual(images["registry"], settings["prepare-nico-dpf"]["dpf"]["registry"])
                     self.assertEqual(images["image_tag"], "a"*40)
                     self.assertEqual(images["architecture"], "arm64")
+    def test_branch_checkout_uses_resolved_commit_for_service_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "workspace"
+            self.generate(output, revision="main")
+            for name in ("dante-deploy-nico-microk8s.yaml", "dante-nico-microk8s.yaml"):
+                settings = yaml.safe_load((output / name).read_text())["tasks"]["deploy-nico"]
+                self.assertEqual(settings["checkout-nico-source"]["revision"], "main")
+                self.assertEqual(settings["build-nico-images"]["source_revision"], "a" * 40)
+                self.assertEqual(settings["build-nico-images"]["tag"], "a" * 40)
+
     def test_docker_commands_mount_an_external_ssh_key_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

@@ -45,15 +45,15 @@ YAML
 
 # Byte-for-byte snapshots make the complete graph and its cleanup policies
 # reviewable. All preparation inputs are synthetic and independent of a cluster.
-for variant in canonical no-vm-lifecycle; do
+for variant in canonical self-target; do
     self_target=false
-    [[ "${variant}" != no-vm-lifecycle ]] || self_target=true
+    [[ "${variant}" != self-target ]] || self_target=true
     snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/${variant}/dante-nico-rms-stratumsim.yaml"
     generated="${scratch}/snapshot-${variant}"
     (
         cd "${ROOT}/src/dante"
         go run ./scripts/prepare_rms_stratumsim \
-            --base-config "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/${variant}/dante-nico-microk8s.yaml" \
+            --base-config "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/canonical/dante-nico-microk8s.yaml" \
             --template "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/addons.yaml" \
             --workspace "${generated}" --target-host nico-host.invalid --remote-user dante-ci \
             --self-target="${self_target}" --exec-mode standard --iac-directory /opt/dante/iac \
@@ -110,8 +110,8 @@ fi
 run_profile "${workspace}" deploy-nico-rms-stratumsim --teardown
 cmp "${scratch}/original.yaml" "${workspace}/dante-nico-rms-stratumsim.yaml"
 
-# A reused workspace cannot silently switch between the full VM graph and
-# the runner graph without VMs, even if a caller gives the same host/user.
+# A reused workspace keeps its original target identity, even if a caller
+# gives the same host/user with a different self-target mode.
 if run_profile "${workspace}" deploy-nico-rms-stratumsim --self-target >"${scratch}/mismatch.log" 2>&1; then
     fail "prepared workspace accepted a different self-target mode"
 fi

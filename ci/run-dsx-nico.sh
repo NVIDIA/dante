@@ -396,7 +396,7 @@ main() {
     if is_rms_stratumsim_workflow "${workflow}"; then
         snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/canonical"
         if [[ "${self_target}" == true ]]; then
-            snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/no-vm-lifecycle"
+            snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/self-target"
         fi
     fi
     assert_graph_matches_snapshot "${workspace_dir}" "${snapshot}"
