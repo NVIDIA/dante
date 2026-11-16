@@ -282,13 +282,13 @@ func TestPublicationExamplePinsMatchCatalogAndInventoryRunsOffline(t *testing.T)
 		t.Fatalf("offline inventory did not produce a planned catalog: %+v", result)
 	}
 	for _, image := range result.Images {
-		if image.Key == "nico-vm-bmc-mock" {
-			source := imagecatalog.DefaultSources()["nico-vm-bmc"]
+		if image.Key == "nico-dpf-bmc-mock" {
+			source := catalogtypes.Source{Repository: nico_vm.DefaultBMCSourceRepository, Revision: nico_vm.DefaultBMCSourceRevision}
 			inputs, err := nico_vm.BMCBuildInputDigest(source.Repository, source.Revision)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if image.Source != source || !strings.HasSuffix(image.Reference, ":"+source.Revision[:12]+"-inputs"+inputs) {
+			if image.Source != source || !strings.HasSuffix(image.Reference, ":nico-local-"+source.Revision[:12]+"-vm-inputs"+inputs) {
 				t.Fatalf("BMC cache tag and independent source are inconsistent: %+v", image)
 			}
 			return
@@ -516,8 +516,8 @@ func TestAllProfilesCoverPinnedConsumers(t *testing.T) {
 				"nico:956544eb66ab86b60df9452d9ec649a711f82304":                                                false,
 				"boot-artifacts-aarch64:956544eb66ab86b60df9452d9ec649a711f82304-kernel-6.8.0-1064-nvidia-64k": false,
 				"rms-api:5db9c6b3c380": false, "rms-api:9a8549cfb322": false,
-				"arm64-binaries:0.0.1":        false,
-				"arm64-binaries:956544eb66ab": false,
+				"nico-buildcontainer:b2a72e643609a8c188d06fb31ee2781c638d6bf8-arm64": false,
+				"nico-buildcontainer:956544eb66ab86b60df9452d9ec649a711f82304-arm64": false,
 			}
 			seen := map[string]bool{}
 			for _, image := range result.Images {

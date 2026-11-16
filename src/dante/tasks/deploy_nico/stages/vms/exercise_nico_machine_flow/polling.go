@@ -292,58 +292,6 @@ func machineHasAllocationHealthAlert(machine nico.MachineFlowMachine) bool {
 		strings.TrimSpace(current.Message) == "Machine has one or more health probe alerts that prevents allocation"
 }
 
-func (t stage) pollMachineValidation(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, machineID, validationID string) (nico.MachineValidationRun, error) {
-	for {
-		runs, operation, err := api.ListMachineValidationRuns(ctx, machineID)
-		if err != nil {
-			if nico.IsRetryableMachineFlowReadError(err) {
-				if recordTransition(result, "machine-validation-run", validationID, "ObservationRetry", err.Error()) {
-					appendOperations(result, operation)
-				}
-			} else {
-				appendOperations(result, operation)
-				return nico.MachineValidationRun{}, fmt.Errorf("observe Machine validation %s: %w", validationID, err)
-			}
-		} else {
-			run, found := validationRunByID(runs, validationID)
-			if !found {
-				recordTransition(result, "machine-validation-run", validationID, "WaitingForVisibility", "accepted run is not visible yet")
-			} else {
-				state := strings.TrimSpace(run.Status.State)
-				if state == "" {
-					state = "Unknown"
-				}
-				message := fmt.Sprintf("completed %d/%d", run.Status.Completed, run.Status.Total)
-				recordTransition(result, "machine-validation-run", validationID, state, message)
-				switch state {
-				case "Success":
-					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
-					operation.ExpectedTerminal, operation.ActualTerminal = []string{"Success"}, "Success"
-					appendOperations(result, operation)
-					return run, nil
-				case "Failed", "Skipped":
-					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
-					operation.Passed, operation.Message = false, message
-					appendOperations(result, operation)
-					return run, fmt.Errorf("machine validation %s reached %s: %s", validationID, state, message)
-				}
-			}
-		}
-		if err := waitForPoll(ctx, interval); err != nil {
-			return nico.MachineValidationRun{}, pollingTimeout("Machine validation "+validationID, result.Transitions, err)
-		}
-	}
-}
-
-func validationRunByID(runs []nico.MachineValidationRun, id string) (nico.MachineValidationRun, bool) {
-	for _, run := range runs {
-		if run.ValidationID == id {
-			return run, true
-		}
-	}
-	return nico.MachineValidationRun{}, false
-}
-
 func recordTransition(result *types.Result, resourceType, resourceID, state, message string) bool {
 	for index := len(result.Transitions) - 1; index >= 0; index-- {
 		previous := result.Transitions[index]
