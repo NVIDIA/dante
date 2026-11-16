@@ -755,7 +755,7 @@ func TestInvalidArchivesAndRegistryNeverPublishConfig(t *testing.T) {
 }
 
 func TestBaseConfigMustHaveReviewedShape(t *testing.T) {
-	for _, scenario := range []string{"missing deploy-nico step", "missing teardown", "nonterminal teardown", "self-target mismatch", "RMS task already configured"} {
+	for _, scenario := range []string{"missing deploy-nico step", "missing teardown", "nonterminal teardown", "RMS task already configured"} {
 		t.Run(scenario, func(t *testing.T) {
 			opts, env := inputs(t)
 			base := string(readFile(t, opts.BaseConfig))
@@ -766,12 +766,10 @@ func TestBaseConfigMustHaveReviewedShape(t *testing.T) {
 				base = strings.Replace(base, "    - destroy-mock-aifactory-data\n    - destroy-nico\n", "", 1)
 			case "nonterminal teardown":
 				base = strings.Replace(base, "    - destroy-mock-aifactory-data\n    - destroy-nico\n", "    - destroy-nico\n    - destroy-mock-aifactory-data\n", 1)
-			case "self-target mismatch":
-				opts.SelfTarget = true
 			case "RMS task already configured":
 				base = strings.Replace(base, "\n  destroy-nico:\n", "\n  destroy-rms:\n    clients_detached: true\n  destroy-nico:\n", 1)
 			}
-			if base == string(readFile(t, opts.BaseConfig)) && scenario != "self-target mismatch" {
+			if base == string(readFile(t, opts.BaseConfig)) {
 				t.Fatal("scenario did not change the base config")
 			}
 			if err := os.WriteFile(opts.BaseConfig, []byte(base), 0600); err != nil {

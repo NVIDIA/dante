@@ -140,6 +140,7 @@ tasks:
       port: 5000
       data_volume: nico-registry-data
     build-nico-images:
+      source_revision: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       image_registry:
         # Other components retain their original image names and the build tag.
         images:
