@@ -94,7 +94,7 @@ adding or reordering workflow steps:
 
 Non-NICo tasks such as `populate-mock-aifactory-data` and
 `destroy-mock-aifactory-data`, and the standalone RMS tasks `deploy-rms`
-and `destroy-rms`, and `deploy-dpf` in the DPF profile, remain separate workflow steps around the
+and `destroy-rms`, and `deploy-dpf` in the full-stack profile, remain separate workflow steps around the
 orchestrators. Named workflows that vary a stage for one run, such as the
 cached deploy or warm destroy, use a workflow step's `config:` override on the
 orchestrator instead of a different task list.
@@ -134,8 +134,11 @@ allowed, and each task remains responsible for idempotency when rerun.
 
 ## Generation procedure
 
-Choose the NICo profile before generation. The default `--no-dpf` copies the
-normal VM-backed templates described below. `--dpf` copies the DPF template,
+Choose the NICo profile before generation. A VM-backed workspace is always the
+DPF profile: the non-DPF modeled DPUs ran the NVUE DPU shim, which Dante no
+longer ships, so `--dpf` is the default and `--no-dpf` requires
+`--no-vm-lifecycle`. The normal templates described below remain the base of
+the VM-free (`--no-vm-lifecycle`) graph. `--dpf` copies the DPF template,
 whose orchestrators select `dpf_lifecycle`; follow
 [DPF workspaces](#dpf-workspaces) for its topology, prerequisites, and
 retention policy. Both profiles use the same three workflow filenames and
@@ -243,8 +246,6 @@ target host itself.
      --visualizer-port 8889 \
      --openapi-port 8092 \
      --kubernetes-proxy-port 18002 \
-     --machines 3 \
-     --force-inject 1 \
      --repository https://github.com/OWNER/infra-controller.git \
      --revision BRANCH_OR_COMMIT
    ```
@@ -280,13 +281,10 @@ target host itself.
    client accepts unencrypted private keys; it does not prompt for a key
    passphrase or use an SSH agent. When `--ssh-key-path` is omitted, preserve
    the canonical empty `ssh_key_path` and password-based flow.
-   `--machines M` sets `deploy-nico.deploy-nico-vms.machines`; that stage
-   creates `4M` guests and `M+2` networks. `--force-inject N` sets
-   `deploy-nico.deploy-nico-vms.force_inject` and must be in `0..M`; the first
-   `N` groups use direct DPU-agent registration and the
-   `exercise-nico-machine-flow` stage fully onboards groups `N+1..M`. The
-   generator also sets `deploy-nico.validate-nico.expected_machine_count` to
-   `M`. Defaults `M=3` and `N=1` intentionally cover both onboarding paths.
+   The generated VM lab is the DPF lab, which requires `--machines 3`.
+   The generator rejects a non-default `--force-inject` (default 1): direct DPU-agent
+   registration belonged to the removed non-DPF VM lab, which ran the NVUE DPU
+   shim that DANTE no longer ships.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -454,12 +452,16 @@ lack `images-machine-validation-arm`.
 
 The DPF workspace is derived from `dante-nico-dpf.yaml`, whose `deploy-nico` and
 `destroy-nico` blocks select `dpf_lifecycle.enabled: true` and carry each
-stage's own `dpf.enabled` settings. The generator places `deploy-dpf` before `deploy-nico` in the deploy file,
-`destroy-nico` in the destroy file, and all three in the combined file.
-NICo prerequisites preserve `NICO_SKIP_DPF: "true"`, because the standalone
-task owns DPF deployment. Prepare the operator values and cluster manifest
-paths declared by that task and the DPF prerequisite controllers before running.
-The generator changes only:
+stage's own `dpf.enabled` settings. The generator places `deploy-nico` in the deploy file,
+`destroy-nico` in the destroy file, and both in the combined file. The profile
+installs MicroK8s when absent (`install_if_missing: true`) and leaves
+`NICO_SKIP_DPF` unset, so NICo's prerequisite stage installs the DPF operator
+and its controllers on a fresh host. `deploy-nico` also enables
+`build-nico-vm-images` and `build-nico-vm-runtime`, which build the modeled VM
+artifacts on the target before `prepare-nico-dpf` binds to them; their
+working directory, registry, image tag, chart version, and Scout path must
+match `prepare-nico-dpf`'s. The standalone `deploy-dpf` task is not
+selected. The generator changes only:
 
 - `checkout-nico-source`, which the template skips, is replaced by the normal
   template's block so `--repository` and `--revision` take effect;
@@ -469,8 +471,9 @@ The generator changes only:
 - `analyze-nico-run` runs once, in whichever orchestrator runs last.
 
 The generator rejects a DPF template that does not select `dpf_lifecycle` and
-`vm_lifecycle`, enable DPF on its DPF stages, reuse MicroK8s
-(`install_if_missing: false`), wait for provisioning
+`vm_lifecycle`, enable DPF on its DPF stages, install MicroK8s when absent
+(`install_if_missing: true`), leave `NICO_SKIP_DPF` unset, omit `deploy-dpf`,
+wait for provisioning
 (`exercise-nico-machine-flow.register_only: false`), model three machines, or
 retain the host (`skip: true` on `destroy-nico-lab`, `destroy-nico-microk8s`,
 `destroy-nico-registry`, and `uninstall-nico-vm-prereqs`).
@@ -482,7 +485,7 @@ default. Do not append the normal workspace's full-host teardown or
 cached-deploy workflows.
 
 Generate the DPF README from `NICO_DPF_WORKSPACE.md`, including the common
-Ubuntu bootstrap section adjusted to require an existing MicroK8s cluster.
+Ubuntu bootstrap section.
 Document Helm OCI support, passwordless sudo, architecture selection, the
 MicroK8s pod CIDR, and cleanup before switching profiles. Preserve `.env` and
 `reports/` on forced regeneration. Validate all three named workflows in
@@ -588,12 +591,11 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Normal NICo workspaces select `vm_lifecycle: true` with
-  `deploy-nico-vms.machines: M` and `force_inject: N`, and no other optional
-  lifecycle; reduced workspaces select `vm_lifecycle: false` and carry no VM
-  stage configuration.
+- Normal (non-DPF) NICo workspaces deploy the control plane only: they select
+  `vm_lifecycle: false` and carry no VM stage configuration. The non-DPF VM lab
+  ran the NVUE DPU shim, which DANTE no longer ships.
 - DPF workspaces select `dpf_lifecycle.enabled: true` on both orchestrators,
-  reuse existing MicroK8s, model three machines with
+  install MicroK8s when it is absent, model three machines with
   `exercise-nico-machine-flow.register_only: false`, and skip the lab,
   MicroK8s, registry, and VM-prerequisite teardown stages.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a

@@ -50,7 +50,45 @@ func (c Client) BuildVMRuntime(req vmtypes.RuntimeBuildConfig) (vmtypes.RuntimeB
 	if err != nil {
 		return result, err
 	}
-	script := fmt.Sprintf(`set -euo pipefail
+	script := vmRuntimeBuildScript(req.WorkingDirectory, snapshot)
+	output, err := c.runWithEnv(script, env)
+	if err != nil {
+		return result, err
+	}
+	if err := c.requireRuntimeReceipt(result.ReceiptPath); err != nil {
+		return result, err
+	}
+	if env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] == "true" {
+		result.CacheImages, err = runtimeCacheReferences(output, env)
+		if err != nil {
+			return result, err
+		}
+	}
+	result.BundleReference, err = c.publishVMBundle(req.Bundle, req.WorkingDirectory, snapshot)
+	if err != nil {
+		return result, err
+	}
+	result.Complete = true
+	return result, nil
+}
+
+// requireRuntimeReceipt repeats the final check of the runtime build script,
+// so that a script that stopped early, for example after a nested command
+// consumed the streamed script on stdin, can never be reported as a completed
+// build.
+func (c Client) requireRuntimeReceipt(path string) error {
+	if _, err := c.run("test -s " + shellQuote(path)); err != nil {
+		return fmt.Errorf("runtime build did not write its receipt %s: %w", path, err)
+	}
+	return nil
+}
+
+// vmRuntimeBuildScript returns the script that packages the runtime
+// artifacts. DANTE streams it to bash on stdin, so every nested command reads
+// from /dev/null: a child that read stdin would consume the rest of the
+// script, and bash would then exit 0 without recording the receipt.
+func vmRuntimeBuildScript(workingDirectory, snapshot string) string {
+	return fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
 working=%s
 runtime="$working/dpf/runtime"
@@ -71,32 +109,17 @@ source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
 source "$DANTE_DPF_SOURCE/dante/pxe-cache.sh"
 : "${DANTE_DPF_PXE_BUILDER_CACHE_IMAGE:?published PXE builder is required}"
 builder_image=${NICO_LOCAL_PXE_BUILDER_IMAGE:-nico-local-pxe-builder:nico-local}
-dante_pull_cached_image "$DANTE_DPF_PXE_BUILDER_CACHE_IMAGE" "$(dante_dpf_native_platform)" "$builder_image" || { echo 'published PXE builder unavailable; no container build fallback' >&2; exit 1; }
+dante_pull_cached_image "$DANTE_DPF_PXE_BUILDER_CACHE_IMAGE" "$(dante_dpf_native_platform)" "$builder_image" </dev/null || { echo 'published PXE builder unavailable; no container build fallback' >&2; exit 1; }
 export DANTE_DPF_PREPARED_PXE_BUILDER="$builder_image"
-python3 "$snapshot/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml"
+python3 "$snapshot/dante/deployment_stack.py" "$example/vm.yaml" "$example/deploy-vm.yaml" </dev/null
 rm -f "$runtime/runtime-artifacts.json"
-bash "$snapshot/dante/build-runtime.sh"
-python3 "$snapshot/dante/runtime_artifacts.py" record "$runtime"
+bash "$snapshot/dante/build-runtime.sh" </dev/null
+python3 "$snapshot/dante/runtime_artifacts.py" record "$runtime" </dev/null
 if [[ -n ${DANTE_DPF_CNI_CACHE_IMAGE:-} ]]; then
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-ovs-cni %%s\n' "$DANTE_DPF_CNI_CACHE_IMAGE"
 fi
-`, shellQuote(req.WorkingDirectory), shellQuote(snapshot))
-	output, err := c.runWithEnv(script, env)
-	if err != nil {
-		return result, err
-	}
-	if env["DANTE_DPF_RUNTIME_CACHE_PUBLISH"] == "true" {
-		result.CacheImages, err = runtimeCacheReferences(output, env)
-		if err != nil {
-			return result, err
-		}
-	}
-	result.BundleReference, err = c.publishVMBundle(req.Bundle, req.WorkingDirectory, snapshot)
-	if err != nil {
-		return result, err
-	}
-	result.Complete = true
-	return result, nil
+test -s "$runtime/runtime-artifacts.json" || { echo 'runtime build finished without writing runtime-artifacts.json' >&2; exit 1; }
+`, shellQuote(workingDirectory), shellQuote(snapshot))
 }
 
 func vmRuntimeBuildEnvironment(req vmtypes.RuntimeBuildConfig) (map[string]string, error) {

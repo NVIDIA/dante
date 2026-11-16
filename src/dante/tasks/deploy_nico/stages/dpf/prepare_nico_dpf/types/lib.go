@@ -28,7 +28,7 @@ type DPFConfig struct {
 	BFBMode               string `yaml:"bfb_mode" default:"auto" helptext:"auto selects stock-rshim on ARM64 and repository on AMD64; published catalogs must match the selected mode"`
 	BridgePolicy          string `yaml:"bridge_policy" default:"reject" helptext:"Existing lab bridge policy: reject, or adopt-empty for unowned bridges with no ports or global addresses"`
 	ServiceImageTag       string `yaml:"service_image_tag" helptext:"DPF service container tag; defaults to image_tag; independent of the NICo/PXE base image revision"`
-	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
+	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`
 	ChartVersion          string `yaml:"chart_version" helptext:"Published DPF chart SemVer version; defaults to the DPF image build result"`

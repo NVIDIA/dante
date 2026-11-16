@@ -1,5 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Single-node MicroK8s (installed when absent), a dedicated NICo site, and a prepared NICo checkout.
+# Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
+# Workers + DPUs need 132 GiB, plus BMCs, ToR, the NICo control plane and build headroom.
+# Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
+# ARM64 modeled-DPF host: build native services; deploy-nico builds the VM artifacts.
+# On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
+# Replace the host, username, paths, and immutable image tag before running.
+# The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
+# registry, source checkouts, images, and the installed VM runtime.
 
 ngc:
   # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
@@ -10,6 +19,9 @@ global:
     repository: oci://nvcr.io/0494871591892252/devtech-core
   image_registry:
     repository: nvcr.io/0494871591892252/devtech-core
+    images:
+      nico-vm-bmc-mock:
+        tag: 25655bd50523
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
@@ -66,149 +78,69 @@ global:
     output_mode: file
     file:
       directory: engine/
-
 k8s:
   kubeconfig_path: /home/dante-ci/.kube/config
-
 ssh:
   ip_address: nico-host.invalid
-  user: ""
+  user: ''
   ssh_key_path: ""
-  password: ""
-
+  password: ''
 tasks:
-  # destroy-nico runs its teardown stages in a fixed internal order:
-  # destroy-nico-openapi, deregister-nico-machines, destroy-nico-vms,
-  # destroy-nico-site-agent, destroy-nico-flow, destroy-nico-rest,
-  # destroy-nico-core, destroy-nico-prerequisites, destroy-nico-lab,
-  # destroy-nico-microk8s, destroy-nico-registry, uninstall-nico-vm-prereqs,
-  # and finally analyze-nico-run. With best_effort a failed stage does not stop
-  # later stages.
+  # With dpf_lifecycle enabled, destroy-nico removes the DPF modeled VM stack
+  # after destroy-nico-prerequisites. Cleanup retains MicroK8s, the registry,
+  # source checkouts, images, and the installed VM runtime.
   destroy-nico:
     run_when: always
     cluster_backend: microk8s
     dpf_lifecycle:
-      enabled: false
+      enabled: true
     vm_lifecycle: true
     best_effort: true
-
-    destroy-nico-openapi:
-      confirm: true
-      container_name: dante-nico-openapi-dsx-nico
-
     deregister-nico-machines:
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       site_name: dsx-nico-lab
       deregister_all: true
-
-    destroy-nico-vms:
-      dpf:
-        enabled: false
-      working_directory: /home/dante-ci/nico/vm
-      kubeconfig_path: /home/dante-ci/.kube/config
-      kubectl_path: /snap/microk8s/current/kubectl
-      cleanup_expected_machines: false
-
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi-dsx-nico
     destroy-nico-site-agent:
       confirm: true
       wait_timeout_seconds: 300
-
     destroy-nico-flow:
       confirm: true
       wait_timeout_seconds: 300
-
     destroy-nico-rest:
       confirm: true
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       wait_timeout_seconds: 300
-
     destroy-nico-core:
       confirm: true
       wait_timeout_seconds: 300
-
     destroy-nico-prerequisites:
       confirm: true
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-
-    destroy-nico-lab:
-      skip: false
-      confirm: true
-      clean_nico: false
-      source_path: /home/dante-ci/nico/infra-controller-fork
-      lab_source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-      remove_source: true
-      remove_images: true
-      image_repository_prefix: nico-host.invalid:5000/nico
-      remove_build_cache: true
-      build_cache_builder: dante-nico-nico-host.invalid
-      build_cache_filter: description~=nico|infra-controller
-      uninstall_k3s: false
-      remove_registry: false
-
-    destroy-nico-microk8s:
-      confirm: true
-      reset: true
-      remove_snap: true
-
-    destroy-nico-registry:
-      confirm: true
-      name: nico-registry
-      data_volume: nico-registry-data
-      remove_data_volume: true
-
-    uninstall-nico-vm-prereqs:
+    destroy-nico-vms:
       working_directory: /home/dante-ci/nico/vm
-      runtime_user_id: 0
-
+      kubeconfig_path: /home/dante-ci/.kube/config
+      kubectl_path: /snap/microk8s/current/kubectl
+      cleanup_expected_machines: false
+      dpf:
+        enabled: true
+      remove_vm_dir: false
+    destroy-nico-lab:
+      skip: true
+    destroy-nico-microk8s:
+      skip: true
+    destroy-nico-registry:
+      skip: true
+    uninstall-nico-vm-prereqs:
+      skip: true
     analyze-nico-run:
-      title: NICo MicroK8s Destroy
+      title: NICo DPF on MicroK8s
       include_system_snapshot: true
       include_system_artifacts: true
       include_metrics: true
       registry_name: nico-registry
-
-  destroy-mock-aifactory-data:
-    run_when: always
-    confirm: true
-    require_all_databases: false
-    scenario: large-ai-factory
-    seed: 20260812
-    sites: 2
-    tenants: 12
-    racks_per_site: 8
-    compute_trays_per_rack: 18
-    switches_per_rack: 2
-    power_shelves_per_rack: 4
-    vpcs_per_tenant_per_site: 2
-    subnets_per_vpc: 4
-    machine_utilization_percent: 70
-    historical_tasks: 250
-    max_retries: 3
-    retry_duration: 15s
-
 workflows:
-  # destroy-mock-aifactory-data needs the NICo PostgreSQL databases, which
-  # destroy-nico removes, so it runs first.
   destroy-nico-microk8s:
-    - destroy-mock-aifactory-data
     - destroy-nico
-
-  # Remove deployed NICo workloads and both simulated-host environments while
-  # retaining the expensive host-side inputs needed by a repeat deployment
-  # (source checkouts, images, build cache, MicroK8s, registry, and the VM
-  # runtime). The clean-room destroy workflow above remains the recovery path.
-  destroy-nico-microk8s-warm:
-    - destroy-mock-aifactory-data
-    - name: destroy-nico
-      config:
-        destroy-nico-lab:
-          remove_source: false
-          remove_images: false
-          remove_build_cache: false
-        destroy-nico-microk8s:
-          reset: false
-          remove_snap: false
-        destroy-nico-registry:
-          skip: true
-        uninstall-nico-vm-prereqs:
-          skip: true

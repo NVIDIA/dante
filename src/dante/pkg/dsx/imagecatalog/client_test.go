@@ -211,7 +211,6 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 		"nico-dpf-pxe-builder":         "nico-local-pxe-builder:nico-local",
 		"nico-vm-bmc-mock":             "bmc-mock:25655bd50523-inputs" + bmcInput,
 		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-25655bd50523-vm-inputs" + bmcInput,
-		"nico-vm-hbn-shim":             "doca_hbn:0.0.1",
 		"rms":                          "rms-api:5db9c6b3c380",
 		"rms-test-runner":              "dante-local-run:0.0.1",
 	} {

@@ -32,32 +32,6 @@ type InstallResult struct {
 	Ready            bool
 }
 
-type DeployRequest struct {
-	ImageRegistry         cachetypes.Config
-	WorkingDirectory      string
-	InfraControllerPath   string
-	BMCSourceRepository   string
-	BMCSourceRevision     string
-	KubeconfigPath        string
-	KubectlPath           string
-	BMC                   BMCSourceConfig
-	BMCImage              string
-	DPUAgentImage         string
-	DHCPServerImage       string
-	PXEArtifactImage      string
-	PXEBuilderBaseImage   string
-	PXEArtifactBaseImage  string
-	CoreImage             string
-	RuntimeImage          string
-	Machines              int
-	ForceInject           int
-	DPUFactoryBMCPassword string
-	SudoPassword          string
-	// NestedVirtualization starts ARM64 managed hosts with the virtual EL2
-	// exposed (machine virt,virtualization=on) so their guests can run KVM.
-	NestedVirtualization bool
-}
-
 type DeployResult struct {
 	WorkingDirectory string
 	VMBinaryPath     string
@@ -72,17 +46,6 @@ type DeployResult struct {
 	ForceInjected    int
 	MultusAttached   bool
 	ManagedHosts     []ManagedHostTopology
-}
-
-// VerifyRequest checks the VM lab after any required direct Machine discovery
-// calls have completed.
-type VerifyRequest struct {
-	WorkingDirectory string
-	KubeconfigPath   string
-	KubectlPath      string
-	BMCImage         string
-	Machines         int
-	ForceInject      int
 }
 
 // ManagedHostTopology is the deterministic identity presented by one NICo VM
@@ -130,23 +93,6 @@ type DPUAgentObservation struct {
 	Name      string `yaml:"name" json:"name"`
 	MachineID string `yaml:"machine_id" json:"machine_id"`
 	Ready     bool   `yaml:"ready" json:"ready"`
-}
-
-// DPUDiscoveryRequest waits for selected DPU guests to obtain their NICo
-// Machine interface identities from PXE cloud-init data.
-type DPUDiscoveryRequest struct {
-	WorkingDirectory string
-	DPUNumbers       []int
-	TimeoutSeconds   int
-}
-
-// DPUDiscoveryObservation is the direct-discovery identity exposed by one DPU
-// before its agent has received a Machine certificate.
-type DPUDiscoveryObservation struct {
-	Number             int    `yaml:"number" json:"number"`
-	Name               string `yaml:"name" json:"name"`
-	MachineInterfaceID string `yaml:"machine_interface_id" json:"machine_interface_id"`
-	Ready              bool   `yaml:"ready" json:"ready"`
 }
 
 // HostBootObservation is one non-blocking observation of a host guest.

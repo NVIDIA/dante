@@ -7,10 +7,14 @@ import gzip
 import importlib.util
 import json
 from pathlib import Path
+import shlex
 import shutil
 import sys
 
 sys.dont_write_bytecode = True
+
+SYSROOT_REQUEUE_FAILURE = ('DANTE_SYSROOT_REQUEUE_INSTALL_FAILED: continuing the BFB install '
+                           'without the initramfs root-mount recovery unit')
 
 
 def load(path):
@@ -33,9 +37,45 @@ def boot_diagnostics(config):
     return enabled
 
 
+def installed_os_command(name, on_failure=None):
+    """Return a bf.cfg command that runs one adapter script in the installed OS.
+
+    By default a failure fails the install hook. With on_failure, the hook
+    writes that message to stderr and continues; use it for a script whose
+    result the installed OS can boot without.
+    """
+    script = Path(__file__).with_name(name).read_bytes()
+    payload = base64.b64encode(gzip.compress(script, mtime=0)).decode()
+    command = ("  printf '%s' " + payload + " | base64 -d | "
+               "chroot /mnt /bin/bash -o pipefail -c '/usr/bin/gzip -d | /bin/bash -e'")
+    if on_failure is None:
+        return command + " || return\n"
+    return command + " || echo " + shlex.quote(on_failure) + " >&2\n"
+
+
+def run_before_boot_configuration(flavor, command):
+    """Run command in the install hook just before it rebuilds the boot configuration."""
+    hooks = flavor['bfcfgParameters']
+    matched = 0
+    for index, hook in enumerate(hooks):
+        if '  chroot /mnt update-grub || return\n' in hook:
+            hooks[index] = replace_once(hook, '  chroot /mnt update-grub || return\n',
+                                        command + '  chroot /mnt update-grub || return\n')
+            matched += 1
+    if matched != 1:
+        raise ValueError('stock BFB install hook must rebuild exactly one boot configuration')
+
+
 def prepare_flavor(stock, diagnostics=False):
     profile = stock / 'examples/nico-local/rshim'
     flavor = load(profile / 'prepare-flavor.py').prepare(stock)
+    # A hard reset can leave the installed OS waiting forever in its
+    # initramfs; install-sysroot-requeue.sh adds the recovery unit. Install it
+    # in the vendor OS after extracting the BFB, and keep the published BFB and
+    # vendored example unchanged. The unit only recovers a rare hang, so a
+    # failure to install it is logged and the BFB install continues.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-sysroot-requeue.sh', on_failure=SYSROOT_REQUEUE_FAILURE))
     if not diagnostics:
         return flavor
     parameters = flavor['grub']['kernelParameters']
@@ -50,20 +90,7 @@ def prepare_flavor(stock, diagnostics=False):
         if parameter not in parameters:
             parameters.append(parameter)
     # Install tracing into the vendor OS initramfs after extracting the BFB.
-    # Keep the published BFB and vendored example unchanged.
-    script = Path(__file__).with_name('install-udev-capture.sh').read_bytes()
-    payload = base64.b64encode(gzip.compress(script, mtime=0)).decode()
-    command = ("  printf '%s' " + payload + " | base64 -d | "
-               "chroot /mnt /bin/bash -o pipefail -c '/usr/bin/gzip -d | /bin/bash -e' || return\n")
-    hooks = flavor['bfcfgParameters']
-    matched = 0
-    for index, hook in enumerate(hooks):
-        if '  chroot /mnt update-grub || return\n' in hook:
-            hooks[index] = replace_once(hook, '  chroot /mnt update-grub || return\n',
-                                        command + '  chroot /mnt update-grub || return\n')
-            matched += 1
-    if matched != 1:
-        raise ValueError('stock BFB install hook must rebuild exactly one boot configuration')
+    run_before_boot_configuration(flavor, installed_os_command('install-udev-capture.sh'))
     return flavor
 
 

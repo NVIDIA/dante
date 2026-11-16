@@ -24,9 +24,11 @@ for `self_target`. A Go preparer composes the existing NICo lifecycle with
 [`addons.yaml`](addons.yaml). Both complete configurations are checked against
 committed snapshots before execution.
 
-Both variants disable DPF in each selected NICo stage. The prerequisite stage
-keeps `NICO_SKIP_DPF: "true"` and `NICO_SKIP_RMS: "true"`; the dedicated
-`deploy-rms` task owns the single RMS deployment.
+The canonical variant uses the DPF profile: its prerequisite stage leaves
+`NICO_SKIP_DPF` unset, so NICo installs DPF. The no-VM variant disables DPF in
+each selected NICo stage and keeps `NICO_SKIP_DPF: "true"`. Both keep
+`NICO_SKIP_RMS: "true"`; the dedicated `deploy-rms` task owns the single RMS
+deployment.
 
 ## What one run does
 

@@ -216,9 +216,11 @@ workflow family. The remote-workstation instructions below remain valid.
 
 ## Generate the workspace
 
-The default `--no-dpf` generates the normal NICo workspace described here.
-To enable DPF, add `--dpf`.
-DPF uses the existing single-node MicroK8s cluster and generates its own README;
+A VM-backed workspace is generated from the DPF template: the non-DPF modeled
+DPUs ran the NVUE DPU shim, which Dante no longer ships. `--dpf` is therefore
+the default, and the normal NICo workspace described here is generated only
+with `--no-vm-lifecycle` (where `--no-dpf` is the default).
+DPF installs single-node MicroK8s when it is absent and generates its own README;
 see [DPF workspace details](NICO_DPF_WORKSPACE.md). Use `--dpf-host-arch amd64`
 for an x86 target; the DPF default is `arm64`.
 
@@ -663,21 +665,18 @@ Detached visualizer stdout/stderr, when used, must be redirected to
 `nico-visualizer.log` at workspace root.
 
 
-### Standalone DPF deployment
+### DPF installation
 
-The DPF profile runs `deploy-dpf` before `deploy-nico`, including in the
-combined deploy/destroy workflow. Normal non-DPF profiles are unchanged.
-`deploy-dpf` uses the existing MicroK8s kubeconfig and the pinned published
-DPF operator chart. Before deployment, install DPF's prerequisite controllers
-(cert-manager, Kamaji, Argo CD, maintenance-operator, and NFD) and prepare
-`/home/<remote-user>/nico/dpf/operator-values.yaml` and
-`/home/<remote-user>/nico/dpf/cluster.yaml` on the target. The latter contains
-the site's DPFOperatorConfig and DPUCluster resources. These are site inputs;
-the template does not infer network interfaces or cluster VIPs. The task's
-`releases` list can also install the prerequisite charts in order; see
-[deploy-dpf](../../pages/docs/Tasks/deploy-dpf.md).
+The DPF profile installs everything it needs on a fresh host. The
+`deploy-nico-microk8s` stage installs MicroK8s from the configured snap channel
+when it is absent (`install_if_missing: true`), and `deploy-nico-prerequisites`
+installs the DPF operator and its controllers, because the profile leaves
+`NICO_SKIP_DPF` unset. Simulation-specific DPU OS and RShim adaptations remain
+in the VM deployment layer.
 
-NICo prerequisites set `NICO_SKIP_DPF: "true"` to retain the standalone task's
-operator and cluster configuration. Simulation-specific DPU OS and RShim
-adaptations remain in the VM deployment layer. The full-stack templates also
-require MicroK8s and these DPF inputs before their first deployment task.
+To install DPF yourself instead, for example on an existing cluster that
+already runs DPF, add the standalone
+[deploy-dpf](../../pages/docs/Tasks/deploy-dpf.md) task before `deploy-nico`
+and set `NICO_SKIP_DPF: "true"` in the prerequisite stage's environment. The
+full-stack templates use that arrangement and require MicroK8s and the DPF
+inputs before their first deployment task.

@@ -19,7 +19,7 @@ type Config struct {
 	Platform             string            `yaml:"platform" default:"linux/arm64" helptext:"Build platform, linux/arm64 or linux/amd64"`
 	SinglePlatform       *bool             `yaml:"single_platform" default:"false" helptext:"Build native container leaves for the selected platform; bundle finalization joins and verifies both architectures"`
 	WorkDir              string            `yaml:"work_dir" default:"/var/tmp/dante-dsx-images" path:"true" helptext:"Dedicated build workspace on the Linux runner"`
-	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners and hardware support binaries"`
+	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners"`
 	Groups               []string          `yaml:"groups" helptext:"Image groups: launch-layer, exchange, nico, simulators, rms-tests, vm-support; empty selects all"`
 	Sources              map[string]Source `yaml:"sources" helptext:"Source overrides keyed by launch-layer, exchange, nico, nico-vm-bmc, stratum, rms, rms-tests, stratum-tests"`
 	StagingRegistry      string            `yaml:"staging_registry" default:"127.0.0.1:5000/dsx-build" helptext:"Builder-local registry used by upstream multi-platform build targets"`
