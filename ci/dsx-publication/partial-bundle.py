@@ -122,8 +122,8 @@ def reserve(core, expected, source, registry, selected, requested, output):
             for image in profile["images"]:
                 if image["group"] not in selected["image_groups"]:
                     core.validate_native_image(image, expected["repository"])
-        if not selected["build_vm_images"] and set(base.get("vm_profiles", {})) != {"amd64", "arm64"}:
-            raise ValueError("Base lacks both VM host architectures; select nico to rebuild or choose a schema3 base")
+        if not selected["build_vm_images"] and set(base.get("vm_profiles", {})) != {"arm64"}:
+            raise ValueError("Base lacks the stock-BFB ARM64 VM profile; select nico to rebuild or choose a schema3 base")
     result = dict(expected, composition=composition)
     core.write_json(Path(output).with_name("plan.json"), {"identity": result, "selection": selected})
     # Useful to reviewers and later jobs; finalization fetches the authoritative
@@ -410,8 +410,8 @@ def assemble(core, root, expected, registry, selected):
             result["vm_profile"] = {"nico_source_revision": report["nico_source_revision"],
                                     "runtime_image_registry": report["runtime_image_registry"]}
         provenance["vm-images"] = copy.deepcopy(current)
-    if expected["schema_version"] == 3 and set(result.get("vm_profiles", {})) != {"amd64", "arm64"}:
-        raise ValueError("Base lacks both VM host architectures; select nico to rebuild or choose a schema3 base")
+    if expected["schema_version"] == 3 and set(result.get("vm_profiles", {})) != {"arm64"}:
+        raise ValueError("Base lacks the stock-BFB ARM64 VM profile; select nico to rebuild or choose a schema3 base")
     base_profile = [p for p in result["profiles"] if profile_name(p) == "base"]
     revisions = ({profile["nico_source_revision"] for profile in result["vm_profiles"].values()}
                  if expected["schema_version"] == 3 else {result["vm_profile"]["nico_source_revision"]})

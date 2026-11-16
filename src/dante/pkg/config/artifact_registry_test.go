@@ -15,7 +15,7 @@ func TestArtifactPublicationInheritance(t *testing.T) {
     artifact_publish: true
 tasks:
   deploy-nico:
-    deploy-nico-vms:
+    build-nico-images:
       image_registry:
         artifact_publish: false
 `)
@@ -23,12 +23,12 @@ tasks:
 		t.Fatal(err)
 	}
 	parent := conf.Tasks.DeployNico.ImageRegistry.WithDefaults(conf.ImageRegistryDefaults())
-	legacy := conf.Tasks.DeployNico.DeployNicoVms.ImageRegistry.WithDefaults(parent)
+	build := conf.Tasks.DeployNico.BuildNicoImages.ImageRegistry.WithDefaults(parent)
 	dpf := conf.Tasks.DeployNico.PrepareNicoDpf.ImageRegistry.WithDefaults(parent)
 	if parent.ArtifactPublish == nil || !*parent.ArtifactPublish {
 		t.Fatal("parent lost workflow publication opt-in")
 	}
-	if legacy.ArtifactPublish == nil || *legacy.ArtifactPublish {
+	if build.ArtifactPublish == nil || *build.ArtifactPublish {
 		t.Fatal("explicit read-only override lost")
 	}
 	if dpf.ArtifactPublish == nil || !*dpf.ArtifactPublish {
@@ -54,7 +54,7 @@ func TestArtifactBundleTagInheritance(t *testing.T) {
     artifact_tag: bundle-1.0.3
 tasks:
   deploy-nico:
-    deploy-nico-vms:
+    build-nico-images:
       image_registry:
         artifact_tag: explicit-2.0.0
 `)
@@ -62,12 +62,12 @@ tasks:
 		t.Fatal(err)
 	}
 	parent := conf.Tasks.DeployNico.ImageRegistry.WithDefaults(conf.ImageRegistryDefaults())
-	legacy := conf.Tasks.DeployNico.DeployNicoVms.ImageRegistry.WithDefaults(parent)
+	build := conf.Tasks.DeployNico.BuildNicoImages.ImageRegistry.WithDefaults(parent)
 	dpf := conf.Tasks.DeployNico.PrepareNicoDpf.ImageRegistry.WithDefaults(parent)
-	if parent.ArtifactTag != "bundle-1.0.3" || dpf.ArtifactTag != parent.ArtifactTag || legacy.ArtifactTag != "explicit-2.0.0" {
-		t.Fatalf("artifact bundle inheritance: parent=%q legacy=%q dpf=%q", parent.ArtifactTag, legacy.ArtifactTag, dpf.ArtifactTag)
+	if parent.ArtifactTag != "bundle-1.0.3" || dpf.ArtifactTag != parent.ArtifactTag || build.ArtifactTag != "explicit-2.0.0" {
+		t.Fatalf("artifact bundle inheritance: parent=%q build=%q dpf=%q", parent.ArtifactTag, build.ArtifactTag, dpf.ArtifactTag)
 	}
-	if parent.Tag != "" || dpf.Tag != "" || legacy.Tag != "" {
+	if parent.Tag != "" || dpf.Tag != "" || build.Tag != "" {
 		t.Fatal("artifact bundle selection changed container image tags")
 	}
 	data, err := yaml.Marshal(dpf)

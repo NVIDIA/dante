@@ -219,19 +219,10 @@ three hold, KubeVirt runs with `use_emulation`.
 
 ### Nested virtualization (live on station-2 since 2026-09-17)
 
-The tenant workers see `/dev/kvm` when the managed hosts run with the
-virtual EL2 exposed. What that takes on a Grace station, all automated:
-kernel `kvm-arm.mode=nested`; `install-vmaas-host-qemu` (QEMU 10.2.4 in
-`/opt/qemu`, the vm-daemon drop-in, and the pinned edk2 2025.11 firmware,
-because 24.04's edk2 faults at EL2); `deploy-nico-vms`
-`nested_virtualization: true`, which gives ARM64 hosts
-`machine_type: virt,virtualization=on`, that firmware and
-`cpu_model: host,sve=off` (the host's nested KVM does not emulate ZCR_EL2,
-so an SVE-enabled guest kernel entered at EL2 dies before its console is
-up); and `recreate-nico-hosts` to apply those recreate-class fields to
-existing hosts. With that in place `install-vmaas-tenant-virtualization`
-runs with `use_emulation: false` and virt-handler marks the workers
-`kubevirt.io/schedulable=true` on real KVM. `use_emulation: true` remains
+Tenant workers require `/dev/kvm` on the managed host to run with
+`use_emulation: false`. Configure nested virtualization on that host before
+installing tenant virtualization. The DANTE NICo VM stages no longer expose
+nested-virtualization or host-recreation options. `use_emulation: true` is
 available for labs without nested virtualization.
 
 ## Running it

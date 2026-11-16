@@ -39,11 +39,11 @@ class BundleTest(unittest.TestCase):
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
         self.assertEqual(dispatch["inputs"]["source_ref"]["default"], "main")
         self.assertNotIn("vm_accelerator", dispatch["inputs"])
-        for architecture in ("arm64", "amd64"):
+        for architecture in ("arm64",):
             job = workflow["jobs"]["vm-images-" + architecture]
             installs = [step.get("run", "") for step in job["steps"]]
             self.assertTrue(any("install-prerequisites.sh vm-images" in command for command in installs))
-        self.assertIn("vm-images-arm64", workflow["jobs"]["vm-images-amd64"]["needs"])
+        self.assertNotIn("vm-images-amd64", workflow["jobs"])
         images = workflow["jobs"]["images"]
         self.assertEqual(set(images["strategy"]["matrix"]["architecture"]), {"amd64", "arm64"})
         publish = next(step for step in images["steps"] if "DSX_MULTIARCH" in step.get("env", {}))
@@ -95,12 +95,12 @@ class BundleTest(unittest.TestCase):
                 result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=10,
                                         env=dict(os.environ, mode=mode, DSX_WORKFLOW=workflow, DSX_BUNDLE_TAG=tag,
                                                  source_dir="/source", run_dir="/run", DSX_REPOSITORY="nvcr.io/test/team",
-                                                 builder="ci-builder", DSX_VM_ACCELERATOR="tcg", native_builder_image="sha256:" + "e" * 64))
+                                                 builder="ci-builder", DSX_VM_ACCELERATOR="tcg"))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(),
-                                 ["/source", "/run", "nvcr.io/test/team", "ci-builder", "tcg", tag, "sha256:" + "e" * 64] if expected else [])
+                                 ["/source", "/run", "nvcr.io/test/team", "ci-builder", "tcg", tag] if expected else [])
 
-    def test_tagged_vm_build_consumes_matching_published_containers_and_publishes_all_six(self):
+    def test_tagged_vm_build_consumes_matching_published_containers_and_publishes_all_five(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp).resolve()
             (run / "reports").mkdir()
@@ -114,14 +114,11 @@ class BundleTest(unittest.TestCase):
                       "images": [{"key": key, "digest": "sha256:" + "c" * 64} for key in selected]}]}
             report_path = run / "reports/bundle-images.json"
             report_path.write_text(json.dumps(report))
-            native_image = "nvcr.io/test/team/native-builder@sha256:" + "e" * 64
-            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1", "tcg", native_image)
+            bundle.prepare(ROOT, run, "nvcr.io/test/team", "ci-builder", "bundle.1", "tcg")
             config = yaml.safe_load((run / "bundle.yaml").read_text())
             tasks = config["tasks"]
             build = tasks["build-nico-vm-images"]
             self.assertEqual(build["accelerator"], "tcg")
-            self.assertEqual(build["image_builder"], "native")
-            self.assertEqual(build["native_builder_image"], native_image)
             self.assertTrue(build["artifact_cache"])
             self.assertFalse(build["setup_daemon"])
             self.assertFalse(build["rebuild"])
@@ -129,10 +126,10 @@ class BundleTest(unittest.TestCase):
             self.assertTrue(config["global"]["image_registry"]["artifact_publish"])
             self.assertEqual(config["global"]["image_registry"]["images"], selected)
             images = tasks["publish-nico-vm-images"]["images"]
-            self.assertEqual(len(images), 6)
+            self.assertEqual(len(images), 5)
             self.assertEqual({item["destination"].rsplit("/", 1)[1] for item in images},
                              {"nico-vm-" + name + ":v2-arm64-bundle.1" for name in
-                              ("host-blank", "host-os", "dpu-target", "dpu-os", "fabric", "bmc-arm64")})
+                              ("host-blank", "host-os", "dpu-target", "fabric", "bmc-arm64")})
             self.assertIn("nico-local/bmc-aarch64", {item["image"] for item in images})
             # Reports retain all source pins even for RMS-only profiles; the
             # first publication profile disambiguates an older nameless report.

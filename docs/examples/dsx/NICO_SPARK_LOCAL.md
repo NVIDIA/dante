@@ -82,7 +82,7 @@ docker run --rm -it --name dante-local-run-nico-spark-local \
 Use the generated README for warm destroy, full destroy, and resume commands;
 their ownership and data-loss semantics do not change. Do not run competing
 deploy/destroy controllers against the same site. For VM-backed NICo, omit
-`--stratumsim-only`, select the normal VM/DPF options, and use that generated
+`--stratumsim-only`, use the default DPF VM workflow, and use that generated
 README's filenames and workflow names instead.
 
 The host name must resolve and SSH must be reachable **from the container**, not

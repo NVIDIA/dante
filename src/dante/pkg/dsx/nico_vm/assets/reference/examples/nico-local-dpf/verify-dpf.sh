@@ -115,11 +115,11 @@ for image in $expected_images; do
   }
 done
 
+VM_BIN="$VM_BIN" bash "${DANTE_DPF_SOURCE:?}/stock/examples/nico-local/rshim/verify.sh" </dev/null
+
 agent_pods=$(dpu_kube get pods -n "$namespace" \
   -l app.kubernetes.io/name=nico-dpu-agent -o json)
 for number in $host_numbers; do
-  "$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \
-    sudo test -s /var/lib/nico-local/dpf-firmware-media.sha256
   node=$(printf 'node-02-00-00-%02d-00-04-device-02-00-00-%02d-00-01' "$number" "$number")
   agent_ip=$(printf '%s' "$agent_pods" | jq -er --arg node "$node" '
     [.items[] | select(.spec.nodeName == $node and .metadata.deletionTimestamp == null) |

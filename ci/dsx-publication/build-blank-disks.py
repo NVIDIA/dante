@@ -11,14 +11,8 @@ import tarfile
 
 
 def catalog(repository, prepared):
-    assets = repository / "src/dante/pkg/dsx/nico_vm/assets"
-    return [
-        ("legacy-blank-host", assets / "nico-local/blank-host", {}),
-        ("legacy-dpu-target", assets / "nico-local/dpu-target", {}),
-        ("dpf-dpu-target", prepared / "examples/nico-local-dpf/dpu-target", {}),
-        ("dpf-host-amd64", prepared / "examples/nico-local-dpf/host", {"nico_host_arch": "x86_64"}),
-        ("dpf-host-arm64", prepared / "examples/nico-local-dpf/host", {"nico_host_arch": "aarch64"}),
-    ]
+    return [("dpf-host-arm64", prepared / "examples/nico-local-dpf/host", {"nico_host_arch": "aarch64"})]
+
 
 
 def read_manifest(archive):

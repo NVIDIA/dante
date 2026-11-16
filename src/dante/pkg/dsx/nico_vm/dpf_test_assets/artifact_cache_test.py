@@ -86,30 +86,9 @@ class ArtifactCacheTest(unittest.TestCase):
                     module("configure-vm-cache").configure_project(state)
             self.assertEqual(path.read_text(), original)
 
-    def test_instance_key_replaces_builder_authorization_for_every_legacy_root(self):
-        for name in ("node", "bmc", "dpu"):
-            with self.subTest(name=name):
-                path = ASSETS / "nico-local" / name / ("Image.pkr.hcl" if name == "dpu" else "first-boot.sh")
-                content = path.read_text().replace("$${", "${")
-                # Stop at the fi that closes the block, not at a nested one.
-                script = re.search(r"(?m)^([ \t]*)# A published disk.*?\n\1fi\n", content, re.S).group(0)
-                ssh = self.root / name / ".ssh"
-                ssh.mkdir(parents=True)
-                (ssh / "authorized_keys").write_text("builder-key\n")
-                script = script.replace("/home/vm/.ssh", str(ssh)).replace("-o vm -g vm ", "")
-                script = script.replace('chown vm:vm "$key_file"', ': "$key_file"')
-                result = subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
-                    env={**os.environ, "VM_SSH_AUTHORIZED_KEY": "ssh-ed25519 instance-key"})
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual((ssh / "authorized_keys").read_text(), "ssh-ed25519 instance-key\n")
-                self.assertEqual((ssh / "authorized_keys").stat().st_mode & 0o777, 0o600)
-                result = subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
-                    env={**os.environ, "VM_SSH_AUTHORIZED_KEY": "unexpected key"})
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual((ssh / "authorized_keys").read_text(), "ssh-ed25519 instance-key\n")
 
     def test_instance_key_keeps_keys_added_after_bringup_on_reboot(self):
-        for name in ("node", "bmc"):
+        for name in ("bmc",):
             with self.subTest(name=name):
                 content = (ASSETS / "nico-local" / name / "first-boot.sh").read_text()
                 script = re.search(r"(?m)^# A published disk.*?\nfi\n", content, re.S).group(0)
@@ -312,33 +291,6 @@ else:
         self.assertNotEqual(run({"FIXTURE_LIST_ERROR": "1"}).returncode, 0)
         self.assertEqual((self.root / "events").read_text().splitlines().count("build"), 7)
 
-    def test_proxy_adaptation_is_stable_and_preserves_default_paths(self):
-        adapter = module("configure-helpers")
-        results = []
-        for name in ("first-deployment", "second-deployment"):
-            source = self.root / name
-            for helper in ("bmc-proxy", "registry-proxy", "firmware-installer"):
-                for original in (ASSETS / "reference/examples/nico-local-dpf/src" / helper).glob("*.go.txt"):
-                    path = source / "examples/nico-local-dpf/src" / helper / original.stem
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(original.read_bytes())
-            dpu = source / "examples/nico-local-dpf/dpu"
-            dpu.mkdir()
-            (dpu / "Image.pkr.hcl").write_bytes((ASSETS.parents[1] / "nico_dpf/assets/dpu/Image.pkr.hcl").read_bytes())
-            adapter.configure(source)
-            files = sorted(source.rglob("*.go"))
-            before = [path.read_bytes() for path in files]
-            adapter.configure(source)
-            self.assertEqual(before, [path.read_bytes() for path in files])
-            results.append(before)
-        self.assertEqual(results[0], results[1])
-        bmc = next(path for path in files if path.name == "main.go" and path.parent.name == "bmc-proxy").read_text()
-        self.assertIn('danteRuntimePath("DANTE_DPF_MEDIA_DIRECTORY", "/var/lib/nico-local/dpf-media")', bmc)
-        self.assertIn('danteRuntimePath("DANTE_DPF_INSTALLER_TEMPLATE", "/usr/share/nico-local/boot-artifacts/dpu-installer-template.img")', bmc)
-        self.assertIn('if value := os.Getenv(variable); value != ""', bmc)
-        activation = (ASSETS / "adapter/activate.sh").read_text()
-        self.assertIn('"DANTE_DPF_MEDIA_DIRECTORY=$runtime/dpf-media"', activation)
-        self.assertIn('"DANTE_DPF_INSTALLER_TEMPLATE=$runtime/boot-artifacts/dpu-installer-template.img"', activation)
 
 
 if __name__ == "__main__":
