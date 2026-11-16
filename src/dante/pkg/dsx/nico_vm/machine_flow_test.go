@@ -94,25 +94,6 @@ func TestRearmVMsPassEveryRequiredImageEnvironment(t *testing.T) {
 	}
 }
 
-func TestWaitForDPUDiscoveryDryRunReturnsOnlySelectedDPUs(t *testing.T) {
-	useDryRun(t)
-	observations, err := NewClient(nil).WaitForDPUDiscovery(DPUDiscoveryRequest{
-		WorkingDirectory: "/home/devtech1/nico/vm",
-		DPUNumbers:       []int{3, 1, 3},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(observations) != 2 || observations[0].Number != 3 || observations[1].Number != 1 {
-		t.Fatalf("unexpected DPU discovery observations: %#v", observations)
-	}
-	for _, observation := range observations {
-		if !observation.Ready || observation.MachineInterfaceID == "" {
-			t.Fatalf("DPU discovery observation was not ready: %#v", observation)
-		}
-	}
-}
-
 func TestMachineFlowVMRejectsOutOfRangeMachines(t *testing.T) {
 	useDryRun(t)
 	client := NewClient(nil)

@@ -20,6 +20,7 @@ type ImageBuildConfig struct {
 	ScoutBinaryPath    string            `yaml:"scout_binary_path" path:"true" helptext:"ARM64 forge-scout extracted from the published build-artifacts container"`
 	Registry           string            `yaml:"registry" helptext:"Existing local HTTP registry/repository prefix for staging pulled containers"`
 	ImageTag           string            `yaml:"image_tag" helptext:"Pinned NICo source/image revision"`
+	ChartVersion       string            `yaml:"chart_version" default:"1.0.0" helptext:"DPF service chart version recorded with the artifacts; prepare-nico-dpf requires the same dpf.chart_version"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container source; inherits global image_registry"`
 	Accelerator        string            `yaml:"accelerator" default:"auto" helptext:"Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode"`
 	ImageBuilder       string            `yaml:"image_builder" default:"packer" helptext:"Disk provisioner: packer boots a guest; native provisions the matching host-architecture filesystem in an isolated native container"`

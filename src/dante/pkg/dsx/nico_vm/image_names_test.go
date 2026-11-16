@@ -17,7 +17,7 @@ func TestSupportImageInventoryUsesBuildNames(t *testing.T) {
 	want := map[string]string{
 		"nico-vm-arm64-builder": "build-artifacts-container-cross-aarch64", "nico-vm-arm64-binaries": "arm64-binaries",
 		"nico-vm-bmc-mock": "bmc-mock", "nico-vm-forge-dpu-agent": "forge-dpu-agent", "nico-vm-forge-dhcp-server": "forge-dhcp-server",
-		"nico-vm-otelcol-contrib": "otelcol-contrib", "nico-vm-hbn-shim": "doca_hbn", "nico-vm-router": "nico-local-router",
+		"nico-vm-otelcol-contrib": "otelcol-contrib", "nico-vm-router": "nico-local-router",
 		"nico-vm-socks": "nico-local-socks", "nico-vm-pxe-builder": "nico-local-pxe-builder", "nico-vm-pxe-artifacts": "nico-local-pxe-artifacts",
 	}
 	for _, arch := range []string{"arm64", "amd64"} {

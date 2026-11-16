@@ -161,6 +161,9 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         save('Preparing', 'Checking cached images and reserving a unique VM identity.')
         source = yaml.safe_load(Path(conf['manifestFile']).read_text())
+        if any(name.startswith('nico-local-dpf-') for name in source.get('vms', {})):
+            # The Visualizer refuses this at startup; repeat it before any VM work.
+            raise RuntimeError('Managed VM creation does not support the DPF lab: its DPUs do not run the NVUE DPU shim that this flow waits on.')
         current = json.loads(run(vm + ['ps', '--format', 'json'], 'Read VM inventory'))['machines']
         used = [int(m['name'].rsplit('-', 1)[1]) for m in current if re.fullmatch(r'nico-local-(?:host|dpu)(?:-bmc)?-\d+', m['name'])]
         used += [int(re.fullmatch(r'nico-local-host-(\d+)', n)[1]) for n in source['vms'] if re.fullmatch(r'nico-local-host-(\d+)', n)]

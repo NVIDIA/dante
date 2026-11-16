@@ -89,25 +89,15 @@ tasks:
     cluster_backend: microk8s
     dpf_lifecycle:
       enabled: false
-    vm_lifecycle: true
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
+    vm_lifecycle: false
     best_effort: true
 
     destroy-nico-openapi:
       confirm: true
       container_name: dante-nico-openapi
-
-    deregister-nico-machines:
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      site_name: nico-workspace-1-lab
-      deregister_all: true
-
-    destroy-nico-vms:
-      dpf:
-        enabled: false
-      working_directory: /home/username1/nico/vm
-      kubeconfig_path: /home/username1/.kube/config
-      kubectl_path: /snap/microk8s/current/kubectl
-      cleanup_expected_machines: false
 
     destroy-nico-site-agent:
       confirm: true
@@ -155,10 +145,6 @@ tasks:
       name: nico-registry
       data_volume: nico-registry-data
       remove_data_volume: true
-
-    uninstall-nico-vm-prereqs:
-      working_directory: /home/username1/nico/vm
-      runtime_user_id: 0
 
     analyze-nico-run:
       title: NICo MicroK8s Destroy
@@ -209,6 +195,4 @@ workflows:
           reset: false
           remove_snap: false
         destroy-nico-registry:
-          skip: true
-        uninstall-nico-vm-prereqs:
           skip: true

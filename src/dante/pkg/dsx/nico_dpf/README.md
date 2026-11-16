@@ -27,7 +27,7 @@ The lifecycle tasks own execution in their `dpf.go` and `scripts/dpf.sh`
 files through the existing SSH client. Configure `prepare-nico-dpf.bmc` to
 select the shared simulator source; see the [NICo VM client documentation](../../../../../docs/pages/docs/Clients/nico-vm.md#shared-bmc-source).
 
-Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
+Preparation configures a 13-VM topology on the single-node MicroK8s host: a ToR
 and three groups of host, DPU, host BMC, and DPU BMC. The stack uses native mlx5 devices and one shared board power controller per
 host/DPU pair. Each DPU has two PCI functions (`0000:03:00.0` and
 `0000:03:00.1`) attached directly to the two ToR uplink networks. Virtio boot
@@ -41,7 +41,7 @@ The recipes install pinned vendor driver, DOCA and MFT packages. The retired
 `mft_arm64_package_path` and `mft_host_package_path` settings must be removed
 from older workspaces.
 
-The ToR fabric link reaches the existing MicroK8s host through the owned
+The ToR fabric link reaches the MicroK8s host through the owned
 `nico-vm-fabric` bridge on `10.125.0.0/30`. Setup configures MetalLB BGP to the
 ToR; after DPU provisioning, observed admin host routes select that gateway.
 Conflicting host routes are rejected, and teardown removes owned routes with
@@ -91,7 +91,7 @@ Rebuild affected DPU/BFB images and recreate the workspace to adopt this topolog
 
 Use `docs/examples/dsx/dante-nico-dpf.yaml` as the workspace template. Set the
 SSH target, source paths, and immutable NICo image tag for a dedicated test site.
-The existing MicroK8s control plane remains on the test host; no control-plane
+The MicroK8s control plane, which DANTE installs when it is absent, remains on the test host; no control-plane
 VM is created. Do not use the upstream `run.sh` or `test.sh` for this adapted
 workspace: those own a standalone control-plane VM.
 

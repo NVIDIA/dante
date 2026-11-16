@@ -4,6 +4,8 @@
 
 import json
 import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +19,6 @@ from generate_workspace import (
     FULL_STACK_TEMPLATE,
     REDUCED_EXPECTED_MACHINE_COUNT,
     WORKFLOW_FILES,
-    apply_vm_partition,
     default_output,
     generate_full_stack_workspace,
     generate_workspace,
@@ -133,7 +134,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
     def test_ci_source_uses_supported_vm_target_and_preserves_native_only_scope(self) -> None:
         revision = "956544eb66ab86b60df9452d9ec649a711f82304"
-        for no_vm_lifecycle, target in ((False, "images-all"), (True, "images")):
+        for no_vm_lifecycle, target in ((True, "images"),):
             with self.subTest(no_vm_lifecycle=no_vm_lifecycle), tempfile.TemporaryDirectory() as temp_dir:
                 output = Path(temp_dir) / "workspace"
                 generate_workspace(
@@ -157,30 +158,12 @@ class GenerateWorkspaceTest(unittest.TestCase):
                         self.assertEqual(config["global"]["image_registry"]["images"][key], selection)
                         self.assertEqual(selection["tag"], revision[:12])
 
-    def test_physical_bfb_kernel_can_be_selected_or_left_upstream(self) -> None:
-        for revision, selection, expected in (
-            (GIT_SHA, None, ""),
-            ("956544eb66ab86b60df9452d9ec649a711f82304", "", ""),
-            ("956544eb66ab86b60df9452d9ec649a711f82304", "6.8.0-1064-nvidia-64k", "6.8.0-1064-nvidia-64k"),
-        ):
-            with self.subTest(revision=revision, selection=selection), tempfile.TemporaryDirectory() as temp_dir:
-                output = Path(temp_dir) / "workspace"
-                generate_workspace(
-                    repo_root=REPO_ROOT, output=output, workspace_name="kernel-selection",
-                    visualizer_port=8888, openapi_port=8091, force=False,
-                    repository="https://github.com/example/infra-controller.git",
-                    revision=revision, git_sha=revision, bfb_kernel_version=selection,
-                )
-                config = yaml.safe_load((output / "dante-deploy-nico-microk8s.yaml").read_text())
-                task = config["tasks"]["deploy-nico"]
-                self.assertEqual(task["build-nico-images"]["bfb_kernel_version"], expected)
-                self.assertEqual(task["build-nico-images"]["tag"], revision)
-
     def test_physical_bfb_kernel_rejects_incompatible_profiles_before_writing(self) -> None:
         for options, expected in (
             ({"no_vm_lifecycle": True}, "requires physical BFB builds"),
             ({"dpf": True}, "requires physical BFB builds"),
-            ({"git_sha": GIT_SHA}, "target: images-all"),
+            # Physical BFB builds belonged to the removed non-DPF VM lab.
+            ({}, "non-DPF VM lifecycle was removed"),
             ({"bfb_kernel_version": "6.8.0-generic"}, "NVIDIA 64K kernel ABI"),
         ):
             with self.subTest(options=options), tempfile.TemporaryDirectory() as temp_dir:
@@ -197,6 +180,25 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     generate_workspace(**arguments)
                 self.assertFalse(output.exists())
+
+    def test_dpf_rejects_a_force_inject_count_before_writing(self) -> None:
+        # Only the removed non-DPF VM lab read --force-inject. The DPF lab
+        # must reject a changed count instead of silently dropping it.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "workspace"
+            with self.assertRaisesRegex(ValueError, "force_inject does not apply to the DPF lab"):
+                generate_workspace(
+                    repo_root=REPO_ROOT, output=output, workspace_name="dpf-force-inject",
+                    visualizer_port=8888, openapi_port=8091, force=False,
+                    git_sha="956544eb66ab86b60df9452d9ec649a711f82304",
+                    dpf=True, force_inject=2,
+                )
+            self.assertFalse(output.exists())
+        command = [sys.executable, str(Path(__file__).with_name("generate_workspace.py")),
+                   "--workspace-name", "dpf-force-inject", "--force-inject", "0"]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--force-inject applies only to the removed non-DPF VM lab", result.stderr)
 
     def test_render_workflow_bounds_diagnostic_logs(self) -> None:
         source = template("dante-deploy-nico-microk8s.yaml")
@@ -224,6 +226,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 git_sha=GIT_SHA,
                 image_repository="registry.example.com/custom/dsx",
                 chart_repository="oci://registry.example.com/custom/charts",
+                no_vm_lifecycle=True,
             )
 
             readme = (output / "README.md").read_text()
@@ -266,12 +269,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 if "deploy-nico" in config["tasks"]:
                     images = config["tasks"]["deploy-nico"]["build-nico-images"]["image_registry"]["images"]
                     self.assertEqual(images["nico"], {"path": "nico", "tag": GIT_SHA})
-                    vm = config["tasks"]["deploy-nico"]["deploy-nico-vms"]
-                    self.assertEqual(vm["bmc_source_repository"], "https://github.com/dsx-ai-factory/infra-controller.git")
-                    canonical_vm = yaml.safe_load(template(name))["tasks"]["deploy-nico"]["deploy-nico-vms"]
-                    self.assertEqual(vm["bmc_source_revision"], canonical_vm["bmc_source_revision"])
-                    self.assertRegex(vm["bmc_source_revision"], r"^[0-9a-f]{40}$")
-                    self.assertEqual(config["global"]["image_registry"]["images"]["nico-vm-bmc-mock"]["tag"], vm["bmc_source_revision"][:12])
+                    # The non-DPF profile deploys the control plane only.
+                    self.assertNotIn("deploy-nico-vms", config["tasks"]["deploy-nico"])
                 self.assertEqual(texts[name].count("  block_on_exit: always"), 1)
                 self.assertEqual(config["global"]["block_on_exit"], "always")
                 self.assertTrue(config["global"]["visualizer"]["enabled"])
@@ -286,8 +285,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertNotIn("create_core_alias", texts[name])
                 self.assertNotIn("nvmetal-carbide", texts[name])
                 if "deploy-nico" in config["tasks"]:
-                    self.assertEqual(config["tasks"]["deploy-nico"]["build-nico-images"]["target"], "images-arm64")
-                    self.assertEqual(config["tasks"]["deploy-nico"]["validate-nico"]["api_validation_mode"], "lifecycle")
+                    self.assertEqual(config["tasks"]["deploy-nico"]["build-nico-images"]["target"], "images")
+                    self.assertEqual(config["tasks"]["deploy-nico"]["validate-nico"]["api_validation_mode"], "probe")
 
             deploy = configs["dante-deploy-nico-microk8s.yaml"]
             self.assertEqual(set(deploy["tasks"]), {"deploy-nico", "populate-mock-aifactory-data"})
@@ -295,7 +294,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertEqual(dn["cluster_backend"], "microk8s")
             self.assertFalse(dn["dpf_lifecycle"]["enabled"])
             self.assertNotIn("rms_lifecycle", dn)
-            self.assertTrue(dn["vm_lifecycle"])
+            self.assertFalse(dn["vm_lifecycle"])
             self.assertEqual((dn["max_retries"], dn["min_successes"]), (1, 1))
             self.assertEqual(dn["checkout-nico-source"]["repository"], "https://github.com/example/infra-controller.git")
             self.assertEqual(dn["checkout-nico-source"]["revision"], "arm64")
@@ -310,13 +309,12 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertEqual(dn["deploy-nico-openapi"]["remote_port"], 8092)
             self.assertEqual(dn["prepare-nico-lab-config"]["site_name"], "nico-workspace-2-lab")
             self.assertEqual(dn["prepare-nico-lab-config"]["lab_admin_cidr"], "192.168.49.0/24")
-            self.assertEqual(dn["install-nico-vm-prereqs"]["working_directory"], "/home/username2/nico/vm")
-            self.assertEqual((dn["deploy-nico-vms"]["machines"], dn["deploy-nico-vms"]["force_inject"]), (3, 1))
-            self.assertFalse(dn["exercise-nico-machine-flow"]["register_only"])
+            for stage in ("install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow"):
+                self.assertNotIn(stage, dn)
             self.assertEqual(dn["diagnose-nico"]["tail_lines"], 200)
             self.assertEqual(dn["diagnose-nico"]["follow_seconds"], 0)
-            self.assertEqual(dn["validate-nico"]["api_validation_mode"], "lifecycle")
-            self.assertEqual(dn["validate-nico"]["expected_machine_count"], FULL_EXPECTED_MACHINE_COUNT)
+            self.assertEqual(dn["validate-nico"]["api_validation_mode"], "probe")
+            self.assertEqual(dn["validate-nico"]["expected_machine_count"], REDUCED_EXPECTED_MACHINE_COUNT)
             self.assertEqual(dn["analyze-nico-run"]["title"], "NICo Workspace 2 Diagnostics")
             self.assertTrue(dn["analyze-nico-run"]["include_metrics"])
             workflows = deploy["workflows"]
@@ -324,17 +322,17 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("nico/nico", step_config(workflows["deploy-nico-microk8s"], "deploy-nico")["validate-nico-registry"]["images"])
             cached = step_config(workflows["deploy-nico-microk8s-cached"], "deploy-nico")
             self.assertTrue(cached["build-nico-images"]["skip"])
-            self.assertEqual(cached["deploy-nico-vms"]["pxe_artifact_base_image"], f"127.0.0.1:5000/nico/nico:{GIT_SHA}")
+            self.assertNotIn("deploy-nico-vms", cached)
 
             destroy = configs["dante-destroy-nico-microk8s.yaml"]
             self.assertEqual(set(destroy["tasks"]), {"destroy-nico", "destroy-mock-aifactory-data"})
             dd = destroy["tasks"]["destroy-nico"]
             self.assertEqual(dd["run_when"], "always")
-            self.assertTrue(dd["vm_lifecycle"])
+            self.assertFalse(dd["vm_lifecycle"])
             self.assertEqual(dd["destroy-nico-openapi"]["container_name"], "dante-nico-openapi-nico-workspace-2")
             self.assertEqual(dd["destroy-nico-lab"]["image_repository_prefix"], "nico-host-2:5000/nico")
             self.assertEqual(dd["destroy-nico-lab"]["build_cache_builder"], "dante-nico-nico-host-2")
-            self.assertEqual(dd["deregister-nico-machines"]["site_name"], "nico-workspace-2-lab")
+            self.assertNotIn("deregister-nico-machines", dd)
             self.assertTrue(dd["destroy-nico-registry"]["remove_data_volume"])
             self.assertEqual(
                 step_names(destroy["workflows"]["destroy-nico-microk8s"]),
@@ -342,7 +340,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
             warm = step_config(destroy["workflows"]["destroy-nico-microk8s-warm"], "destroy-nico")
             self.assertTrue(warm["destroy-nico-registry"]["skip"])
-            self.assertTrue(warm["uninstall-nico-vm-prereqs"]["skip"])
+            self.assertNotIn("uninstall-nico-vm-prereqs", warm)
             self.assertFalse(warm["destroy-nico-microk8s"]["reset"])
 
             combined = configs["dante-nico-microk8s.yaml"]
@@ -369,6 +367,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 repo_root=REPO_ROOT,
                 output=output,
                 workspace_name="nico-workspace-key-auth",
+                no_vm_lifecycle=True,
                 visualizer_port=8890,
                 openapi_port=8093,
                 kubernetes_proxy_port=18003,
@@ -404,34 +403,6 @@ class GenerateWorkspaceTest(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "SSH private key is not a regular file"):
                 resolve_ssh_key_path(missing_key)
 
-    def test_apply_vm_partition_scales_validation_count(self) -> None:
-        source = (
-            "tasks:\n"
-            "  deploy-nico:\n"
-            "    deploy-nico-vms:\n"
-            "      machines: 3\n"
-            "      force_inject: 1\n"
-            "    validate-nico:\n"
-            "      expected_machine_count: 3\n"
-        )
-        rendered = yaml.safe_load(apply_vm_partition("test.yaml", source, machines=5, force_inject=2))
-        stages = rendered["tasks"]["deploy-nico"]
-        self.assertEqual(stages["deploy-nico-vms"], {"machines": 5, "force_inject": 2})
-        self.assertEqual(stages["validate-nico"]["expected_machine_count"], 5)
-
-    def test_machine_partition_reaches_generated_workspace(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            output = Path(temp_dir) / "nico-partition"
-            generate_workspace(
-                repo_root=REPO_ROOT, output=output, workspace_name="nico-partition",
-                visualizer_port=8895, openapi_port=8097, force=False, git_sha=GIT_SHA,
-                machines=5, force_inject=2,
-            )
-            for name in ("dante-deploy-nico-microk8s.yaml", "dante-nico-microk8s.yaml"):
-                dn = yaml.safe_load((output / name).read_text())["tasks"]["deploy-nico"]
-                self.assertEqual((dn["deploy-nico-vms"]["machines"], dn["deploy-nico-vms"]["force_inject"]), (5, 2))
-                self.assertEqual(dn["validate-nico"]["expected_machine_count"], 5)
-
     def test_normalizes_workspace_name_for_docker(self) -> None:
         self.assertEqual(workspace_slug(" NICo Workspace 2 "), "nico-workspace-2")
         self.assertEqual(default_output("nico-workspace-2"), Path.home() / "nico-workspace-2")
@@ -449,8 +420,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
         source = template(name)
         validate_selection(name, source, dpf=False)
         for original, changed in (
-            ("    vm_lifecycle: true\n", "    vm_lifecycle: false\n"),
-            ("    vm_lifecycle: true\n", ""),
+            ("    vm_lifecycle: false\n", "    vm_lifecycle: true\n"),
+            ("    vm_lifecycle: false\n", ""),
         ):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "unexpected stage selection"):
                 validate_selection(name, source.replace(original, changed, 1), dpf=False)

@@ -137,7 +137,12 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if err := c.stageBuildArchive(snapshot, archive); err != nil {
 		return result, err
 	}
-	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": "1.0.0", "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": req.Registry + "/boot-artifacts-x86_64:" + req.ImageTag, "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
+	// prepare-nico-dpf binds only to artifacts recorded with its chart version.
+	chartVersion := req.ChartVersion
+	if chartVersion == "" {
+		chartVersion = "1.0.0"
+	}
+	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": chartVersion, "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": req.Registry + "/boot-artifacts-x86_64:" + req.ImageTag, "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
 	config["bfb_mode"] = req.BFBMode
 	config["dpu_boot_diagnostics"] = bootDiagnostics
 	if req.DPUMemoryMiB != 0 {
@@ -169,7 +174,19 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 	if req.SetupDaemon != nil && *req.SetupDaemon {
 		daemonSetup = installVMDaemonRemoteScript(filepath.Join(req.WorkingDirectory, "bin/vm"))
 	}
-	script := fmt.Sprintf(`set -euo pipefail
+	script := vmImageBuildScript(req.WorkingDirectory, snapshot, req.VMBinaryPath, req.ScoutBinaryPath, daemonSetup)
+	if _, err = c.runWithEnv(script, env); err != nil {
+		return result, err
+	}
+	result.Complete = true
+	return result, nil
+}
+
+// vmImageBuildScript returns the script that builds the DPF VM images. DANTE
+// streams it to bash on stdin, so every nested script reads /dev/null: a child
+// that read stdin would consume the rest of the script.
+func vmImageBuildScript(workingDirectory, snapshot, vmBinaryPath, scoutBinaryPath, daemonSetup string) string {
+	return fmt.Sprintf(`set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"
 working=%s
 runtime="$working/dpf/runtime"
@@ -179,7 +196,7 @@ mkdir -p "$working/dpf" "$working/bin"
 exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9
 [[ ! -e "$runtime" || ( -f "$runtime/.dante-owned" && ! -L "$runtime/.dante-owned" && $(cat "$runtime/.dante-owned") == "$runtime" ) ]] || { echo 'refusing unowned VM build workspace' >&2; exit 1; }
-bash "$snapshot/dante/reset-runtime.sh" "$runtime" "$snapshot"
+bash "$snapshot/dante/reset-runtime.sh" "$runtime" "$snapshot" </dev/null
 mkdir -p "$runtime"
 printf '%%s\n' "$runtime" >"$runtime/.dante-owned"
 vm_source=%s
@@ -192,17 +209,12 @@ if ! cmp -s "$vm_source" "$working/bin/vm"; then
 fi
 test -x %s
 %s
-python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot"
+python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot" </dev/null
 source "$runtime/environment"
 export DANTE_DPF_RUNTIME="$runtime"
-bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"
-bash "$runtime/source/dante/build.sh"
-`, shellQuote(req.WorkingDirectory), shellQuote(snapshot), shellQuote(req.VMBinaryPath), shellQuote(req.ScoutBinaryPath), daemonSetup)
-	if _, err = c.runWithEnv(script, env); err != nil {
-		return result, err
-	}
-	result.Complete = true
-	return result, nil
+bash "$runtime/source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh" </dev/null
+bash "$runtime/source/dante/build.sh" </dev/null
+`, shellQuote(workingDirectory), shellQuote(snapshot), shellQuote(vmBinaryPath), shellQuote(scoutBinaryPath), daemonSetup)
 }
 
 func vmImageBuildEnvironment(config cachetypes.Config, artifactCache bool) (map[string]string, error) {

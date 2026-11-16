@@ -104,6 +104,14 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	if enabled(conf.RecreateHosts) && !enabled(conf.VMLifecycle) {
 		return nil, fmt.Errorf("%s recreate_hosts requires vm_lifecycle: true", TaskName)
 	}
+	// deploy-nico-vms deploys either the DPF modeled topology, whose hosts
+	// recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo
+	// for recreated hosts to re-enter. No supported configuration can run host
+	// recreation, so reject it here, before any deployment work, instead of
+	// failing after deploy-nico-vms has completed.
+	if enabled(conf.RecreateHosts) {
+		return nil, fmt.Errorf("%s recreate_hosts is not supported: deploy-nico-vms deploys the DPF topology, which recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo for recreated hosts to re-enter; remove recreate_hosts or set it to false", TaskName)
+	}
 	if err := validateHardwareOnly(conf); err != nil {
 		return nil, err
 	}
@@ -114,6 +122,16 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 		control := c.GetTaskControlConfig(TaskName)
 		if control.MaxRetries != 1 || control.MinSuccesses != 1 || control.NumExecutions < 0 || control.NumExecutions > 1 {
 			return nil, fmt.Errorf("%s runs exercise-nico-machine-flow, which submits non-idempotent NICo mutations; it requires max_retries: 1, min_successes: 1, and num_executions no greater than 1 (or vm_lifecycle: false, or exercise-nico-machine-flow.skip: true)", TaskName)
+		}
+	}
+	// deploy-nico-vms runs after the control plane is deployed, so a setting it
+	// cannot use must fail here instead of hours into the run.
+	if enabled(conf.VMLifecycle) {
+		if err := deploy_nico_vms.ValidateConfig(conf.DeployNicoVms); err != nil {
+			return nil, fmt.Errorf("%s %w", TaskName, err)
+		}
+		if ignored := deploy_nico_vms.IgnoredFields(conf.DeployNicoVms); len(ignored) > 0 && !enabled(conf.DeployNicoVms.Skip) {
+			log.Warn(TaskName+" deploy-nico-vms ignores settings of the removed non-DPF lab; remove them", "settings", strings.Join(ignored, ", "))
 		}
 	}
 	return &Task{conf: conf, workflowConf: c}, nil

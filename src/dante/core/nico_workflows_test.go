@@ -18,7 +18,6 @@ import (
 func TestMigratedNicoWorkflowsUseRegisteredTasks(t *testing.T) {
 	for _, name := range []string{
 		"ci/workspaces/dsx/dante.yaml",
-		"docs/examples/dsx/dante-nico-vms.yaml",
 		"docs/examples/dsx/nico-simulator-factory/dante.yaml",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -42,32 +41,6 @@ func TestMigratedNicoWorkflowsUseRegisteredTasks(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// Run the documented VM example with real stage selection and dry-run clients.
-// The existing NICo control plane, cluster, registry and source must be retained.
-func TestNicoVMExampleOnlyRunsVMLifecycle(t *testing.T) {
-	results := runNicoExampleDryRun(t, "docs/examples/dsx/dante-nico-vms.yaml", "deploy-and-destroy-nico-vms")
-	if results.DeployNico == nil || results.DestroyNico == nil {
-		t.Fatal("the VM example did not complete deployment and cleanup")
-	}
-	assertOnlyNicoStageResults(t, *results.DeployNico, "InstallNicoVmPrereqs", "DeployNicoVms", "ExerciseNicoMachineFlow")
-	assertOnlyNicoStageResults(t, *results.DestroyNico, "DeregisterNicoMachines", "DestroyNicoVms", "UninstallNicoVmPrereqs")
-	cleanup := results.DestroyNico.DeregisterNicoMachines
-	if cleanup.DeregisterAll {
-		t.Fatal("VM cleanup must not remove unrelated machines from the existing site")
-	}
-	created := map[string]bool{}
-	for _, machine := range results.DeployNico.ExerciseNicoMachineFlow.ExpectedMachines {
-		if machine.Created {
-			created[machine.ID] = true
-		}
-	}
-	for _, id := range cleanup.CandidateExpectedMachineIDs {
-		if !created[id] {
-			t.Errorf("cleanup selected machine %s that this workflow did not create", id)
-		}
 	}
 }
 

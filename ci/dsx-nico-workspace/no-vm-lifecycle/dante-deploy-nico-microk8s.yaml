@@ -88,7 +88,7 @@ tasks:
   # deploy-nico runs every NICo stage in its fixed internal order: source,
   # build host, registry, images, registry validation, MicroK8s, kubeconfig
   # export, lab config, configure, prerequisites, core, REST, OpenAPI, Flow,
-  # site-agent, the VM lifecycle, and finally diagnose, validate, and analyze
+  # site-agent, and finally diagnose, validate, and analyze
   # (which always run, even after a failed stage).
   deploy-nico:
     # exercise-nico-machine-flow submits non-idempotent NICo mutations, so
@@ -100,6 +100,9 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
     vm_lifecycle: false
     recreate_hosts: false
     hardware_validation: false

@@ -506,7 +506,10 @@ def validate_selection(name: str, rendered: str, dpf: bool) -> None:
         raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
     flags = {
         ("dpf_lifecycle", "enabled"): dpf,
-        ("vm_lifecycle",): True,
+        # Only the DPF template carries the VM lifecycle. The non-DPF templates
+        # deploy the control plane only: their managed-host VM lab ran the NVUE
+        # DPU shim, which Dante no longer ships.
+        ("vm_lifecycle",): dpf,
     }
     deploy_flags = {
         ("simulator_site_lifecycle", "enabled"): False,
@@ -630,7 +633,6 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
         required = (
             "        validate-nico-registry:\n",
             "            - nico/nico\n",
-            "          pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
         )
         missing = [setting.strip() for setting in required if setting not in body]
         if "        build-nico-images:\n          skip: true\n" not in body:
@@ -652,7 +654,7 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
         missing = [setting.strip() for setting in required if setting not in body]
         retained = [
             f"must retain {stage}"
-            for stage in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
+            for stage in ("destroy-nico-registry",)
             if f"        {stage}:\n          skip: true\n" not in body
         ]
         if missing or retained:
@@ -683,16 +685,43 @@ def validate_dpf_template(source: str) -> None:
     expect((DESTROY_TASK, "destroy-nico-vms", "dpf", "enabled"), "true")
     expect((DEPLOY_TASK, "checkout-nico-source", "skip"), "true")
     expect((DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS["arm64"])
-    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "false")
+    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "true")
     expect((DEPLOY_TASK, "exercise-nico-machine-flow", "register_only"), "false")
     expect((DEPLOY_TASK, "deploy-nico-vms", "machines"), str(DPF_MACHINE_COUNT))
+    # prepare-nico-dpf needs VM artifacts that only these stages build on a
+    # fresh host, and binds only to artifacts built with its own settings.
+    for stage in ("build-nico-vm-images", "build-nico-vm-runtime"):
+        expect((DEPLOY_TASK, stage, "enabled"), "true")
+        expect((DEPLOY_TASK, stage, "local"), "false")
+    prepare = ("tasks", DEPLOY_TASK, "prepare-nico-dpf")
+    for stage, key, prepare_keys in (
+        ("build-nico-vm-images", "working_directory", ("working_directory",)),
+        ("build-nico-vm-runtime", "working_directory", ("working_directory",)),
+        ("build-nico-vm-images", "registry", ("dpf", "registry")),
+        ("build-nico-vm-images", "image_tag", ("dpf", "image_tag")),
+        ("build-nico-vm-images", "chart_version", ("dpf", "chart_version")),
+        ("build-nico-vm-images", "scout_binary_path", ("dpf", "scout_binary_path")),
+    ):
+        try:
+            wanted = get_scalar(source, *prepare, *prepare_keys)
+        except KeyError:
+            problems.append(f"{DEPLOY_TASK}.prepare-nico-dpf.{'.'.join(prepare_keys)} must be set")
+            continue
+        expect((DEPLOY_TASK, stage, key), wanted)
     # The DPF lifecycle reuses the host's MicroK8s, registry, sources, images,
     # and VM runtime, so destroy-nico must leave all of them in place.
     for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
         expect((DESTROY_TASK, stage, "skip"), "true")
-    expect((DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF"), "true")
-    if not has_block(source, "tasks", "deploy-dpf"):
-        problems.append("standalone deploy-dpf task is required")
+    # NICo's prerequisites install DPF on a fresh host; a standalone
+    # deploy-dpf would need a preinstalled cluster and controllers.
+    try:
+        skip_dpf = get_scalar(source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF")
+    except KeyError:
+        skip_dpf = None
+    if skip_dpf is not None:
+        problems.append("deploy-nico-prerequisites.environment.NICO_SKIP_DPF must be unset")
+    if has_block(source, "tasks", "deploy-dpf"):
+        problems.append("standalone deploy-dpf task must not be selected")
     if problems:
         raise ValueError("DPF template has unexpected settings: " + ", ".join(problems))
 
@@ -777,21 +806,6 @@ def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str
         raise ValueError(f"failed to rewrite minimum_disk_gb in {name}") from None
 
 
-def apply_vm_partition(name: str, rendered: str, machines: int, force_inject: int) -> str:
-    """Set the scalable VM topology and its two onboarding populations."""
-    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-vms"):
-        return rendered
-    try:
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "machines"), machines)
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "force_inject"), force_inject)
-        rendered = set_scalar(
-            rendered, ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"), machines,
-        )
-    except KeyError:
-        raise ValueError(f"failed to apply the NICo VM machine partition in {name}") from None
-    return rendered
-
-
 def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     """Derive the three DPF workflow files from the DPF template.
 
@@ -823,9 +837,8 @@ def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     analysis = block_text(source, "tasks", DEPLOY_TASK, "analyze-nico-run")
     deferred_analysis = "    analyze-nico-run:\n      skip: true\n"
 
-    blocks = {"deploy-dpf": task_block_with_comments(source, "deploy-dpf"), DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
-    selected = {name: (("deploy-dpf",) + tasks if DEPLOY_TASK in tasks else tasks)
-                for name, tasks in FILE_TASKS.items()}
+    blocks = {DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
+    selected = dict(FILE_TASKS)
     workflows = {
         "dante-deploy-nico-microk8s.yaml": "deploy-nico-microk8s",
         "dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
@@ -855,10 +868,6 @@ def dpf_readme_source(examples: Path) -> str:
         "## Prepare a new Ubuntu 22.04 or 24.04 target host\n", 1,
     )[1].split("## Generate the workspace\n", 1)[0]
     bootstrap = bootstrap.replace("at least 150 GB", "at least 300 GB")
-    bootstrap = bootstrap.replace(
-        "Do not preinstall MicroK8s: the\ngenerated workflow sets `install_if_missing: true` and installs it from the\nconfigured snap channel.",
-        "DPF uses an existing single-node MicroK8s cluster. The generated workflow\nsets `install_if_missing: false`; prepare the cluster before deployment.",
-    )
     bootstrap = bootstrap.replace(
         "Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be\nprovided. That reduced graph deploys the NICo control plane and\nMachine-a-Tron, but it does not exercise the managed-host VM lifecycle.",
         "DPF requires the VM lifecycle; `--no-vm-lifecycle` cannot be combined with `--dpf`.",
@@ -903,6 +912,13 @@ def generate_workspace(
         raise ValueError("machines must be between 1 and 99")
     if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
+    if dpf and force_inject != DEFAULT_FORCE_INJECT_COUNT:
+        raise ValueError("force_inject does not apply to the DPF lab")
+    if not dpf and not no_vm_lifecycle:
+        raise ValueError(
+            "the non-DPF VM lifecycle was removed with the NVUE DPU shim; "
+            "select dpf, or no_vm_lifecycle for a control-plane-only workspace"
+        )
     if dpf:
         if no_vm_lifecycle or machines != DPF_MACHINE_COUNT:
             raise ValueError(f"--dpf requires the VM lifecycle and --machines {DPF_MACHINE_COUNT}")
@@ -955,10 +971,7 @@ def generate_workspace(
             validate_core_image_contract(name, rendered, target_host)
             validate_prerequisite_opt_outs(name, rendered)
             validate_repeat_deployment_contract(name, rendered, target_host)
-            if no_vm_lifecycle:
-                rendered = strip_vm_lifecycle(name, rendered)
-            else:
-                rendered = apply_vm_partition(name, rendered, machines, force_inject)
+            rendered = strip_vm_lifecycle(name, rendered)
         if minimum_disk_gb is not None:
             rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
         if (
@@ -1104,8 +1117,12 @@ def parse_args(plugin_names=None) -> argparse.Namespace:
     for plugin in workspace_plugins(plugin_names):
         plugin.register_arguments(parser)
     parser.add_argument(
-        "--dpf", action=argparse.BooleanOptionalAction, default=False,
-        help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
+        "--dpf", action=argparse.BooleanOptionalAction, default=None,
+        help=(
+            "Select dpf_lifecycle (DPF with 13 VMs; MicroK8s is installed when absent) from the DPF template. "
+            "The default whenever the VM lifecycle is generated: the non-DPF VM lab ran the "
+            "NVUE DPU shim, which Dante no longer ships"
+        ),
     )
     parser.add_argument(
         "--dpf-host-arch", choices=tuple(DPF_IMAGE_TARGETS),
@@ -1168,6 +1185,15 @@ def parse_args(plugin_names=None) -> argparse.Namespace:
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
     for plugin in workspace_plugins(plugin_names):
         plugin.validate_arguments(parser, args, ports)
+    # The non-DPF VM lab ran the NVUE DPU shim, which Dante no longer ships, so
+    # a generated VM lifecycle is always the DPF one.
+    other_mode = args.full_stack or getattr(args, "stratumsim_only", False)
+    if args.dpf is None:
+        args.dpf = not (args.no_vm_lifecycle or other_mode)
+    elif not args.dpf and not (args.no_vm_lifecycle or other_mode):
+        parser.error("--no-dpf requires --no-vm-lifecycle: the non-DPF VM lab ran the NVUE DPU shim, which Dante no longer ships")
+    if args.dpf and args.force_inject != DEFAULT_FORCE_INJECT_COUNT:
+        parser.error("--force-inject applies only to the removed non-DPF VM lab; the DPF lab does not read it")
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
     if args.output is None:

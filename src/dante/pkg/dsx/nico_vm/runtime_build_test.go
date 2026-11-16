@@ -107,3 +107,79 @@ func TestRuntimeSourceBuildClearsInheritedArtifactTag(t *testing.T) {
 		t.Fatal("source builds still require the selected PXE builder container")
 	}
 }
+
+// DANTE streams the runtime build script to bash on stdin. A nested build
+// script that reads stdin must not consume the rest of it: the receipt must
+// still be recorded, or the build must fail.
+func TestRuntimeBuildScriptSurvivesNestedStdinReaders(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		recorder string
+		wantErr  bool
+	}{
+		{name: "receipt recorded", recorder: "import pathlib, sys\npathlib.Path(sys.argv[2], 'runtime-artifacts.json').write_text('{}\\n')\n"},
+		{name: "missing receipt fails", recorder: "", wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			working := t.TempDir()
+			runtime := filepath.Join(working, "dpf/runtime")
+			snapshot := filepath.Join(working, "dpf/snapshots/test")
+			source := filepath.Join(working, "source")
+			files := map[string]string{
+				filepath.Join(runtime, ".dante-owned"):                       runtime + "\n",
+				filepath.Join(runtime, "environment"):                        "export DANTE_DPF_SOURCE=" + source + "\nexport VM_STATE_DIR=" + filepath.Join(working, "state") + "\n",
+				filepath.Join(runtime, "source/dante/configure-vm-cache.py"): "def configure_project(path):\n    pass\n",
+				filepath.Join(source, "dante/image-cache.sh"):                "dante_pull_cached_image() { cat >/dev/null; }\n",
+				filepath.Join(source, "dante/pxe-cache.sh"):                  "dante_dpf_native_platform() { echo linux/arm64; }\n",
+				filepath.Join(snapshot, "dante/deployment_stack.py"):         "import sys\nsys.stdin.read()\n",
+				filepath.Join(snapshot, "dante/build-runtime.sh"):            "cat >/dev/null\n",
+				filepath.Join(snapshot, "dante/runtime_artifacts.py"):        "import sys\nsys.stdin.read()\n" + test.recorder,
+			}
+			for name, content := range files {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("bash", "-s")
+			cmd.Stdin = strings.NewReader(remoteShellPrefix() + vmRuntimeBuildScript(working, snapshot))
+			cmd.Env = append(os.Environ(), "DANTE_DPF_PXE_BUILDER_CACHE_IMAGE=registry.invalid/pxe-builder:test", "DANTE_DPF_CNI_CACHE_IMAGE=")
+			output, err := cmd.CombinedOutput()
+			_, statErr := os.Stat(filepath.Join(runtime, "runtime-artifacts.json"))
+			if test.wantErr {
+				if err == nil {
+					t.Fatalf("runtime build without a receipt succeeded:\n%s", output)
+				}
+				return
+			}
+			if err != nil || statErr != nil {
+				t.Fatalf("runtime build did not record its receipt: %v, %v\n%s", err, statErr, output)
+			}
+		})
+	}
+}
+
+// The Go-side receipt check is what catches a runtime build script that
+// stopped early with status 0, because the in-script check can be consumed
+// by the same nested stdin reader.
+func TestRuntimeBuildRequiresANonEmptyReceipt(t *testing.T) {
+	receipt := filepath.Join(t.TempDir(), "runtime-artifacts.json")
+	client := NewLocalClient()
+	if err := client.requireRuntimeReceipt(receipt); err == nil || !strings.Contains(err.Error(), "did not write its receipt") {
+		t.Fatalf("missing receipt accepted: %v", err)
+	}
+	if err := os.WriteFile(receipt, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.requireRuntimeReceipt(receipt); err == nil {
+		t.Fatal("empty receipt accepted")
+	}
+	if err := os.WriteFile(receipt, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.requireRuntimeReceipt(receipt); err != nil {
+		t.Fatalf("recorded receipt rejected: %v", err)
+	}
+}

@@ -47,7 +47,7 @@ builds are performed separately with the procedure below.
 | `platform` | `linux/arm64` | Native builder platform. Individual image targets are reported separately in the inventory. |
 | `single_platform` | `false` | Build runnable catalog containers only for the selected native platform. Used by each consolidated bundle worker before their outputs are joined into verified AMD64/ARM64 indexes; ARM DPU data payloads retain their target architecture. |
 | `work_dir` | `/var/tmp/dante-dsx-images` | Builder checkout and working directory. |
-| `dante_source_path` | workspace selection | Dante repository root for embedded test and VM support builds. The example resolves `../../../..` relative to its workspace. |
+| `dante_source_path` | workspace selection | Dante repository root for embedded test builds. The example resolves `../../../..` relative to its workspace. |
 | `chart_registry` | Global setting | Optional pristine chart cache used by the NICo DPF build; see [publish-dsx-charts](publish-dsx-charts.md). |
 | `groups` | all groups | Select `launch-layer`, `exchange`, `nico`, `simulators`, `rms-tests`, or `vm-support`. |
 | `sources.<name>.repository` | task source defaults | Git URL override for a source checkout. |
@@ -90,7 +90,7 @@ options. The source-built application families include:
 | NICo DPF | `nico-dpf-forge-dpu-agent`, `nico-dpf-forge-dhcp-server`, `nico-dpf-carbide-fmds`, `nico-dpf-otelcol-contrib`, `nico-dpf-transceiver-exporter`, `nico-dpf-build-artifacts`, `nico-dpf-arm64-builder` |
 | Simulators/RMS | `stratumsim`, `stratumsim-rust-builder`, `rms` |
 | RMS tests | `rms-test-service`, `rms-test-device-environment`, `rms-test-runner` |
-| VM support | `nico-vm-arm64-builder`, `nico-vm-arm64-binaries`, `nico-vm-bmc-mock`, `nico-vm-forge-dpu-agent`, `nico-vm-forge-dhcp-server`, `nico-vm-otelcol-contrib`, `nico-vm-hbn-shim`, `nico-vm-router`, `nico-vm-socks`, `nico-vm-pxe-builder` |
+| VM support | `nico-vm-arm64-builder`, `nico-vm-arm64-binaries`, `nico-vm-bmc-mock`, `nico-vm-forge-dpu-agent`, `nico-vm-forge-dhcp-server`, `nico-vm-otelcol-contrib`, `nico-vm-router`, `nico-vm-socks`, `nico-vm-pxe-builder` |
 | DPF runtime support | `nico-dpf-bmc-mock`, `nico-dpf-ovs-cni`, `nico-dpf-pxe-builder` |
 | Generated VM/DPF artifacts | `nico-vm-pxe-artifacts` with `include_pxe`; `nico-dpf-pxe-static` and `nico-dpf-pxe-artifacts` with `include_dpf_pxe` |
 
@@ -114,7 +114,6 @@ and `nico-` prefixes. The following mappings preserve the original image names:
 | `nico-bfb-builder`, `nico-dpf-build-artifacts` | `bfb-builder`, `build-artifacts` |
 | `nico-vm-arm64-binaries` | `arm64-binaries` |
 | `nico-vm-bmc-mock`, `nico-dpf-bmc-mock` | `bmc-mock` |
-| `nico-vm-hbn-shim` | `doca_hbn` |
 | `nico-vm-router`, `nico-vm-socks` | `nico-local-router`, `nico-local-socks` |
 | `nico-vm-pxe-builder`, `nico-dpf-pxe-builder` | `nico-local-pxe-builder` |
 | `nico-vm-pxe-artifacts` | `nico-local-pxe-artifacts` |

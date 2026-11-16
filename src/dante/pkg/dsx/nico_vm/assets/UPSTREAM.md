@@ -89,10 +89,10 @@ recipe metadata contract. Runtime image metadata now uses reserved top-level
 `local.vm_*` values, and the retired manifest post-processor and
 `packer-manifest.json` cache dependency are intentionally absent.
 
-The production source for `vm`, `vm-bmc-virsh`, `nico-hardware-shim`, and `nico-flint` now
-lives under DANTE's top-level `src/` tree. `Dockerfile.dante` cross-compiles
-those tools into `/dante/src/nico-vm-tools`; the lifecycle client streams the
-`vm` executable matching the controller/managed-host architecture, the amd64
-BMC adapter, and the arm64 DPU simulation artifacts to the managed host and
-records their content digests. No vm or hardware-shim source checkout is
-required on the target host.
+The production source for `vm` and `vm-bmc-virsh` now lives under DANTE's
+top-level `src/` tree. `Dockerfile.dante` cross-compiles those tools into
+`/dante/src/nico-vm-tools`; the lifecycle client streams the `vm` executable
+matching the controller/managed-host architecture and the amd64 BMC adapter to
+the managed host and records their content digests. No vm source checkout is
+required on the target host. The NVUE DPU shim (`nico-hardware-shim`,
+`nico-flint`) that the non-DPF DPUs ran has been removed.

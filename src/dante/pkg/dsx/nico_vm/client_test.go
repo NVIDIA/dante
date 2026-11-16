@@ -298,7 +298,6 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
 			name == "examples/nico-local/pxe-boot-hosts.sh" ||
-			name == "examples/nico-local/refresh-dpu-shim.sh" ||
 			name == "examples/nico-local/k8s/router.yaml" ||
 			name == "examples/nico-local/router/Dockerfile" ||
 			name == "examples/nico-local/build-router.sh" {
@@ -321,26 +320,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`grep -q "stack machine configuration changed"`,
 		`VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"`,
 		"stack down --force --remove-orphans",
-		"Recreating the DANTE-owned NICo VM stack",
-		`stack down --force -f "$DEFERRED_VM_MANIFEST"`,
-		`[ "$deployment_complete" != true ]`,
-		`machine detach-config-drive "$machine"`,
-		`start "$machine"`,
+		"Recreating hardware stack",
 	} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing changed-stack recovery contract %q", requiredContract)
 		}
-	}
-	bootstrapStack := `stack up --force -f "$initial_vm_manifest"`
-	attachNICo := `KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"`
-	publishSiteRoot := `KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/publish-site-root.sh"`
-	completeStack := `stack up --force -f "$VM_MANIFEST"`
-	bootstrapIndex := strings.Index(contents["examples/nico-local/run.sh"], bootstrapStack)
-	attachIndex := strings.Index(contents["examples/nico-local/run.sh"], attachNICo)
-	publishIndex := strings.Index(contents["examples/nico-local/run.sh"], publishSiteRoot)
-	completeIndex := strings.LastIndex(contents["examples/nico-local/run.sh"], completeStack)
-	if bootstrapIndex < 0 || attachIndex < 0 || publishIndex < 0 || completeIndex < 0 || bootstrapIndex > attachIndex || attachIndex > publishIndex || publishIndex > completeIndex {
-		t.Error("deploy asset must attach NICo and publish its active site root after the bootstrap stack and before starting forced DPUs")
 	}
 	for _, requiredContract := range []string{
 		`get secret "$source_secret" -n "$source_namespace"`,
@@ -359,23 +343,13 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if strings.Contains(contents["examples/nico-local/run.sh"], "registry_has_architecture") {
 		t.Error("deploy asset reuses fixed registry tags instead of rebuilding source-derived images")
 	}
-	for _, requiredContract := range []string{"PKR_VAR_nico_dpu_serial_log", "DPU Packer guest serial log (last 400 lines)", `tail -n 400 "$dpu_serial_log"`} {
-		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset is missing DPU Packer diagnostic contract %q", requiredContract)
-		}
-	}
 	cleanupAsset := contents["examples/nico-local/stop-dpu-builds.sh"]
 	for _, requiredContract := range []string{`process_cwd=${process_cwd% (deleted)}`, `"$assets_root/"*/examples/nico-local/dpu`, `"packer build -force Image.pkr.hcl "`, `qemu-system-aarch64 -serial file:$phase_dir/packer-dpu-serial.log`, `kill -TERM "$process_id"`, `kill -KILL "$process_id"`} {
 		if !strings.Contains(cleanupAsset, requiredContract) {
 			t.Errorf("shared DPU build cleanup asset is missing ownership contract %q", requiredContract)
 		}
 	}
-	deployCleanup := `"$example_dir/stop-dpu-builds.sh"`
-	armBuild := `"$example_dir/build-arm64-nico.sh" "$infra_source"`
-	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
-		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
-	}
-	for _, requiredContract := range []string{"configure-vm-cache.py", "materialize_cached_dpu_pxe_input", "image export --flatten nico-local/dpu-os", "materialize-disk.py", "build -t nico-local/dpu-os"} {
+	for _, requiredContract := range []string{"configure-vm-cache.py"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing verified VM image cache contract %q", requiredContract)
 		}
@@ -420,7 +394,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(contents["examples/nico-local/run.sh"], `"$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$VM_MANIFEST"`) {
+	if !strings.Contains(contents["examples/nico-local/run.sh"], `"$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$manifest"`) {
 		t.Error("stack images must resolve their current vmctl input keys")
 	}
 	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
@@ -464,7 +438,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
   "$context_dir/aarch64/scout.efi"`) {
 		t.Error("PXE artifact builder still publishes the qcow imager as Scout")
 	}
-	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh"} {
+	for _, buildScript := range []string{"build-bmc-mock.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
 			t.Errorf("deploy asset does not invoke %s", buildScript)
 		}
@@ -623,9 +597,15 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		strings.Contains(contents["examples/nico-local/build-arm64-nico.sh"], "$HOME/.cargo") {
 		t.Error("ARM64 build asset must isolate its Cargo cache from the remote user's home")
 	}
-	for _, requiredContract := range []string{"build-arm64-nico.sh", "NICO_BMC_VIRSH_BINARY", "NICO_HARDWARE_SHIM_BINARY", "NICO_FLINT_BINARY", "nico_bmc_virsh_binary", "nico_hardware_shim_binary", "nico_flint_binary"} {
+	for _, requiredContract := range []string{"NICO_BMC_VIRSH_BINARY", "nico_bmc_virsh_binary"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
+			t.Errorf("deploy asset does not stage required BMC input %q", requiredContract)
+		}
+	}
+	// The attached mode, which built and installed the NVUE DPU shim, was removed.
+	for _, retiredContract := range []string{"build-arm64-nico.sh", "NICO_HARDWARE_SHIM_BINARY", "NICO_FLINT_BINARY", "nico_hardware_shim_binary", "nico_flint_binary", "attach-nico.sh"} {
+		if strings.Contains(contents["examples/nico-local/run.sh"], retiredContract) {
+			t.Errorf("deploy asset retains the removed attached-mode contract %q", retiredContract)
 		}
 	}
 	for _, requiredContract := range []string{"--state-file /var/lib/vm-bmc-mock/accounts.json", "--state-backend libvirt", "--libvirt-domain power-target", "--virsh-path /usr/local/libexec/vm-bmc-virsh", "vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw", "detach-disk power-target", "--dpu-bmc-firmware", "--dpu-uefi-firmware", "--dpu-cec-firmware", "--dpu-nic-firmware", "seccomp=unconfined", "--hpe-ilo5-legacy-graceful-restart", "--entrypoint /usr/local/bin/vm-bmc-mock"} {
@@ -1038,8 +1018,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], `guest_arch`) ||
-		!strings.Contains(contents["examples/nico-local/refresh-dpu-shim.sh"], `guest_arch`) {
+	if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], `guest_arch`) {
 		t.Error("DPU maintenance assets do not reject stale non-ARM guests")
 	}
 	for _, requiredContract := range []string{
@@ -1124,10 +1103,7 @@ func TestBundledDPUSimulationArchiveIsDeterministic(t *testing.T) {
 		content string
 		mode    os.FileMode
 	}{
-		"linux-amd64/vm-bmc-virsh":           {content: "amd64-bmc-virsh", mode: 0o755},
-		"linux-arm64/nico-hardware-shim":     {content: "arm64-shim", mode: 0o755},
-		"linux-arm64/nico-flint":             {content: "arm64-flint", mode: 0o755},
-		"systemd/nico-hardware-shim.service": {content: "[Service]\n", mode: 0o644},
+		"linux-amd64/vm-bmc-virsh": {content: "amd64-bmc-virsh", mode: 0o755},
 	}
 	for name, artifact := range artifacts {
 		filename := filepath.Join(directory, filepath.FromSlash(name))
@@ -1185,23 +1161,6 @@ func TestBundledDPUSimulationArchiveIsDeterministic(t *testing.T) {
 		if !found[name] {
 			t.Errorf("bundled tool archive is missing %s", name)
 		}
-	}
-}
-
-func TestDeployRemoteScriptChecksConsumedPrerequisites(t *testing.T) {
-	script := deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm")
-	for _, forbidden := range []string{"infra_source}/go.mod", "NICO_HARDWARE_SHIM_SOURCE", "just --justfile", "Cargo.toml"} {
-		if strings.Contains(script, forbidden) {
-			t.Errorf("deploy preflight contains speculative source check %q", forbidden)
-		}
-	}
-	for _, required := range []string{"command in curl docker go jq make packer patch tar", "docker buildx version", "/proc/sys/fs/binfmt_misc/${required_binfmt}", "for build_platform in linux/amd64 linux/arm64", `docker buildx build --platform "${build_platform}" --no-cache --progress=plain --output type=cacheonly -`, "RUN /bin/true", "rerun install-nico-vm-prereqs to activate cross-architecture binfmt support", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" ps`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
-		if !strings.Contains(script, required) {
-			t.Errorf("deploy preflight is missing prerequisite %q", required)
-		}
-	}
-	if strings.Contains(script, `"${vm_binary}" setup`) || strings.Contains(script, `loginctl enable-linger "${runtime_user}"`) {
-		t.Error("deploy must consume the daemon installed by install-nico-vm-prereqs without restarting it")
 	}
 }
 
@@ -1636,7 +1595,6 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 		"install":            installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"uninstall":          uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"disable-lingering":  disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
-		"deploy":             deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
 		"prepare-destroy":    prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
 		"destroy":            destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
 		"nested-preflight":   nestedVirtualizationPreflightScript,
@@ -1646,28 +1604,6 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 			command.Stdin = strings.NewReader(remoteShellPrefix() + script)
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("invalid bash: %v\n%s", err, output)
-			}
-		})
-	}
-}
-
-func TestDeployRejectsRelativeRemotePaths(t *testing.T) {
-	useDryRun(t)
-	base := DeployRequest{
-		WorkingDirectory:    "/home/devtech1/nico/vm",
-		InfraControllerPath: "/home/devtech1/src/infra-controller",
-		KubeconfigPath:      "/home/devtech1/.kube/config",
-	}
-	for name, mutate := range map[string]func(*DeployRequest){
-		"infra controller": func(req *DeployRequest) { req.InfraControllerPath = "infra-controller" },
-		"kubeconfig":       func(req *DeployRequest) { req.KubeconfigPath = ".kube/config" },
-		"kubectl":          func(req *DeployRequest) { req.KubectlPath = "kubectl" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			req := base
-			mutate(&req)
-			if _, err := NewClient(nil).Deploy(req); err == nil || !strings.Contains(err.Error(), "absolute remote path") {
-				t.Fatalf("unexpected error: %v", err)
 			}
 		})
 	}
@@ -1714,27 +1650,6 @@ func TestInstallRejectsMultipleBinarySources(t *testing.T) {
 func TestLifecycleDryRun(t *testing.T) {
 	useDryRun(t)
 	client := NewClient(nil)
-	deploy, err := client.Deploy(DeployRequest{
-		WorkingDirectory:    "/home/devtech1/nico/vm",
-		InfraControllerPath: "/home/devtech1/nico/infra-controller",
-		KubeconfigPath:      "/home/devtech1/.kube/config",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !deploy.MultusAttached || deploy.VMCount != 12 || deploy.MachineCount != 3 || deploy.ForceInjected != 0 ||
-		!strings.HasPrefix(deploy.AssetDirectory, "/home/devtech1/nico/vm/assets/") ||
-		deploy.StackPath != "/home/devtech1/nico/vm/state/dante-phases/vm.yaml" || len(deploy.AssetSHA256) != 64 ||
-		!strings.HasSuffix(deploy.AssetDirectory, "/"+deploy.AssetSHA256) || len(deploy.ToolSHA256) != 64 ||
-		!strings.HasSuffix(deploy.ToolDirectory, "/"+deploy.ToolSHA256) {
-		t.Fatalf("unexpected deploy result: %#v", deploy)
-	}
-	if err := client.Verify(VerifyRequest{
-		WorkingDirectory: "/home/devtech1/nico/vm",
-		KubeconfigPath:   "/home/devtech1/.kube/config",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	destroy, err := client.Destroy(DestroyRequest{WorkingDirectory: "/home/devtech1/nico/vm"})
 	if err != nil {
 		t.Fatal(err)
@@ -1756,28 +1671,6 @@ func TestLifecycleDryRun(t *testing.T) {
 	uninstallWithRemoval, err := client.Uninstall(UninstallRequest{WorkingDirectory: "/home/devtech1/nico/vm", RemoveVMDir: true, RuntimeUserID: 1001})
 	if err != nil || !uninstallWithRemoval.WorkspaceRemoved {
 		t.Fatalf("unexpected uninstall-with-removal result: %#v, %v", uninstallWithRemoval, err)
-	}
-}
-
-func TestDeployDryRunScalesAndPartitionsManagedHosts(t *testing.T) {
-	useDryRun(t)
-	deploy, err := NewClient(nil).Deploy(DeployRequest{
-		WorkingDirectory:    "/home/devtech1/nico/vm",
-		InfraControllerPath: "/home/devtech1/nico/infra-controller",
-		KubeconfigPath:      "/home/devtech1/.kube/config",
-		Machines:            5,
-		ForceInject:         2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deploy.MachineCount != 5 || deploy.VMCount != 20 || deploy.ForceInjected != 2 || len(deploy.ManagedHosts) != 5 {
-		t.Fatalf("unexpected scalable deploy result: %#v", deploy)
-	}
-	for index, host := range deploy.ManagedHosts {
-		if host.ForceInjected != (index < 2) {
-			t.Errorf("host %d force-injected = %t", index+1, host.ForceInjected)
-		}
 	}
 }
 
