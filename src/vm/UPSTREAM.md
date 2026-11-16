@@ -12,6 +12,43 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## RShim boot input during a pending DPU reset (2026-11-13)
+
+DANTE-local change to `devices/rshim/model/board.go`,
+`devices/rshim/model/boot_queue.go` and `devices/rshim/bootstream/index.go`,
+with new and updated tests and `DMA.md`/`README.md` notes. It ports the
+change in NVIDIA/vmctl-library#55 (based on main `64f56930`), which is not
+yet merged; vmctl removed `devices/` after
+`d2253fd6`, so a vmctl refresh does not bring it. Import paths are rewritten
+to `github.com/nvidia/dante/src/vm`.
+
+A host RShim daemon starts a BFB upload by selecting boot-stream mode, writing
+the reset key and immediately pushing data. The reset request advances the DPU
+session and clears the boot queues at once, but the lifecycle owner completes
+the reset only after powering the DPU off. Boot FIFO writes and boot DMA
+submissions in that window were rejected with `ErrResetPending` (DMA status
+`6`, which ends the guest stream; a latched fault for the FIFO). The boot
+consumer then saw an empty stream after the reset and reported "BFB resource
+limit exceeded", so the DPU failed to install.
+
+Boot FIFO and boot DMA input for the new session now queue while the reset is
+pending and drain after it completes. Queue capacity still applies (DMA busy,
+FIFO full); stale sessions and failed resets are still rejected; TMFIFO input
+keeps its reset-pending rejection. An empty boot stream is now an invalid
+format ("stream is empty") rather than a resource limit; oversized streams
+keep `ErrLimit`.
+
+DPF labs build the RShim device from the embedded DPF reference
+(`src/dante/pkg/dsx/nico_vm/assets/reference`). Its copies of the three source
+files have the same change, with the reference's `github.com/nvidia-dev/vmctl`
+import path; the reference has no RShim tests or docs. The reference manifest
+records the new file hashes, and the snapshot SHA-256 is now
+`5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`, recomputed
+from the manifest entries with the rules in
+`src/dante/scripts/import_nico_dpf.py`. `source-manifest.sha256` keeps the raw
+upstream hashes. Remove this section when DANTE refreshes RShim from a
+vmctl-library revision that contains the change.
+
 ## Python 3.10 file hashing and TOML parsing (2026-11-08)
 
 DANTE-local change to `devices/rshim/standalone/boot.py` and
@@ -29,7 +66,7 @@ VM host and imported `tomllib`, which Python 3.11 added. It now falls back to
 `install-nico-vm-prereqs`) when `tomllib` is missing; the parser is the same.
 
 The reference manifest records the modified reference files; its snapshot
-SHA-256 is now `5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1`.
+SHA-256 is now `5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`.
 `source-manifest.sha256` keeps the raw upstream hashes of the vendored runtime
 files. Remove this section when vmctl replaces `hashlib.file_digest` and
 `tomllib` in these scripts and DANTE refreshes from that revision.
@@ -93,7 +130,7 @@ stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
 pinned to its original baseline. Its manifest records 812 files and snapshot
-SHA-256 `5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1`.
+SHA-256 `5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned

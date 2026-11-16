@@ -112,6 +112,108 @@ func TestBootDMAQueueBoundedChunksAndReset(t *testing.T) {
 	}
 }
 
+// A host daemon resets the DPU into boot-stream mode and starts
+// its upload while the lifecycle owner is still powering the DPU off. The
+// first chunk used to fail with ErrResetPending, which ended the guest stream
+// and left the boot consumer with an empty BFB.
+func TestBootInputDuringPendingResetIsDeliveredAfterReset(t *testing.T) {
+	b := New("pending/host")
+	b.EnableReset()
+	write(t, b, BootControl, 0)
+	write(t, b, BootFIFOData, 99) // Discarded by the reset.
+	write(t, b, ResetControl, ResetKey)
+	session := b.Session()
+	if read(t, b, ResetControl) != ResetPending {
+		t.Fatal("reset is not pending")
+	}
+	// The upload begins before the reset is taken or completed.
+	if available, err := b.BootDMAAvailable(session); !available || err != nil {
+		t.Fatalf("pending reset rejected DMA capacity=%t %v", available, err)
+	}
+	if err := b.SendBootDMA(session, bootBytes(1, 2)); err != nil {
+		t.Fatalf("pending reset rejected first chunk: %v", err)
+	}
+	write(t, b, BootFIFOData, 3)
+	request, ok := b.TakeReset()
+	if !ok || request.Session != session || request.BootMode != 0 {
+		t.Fatalf("request=%+v %t", request, ok)
+	}
+	if err := b.SendBootDMA(session, bootBytes(4)); err != nil {
+		t.Fatalf("taken reset rejected chunk: %v", err)
+	}
+	// Genuine capacity limits still apply while the reset is pending.
+	for range DMAQueueChunks - 2 {
+		if err := b.SendBootDMA(session, bootBytes(5)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if available, err := b.BootDMAAvailable(session); available || err != nil {
+		t.Fatalf("full queue capacity=%t %v", available, err)
+	}
+	if err := b.SendBootDMA(session, bootBytes(6)); !errors.Is(err, ErrFull) {
+		t.Fatalf("overrun during pending reset: %v", err)
+	}
+	for range BootWords - 1 {
+		write(t, b, BootFIFOData, 7)
+	}
+	if err := b.Write(BootFIFOData, 8, 8); !errors.Is(err, ErrFull) {
+		t.Fatalf("legacy overrun during pending reset: %v", err)
+	}
+	// The consumer and stale producers still observe the reset boundary.
+	if n, err := b.ReceiveBootBytes(session, make([]byte, 8)); n != 0 || !errors.Is(err, ErrResetPending) {
+		t.Fatalf("consumer ran before reset completion: %d %v", n, err)
+	}
+	if err := b.SendBootDMA(session-1, bootBytes(9)); !errors.Is(err, ErrStale) {
+		t.Fatalf("old session accepted: %v", err)
+	}
+	if err := b.CompleteReset(request.Session, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []uint64{1, 2, 3, 4}
+	for range DMAQueueChunks - 2 {
+		want = append(want, 5)
+	}
+	for range BootWords - 1 {
+		want = append(want, 7)
+	}
+	data := make([]byte, (len(want)+1)*8)
+	n, err := b.ReceiveBootBytes(session, data)
+	if err != nil || n != len(want)*8 {
+		t.Fatalf("received %d bytes, want %d: %v", n, len(want)*8, err)
+	}
+	for i, word := range want {
+		if got := binary.LittleEndian.Uint64(data[i*8:]); got != word {
+			t.Fatalf("word %d=%d want %d", i, got, word)
+		}
+	}
+}
+
+func TestBootInputAfterFailedResetIsRejected(t *testing.T) {
+	b := New("failed/host")
+	b.EnableReset()
+	write(t, b, ResetControl, ResetKey)
+	if err := b.SendBootDMA(b.Session(), bootBytes(1)); err != nil {
+		t.Fatal(err)
+	}
+	request, _ := b.TakeReset()
+	failed := errors.New("DPU power controller unavailable")
+	if err := b.CompleteReset(request.Session, failed); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if _, err := b.BootDMAAvailable(b.Session()); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if err := b.SendBootDMA(b.Session(), bootBytes(2)); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if err := b.Write(BootFIFOData, 3, 8); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if _, err := b.ReceiveBootBytes(b.Session(), make([]byte, 8)); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+}
+
 func TestBootDMAQueueConcurrentProducerConsumer(t *testing.T) {
 	b := New("concurrent/host")
 	session := b.Session()

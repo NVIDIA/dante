@@ -81,10 +81,11 @@ func (q *bootQueue) drainBytes(legacy *wordFIFO, data []byte) int {
 // BootDMAAvailable checks the session and queue capacity before a frontend
 // copies guest memory. A false result is ordinary backpressure, with no bytes
 // consumed. The session is checked again when the copied chunk is committed.
+// A pending DPU reset does not reject input for the new session.
 func (b *Board) BootDMAAvailable(session uint64) (bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.checkSession(session, DMADoorbell); err != nil {
+	if err := b.checkBootInput(session, DMADoorbell); err != nil {
 		return false, err
 	}
 	return b.bootOrder.dmaCount < DMAQueueChunks, nil
@@ -96,7 +97,7 @@ func (b *Board) BootDMAAvailable(session uint64) (bool, error) {
 func (b *Board) SendBootDMA(session uint64, data []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.checkSession(session, DMADoorbell); err != nil {
+	if err := b.checkBootInput(session, DMADoorbell); err != nil {
 		return err
 	}
 	if len(data) == 0 || len(data)%8 != 0 || len(data) > DMAMaxChunk {

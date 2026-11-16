@@ -240,9 +240,10 @@ func TestDMAResetPendingStaleAndFailedLifecycleReset(t *testing.T) {
 	programDMA(f, 0x1000, 8, old)
 	f.Write(model.DMADoorbell, 2, 8)
 	dmaStatus(t, f, model.DMAStale, 0)
+	// The new session's upload may begin while the reset is still pending.
 	programDMA(f, 0x1000, 8, b.Session())
 	f.Write(model.DMADoorbell, 1, 8)
-	dmaStatus(t, f, model.DMAUnavailable, 0)
+	dmaStatus(t, f, model.DMAAccepted, 1)
 	request, ok := b.TakeReset()
 	if !ok {
 		t.Fatal("missing reset request")
@@ -251,16 +252,57 @@ func TestDMAResetPendingStaleAndFailedLifecycleReset(t *testing.T) {
 	if err := b.CompleteReset(request.Session, cause); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
-	f.Write(model.DMADoorbell, 1, 8)
-	dmaStatus(t, f, model.DMAUnavailable, 0)
-	if m.reads != 1 {
-		t.Fatal("unavailable session reached DMA")
+	f.Write(model.DMADoorbell, 2, 8)
+	dmaStatus(t, f, model.DMAUnavailable, 1)
+	if m.reads != 2 {
+		t.Fatal("failed reset reached DMA")
 	}
 	b.Disconnect()
 	programDMA(f, 0x1000, 8, b.Session())
 	f.Write(model.DMADoorbell, 1, 8)
 	dmaStatus(t, f, model.DMAAccepted, 1)
 	drainDMA(t, b, 1) // Old accepted data was invalidated, not replayed.
+}
+
+// The guest daemon writes the reset and immediately submits its
+// first chunk. Before the fix that doorbell reported unavailable, which ends
+// the guest stream; it must instead be accepted or reported busy.
+func TestDMASubmittedDuringPendingResetCompletesAfterReset(t *testing.T) {
+	f, b, m := newDMA(t, 10, 11)
+	b.EnableReset()
+	f.Write(model.BootControl, 0, 8)
+	f.Write(model.ResetControl, model.ResetKey, 8)
+	if f.Read(model.ResetControl, 8) != model.ResetPending {
+		t.Fatal("reset is not pending")
+	}
+	session := f.Read(model.DMASession, 8)
+	programDMA(f, 0x1000, 16, session)
+	for sequence := uint64(1); sequence <= model.DMAQueueChunks; sequence++ {
+		f.Write(model.DMADoorbell, sequence, 8)
+		dmaStatus(t, f, model.DMAAccepted, sequence)
+	}
+	// A full queue is busy, not a stream failure, and copies nothing.
+	f.Write(model.DMADoorbell, model.DMAQueueChunks+1, 8)
+	dmaStatus(t, f, model.DMABusy, model.DMAQueueChunks)
+	if m.reads != model.DMAQueueChunks {
+		t.Fatalf("busy submission read guest memory: %d", m.reads)
+	}
+	request, ok := b.TakeReset()
+	if !ok || request.Session != session {
+		t.Fatalf("request=%+v %t", request, ok)
+	}
+	if err := b.CompleteReset(request.Session, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := make([]uint64, 0, model.DMAQueueChunks*2)
+	for range model.DMAQueueChunks {
+		want = append(want, 10, 11)
+	}
+	drainDMA(t, b, want...)
+	// The guest retries the busy sequence unchanged.
+	f.Write(model.DMADoorbell, model.DMAQueueChunks+1, 8)
+	dmaStatus(t, f, model.DMAAccepted, model.DMAQueueChunks+1)
+	drainDMA(t, b, 10, 11)
 }
 
 func TestDMAFunctionResetRetainsReplayProtectionAndTerminalFault(t *testing.T) {
