@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "5ec52a8535023b7dcfa9d4db5889f12391195d38fd6ec7d287dd9c3f41615cb1",
+  "snapshot_sha256": "5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -960,7 +960,7 @@
     {
       "path": "devices/rshim/bootstream/index.go",
       "storage": "devices/rshim/bootstream/index.go.txt",
-      "sha256": "2fa8e160713f601a2617d50f556e8bb255c1d7bda3c805e4aca2140e6520aac3"
+      "sha256": "f8f9891d55c5949eeba6f3b52422c1c24e0d22dedee0dce70f3130634d43aac0"
     },
     {
       "path": "devices/rshim/endpoint/boot.go",
@@ -1060,12 +1060,12 @@
     {
       "path": "devices/rshim/model/board.go",
       "storage": "devices/rshim/model/board.go.txt",
-      "sha256": "c4b81feadb32821c181e1cfbc26dbc5c907036268b5b60ce36aabb64957ebc43"
+      "sha256": "915efb67ea9b8a511d36ae64d984faae16ea7c2b894a2d42db27f4b45b9d3bd0"
     },
     {
       "path": "devices/rshim/model/boot_queue.go",
       "storage": "devices/rshim/model/boot_queue.go.txt",
-      "sha256": "52befce515690e7aa1a2aab81189d2dc7e3e19c835535ff5281fa44a9efbf419"
+      "sha256": "aae7ad3b534d53569dada3d4ec04aa1aa11ae9b35f63a65a812657f44f573a5c"
     },
     {
       "path": "devices/rshim/model/fifo.go",

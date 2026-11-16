@@ -100,9 +100,10 @@ Registers use aligned, little-endian 64-bit accesses relative to that base:
 | `0x38` | R | Maximum chunk size |
 
 Status values are `0` idle, `1` accepted, `2` busy, `3` invalid request,
-`4` DMA fault, `5` stale session and `6` unavailable/reset pending. Busy accepts
-no bytes and can be retried with the same descriptor and sequence. Other
-failures accept no bytes from that submission and terminate the guest stream.
+`4` DMA fault, `5` stale session and `6` unavailable (failed DPU reset or no
+DMA capability). Busy accepts no bytes and can be retried with the same
+descriptor and sequence. Other failures accept no bytes from that submission
+and terminate the guest stream.
 
 The guest retains the mapped buffer until the doorbell completes and checks
 both status and accepted sequence. The device never stores a guest pointer or
@@ -115,7 +116,12 @@ daemon. A duplicate of the last accepted descriptor and sequence acknowledges
 the existing copy without enqueueing it again. Older sequences and changed
 descriptors at an accepted sequence are rejected. Sequence gaps are allowed.
 
-DPU reset/disconnect invalidates the session and queued data. PCI function
+DPU reset/disconnect invalidates the session and queued data. The reset
+request starts the new session at once, so a submission for that session is
+accepted while the DPU reset is still pending: the host may fill the boot FIFO
+before the reset DPU starts draining it. The queued bytes reach the boot
+consumer after the reset completes; a full queue reports busy. A failed reset
+rejects further submissions. PCI function
 reset clears staged addresses and status but preserves accepted data and
 replay protection for the current DPU session; it does not reboot the DPU.
 

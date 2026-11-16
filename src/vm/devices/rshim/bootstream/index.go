@@ -65,7 +65,11 @@ func Index(ctx context.Context, r io.ReaderAt, size int64, limits Limits) ([]Ima
 	if limits.Bytes <= 0 || limits.Images <= 0 {
 		return nil, invalid(0, "positive byte and image limits are required", ErrLimit)
 	}
-	if size <= 0 || size > limits.Bytes {
+	if size <= 0 {
+		// An empty stream is missing data, not a resource limit violation.
+		return nil, invalid(0, "stream is empty", ErrFormat, diagnostic.Field{Label: "actual bytes", Value: fmt.Sprint(size)})
+	}
+	if size > limits.Bytes {
 		return nil, invalid(0, "stream size is outside the allowed range", ErrLimit, diagnostic.Field{Label: "actual bytes", Value: fmt.Sprint(size)}, diagnostic.Field{Label: "maximum bytes", Value: fmt.Sprint(limits.Bytes)})
 	}
 	var result []Image
