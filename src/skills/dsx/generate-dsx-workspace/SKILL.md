@@ -9,6 +9,17 @@ Use this skill for full DSX lifecycle requests. The component scope is NICo,
 RMS, StratumSIM, DPF and the modeled vmctl stack. Use the canonical generator
 and profiles; do not reconstruct task graphs or manually patch generated YAML.
 
+## NICo source revision
+
+Use the repository's default pinned NICo commit unless the user explicitly
+requests another version. Read the default from
+`tasks.build-dpf.source_revision` in `docs/examples/dsx/images/bundle.yaml`;
+keep checkout revisions, `--git-sha`/`nico_revision`, and derived image tags
+aligned with that commit. A request to deploy, rebuild, or use the latest
+DANTE does not authorize changing the NICo pin or selecting `main`.
+For an explicitly requested NGC bundle, use its manifest's compatible NICo
+commit as required by `use-ngc-bundle`.
+
 ## Request routing
 
 The `on <remote-host>` suffix accepts a hostname/IP and is optional when the
