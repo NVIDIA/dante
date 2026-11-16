@@ -35,8 +35,6 @@ type machineFlowSession interface {
 	ListMachines(context.Context) ([]nico.MachineFlowMachine, nico.LifecycleOperationResult, error)
 	GetMachine(context.Context, string) (nico.MachineFlowMachine, nico.LifecycleOperationResult, error)
 	PowerMachine(context.Context, string, string, bool) (nico.LifecycleOperationResult, error)
-	StartMachineValidation(context.Context, string) (nico.MachineValidationRun, nico.LifecycleOperationResult, error)
-	ListMachineValidationRuns(context.Context, string) ([]nico.MachineValidationRun, nico.LifecycleOperationResult, error)
 }
 
 // Run executes the exercise-nico-machine-flow stage: Onboards managed VMs
@@ -379,13 +377,6 @@ func (t stage) pollExpectedMachineCoreLinksWithClient(ctx context.Context, inter
 	})
 }
 
-func coreMachineID(expected types.ExpectedMachineResult) string {
-	if id := strings.TrimSpace(expected.MachineID); id != "" {
-		return id
-	}
-	return strings.TrimSpace(expected.CoreMachineCandidateID)
-}
-
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
 		IsDPFEnabled: true,
@@ -397,15 +388,6 @@ func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedH
 		Description:          "DANTE VM-backed NICo managed host",
 		Labels:               map[string]string{"dante.nvidia.com/owner": stageName, "dante.nvidia.com/topology": "nico-local"},
 	}
-}
-
-func expectedMachineByNumber(machines []types.ExpectedMachineResult, number int) (types.ExpectedMachineResult, error) {
-	for _, machine := range machines {
-		if machine.Number == number {
-			return machine, nil
-		}
-	}
-	return types.ExpectedMachineResult{}, fmt.Errorf("power_machine_number must identify one of the deployed NICo VM hosts")
 }
 
 func localOperation(name, method, pathValue, terminal string) types.OperationResult {
