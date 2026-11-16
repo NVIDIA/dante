@@ -49,7 +49,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	case tasks.EnvironmentAKS:
 		return t.getAKSDiff(r)
 	case tasks.EnvironmentMicrok8s:
-		// TODO acwrenn
+		// TODO
 		// What could we return here?
 		r.CspDiff = &types.Result{}
 		return r, nil

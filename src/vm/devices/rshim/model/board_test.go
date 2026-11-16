@@ -6,6 +6,7 @@ package model
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -175,7 +176,13 @@ func TestResetRequiresRealConsumerAndCompletion(t *testing.T) {
 	if _, err := b.SendDPU(old, []uint64{1}); !errors.Is(err, ErrStale) {
 		t.Fatal(err)
 	}
-	if err := b.Write(BootFIFOData, 1, 8); !errors.Is(err, ErrResetPending) {
+	// Boot input after the request belongs to the new session. It waits in
+	// the FIFO for the consumer, which cannot drain until the reset completes.
+	write(t, b, BootFIFOData, 1)
+	if err := b.Write(HostToTileData, 1, 8); !errors.Is(err, ErrResetPending) {
+		t.Fatal(err)
+	}
+	if _, err := b.ReceiveBoot(request.Session, make([]uint64, 1)); !errors.Is(err, ErrResetPending) {
 		t.Fatal(err)
 	}
 	if err := b.CompleteReset(old, nil); !errors.Is(err, ErrStale) {
@@ -184,9 +191,13 @@ func TestResetRequiresRealConsumerAndCompletion(t *testing.T) {
 	if err := b.CompleteReset(request.Session, nil); err != nil {
 		t.Fatal(err)
 	}
-	write(t, b, BootFIFOData, 1)
+	write(t, b, BootFIFOData, 2)
 	if got := read(t, b, ResetControl); got != 0 {
 		t.Fatalf("reset still pending: %#x", got)
+	}
+	words := make([]uint64, 3)
+	if n, err := b.ReceiveBoot(request.Session, words); err != nil || !slices.Equal(words[:n], []uint64{1, 2}) {
+		t.Fatalf("boot stream=%v error=%v", words[:n], err)
 	}
 }
 

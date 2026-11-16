@@ -19,8 +19,6 @@
 # Two variants are snapshotted, one per graph shape a run can execute:
 #
 #   canonical        what a real Spark deploy runs, VM lifecycle included.
-#   no-vm-lifecycle  what --self-target runs, with native service images,
-#                    no VM lifecycle, and a lowered build-host disk floor.
 #
 # Only the dante*.yaml configs are snapshotted. The generated README.md is
 # operator documentation and cannot change what executes, so committing it here
@@ -58,7 +56,7 @@ SNAPSHOT_GIT_SHA="0000000000000000000000000000000000000000"
 # overrides it still passes the dispatch-time graph check, which ignores values.
 SNAPSHOT_DISK_FLOOR_GB="50"
 
-VARIANTS=(canonical no-vm-lifecycle)
+VARIANTS=(canonical)
 CONFIG_FILES=(
     dante-deploy-nico-microk8s.yaml
     dante-destroy-nico-microk8s.yaml
@@ -85,9 +83,6 @@ generate_variant() {
 
     case "${variant}" in
         canonical) ;;
-        no-vm-lifecycle)
-            extra=(--no-vm-lifecycle --minimum-disk-gb "${SNAPSHOT_DISK_FLOOR_GB}")
-            ;;
         *) fail "unknown snapshot variant: ${variant}" ;;
     esac
 

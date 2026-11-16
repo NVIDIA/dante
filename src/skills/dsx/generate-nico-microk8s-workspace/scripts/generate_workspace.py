@@ -51,30 +51,9 @@ FILE_TASKS = {
     "dante-destroy-nico-microk8s.yaml": (DESTROY_TASK,),
     "dante-nico-microk8s.yaml": (DEPLOY_TASK, DESTROY_TASK),
 }
-# Stages owned by `vm_lifecycle`. With the flag off the orchestrators never run
-# them, and --no-vm-lifecycle also drops their configuration so a reduced
-# workspace does not carry a VM topology that will never be created.
-VM_LIFECYCLE_STAGES = {
-    DEPLOY_TASK: ("install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow"),
-    DESTROY_TASK: ("deregister-nico-machines", "destroy-nico-vms", "uninstall-nico-vm-prereqs"),
-}
-ALL_VM_LIFECYCLE_STAGES = tuple(stage for stages in VM_LIFECYCLE_STAGES.values() for stage in stages)
-FULL_EXPECTED_MACHINE_COUNT = 3
-REDUCED_EXPECTED_MACHINE_COUNT = 0
-DEFAULT_VM_MACHINE_COUNT = 3
-DEFAULT_FORCE_INJECT_COUNT = 1
 DEFAULT_IMAGE_REPOSITORY = "nvcr.io/0494871591892252/devtech-core"
 DEFAULT_CHART_REPOSITORY = "oci://nvcr.io/0494871591892252/devtech-core"
 DPF_MACHINE_COUNT = 3
-# Modeled ARM DPF builds its firmware through prepare-nico-dpf and observes
-# DPF readiness; its lifecycle does not consume the machine-validation image.
-DPF_IMAGE_TARGETS = {"arm64": "images", "amd64": "images-all"}
-# This CI source has the combined multi-architecture targets, but predates
-# images-machine-validation-arm and images-bfb-arm required by images-arm64.
-NICO_IMAGES_ALL_ONLY_REVISIONS = {"956544eb66ab86b60df9452d9ec649a711f82304"}
-NICO_BFB_KERNEL_VERSIONS = {
-    "956544eb66ab86b60df9452d9ec649a711f82304": "6.8.0-1064-nvidia-64k",
-}
 NICO_SOURCE_VM_IMAGE_KEYS = (
     "nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-forge-dpu-agent",
     "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib",
@@ -429,8 +408,6 @@ def render_readme(
     repository: str,
     revision: str,
     ssh_key_path: str = "",
-    machine_count: int = DEFAULT_VM_MACHINE_COUNT,
-    force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
 ) -> str:
     container_name = f"dante-local-run-{workspace_name}"
     rendered = text.replace("--name dante-local-run \\", f"--name {container_name} \\")
@@ -444,8 +421,6 @@ def render_readme(
     rendered = rendered.replace("--visualizer-port 8888", f"--visualizer-port {visualizer_port}")
     rendered = rendered.replace("--openapi-port 8091", f"--openapi-port {openapi_port}")
     rendered = rendered.replace("--kubernetes-proxy-port 18001", f"--kubernetes-proxy-port {kubernetes_proxy_port}")
-    rendered = rendered.replace("--machines 3", f"--machines {machine_count}")
-    rendered = rendered.replace("--force-inject 1", f"--force-inject {force_inject}")
     rendered = rendered.replace("--target-host nico-host-1", f"--target-host {target_host}")
     rendered = rendered.replace("--remote-user username1", f"--remote-user {remote_user}")
     rendered = rendered.replace("username1@nico-host-1", f"{remote_user}@{target_host}")
@@ -453,11 +428,6 @@ def render_readme(
     rendered = rendered.replace("$HOME/nico-workspace-1", f"$HOME/{workspace_name}")
     rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
     rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
-    rendered = rendered.replace("12-VM NICo managed-host lab", f"{4 * machine_count}-VM NICo managed-host lab")
-    rendered = rendered.replace(
-        "three\nhosts, three DPUs, and their six BMC VMs",
-        f"{machine_count}\nhosts, {machine_count} DPUs, and their {2 * machine_count} BMC VMs",
-    )
     if ssh_key_path:
         quoted_key_path = shlex.quote(ssh_key_path)
         remote_user_arg = f"  --remote-user {remote_user} \\\n"
@@ -486,44 +456,9 @@ def render_readme(
             workspace_mount
             + '  --mount type=bind,source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly \\\n',
         )
-    if "--name dante-local-run \\" in rendered:
-        raise ValueError("failed to specialize the canonical Docker container name")
     return rendered
 
 
-# --- Contracts on the canonical templates ------------------------------------
-
-
-def validate_selection(name: str, rendered: str, dpf: bool) -> None:
-    """Require the orchestrators to select the stages this profile promises.
-
-    This replaces the ordering assertions of the former task-list templates:
-    with a single orchestrator task per direction, the stage order is fixed in
-    code and the only thing a template can get wrong is which stages it selects.
-    """
-    expected = FILE_TASKS[name]
-    if file_tasks(rendered) != expected:
-        raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
-    flags = {
-        ("dpf_lifecycle", "enabled"): dpf,
-        ("vm_lifecycle",): True,
-    }
-    deploy_flags = {
-        ("simulator_site_lifecycle", "enabled"): False,
-        ("recreate_hosts",): False,
-        ("hardware_validation",): False,
-    }
-    wrong = []
-    for task in expected:
-        for keys, value in (flags | (deploy_flags if task == DEPLOY_TASK else {})).items():
-            try:
-                actual = is_enabled(rendered, "tasks", task, *keys)
-            except KeyError:
-                actual = None
-            if actual is not value:
-                wrong.append(f"{task}.{'.'.join(keys)}: {str(value).lower()}")
-    if wrong:
-        raise ValueError(f"canonical workflow {name} has unexpected stage selection: " + ", ".join(wrong))
 
 
 def validate_analysis_settings(name: str, rendered: str) -> None:
@@ -540,230 +475,17 @@ def validate_analysis_settings(name: str, rendered: str) -> None:
             )
 
 
-def validate_core_image_contract(name: str, rendered: str, target_host: str) -> None:
-    """Require generated workflows to use the canonical NICo Core image.
-
-    The retired nvmetal-carbide alias is not built anymore. Keeping either its
-    old build switch or repository name in a generated workspace causes registry
-    validation to fail after a successful image build, then causes Core deploys
-    to pull the same missing manifest.
-    """
-    retired_settings = (
-        "create_core_alias",
-        "nvmetal-carbide",
-    )
-    present_retired_settings = [setting for setting in retired_settings if setting in rendered]
-    if present_retired_settings:
-        raise ValueError(
-            f"canonical workflow {name} contains retired NICo Core image settings: "
-            + ", ".join(present_retired_settings)
-        )
-
-    if not has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images"):
-        return
-
-    missing = []
-    build = block_text(rendered, "tasks", DEPLOY_TASK, "build-nico-images")
-    if f"      registry: {target_host}:5000/nico\n" not in build:
-        missing.append(f"build-nico-images.registry: {target_host}:5000/nico")
-    core = block_text(rendered, "tasks", DEPLOY_TASK, "deploy-nico-core")
-    if f"        global.image.repository: {target_host}:5000/nico/nico\n" not in core:
-        missing.append(f"deploy-nico-core global.image.repository: {target_host}:5000/nico/nico")
-    expected_core_validations = 2 if name == "dante-deploy-nico-microk8s.yaml" else 1
-    if rendered.count("            - nico/nico\n") != expected_core_validations:
-        missing.append(
-            f"nico/nico validation in all {expected_core_validations} image-consuming workflow(s)"
-        )
-    if missing:
-        raise ValueError(
-            f"canonical workflow {name} is missing canonical NICo Core image settings: "
-            + ", ".join(missing)
-        )
 
 
-def validate_prerequisite_opt_outs(name: str, rendered: str) -> None:
-    """Require stage-level DPF opt-outs as well as prerequisite environment."""
-    missing = []
-    # Lifecycle selection only controls whether stages run. Selected stages
-    # have their own DPF configuration, whose default is enabled.
-    for task, stages in (
-        (DEPLOY_TASK, ("build-nico-images", "prepare-nico-lab-config", "deploy-nico-prerequisites",
-                       "deploy-nico-vms", "exercise-nico-machine-flow")),
-        (DESTROY_TASK, ("destroy-nico-vms",)),
-    ):
-        for stage in stages:
-            if not has_block(rendered, "tasks", task, stage):
-                continue
-            keys = ("tasks", task, stage, "dpf", "enabled")
-            try:
-                enabled = get_scalar(rendered, *keys)
-            except KeyError:
-                enabled = None
-            if enabled != "false":
-                missing.append(f"{task}.{stage}.dpf.enabled: false")
-
-    if has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"):
-        environment = ("tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment")
-        for variable in ("NICO_SKIP_DPF", "NICO_SKIP_RMS"):
-            try:
-                if get_scalar(rendered, *environment, variable) != "true":
-                    missing.append(f'{variable}: "true"')
-            except KeyError:
-                missing.append(f'{variable}: "true"')
-    if missing:
-        raise ValueError(
-            f"canonical workflow {name} is missing prerequisite opt-outs: "
-            + ", ".join(missing)
-        )
 
 
-def validate_repeat_deployment_contract(name: str, rendered: str, target_host: str) -> None:
-    """Validate the opt-in warm teardown and immutable cached deployment.
-
-    The regular workflows remain clean-room paths. These additional named
-    workflows are safe only when the cached deploy proves every expected
-    manifest exists before changing MicroK8s, and when warm teardown leaves
-    the registry, source, builder cache, cluster, and owned packages intact.
-    """
-    if name == "dante-deploy-nico-microk8s.yaml":
-        body = workflow_body(rendered, "deploy-nico-microk8s-cached")
-        required = (
-            "        validate-nico-registry:\n",
-            "            - nico/nico\n",
-            "          pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
-        )
-        missing = [setting.strip() for setting in required if setting not in body]
-        if "        build-nico-images:\n          skip: true\n" not in body:
-            missing.append("cached workflow must not build images (build-nico-images.skip: true)")
-        if missing:
-            raise ValueError(
-                "canonical cached deploy workflow violates its immutable image contract: "
-                + ", ".join(missing)
-            )
-    elif name == "dante-destroy-nico-microk8s.yaml":
-        body = workflow_body(rendered, "destroy-nico-microk8s-warm")
-        required = (
-            "          remove_source: false\n",
-            "          remove_images: false\n",
-            "          remove_build_cache: false\n",
-            "          reset: false\n",
-            "          remove_snap: false\n",
-        )
-        missing = [setting.strip() for setting in required if setting not in body]
-        retained = [
-            f"must retain {stage}"
-            for stage in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
-            if f"        {stage}:\n          skip: true\n" not in body
-        ]
-        if missing or retained:
-            raise ValueError(
-                "canonical warm destroy workflow violates its retention contract: "
-                + ", ".join(missing + retained)
-            )
 
 
-def validate_dpf_template(source: str) -> None:
-    """Require the DPF template to select the DPF lifecycle and retain the host."""
-    problems = []
-
-    def expect(keys: tuple[str, ...], value: str) -> None:
-        try:
-            actual = get_scalar(source, "tasks", *keys)
-        except KeyError:
-            actual = None
-        if actual != value:
-            problems.append(f"{'.'.join(keys)}: {value}")
-
-    for task in (DEPLOY_TASK, DESTROY_TASK):
-        expect((task, "dpf_lifecycle", "enabled"), "true")
-        expect((task, "vm_lifecycle"), "true")
-    for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
-                  "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
-        expect((DEPLOY_TASK, stage, "dpf", "enabled"), "true")
-    expect((DESTROY_TASK, "destroy-nico-vms", "dpf", "enabled"), "true")
-    expect((DEPLOY_TASK, "checkout-nico-source", "skip"), "true")
-    expect((DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS["arm64"])
-    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "false")
-    expect((DEPLOY_TASK, "exercise-nico-machine-flow", "register_only"), "false")
-    expect((DEPLOY_TASK, "deploy-nico-vms", "machines"), str(DPF_MACHINE_COUNT))
-    # The DPF lifecycle reuses the host's MicroK8s, registry, sources, images,
-    # and VM runtime, so destroy-nico must leave all of them in place.
-    for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
-        expect((DESTROY_TASK, stage, "skip"), "true")
-    expect((DEPLOY_TASK, "deploy-nico-prerequisites", "environment", "NICO_SKIP_DPF"), "true")
-    if not has_block(source, "tasks", "deploy-dpf"):
-        problems.append("standalone deploy-dpf task is required")
-    if problems:
-        raise ValueError("DPF template has unexpected settings: " + ", ".join(problems))
 
 
 # --- Profile edits -----------------------------------------------------------
 
 
-def strip_vm_lifecycle(name: str, rendered: str) -> str:
-    """Deselect the VM lifecycle and drop the configuration only it consumes.
-
-    `vm_lifecycle: false` alone is what stops the orchestrators from creating
-    the fleet. The six stage blocks, and any per-workflow overrides of them,
-    are removed as well so a reviewer reading the reduced workspace does not
-    find a VM topology that will never be created.
-    """
-    for task in file_tasks(rendered):
-        rendered = set_scalar(rendered, ("tasks", task, "vm_lifecycle"), False)
-        for stage in VM_LIFECYCLE_STAGES[task]:
-            if has_block(rendered, "tasks", task, stage):
-                rendered = remove_block(rendered, "tasks", task, stage)
-
-    # Step-level overrides sit under `workflows.<name>[i].config.<stage>`.
-    lines = rendered.splitlines(keepends=True)
-    override = re.compile(rf"^        ({'|'.join(map(re.escape, ALL_VM_LIFECYCLE_STAGES))}):\s*$")
-    kept: list[str] = []
-    index = 0
-    while index < len(lines):
-        if override.match(lines[index]):
-            index = _block_end(lines, index, 8, len(lines))
-            continue
-        kept.append(lines[index])
-        index += 1
-    rendered = "".join(kept)
-
-    if DEPLOY_TASK in file_tasks(rendered):
-        # Without the VM fleet, only native service images are needed; the
-        # ARM boot and machine-validation images belong to the full lifecycle.
-        rendered = set_scalar(
-            rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), "images",
-        )
-        rendered = set_scalar(
-            rendered,
-            ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"),
-            REDUCED_EXPECTED_MACHINE_COUNT,
-        )
-        # The populated-topology API suite requires racks and allocations even
-        # when expected_machine_count is zero. Keep workload/stability checks
-        # and probe the existing REST forward for an intentionally empty lab.
-        proxy = ("global", "visualizer", "nico_rest_proxy")
-        if not is_enabled(rendered, *proxy, "enabled"):
-            raise ValueError(f"reduced workflow {name} requires the NICo REST forward")
-        rest_port = int(get_scalar(rendered, *proxy, "local_port"))
-        validation = ("tasks", DEPLOY_TASK, "validate-nico")
-        rendered = set_scalar(rendered, (*validation, "api_validation_mode"), "probe")
-        for key, value in (
-            ("api_url", f"http://127.0.0.1:{rest_port}/readyz"),
-            ("api_expected_status", 200),
-        ):
-            block = block_text(rendered, *validation)
-            indent = " " * (2 * len(validation))
-            if re.search(rf"^{indent}{key}:", block, re.MULTILINE):
-                rendered = set_scalar(rendered, (*validation, key), value)
-            else:
-                rendered = replace_block(rendered, validation, block + f"{indent}{key}: {value}\n")
-
-    remaining = [stage for stage in ALL_VM_LIFECYCLE_STAGES if stage in uncommented(rendered)]
-    if remaining:
-        raise ValueError(
-            f"failed to remove the NICo VM lifecycle from {name}: " + ", ".join(remaining)
-        )
-    return rendered
 
 
 def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str:
@@ -777,256 +499,63 @@ def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str
         raise ValueError(f"failed to rewrite minimum_disk_gb in {name}") from None
 
 
-def apply_vm_partition(name: str, rendered: str, machines: int, force_inject: int) -> str:
-    """Set the scalable VM topology and its two onboarding populations."""
-    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-vms"):
-        return rendered
-    try:
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "machines"), machines)
-        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "force_inject"), force_inject)
-        rendered = set_scalar(
-            rendered, ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"), machines,
-        )
-    except KeyError:
-        raise ValueError(f"failed to apply the NICo VM machine partition in {name}") from None
-    return rendered
 
 
-def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
-    """Derive the three DPF workflow files from the DPF template.
-
-    The template defines one `deploy-nico` and one `destroy-nico` block with the
-    DPF lifecycle selected. The deploy, destroy, and combined files each carry
-    the block(s) they run. Only three values change: checkout-nico-source is
-    enabled from the normal template so --repository/--revision take effect,
-    the image target follows --dpf-host-arch, and analysis runs once, at the end
-    of whichever orchestrator runs last.
-    """
-    source = (examples / DPF_TEMPLATE).read_text()
-    validate_dpf_template(source)
-    header = source.split("\ntasks:\n", 1)[0] + "\n"
-    deploy = task_block_with_comments(source, DEPLOY_TASK)
-    destroy = task_block_with_comments(source, DESTROY_TASK)
-    deploy = deploy.replace(
-        "The existing checkout is used as-is, so\n"
-        "  # checkout-nico-source, validate-nico-registry, and validate-nico are skipped.\n",
-        "The generator enables\n"
-        "  # checkout-nico-source for --repository and --revision; validate-nico-registry\n"
-        "  # and validate-nico are skipped.\n",
-    )
-    if not re.search(rf"(?m)^  {DESTROY_TASK}:\n    run_when:", destroy):
-        # Cleanup and its analysis must still be attempted after a failed deploy.
-        destroy = destroy.replace(f"  {DESTROY_TASK}:\n", f"  {DESTROY_TASK}:\n    run_when: always\n", 1)
-
-    canonical = (examples / "dante-deploy-nico-microk8s.yaml").read_text()
-    checkout = block_text(canonical, "tasks", DEPLOY_TASK, "checkout-nico-source")
-    analysis = block_text(source, "tasks", DEPLOY_TASK, "analyze-nico-run")
-    deferred_analysis = "    analyze-nico-run:\n      skip: true\n"
-
-    blocks = {"deploy-dpf": task_block_with_comments(source, "deploy-dpf"), DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
-    selected = {name: (("deploy-dpf",) + tasks if DEPLOY_TASK in tasks else tasks)
-                for name, tasks in FILE_TASKS.items()}
-    workflows = {
-        "dante-deploy-nico-microk8s.yaml": "deploy-nico-microk8s",
-        "dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
-        "dante-nico-microk8s.yaml": "deploy-and-destroy-nico-microk8s",
-    }
-    outputs = {
-        name: header + "tasks:\n" + "".join(blocks[task] for task in selected[name])
-        + f"workflows:\n  {workflow}:\n" + "".join(f"    - {task}\n" for task in selected[name])
-        for name, workflow in workflows.items()
-    }
-    for name, text in outputs.items():
-        tasks = file_tasks(text)
-        if DEPLOY_TASK in tasks:
-            text = replace_block(text, ("tasks", DEPLOY_TASK, "checkout-nico-source"), checkout)
-            text = set_scalar(text, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS[host_arch])
-        if DESTROY_TASK in tasks:
-            text = replace_block(text, ("tasks", DESTROY_TASK, "analyze-nico-run"), analysis)
-            if DEPLOY_TASK in tasks:
-                text = replace_block(text, ("tasks", DEPLOY_TASK, "analyze-nico-run"), deferred_analysis)
-        outputs[name] = text
-    return outputs
 
 
-def dpf_readme_source(examples: Path) -> str:
-    standard = (examples / README_TEMPLATE).read_text()
-    bootstrap = "## Prepare a new Ubuntu 22.04 or 24.04 target host\n" + standard.split(
-        "## Prepare a new Ubuntu 22.04 or 24.04 target host\n", 1,
-    )[1].split("## Generate the workspace\n", 1)[0]
-    bootstrap = bootstrap.replace("at least 150 GB", "at least 300 GB")
-    bootstrap = bootstrap.replace(
-        "Do not preinstall MicroK8s: the\ngenerated workflow sets `install_if_missing: true` and installs it from the\nconfigured snap channel.",
-        "DPF uses an existing single-node MicroK8s cluster. The generated workflow\nsets `install_if_missing: false`; prepare the cluster before deployment.",
-    )
-    bootstrap = bootstrap.replace(
-        "Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be\nprovided. That reduced graph deploys the NICo control plane and\nMachine-a-Tron, but it does not exercise the managed-host VM lifecycle.",
-        "DPF requires the VM lifecycle; `--no-vm-lifecycle` cannot be combined with `--dpf`.",
-    )
-    return (examples / DPF_README_TEMPLATE).read_text().replace("<!-- NICO_HOST_BOOTSTRAP -->", bootstrap.rstrip())
 
 
 # --- Entry point -------------------------------------------------------------
 
 
-def generate_workspace(
-    *,
-    repo_root: Path,
-    output: Path,
-    workspace_name: str,
-    visualizer_port: int,
-    openapi_port: int,
-    kubernetes_proxy_port: int = 18001,
-    force: bool,
-    target_host: str = "nico-host-1",
-    remote_user: str = "username1",
+def generate_workspace(*, repo_root: Path, output: Path, workspace_name: str,
+    visualizer_port: int, openapi_port: int, force: bool, kubernetes_proxy_port: int = 18001,
+    target_host: str = "nico-host-1", remote_user: str = "username1",
     repository: str = "REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
-    revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION",
-    git_sha: str | None = None,
-    ssh_key_path: Path | None = None,
-    no_vm_lifecycle: bool = False,
-    minimum_disk_gb: int | None = None,
-    machines: int = DEFAULT_VM_MACHINE_COUNT,
-    force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
-    dpf: bool = False,
-    dpf_host_arch: str | None = None,
-    image_repository: str = DEFAULT_IMAGE_REPOSITORY,
-    chart_repository: str = DEFAULT_CHART_REPOSITORY,
-    bfb_kernel_version: str | None = None,
+    revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION", git_sha: str | None = None,
+    ssh_key_path: Path | None = None, minimum_disk_gb: int | None = None,
+    image_repository: str = DEFAULT_IMAGE_REPOSITORY, chart_repository: str = DEFAULT_CHART_REPOSITORY,
 ) -> None:
-    if bfb_kernel_version:
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-nvidia-64k", bfb_kernel_version):
-            raise ValueError("bfb_kernel_version must be an explicit NVIDIA 64K kernel ABI such as 6.8.0-1064-nvidia-64k")
-        if dpf or no_vm_lifecycle:
-            raise ValueError("bfb_kernel_version requires physical BFB builds with the VM lifecycle and DPF disabled")
-    if not 1 <= machines <= 99:
-        raise ValueError("machines must be between 1 and 99")
-    if not dpf and not 0 <= force_inject <= machines:
-        raise ValueError("force_inject must be between 0 and machines")
-    if dpf:
-        if no_vm_lifecycle or machines != DPF_MACHINE_COUNT:
-            raise ValueError(f"--dpf requires the VM lifecycle and --machines {DPF_MACHINE_COUNT}")
-        if dpf_host_arch not in (None, *DPF_IMAGE_TARGETS):
-            raise ValueError("--dpf-host-arch must be arm64 or amd64")
-        dpf_host_arch = dpf_host_arch or "arm64"
-    elif dpf_host_arch is not None:
-        raise ValueError("--dpf-host-arch requires --dpf")
-
-    examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
-    required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
-    if dpf:
-        required_templates += [examples_dir / name for name in (DPF_TEMPLATE, DPF_README_TEMPLATE)]
-    missing = [str(path) for path in required_templates if not path.is_file()]
-    if missing:
-        raise FileNotFoundError(f"missing canonical NICo template(s): {', '.join(missing)}")
-
-    resolved_git_sha = resolve_git_sha(repository, revision, git_sha)
-    resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
-
-    # Render and validate everything before touching the output directory.
-    sources = (
-        dpf_workflow_sources(examples_dir, dpf_host_arch)
-        if dpf else {name: (examples_dir / name).read_text() for name in WORKFLOW_FILES}
-    )
-    rendered_workflows: dict[str, str] = {}
+    """Generate the official-BFB DPF VM deployment, teardown, and combined workflows."""
+    examples = repo_root.resolve() / "docs/examples/dsx"
+    sha = resolve_git_sha(repository, revision, git_sha)
+    key = resolve_ssh_key_path(ssh_key_path)
+    rendered = {}
     for name in WORKFLOW_FILES:
-        validate_selection(name, sources[name], dpf)
-        rendered = render_workflow(
-            sources[name],
-            visualizer_port,
-            openapi_port,
-            kubernetes_proxy_port,
-            workspace_name,
-            target_host,
-            remote_user,
-            repository,
-            revision,
-            resolved_git_sha,
-            resolved_ssh_key_path,
-        )
-        rendered = set_scalar(rendered, ("global", "image_registry", "repository"), image_repository)
-        rendered = set_scalar(rendered, ("global", "chart_registry", "repository"), chart_repository)
-        if resolved_git_sha != GIT_SHA_PLACEHOLDER and GIT_SHA_PLACEHOLDER in rendered:
-            raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
-        if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
-            raise ValueError(f"failed to enforce global.block_on_exit: always in {name}")
-        validate_analysis_settings(name, rendered)
-        if not dpf:
-            validate_core_image_contract(name, rendered, target_host)
-            validate_prerequisite_opt_outs(name, rendered)
-            validate_repeat_deployment_contract(name, rendered, target_host)
-            if no_vm_lifecycle:
-                rendered = strip_vm_lifecycle(name, rendered)
-            else:
-                rendered = apply_vm_partition(name, rendered, machines, force_inject)
+        text = render_workflow((examples/name).read_text(), visualizer_port, openapi_port,
+            kubernetes_proxy_port, workspace_name, target_host, remote_user, repository, revision, sha, key)
+        text = set_scalar(text, ("global", "image_registry", "repository"), image_repository)
+        text = set_scalar(text, ("global", "chart_registry", "repository"), chart_repository)
         if minimum_disk_gb is not None:
-            rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
-        if (
-            resolved_git_sha in NICO_IMAGES_ALL_ONLY_REVISIONS
-            and has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images")
-            and get_scalar(rendered, "tasks", DEPLOY_TASK, "build-nico-images", "target") == "images-arm64"
-        ):
-            rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), "images-all")
-        if not dpf and has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images"):
-            kernel = bfb_kernel_version
-            if kernel is None:
-                kernel = "" if no_vm_lifecycle else NICO_BFB_KERNEL_VERSIONS.get(resolved_git_sha, "")
-            if kernel and get_scalar(rendered, "tasks", DEPLOY_TASK, "build-nico-images", "target") != "images-all":
-                raise ValueError("bfb_kernel_version requires build-nico-images.target: images-all")
-            rendered = set_scalar(
-                rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "bfb_kernel_version"), kernel or '""',
-            )
-        if resolved_git_sha in NICO_IMAGES_ALL_ONLY_REVISIONS and not no_vm_lifecycle and has_block(rendered, "tasks", DEPLOY_TASK):
-            # The first publication uses 0.0.1 for the base b2a72e VM images.
-            # Keep this other concrete source pin isolated from those binaries.
-            cache_images = block_text(rendered, "global", "image_registry", "images")
-            for key in NICO_SOURCE_VM_IMAGE_KEYS:
-                cache_images += f"      {key}:\n        tag: {resolved_git_sha[:12]}\n"
-            rendered = replace_block(rendered, ("global", "image_registry", "images"), cache_images)
-        rendered_workflows[name] = rendered
-
-    readme = render_readme(
-        dpf_readme_source(examples_dir) if dpf else (examples_dir / README_TEMPLATE).read_text(),
-        workspace_name,
-        visualizer_port,
-        openapi_port,
-        kubernetes_proxy_port,
-        target_host,
-        remote_user,
-        repository,
-        revision,
-        resolved_ssh_key_path,
-        machines,
-        force_inject,
-    )
-    if dpf:
-        readme = readme.replace("DPF_HOST_ARCH", dpf_host_arch)
-        if minimum_disk_gb is not None:
-            readme = readme.replace("at least 300 GB", f"at least {minimum_disk_gb} GB")
-
+            text = apply_minimum_disk_gb(name, text, minimum_disk_gb)
+        validate_analysis_settings(name, text)
+        rendered[name] = text
+    readme = render_readme((examples/README_TEMPLATE).read_text(), workspace_name,
+        visualizer_port, openapi_port, kubernetes_proxy_port, target_host, remote_user, repository, revision, key)
+    readme = readme.replace("DPF_HOST_ARCH", "arm64")
     output = output.expanduser().resolve()
-    destinations = [output / name for name in (*WORKFLOW_FILES, "README.md")]
-    existing = [str(path) for path in destinations if path.exists()]
-    if existing and not force:
-        raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
+    destinations = [output/name for name in (*WORKFLOW_FILES, "README.md")]
+    if not force and any(path.exists() for path in destinations):
+        raise FileExistsError("refusing to overwrite existing workspace files")
     output.mkdir(parents=True, exist_ok=True)
-    (output / "reports").mkdir(exist_ok=True)
-    for name, rendered in rendered_workflows.items():
-        (output / name).write_text(rendered)
-    (output / "README.md").write_text(readme)
-
-    env_path = output / ".env"
-    if not env_path.exists():
-        env_path.write_text("SSH_USER=\nSSH_PASSWORD=\n")
-        env_path.chmod(0o600)
+    (output/"reports").mkdir(exist_ok=True)
+    for name,text in rendered.items(): (output/name).write_text(text)
+    (output/"README.md").write_text(readme)
+    env = output/".env"
+    if not env.exists():
+        env.write_text("SSH_USER=\nSSH_PASSWORD=\n")
+        env.chmod(0o600)
 
 
-def workspace_plugins():
+def workspace_plugins(names=None):
     """Load optional workflow families; removing a plugin leaves legacy generation usable."""
     import importlib
     import importlib.util
     plugins = []
-    for name in ("stratumsim",):
+    # The DSX entrypoint supplies its own families; legacy callers retain theirs.
+    if names is None:
+        names = ("stratumsim",)
+    for name in names:
         entrypoint = Path(__file__).resolve().parent / name / "__init__.py"
         if not entrypoint.is_file():
             continue
@@ -1037,7 +566,7 @@ def workspace_plugins():
     return plugins
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(plugin_names=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
         "--output",
@@ -1087,10 +616,6 @@ def parse_args() -> argparse.Namespace:
         help="Exact infra-controller commit used for image tags; defaults to resolving --revision with git ls-remote",
     )
     parser.add_argument(
-        "--bfb-kernel-version",
-        help="Physical BFB Scout/loader kernel pin; known CI sources select a reviewed version by default, and an empty value keeps upstream selection",
-    )
-    parser.add_argument(
         "--openapi-port",
         type=int,
         default=8091,
@@ -1098,24 +623,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         plugin.register_arguments(parser)
-    parser.add_argument(
-        "--dpf", action=argparse.BooleanOptionalAction, default=False,
-        help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
-    )
-    parser.add_argument(
-        "--dpf-host-arch", choices=tuple(DPF_IMAGE_TARGETS),
-        help="DPF target-host architecture; defaults to arm64 (amd64 includes x86 host PXE artifacts)",
-    )
     parser.add_argument(
         "--full-stack",
         action="store_true",
         help=(
             "Copy the full-stack template (NICo+DPF, RMS, DSX Exchange, Launch Layer, "
             "VMaaS chained as one workflows: entry) to <output>/dante.yaml instead of "
-            "generating the three-file NICo workspace. Ignores --dpf, --machines, "
-            "--no-vm-lifecycle, and the other NICo-only options."
+            "generating the three-file NICo workspace. "
+            "Uses the full-stack template settings."
         ),
     )
     parser.add_argument(
@@ -1124,36 +641,13 @@ def parse_args() -> argparse.Namespace:
         help="Target-host SSH port for --full-stack, when the target is reached through a forwarded port",
     )
     parser.add_argument(
-        "--no-vm-lifecycle",
-        action="store_true",
-        help="Set vm_lifecycle: false on deploy-nico and destroy-nico, for targets without hardware virtualization",
-    )
-    parser.add_argument(
         "--minimum-disk-gb",
         type=int,
         help="Override the validate-nico-build-host disk floor; defaults to 150 GB, or 300 GB with DPF",
     )
-    parser.add_argument(
-        "--machines",
-        type=int,
-        default=DEFAULT_VM_MACHINE_COUNT,
-        help="Managed hosts to model; the deploy-nico-vms stage creates four guests per host",
-    )
-    parser.add_argument(
-        "--force-inject",
-        type=int,
-        default=DEFAULT_FORCE_INJECT_COUNT,
-        help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
-    )
     args = parser.parse_args()
-    if args.bfb_kernel_version and (args.full_stack or args.stratumsim_only):
-        parser.error("--bfb-kernel-version requires the physical NICo VM workspace")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
-    if not 1 <= args.machines <= 99:
-        parser.error("--machines must be between 1 and 99")
-    if not args.dpf and not 0 <= args.force_inject <= args.machines:
-        parser.error("--force-inject must be between 0 and --machines")
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")
     if not 1 <= args.openapi_port <= 65535:
@@ -1163,7 +657,7 @@ def parse_args() -> argparse.Namespace:
     if not 1 <= args.kubernetes_proxy_port <= 65535:
         parser.error("--kubernetes-proxy-port must be between 1 and 65535")
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         plugin.validate_arguments(parser, args, ports)
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
@@ -1172,8 +666,8 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> None:
-    args = parse_args()
+def main(plugin_names=None) -> None:
+    args = parse_args(plugin_names)
     if args.full_stack:
         generate_full_stack_workspace(
             repo_root=args.dante_repo,
@@ -1188,7 +682,7 @@ def main() -> None:
             chart_repository=args.chart_repository,
         )
         return
-    for plugin in workspace_plugins():
+    for plugin in workspace_plugins(plugin_names):
         if plugin.generate_if_selected(args):
             return
     generate_workspace(
@@ -1205,15 +699,9 @@ def main() -> None:
         revision=args.revision,
         git_sha=args.git_sha,
         ssh_key_path=args.ssh_key_path,
-        no_vm_lifecycle=args.no_vm_lifecycle,
         minimum_disk_gb=args.minimum_disk_gb,
-        machines=args.machines,
-        force_inject=args.force_inject,
-        dpf=args.dpf,
-        dpf_host_arch=args.dpf_host_arch,
         image_repository=args.image_repository,
         chart_repository=args.chart_repository,
-        bfb_kernel_version=args.bfb_kernel_version,
     )
 
 

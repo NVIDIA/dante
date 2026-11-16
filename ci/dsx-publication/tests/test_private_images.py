@@ -16,7 +16,7 @@ private = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(private)
 REPOSITORY = "nvcr.io/example/team"
 WORKFLOW = "images-publish-all"
-SOURCE = {"Repository": "ssh://git@gitlab.example:12051/team/services.git", "Revision": "v1.2.3"}
+SOURCE = {"Repository": "ssh://git@git.example.com:12051/team/services.git", "Revision": "v1.2.3"}
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 INDEX = "application/vnd.oci.image.index.v1+json"
 
@@ -124,7 +124,7 @@ class PrivateImageContractTests(unittest.TestCase):
 
     def test_wrong_source_group_credentials_and_unpinned_branch_are_rejected(self):
         for invalid in ({**image(), "group": "nico"}, image(source={**SOURCE, "Revision": "dev"}),
-                        image(source={**SOURCE, "Repository": "ssh://git:password@gitlab.example/repo"})):
+                        image(source={**SOURCE, "Repository": "ssh://git:password@git.example.com/repo"})):
             with self.subTest(image=invalid), self.assertRaises(ValueError):
                 private.requirements(inventory([invalid]))
 

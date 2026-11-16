@@ -19,7 +19,7 @@ type Config struct {
 	Platform             string            `yaml:"platform" default:"linux/arm64" helptext:"Build platform, linux/arm64 or linux/amd64"`
 	SinglePlatform       *bool             `yaml:"single_platform" default:"false" helptext:"Build native container leaves for the selected platform; bundle finalization joins and verifies both architectures"`
 	WorkDir              string            `yaml:"work_dir" default:"/var/tmp/dante-dsx-images" path:"true" helptext:"Dedicated build workspace on the Linux runner"`
-	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners and hardware support binaries"`
+	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners"`
 	Groups               []string          `yaml:"groups" helptext:"Image groups: launch-layer, exchange, nico, simulators, rms-tests, vm-support; empty selects all"`
 	Sources              map[string]Source `yaml:"sources" helptext:"Source overrides keyed by launch-layer, exchange, nico, nico-vm-bmc, stratum, rms, rms-tests, stratum-tests"`
 	StagingRegistry      string            `yaml:"staging_registry" default:"127.0.0.1:5000/dsx-build" helptext:"Builder-local registry used by upstream multi-platform build targets"`
@@ -33,15 +33,11 @@ type Config struct {
 	FailFast             *bool             `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group; the batch publisher also stops subsequent profiles"`
 	IncludeDPF           *bool             `yaml:"include_dpf" default:"true" helptext:"Include the NICo DPF service containers and required build artifact"`
 	IncludeMachineATron  *bool             `yaml:"include_machine_a_tron" default:"true" helptext:"Include machine-a-tron"`
-	IncludePXE           *bool             `yaml:"include_pxe" default:"false" helptext:"Include generated PXE containers; requires the specified VM artifact inputs"`
 	IncludeDPFPXE        *bool             `yaml:"include_dpf_pxe" default:"false" helptext:"Include generated DPF static and firmware containers; requires explicit source and artifact inputs"`
-	DPUImagePath         string            `yaml:"dpu_image_path" path:"true" helptext:"Existing DPU qcow2 used to build generated PXE containers"`
 	PXEArtifactBaseImage string            `yaml:"pxe_artifact_base_image" helptext:"Pinned base image for generated PXE artifacts"`
 	DPFPXEBaseImage      string            `yaml:"dpf_pxe_base_image" helptext:"Pinned base image for generated modeled-DPF static PXE containers"`
 	DPFHostPXEImage      string            `yaml:"dpf_host_pxe_image" helptext:"Pinned x86 boot-artifact image required for modeled-DPF PXE builds on amd64"`
 	DPFScoutBinaryPath   string            `yaml:"dpf_scout_binary_path" path:"true" helptext:"Prebuilt ARM64 Scout; defaults to the pinned NICo build output in work_dir"`
-	DPFDPUVMIPath        string            `yaml:"dpf_dpu_vmi_path" path:"true" helptext:"Flattened exported DPU .vmi archive used in modeled-DPF firmware containers"`
-	DPFHostVMIPath       string            `yaml:"dpf_host_vmi_path" path:"true" helptext:"Optional flattened exported host .vmi archive included with modeled-DPF firmware"`
 	BazelPath            string            `yaml:"bazel_path" default:"bazel" helptext:"Bazel executable matching the pinned Stratum source"`
 	Jobs                 int               `yaml:"jobs" default:"16" helptext:"Parallel jobs for native simulator builds"`
 	TimeoutSeconds       int               `yaml:"timeout_seconds" default:"28800" helptext:"Build budget per image group; supported clients limit commands and others check the deadline after operations"`

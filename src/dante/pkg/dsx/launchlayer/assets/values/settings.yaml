@@ -191,7 +191,7 @@ settings:
       \        blacklist nvidiafb\n        install nouveau /bin/false\n        install nvidiafb /bin/false\n\
       \        options nouveau modeset=0\n\n    - path: /opt/nke/configure-openvswitch.sh\n      owner:\
       \ root:root\n      permissions: '0755'\n      content: |\n        #!/bin/bash\n\n        # Source:\
-      \ https://gitlab-master.nvidia.com/nke/site-workflow-engine/-/blob/main/runbooks/configure-openvswitch/execute.sh?ref_type=heads\n\
+      \ https://github.com/dsx-ai-factory/nvke/blob/main/controller/internal/runbook/scripts/configure-openvswitch.sh\n\
       \n        # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights\
       \ reserved.\n        # SPDX-License-Identifier: LicenseRef-NvidiaProprietary\n        #\n      \
       \  # NVIDIA CORPORATION, its affiliates and licensors retain all intellectual\n        # property\

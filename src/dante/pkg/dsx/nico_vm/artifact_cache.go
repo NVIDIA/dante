@@ -22,19 +22,9 @@ func VMArtifactCacheEnvironment(config cachetypes.Config) (map[string]string, er
 		if publish || config.Repository == "" {
 			return nil, fmt.Errorf("published VM images require a read-only image_registry.repository")
 		}
-		bmc := "bmc-arm64"
-		if _, ok := config.VMImages["bmc-amd64"]; ok {
-			bmc = "bmc-amd64"
-		}
-		names := []string{"host-blank", "host-os", "dpu-target", "dpu-os", "fabric", bmc}
-		if _, repositoryMode := config.VMImages["dpu-os"]; !repositoryMode {
-			if bmc != "bmc-arm64" {
-				return nil, fmt.Errorf("stock-BFB VM images require an ARM64 BMC catalog")
-			}
-			names = []string{"host-blank", "host-os", "dpu-target", "fabric", bmc}
-		}
+		names := []string{"host-blank", "host-os", "dpu-target", "fabric", "bmc-arm64"}
 		if len(config.VMImages) != len(names) {
-			return nil, fmt.Errorf("published VM images require the complete five-image stock-BFB or six-image repository catalog")
+			return nil, fmt.Errorf("published VM images require the complete five-image stock-BFB catalog")
 		}
 		pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(strings.TrimRight(config.Repository, "/")) + `/[a-z0-9][a-z0-9_.-]*@sha256:[0-9a-f]{64}$`)
 		for _, name := range names {

@@ -22,13 +22,13 @@ TAGS = VMCTL.TAGS
 DIGEST = VMCTL.DIGEST
 VM_IMAGES = {
     "host-blank": "nico-local-dpf/host", "host-os": "nico-local-dpf/host-os",
-    "dpu-target": "nico-local-dpf/dpu-target", "dpu-os": "nico-local-dpf/dpu-os",
+    "dpu-target": "nico-local-dpf/dpu-target",
     "fabric": "nico-local-dpf/fabric:latest", "bmc-arm64": "nico-local/bmc-aarch64",
 }
 RUNTIME_INPUTS = {"nico-dpf-pxe-static": 32, "nico-dpf-pxe-artifacts": 32, "nico-dpf-ovs-cni": 64}
 PAYLOAD_FILES = {
-    *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "installer-media", "oci-append")),
-    *("boot-artifacts/" + name for name in ("firmware-installer", "host-firmware-installer", "nico-local-tftpd", "dpu-installer-template.img")),
+    *("bin/" + name for name in ("bmc-proxy", "dhcp-relay", "registry-proxy", "oci-append")),
+    *("boot-artifacts/" + name for name in ("host-firmware-installer", "nico-local-tftpd")),
     *("install-images/" + name + "/" + field for name in ("dpu", "host") for field in ("top-hash", "layer-sha256")),
     *("cni/" + name for name in ("cni-image.id", "cni-image.ref", "cni-image.tar.gz")),
 }
@@ -36,17 +36,14 @@ MEDIA_TYPE = "application/vnd.nvidia.dante.vm-runtime.v1.tar+gzip"
 
 
 def vm_image_names(architecture="arm64"):
-    if architecture not in ("amd64", "arm64"):
-        raise ValueError("VM host architecture must be amd64 or arm64")
+    if architecture != "arm64":
+        raise ValueError("VM host architecture must be arm64")
     names = dict(VM_IMAGES)
-    if architecture == "amd64":
-        names.pop("bmc-arm64")
-        names["bmc-amd64"] = "nico-local/bmc-x86_64"
     return names
 
 
 def image_architecture(name, host_architecture="arm64"):
-    return "arm64" if name in ("dpu-os", "dpu-target") else host_architecture
+    return "arm64" if name == "dpu-target" else host_architecture
 
 
 def image_destination(repository, name, tag, host_architecture="arm64"):
@@ -124,11 +121,11 @@ def vm_inventory(report, config, repository, tag):
     names = vm_image_names(architecture)
     expected = config["tasks"]["publish-nico-vm-images"]["images"]
     wanted = {item["image"]: item["destination"] for item in expected}
-    if len(expected) != 6 or set(wanted) != set(names.values()):
-        raise ValueError("VM publication config must select all six exact local image names")
+    if len(expected) != len(names) or set(wanted) != set(names.values()):
+        raise ValueError("VM publication config must select all five exact local image names")
     images = report.get("vm_images", [])
-    if len(images) != 6 or {image.get("image") for image in images} != set(wanted):
-        raise ValueError("VM publication report must contain all six image outputs")
+    if len(images) != len(names) or {image.get("image") for image in images} != set(wanted):
+        raise ValueError("VM publication report must contain all five image outputs")
     by_image = {image["image"]: image for image in images}
     result = []
     for name, local in names.items():
@@ -254,7 +251,7 @@ def verify_payload_architecture(sources, architecture):
     """Check executable contents before assigning the runtime's host platform."""
     vm_image_names(architecture)
     host = {name for name in PAYLOAD_FILES if name.startswith("bin/")} | {"boot-artifacts/nico-local-tftpd"}
-    guest = {"boot-artifacts/firmware-installer", "boot-artifacts/host-firmware-installer"}
+    guest = {"boot-artifacts/host-firmware-installer"}
     for name in sorted(host | guest):
         expected = 183 if name in guest or architecture == "arm64" else 62
         with sources[name].open("rb") as stream:

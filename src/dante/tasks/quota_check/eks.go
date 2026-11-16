@@ -110,7 +110,7 @@ func checkVCPUQuota(req testRequest) error {
 		return err
 	}
 
-	// TODO acwrenn
+	// TODO
 	// This should be pulled from the DeployK8s task config
 	// That doen't have this option right now
 	instanceType := "g5.4xlarge"
@@ -119,7 +119,7 @@ func checkVCPUQuota(req testRequest) error {
 	if err != nil {
 		return err
 	}
-	// TODO acwrenn
+	// TODO
 	// Extract g from the instance type in case that changes
 	currentUsage := int(vcpus.FamilyCounts["g"])
 

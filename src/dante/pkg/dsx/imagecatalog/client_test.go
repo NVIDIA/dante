@@ -167,7 +167,7 @@ func TestInventoryIncludesAllSelectedFamiliesWithoutDuplicateKeys(t *testing.T) 
 			t.Errorf("NVCR path exceeds supported team depth: %s", image.Reference)
 		}
 	}
-	for _, key := range []string{"mono-settings", "auth-callout", "nico", "machine-a-tron", "stratumsim", "rms", "rms-test-runner", "nico-vm-bmc-mock"} {
+	for _, key := range []string{"mono-settings", "auth-callout", "nico", "machine-a-tron", "stratumsim", "rms", "rms-test-runner"} {
 		if !seen[key] {
 			t.Errorf("missing family image %s", key)
 		}
@@ -205,13 +205,9 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 		"nico-buildcontainer-arm64":    "nico-buildcontainer:b2a72e643609a8c188d06fb31ee2781c638d6bf8-arm64",
 		"nico-runtime-container-amd64": "nico-runtime-container:b2a72e643609a8c188d06fb31ee2781c638d6bf8-amd64",
 		"nico-runtime-container-arm64": "nico-runtime-container:b2a72e643609a8c188d06fb31ee2781c638d6bf8-arm64",
-		"nico-vm-arm64-builder":        "build-artifacts-container-cross-aarch64:0.0.1",
 		"nico-dpf-arm64-builder":       "build-artifacts-container-cross-aarch64:b2a72e643609a8c188d06fb31ee2781c638d6bf8",
-		"nico-vm-pxe-builder":          "nico-local-pxe-builder:nico-local-arm64-trixie-v1",
 		"nico-dpf-pxe-builder":         "nico-local-pxe-builder:nico-local",
-		"nico-vm-bmc-mock":             "bmc-mock:921fe91f7826-inputs" + bmcInput,
-		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-921fe91f7826-vm-inputs" + bmcInput,
-		"nico-vm-hbn-shim":             "doca_hbn:0.0.1",
+		"nico-dpf-bmc-mock":            "bmc-mock:nico-local-25655bd50523-vm-inputs" + bmcInput,
 		"rms":                          "rms-api:5db9c6b3c380",
 		"rms-test-runner":              "dante-local-run:0.0.1",
 	} {
@@ -238,39 +234,6 @@ func TestInventoryPreservesOriginalNamesAndDistinctRecipeTags(t *testing.T) {
 	indexed = indexImages(images)
 	if got := indexed["stratumsim"].Reference; got != config.ImageRegistry.Repository+"/stratumsim-amd64:7e3296a19ec5" {
 		t.Fatalf("native Stratum image name differs from the source recipe: %s", got)
-	}
-	if got := indexed["nico-vm-pxe-builder"].Reference; got != config.ImageRegistry.Repository+"/nico-local-pxe-builder:nico-local-amd64-trixie-v1" {
-		t.Fatalf("VM compiler tag lost its native architecture: %s", got)
-	}
-}
-
-func TestInventoryDistinguishesNativeCompilersFromTargetArtifacts(t *testing.T) {
-	for _, architecture := range []string{"arm64", "amd64"} {
-		config := catalogConfig()
-		config.Platform = "linux/" + architecture
-		config.Groups = []string{"nico", "vm-support"}
-		includePXE := true
-		config.IncludePXE = &includePXE
-		images, err := Inventory(config)
-		if err != nil {
-			t.Fatal(err)
-		}
-		indexed := indexImages(images)
-		for _, key := range []string{"nico-pxe-builder", "nico-dpf-arm64-builder", "nico-dpf-pxe-builder", "nico-vm-arm64-builder", "nico-vm-pxe-builder", "nico-vm-pxe-artifacts"} {
-			if indexed[key].Platform != config.Platform {
-				t.Errorf("native image %s on %s reported %s", key, architecture, indexed[key].Platform)
-			}
-		}
-		for _, key := range []string{"nico-dpf-build-artifacts", "nico-vm-arm64-binaries", "nico-vm-forge-dpu-agent"} {
-			if indexed[key].Platform != "linux/arm64" {
-				t.Errorf("ARM64 target artifact %s reported %s", key, indexed[key].Platform)
-			}
-		}
-		for _, key := range []string{"nico-vm-bmc-mock", "machine-validation-runner"} {
-			if indexed[key].Platform != "linux/amd64" {
-				t.Errorf("amd64 target image %s reported %s", key, indexed[key].Platform)
-			}
-		}
 	}
 }
 
@@ -304,48 +267,6 @@ func TestDPFPXEInventoryDistinguishesCompilerAndGeneratedInputs(t *testing.T) {
 	config.IncludeDPF = &disabled
 	if _, err := Inventory(config); err == nil {
 		t.Fatal("generated DPF profile accepted with DPF disabled")
-	}
-}
-
-func TestGeneratedDPFReferencesPreservePartialSuccessAndRejectGenericTags(t *testing.T) {
-	config := catalogConfig()
-	config.Groups = []string{"vm-support"}
-	include := true
-	config.IncludeDPFPXE = &include
-	config.IncludePXE = &include
-	config.ImageRegistry.Images = map[string]cachetypes.Reference{"nico-dpf-pxe-static": {Path: "custom-dpf-static", Tag: "v1"}}
-	images, err := Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := types.Result{Images: images}
-	vmRef := config.ImageRegistry.Repository + "/nico-local-pxe-artifacts:0.0.1-inputs" + strings.Repeat("c", 32)
-	if err := resolveInputDerivedReferences(config, &result, "vm-support", []string{vmRef}, "nico-vm-"); err != nil {
-		t.Fatal("VM result resolution required unrelated DPF artifacts:", err)
-	}
-	refs := map[string]string{
-		"nico-dpf-pxe-builder": config.ImageRegistry.Repository + "/nico-local-pxe-builder:nico-local",
-		"nico-dpf-pxe-static":  config.ImageRegistry.Repository + "/custom-dpf-static:v1-inputs" + strings.Repeat("a", 32),
-	}
-	err = recordDPFPXEReferences(config, &result, refs)
-	if err == nil || !strings.Contains(err.Error(), "dpf_dpu_vmi_path") {
-		t.Fatalf("missing DPU export reported complete publication: %v", err)
-	}
-	indexed := indexImages(result.Images)
-	if indexed["nico-dpf-pxe-builder"].Status != "available" || indexed["nico-dpf-pxe-static"].Status != "available" || indexed["nico-dpf-pxe-artifacts"].Status != "awaiting-build-inputs" {
-		t.Fatal("partial publication status was lost:", indexed)
-	}
-	refs["nico-dpf-pxe-artifacts"] = config.ImageRegistry.Repository + "/nvmetal-carbide:nico-local-pxe-artifacts"
-	if err := recordDPFPXEReferences(config, &result, refs); err == nil {
-		t.Fatal("generated firmware accepted a generic tag")
-	}
-	refs["nico-dpf-pxe-artifacts"] += "-inputs" + strings.Repeat("b", 32)
-	if err := recordDPFPXEReferences(config, &result, refs); err != nil {
-		t.Fatal(err)
-	}
-	indexed = indexImages(result.Images)
-	if indexed["nico-dpf-pxe-artifacts"].Status != "available" || indexed["nico-dpf-pxe-artifacts"].Reference != refs["nico-dpf-pxe-artifacts"] {
-		t.Fatal("validated input-derived firmware was not recorded")
 	}
 }
 
@@ -523,121 +444,6 @@ func TestSourceOverridesRejectCredentialsBeforeReporting(t *testing.T) {
 		if images[0].Source.Repository != repository {
 			t.Fatalf("source override lost: %+v", images[0])
 		}
-	}
-}
-
-func TestInputDerivedPXEReferenceResolvedFromBuilderOutput(t *testing.T) {
-	config := catalogConfig()
-	config.Groups = []string{"vm-support"}
-	include := true
-	config.IncludePXE = &include
-	config.ImageRegistry.Images = map[string]cachetypes.Reference{"nico-vm-pxe-artifacts": {Path: "custom-pxe", Tag: "2.0.0"}}
-	images, err := Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := types.Result{Images: images}
-	var found bool
-	for _, image := range result.Images {
-		if image.Key == "nico-vm-pxe-artifacts" {
-			found = true
-			if !image.InputDerived || image.Reference != "" || image.Status != "awaiting-build-inputs" {
-				t.Fatalf("inventory claimed unresolved output: %+v", image)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("PXE image not in inventory")
-	}
-	ref := config.ImageRegistry.Repository + "/custom-pxe:2.0.0-inputs123456789abc"
-	if err := resolveInputDerivedReferences(config, &result, "vm-support", []string{ref}); err != nil {
-		t.Fatal(err)
-	}
-	if indexImages(result.Images)["nico-vm-pxe-artifacts"].Reference != ref {
-		t.Fatal("actual PXE reference not retained")
-	}
-	if err := resolveInputDerivedReferences(config, &result, "vm-support", nil); err == nil {
-		t.Fatal("accepted missing emitted PXE reference")
-	}
-}
-
-func TestVMBMCHasIndependentPinnedSourceAndTag(t *testing.T) {
-	config := catalogConfig()
-	config.Groups = []string{"vm-support"}
-	images, err := Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	indexed := indexImages(images)
-	bmc := indexed["nico-vm-bmc-mock"]
-	if bmc.Source.Repository != "https://github.com/dsx-ai-factory/infra-controller.git" || bmc.Source.Revision != "921fe91f7826bb0947e47c9fda74578c26639e32" {
-		t.Fatalf("wrong BMC source: %+v", bmc.Source)
-	}
-	digest, err := nico_vm.BMCBuildInputDigest(bmc.Source.Repository, bmc.Source.Revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(bmc.Reference, ":921fe91f7826-inputs"+digest) {
-		t.Fatalf("BMC uses stale generic tag: %s", bmc.Reference)
-	}
-	if indexed["nico-vm-router"].Source != DefaultSources()["nico"] || !strings.HasSuffix(indexed["nico-vm-router"].Reference, ":0.0.1") {
-		t.Fatalf("BMC pin changed other VM images: %+v", indexed["nico-vm-router"])
-	}
-	normalized, err := normalize(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := supportRequest(normalized)
-	if request.BMCSourceRepository != bmc.Source.Repository || request.BMCSourceRevision != bmc.Source.Revision {
-		t.Fatalf("BMC request lost selected source identity: %+v", request)
-	}
-	if request.BMCSourcePath == request.InfraControllerPath || request.BMCSourcePath != sourcePath(normalized, "nico-vm-bmc") {
-		t.Fatalf("BMC checkout not separate: %+v", request)
-	}
-	if len(config.ImageRegistry.Images) != 0 {
-		t.Fatal("default BMC tag mutated caller overrides")
-	}
-}
-
-func TestVMBMCSourceVersionAndExplicitCacheOverridesStayAligned(t *testing.T) {
-	config := catalogConfig()
-	config.Groups = []string{"vm-support"}
-	config.Sources = map[string]types.Source{"nico-vm-bmc": {Revision: strings.Repeat("a", 40)}}
-	images, err := Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bmc := indexImages(images)["nico-vm-bmc-mock"]
-	digest, err := nico_vm.BMCBuildInputDigest(bmc.Source.Repository, bmc.Source.Revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref := bmc.Reference; !strings.HasSuffix(ref, ":aaaaaaaaaaaa-inputs"+digest) {
-		t.Fatalf("source override ignored: %s", ref)
-	}
-	config.Sources["nico-vm-bmc"] = types.Source{Repository: "https://github.com/example/infra-controller.git", Revision: bmc.Source.Revision}
-	images, err = Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed := indexImages(images)["nico-vm-bmc-mock"].Reference; changed == bmc.Reference {
-		t.Fatalf("repository override did not change BMC input identity: %s", changed)
-	}
-	config.ImageRegistry.Tag = "operator-common"
-	images, err = Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref := indexImages(images)["nico-vm-bmc-mock"].Reference; !strings.HasSuffix(ref, ":operator-common") {
-		t.Fatalf("common tag override ignored: %s", ref)
-	}
-	config.ImageRegistry.Images = map[string]cachetypes.Reference{"nico-vm-bmc-mock": {Tag: "operator-bmc", Path: "validated-bmc"}}
-	images, err = Inventory(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref := indexImages(images)["nico-vm-bmc-mock"].Reference; ref != config.ImageRegistry.Repository+"/validated-bmc:operator-bmc" {
-		t.Fatalf("image override ignored: %s", ref)
 	}
 }
 

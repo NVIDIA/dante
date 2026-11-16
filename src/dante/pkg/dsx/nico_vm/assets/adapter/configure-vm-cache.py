@@ -72,33 +72,13 @@ def configure_recipe(recipe):
     recipe.write_text(text)
 
 
-def configure(source, state, profile):
+def configure(source, state):
     configure_project(state)
-    if profile == "legacy":
-        directories = ["examples/nico-local/" + name for name in
-                       ("node", "node-arm64", "bmc", "dpu", "dpu-target", "blank-host")]
-    elif profile == "dpf":
-        directories = ["library/roots/" + name + "/build" for name in
-                       ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64", "ubuntu-26.04-amd64")]
-        directories += ["library/network/tor/" + arch + "/build" for arch in ("amd64", "arm64")]
-        directories += ["library/dpu/build", "examples/nico-local/bmc"]
-        directories += ["examples/nico-local-dpf/" + name for name in
-                        ("fabric", "host-os", "host", "dpu", "dpu-target")]
-        # The DPF image replaces the root image's first-boot hook. Keep its
-        # shared authorization step before running any topology-specific work.
-        dpu = source / "examples/nico-local-dpf/dpu/Image.pkr.hcl"
-        text = dpu.read_text()
-        hook = "      /usr/local/libexec/vm-library-authorize-key\n"
-        marker = "      . /etc/vm/environment\n"
-        if hook not in text:
-            if text.count(marker) != 1:
-                raise ValueError("DPF first-boot environment contract changed")
-            dpu.write_text(text.replace(marker, marker + hook))
-    else:
-        raise ValueError("unknown NICo image profile")
+    directories = ["library/roots/ubuntu-26.04-arm64/build", "library/network/tor/arm64/build", "examples/nico-local/bmc", "stock/examples/dpf/images/target"]
+    directories += ["examples/nico-local-dpf/" + name for name in ("fabric", "host-os", "host")]
     for directory in directories:
         configure_recipe(source / directory / "Image.pkr.hcl")
 
 
 if __name__ == "__main__":
-    configure(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    configure(Path(sys.argv[1]), Path(sys.argv[2]))

@@ -22,7 +22,7 @@ reports/
 .claude
 
 # Generated NICo VM tool binaries. Docker and local builds compile these from
-# the vendored sources under src/vm and src/devtech-dpu-shim.
+# the vendored sources under src/vm.
 /src/nico-vm-tools/
 /src/vm/devices/rshim/bootmedia/loader/build/
 

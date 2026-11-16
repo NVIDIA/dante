@@ -1,0 +1,505 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Canonical template for a full-stack workspace: NICo (with DPF), RMS, DSX
+# Exchange, Launch Layer, and VMaaS on a single existing MicroK8s cluster.
+#
+# DSX Exchange, Launch Layer, and VMaaS tasks have no orchestrator: unlike
+# deploy-nico/destroy-nico, each is an independent top-level task with its
+# own (mostly self-defaulting) Config, so this template lists them individually
+# under `tasks:` and sequences them explicitly under `workflows:`. Nearly
+# every field defaults sensibly. Set `ngc.api_key` below for cached NVCR images and Helm charts
+# and the existing Exchange credential bootstrap. The separate
+# `NGC_LAUNCHLAYER_API_KEY` environment variable still supplies upstream
+# Launch Layer/VMaaS credentials; the cache key does not replace those secrets.
+# NGC environment aliases are also supported. Do not use `${...}` in YAML
+# values: the config loader does not expand those placeholders.
+#
+# Task ordering below follows the field-level dependencies documented in each
+# task's Config struct (src/dante/tasks/dsx-exchange/*/types/lib.go,
+# src/dante/tasks/launch-layer/*/types/lib.go, src/dante/tasks/vmaas/*/types/lib.go),
+# not a proven end-to-end run: DSX Exchange and Launch Layer's Go tasks mirror
+# a hand-run numbered script sequence (see a station host's
+# ~/dsx-exchange/scripts/00-*.sh for the reference implementation) but have not
+# themselves been exercised end-to-end anywhere in this repo. Validate a run
+# against a disposable cluster before trusting this template in CI.
+
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+  defaults:
+    launch_layer_version: v1.1.0-rc.11
+  environment: microk8s
+  exec_mode: "standard"
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      local_host: 127.0.0.1
+      local_port: 8091
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: "/home/vm/.kube/config"
+
+ssh:
+  ip_address: 127.0.0.1
+  port: 22220
+  user: vm
+  # Bind-mount /raid/dante-nico-example/state/ssh/identity to this path
+  # (read-only) in the dante Docker container when running on station.
+  ssh_key_path: "/keys/dante-nico-example-identity"
+  password: ""
+
+tasks:
+  # Existing MicroK8s and DPF prerequisite controllers are required.
+  deploy-dpf:
+    local: false
+    kubeconfig_path: /home/vm/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+    timeout_seconds: 900
+    chart_registry:
+      enabled: false
+    releases:
+      - name: dpf-operator
+        namespace: dpf-operator-system
+        chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+        version: v26.4.0
+        values_files: [/home/vm/nico/dpf/operator-values.yaml]
+    service_credentials:
+      - name: hbn-user-password
+        namespace: dpf-operator-system
+        key: password
+    manifests: [/home/vm/nico/dpf/cluster.yaml]
+  deploy-nico:
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: false
+    simulator_site_lifecycle:
+      enabled: false
+    checkout-nico-source:
+      repository: https://github.com/NVIDIA/infra-controller.git
+      revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      source_path: /home/vm/nico/infra-controller
+      update: true
+      include_submodules: true
+
+    validate-nico-build-host:
+      source_path: /home/vm/nico/infra-controller
+      minimum_disk_gb: 300
+
+    deploy-nico-registry:
+      name: nico-registry
+      image: registry:2
+      address: 127.0.0.1
+      port: 5000
+      data_volume: nico-registry-data
+
+    validate-nico-registry:
+      endpoint: 127.0.0.1:5000
+      scheme: http
+      images: []
+
+    build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      dpf:
+        enabled: true
+      source_path: /home/vm/nico/infra-controller
+      registry: 127.0.0.1:5000/nico
+      tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      target: images
+      builder_name: dante-nico-example
+      registry_insecure: true
+      include_machine_a_tron: true
+      timeout_seconds: 28800
+
+    deploy-nico-microk8s:
+      install_if_missing: false
+      channel: 1.32/stable
+      restart_existing: false
+      bridge_netfilter: true
+      proxy_mode: iptables
+      enable_dns: true
+      enable_hostpath_storage: true
+      ensure_schedulable: true
+      kubeconfig_path: /home/vm/.kube/config
+      insecure_registries:
+        - 127.0.0.1:5000
+      wait_timeout_seconds: 1800
+
+    export-nico-kubeconfig:
+      output_path: kubeconfig/nico-microk8s.yaml
+
+    prepare-nico-lab-config:
+      source_path: /home/vm/nico/infra-controller
+      output_path: /home/vm/nico/infra-controller-dante-lab
+      replace_existing: true
+      site_name: dante-nico-example-lab
+      rms:
+        api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
+        enforce_tls: false
+      metallb_internal_range: 10.0.2.200-10.0.2.220
+      metallb_external_range: 10.0.2.221-10.0.2.230
+      schedulable_nodes: 1
+      postgres_replicas: 1
+      vault_replicas: 1
+      dpf:
+        enabled: true
+
+    configure-nico:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+
+    deploy-nico-prerequisites:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      manage: true
+      environment:
+        NICO_SKIP_DPF: "true"
+        NICO_SKIP_RMS: "true"
+        VAULT_STATUS_RETRIES: "120"
+        VAULT_STATUS_SLEEP_SECONDS: "5"
+        VAULT_UNSEAL_ROUNDS: "10"
+        VAULT_INIT_STABILIZE_SECONDS: "30"
+      # No physical DPU hardware is attached to this VM. nico-api itself
+      # expects the DPF operator/CRDs to be installed (it fails hard without
+      # them), so DPF must stay enabled here; the VIP/interface are only used
+      # for a keepalived config that idles with no real DPU ever attaching.
+      dpf:
+        enabled: true
+        dpu_interface: enp0s4
+        dpu_cluster_vip: 10.0.2.240
+
+    deploy-nico-core:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      values:
+        global.image.repository: 127.0.0.1:5000/nico/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+        unbound.enabled: false
+      timeout_seconds: 1800
+
+    deploy-nico-rest:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      bootstrap_dependencies: true
+      rest_service_namespace: nico-rest
+      rest_service_name: nico-rest-api
+      rest_service_port: 8388
+      temporal_service_namespace: temporal
+      temporal_service_name: temporal-web
+      temporal_service_port: 8080
+      keycloak_service_namespace: nico-rest
+      keycloak_service_name: keycloak
+      keycloak_service_port: 8082
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    deploy-nico-openapi:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      spec_path: rest-api/openapi/spec.yaml
+      container_name: dante-nico-openapi-example
+      remote_host: 127.0.0.1
+      remote_port: 8091
+
+    deploy-nico-flow:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      prepare_dependencies: true
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    deploy-nico-site-agent:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      prepare_dependencies: true
+      site_name: dante-nico-example-lab
+      flow_enabled: true
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    diagnose-nico:
+      run_when: always
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      namespaces:
+        - kube-system
+        - postgres
+        - local-path-storage
+        - metallb-system
+        - cert-manager
+        - vault
+        - external-secrets
+        - nico-system
+        - temporal
+        - nico-rest
+        - flow
+        - dpf-operator-system
+      tail_lines: 200
+      follow_seconds: 0
+      registry_name: nico-registry
+
+    validate-nico:
+      run_when: always
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      namespaces:
+        - name: kube-system
+        - name: postgres
+        - name: local-path-storage
+        - name: metallb-system
+        - name: cert-manager
+        - name: vault
+        - name: external-secrets
+        - name: nico-system
+        - name: temporal
+        - name: nico-rest
+        - name: flow
+
+    analyze-nico-run:
+      title: NICo full-stack on dante-nico-example
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+
+  destroy-nico:
+    run_when: healthy
+    best_effort: false
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: false
+    simulator_site_lifecycle:
+      enabled: false
+
+  deploy-rms:
+    image_registry:
+      images:
+        rms:
+          path: rms-api
+          tag: 5db9c6b3c380
+    namespace: rack-manager
+    release: rack-manager
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+    source_path: /home/vm/nico/rms-source
+    database_mode: memory
+    insecure: true
+
+  destroy-rms:
+    namespace: rack-manager
+    release: rack-manager
+    # The applications phase removes NICo callers before RMS cleanup.
+    clients_detached: false
+    skip_if_microk8s_absent: true
+    run_when: healthy
+
+  # deploy-stratum-sim.image is caller-supplied with no default; build_image
+  # instead builds StratumSIM locally on the runner (native arm64, inside
+  # Stratum's own published stratumsim-rust-builder toolchain container so
+  # the runner itself never needs Bazel/mold/Rust installed directly) and
+  # publishes it through the deployment target, matching the
+  # imagebuild-based pattern already used by deploy-launch-layer-dh,
+  # deploy-launch-layer-csc, deploy-event-bus, and enable-vmaas-dh-services.
+  deploy-stratum-sim:
+    image_registry:
+      images:
+        stratumsim:
+          path: stratumsim-arm64
+          tag: 7e3296a19ec5
+    build_image: true
+    build:
+      repository: https://github.com/NVIDIA/infrasim.git
+      revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
+      registry: 127.0.0.1:5000
+    namespace: stratumsim
+    name: stratumsim
+    dataset_file: equipment.yaml
+
+  destroy-stratum-sim:
+    run_when: always
+    confirm: true
+    namespace: stratumsim
+    name: stratumsim
+
+  # --- DSX Exchange -----------------------------------------------------
+  # Order: bootstrap-event-bus-vault, seed-event-bus-ngc-creds, generate-event-bus-nkeys,
+  # apply-event-bus-jetstream-crds, deploy-event-bus,
+  # apply-event-bus-cert-resources, configure-event-bus-keycloak-realm,
+  # wire-nico-event-bus, validate-event-bus.
+  bootstrap-event-bus-vault: {}
+  seed-event-bus-ngc-creds: {}
+  generate-event-bus-nkeys: {}
+  deploy-event-bus:
+    gitlab_repo: https://github.com/NVIDIA/dsx-exchange.git
+    image_build:
+      git_ref: v2.9.0
+      platform: linux/arm64
+    image_registry:
+      images:
+        auth-callout:
+          path: auth-callout
+          tag: v2.9.0
+  apply-event-bus-jetstream-crds: {}
+  apply-event-bus-cert-resources: {}
+  configure-event-bus-keycloak-realm: {}
+  wire-nico-event-bus: {}
+  validate-event-bus: {}
+
+  # --- Launch Layer -------------------------------------------------------
+  # Order: deploy-cnpg-operator, deploy-cnpg-shared-cluster,
+  # apply-cnpg-resources, enable-vault-agent-injector, seed-csc-db-credentials,
+  # apply-csc-resources, deploy-launch-layer-csc,
+  # create-launchlayer-nats-streams, apply-launch-layer-dh-resources,
+  # seed-launch-layer-dh-credentials, deploy-launch-layer-dh,
+  # apply-launch-layer-settings, fix-nico-vpc-vni-pool,
+  # validate-launch-layer-csc, validate-launch-layer-dh.
+  deploy-cnpg-operator: {}
+  deploy-cnpg-shared-cluster: {}
+  apply-cnpg-resources: {}
+  enable-vault-agent-injector: {}
+  apply-csc-resources: {}
+  seed-csc-db-credentials: {}
+  deploy-launch-layer-csc:
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-settings:
+          path: mono-settings
+          tag: v1.1.0-rc.11
+  create-launchlayer-nats-streams: {}
+  apply-launch-layer-dh-resources: {}
+  seed-launch-layer-dh-credentials: {}
+  deploy-launch-layer-dh:
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-inventory:
+          path: mono-inventory
+          tag: v1.1.0-rc.11
+  apply-launch-layer-settings: {}
+  fix-nico-vpc-vni-pool: {}
+  validate-launch-layer-csc: {}
+  validate-launch-layer-dh: {}
+
+  # --- VMaaS ----------------------------------------------------------------
+  # Order: deploy-kamaji, install-vmaas-host-qemu,
+  # create-vmaas-tenant-control-plane, mirror-vmaas-tenant-kubeconfig,
+  # apply-vmaas-tenant-resources, install-vmaas-tenant-sdn,
+  # provision-vmaas-tenant-worker, install-vmaas-tenant-virtualization,
+  # enable-vmaas-dh-services, create-vmaas-vm-image, provision-vmaas-vm,
+  # validate-vmaas-bootstrap, validate-vmaas-tenant.
+  # SDN is registered without waiting before the first worker can become
+  # Ready. The virtualization operators then wait for a joined CPU worker.
+  # The DH VM controllers and a ready golden image must precede the VM request.
+  deploy-kamaji: {}
+  install-vmaas-host-qemu: {}
+  create-vmaas-tenant-control-plane: {}
+  mirror-vmaas-tenant-kubeconfig: {}
+  apply-vmaas-tenant-resources: {}
+  install-vmaas-tenant-sdn: {}
+  provision-vmaas-tenant-worker: {}
+  install-vmaas-tenant-virtualization: {}
+  enable-vmaas-dh-services:
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-inventory:
+          path: mono-inventory
+          tag: v1.1.0-rc.11
+  create-vmaas-vm-image: {}
+  provision-vmaas-vm: {}
+  validate-vmaas-bootstrap: {}
+  validate-vmaas-tenant: {}
+
+workflows:
+  deploy-nico-full-stack:
+    - deploy-dpf
+    - deploy-nico
+    - deploy-rms
+    - deploy-stratum-sim
+    - bootstrap-event-bus-vault
+    - seed-event-bus-ngc-creds
+    - generate-event-bus-nkeys
+    - apply-event-bus-jetstream-crds
+    - deploy-event-bus
+    - apply-event-bus-cert-resources
+    - configure-event-bus-keycloak-realm
+    - wire-nico-event-bus
+    - validate-event-bus
+    - deploy-cnpg-operator
+    - deploy-cnpg-shared-cluster
+    - apply-cnpg-resources
+    - enable-vault-agent-injector
+    - seed-csc-db-credentials
+    - apply-csc-resources
+    - deploy-launch-layer-csc
+    - create-launchlayer-nats-streams
+    - apply-launch-layer-dh-resources
+    - seed-launch-layer-dh-credentials
+    - deploy-launch-layer-dh
+    - apply-launch-layer-settings
+    - fix-nico-vpc-vni-pool
+    - validate-launch-layer-csc
+    - validate-launch-layer-dh
+    - deploy-kamaji
+    - install-vmaas-host-qemu
+    - create-vmaas-tenant-control-plane
+    - mirror-vmaas-tenant-kubeconfig
+    - apply-vmaas-tenant-resources
+    - install-vmaas-tenant-sdn
+    - provision-vmaas-tenant-worker
+    - install-vmaas-tenant-virtualization
+    - enable-vmaas-dh-services
+    - create-vmaas-vm-image
+    - provision-vmaas-vm
+    - validate-vmaas-bootstrap
+    - validate-vmaas-tenant
+
+  destroy-nico-full-stack:
+    - name: destroy-nico
+      config:
+        phase: applications
+    - destroy-rms
+    - destroy-stratum-sim
+    - name: destroy-nico
+      config:
+        phase: infrastructure

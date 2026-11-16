@@ -11,7 +11,15 @@ done
 sudo -n true || { echo 'DPF network and proxy setup requires passwordless sudo for this lab host' >&2; exit 1; }
 test -x "$VM_BIN"
 test -s "$DANTE_DPF_SCOUT"
-python3 -c 'import yaml, tomllib'
+# Ubuntu 22.04 ships Python 3.10, which has no tomllib; python3-tomli provides
+# the same parser. install-nico-vm-prereqs installs both modules.
+python3 - <<'PY' || { echo 'DPF preparation requires PyYAML and tomllib (Python 3.11+) or tomli (python3-tomli); run install-nico-vm-prereqs' >&2; exit 1; }
+import yaml
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (Ubuntu 22.04): python3-tomli
+    import tomli as tomllib
+PY
 # Native ARM hosts retain the upstream EL2-capable firmware selection. Check
 # absolute firmware inputs before image builds or any cluster changes.
 python3 - "$DANTE_DPF_SOURCE/examples/nico-local-dpf/vm.yaml" <<'PY'

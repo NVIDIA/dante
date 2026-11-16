@@ -39,7 +39,6 @@ import (
 	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/deploy_nico_vms/types"
 	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
 	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/install_nico_vm_prereqs/types"
-	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/recreate_nico_hosts/types"
 )
 
 // Cluster backends accepted by Config.ClusterBackend.
@@ -62,7 +61,6 @@ type Config struct {
 	DPFLifecycle           DPFLifecycleConfig           `yaml:"dpf_lifecycle" helptext:"Selects the DPF stages (prepare-nico-dpf, with install-nico-vm-prereqs moved ahead of it when vm_lifecycle is enabled)"`
 	SimulatorSiteLifecycle SimulatorSiteLifecycleConfig `yaml:"simulator_site_lifecycle" helptext:"Selects build-nico-simulator-images (after build-nico-images) and register-nico-simulator-site plus import-nico-expected-inventory (after the NICo releases)"`
 	VMLifecycle            *bool                        `yaml:"vm_lifecycle" default:"true" helptext:"Run install-nico-vm-prereqs, deploy-nico-vms, and exercise-nico-machine-flow"`
-	RecreateHosts          *bool                        `yaml:"recreate_hosts" default:"false" helptext:"Run recreate-nico-hosts after deploy-nico-vms; requires vm_lifecycle and uses the deploy-nico-vms configuration"`
 	HardwareValidation     *bool                        `yaml:"hardware_validation" default:"false" helptext:"Run validate-nico-hardware after the VM lifecycle stages"`
 
 	CheckoutNicoSource          checkout_nico_source.Config           `yaml:"checkout-nico-source" helptext:"Configuration for the checkout-nico-source stage. Clones or updates a pinned unified NICo source checkout"`
@@ -85,9 +83,8 @@ type Config struct {
 	DeployNicoSiteAgent         deploy_nico_site_agent.Config         `yaml:"deploy-nico-site-agent" helptext:"Configuration for the deploy-nico-site-agent stage. Installs or upgrades the NICo REST site-agent Helm release"`
 	DeployNicoOpenapi           deploy_nico_openapi.Config            `yaml:"deploy-nico-openapi" helptext:"Configuration for the deploy-nico-openapi stage. Serves the NICo REST OpenAPI specification with stateless browser mocks from a remote Swagger UI container and opens a Dante-owned SSH forward"`
 	InstallNicoVmPrereqs        install_nico_vm_prereqs.Config        `yaml:"install-nico-vm-prereqs" helptext:"Configuration for the install-nico-vm-prereqs stage. Installs apt-based VM host prerequisites, streams DANTE's bundled vm executable into a workspace-local directory, enables owned user lingering, starts its user daemon, and validates readiness with vm doctor"`
-	DeployNicoVms               deploy_nico_vms.Config                `yaml:"deploy-nico-vms" helptext:"Configuration for the deploy-nico-vms stage. Creates a scalable NICo managed-host VM lab, directly registers a configurable leading population, and reserves the remaining population for full lifecycle onboarding"`
+	DeployNicoVms               deploy_nico_vms.Config                `yaml:"deploy-nico-vms" helptext:"Configuration for the deploy-nico-vms stage. Deploys the prepared three-host DPF managed-host VM lab"`
 	ExerciseNicoMachineFlow     exercise_nico_machine_flow.Config     `yaml:"exercise-nico-machine-flow" helptext:"Configuration for the exercise-nico-machine-flow stage. Onboards managed VMs through Expected Machines, observes DPF provisioning when enabled, or exercises the NICo PXE and Machine lifecycle"`
-	RecreateNicoHosts           recreate_nico_hosts.Config            `yaml:"recreate-nico-hosts" helptext:"Configuration for the recreate-nico-hosts stage. Recreates selected NICo managed-host guests from the current deploy-nico-vms inputs after a recreate-class host change (for example nested_virtualization); DPUs, BMCs, networks and NICo attachment stay up, the hosts re-enter NICo through PXE, and the deploy markers are refreshed"`
 	RegisterNicoSimulatorSite   register_nico_simulator_site.Config   `yaml:"register-nico-simulator-site" helptext:"Configuration for the register-nico-simulator-site stage. Registers an isolated simulator site through the NICo REST API"`
 	ImportNicoExpectedInventory import_nico_expected_inventory.Config `yaml:"import-nico-expected-inventory" helptext:"Configuration for the import-nico-expected-inventory stage. Imports observed simulator inventory through the site-scoped NICo Expected Resource APIs"`
 	ValidateNico                validate_nico.Config                  `yaml:"validate-nico" helptext:"Configuration for the validate-nico stage. Validates NICo workload readiness and optional authenticated read-only API behavior"`
@@ -138,7 +135,6 @@ type Result struct {
 	InstallNicoVmPrereqs        *install_nico_vm_prereqs.Result        `yaml:"install-nico-vm-prereqs"`
 	DeployNicoVms               *deploy_nico_vms.Result                `yaml:"deploy-nico-vms"`
 	ExerciseNicoMachineFlow     *exercise_nico_machine_flow.Result     `yaml:"exercise-nico-machine-flow"`
-	RecreateNicoHosts           *recreate_nico_hosts.Result            `yaml:"recreate-nico-hosts"`
 	RegisterNicoSimulatorSite   *register_nico_simulator_site.Result   `yaml:"register-nico-simulator-site"`
 	ImportNicoExpectedInventory *import_nico_expected_inventory.Result `yaml:"import-nico-expected-inventory"`
 	ValidateNico                *validate_nico.Result                  `yaml:"validate-nico"`

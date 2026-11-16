@@ -30,18 +30,21 @@ equipment:
         password: private-dataset-password
 `
 
-// baseConfig returns the combined NICo configuration the generator emits for
-// the requested target mode, derived from the canonical example so the test
-// does not depend on regenerated CI snapshots.
+// baseConfig uses a frozen control-plane profile to exercise add-on composition
+// and mock-data preservation independently of the VM provisioning templates.
 func baseConfig(t *testing.T, selfTarget bool) []byte {
 	t.Helper()
-	data := string(readFile(t, filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx", "dante-nico-microk8s.yaml")))
-	if selfTarget {
-		if strings.Count(data, "    vm_lifecycle: true\n") != 2 || strings.Count(data, "      expected_machine_count: 3\n") != 1 {
-			t.Fatal("canonical NICo example changed its VM lifecycle selection")
-		}
-		data = strings.ReplaceAll(data, "    vm_lifecycle: true\n", "    vm_lifecycle: false\n")
-		data = strings.Replace(data, "      expected_machine_count: 3\n", "      expected_machine_count: 0\n", 1)
+	// The non-DPF example is control-plane only (vm_lifecycle: false), the
+	// shape --self-target composes. The tool checks only the lifecycle
+	// selection, so the VM-lifecycle case flips it, as the generated DPF
+	// workspace selects it.
+	data := string(readFile(t, filepath.Join("testdata", "nico-control-plane.yaml")))
+	if strings.Count(data, "    vm_lifecycle: false\n") != 2 || strings.Count(data, "      expected_machine_count: 0\n") != 1 {
+		t.Fatal("canonical NICo example changed its VM lifecycle selection")
+	}
+	if !selfTarget {
+		data = strings.ReplaceAll(data, "    vm_lifecycle: false\n", "    vm_lifecycle: true\n")
+		data = strings.Replace(data, "      expected_machine_count: 0\n", "      expected_machine_count: 3\n", 1)
 	}
 	return []byte(data)
 }
@@ -276,6 +279,10 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 				t.Fatal("cluster kubeconfig not updated")
 			}
 			for _, stage := range []struct{ task, name string }{{deployTask, "deploy-nico-vms"}, {destroyTask, "destroy-nico-vms"}} {
+				// The control-plane-only example carries no VM stage blocks.
+				if _, err := lookup(root, "tasks", stage.task, stage.name); err != nil {
+					continue
+				}
 				if scalar(t, root, "tasks", stage.task, stage.name, "kubeconfig_path") != "/custom/kube/config" {
 					t.Fatal("VM kubeconfig not updated")
 				}
@@ -748,7 +755,7 @@ func TestInvalidArchivesAndRegistryNeverPublishConfig(t *testing.T) {
 }
 
 func TestBaseConfigMustHaveReviewedShape(t *testing.T) {
-	for _, scenario := range []string{"missing deploy-nico step", "missing teardown", "nonterminal teardown", "self-target mismatch", "RMS task already configured"} {
+	for _, scenario := range []string{"missing deploy-nico step", "missing teardown", "nonterminal teardown", "RMS task already configured"} {
 		t.Run(scenario, func(t *testing.T) {
 			opts, env := inputs(t)
 			base := string(readFile(t, opts.BaseConfig))
@@ -759,12 +766,10 @@ func TestBaseConfigMustHaveReviewedShape(t *testing.T) {
 				base = strings.Replace(base, "    - destroy-mock-aifactory-data\n    - destroy-nico\n", "", 1)
 			case "nonterminal teardown":
 				base = strings.Replace(base, "    - destroy-mock-aifactory-data\n    - destroy-nico\n", "    - destroy-nico\n    - destroy-mock-aifactory-data\n", 1)
-			case "self-target mismatch":
-				opts.SelfTarget = true
 			case "RMS task already configured":
 				base = strings.Replace(base, "\n  destroy-nico:\n", "\n  destroy-rms:\n    clients_detached: true\n  destroy-nico:\n", 1)
 			}
-			if base == string(readFile(t, opts.BaseConfig)) && scenario != "self-target mismatch" {
+			if base == string(readFile(t, opts.BaseConfig)) {
 				t.Fatal("scenario did not change the base config")
 			}
 			if err := os.WriteFile(opts.BaseConfig, []byte(base), 0600); err != nil {

@@ -18,7 +18,7 @@ func TestVMImageBuildDryRunDoesNotCreateWorkspace(t *testing.T) {
 	danteexec.DefaultExecMode = "dry-run"
 	defer func() { danteexec.DefaultExecMode = old }()
 	dir := filepath.Join(t.TempDir(), "vm-images")
-	result, err := BuildVMImages(vmtypes.ImageBuildConfig{WorkingDirectory: dir, SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}})
+	result, err := BuildVMImages(vmtypes.ImageBuildConfig{Architecture: "arm64", WorkingDirectory: dir, SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestVMImageBuildRejectsInvalidAcceleratorBeforeDryRun(t *testing.T) {
 	old := danteexec.DefaultExecMode
 	danteexec.DefaultExecMode = "dry-run"
 	defer func() { danteexec.DefaultExecMode = old }()
-	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
+	request := vmtypes.ImageBuildConfig{Architecture: "arm64", WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
 	request.Accelerator = "hvf"
 	if _, err := BuildVMImages(request); err == nil {
 		t.Fatal("accepted unsupported accelerator")
@@ -81,29 +81,6 @@ func TestVMImageBuildRejectsInvalidAcceleratorBeforeDryRun(t *testing.T) {
 	request.SetupDaemon = nil
 	if _, err := BuildVMImages(request); err != nil {
 		t.Fatalf("TCG dry run failed: %v", err)
-	}
-}
-
-func TestNativeAMDImageBuildRequiresSharedARMDPUDisks(t *testing.T) {
-	old := danteexec.DefaultExecMode
-	danteexec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { danteexec.DefaultExecMode = old })
-	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}, Architecture: "amd64", ImageBuilder: "native", NativeBuilderImage: "sha256:" + strings.Repeat("a", 64)}
-	if _, err := BuildVMImages(request); err == nil {
-		t.Fatal("native AMD64 build accepted absent shared DPU disks")
-	}
-	request.SharedDPUImages = map[string]string{"dpu-os": "nvcr.io/test/team/os@sha256:" + strings.Repeat("a", 64), "dpu-target": "nvcr.io/test/team/target@sha256:" + strings.Repeat("b", 64)}
-	if _, err := BuildVMImages(request); err != nil {
-		t.Fatalf("valid AMD64 native plan rejected: %v", err)
-	}
-	request.Architecture = "arm64"
-	if _, err := BuildVMImages(request); err == nil {
-		t.Fatal("ARM64 build accepted another profile's shared disks")
-	}
-	request.Architecture = "amd64"
-	request.SharedDPUImages["dpu-os"] = "nvcr.io/test/team/os:mutable"
-	if _, err := BuildVMImages(request); err == nil {
-		t.Fatal("native AMD64 build accepted a mutable shared DPU disk")
 	}
 }
 
@@ -139,49 +116,50 @@ func TestVMImageBuildAdapters(t *testing.T) {
 	}
 }
 
-func TestNativeVMImageRecipeAdapters(t *testing.T) {
-	command := exec.Command("python3", "dpf_test_assets/native_image_recipes_test.py", "-v")
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("native VM image recipe adapters: %v\n%s", err, output)
-	}
-}
-
-func TestVMImageDriverBuildsOnlySelectedKernel(t *testing.T) {
-	command := exec.Command("python3", "dpf_test_assets/mlx5_driver_test.py", "-v")
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("VM driver installer kernel selection: %v\n%s", err, output)
-	}
-}
-
-func TestVMImageBuildNativeEnvironmentRequiresImmutableSelection(t *testing.T) {
-	old := danteexec.DefaultExecMode
-	danteexec.DefaultExecMode = "dry-run"
-	defer func() { danteexec.DefaultExecMode = old }()
-	request := vmtypes.ImageBuildConfig{WorkingDirectory: filepath.Join(t.TempDir(), "vm-images"), SourcePath: "/test/nico", VMBinaryPath: "/test/bin/vm", ScoutBinaryPath: "/test/forge-scout", Registry: "127.0.0.1:5000/test", ImageTag: "v1", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/test/team"}}
-	// This fixture builds ARM guests locally; AMD shared DPU inputs are covered separately.
-	request.Architecture = "arm64"
-	request.BFBMode = "repository"
-	request.ImageBuilder = "unknown"
-	if _, err := BuildVMImages(request); err == nil {
-		t.Fatal("accepted unknown disk provisioning implementation")
-	}
-	request.ImageBuilder = "native"
-	for _, reference := range []string{"", "native-builder:latest", "sha256:abc", "nvcr.io/test/team/builder@sha256:" + strings.Repeat("A", 64)} {
-		request.NativeBuilderImage = reference
-		if _, err := BuildVMImages(request); err == nil {
-			t.Fatalf("accepted mutable or invalid native builder: %s", reference)
-		}
-	}
-	for _, reference := range []string{"sha256:" + strings.Repeat("a", 64), "nvcr.io/test/team/builder@sha256:" + strings.Repeat("b", 64)} {
-		request.NativeBuilderImage = reference
-		result, err := BuildVMImages(request)
-		if err != nil || result.Complete {
-			t.Fatalf("native builder dry run failed or claimed completion: %+v %v", result, err)
-		}
-	}
-	if _, err := os.Stat(request.WorkingDirectory); !os.IsNotExist(err) {
-		t.Fatal("native dry run created a workspace")
+// DANTE streams the image build script to bash on stdin. Nested scripts that
+// read stdin must not consume the rest of it.
+func TestImageBuildScriptSurvivesNestedStdinReaders(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		redirected bool
+	}{{name: "redirected", redirected: true}, {name: "without redirects fails", redirected: false}} {
+		t.Run(test.name, func(t *testing.T) {
+			working := t.TempDir()
+			runtime := filepath.Join(working, "dpf/runtime")
+			snapshot := filepath.Join(working, "dpf/snapshots/test")
+			reader := "cat >/dev/null\n"
+			files := map[string]string{
+				filepath.Join(runtime, ".dante-owned"):                                          runtime + "\n",
+				filepath.Join(runtime, "environment"):                                           "export DANTE_TEST_ENVIRONMENT=1\n",
+				filepath.Join(runtime, "source/devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh"): reader,
+				filepath.Join(runtime, "source/dante/build.sh"):                                 reader,
+				filepath.Join(snapshot, "dante/reset-runtime.sh"):                               reader,
+				filepath.Join(snapshot, "dante/configure.py"):                                   "import sys\nsys.stdin.read()\n",
+				filepath.Join(working, "input/vm"):                                              "vm binary\n",
+				filepath.Join(working, "input/forge-scout"):                                     "scout\n",
+			}
+			for name, content := range files {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(content), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := vmImageBuildScript(working, snapshot, filepath.Join(working, "input/vm"), filepath.Join(working, "input/forge-scout"), "")
+			if !test.redirected {
+				script = strings.ReplaceAll(script, " </dev/null", "")
+			}
+			cmd := exec.Command("bash", "-s")
+			cmd.Stdin = strings.NewReader(remoteShellPrefix() + script + "echo DANTE_TEST_IMAGE_BUILD_FINISHED\n")
+			output, err := cmd.CombinedOutput()
+			finished := strings.Contains(string(output), "DANTE_TEST_IMAGE_BUILD_FINISHED")
+			if test.redirected && (err != nil || !finished) {
+				t.Fatalf("image build script stopped early: %v\n%s", err, output)
+			}
+			if !test.redirected && finished {
+				t.Fatalf("a nested stdin reader did not consume the script; the test proves nothing:\n%s", output)
+			}
+		})
 	}
 }

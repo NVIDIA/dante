@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path"
 	"strconv"
-	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
@@ -21,9 +20,6 @@ import (
 var deployDPFScript string
 
 func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
-	if err := nico_vm.ValidateVMBundle(t.conf.Bundle, false); err != nil {
-		return err
-	}
 	if t.conf.DPF.DiscoveryRetrySeconds != 0 && t.conf.DPF.DiscoveryRetrySeconds < 300 {
 		return fmt.Errorf("dpf.discovery_retry_seconds must be zero or at least 300")
 	}
@@ -46,9 +42,6 @@ func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
 	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF validation: %w", err)
 	}
-	if err := nico_vm.NewClient(sshClient).VerifyVMBundleSelection(t.conf.Bundle, workingDirectory, assets); err != nil {
-		return err
-	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, deployDPFScript, map[string]string{
 		"DANTE_DPF_WORKING_DIRECTORY":       workingDirectory,
 		"DANTE_DPF_ASSET_DIRECTORY":         assets,
@@ -63,12 +56,7 @@ func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
 		return nil
 	}
 	hosts := nico_vm.DefaultManagedHostTopology()
-	for index := range hosts {
-		host := &hosts[index]
-		host.HostName = strings.Replace(host.HostName, "nico-local-", "nico-local-dpf-", 1)
-		host.DPUName = strings.Replace(host.DPUName, "nico-local-", "nico-local-dpf-", 1)
-		host.HostBMCName = strings.Replace(host.HostBMCName, "nico-local-", "nico-local-dpf-", 1)
-	}
+
 	result := &types.Result{DPFEnabled: true, WorkingDirectory: workingDirectory,
 		VMBinaryPath: path.Join(workingDirectory, "bin/vm"), StateDirectory: path.Join(workingDirectory, "state"),
 		AssetDirectory: path.Join(workingDirectory, "dpf/runtime/source"), StackPath: path.Join(workingDirectory, "dpf/runtime/launch-vm.yaml"),

@@ -387,9 +387,10 @@ files are listed below. The reference source archive omits the redundant
 Apache-2.0 license copy. The import manifest preserves source provenance
 for the remaining inputs.
 
-`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 812 imported files. The source snapshot digest is
-`d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
+`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the packaged
+input paths and SHA-256 values of all 677 imported files. The source
+snapshot digest is
+`a5307d002a667922b560fc26fb4ff0e85eafa9a494df1202c028b63fc02f5559`.
 The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
 stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
 with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
@@ -457,7 +458,7 @@ no new ownership attribution is asserted here.
 
 The GPL license text is distributed in `LICENSES/GPL-2.0-or-later.txt`, copied
 from QEMU v10.2.4 `COPYING`:
-https://gitlab.com/qemu-project/qemu/-/blob/v10.2.4/COPYING
+https://github.com/qemu/qemu/blob/v10.2.4/COPYING
 
 The native builder targets QEMU 10.2.4. These files are not relicensed under
 DANTE's Apache-2.0 license. The remaining vmctl import retains its existing
@@ -503,6 +504,20 @@ The following copied Repoman files are separately licensed under MIT:
   Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 - src/kit-apps/kit-debug-app/tools/repoman/repoman_bootstrapper.py
   Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+The following files copied from NVIDIA's vmctl-library (`library/bmc/adapter`
+and `library/bmc/bmc-mock`) keep their upstream MIT license and copyright
+notices. DANTE's changes to them are under the same license.
+
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/Containerfile
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.toml
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/main.rs
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/media.rs
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/redfish.rs
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/tests.rs
+- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/testdata/vm-bmc-virsh
+  Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 MIT license terms for these files:
 

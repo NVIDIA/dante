@@ -10,7 +10,7 @@ import (
 )
 
 // Node represents a Kubernetes node.
-// TODO acwrenn: This is actually insane - but I can't find a better way in the short term.
+// TODO: I can't find a better way in the short term.
 // It will be easy to fix later - but if this method continues, the effort will be outsized :)
 type Node struct {
 	Metadata Metadata `json:"metadata"`

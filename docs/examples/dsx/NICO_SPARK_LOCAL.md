@@ -1,5 +1,10 @@
 # Run NICo workflows from Spark itself
 
+For full-stack requests, use the host-neutral prompts in the
+[DSX workflow guide](DSX_WORKSPACE.md), such as "Do a full DSX deploy workflow
+on <remote-host>". The component-profile example below retains its existing
+workflow names; colocated execution does not select a different DSX task list.
+
 DANTE can run entirely from Spark, without a laptop or separate controller
 machine. Keep the checkout, image build, workspace, SSH key, datasets, reports,
 and runner on Spark. DANTE runs in Docker on the same Spark that hosts NICo.
@@ -77,7 +82,7 @@ docker run --rm -it --name dante-local-run-nico-spark-local \
 Use the generated README for warm destroy, full destroy, and resume commands;
 their ownership and data-loss semantics do not change. Do not run competing
 deploy/destroy controllers against the same site. For VM-backed NICo, omit
-`--stratumsim-only`, select the normal VM/DPF options, and use that generated
+`--stratumsim-only`, use the default DPF VM workflow, and use that generated
 README's filenames and workflow names instead.
 
 The host name must resolve and SSH must be reachable **from the container**, not

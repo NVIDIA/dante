@@ -1,0 +1,423 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    images:
+      nico-vm-bmc-mock:
+        tag: 25655bd50523
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/username1/.kube/config
+
+ssh:
+  ip_address: nico-host-1
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  # deploy-nico runs every NICo stage in its fixed internal order: source,
+  # build host, registry, images, registry validation, MicroK8s, kubeconfig
+  # export, lab config, configure, prerequisites, core, REST, OpenAPI, Flow,
+  # site-agent, and finally diagnose, validate, and analyze
+  # (which always run, even after a failed stage; analysis is deferred to
+  # destroy-nico below).
+  deploy-nico:
+    # exercise-nico-machine-flow submits non-idempotent NICo mutations, so
+    # deploy-nico must not be retried as a whole.
+    max_retries: 1
+    min_successes: 1
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: false
+    simulator_site_lifecycle:
+      enabled: false
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
+    vm_lifecycle: false
+    recreate_hosts: false
+    hardware_validation: false
+
+    checkout-nico-source:
+      repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
+      revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
+      source_path: /home/username1/nico/infra-controller-fork
+      update: true
+      include_submodules: true
+
+    validate-nico-build-host:
+      source_path: /home/username1/nico/infra-controller-fork
+      minimum_disk_gb: 150
+
+    deploy-nico-registry:
+      name: nico-registry
+      image: registry:2
+      address: nico-host-1
+      port: 5000
+      data_volume: nico-registry-data
+
+    validate-nico-registry:
+      endpoint: nico-host-1:5000
+      scheme: http
+      images: []
+      tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+
+    build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      dpf:
+        enabled: false
+      source_path: /home/username1/nico/infra-controller-fork
+      registry: nico-host-1:5000/nico
+      tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      target: images
+      bfb_kernel_version: ""
+      builder_name: dante-nico-nico-host-1
+      registry_insecure: true
+      include_machine_a_tron: false
+      timeout_seconds: 28800
+
+    deploy-nico-microk8s:
+      install_if_missing: true
+      channel: 1.32/stable
+      restart_existing: false
+      bridge_netfilter: true
+      proxy_mode: iptables
+      enable_dns: true
+      enable_hostpath_storage: true
+      ensure_schedulable: true
+      kubeconfig_path: /home/username1/.kube/config
+      insecure_registries:
+        - nico-host-1:5000
+      wait_timeout_seconds: 1800
+
+    export-nico-kubeconfig:
+      output_path: kubeconfig/nico-microk8s.yaml
+
+    prepare-nico-lab-config:
+      dpf:
+        enabled: false
+      source_path: /home/username1/nico/infra-controller-fork
+      output_path: /home/username1/nico/infra-controller-fork-dante-lab
+      replace_existing: true
+      site_name: nico-workspace-1-lab
+      metallb_internal_range: 192.168.176.200-192.168.176.220
+      metallb_external_range: 192.168.176.221-192.168.176.230
+      lab_admin_cidr: 192.168.49.0/24
+      lab_oob_cidr: 192.168.50.0/24
+      schedulable_nodes: 1
+      postgres_replicas: 1
+      vault_replicas: 1
+
+    configure-nico:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+
+    deploy-nico-prerequisites:
+      dpf:
+        enabled: false
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      manage: true
+      environment:
+        NICO_SKIP_DPF: "true"
+        NICO_SKIP_RMS: "true"
+        VAULT_STATUS_RETRIES: "120"
+        VAULT_STATUS_SLEEP_SECONDS: "5"
+        VAULT_UNSEAL_ROUNDS: "10"
+        VAULT_INIT_STABILIZE_SECONDS: "30"
+
+    deploy-nico-core:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      values:
+        global.image.repository: nico-host-1:5000/nico/nico
+        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+        unbound.enabled: false
+      timeout_seconds: 1800
+
+    deploy-nico-rest:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      bootstrap_dependencies: true
+      rest_service_namespace: nico-rest
+      rest_service_name: nico-rest-api
+      rest_service_port: 8388
+      temporal_service_namespace: temporal
+      temporal_service_name: temporal-web
+      temporal_service_port: 8080
+      keycloak_service_namespace: nico-rest
+      keycloak_service_name: keycloak
+      keycloak_service_port: 8082
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      timeout_seconds: 1800
+
+    deploy-nico-openapi:
+      source_path: /home/username1/nico/infra-controller-fork
+      spec_path: rest-api/openapi/spec.yaml
+      container_name: dante-nico-openapi
+      remote_host: 127.0.0.1
+      remote_port: 8091
+
+    deploy-nico-flow:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      prepare_dependencies: true
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      timeout_seconds: 1800
+
+    deploy-nico-site-agent:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      prepare_dependencies: true
+      site_name: nico-workspace-1-lab
+      organization: test-org
+      flow_enabled: true
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      timeout_seconds: 1800
+
+    diagnose-nico:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      namespaces:
+        - kube-system
+        - postgres
+        - local-path-storage
+        - metallb-system
+        - cert-manager
+        - vault
+        - external-secrets
+        - nico-system
+        - temporal
+        - nico-rest
+        - flow
+      tail_lines: 200
+      follow_seconds: 0
+      registry_name: nico-registry
+
+    # The combined workflow analyzes once, at the end of destroy-nico, which
+    # reads the deploy-nico results.
+    analyze-nico-run:
+      skip: true
+
+    validate-nico:
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      namespaces:
+        - name: postgres
+        - name: temporal
+        - name: nico-system
+        - name: nico-rest
+        - name: flow
+      stability_seconds: 60
+      api_validation_mode: probe
+      environment_type: simulator
+      expected_machine_count: 0
+      api_url: http://127.0.0.1:18388/readyz
+      api_expected_status: 200
+
+  populate-mock-aifactory-data:
+    # This combined template is intended only for an isolated demo deployment.
+    confirm: true
+    # Current Flow defaults keep PSM and NSM in memory, so their PostgreSQL
+    # databases may not exist. Populate each compatible domain database that is
+    # present instead of failing the complete demo on those optional stores.
+    require_all_databases: false
+    scenario: large-ai-factory
+    seed: 20260812
+    sites: 2
+    tenants: 12
+    racks_per_site: 8
+    compute_trays_per_rack: 18
+    switches_per_rack: 2
+    power_shelves_per_rack: 4
+    vpcs_per_tenant_per_site: 2
+    subnets_per_vpc: 4
+    machine_utilization_percent: 70
+    historical_tasks: 250
+
+  # destroy-nico runs its teardown stages in a fixed internal order:
+  # destroy-nico-openapi, deregister-nico-machines, destroy-nico-vms,
+  # destroy-nico-site-agent, destroy-nico-flow, destroy-nico-rest,
+  # destroy-nico-core, destroy-nico-prerequisites, destroy-nico-lab,
+  # destroy-nico-microk8s, destroy-nico-registry, uninstall-nico-vm-prereqs,
+  # and finally analyze-nico-run. With best_effort a failed stage does not stop
+  # later stages.
+  destroy-nico:
+    run_when: always
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: false
+    # The non-DPF managed-host VM lab was removed with the NVUE DPU shim, so
+    # this profile deploys only the NICo control plane. dante-nico-dpf.yaml
+    # deploys the modeled VM lab with DPF.
+    vm_lifecycle: false
+    best_effort: true
+
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi
+
+    destroy-nico-site-agent:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-flow:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-rest:
+      confirm: true
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      wait_timeout_seconds: 300
+
+    destroy-nico-core:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-prerequisites:
+      confirm: true
+      source_path: /home/username1/nico/infra-controller-fork-dante-lab
+
+    destroy-nico-lab:
+      skip: false
+      confirm: true
+      clean_nico: false
+      source_path: /home/username1/nico/infra-controller-fork
+      lab_source_path: /home/username1/nico/infra-controller-fork-dante-lab
+      remove_source: true
+      remove_images: true
+      image_repository_prefix: nico-host-1:5000/nico
+      remove_build_cache: true
+      build_cache_builder: dante-nico-nico-host-1
+      build_cache_filter: description~=nico|infra-controller
+      uninstall_k3s: false
+      remove_registry: false
+
+    destroy-nico-microk8s:
+      confirm: true
+      reset: true
+      remove_snap: true
+
+    destroy-nico-registry:
+      confirm: true
+      name: nico-registry
+      data_volume: nico-registry-data
+      remove_data_volume: true
+
+    analyze-nico-run:
+      title: NICo MicroK8s Deploy and Destroy
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+
+  destroy-mock-aifactory-data:
+    run_when: always
+    confirm: true
+    require_all_databases: false
+    scenario: large-ai-factory
+    seed: 20260812
+    sites: 2
+    tenants: 12
+    racks_per_site: 8
+    compute_trays_per_rack: 18
+    switches_per_rack: 2
+    power_shelves_per_rack: 4
+    vpcs_per_tenant_per_site: 2
+    subnets_per_vpc: 4
+    machine_utilization_percent: 70
+    historical_tasks: 250
+
+workflows:
+  populate-mock-aifactory-data:
+    - populate-mock-aifactory-data
+
+  # destroy-mock-aifactory-data needs the NICo PostgreSQL databases, which
+  # destroy-nico removes, so it runs before destroy-nico.
+  deploy-and-destroy-nico-microk8s:
+    - name: deploy-nico
+      config:
+        validate-nico-registry:
+          images:
+            - nico/nico
+            - nico/nico-rest-api
+            - nico/nico-rest-workflow
+            - nico/nico-rest-site-manager
+            - nico/nico-rest-site-agent
+            - nico/nico-rest-db
+            - nico/nico-rest-cert-manager
+            - nico/nico-flow
+            - nico/nico-psm
+            - nico/nico-nsm
+            - nico/nico-mcp
+    - populate-mock-aifactory-data
+    - destroy-mock-aifactory-data
+    - destroy-nico

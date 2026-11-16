@@ -1,7 +1,7 @@
 # Local fork of dsx-sbom's event-bus-resources chart
 
 Copied from `dsx-sbom/components/event-bus/helm/event-bus-resources/` at the
-commit checked out under `/home/wsamuels/workspace/dsx` when this was made.
+commit checked out under `/home/operator/workspace/dsx` when this was made.
 Two templates dropped, three kept as upstream:
 
 **Dropped:**

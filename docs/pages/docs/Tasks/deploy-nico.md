@@ -91,7 +91,6 @@ These top-level keys are what most operators change. All are optional.
 | `dpf_lifecycle.enabled` | boolean | `false` | Run `prepare-nico-dpf` before `deploy-nico-prerequisites`. When `vm_lifecycle` is also enabled, `install-nico-vm-prereqs` is moved ahead of `prepare-nico-dpf`, because DPF preparation consumes its result. |
 | `simulator_site_lifecycle.enabled` | boolean | `false` | Run `build-nico-simulator-images` after `build-nico-images`, and `register-nico-simulator-site` plus `import-nico-expected-inventory` after the NICo releases. |
 | `vm_lifecycle` | boolean | `true` | Run `install-nico-vm-prereqs`, `deploy-nico-vms`, and `exercise-nico-machine-flow`. Set `false` when the host cannot provide `/dev/kvm` and `/dev/vhost-vsock`; the managed-host VM fleet is then not validated. |
-| `recreate_hosts` | boolean | `false` | Run `recreate-nico-hosts` after `deploy-nico-vms`. Requires `vm_lifecycle: true` (task initialization fails otherwise) and reuses the `deploy-nico-vms` block for the VM topology. |
 | `hardware_validation` | boolean | `false` | Run `validate-nico-hardware` after the VM lifecycle stages. |
 | `build-nico-vm-images.enabled` | boolean | `false` | Build native VM disks after VM prerequisites; requires DPF and VM lifecycles. |
 | `build-nico-vm-runtime.enabled` | boolean | `false` | Build VM runtime artifacts after VM disks and before DPF preparation. |
@@ -148,7 +147,6 @@ always-run stages then execute and the task returns every error.
     `register-nico-simulator-site`, then `import-nico-expected-inventory`
 15. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
     (unless it already ran in step 10), `deploy-nico-vms`,
-    `recreate-nico-hosts` (only with `recreate_hosts`), then
     `exercise-nico-machine-flow`
 16. `validate-nico-hardware` — only with `hardware_validation`
 
@@ -623,19 +621,17 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `source_path` | string | — | Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results |
 | `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
 | `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
-| `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the existing MicroK8s control plane |
+| `dpf.enabled` | boolean | `true` | Prepare the three-host DPF lab for the MicroK8s control plane |
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
-| `dpf.bfb_mode` | string | `auto` | `auto` selects `stock-rshim` on ARM64 and `repository` on AMD64. Stock mode requires a five-image catalog without `dpu-os`; repository mode requires six images. Set `repository` explicitly when consuming the consolidated native publisher's repository-image catalog on ARM64. |
-| `dpf.dpu_boot_diagnostics` | boolean | `false` | Enable stock-RShim initramfs serial root shell, verbose boot logs, block-event capture, libblkid debug logs, and udev syscall tracing. Passed to the orchestrated VM image build; separately built artifacts must match. Applies on fresh provisioning. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
-| `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result |
+| `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result. Must equal `build-nico-vm-images.chart_version`, which the VM artifacts record. |
 | `dpf.scout_binary_path` | string | — | Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output |
 | `dpf.pxe_artifact_base_image` | string | — | Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag |
 | `dpf.host_pxe_artifact_image` | string | — | Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag |
@@ -929,6 +925,12 @@ to one homogeneous CPU class on ARM64), and finishes with `vm doctor`. Package,
 `kvm` group, and lingering ownership markers let `uninstall-nico-vm-prereqs`
 remove only what DANTE added.
 
+The host scripts that later stages run support Python 3.10.12 or later, so an
+Ubuntu 22.04 host needs current `jammy-updates` packages (Ubuntu 22.04.0 ships
+3.10.4, which lacks the `tarfile` extraction filters). Python 3.10 has no
+`tomllib`, so the stage also installs `python3-tomli`, which the DPF scripts
+use in its place.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo VM prerequisite installation |
@@ -943,171 +945,51 @@ remove only what DANTE added.
 
 #### `deploy-nico-vms`
 
-Without DPF, creates a scalable managed-host lab: with `machines: M`, `4M`
-guests (host, DPU, host BMC, and DPU BMC per group) and `M+2` networks,
-attached to NICo through Multus. `force_inject: N` registers groups `1..N`
-directly through Forge `DiscoverMachine`; groups `N+1..M` boot blank DPUs and
-are onboarded by `exercise-nico-machine-flow`. The stage rebuilds the ARM64
-Scout, DPU agent, and DHCP server from `infra_controller_path`, reuses cached VM
-images whose inputs match, builds PXE artifacts, reconciles NICo's lab network
-segments, and snapshots every NICo resource it patches so
-`destroy-nico-vms` can restore it exactly. The VM host and the single-node
-MicroK8s host must be the same SSH target; one lab is supported per host.
+Activate the prepared DPF topology: three managed hosts, three DPU targets,
+six BMCs, and one ToR. DPF installs the official BFB through RShim and owns
+DPU provisioning and services. Reruns preserve enrolled disks and controller-owned
+power state; final verification runs after provisioning.
 
-Both profiles share one BMC image recipe and simulator implementation. See
-[shared BMC source configuration](../Clients/nico-vm.md#shared-bmc-source).
-Set this stage's `bmc` fields for non-DPF builds; DPF uses the source configured
-on `prepare-nico-dpf`. `bmc_image` and source overrides are mutually exclusive.
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `skip` | `false` | Skip DPF VM deployment |
+| `working_directory` | `unset` | Prepared DPF VM working directory |
+| `dpf` | `unset` | DPF VM deployment settings |
 
-With `dpf.enabled`, it starts the 13-VM DPF stack prepared by
-`prepare-nico-dpf` (`machines: 3`), advertises the host OOB address to DPF,
-and waits for the selected BFB to become Ready before enrollment. Set
-`dpf.control_plane_only: true` to reconcile only the DPU-facing API endpoint
-and certificate of an activated deployment.
-
-VM startup uses the build-produced `deploy-vm.yaml`, which pins native device
-packages by digest and contains no image build recipes. The stage rejects a
-missing or stale deployment stack before activating the lab. This removes
-implicit device compilation from VM startup. `prepare-nico-dpf` also consumes
-prepared artifacts without invoking a build.
-
-When modeled DPUs are already enrolled, reruns preserve their controller-owned
-disks and power state. Guest DNS refresh waits until the DPUs are Ready, and
-`exercise-nico-machine-flow` performs the final stack verification after
-provisioning. A host or link powered down during installation is not treated as
-a failed fresh VM launch.
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
-| `working_directory` | string | — | Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs |
-| `infra_controller_path` | string | — | Remote unified infra-controller checkout used for ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
-| `kubeconfig_path` | string | — | Remote kubeconfig for the single-node NICo MicroK8s cluster |
-| `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable used for Multus attachment and NICo readiness |
-| `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
-| `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
-| `bmc_source_repository`, `bmc_source_revision` | string | — | Legacy non-DPF aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. |
-| `bmc_image` | string | — | BMC mock image consumed by the VM stack; the embedded builder default is used when empty |
-| `dpu_agent_image` | string | — | ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty |
-| `dhcp_server_image` | string | — | ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty |
-| `pxe_artifact_image` | string | — | PXE artifact image injected into nico-pxe; the embedded builder default is used when empty |
-| `pxe_builder_base_image` | string | — | Base image used to prepare the native-architecture PXE build container |
-| `pxe_artifact_base_image` | string | — | ARM64 boot-artifact image used by the generated native-architecture PXE artifact image; defaults to boot-artifacts-aarch64 published by build-nico-images, using loopback when DANTE deployed the registry on the build host |
-| `core_image` | string | — | NICo Core image copied into the DPU agent image |
-| `runtime_image` | string | — | Runtime base image for the DPU agent image |
-| `machines` | integer | `3` | Number of managed-host groups to create; each group contains one host, one DPU, one host BMC, and one DPU BMC |
-| `force_inject` | integer | `0` | Number of leading managed-host groups to inject through the direct agent-registration path; remaining groups are reserved for full lifecycle onboarding |
-| `dpu_factory_bmc_password` | string | `0penBmc` | Factory root password exposed by disposable DPU BMCs and seeded as NICo's global DPU factory default (secret) Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
-| `sudo_password` | string | — | Optional sudo password for Multus and host bridge operations; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
-| `dpf` | object | — | Modeled-DPU deployment through DPF; enabled by default |
-| `dpf.enabled` | boolean | `true` | Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf |
-| `dpf.discovery_retry_seconds` | integer | `0` | Explicit VM-lab NICo reboot retry interval. Zero preserves the existing setting; otherwise at least 300 seconds. Updates controller configuration and rolls the API through DANTE. |
-| `dpf.host_memory_mib` | integer | `0` | Managed host memory at VM deployment; zero preserves the prepared stack, otherwise at least 4096 MiB. DPU memory is unchanged. |
-| `dpf.control_plane_only` | boolean | `false` | Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning |
-| `nested_virtualization` | boolean | `false` | Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts |
-
-#### `recreate-nico-hosts`
-
-Runs only with `recreate_hosts: true`. Recreates the selected managed-host
-guests from the current `deploy-nico-vms` inputs after a recreate-class change
-such as `deploy-nico-vms.nested_virtualization`. DPUs, BMCs, networks, and
-NICo attachments stay up; the hosts re-enter NICo through PXE and the deploy
-markers are refreshed.
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `skip` | boolean | `false` | If true, skip recreate-nico-hosts |
-| `working_directory` | string | — | Absolute remote NICo VM working directory; defaults to deploy-nico-vms / install-nico-vm-prereqs results or the deploy-nico-vms setting |
-| `host_numbers` | list of integer | — | Managed-host numbers to recreate (1..machines); empty recreates every host |
-| `expect_disk_gib` | integer | `0` | Root disk virtual size (GiB) each recreated blank host must have; 0 means the blank-host image size (128G, blank-host/Image.pkr.hcl), a negative value disables the check |
-| `expect_qemu` | string | — | Optional system emulator every recreated host must run on (for example /opt/qemu/bin/qemu-system-aarch64 after install-vmaas-host-qemu); the running vm daemon must carry the matching VM_QEMU_SYSTEM_AARCH64 override. Defaults to the install-vmaas-host-qemu result when present |
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `dpf.control_plane_only` | `false` | Reconcile the API endpoint and certificate without operating on VMs. |
+| `dpf.discovery_retry_seconds` | `0` | Preserve the retry interval, or set at least 300 seconds. |
+| `dpf.host_memory_mib` | `0` | Preserve host RAM, or set at least 4096 MiB. |
 
 #### `exercise-nico-machine-flow`
 
-Without DPF, fully onboards the groups that `deploy-nico-vms` did not inject:
-reconciles DPU BMC credentials, waits for the Site to be `Registered`, creates
-or reuses the Expected Machines, enables Site Explorer Machine creation, waits
-for Core to link every Expected Machine, re-arms the blank DPUs for PXE, waits
-for DPU and host readiness and REST Machine association, submits one power
-action, and optionally runs on-demand Machine validation. `register_only: true`
-stops after the Core linkage barrier. With `dpf.enabled`, it registers DPF
-Expected Machines, waits for DPF provisioning, and verifies DPU and host
-readiness without power or validation mutations.
+Register the DPF Expected Machines, wait for their Core links, and observe
+DPF-controlled provisioning followed by host readiness. `register_only` stops
+after registration and Core linkage.
 
-Before either flow, the stage preserves per-MAC root BMC credentials already
-readable by Forge, including passwords rotated by Site Explorer. If Forge
-cannot read a credential, Dante resolves the exact MAC and IP from Forge's
-interface inventory and verifies the configured credential with a Redfish
-session before supplying it. Missing DHCP inventory is polled for at most
-30 seconds; ambiguous or invalid addresses fail immediately.
-The session is removed after verification;
-authentication, transport, ambiguous inventory, and cleanup errors stop the
-stage without writing that credential. Forge's status response does not
-distinguish absence from a credential-backend error, and its write API has no
-atomic create-if-absent operation. Dante checks the status again immediately
-before writing and preserves a credential that became readable meanwhile.
-Existing but incorrect credentials require explicit repair through NICo's
-credential administration API; this stage does not replace them automatically.
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `skip` | `false` | If true, skip the live NICo Machine flow |
+| `working_directory` | `unset` | Remote NICo VM workspace; may come from deploy-nico-vms |
+| `source_path` | `unset` | Unified NICo checkout used to validate the deployed OpenAPI contract |
+| `site_name` | `nico-local-dns-lab` | Exact NICo Site name that owns the VM-backed machines |
+| `api_base_url` | `unset` | Optional NICo REST base URL; defaults to the private Visualizer REST forward |
+| `api_token_url` | `unset` | Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward |
+| `api_token_host` | `unset` | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest:8082 |
+| `api_client_id` | `unset` | Optional provider-admin service-account client ID; defaults to NICo UI development auth |
+| `api_client_secret` | `unset` | Optional provider-admin service-account secret; defaults to NICo UI development auth |
+| `api_organization` | `unset` | NICo organization used in REST paths; defaults to the NICo UI organization |
+| `api_insecure_skip_verify` | `false` | Allow an explicitly trusted lab endpoint with a self-signed TLS certificate |
+| `default_bmc_username` | `root` | Factory BMC username registered on the disposable NICo VM Expected Machines |
+| `site_root_password` | `nico-local-rotated` | Site-wide BMC rotation target for the disposable VM lab |
+| `uefi_password` | `nico-local-uefi` | Non-empty host and DPU UEFI defaults required by Site Explorer in the disposable VM lab |
+| `default_bmc_password` | `factory_password` | Factory BMC password registered on the disposable NICo VM Expected Machines |
+| `dpu_factory_bmc_password` | `0penBmc` | Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle |
+| `register_only` | `false` | Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation |
+| `poll_interval_seconds` | `5` | Seconds between task-owned NICo and VM observations |
+| `discovery_timeout_seconds` | `900` | Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
 
-Both VM stacks register `hostLifecycleProfile.disableLockdown: true`, matching
-the vendored examples' policy of not exercising physical-host lockdown.
-DPU provisioning and final NICo host readiness are still required.
-
-`api_organization` must match `deploy-nico-site-agent.organization`. Supply
-`NICO_MACHINE_FLOW_CLIENT_SECRET` when the Visualizer configuration does not
-already contain the development service-account secret. Expected Machines
-created here are labeled as DANTE-owned; `destroy-nico` deletes only records
-with `created: true` unless configured otherwise. See
-[Task control settings](#task-control-settings) for the required retry
-settings.
-
-Forwarded token requests use the Visualizer Keycloak tunnel host and port when
-NICo UI development auth is enabled, matching the issuer configured by
-`deploy-nico-rest`. Otherwise they use `keycloak.nico-rest:8082`, matching the
-reference REST chart's `externalBaseURL`. The internal `baseURL` used to fetch
-signing keys does not determine the trusted token issuer.
-Set `api_token_host` explicitly if REST trusts a different issuer; this changes
-the HTTP Host header while retaining the private tunnel connection.
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `skip` | boolean | `false` | If true, skip the live NICo Machine flow |
-| `working_directory` | string | — | Remote NICo VM workspace; may come from deploy-nico-vms |
-| `source_path` | string | — | Unified NICo checkout used to validate the deployed OpenAPI contract |
-| `machines` | integer | `3` | Number of managed-host groups the Site's VM fleet contains; only used to derive topology when this task is not chained after deploy-nico-vms in the same workflow run |
-| `force_inject` | integer | `0` | Number of leading managed-host groups already injected through the direct agent-registration path; excluded from standalone topology because they never produce a BMC-driven Core Machine link candidate for this flow to observe. Only used when this task is not chained after deploy-nico-vms |
-| `site_name` | string | `nico-local-dns-lab` | Exact NICo Site name that owns the VM-backed machines |
-| `api_base_url` | string | — | Optional NICo REST base URL; defaults to the private Visualizer REST forward |
-| `api_token_url` | string | — | Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward |
-| `api_token_host` | string | — | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest:8082 |
-| `api_client_id` | string | — | Optional provider-admin service-account client ID; defaults to NICo UI development auth |
-| `api_client_secret` | string | — | Optional provider-admin service-account secret; defaults to NICo UI development auth (secret) Environment alias: `NICO_MACHINE_FLOW_CLIENT_SECRET`. |
-| `api_organization` | string | — | NICo organization used in REST paths; defaults to the NICo UI organization |
-| `api_insecure_skip_verify` | boolean | `false` | Allow an explicitly trusted lab endpoint with a self-signed TLS certificate |
-| `default_bmc_username` | string | `root` | Factory BMC username registered on the disposable NICo VM Expected Machines |
-| `site_root_password` | secret string | `nico-local-rotated` | Site-wide BMC rotation target reconciled before VM enrollment |
-| `uefi_password` | secret string | `nico-local-uefi` | Non-empty host and DPU UEFI defaults reconciled before VM enrollment |
-| `default_bmc_password` | string | `factory_password` | Factory BMC password registered on the disposable NICo VM Expected Machines (secret) Environment alias: `NICO_VM_BMC_FACTORY_PASSWORD`. |
-| `dpu_factory_bmc_password` | string | `0penBmc` | Initial root password verified against an inventoried DPU BMC before supplying an unreadable Forge credential; existing readable credentials are preserved (secret). Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
-| `sudo_password` | string | — | Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
-| `bmc_image` | string | — | BMC image used when a blank DPU guest must be recreated |
-| `dpu_agent_image` | string | — | DPU agent image used when a blank DPU guest must be recreated |
-| `dhcp_server_image` | string | — | DHCP server image used when a blank DPU guest must be recreated |
-| `register_only` | boolean | `false` | Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation |
-| `dpf` | object | — | DPF configuration; disabled by default |
-| `dpf.enabled` | boolean | `true` | Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU and enrolled host readiness; register_only stops after registration |
-| `poll_interval_seconds` | integer | `5` | Seconds between task-owned NICo and VM observations |
-| `discovery_timeout_seconds` | integer | `3600` | Maximum seconds to wait for BMC DHCP inventory and credential reconciliation, session initialization, Site registration, direct Core linkage, REST Expected Machine association, and host readiness |
-| `dpu_enrollment_timeout_seconds` | integer | `1200` | Maximum seconds to wait for all PXE-installed DPU agents to enroll |
-| `power_timeout_seconds` | integer | `300` | Maximum seconds to observe the selected host reboot and return to Ready |
-| `power_machine_number` | integer | `0` | Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding |
-| `power_action` | string | `ForceRestart` | NICo Machine power action submitted exactly once |
-| `acknowledge_attached_instance` | boolean | `false` | Acknowledge disruption when the selected Machine has an attached Instance |
-| `run_machine_validation` | boolean | `true` | Launch and poll an asynchronous on-demand Machine validation run |
-| `validation_timeout_seconds` | integer | `7200` | Maximum seconds to wait for the Machine validation run |
-
-### Validation and Reporting Stages
 
 #### `validate-nico-hardware`
 
@@ -1206,222 +1088,25 @@ Lifecycle areas the run could not prove are recorded as `not_exercised` or
 
 ## Example
 
-This example is based on
-[`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml).
-It deploys NICo on MicroK8s with the VM lifecycle enabled and the optional DPF
-and simulator-site stages disabled.
-
-```yaml
-global:
-  environment: microk8s
-  exec_mode: standard
-  block_on_exit: always
-  visualizer:
-    enabled: true
-    host: 0.0.0.0
-    port: 8888
-    openapi_proxy:
-      enabled: true
-      path: /proxy/nico-openapi/
-      local_host: 127.0.0.1
-      local_port: 8091
-    nico_ui:
-      enabled: true
-      path: /nico-ui/
-      data_mode: live
-      organization: test-org
-      nico_api_base_path: /proxy/nico-rest/
-      development_auth:
-        enabled: true
-        client_id: ncx-service
-        client_secret: nico-local-secret
-      kubernetes_status: true
-      kubernetes_api_base_path: /proxy/nico-k8s/
-    nico_kubernetes_proxy:
-      enabled: true
-      path: /proxy/nico-k8s/
-      local_host: 127.0.0.1
-      local_port: 18001
-    nico_rest_proxy:
-      enabled: true
-      path: /proxy/nico-rest/
-      local_host: 127.0.0.1
-      local_port: 18388
-    temporal_proxy:
-      enabled: true
-      path: /proxy/nico-temporal/
-      local_host: 127.0.0.1
-      local_port: 18088
-    keycloak_proxy:
-      enabled: true
-      path: /proxy/nico-keycloak/
-      local_host: 127.0.0.1
-      local_port: 18082
-
-k8s:
-  kubeconfig_path: /home/username1/.kube/config
-
-ssh:
-  ip_address: nico-host-1
-
-tasks:
-  deploy-nico:
-    # exercise-nico-machine-flow submits non-idempotent NICo mutations.
-    max_retries: 1
-    min_successes: 1
-    cluster_backend: microk8s
-    dpf_lifecycle:
-      enabled: false
-    simulator_site_lifecycle:
-      enabled: false
-    vm_lifecycle: true
-    recreate_hosts: false
-    hardware_validation: false
-
-    checkout-nico-source:
-      repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
-      revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
-      source_path: /home/username1/nico/infra-controller-fork
-
-    validate-nico-build-host:
-      source_path: /home/username1/nico/infra-controller-fork
-      minimum_disk_gb: 150
-
-    deploy-nico-registry:
-      address: nico-host-1
-      port: 5000
-
-    validate-nico-registry:
-      endpoint: nico-host-1:5000
-      scheme: http
-      tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-
-    build-nico-images:
-      source_path: /home/username1/nico/infra-controller-fork
-      registry: nico-host-1:5000/nico
-      tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-      target: images-arm64
-      builder_name: dante-nico-nico-host-1
-      include_machine_a_tron: false
-
-    deploy-nico-microk8s:
-      install_if_missing: true
-      channel: 1.32/stable
-      kubeconfig_path: /home/username1/.kube/config
-      insecure_registries:
-        - nico-host-1:5000
-      wait_timeout_seconds: 1800
-
-    export-nico-kubeconfig:
-      output_path: kubeconfig/nico-microk8s.yaml
-
-    prepare-nico-lab-config:
-      source_path: /home/username1/nico/infra-controller-fork
-      output_path: /home/username1/nico/infra-controller-fork-dante-lab
-      replace_existing: true
-      site_name: nico-workspace-1-lab
-      metallb_internal_range: 192.168.176.200-192.168.176.220
-      metallb_external_range: 192.168.176.221-192.168.176.230
-      lab_admin_cidr: 192.168.49.0/24
-      lab_oob_cidr: 192.168.50.0/24
-      schedulable_nodes: 1
-
-    configure-nico:
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-
-    deploy-nico-prerequisites:
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      environment:
-        NICO_SKIP_DPF: "true"
-        NICO_SKIP_RMS: "true"
-
-    deploy-nico-core:
-      values:
-        global.image.repository: nico-host-1:5000/nico/nico
-        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-        unbound.enabled: false
-      timeout_seconds: 1800
-
-    deploy-nico-rest:
-      values:
-        global.image.repository: nico-host-1:5000/nico
-        global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-      timeout_seconds: 1800
-
-    deploy-nico-openapi:
-      source_path: /home/username1/nico/infra-controller-fork
-
-    deploy-nico-flow:
-      timeout_seconds: 1800
-
-    deploy-nico-site-agent:
-      site_name: nico-workspace-1-lab
-      organization: test-org
-      timeout_seconds: 1800
-
-    install-nico-vm-prereqs:
-      working_directory: /home/username1/nico/vm
-
-    deploy-nico-vms:
-      working_directory: /home/username1/nico/vm
-      infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
-      kubeconfig_path: /home/username1/.kube/config
-      machines: 3
-      force_inject: 1
-
-    exercise-nico-machine-flow:
-      working_directory: /home/username1/nico/vm
-      source_path: /home/username1/nico/infra-controller-fork-dante-lab
-      site_name: nico-workspace-1-lab
-
-    diagnose-nico:
-      tail_lines: 200
-      follow_seconds: 0
-
-    validate-nico:
-      stability_seconds: 60
-      api_validation_mode: lifecycle
-      environment_type: simulator
-      expected_machine_count: 3
-
-    analyze-nico-run:
-      title: NICo Workspace 1 Diagnostics
-
-workflows:
-  deploy-nico-microk8s:
-    - deploy-nico
-
-  # Fast repeat deployment for an already-published image tag: skip the image
-  # build stage for this workflow only.
-  deploy-nico-microk8s-cached:
-    - name: deploy-nico
-      config:
-        build-nico-images:
-          skip: true
-```
-
-Run it with the workflow runtime settings from the workspace YAML:
+Generate a DPF workspace with three managed hosts and the official BFB:
 
 ```bash
-./src/dante/dante execute \
-  --workspace /path/to/nico-workspace \
-  --config dante.yaml \
-  --workflow deploy-nico-microk8s
+python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py   --workspace-name nico-workspace-1   --target-host nico-host-1   --ssh-key-path /home/operator/.ssh/id_ed25519   --output /home/operator/nico-workspace-1
 ```
 
-When DANTE runs in Docker, publish the Visualizer on host loopback only
-(`-p 127.0.0.1:8888:8888`).
+The generated YAML enables DPF and VM lifecycle stages and configures the
+Visualizer and report paths. Prepare the target's existing MicroK8s cluster
+and configure source pins as described in the
+[workspace guide](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md).
 
-A workflow entry can override any part of the task configuration for that
-workflow only, as the `deploy-nico-microk8s-cached` workflow does. More
-complete variants are in `docs/examples/dsx/`:
+Run the configured deployment:
 
-| Example | Selection |
-| --- | --- |
-| [`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml) | MicroK8s, VM lifecycle |
-| [`dante-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-microk8s.yaml) | MicroK8s deploy followed by `destroy-nico` in one workspace |
-| [`dante-nico-dpf.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-dpf.yaml) | `dpf_lifecycle.enabled: true` with the nested stage `dpf` blocks |
-| [`dante-nico-vms.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-vms.yaml) | VM lifecycle with registration-only machine flow |
+```bash
+dante execute --workspace /home/operator/nico-workspace-1 --config dante-deploy-nico-microk8s.yaml --workflow deploy-nico-microk8s
+```
+
+The complete configuration is in
+[`dante-nico-dpf.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-nico-dpf.yaml).
 
 ## Output
 

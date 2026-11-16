@@ -19,10 +19,21 @@ set -eu
 BMC_PORT=${BMC_PORT:-8443}
 BMC_DPU_COUNT=${BMC_DPU_COUNT:-1}
 BMC_DPU_INDEX=${BMC_DPU_INDEX:-0}
+# Standalone-BMC behavior for an external controller (hardware-only mode):
+# Redfish authentication, and a persistent per-BMC self-signed certificate
+# instead of the certificate built into the BMC image.
+BMC_REDFISH_AUTH=${BMC_REDFISH_AUTH:-false}
+BMC_TLS_CERTIFICATE=${BMC_TLS_CERTIFICATE:-image}
+BMC_TLS_SERVER_NAME=${BMC_TLS_SERVER_NAME:-nico-local-$BMC_MACHINE_ROLE-bmc-$BMC_INSTANCE_INDEX}
 
 case "$NICO_BMC_IMAGE" in *[!A-Za-z0-9._:/@-]*|'') echo "invalid NICO_BMC_IMAGE" >&2; exit 2 ;; esac
 case "$BMC_HARDWARE_PROFILE" in *[!A-Za-z0-9_-]*|'') echo "invalid BMC_HARDWARE_PROFILE" >&2; exit 2 ;; esac
 case "$BMC_MACHINE_ROLE" in host|dpu) ;; *) echo "invalid BMC_MACHINE_ROLE" >&2; exit 2 ;; esac
+case "$BMC_REDFISH_AUTH" in true|false) ;; *) echo "BMC_REDFISH_AUTH must be true or false" >&2; exit 2 ;; esac
+case "$BMC_TLS_CERTIFICATE" in image|self-signed) ;; *) echo "BMC_TLS_CERTIFICATE must be image or self-signed" >&2; exit 2 ;; esac
+case "$BMC_TLS_SERVER_NAME" in
+  *[!A-Za-z0-9.-]*|''|.*|-*) echo "invalid BMC_TLS_SERVER_NAME" >&2; exit 2 ;;
+esac
 for numeric in "$BMC_INSTANCE_INDEX" "$BMC_DPU_COUNT" "$BMC_DPU_INDEX" "$BMC_PORT"; do
   case "$numeric" in *[!0-9]*|'') echo "invalid numeric BMC configuration" >&2; exit 2 ;; esac
 done
@@ -35,19 +46,60 @@ for firmware in \
     *[!A-Za-z0-9_./,:=@-]*|'') echo "invalid DPU firmware configuration" >&2; exit 2 ;;
   esac
 done
+# NICo sends GracefulRestart to HPE BMCs when it wants a hard restart, which
+# only iLO 5 firmware before v2.90 serves as one. vm-bmc-mock keeps that
+# behavior on request, and applies it only where the BMC reports Vendor HPE.
+# The default lab emulates Dell BMCs, so a lab that selects the HPE profile
+# turns it on with BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true.
+hpe_legacy_restart=${BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART:-false}
+# The adapter would ignore the setting for another vendor, so a request for
+# it on a non-HPE profile is a configuration error.
+case "$hpe_legacy_restart:$BMC_HARDWARE_PROFILE" in
+  true:hpe_*|false:*) ;;
+  true:*) echo "BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true requires an hpe_* BMC_HARDWARE_PROFILE" >&2; exit 2 ;;
+  *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
 logs_pid=
+tls_directory=/var/lib/nico-bmc/tls
+tls_temporary=
 
 cleanup() {
   rm -f "$ready_file"
+  if [ -n "$tls_temporary" ]; then
+    rm -rf "$tls_temporary"
+  fi
   if [ -n "$logs_pid" ]; then
     kill "$logs_pid" 2>/dev/null || true
     wait "$logs_pid" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
+
+# The certificate is generated once and kept across BMC restarts, like a real
+# BMC's; it is replaced only when the configured server name changes.
+if [ "$BMC_TLS_CERTIFICATE" = self-signed ]; then
+  command -v openssl >/dev/null || { echo "openssl is required for BMC_TLS_CERTIFICATE=self-signed" >&2; exit 1; }
+  install -d -m 0700 "$tls_directory"
+  if [ ! -s "$tls_directory/tls.crt" ] || [ ! -s "$tls_directory/tls.key" ] ||
+    [ "$(cat "$tls_directory/server-name" 2>/dev/null)" != "$BMC_TLS_SERVER_NAME" ]; then
+    tls_temporary=$(mktemp -d "$tls_directory/.new.XXXXXX")
+    if ! openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
+      -subj "/CN=$BMC_TLS_SERVER_NAME" -addext "subjectAltName=DNS:$BMC_TLS_SERVER_NAME" \
+      -keyout "$tls_temporary/tls.key" -out "$tls_temporary/tls.crt" >"$tls_temporary/openssl.log" 2>&1; then
+      echo "failed to generate the self-signed BMC certificate for $BMC_TLS_SERVER_NAME:" >&2
+      cat "$tls_temporary/openssl.log" >&2
+      exit 1
+    fi
+    install -m 0644 "$tls_temporary/tls.crt" "$tls_directory/tls.crt"
+    install -m 0600 "$tls_temporary/tls.key" "$tls_directory/tls.key"
+    printf '%s\n' "$BMC_TLS_SERVER_NAME" >"$tls_directory/server-name"
+    rm -rf "$tls_temporary"
+    tls_temporary=
+  fi
+fi
 
 interface_for_mac() {
   wanted=$(printf '%s' "$1" | tr 'A-F' 'a-f')
@@ -86,28 +138,43 @@ fi
 # vm-bmc-virsh-media, because inserted media outlive the container.
 install -d -m 0700 /var/lib/vm-bmc-mock
 set -- \
-  --account-state-file /var/lib/vm-bmc-mock/accounts.json \
+  --state-file /var/lib/vm-bmc-mock/accounts.json \
   --port "$BMC_PORT" \
   --machine-role "$BMC_MACHINE_ROLE" \
   --state-backend libvirt \
   --hardware-profile "$BMC_HARDWARE_PROFILE" \
   --dpu-count "$BMC_DPU_COUNT" \
   --instance-index "$BMC_INSTANCE_INDEX" \
-  --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
-  --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
-  --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
-  --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE" \
   --libvirt-domain power-target \
   --libvirt-uri vm:///system \
   --virsh-path /usr/local/libexec/vm-bmc-virsh
-if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
-  case "$BMC_DPU_BSP_FIRMWARE" in
-    *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
-  esac
-  set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+# bmc-mock rejects DPU firmware options for a machine without DPUs.
+if [ "$BMC_DPU_COUNT" -gt 0 ]; then
+  set -- "$@" \
+    --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
+    --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
+    --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
+    --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE"
+  if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
+    case "$BMC_DPU_BSP_FIRMWARE" in
+      *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
+    esac
+    set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+  fi
 fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
+fi
+if [ "$hpe_legacy_restart" = true ]; then
+  set -- "$@" --hpe-ilo5-legacy-graceful-restart
+fi
+if [ "$BMC_REDFISH_AUTH" = true ]; then
+  set -- "$@" --redfish-auth
+fi
+tls_volume=
+if [ "$BMC_TLS_CERTIFICATE" = self-signed ]; then
+  set -- "$@" --cert-path /run/nico-bmc-tls
+  tls_volume="$tls_directory:/run/nico-bmc-tls:ro"
 fi
 
 # virtual_media runs the virsh adapter as bmc-mock does, with its media record.
@@ -132,11 +199,15 @@ else
   echo "could not list virtual media left by the previous BMC run" >&2
 fi
 
+# Name the adapter's entrypoint, so an image without vm-bmc-mock fails to start
+# instead of serving Redfish without the VM extensions.
 podman run --detach --replace --name "$container_name" --network host \
   --security-opt seccomp=unconfined \
+  --entrypoint /usr/local/bin/vm-bmc-mock \
   --volume /var/lib/vm-bmc-mock:/var/lib/vm-bmc-mock:rw \
   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
+  ${tls_volume:+--volume "$tls_volume"} \
   "$NICO_BMC_IMAGE" "$@" >/dev/null
 podman logs --follow "$container_name" &
 logs_pid=$!

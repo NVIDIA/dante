@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Published v26.4.0 operator; NFD supplies node labels independently.
+enableNodeFeatureRules: false
+# MicroK8s uses its own control-plane label. Null clears the chart's kubeadm
+# affinity; an empty map would retain that default during Helm's values merge.
+affinity: null
+controllerManager:
+  image:
+    repository: nvcr.io/nvidia/doca/dpf-system
+    tag: v26.4.0

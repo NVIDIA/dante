@@ -37,7 +37,6 @@ func TestInitTaskCachedBuildDefaultsIncludeRegistryAuthPrerequisites(t *testing.
 	assert.Equal(t, task.conf.BuildNicoImages.ImageRegistry.Repository, "nvcr.io/example/team")
 	assert.Equal(t, task.conf.BuildNicoImages.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
 	assert.Equal(t, task.conf.BuildNicoSimulatorImages.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
-	assert.Equal(t, task.conf.DeployNicoVms.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
 	assert.Equal(t, task.conf.PrepareNicoDpf.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
 	assert.Equal(t, len(c.Tasks.DeployNico.ValidateNicoBuildHost.Commands), 0)
 }
@@ -79,12 +78,6 @@ func TestInitTaskAllowsRetriesWithoutMachineFlow(t *testing.T) {
 func TestInitTaskRejectsUnknownClusterBackend(t *testing.T) {
 	_, err := InitTask(workflowConfig(types.Config{ClusterBackend: "kind"}, nil))
 	assert.ErrorContains(t, err, "cluster_backend")
-}
-
-func TestInitTaskRequiresVMLifecycleForRecreateHosts(t *testing.T) {
-	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false), RecreateHosts: boolPtr(true)}
-	_, err := InitTask(workflowConfig(conf, nil))
-	assert.ErrorContains(t, err, "recreate_hosts")
 }
 
 func skippedDeployConfig() types.Config {

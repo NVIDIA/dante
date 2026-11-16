@@ -28,11 +28,22 @@ platform=${NICO_BMC_PLATFORM:-linux/amd64}
 case "$platform" in linux/amd64|linux/arm64) ;; *) echo "unsupported BMC platform: $platform" >&2; exit 2;; esac
 output=${NICO_BMC_OUTPUT:-push}
 case "$output" in push|load) ;; *) echo "unsupported BMC output: $output" >&2; exit 2;; esac
-runtime_patch=$script_dir/bmc-mock/vmctl-bmc-runtime.patch
-patch_checksum=$(sha256sum "$runtime_patch")
+for setting in RUST_IMAGE RUNTIME_IMAGE DEBIAN_MIRROR CARGO_REGISTRY; do
+  eval "value=\${NICO_BMC_$setting:-}"
+  case "$value" in *[!A-Za-z0-9._:/@+-]*) echo "invalid NICO_BMC_$setting" >&2; exit 2;; esac
+done
+# The image is the vm-bmc-mock adapter built in the bmc-mock source workspace.
+# Its identity covers every embedded build input (adapter crate, lock update,
+# and Containerfile), listed as `sha256sum` lines sorted by path.
+adapter_inputs=$script_dir/bmc-mock
+for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile; do
+  [ -f "$adapter_inputs/$input" ] || { echo "BMC adapter input is missing: $input" >&2; exit 1; }
+done
+patch_checksum=$(cd "$adapter_inputs" && find . -type f ! -name source.env | LC_ALL=C sort | \
+  while IFS= read -r input; do sha256sum "${input#./}"; done | sha256sum)
 patch_digest=${patch_checksum%% *}
-case "$patch_digest" in *[!0-9a-f]*) echo 'Invalid BMC runtime patch digest' >&2; exit 1;; esac
-[ "${#patch_digest}" -eq 64 ] || { echo 'Invalid BMC runtime patch digest' >&2; exit 1; }
+case "$patch_digest" in *[!0-9a-f]*) echo 'Invalid BMC adapter input digest' >&2; exit 1;; esac
+[ "${#patch_digest}" -eq 64 ] || { echo 'Invalid BMC adapter input digest' >&2; exit 1; }
 # Explicit local source overrides must not be hidden by a published cache hit.
 use_cache=false
 if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-}" ] && \
@@ -53,7 +64,7 @@ if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-
     [ "$cache_status" -eq 3 ] || exit "$cache_status"
   fi
 fi
-for command_name in docker patch tar; do
+for command_name in docker patch tar find; do
   command -v "$command_name" >/dev/null 2>&1 || { echo "required bmc-mock build command is unavailable: $command_name" >&2; exit 1; }
 done
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dante-nico-bmc-build.XXXXXX")
@@ -79,20 +90,32 @@ else
   [ "$resolved" = "$revision" ] || { echo "BMC source commit mismatch" >&2; exit 1; }
   git -C "$patched_source" checkout --quiet --detach "$revision"
 fi
-[ -f "$patched_source/crates/bmc-mock/Dockerfile" ] || { echo "BMC source is missing crates/bmc-mock/Dockerfile" >&2; exit 1; }
-if patch --dry-run --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch" >/dev/null 2>&1; then
-  patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch"
-elif patch --dry-run --reverse --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch" >/dev/null 2>&1; then
-  echo "bmc-mock uses the verified vmctl power/reset implementation"
-else
-  echo "bmc-mock source is incompatible with the shared vmctl runtime patch; port and validate the patch before building this revision" >&2
+for required in crates/bmc-mock/Cargo.toml Cargo.lock; do
+  [ -f "$patched_source/$required" ] || { echo "BMC source is missing $required" >&2; exit 1; }
+done
+[ ! -e "$patched_source/crates/vm-bmc-mock" ] || { echo "BMC source already contains crates/vm-bmc-mock" >&2; exit 1; }
+# Upstream bmc-mock is used unpatched; the adapter joins the workspace with its
+# lock update. Exact application only.
+patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/adapter/Cargo.lock.patch" >/dev/null 2>&1 || {
+  echo "bmc-mock source is incompatible with adapter/Cargo.lock.patch; regenerate it before building this revision" >&2
   exit 1
-fi
-docker buildx build --platform "$platform" "--$output" \
+}
+install -d -m 0755 "$patched_source/crates/vm-bmc-mock"
+(cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) | tar -xf - -C "$patched_source/crates/vm-bmc-mock"
+patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"
+# Optional mirrors for the Containerfile's images, Debian sources and crates.io,
+# validated before any work above.
+set --
+for setting in RUST_IMAGE RUNTIME_IMAGE DEBIAN_MIRROR CARGO_REGISTRY; do
+  eval "value=\${NICO_BMC_$setting:-}"
+  [ -n "$value" ] || continue
+  set -- "$@" --build-arg "$setting=$value"
+done
+docker buildx build --platform "$platform" "--$output" "$@" \
   --build-arg VERSION=nico-local --build-arg "CI_COMMIT_SHORT_SHA=$revision" \
   --label "org.opencontainers.image.revision=$revision" \
   --label "io.dante.bmc.runtime-patch.sha256=$patch_digest" \
-  --file "$patched_source/crates/bmc-mock/Dockerfile" --tag "$image" "$patched_source"
+  --file "$adapter_inputs/Containerfile" --tag "$image" "$patched_source"
 printf '%s\n' "$image"
 
 if [ "$use_cache" = true ]; then

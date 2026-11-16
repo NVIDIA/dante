@@ -16,7 +16,7 @@ type Client struct {
 }
 
 func NewClient(conf types.Config) Client {
-	// TODO acwrenn
+	// TODO
 	// What other NGC methods do we need?
 	if conf.APIKey != "" {
 		os.Setenv("NGC_CLI_API_KEY", conf.APIKey)

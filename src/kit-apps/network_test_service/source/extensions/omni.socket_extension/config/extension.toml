@@ -11,7 +11,7 @@ icon = "data/icon.png"  # Icon to show in the Extension Manager
 keywords = ["kit", "example", "extension"]  # Search keywords for the Extension Manager
 preview_image = "data/preview.png"  # Preview to show in the Extension Manager
 readme = "docs/README.md" # Path (relative to the root) or content of readme markdown file for UI
-authors = ["Sarthak Shah <sarshah@nvidia.com>"]
+authors = ["NVIDIA contributors"]
 
 
 [dependencies]

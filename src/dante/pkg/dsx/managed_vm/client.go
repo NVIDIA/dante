@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed runner.py
@@ -95,6 +95,30 @@ func ValidateConfig(c Config) error {
 	if c.CLIImage == "" || c.CLINamespace == "" || c.CLISecret == "" || c.CoreAPIURL == "" {
 		return fmt.Errorf("managed VMs require NICo Core helper configuration")
 	}
+	return validateCreationTemplate(c.ManifestFile)
+}
+
+// validateCreationTemplate rejects, when the Visualizer starts, a lab whose
+// VM groups the creation flow cannot copy. The flow clones a non-DPF
+// managed-host group and waits for the DPU's NVUE DPU shim to project the
+// admin network. DPF DPUs run without the shim, so a DPF lab would wait ten
+// minutes per request and then fail.
+func validateCreationTemplate(manifestFile string) error {
+	b, err := os.ReadFile(manifestFile)
+	if err != nil {
+		return fmt.Errorf("managed VM dependency is unavailable: %s", manifestFile)
+	}
+	var manifest struct {
+		VMs map[string]any `yaml:"vms"`
+	}
+	if err := yaml.Unmarshal(b, &manifest); err != nil {
+		return fmt.Errorf("managed VM manifest_file is not a VM stack manifest: %w", err)
+	}
+	for name := range manifest.VMs {
+		if strings.HasPrefix(name, "nico-local-dpf-") {
+			return fmt.Errorf("managed VM creation does not support the DPF lab: it copies non-DPF managed-host groups, whose DPUs ran the NVUE DPU shim that DPF DPUs do not run; set inventory_only: true for a DPF lab")
+		}
+	}
 	return nil
 }
 
@@ -129,12 +153,7 @@ func Run(ctx context.Context, c Config, j Job) {
 		_ = Save(directory, j)
 		return
 	}
-	fabric, err := nico_vm.AdminFabricScript()
-	if err != nil {
-		fail("Could not prepare VM admin network setup")
-		return
-	}
-	if err := os.WriteFile(filepath.Join(directory, "configure-admin-fabric.sh"), fabric, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "configure-admin-fabric.sh"), adminFabricScript, 0600); err != nil {
 		fail("Could not stage VM admin network setup")
 		return
 	}
@@ -171,3 +190,6 @@ func Run(ctx context.Context, c Config, j Job) {
 		}
 	}
 }
+
+//go:embed configure-admin-fabric.sh
+var adminFabricScript []byte

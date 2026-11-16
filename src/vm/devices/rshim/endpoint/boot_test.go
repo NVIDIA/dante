@@ -7,15 +7,19 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/devices/rshim/bootstream"
 	"github.com/nvidia/dante/src/vm/devices/rshim/model"
 	"github.com/nvidia/dante/src/vm/internal/devicefs"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/pkg/device"
 )
 
@@ -269,5 +273,163 @@ func TestBootResetPowersOffAndRejectsInvalidStreamWithoutStartingGuest(t *testin
 	case <-chip.poweredOff:
 	case <-ctx.Done():
 		t.Fatal("boot retry was not accepted", ctx.Err())
+	}
+}
+
+// gatedBootChip holds PowerOff open so a test controls how long the DPU reset
+// stays pending, like a slow guest shutdown.
+type gatedBootChip struct {
+	*bootChip
+	release chan struct{}
+}
+
+func (c *gatedBootChip) PowerOff(ctx context.Context) error {
+	if err := c.bootChip.PowerOff(ctx); err != nil {
+		return err
+	}
+	select {
+	case <-c.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func bfbRecord(id byte, payload []byte) []byte {
+	raw := make([]byte, 24+(len(payload)+7)&^7)
+	copy(raw[24:], payload)
+	binary.LittleEndian.PutUint64(raw, 0x13026642|1<<32|2<<36|3<<52|uint64(id)<<56)
+	binary.LittleEndian.PutUint64(raw[8:], uint64(len(payload))|uint64(crc32.ChecksumIEEE(raw[24:]))<<32)
+	return raw
+}
+
+func expectWarning(t *testing.T, ctx context.Context, warnings <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-warnings:
+		return err
+	case <-ctx.Done():
+		t.Fatal("boot stream was not validated", ctx.Err())
+		return nil
+	}
+}
+
+// The BFB upload begins while the DPU reset is still pending.
+// The stream must reach validation complete, not end empty at byte zero.
+func TestBootStreamStartedDuringPendingResetIsReceivedInFull(t *testing.T) {
+	board := model.New("boot")
+	chip := &gatedBootChip{bootChip: &bootChip{controlledChip: &controlledChip{state: device.ChipState{Power: "on", Generation: "first"}, peers: make(chan net.Conn, 1)}, poweredOff: make(chan struct{}, 2), booted: make(chan device.BootMedia, 1)}, release: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	storage := bootFilesystem(t)
+	done := make(chan error, 1)
+	warnings := make(chan error, 4)
+	go func() {
+		done <- (Transport{Board: board, FS: storage, Warn: func(err error) { warnings <- err }}).Control(ctx, chip)
+	}()
+	defer func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	console := waitConsole(t, chip.controlledChip)
+	defer func() {
+		if err := console.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	// A framed, CRC-checked BFB record: one DMA chunk plus legacy FIFO words.
+	payload := make([]byte, 20000)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	stream := bfbRecord(62, payload)
+	const chunk = 16 << 10
+	if err := board.Write(model.BootControl, 0, 8); err != nil {
+		t.Fatal(err)
+	}
+	if err := board.Write(model.ResetControl, model.ResetKey, 8); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-chip.poweredOff:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if state, err := board.Read(model.ResetControl, 8); err != nil || state != model.ResetPending {
+		t.Fatalf("reset state=%#x %v", state, err)
+	}
+	if err := board.SendBootDMA(board.Session(), stream[:chunk]); err != nil {
+		t.Fatalf("first chunk during pending reset: %v", err)
+	}
+	for offset := chunk; offset < len(stream); offset += 8 {
+		if err := board.Write(model.BootFIFOData, binary.LittleEndian.Uint64(stream[offset:]), 8); err != nil {
+			t.Fatalf("FIFO word at %d during pending reset: %v", offset, err)
+		}
+	}
+	close(chip.release)
+	if err := board.Write(model.BootControl, 1, 8); err != nil {
+		t.Fatal(err)
+	}
+	// The full record passed framing and CRC; only the missing initramfs
+	// record prevents media construction.
+	err := expectWarning(t, ctx, warnings)
+	var detail *diagnostic.Error
+	if !errors.As(err, &detail) || detail.Code != diagnostic.CodeInvalidInput || !strings.Contains(err.Error(), "initramfs image 63 are required") {
+		t.Fatalf("stream was not received in full: %v", err)
+	}
+	select {
+	case <-chip.booted:
+		t.Fatal("incomplete BFB started guest")
+	default:
+	}
+}
+
+// An upload that ends before any byte arrives is reported as an empty stream,
+// not a resource limit, and the attachment accepts the next boot request.
+func TestEmptyBootStreamIsInvalidAndRestartable(t *testing.T) {
+	board := model.New("boot")
+	chip := &bootChip{controlledChip: &controlledChip{state: device.ChipState{Power: "on", Generation: "first"}, peers: make(chan net.Conn, 1)}, poweredOff: make(chan struct{}, 2), booted: make(chan device.BootMedia, 1)}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	storage := bootFilesystem(t)
+	done := make(chan error, 1)
+	warnings := make(chan error, 4)
+	go func() {
+		done <- (Transport{Board: board, FS: storage, Warn: func(err error) { warnings <- err }}).Control(ctx, chip)
+	}()
+	defer func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	console := waitConsole(t, chip.controlledChip)
+	defer func() {
+		if err := console.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for attempt := range 2 {
+		if err := board.Write(model.BootControl, 0, 8); err != nil {
+			t.Fatal(err)
+		}
+		if err := board.Write(model.ResetControl, model.ResetKey, 8); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-chip.poweredOff:
+		case <-ctx.Done():
+			t.Fatal("boot request was not accepted", attempt, ctx.Err())
+		}
+		if err := board.Write(model.BootControl, 1, 8); err != nil {
+			t.Fatal(err)
+		}
+		err := expectWarning(t, ctx, warnings)
+		var detail *diagnostic.Error
+		if !errors.Is(err, bootstream.ErrFormat) || errors.Is(err, bootstream.ErrLimit) || !errors.As(err, &detail) || detail.Code != diagnostic.CodeInvalidInput || !strings.Contains(err.Error(), "stream is empty") {
+			t.Fatalf("attempt %d: %v", attempt, err)
+		}
 	}
 }

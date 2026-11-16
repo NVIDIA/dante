@@ -1,0 +1,587 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Standalone component tasks own DPF, RMS, StratumSIM and VM artifact builds.
+# The first NICo phase bootstraps their host; the second consumes their artifacts.
+# Final validation is strict; only the bootstrap phase defers it.
+ngc:
+  api_key: ''
+global:
+  chart_registry:
+    enabled: false
+  image_registry: {}
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: info
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+k8s:
+  kubeconfig_path: /home/username1/.kube/config
+ssh:
+  ip_address: nico-host-1
+  user: '@REMOTE_USER@'
+  ssh_key_path: ''
+  password: ''
+tasks:
+  deploy-nico:
+    max_retries: 1
+    min_successes: 1
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: true
+    simulator_site_lifecycle:
+      enabled: true
+    vm_lifecycle: true
+    recreate_hosts: false
+    hardware_validation: false
+    checkout-nico-source:
+      repository: '@NICO_REPOSITORY@'
+      revision: '@NICO_REVISION@'
+      source_path: '@FULL_ROOT@/infra-controller'
+      update: true
+      include_submodules: true
+    validate-nico-registry:
+      endpoint: nico-host-1:5000
+      scheme: http
+      images:
+      - nico/nico
+      - nico/nico-rest-api
+      - nico/nico-rest-workflow
+      - nico/nico-rest-site-manager
+      - nico/nico-rest-site-agent
+      - nico/nico-rest-db
+      - nico/nico-rest-cert-manager
+      - nico/nico-flow
+      - nico/nico-psm
+      - nico/nico-nsm
+      - nico/nico-mcp
+      tag: "@NICO_REVISION@"
+    validate-nico:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      namespaces:
+      - name: postgres
+      - name: temporal
+      - name: nico-system
+      - name: nico-rest
+      - name: flow
+      stability_seconds: 60
+      api_validation_mode: lifecycle
+      environment_type: simulator
+      expected_machine_count: 3
+      skip: false
+      fail_on_error: true
+    validate-nico-build-host:
+      source_path: "@FULL_ROOT@/infra-controller"
+      minimum_disk_gb: 300
+    deploy-nico-registry:
+      name: nico-registry
+      image: registry:2
+      address: nico-host-1
+      port: 5000
+      data_volume: nico-registry-data
+    build-nico-images:
+      image_registry: {}
+      source_path: "@FULL_ROOT@/infra-controller"
+      registry: nico-host-1:5000/nico
+      tag: "@NICO_REVISION@"
+      target: images
+      builder_name: dante-nico-@WORKSPACE_NAME@
+      registry_insecure: true
+      include_machine_a_tron: false
+      timeout_seconds: 28800
+      dpf:
+        enabled: false
+        chart_version: 0.1.0
+        build_version: v0.0.0-dante
+    deploy-nico-microk8s:
+      install_if_missing: true
+      channel: 1.32/stable
+      restart_existing: false
+      bridge_netfilter: true
+      proxy_mode: iptables
+      enable_dns: true
+      enable_hostpath_storage: true
+      ensure_schedulable: true
+      kubeconfig_path: /home/username1/.kube/config
+      insecure_registries:
+      - nico-host-1:5000
+      wait_timeout_seconds: 1800
+    export-nico-kubeconfig:
+      output_path: kubeconfig/nico-microk8s.yaml
+    prepare-nico-lab-config:
+      source_path: "@FULL_ROOT@/infra-controller"
+      output_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      replace_existing: true
+      site_name: nico-workspace-1-lab
+      metallb_internal_range: 192.168.51.200-192.168.51.220
+      metallb_external_range: 192.168.51.221-192.168.51.230
+      lab_admin_cidr: 192.168.49.0/24
+      lab_oob_cidr: 192.168.50.0/24
+      schedulable_nodes: 1
+      postgres_replicas: 1
+      vault_replicas: 1
+      dpf:
+        enabled: true
+      rms:
+        api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
+        enforce_tls: false
+    configure-nico:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+    install-nico-vm-prereqs:
+      working_directory: "@FULL_ROOT@/vm"
+      runtime_user_id: 0
+    prepare-nico-dpf:
+      dpf:
+        enabled: true
+        registry: nico-host-1:5000/nico
+        image_tag: "@NICO_REVISION@"
+        chart_version: 1.0.0
+        pod_cidr: 10.1.0.0/16
+        scout_binary_path: '@FULL_ROOT@/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout'
+        bfb_mode: stock-rshim
+      working_directory: "@FULL_ROOT@/vm"
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      kubeconfig_path: /home/username1/.kube/config
+      image_registry:
+        repository: nico-host-1:5000/nico
+        artifact_publish: true
+        dpf_cni_source: public-v26.4.0
+        images:
+          nico-vm-bmc-mock:
+            tag: 921fe91f7826
+    deploy-nico-prerequisites:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      manage: true
+      environment:
+        NICO_SKIP_DPF: 'true'
+        NICO_SKIP_RMS: 'true'
+        VAULT_STATUS_RETRIES: '120'
+        VAULT_STATUS_SLEEP_SECONDS: '5'
+        VAULT_UNSEAL_ROUNDS: '10'
+        VAULT_INIT_STABILIZE_SECONDS: '30'
+      dpf:
+        enabled: false
+        dpu_interface: nico-vm-oob
+        dpu_cluster_vip: 192.168.50.232
+    deploy-nico-core:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      values:
+        global.image.repository: nico-host-1:5000/nico/nico
+        global.image.tag: "@NICO_REVISION@"
+        unbound.enabled: false
+      timeout_seconds: 1800
+    deploy-nico-rest:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      bootstrap_dependencies: true
+      rest_service_namespace: nico-rest
+      rest_service_name: nico-rest-api
+      rest_service_port: 8388
+      temporal_service_namespace: temporal
+      temporal_service_name: temporal-web
+      temporal_service_port: 8080
+      keycloak_service_namespace: nico-rest
+      keycloak_service_name: keycloak
+      keycloak_service_port: 8082
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: "@NICO_REVISION@"
+      timeout_seconds: 1800
+    deploy-nico-openapi:
+      source_path: "@FULL_ROOT@/infra-controller"
+      spec_path: rest-api/openapi/spec.yaml
+      container_name: dante-nico-openapi
+      remote_host: 127.0.0.1
+      remote_port: 8091
+    deploy-nico-flow:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      prepare_dependencies: true
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: "@NICO_REVISION@"
+      timeout_seconds: 1800
+    deploy-nico-site-agent:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      prepare_dependencies: true
+      site_name: nico-workspace-1-lab
+      organization: test-org
+      flow_enabled: true
+      values:
+        global.image.repository: nico-host-1:5000/nico
+        global.image.tag: "@NICO_REVISION@"
+      timeout_seconds: 1800
+    deploy-nico-vms:
+      bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
+      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
+      working_directory: "@FULL_ROOT@/vm"
+      infra_controller_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      kubeconfig_path: /home/username1/.kube/config
+      kubectl_path: /snap/microk8s/current/kubectl
+      machines: 3
+      dpf:
+        enabled: true
+        bfb_mode: stock-rshim
+      image_registry:
+        repository: nico-host-1:5000/nico
+        artifact_publish: true
+        dpf_cni_source: public-v26.4.0
+        images:
+          nico-vm-bmc-mock:
+            tag: 921fe91f7826
+      force_inject: 0
+    exercise-nico-machine-flow:
+      working_directory: "@FULL_ROOT@/vm"
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      site_name: nico-workspace-1-lab
+      register_only: false
+      dpf:
+        enabled: true
+    diagnose-nico:
+      source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      namespaces:
+      - kube-system
+      - postgres
+      - local-path-storage
+      - metallb-system
+      - cert-manager
+      - vault
+      - external-secrets
+      - nico-system
+      - temporal
+      - nico-rest
+      - flow
+      - dpf-operator-system
+      tail_lines: 200
+      follow_seconds: 0
+      registry_name: nico-registry
+    analyze-nico-run:
+      title: Full NICo, RMS, StratumSIM and DPF lab
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+    build-nico-simulator-images:
+      source_root: '@FULL_ROOT@/simulator-sources'
+      stratum_repository: '@STRATUM_REPOSITORY@'
+      stratum_revision: '@STRATUM_REVISION@'
+      rms_repository: '@RMS_REPOSITORY@'
+      rms_revision: '@RMS_REVISION@'
+      registry: nico-host-1:5000/nico
+      bazel_path: '@BAZEL_PATH@'
+      git_config_path: '@GIT_CONFIG_PATH@'
+      jobs: 4
+      timeout_seconds: 14400
+    deploy-rms:
+      enabled: false
+    deploy-stratum-sim:
+      enabled: false
+    build-nico-vm-images:
+      enabled: false
+    build-nico-vm-runtime:
+      enabled: false
+    register-nico-simulator-site:
+      skip: true
+    import-nico-expected-inventory:
+      skip: true
+    validate-nico-hardware:
+      skip: true
+  deploy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    image: nico-host-1:5000/nico/stratumsim-arm64:@STRATUM_TAG@
+    dataset_file: datasets/equipment.yaml
+    racks:
+    - '*'
+    endpoint_mode: pod-ports
+    timeout_seconds: 900
+  build-dpf:
+    local: false
+    source_path: '@FULL_ROOT@/infra-controller'
+    source_revision: '@NICO_REVISION@'
+    registry: nico-host-1:5000/nico
+    tag: '@NICO_REVISION@'
+    chart_version: 1.0.0
+    build_version: v0.0.0-dante
+    builder_name: dante-dpf-@WORKSPACE_NAME@
+    registry_insecure: true
+    timeout_seconds: 28800
+  deploy-dpf:
+    local: false
+    kubeconfig_path: /home/username1/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+    chart_registry:
+      enabled: false
+    timeout_seconds: 900
+    releases:
+    - name: argo-cd
+      namespace: dpf-operator-system
+      chart: https://github.com/argoproj/argo-helm/releases/download/argo-cd-9.4.1/argo-cd-9.4.1.tgz
+      version: 9.4.1
+      values_files:
+      - '@FULL_ROOT@/config/dpf/argo-cd.yaml'
+    - name: kamaji
+      namespace: dpf-operator-system
+      chart: oci://ghcr.io/nvidia/charts/kamaji
+      version: 1.2.0
+      values_files:
+      - '@FULL_ROOT@/config/dpf/kamaji.yaml'
+    - name: maintenance-operator
+      namespace: dpf-operator-system
+      chart: oci://ghcr.io/mellanox/maintenance-operator-chart
+      version: 0.3.0
+      values_files:
+      - '@FULL_ROOT@/config/dpf/maintenance-operator.yaml'
+    - name: node-feature-discovery
+      namespace: dpf-operator-system
+      chart: https://github.com/kubernetes-sigs/node-feature-discovery/releases/download/v0.18.3/node-feature-discovery-chart-0.18.3.tgz
+      version: 0.18.3
+      values_files:
+      - '@FULL_ROOT@/config/dpf/node-feature-discovery.yaml'
+    - name: dpf-operator
+      namespace: dpf-operator-system
+      chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+      version: v26.4.0
+      values_files:
+      - '@FULL_ROOT@/config/dpf/operator.yaml'
+    service_credentials:
+    - name: hbn-user-password
+      namespace: dpf-operator-system
+      key: password
+    manifests:
+    - '@FULL_ROOT@/config/dpf/datastore.yaml'
+    - '@FULL_ROOT@/config/dpf/cluster.yaml'
+  deploy-rms:
+    image_repository: nico-host-1:5000/nico/rms-api
+    image_tag: '@RMS_TAG@'
+    chart_path: '@FULL_ROOT@/simulator-sources/nv-rms/helm'
+    namespace: rack-manager
+    release: rack-manager
+    database_mode: memory
+    insecure: true
+    wait_timeout_seconds: 900
+  build-nico-vm-images:
+    local: false
+    working_directory: '@FULL_ROOT@/vm'
+    source_path: '@FULL_ROOT@/infra-controller-dante-lab'
+    vm_binary_path: '@FULL_ROOT@/vm/bin/vm'
+    scout_binary_path: '@FULL_ROOT@/infra-controller/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout'
+    registry: nico-host-1:5000/nico
+    image_tag: '@NICO_REVISION@'
+    architecture: arm64
+    bfb_mode: stock-rshim
+    build_support_images: true
+    registry_insecure: true
+    image_registry:
+      repository: nico-host-1:5000/nico
+      artifact_publish: true
+      dpf_cni_source: public-v26.4.0
+      images:
+        nico-vm-bmc-mock:
+          tag: 921fe91f7826
+    accelerator: kvm
+    image_builder: packer
+    artifact_cache: false
+    rebuild: true
+  build-nico-vm-runtime:
+    local: false
+    working_directory: '@FULL_ROOT@/vm'
+    image_registry:
+      repository: nico-host-1:5000/nico
+      artifact_publish: true
+      dpf_cni_source: public-v26.4.0
+      images:
+        nico-vm-bmc-mock:
+          tag: 921fe91f7826
+    registry_insecure: true
+    artifact_cache: false
+workflows:
+  deploy-dsx-full:
+  - name: deploy-nico
+    config:
+      deploy-stratum-sim:
+        enabled: false
+      deploy-rms:
+        enabled: false
+      build-nico-vm-runtime:
+        enabled: false
+      build-nico-vm-images:
+        enabled: false
+      checkout-nico-source:
+        skip: false
+      validate-nico-build-host:
+        skip: false
+      deploy-nico-registry:
+        skip: false
+      validate-nico-registry:
+        skip: false
+      build-nico-images:
+        skip: false
+      build-nico-simulator-images:
+        skip: false
+      configure-nico-registry-trust:
+        skip: true
+      deploy-nico-microk8s:
+        skip: false
+      deploy-nico-k3s:
+        skip: true
+      export-nico-kubeconfig:
+        skip: false
+      prepare-nico-lab-config:
+        skip: false
+      configure-nico:
+        skip: false
+      prepare-nico-dpf:
+        skip: true
+      deploy-nico-prerequisites:
+        skip: false
+      deploy-nico-core:
+        skip: true
+      deploy-nico-rest:
+        skip: true
+      deploy-nico-flow:
+        skip: true
+      deploy-nico-site-agent:
+        skip: true
+      deploy-nico-openapi:
+        skip: true
+      install-nico-vm-prereqs:
+        skip: false
+      deploy-nico-vms:
+        skip: true
+      exercise-nico-machine-flow:
+        skip: true
+      register-nico-simulator-site:
+        skip: true
+      import-nico-expected-inventory:
+        skip: true
+      validate-nico:
+        skip: true
+      validate-nico-hardware:
+        skip: true
+      diagnose-nico:
+        skip: false
+      analyze-nico-run:
+        skip: false
+  - deploy-stratum-sim
+  - build-dpf
+  - deploy-dpf
+  - deploy-rms
+  - build-nico-vm-images
+  - build-nico-vm-runtime
+  - name: deploy-nico
+    config:
+      deploy-stratum-sim:
+        enabled: false
+      deploy-rms:
+        enabled: false
+      build-nico-vm-runtime:
+        enabled: false
+      build-nico-vm-images:
+        enabled: false
+      checkout-nico-source:
+        skip: true
+      validate-nico-build-host:
+        skip: true
+      deploy-nico-registry:
+        skip: true
+      validate-nico-registry:
+        skip: true
+      build-nico-images:
+        skip: true
+      build-nico-simulator-images:
+        skip: true
+      configure-nico-registry-trust:
+        skip: true
+      deploy-nico-microk8s:
+        skip: true
+      deploy-nico-k3s:
+        skip: true
+      export-nico-kubeconfig:
+        skip: true
+      prepare-nico-lab-config:
+        skip: true
+      configure-nico:
+        skip: true
+      prepare-nico-dpf:
+        skip: false
+      deploy-nico-prerequisites:
+        skip: true
+      deploy-nico-core:
+        skip: false
+      deploy-nico-rest:
+        skip: false
+      deploy-nico-flow:
+        skip: false
+      deploy-nico-site-agent:
+        skip: false
+      deploy-nico-openapi:
+        skip: false
+      install-nico-vm-prereqs:
+        skip: true
+      deploy-nico-vms:
+        skip: false
+      exercise-nico-machine-flow:
+        skip: false
+      register-nico-simulator-site:
+        skip: true
+      import-nico-expected-inventory:
+        skip: true
+      validate-nico:
+        skip: false
+      validate-nico-hardware:
+        skip: true
+      diagnose-nico:
+        skip: false
+      analyze-nico-run:
+        skip: false
+tofu:
+  iac_directory: /iac

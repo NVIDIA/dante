@@ -127,7 +127,7 @@ func GetLink(conf tasks.WorkflowConfig, req GetLinkRequest) string {
 	params := make(url.Values)
 	ip := "127.0.0.1"
 
-	// NOTE acwrenn
+	// NOTE
 	// Originally, we would check if we were in an NVCF specific environment
 	// Since there are ONLY NVCF specific environments now,
 	// No reason to check anymore.

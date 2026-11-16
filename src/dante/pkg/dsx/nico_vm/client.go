@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -25,9 +24,11 @@ var runtimePackages = []string{
 	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
-	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
+	"python3-yaml", "python3-tomli", "ripgrep", "openssl", "iptables", "skopeo",
 	"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv",
 	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
+	// clang and lld-link build the RShim EFI loader (devices/rshim/bootmedia/loader/build.sh).
+	"clang", "lld",
 }
 
 var retainedRuntimePackages = map[string]struct{}{
@@ -141,81 +142,7 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
-	packageMarker := packageOwnershipMarker(workingDirectory)
-	installScript := fmt.Sprintf(`
-working_directory=%s
-runtime_uid=%s
-package_marker=%s
-sudo_cmd() {
-  if [ -n "${SUDO_PASSWORD:-}" ]; then
-    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
-  else
-    sudo -n -- "$@"
-  fi
-}
-[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
-case "$(uname -m)" in
-  x86_64|amd64|aarch64|arm64) ;;
-  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
-esac
-[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
-command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
-. /etc/os-release
-case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
-install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
-dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
-dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-external_hashicorp_source=false
-for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-  [ -f "${source_file}" ] || continue
-  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
-  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
-    external_hashicorp_source=true
-    break
-  fi
-done
-sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
-sudo_cmd apt-get update
-%s
-if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
-  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
-    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
-    exit 1
-  }
-else
-  temporary_marker="${package_marker}.tmp.$$"
-  trap 'rm -f -- "${temporary_marker}"' EXIT
-  : >"${temporary_marker}"
-  for package_name in %s; do
-    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
-      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
-    fi
-  done
-  chmod 0600 "${temporary_marker}"
-  mv -f -- "${temporary_marker}" "${package_marker}"
-  trap - EXIT
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
-%s
-if [ "${external_hashicorp_source}" != true ]; then
-  key_file="$(mktemp)"
-  repository_file="$(mktemp)"
-  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
-  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
-  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
-  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
-  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
-  architecture="$(dpkg --print-architecture)"
-  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
-  printf '%%s\n' "${repository}" >"${repository_file}"
-  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
-  sudo_cmd apt-get update
-fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
-printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
+	installScript := hostPackagesRemoteScript(workingDirectory, uidExpression)
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
@@ -429,7 +356,13 @@ if host_setup_help="$("${vm_binary}" host setup --help 2>/dev/null)" &&
   # Root can read the user's private Docker keychain; pass only its path across
   # sudo so registry authentication and the selected project cache survive.
   state_directory="$(dirname "$(dirname "${vm_binary}")")/state"
-  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
+  setup_options=(--apply --development --native-devices)
+  # VM image builds compile native devices, which need vm's managed Go
+  # toolchain; --skip-deps leaves it out unless --device-builds asks for it.
+  if printf '%%s\n' "${host_setup_help}" | grep -q -- '--device-builds'; then
+    setup_options+=(--device-builds)
+  fi
+  sudo_cmd env "DOCKER_CONFIG=${DOCKER_CONFIG:-${HOME}/.docker}" "${vm_binary}" --state-dir "${state_directory}" host setup "${setup_options[@]}" --skip-deps --user-id "${runtime_uid}"
   # This profile was installed above for this executable. vm-dev now owns its
   # attachment; remove the competing compatibility profile before daemon setup.
   sudo_cmd apparmor_parser -R "${profile_path}"
@@ -690,23 +623,43 @@ esac
 `, shellQuote(vmBinary), shellQuote(cpuRoot), shellQuote(sgBinary), shellQuote(launcherPath), shellQuote(launcherExecStart), shellQuote(vmBinary), shellQuote(sgBinary))
 }
 
-func installVMDaemonRemoteScript(vmBinary string) string {
-	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
-	return fmt.Sprintf(`
-vm_binary=%s
-%s
-setup_output="$("${vm_binary}" setup 2>&1)" || {
-  status=$?
-  printf '%%s\n' "${setup_output}" >&2
-  exit "${status}"
-}
-printf '%%s\n' "${setup_output}"
+// Retry only vm setup's daemon activation failure: an exiting daemon can briefly
+// retain its lock while systemd restarts the user service.
+const setupVMDaemonRemoteScript = `
+for setup_attempt in {1..3}; do
+  if setup_output="$("${vm_binary}" setup 2>&1)"; then
+    break
+  else
+    setup_status=$?
+  fi
+  printf '%s\n' "${setup_output}" >&2
+  if [ "${setup_attempt}" -eq 3 ] ||
+      ! printf '%s\n' "${setup_output}" | grep -Fqx -- 'vm: vm daemon user service could not be activated' ||
+      ! printf '%s\n' "${setup_output}" | grep -Fqx -- '  stage: start the current user daemon executable'; then
+    exit "${setup_status}"
+  fi
+  printf 'VM daemon activation failed on attempt %s/3; retrying vm setup in 2 seconds\n' "${setup_attempt}" >&2
+  sleep 2
+done
+printf '%s\n' "${setup_output}"
 expected_linger="User lingering: enabled ($(id -un))"
-printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
+printf '%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
   echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
   exit 1
 }
-if [ -n "${dante_kvm_affinity}" ]; then
+`
+
+func installVMDaemonRemoteScript(vmBinary string) string {
+	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
+	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeQEMUBinDirectory)
+	return fmt.Sprintf(`
+vm_binary=%s
+%s
+%s
+%s
+# locate_vm_daemon_process sets daemon_pid to the vm daemon process below the
+# service MainPID, or fails Install.
+locate_vm_daemon_process() {
   expected_vm_binary="$(readlink -f "${vm_binary}")"
   service_active=false
   main_pid=""
@@ -753,6 +706,9 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
   [ -n "${daemon_pid}" ] || { echo "vm user runtime daemon process was not found below service MainPID ${main_pid}" >&2; exit 1; }
+}
+if [ -n "${dante_kvm_affinity}" ]; then
+  locate_vm_daemon_process
   actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
   [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
     echo "vm user runtime daemon CPU affinity mismatch: expected ${dante_kvm_affinity}, found ${actual_affinity:-none}" >&2
@@ -771,7 +727,169 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
 fi
-`, shellQuote(vmBinary), affinityScript)
+%s
+`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, setupVMDaemonRemoteScript, verifyVMDaemonNativeQEMURemoteScript)
+}
+
+// verifyVMDaemonNativeQEMURemoteScript runs after vm setup restarts the daemon.
+// For each variable that the native QEMU drop-in sets, it checks that the
+// loaded unit and the running vm daemon process carry the effective value:
+// the last drop-in in lexical order that sets the variable wins, so a VMaaS
+// 60- override of the aarch64 QEMU is expected. A drop-in that the user
+// manager does not read, or a launcher that drops the variable, fails Install
+// here instead of at the first guest start.
+const verifyVMDaemonNativeQEMURemoteScript = `
+if [ -n "${native_qemu_environment}" ]; then
+  [ -n "${daemon_pid:-}" ] || locate_vm_daemon_process
+  native_qemu_loaded_environment="$(systemctl --user show vm-daemon.service -p Environment --value)"
+  while IFS= read -r native_qemu_line; do
+    [ -n "${native_qemu_line}" ] || continue
+    native_qemu_entry="${native_qemu_line#Environment=}"
+    native_qemu_variable="${native_qemu_entry%%=*}"
+    native_qemu_expected=""
+    for native_qemu_conf in "${native_qemu_directory}"/*.conf; do
+      [ -f "${native_qemu_conf}" ] || continue
+      native_qemu_value="$(sed -n "s/^Environment=${native_qemu_variable}=//p" "${native_qemu_conf}" | tail -n 1)"
+      [ -z "${native_qemu_value}" ] || native_qemu_expected="${native_qemu_value}"
+    done
+    case " ${native_qemu_loaded_environment} " in
+      *" ${native_qemu_variable}=${native_qemu_expected} "*) ;;
+      *)
+        echo "vm-daemon.service does not load ${native_qemu_variable}=${native_qemu_expected}: ${native_qemu_loaded_environment:-no Environment}" >&2
+        exit 1
+        ;;
+    esac
+    tr '\0' '\n' <"/proc/${daemon_pid}/environ" | grep -Fqx -- "${native_qemu_variable}=${native_qemu_expected}" || {
+      echo "vm user runtime daemon (PID ${daemon_pid}) does not run with ${native_qemu_variable}=${native_qemu_expected}" >&2
+      exit 1
+    }
+    printf 'vm-daemon runs with %s=%s\n' "${native_qemu_variable}" "${native_qemu_expected}"
+  done <<<"${native_qemu_environment}"
+fi
+`
+
+// nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
+// installs (src/vm internal/nativeqemu Root + "/current/bin").
+const nativeQEMUBinDirectory = "/usr/local/lib/vm/qemu/current/bin"
+
+// nativeQEMUDropInName sorts before the VMaaS host QEMU drop-in
+// (vmaas.HostQEMUDropInName), so an install-vmaas-host-qemu override wins.
+const nativeQEMUDropInName = "55-dante-native-qemu.conf"
+
+// configureVMDaemonNativeQEMURemoteScript points vm-daemon.service at vm's own
+// QEMU for each guest architecture whose system QEMU is older than 8.0.
+//
+// vm starts machines without native devices with the qemu-system-<arch> on
+// PATH, and managed passt egress needs QEMU 8.0 or newer. Ubuntu 22.04 ships
+// QEMU 6.2, so the lab's BMC guests failed to start there ("QEMU is too old for
+// managed passt networking"). vm reads VM_QEMU_SYSTEM_AARCH64 and
+// VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
+// --native-devices has already installed the QEMU this selects. Hosts whose
+// system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
+//
+// When the system QEMU is older than 8.0 and vm's QEMU is missing or also too
+// old, Install fails here, before any guest starts, if the runtime offers
+// vm host setup --native-devices (and so uses managed passt). Older runtimes
+// without that option keep the system QEMU, as before.
+func configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeBinDirectory string) string {
+	return fmt.Sprintf(`
+native_qemu_vm_binary=%s
+dante_native_qemu_bin=%s
+native_qemu_runtime_supported=false
+if native_qemu_host_setup_help="$("${native_qemu_vm_binary}" host setup --help 2>/dev/null)" &&
+   printf '%%s\n' "${native_qemu_host_setup_help}" | grep -q -- '--native-devices'; then
+  native_qemu_runtime_supported=true
+fi
+native_qemu_version() {
+  # Accept only the X.Y.Z form that vm's own version parser accepts; any
+  # other output counts as an old or unusable QEMU.
+  "$1" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true
+}
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  native_qemu_config_home="${XDG_CONFIG_HOME}"
+else
+  test -n "${HOME:-}" || { echo "HOME is required to configure the vm-daemon.service QEMU" >&2; exit 1; }
+  native_qemu_config_home="${HOME}/.config"
+fi
+case "${native_qemu_config_home}" in
+  /*) ;;
+  *) echo "vm user configuration directory is not absolute: ${native_qemu_config_home}" >&2; exit 1 ;;
+esac
+native_qemu_directory="${native_qemu_config_home}/systemd/user/vm-daemon.service.d"
+native_qemu_dropin="${native_qemu_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+fi
+# vm-daemon.service sets no PATH, so the daemon finds qemu-system-<arch> on the
+# user manager's PATH. This shell's PATH also has ~/.local/bin and ~/bin, so
+# probe the manager's PATH, or systemd's default when the manager is down.
+native_qemu_daemon_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p' | head -n 1 || true)"
+if [ -z "${native_qemu_daemon_path}" ]; then
+  native_qemu_daemon_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+IFS=: read -r -a native_qemu_daemon_path_entries <<<"${native_qemu_daemon_path}"
+native_qemu_environment=""
+for native_qemu_architecture in aarch64 x86_64; do
+  native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
+  system_qemu=""
+  for native_qemu_path_entry in "${native_qemu_daemon_path_entries[@]}"; do
+    case "${native_qemu_path_entry}" in /*) ;; *) continue ;; esac
+    if [ -f "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ] && [ -x "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ]; then
+      system_qemu="${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}"
+      break
+    fi
+  done
+  system_qemu_version=""
+  if [ -n "${system_qemu}" ]; then
+    system_qemu_version="$(native_qemu_version "${system_qemu}")"
+  fi
+  if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
+    continue
+  fi
+  native_qemu_executable_version=""
+  if [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ]; then
+    native_qemu_executable_version="$(native_qemu_version "${native_qemu_executable}")"
+  fi
+  if [ -z "${native_qemu_executable_version}" ] || [ "${native_qemu_executable_version%%%%.*}" -lt 8 ]; then
+    if [ "${native_qemu_runtime_supported}" != true ]; then
+      printf 'note: %%s guests keep system QEMU %%s; this vm runtime does not offer host setup --native-devices\n' "${native_qemu_architecture}" "${system_qemu_version:-missing}"
+      continue
+    fi
+    printf 'no QEMU 8.0 or newer for %%s guests: system QEMU is %%s and vm QEMU %%s is %%s; managed passt networking needs 8.0. Rerun install-nico-vm-prereqs with a vm runtime whose host setup --native-devices installs vm QEMU.\n' \
+      "${native_qemu_architecture}" "${system_qemu_version:-missing}" "${native_qemu_executable}" "${native_qemu_executable_version:-missing}" >&2
+    exit 1
+  fi
+  case "${native_qemu_architecture}" in
+    aarch64) native_qemu_variable=VM_QEMU_SYSTEM_AARCH64 ;;
+    x86_64) native_qemu_variable=VM_QEMU_SYSTEM_X86_64 ;;
+  esac
+  native_qemu_environment="${native_qemu_environment}Environment=${native_qemu_variable}=${native_qemu_executable}"$'\n'
+  printf 'vm-daemon QEMU for %%s guests: %%s (system QEMU %%s is older than 8.0)\n' "${native_qemu_architecture}" "${native_qemu_executable}" "${system_qemu_version:-missing}"
+done
+if [ -n "${native_qemu_environment}" ]; then
+  mkdir -p -- "${native_qemu_directory}"
+  # A hidden temporary name that systemd ignores; the trap removes it if the
+  # write is interrupted, so it cannot block rmdir during uninstall.
+  native_qemu_temporary="$(mktemp "${native_qemu_directory}/.%s.XXXXXX")"
+  trap 'rm -f -- "${native_qemu_temporary:-}"' EXIT
+  printf '%%s\n[Service]\n%%s' "${native_qemu_marker}" "${native_qemu_environment}" > "${native_qemu_temporary}"
+  chmod 0644 "${native_qemu_temporary}"
+  mv -f -- "${native_qemu_temporary}" "${native_qemu_dropin}"
+  native_qemu_temporary=""
+  trap - EXIT
+else
+  rm -f -- "${native_qemu_dropin}"
+fi
+`, shellQuote(vmBinary), shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -871,6 +989,62 @@ launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
 qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
 qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
+native_qemu_dropin="${affinity_directory}/%s"
+native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
+# Validate every DANTE-managed file before changing anything, so a refusal
+# leaves the daemon and its drop-ins as they were.
+remove_qemu_dropin=false
+remove_native_qemu_dropin=false
+remove_affinity_dropin=false
+remove_launcher=false
+if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
+  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
+    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_qemu_marker < "${qemu_dropin}" || true
+  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
+    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  remove_qemu_dropin=true
+fi
+if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
+  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
+    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
+  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
+    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
+    exit 1
+  }
+  remove_native_qemu_dropin=true
+fi
+if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_marker < "${affinity_dropin}" || true
+  [ "${installed_marker}" = "${affinity_marker}" ] || {
+    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  remove_affinity_dropin=true
+fi
+if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
+  [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
+    echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
+    exit 1
+  }
+  installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
+  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${remove_affinity_dropin}" != true ]; then
+    echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
+    exit 1
+  fi
+  remove_launcher=true
+fi
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
@@ -879,44 +1053,19 @@ if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   "${vm_binary}" setup --uninstall
 fi
 managed_runtime_removed=false
-managed_affinity_removed=false
-if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
-  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
-    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_qemu_marker < "${qemu_dropin}"
-  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
-    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
-    exit 1
-  }
+if [ "${remove_qemu_dropin}" = true ]; then
   rm -f -- "${qemu_dropin}"
   managed_runtime_removed=true
 fi
-if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
-  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
-    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_marker < "${affinity_dropin}"
-  [ "${installed_marker}" = "${affinity_marker}" ] || {
-    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
-    exit 1
-  }
+if [ "${remove_native_qemu_dropin}" = true ]; then
+  rm -f -- "${native_qemu_dropin}"
+  managed_runtime_removed=true
+fi
+if [ "${remove_affinity_dropin}" = true ]; then
   rm -f -- "${affinity_dropin}"
   managed_runtime_removed=true
-  managed_affinity_removed=true
 fi
-if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
-  [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
-    echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
-    exit 1
-  }
-  installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
-  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${managed_affinity_removed}" != true ]; then
-    echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
-    exit 1
-  fi
+if [ "${remove_launcher}" = true ]; then
   rm -f -- "${launcher_path}"
   managed_runtime_removed=true
 fi
@@ -932,7 +1081,7 @@ if systemctl --user is-active --quiet vm-daemon.service; then
   echo "vm user runtime daemon remains active after uninstall" >&2
   exit 1
 fi
-`, shellQuote(vmBinary))
+`, shellQuote(vmBinary), nativeQEMUDropInName)
 }
 
 func (c Client) stageVMBinary(req InstallRequest, target string) error {
@@ -971,272 +1120,116 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 	return nil
 }
 
-func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
-	if strings.TrimSpace(req.BMCImage) != "" && req.BMC != (BMCSourceConfig{}) {
-		return DeployResult{}, fmt.Errorf("bmc source overrides cannot be combined with bmc_image, which skips the source build")
-	}
-	if req.BMC.Repository == "" && req.BMC.SourcePath == "" {
-		req.BMC.Repository = req.BMCSourceRepository
-	}
-	if req.BMC.Revision == "" {
-		req.BMC.Revision = req.BMCSourceRevision
-	}
-	if err := ValidateBMCSource(req.BMC); err != nil {
-		return DeployResult{}, err
-	}
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if req.Machines == 0 {
-		req.Machines = defaultMachineCount
-	}
-	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
-		return DeployResult{}, err
-	}
-	for _, field := range []struct {
-		name  string
-		value *string
-	}{
-		{name: "infra_controller_path", value: &req.InfraControllerPath},
-		{name: "kubeconfig_path", value: &req.KubeconfigPath},
-	} {
-		*field.value = strings.TrimSpace(*field.value)
-		if *field.value == "" {
-			return DeployResult{}, fmt.Errorf("%s is required", field.name)
-		}
-		*field.value, err = validateRemotePath(field.name, *field.value)
-		if err != nil {
-			return DeployResult{}, err
-		}
-	}
-	for _, value := range []*string{
-		&req.BMCImage,
-		&req.DPUAgentImage,
-		&req.DHCPServerImage,
-		&req.PXEArtifactImage,
-		&req.PXEBuilderBaseImage,
-		&req.PXEArtifactBaseImage,
-		&req.CoreImage,
-		&req.RuntimeImage,
-	} {
-		*value = strings.TrimSpace(*value)
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
-		return DeployResult{}, err
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	hostArchitecture, err := c.targetArchitecture()
-	if err != nil {
-		return DeployResult{}, err
-	}
-	if req.NestedVirtualization && hostArchitecture == "arm64" {
-		if _, err := c.runWithEnv(nestedVirtualizationPreflightScript, map[string]string{
-			"VM_BIN":                     path.Join(workingDirectory, "bin", "vm"),
-			"NICO_LOCAL_NESTED_FIRMWARE": nestedVirtualizationFirmware,
-		}); err != nil {
-			return DeployResult{}, fmt.Errorf("nested virtualization preflight: %w", err)
-		}
-	}
-	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	stackPath, err := c.stageStackManifest(workingDirectory, "vm.yaml", manifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	bootstrapStackPath := stackPath
-	deferredStackPath := stackPath
-	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
-	if renderErr != nil {
-		return DeployResult{}, renderErr
-	}
-	bootstrapStackPath, err = c.stageStackManifest(workingDirectory, "bootstrap-vm.yaml", bootstrapManifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	deferredManifest, renderErr := renderDeferredStackManifest(req.Machines, req.ForceInject, hostArchitecture)
-	if renderErr != nil {
-		return DeployResult{}, renderErr
-	}
-	deferredStackPath, err = c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	toolDirectory, toolSHA256, err := c.stageDPUSimulationTools(workingDirectory)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	vmBinary := path.Join(workingDirectory, "bin", "vm")
-	stateDirectory := path.Join(workingDirectory, "state")
-	assetSHA256 := path.Base(assetDirectory)
-	env := map[string]string{
-		"VM_BIN":                              vmBinary,
-		"VM_STATE_DIR":                        stateDirectory,
-		"NICO_VM_ASSET_SHA256":                assetSHA256,
-		"KUBECTL_BIN":                         req.KubectlPath,
-		"KUBECONFIG":                          req.KubeconfigPath,
-		"NICO_BMC_VIRSH_BINARY":               path.Join(toolDirectory, "linux-amd64", "vm-bmc-virsh"),
-		"NICO_HARDWARE_SHIM_BINARY":           path.Join(toolDirectory, "linux-arm64", "nico-hardware-shim"),
-		"NICO_FLINT_BINARY":                   path.Join(toolDirectory, "linux-arm64", "nico-flint"),
-		"NICO_HARDWARE_SHIM_SERVICE":          path.Join(toolDirectory, "systemd", "nico-hardware-shim.service"),
-		"NICO_VM_PHASE_DIR":                   path.Join(stateDirectory, "dante-phases"),
-		"NICO_VM_SNAPSHOT_DIR":                path.Join(stateDirectory, "dante-phases", "nico-attachment-snapshot"),
-		"NICO_LOCAL_MKOSI_CACHE":              path.Join(stateDirectory, "mkosi-cache"),
-		"NICO_LOCAL_CARGO_HOME":               path.Join(stateDirectory, "cargo-home"),
-		"SUDO_PASSWORD":                       req.SudoPassword,
-		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
-		"NICO_BMC_SOURCE_PATH":                req.BMC.SourcePath,
-		"NICO_BMC_SOURCE_REPOSITORY":          req.BMC.Repository,
-		"NICO_BMC_SOURCE_REVISION":            req.BMC.Revision,
-		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
-		"NICO_LOCAL_DPU_AGENT_IMAGE":          req.DPUAgentImage,
-		"NICO_LOCAL_SKIP_DPU_AGENT_BUILD":     strconv.FormatBool(strings.TrimSpace(req.DPUAgentImage) != ""),
-		"NICO_LOCAL_DHCP_SERVER_IMAGE":        req.DHCPServerImage,
-		"NICO_LOCAL_SKIP_DHCP_SERVER_BUILD":   strconv.FormatBool(strings.TrimSpace(req.DHCPServerImage) != ""),
-		"NICO_LOCAL_PXE_ARTIFACT_IMAGE":       req.PXEArtifactImage,
-		"NICO_LOCAL_PXE_ARTIFACT_BUILD_IMAGE": req.PXEArtifactImage,
-		"NICO_LOCAL_PXE_BUILDER_BASE_IMAGE":   req.PXEBuilderBaseImage,
-		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":  req.PXEArtifactBaseImage,
-		"NICO_LOCAL_CORE_IMAGE":               req.CoreImage,
-		"NICO_LOCAL_RUNTIME_IMAGE":            req.RuntimeImage,
-		"NICO_LOCAL_DPU_FACTORY_BMC_PASSWORD": req.DPUFactoryBMCPassword,
-		"NICO_LOCAL_MACHINE_COUNT":            strconv.Itoa(req.Machines),
-		"NICO_LOCAL_FORCE_INJECT":             strconv.Itoa(req.ForceInject),
-		"NICO_LOCAL_TENANT_SITE_PREFIX":       nico.TenantSitePrefix,
-		"NICO_LOCAL_VM_MANIFEST":              stackPath,
-		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
-		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
-	}
-	cacheConfig, err := bmcSourceCacheConfig(req.ImageRegistry, req.BMC.Repository, req.BMC.Revision)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	cacheScript, err := c.stageImageCache(assetDirectory, cacheConfig, "")
-	if err != nil {
-		return DeployResult{}, err
-	}
-	env["DANTE_NICO_IMAGE_CACHE_SCRIPT"] = cacheScript
-	artifactEnvironment, err := VMArtifactCacheEnvironment(req.ImageRegistry)
-	if err != nil {
-		return DeployResult{}, err
-	}
-	for key, value := range artifactEnvironment {
-		env[key] = value
-	}
-	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
-	if _, err := c.runWithEnv(deployScript, env); err != nil {
-		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
-	}
-	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, MultusAttached: true, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, nil
-}
-
 // Verify checks the attached VM lab after the caller has completed any direct
 // Forge Machine discovery required by the force-injected population.
-func (c Client) Verify(req VerifyRequest) error {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return err
-	}
-	if req.Machines == 0 {
-		req.Machines = defaultMachineCount
-	}
-	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
-		return err
-	}
-	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
-	if req.KubeconfigPath == "" {
-		return fmt.Errorf("kubeconfig_path is required")
-	}
-	req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
-	if err != nil {
-		return err
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return err
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return err
-	}
-	env := map[string]string{
-		"VM_BIN":                   path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":             path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":              req.KubectlPath,
-		"KUBECONFIG":               req.KubeconfigPath,
-		"NICO_LOCAL_BMC_IMAGE":     strings.TrimSpace(req.BMCImage),
-		"NICO_LOCAL_MACHINE_COUNT": strconv.Itoa(req.Machines),
-		"NICO_LOCAL_FORCE_INJECT":  strconv.Itoa(req.ForceInject),
-		"NICO_LOCAL_VM_MANIFEST":   path.Join(workingDirectory, "state", "dante-phases", "vm.yaml"),
-	}
-	script := fmt.Sprintf("%s\nsha256sum %s | awk '{ print $1 }' >%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "verify.sh")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "vm.yaml")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "deploy-complete")))
-	if _, err := c.runWithEnv(script, env); err != nil {
-		return fmt.Errorf("verify NICo managed-host VMs: %w", err)
-	}
-	return nil
-}
 
-func deployRemoteScript(assetDirectory, infraControllerPath, workingDirectory string) string {
+// hostPackagesRemoteScript installs the VM host's apt packages, vm's pinned
+// passt release, and packer. vm host setup runs later with --skip-deps, so this
+// script must supply every dependency vm doctor requires.
+func hostPackagesRemoteScript(workingDirectory, uidExpression string) string {
+	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	packageMarker := packageOwnershipMarker(workingDirectory)
 	return fmt.Sprintf(`
-asset_root=%s
-infra_source=%s
-install -d -m 0755 "${NICO_VM_PHASE_DIR}"
-test -x "${VM_BIN}" || { echo "workspace-local vm binary is unavailable: ${VM_BIN}" >&2; exit 1; }
-[ "$(uname -s)" = Linux ] || { echo "NICo VM deployment requires Linux" >&2; exit 1; }
+working_directory=%s
+runtime_uid=%s
+package_marker=%s
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
 case "$(uname -m)" in
-  x86_64|amd64)
-    export PKR_VAR_nico_local_x86_accelerator=kvm
-    export PKR_VAR_nico_local_arm_accelerator=tcg
-    ;;
-  aarch64|arm64)
-    export PKR_VAR_nico_local_x86_accelerator=tcg
-    export PKR_VAR_nico_local_arm_accelerator=kvm
-    ;;
-  *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
+  x86_64|amd64|aarch64|arm64) ;;
+  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
 esac
-test -x "${KUBECTL_BIN}" || { echo "kubectl is unavailable: ${KUBECTL_BIN}" >&2; exit 1; }
-test -r "${KUBECONFIG}" || { echo "kubeconfig is unavailable: ${KUBECONFIG}" >&2; exit 1; }
-for command in curl docker go jq make packer patch tar; do
-  command -v "${command}" >/dev/null || { echo "required NICo VM deployment command is unavailable: ${command}" >&2; exit 1; }
-done
-docker info >/dev/null
-docker buildx version >/dev/null
-%s
-build_probe_image=docker.io/library/debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
-for build_platform in linux/amd64 linux/arm64; do
-  if ! printf 'FROM %%s\nRUN /bin/true\n' "${build_probe_image}" |
-    docker buildx build --platform "${build_platform}" --no-cache --progress=plain --output type=cacheonly -; then
-    echo "Docker Buildx cannot execute ${build_platform} build containers; rerun install-nico-vm-prereqs to activate cross-architecture binfmt support" >&2
-    exit 1
+[ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
+command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
+. /etc/os-release
+case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
+install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
+dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
+dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
+external_hashicorp_source=false
+for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "${source_file}" ] || continue
+  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
+  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
+    external_hashicorp_source=true
+    break
   fi
 done
-curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
-  echo "a Docker registry is required on 127.0.0.1:5000" >&2
-  exit 1
-}
+sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
+sudo_cmd apt-get update
 %s
-"${VM_BIN}" doctor
-node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-headers | awk '$2 !~ /NotReady/ { count++ } END { print count+0 }')"
-[ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
-"${asset_root}/examples/nico-local/run.sh" "${infra_source}"
-`, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
+if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
+  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
+    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
+    exit 1
+  }
+else
+  temporary_marker="${package_marker}.tmp.$$"
+  trap 'rm -f -- "${temporary_marker}"' EXIT
+  : >"${temporary_marker}"
+  for package_name in %s; do
+    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
+      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
+    fi
+  done
+  chmod 0600 "${temporary_marker}"
+  mv -f -- "${temporary_marker}" "${package_marker}"
+  trap - EXIT
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
+%s
+%sif [ "${external_hashicorp_source}" != true ]; then
+  key_file="$(mktemp)"
+  repository_file="$(mktemp)"
+  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
+  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
+  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
+  architecture="$(dpkg --print-architecture)"
+  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
+  printf '%%s\n' "${repository}" >"${repository_file}"
+  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
+  sudo_cmd apt-get update
+fi
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
+printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true), installPasstRemoteScript())
+}
+
+// vm doctor requires passt at the path of vm's pinned source release
+// (src/vm/internal/clients/passt). vm's own installer runs only without
+// --skip-deps, so build the same release here; tests keep the pins in sync.
+const (
+	passtVersion      = "2026_01_20.386b5f5"
+	passtExecutable   = "/usr/local/lib/vm/passt/" + passtVersion + "/passt"
+	passtSourceURL    = "https://archive.ubuntu.com/ubuntu/pool/universe/p/passt/passt_0.0~git20260120.386b5f5.orig.tar.xz"
+	passtSourceSHA256 = "cc0a86b0ac28e1e5b2a4243bcf7fa84b14dd91c7dc883a78896060111e12d105"
+)
+
+// installPasstRemoteScript reuses an installed executable, like vm's installer.
+func installPasstRemoteScript() string {
+	return fmt.Sprintf(`passt_executable=%s
+if [ ! -x "${passt_executable}" ]; then
+  passt_build="$(mktemp -d)"
+  trap 'rm -rf -- "${passt_build}"' EXIT
+  curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 --output "${passt_build}/source.tar.xz" %s
+  printf '%%s  %%s\n' %s "${passt_build}/source.tar.xz" | sha256sum --check --quiet -
+  mkdir "${passt_build}/source"
+  tar -xJf "${passt_build}/source.tar.xz" --strip-components=1 -C "${passt_build}/source"
+  make -C "${passt_build}/source" VERSION=%s passt
+  sudo_cmd install -D -m 0755 "${passt_build}/source/passt" "${passt_executable}"
+  rm -rf -- "${passt_build}"
+  trap - EXIT
+fi
+`, shellQuote(passtExecutable), shellQuote(passtSourceURL), shellQuote(passtSourceSHA256), shellQuote(passtVersion))
 }
 
 // Select from the refreshed apt metadata before recording package ownership.
@@ -1281,104 +1274,6 @@ binfmt_interpreter="$(awk '$1 == "interpreter" { print $2 }' "${binfmt_handler}"
   echo "cross-architecture QEMU binfmt interpreter is unavailable: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
   exit 1
 }`
-}
-
-func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
-	if req.KubeconfigPath != "" {
-		req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
-		if err != nil {
-			return DestroyResult{}, err
-		}
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory, req.RemoveVMDir))
-	if err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("prepare NICo managed-host VM destruction: %w", err)
-	}
-	if markerValue(preflightOutput, "DANTE_NICO_VM_NOT_INSTALLED") == "true" {
-		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	env := map[string]string{
-		"VM_BIN":               path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":         path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":          req.KubectlPath,
-		"KUBECONFIG":           req.KubeconfigPath,
-		"NICO_VM_PHASE_DIR":    path.Join(workingDirectory, "state", "dante-phases"),
-		"NICO_VM_SNAPSHOT_DIR": path.Join(workingDirectory, "state", "dante-phases", "nico-attachment-snapshot"),
-		"SUDO_PASSWORD":        req.SudoPassword,
-	}
-	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory, req.RemoveVMDir)
-	if _, err := c.runWithEnv(destroyScript, env); err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("destroy NICo managed-host VMs: %w", err)
-	}
-	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func prepareDestroyRemoteScript(workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-working_directory=%s
-remove_vm_dir=%t
-vm_binary="${working_directory}/bin/vm"
-state_directory="${working_directory}/state"
-if [ ! -x "${vm_binary}" ]; then
-  if [ -e "${state_directory}/state.db" ] || [ -d "${state_directory}/machines" ]; then
-    echo "workspace-local vm binary is missing while VM state remains: ${state_directory}" >&2
-    exit 1
-  fi
-  if [ "${remove_vm_dir}" = true ]; then
-    rm -rf -- "${working_directory}"
-  fi
-  printf 'DANTE_NICO_VM_NOT_INSTALLED=true\n'
-fi
-`, shellQuote(workingDirectory), removeVMDir)
-}
-
-func destroyRemoteScript(assetDirectory, workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-asset_root=%s
-working_directory=%s
-remove_vm_dir=%t
-cleanup_failed=0
-if ! bash -euo pipefail -c %s; then
-  echo "warning: vm user daemon is not ready; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! "${asset_root}/examples/nico-local/down.sh"; then
-  echo "warning: NICo VM stack cleanup reported an error; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to uninstall the vm user daemon; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to restore DANTE-owned user lingering; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if [ "${remove_vm_dir}" = true ]; then
-  if ! rm -rf -- "${working_directory}"; then
-    echo "warning: failed to remove the NICo VM working directory" >&2
-    cleanup_failed=1
-  fi
-fi
-exit "${cleanup_failed}"
-`, shellQuote(assetDirectory), shellQuote(workingDirectory), removeVMDir, shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
 }
 
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
@@ -1466,44 +1361,6 @@ fi
 		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
 	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func (c Client) stageAssets(workingDirectory string) (string, error) {
-	archive, digest, err := managedHostArchive()
-	if err != nil {
-		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
-	}
-	target := path.Join(workingDirectory, "assets", digest)
-	inputScript := fmt.Sprintf(`set -euo pipefail
-target=%s
-if [ -f "${target}/.complete" ]; then
-  cat >/dev/null
-  exit 0
-fi
-temporary="${target}.tmp.$$"
-trap 'rm -rf -- "${temporary}"' EXIT
-install -d -m 0755 "$(dirname "${target}")"
-rm -rf -- "${temporary}"
-install -d -m 0755 "${temporary}"
-tar -xzf - -C "${temporary}"
-touch "${temporary}/.complete"
-rm -rf -- "${target}"
-mv "${temporary}" "${target}"
-`, shellQuote(target))
-	command := "bash -c " + shellQuote(inputScript)
-	var stageErr error
-	if c.local {
-		cmd := dante_exec.Command("bash", "-c", inputScript)
-		cmd.Stdin = bytes.NewReader(archive)
-		stageErr = cmd.Run()
-	} else {
-		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
-	}
-	if stageErr != nil {
-		err := stageErr
-		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
-	}
-	return target, nil
 }
 
 func validateWorkingDirectory(value string) (string, error) {
@@ -1607,29 +1464,40 @@ func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
 }
 
-// nestedVirtualizationPreflightScript checks, before any guest is created,
-// the three station-side prerequisites nested_virtualization relies on. Each
-// failure names the step that provides it, so a fresh bring-up fails fast
-// with a fix instead of producing hosts that hang in firmware or in the
-// guest kernel.
-const nestedVirtualizationPreflightScript = `
-set -eu
-grep -qw 'kvm-arm.mode=nested' /proc/cmdline || {
-  echo "PRECONDITION FAILED: the host kernel was not booted with kvm-arm.mode=nested (see /proc/cmdline); add it to GRUB_CMDLINE_LINUX, update-grub and reboot before deploying nested-virtualization hosts" >&2
-  exit 1
+func (c Client) stageAssets(workingDirectory string) (string, error) {
+	archive, digest, err := DPFArchive()
+	if err != nil {
+		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
+	}
+	target := path.Join(workingDirectory, "assets", digest)
+	inputScript := fmt.Sprintf(`set -euo pipefail
+target=%s
+if [ -f "${target}/.complete" ]; then
+  cat >/dev/null
+  exit 0
+fi
+temporary="${target}.tmp.$$"
+trap 'rm -rf -- "${temporary}"' EXIT
+install -d -m 0755 "$(dirname "${target}")"
+rm -rf -- "${temporary}"
+install -d -m 0755 "${temporary}"
+tar -xzf - -C "${temporary}"
+touch "${temporary}/.complete"
+rm -rf -- "${target}"
+mv "${temporary}" "${target}"
+`, shellQuote(target))
+	command := "bash -c " + shellQuote(inputScript)
+	var stageErr error
+	if c.local {
+		cmd := dante_exec.Command("bash", "-c", inputScript)
+		cmd.Stdin = bytes.NewReader(archive)
+		stageErr = cmd.Run()
+	} else {
+		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
+	}
+	if stageErr != nil {
+		err := stageErr
+		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
+	}
+	return target, nil
 }
-[ -r "${NICO_LOCAL_NESTED_FIRMWARE}" ] || {
-  echo "PRECONDITION FAILED: ${NICO_LOCAL_NESTED_FIRMWARE} is missing; run install-vmaas-host-qemu (it installs the edk2 build that boots at EL2) before deploy-nico-vms" >&2
-  exit 1
-}
-daemon_pid="$(pgrep -f "^${VM_BIN} daemon$" | head -1 || true)"
-[ -n "${daemon_pid}" ] || { echo "PRECONDITION FAILED: the vm daemon for ${VM_BIN} is not running; run install-nico-vm-prereqs" >&2; exit 1; }
-override="$(tr '\0' '\n' <"/proc/${daemon_pid}/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)"
-[ -n "${override}" ] && [ -x "${override}" ] || {
-  echo "PRECONDITION FAILED: the running vm daemon has no VM_QEMU_SYSTEM_AARCH64 override (nested guests need QEMU 10.1+); run install-vmaas-host-qemu after install-nico-vm-prereqs so the daemon is restarted with it" >&2
-  exit 1
-}
-"${override}" -machine virt,help 2>/dev/null | grep -qE '^[[:space:]]*virtualization=' || {
-  echo "PRECONDITION FAILED: ${override} has no virtualization machine option" >&2; exit 1; }
-echo "nested virtualization preflight: kvm-arm.mode=nested, firmware ${NICO_LOCAL_NESTED_FIRMWARE}, daemon QEMU ${override}"
-`

@@ -86,15 +86,6 @@ Unsupported scout actions fail explicitly. `GetForgeMachineSnapshot` and
 `GetForgeNetworkSegments` expose read-only lifecycle/network evidence; all these
 client operations support explicit dry-run.
 
-The `deploy-nico-vms` stage uses the same in-memory identity and reflected Forge contract
-to call `DiscoverMachine(create_machine=true)` for exactly the leading
-`force_inject` population. Dante supplies each DPU's real DHCP-created
-Machine-interface ID and deterministic BlueField hardware identity, discards
-the unused certificate in the discovery response, and lets the stock DPU agent
-repeat discovery to obtain its own certificate. This direct path does not invoke
-the NICo CLI, Site Explorer, Redfish, or Scout. Dry-run records the intended
-Machine creations without opening a tunnel or issuing persistent credentials.
-
 The Machine-flow session adds typed, one-operation calls for Sites, Expected
 Machines, Machines, power actions, on-demand Machine validations, Tasks, and
 Task Runs. GET failures identify retryable observation errors for task-owned

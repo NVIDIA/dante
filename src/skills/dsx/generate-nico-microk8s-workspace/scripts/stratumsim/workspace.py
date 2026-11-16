@@ -8,13 +8,14 @@ import hashlib
 from pathlib import Path
 
 from generate_workspace import (
-    WORKFLOW_FILES as LEGACY_FILES, ALL_VM_LIFECYCLE_STAGES,
+    WORKFLOW_FILES as LEGACY_FILES,
     apply_minimum_disk_gb, render_workflow, resolve_git_sha, resolve_ssh_key_path,
     set_scalar, DEFAULT_IMAGE_REPOSITORY, DEFAULT_CHART_REPOSITORY,
 )
 
 WORKFLOW_FILES = ("dante-deploy-nico-stratumsim.yaml", "dante-destroy-nico-stratumsim.yaml")
-FORBIDDEN = (*ALL_VM_LIFECYCLE_STAGES, "nico-add-machine-a-tron-instance",
+FORBIDDEN = ("install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow",
+             "deregister-nico-machines", "destroy-nico-vms", "uninstall-nico-vm-prereqs", "nico-add-machine-a-tron-instance",
              "destroy-nico-machine-a-tron", "populate-mock-aifactory-data",
              "destroy-mock-aifactory-data", "nico/machine-a-tron", "nico-mat")
 
@@ -36,8 +37,6 @@ def validate(text, deploy):
 
 
 def generate_stratumsim_workspace(args):
-    if args.no_vm_lifecycle:
-        raise ValueError("--stratumsim-only is separate from --no-vm-lifecycle; do not combine them")
     output = args.output.expanduser().resolve()
     if any((output / name).exists() for name in LEGACY_FILES):
         raise ValueError("refusing a mixed legacy/StratumSIM workspace; select a new output directory")

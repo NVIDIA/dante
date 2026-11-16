@@ -33,7 +33,8 @@ const (
 	// the /opt/qemu build instead of the first qemu-system-aarch64 on PATH.
 	HostQEMUEnvironmentVariable = "VM_QEMU_SYSTEM_AARCH64"
 	// HostQEMUDropInName sorts after install-nico-vm-prereqs' 50- affinity
-	// drop-in; uninstall-nico-vm-prereqs removes it when it carries
+	// and 55- native QEMU drop-ins, so its aarch64 QEMU wins over the 55-
+	// one; uninstall-nico-vm-prereqs removes it when it carries
 	// hostQEMUDropInMarker.
 	HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"
 	hostQEMUDropInMarker = "# Managed by DANTE install-vmaas-host-qemu."
@@ -76,7 +77,7 @@ type HostQEMURequest struct {
 	// result). When set, the daemon is restarted so the drop-in takes effect,
 	// but only while no guest is running: a fresh bring-up gets a zero-touch
 	// hand-off to deploy-nico-vms, while a populated lab keeps its guests and
-	// leaves the restart to recreate-nico-hosts / install-nico-vm-prereqs.
+	// leaves the restart to install-nico-vm-prereqs.
 	VMBinary       string
 	StateDirectory string
 }
@@ -299,7 +300,7 @@ echo "DANTE_QEMU_DROPIN_PATH=${dropin}"
 # Apply the override to the running daemon when that is free of side effects:
 # a fresh bring-up (no guest yet) restarts the daemon here, so deploy-nico-vms
 # can start nested hosts on /opt/qemu without a manual step. With guests
-# running the restart is left to install-nico-vm-prereqs / recreate-nico-hosts.
+# running the restart is left to install-nico-vm-prereqs.
 restarted=false
 if [ -n "${DANTE_VM_BIN:-}" ] && [ -x "${DANTE_VM_BIN}" ] && systemctl --user is-active --quiet vm-daemon.service; then
   running="$("${DANTE_VM_BIN}" --state-dir "${DANTE_VM_STATE_DIR}" ps 2>/dev/null | awk 'NR > 1 && $0 ~ / Up / { n++ } END { print n+0 }')"
@@ -321,7 +322,7 @@ if [ -n "${DANTE_VM_BIN:-}" ] && [ -x "${DANTE_VM_BIN}" ] && systemctl --user is
     echo "vm daemon restarted (no guests were running); ${DANTE_QEMU_ENV_VAR} is live"
     restarted=true
   else
-    echo "note: ${running} guest(s) running; the vm daemon keeps the current QEMU until it is restarted (install-nico-vm-prereqs or recreate-nico-hosts)"
+    echo "note: ${running} guest(s) running; the vm daemon keeps the current QEMU until it is restarted (install-nico-vm-prereqs)"
   fi
 fi
 echo "DANTE_QEMU_DAEMON_RESTARTED=${restarted}"

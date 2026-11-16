@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# NICo supplies DPU discovery through Redfish. The VM completion phase prepares
+# nico-vm-oob before enrollment; operator installation need not start any VMs.
+apiVersion: operator.dpu.nvidia.com/v1alpha1
+kind: DPFOperatorConfig
+metadata:
+  name: dpfoperatorconfig
+  namespace: dpf-operator-system
+spec:
+  dpuDetector:
+    disable: true
+  provisioningController:
+    osInstallTimeout: 60m
+    installInterface:
+      installViaRedfish:
+        skipDPUNodeDiscovery: true
+  overrides:
+    kubernetesAPIServerVIP: "@CONTROL_PLANE_IP@"
+    kubernetesAPIServerPort: 16443
+    argoCDNamespace: dpf-operator-system
+  kamajiClusterManager:
+    disable: false
+  networking:
+    highSpeedMTU: 9000
+---
+apiVersion: provisioning.dpu.nvidia.com/v1alpha1
+kind: DPUCluster
+metadata:
+  name: carbide-dpf-cluster
+  namespace: dpf-operator-system
+spec:
+  type: kamaji
+  maxNodes: 1000
+  clusterEndpoint:
+    keepalived:
+      interface: nico-vm-oob
+      vip: 192.168.50.232
+      virtualRouterID: 126
+      nodeSelector:
+        kubernetes.io/hostname: "@TARGET_NODE_NAME@"
