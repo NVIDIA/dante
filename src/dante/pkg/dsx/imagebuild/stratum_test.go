@@ -13,24 +13,24 @@ import (
 
 func TestValidateStratumOptions(t *testing.T) {
 	validRevision := strings.Repeat("a", 40)
-	for _, repo := range []string{"/tmp/repo", "-x", "ext::command", "https://token@gitlab.example.com/repo", "ssh://git:password@gitlab.example.com/repo"} {
+	for _, repo := range []string{"/tmp/repo", "-x", "ext::command", "https://token@git.example.com/repo", "ssh://git:password@git.example.com/repo"} {
 		if _, err := validateStratum(StratumOptions{Repository: repo, Revision: validRevision}); err == nil {
 			t.Fatalf("accepted %q", repo)
 		}
 	}
 	for _, revision := range []string{"", "main", strings.Repeat("a", 39), strings.Repeat("g", 40), strings.Repeat("A", 40)} {
-		if _, err := validateStratum(StratumOptions{Repository: "git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git", Revision: revision}); err == nil {
+		if _, err := validateStratum(StratumOptions{Repository: "git@git.example.com:team/stratum.git", Revision: revision}); err == nil {
 			t.Fatalf("accepted revision %q", revision)
 		}
 	}
-	options, err := validateStratum(StratumOptions{Repository: "git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git", Revision: validRevision})
+	options, err := validateStratum(StratumOptions{Repository: "git@git.example.com:team/stratum.git", Revision: validRevision})
 	if err != nil {
 		t.Fatalf("rejected valid options: %v", err)
 	}
 	if options.Registry != DefaultRegistry {
 		t.Fatalf("expected default registry, got %q", options.Registry)
 	}
-	if _, err := validateStratum(StratumOptions{Repository: "git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git", Revision: validRevision, Registry: "host/ns';touch /tmp/x"}); err == nil {
+	if _, err := validateStratum(StratumOptions{Repository: "git@git.example.com:team/stratum.git", Revision: validRevision, Registry: "host/ns';touch /tmp/x"}); err == nil {
 		t.Fatal("accepted unsafe registry")
 	}
 }
@@ -46,7 +46,7 @@ func TestBuildStratumSimWrongArchitectureStopsBeforeTransfer(t *testing.T) {
 	}
 	target := &fakeTarget{events: &events}
 	_, err := buildStratumSim(target, runner, buildtypes.StratumOptions{
-		Repository: "git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git",
+		Repository: "git@git.example.com:team/stratum.git",
 		Revision:   strings.Repeat("a", 40),
 	})
 	if err == nil || !strings.Contains(err.Error(), "expected linux/arm64") {
@@ -71,7 +71,7 @@ func TestBuildStratumSimDryRunDoesNotExecute(t *testing.T) {
 	dante_exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
 	image, err := buildStratumSim(target, runner, buildtypes.StratumOptions{
-		Repository: "git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git",
+		Repository: "git@git.example.com:team/stratum.git",
 		Revision:   strings.Repeat("a", 40),
 	})
 	if err != nil {

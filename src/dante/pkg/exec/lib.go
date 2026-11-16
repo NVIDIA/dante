@@ -61,7 +61,7 @@ type Cmd struct {
 	cmd        *exec.Cmd // underlying os/exec.Cmd for Start/Wait operations
 	startNoop  bool
 
-	// TODO acwrenn
+	// TODO
 	// We can add more fields to match the interface exported by os/exec if we need them
 	// But we should keep the interface as simple as possible until then
 	Path string

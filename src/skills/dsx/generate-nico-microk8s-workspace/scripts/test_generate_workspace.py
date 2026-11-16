@@ -138,7 +138,7 @@ class FullStackTemplateTest(unittest.TestCase):
             self.assertEqual(config["tasks"][name]["run_when"], "healthy")
 
     def test_full_stack_seeds_registry_credentials_before_waiting_for_pods(self) -> None:
-        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+        for filename in (FULL_STACK_TEMPLATE, "dante-example-full-stack.yaml"):
             with self.subTest(filename=filename):
                 config = yaml.safe_load(template(filename))
                 steps = step_names(config["workflows"]["deploy-nico-full-stack"])
@@ -165,7 +165,7 @@ class FullStackTemplateTest(unittest.TestCase):
             self.assertLess(steps.index(prerequisite), steps.index(consumer))
 
     def test_full_stack_bootstraps_crds_and_vault_passwords_before_consumers(self) -> None:
-        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+        for filename in (FULL_STACK_TEMPLATE, "dante-example-full-stack.yaml"):
             with self.subTest(filename=filename):
                 self.assert_full_stack_bootstrap_order(yaml.safe_load(template(filename)))
 
@@ -192,7 +192,7 @@ class FullStackTemplateTest(unittest.TestCase):
                 self.assertLess(steps.index(prerequisite), steps.index(consumer))
 
     def test_full_stack_bootstraps_workers_and_vm_services_before_consumers(self) -> None:
-        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+        for filename in (FULL_STACK_TEMPLATE, "dante-example-full-stack.yaml"):
             with self.subTest(filename=filename):
                 self.assert_vmaas_fresh_bootstrap_order(yaml.safe_load(template(filename)))
 

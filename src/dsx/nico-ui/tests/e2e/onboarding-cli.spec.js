@@ -16,7 +16,7 @@ test('every step has a terminal action and viewing it never mutates the API',asy
 });
 test('completed steps default to verification; create inputs update the copied command',async({page,nicoApi})=>{
  const d=await open(page,nicoApi,'instance-type');await expect(d.locator('[data-cli-mode]')).toHaveValue('verify');await expect(d.locator('pre')).toContainText("'get'");
- await d.locator('[data-cli-mode]').selectOption('create');await expect(d.locator('[name=siteId]')).toHaveValue('site-a');await d.locator('[name=name]').fill("Kyle's $(touch /tmp/do-not-run)");
+ await d.locator('[data-cli-mode]').selectOption('create');await expect(d.locator('[name=siteId]')).toHaveValue('site-a');await d.locator('[name=name]').fill("the operator's $(touch /tmp/do-not-run)");
  await expect(d.locator('pre')).toContainText('touch /tmp/do-not-run');await expect(d.locator('pre')).toContainText('--data-file');
  const download=page.waitForEvent('download');await d.getByRole('button',{name:'Download script',exact:true}).click();expect((await download).suggestedFilename()).toBe('instance-type.sh');
  await d.getByRole('button',{name:'Copy command',exact:true}).click();await expect(d.locator('.cli-status')).toContainText(/Copied|Clipboard/);

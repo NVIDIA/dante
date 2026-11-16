@@ -458,7 +458,7 @@ no new ownership attribution is asserted here.
 
 The GPL license text is distributed in `LICENSES/GPL-2.0-or-later.txt`, copied
 from QEMU v10.2.4 `COPYING`:
-https://gitlab.com/qemu-project/qemu/-/blob/v10.2.4/COPYING
+https://github.com/qemu/qemu/blob/v10.2.4/COPYING
 
 The native builder targets QEMU 10.2.4. These files are not relicensed under
 DANTE's Apache-2.0 license. The remaining vmctl import retains its existing

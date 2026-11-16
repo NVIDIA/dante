@@ -39,7 +39,7 @@ type client struct {
 }
 
 func NewClient(conf types.Config) Client {
-	// TODO acwrenn
+	// TODO
 	// We don't use this client for anything really
 	// Calling this function just makes sure all the env vars
 	// and credential files are all setup properly

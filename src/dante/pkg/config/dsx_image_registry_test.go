@@ -77,7 +77,7 @@ func TestDSXRegistryCredentialUsesNGCConfigWithoutSerializingRuntimeCopy(t *test
 
 func TestDSXImageExamplesDeclareSharedRepository(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx")
-	for _, filename := range []string{"dante-nico-microk8s.yaml", "dante-acwrenn-full-stack.yaml", "dante-rms-tests.yaml", "images/dante.yaml"} {
+	for _, filename := range []string{"dante-nico-microk8s.yaml", "dante-example-full-stack.yaml", "dante-rms-tests.yaml", "images/dante.yaml"} {
 		conf, err := LoadWorkflowConfig(filepath.Join(root, filename))
 		assert.NilError(t, err, filename)
 		assert.Equal(t, conf.Global.ImageRegistry.Repository, "nvcr.io/0494871591892252/devtech-core", filename)

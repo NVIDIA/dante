@@ -67,9 +67,9 @@ ssh:
   ip_address: 127.0.0.1
   port: 22220
   user: vm
-  # Bind-mount /raid/dante-nico-acwrenn/state/ssh/identity to this path
+  # Bind-mount /raid/dante-nico-example/state/ssh/identity to this path
   # (read-only) in the dante Docker container when running on station.
-  ssh_key_path: "/keys/dante-nico-acwrenn-identity"
+  ssh_key_path: "/keys/dante-nico-example-identity"
   password: ""
 
 tasks:
@@ -135,7 +135,7 @@ tasks:
       registry: 127.0.0.1:5000/nico
       tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
       target: images
-      builder_name: dante-nico-acwrenn
+      builder_name: dante-nico-example
       registry_insecure: true
       include_machine_a_tron: true
       timeout_seconds: 28800
@@ -161,7 +161,7 @@ tasks:
       source_path: /home/vm/nico/infra-controller
       output_path: /home/vm/nico/infra-controller-dante-lab
       replace_existing: true
-      site_name: dante-nico-acwrenn-lab
+      site_name: dante-nico-example-lab
       rms:
         api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
         enforce_tls: false
@@ -223,7 +223,7 @@ tasks:
     deploy-nico-openapi:
       source_path: /home/vm/nico/infra-controller-dante-lab
       spec_path: rest-api/openapi/spec.yaml
-      container_name: dante-nico-openapi-acwrenn
+      container_name: dante-nico-openapi-example
       remote_host: 127.0.0.1
       remote_port: 8091
 
@@ -238,7 +238,7 @@ tasks:
     deploy-nico-site-agent:
       source_path: /home/vm/nico/infra-controller-dante-lab
       prepare_dependencies: true
-      site_name: dante-nico-acwrenn-lab
+      site_name: dante-nico-example-lab
       flow_enabled: true
       values:
         global.image.repository: 127.0.0.1:5000/nico
@@ -282,7 +282,7 @@ tasks:
         - name: flow
 
     analyze-nico-run:
-      title: NICo full-stack on dante-nico-acwrenn
+      title: NICo full-stack on dante-nico-example
       include_system_snapshot: true
       include_system_artifacts: true
       include_metrics: true
@@ -335,7 +335,7 @@ tasks:
           tag: 7e3296a19ec5
     build_image: true
     build:
-      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+      repository: https://github.com/NVIDIA/infrasim.git
       revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
       registry: 127.0.0.1:5000
     namespace: stratumsim
@@ -387,7 +387,7 @@ tasks:
   apply-csc-resources: {}
   seed-csc-db-credentials: {}
   deploy-launch-layer-csc:
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       platform: linux/arm64
@@ -401,7 +401,7 @@ tasks:
   apply-launch-layer-dh-resources: {}
   seed-launch-layer-dh-credentials: {}
   deploy-launch-layer-dh:
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       platform: linux/arm64
@@ -435,7 +435,7 @@ tasks:
   provision-vmaas-tenant-worker: {}
   install-vmaas-tenant-virtualization: {}
   enable-vmaas-dh-services:
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       platform: linux/arm64

@@ -118,7 +118,7 @@ global:
 
 tasks:
   deploy-launch-layer-dh:
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       platform: linux/arm64
@@ -131,12 +131,12 @@ tasks:
           repository: nvcr.io/0494871591892252/devtech-core
           path: mono-settings
           tag: v1.1.0-rc.11
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       pull_secret: devtech-core-registry
   enable-vmaas-dh-services:
-    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    gitlab_repo: https://github.com/dsx-ai-factory/nvicp.git
     image_build:
       git_ref: v1.1.0-rc.11
       pull_secret: devtech-core-registry
