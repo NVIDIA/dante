@@ -139,6 +139,7 @@ tasks:
       retry_duration: 15s
 
     build-nico-images:
+      source_revision: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       image_registry:
         # Other components retain their original image names and the build tag.
         images:

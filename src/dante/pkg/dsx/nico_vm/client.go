@@ -623,6 +623,32 @@ esac
 `, shellQuote(vmBinary), shellQuote(cpuRoot), shellQuote(sgBinary), shellQuote(launcherPath), shellQuote(launcherExecStart), shellQuote(vmBinary), shellQuote(sgBinary))
 }
 
+// Retry only vm setup's daemon activation failure: an exiting daemon can briefly
+// retain its lock while systemd restarts the user service.
+const setupVMDaemonRemoteScript = `
+for setup_attempt in {1..3}; do
+  if setup_output="$("${vm_binary}" setup 2>&1)"; then
+    break
+  else
+    setup_status=$?
+  fi
+  printf '%s\n' "${setup_output}" >&2
+  if [ "${setup_attempt}" -eq 3 ] ||
+      ! printf '%s\n' "${setup_output}" | grep -Fqx -- 'vm: vm daemon user service could not be activated' ||
+      ! printf '%s\n' "${setup_output}" | grep -Fqx -- '  stage: start the current user daemon executable'; then
+    exit "${setup_status}"
+  fi
+  printf 'VM daemon activation failed on attempt %s/3; retrying vm setup in 2 seconds\n' "${setup_attempt}" >&2
+  sleep 2
+done
+printf '%s\n' "${setup_output}"
+expected_linger="User lingering: enabled ($(id -un))"
+printf '%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
+  echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
+  exit 1
+}
+`
+
 func installVMDaemonRemoteScript(vmBinary string) string {
 	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
 	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeQEMUBinDirectory)
@@ -630,17 +656,7 @@ func installVMDaemonRemoteScript(vmBinary string) string {
 vm_binary=%s
 %s
 %s
-setup_output="$("${vm_binary}" setup 2>&1)" || {
-  status=$?
-  printf '%%s\n' "${setup_output}" >&2
-  exit "${status}"
-}
-printf '%%s\n' "${setup_output}"
-expected_linger="User lingering: enabled ($(id -un))"
-printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
-  echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
-  exit 1
-}
+%s
 # locate_vm_daemon_process sets daemon_pid to the vm daemon process below the
 # service MainPID, or fails Install.
 locate_vm_daemon_process() {
@@ -712,7 +728,7 @@ if [ -n "${dante_kvm_affinity}" ]; then
   }
 fi
 %s
-`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, verifyVMDaemonNativeQEMURemoteScript)
+`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, setupVMDaemonRemoteScript, verifyVMDaemonNativeQEMURemoteScript)
 }
 
 // verifyVMDaemonNativeQEMURemoteScript runs after vm setup restarts the daemon.
@@ -1104,6 +1120,9 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 	return nil
 }
 
+// Verify checks the attached VM lab after the caller has completed any direct
+// Forge Machine discovery required by the force-injected population.
+
 // hostPackagesRemoteScript installs the VM host's apt packages, vm's pinned
 // passt release, and packer. vm host setup runs later with --skip-deps, so this
 // script must supply every dependency vm doctor requires.
@@ -1257,104 +1276,6 @@ binfmt_interpreter="$(awk '$1 == "interpreter" { print $2 }' "${binfmt_handler}"
 }`
 }
 
-func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
-	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
-	if req.KubeconfigPath != "" {
-		req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
-		if err != nil {
-			return DestroyResult{}, err
-		}
-	}
-	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
-	if req.KubectlPath == "" {
-		req.KubectlPath = "/snap/microk8s/current/kubectl"
-	}
-	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory, req.RemoveVMDir))
-	if err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("prepare NICo managed-host VM destruction: %w", err)
-	}
-	if markerValue(preflightOutput, "DANTE_NICO_VM_NOT_INSTALLED") == "true" {
-		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-	}
-	assetDirectory, err := c.stageAssets(workingDirectory)
-	if err != nil {
-		return DestroyResult{}, err
-	}
-	env := map[string]string{
-		"VM_BIN":               path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":         path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":          req.KubectlPath,
-		"KUBECONFIG":           req.KubeconfigPath,
-		"NICO_VM_PHASE_DIR":    path.Join(workingDirectory, "state", "dante-phases"),
-		"NICO_VM_SNAPSHOT_DIR": path.Join(workingDirectory, "state", "dante-phases", "nico-attachment-snapshot"),
-		"SUDO_PASSWORD":        req.SudoPassword,
-	}
-	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory, req.RemoveVMDir)
-	if _, err := c.runWithEnv(destroyScript, env); err != nil {
-		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("destroy NICo managed-host VMs: %w", err)
-	}
-	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func prepareDestroyRemoteScript(workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-working_directory=%s
-remove_vm_dir=%t
-vm_binary="${working_directory}/bin/vm"
-state_directory="${working_directory}/state"
-if [ ! -x "${vm_binary}" ]; then
-  if [ -e "${state_directory}/state.db" ] || [ -d "${state_directory}/machines" ]; then
-    echo "workspace-local vm binary is missing while VM state remains: ${state_directory}" >&2
-    exit 1
-  fi
-  if [ "${remove_vm_dir}" = true ]; then
-    rm -rf -- "${working_directory}"
-  fi
-  printf 'DANTE_NICO_VM_NOT_INSTALLED=true\n'
-fi
-`, shellQuote(workingDirectory), removeVMDir)
-}
-
-func destroyRemoteScript(assetDirectory, workingDirectory string, removeVMDir bool) string {
-	return fmt.Sprintf(`
-asset_root=%s
-working_directory=%s
-remove_vm_dir=%t
-cleanup_failed=0
-if ! bash -euo pipefail -c %s; then
-  echo "warning: vm user daemon is not ready; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! "${asset_root}/examples/nico-local/down.sh"; then
-  echo "warning: NICo VM stack cleanup reported an error; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to uninstall the vm user daemon; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if ! bash -euo pipefail -c %s; then
-  echo "warning: failed to restore DANTE-owned user lingering; continuing task-owned cleanup" >&2
-  cleanup_failed=1
-fi
-if [ "${remove_vm_dir}" = true ]; then
-  if ! rm -rf -- "${working_directory}"; then
-    echo "warning: failed to remove the NICo VM working directory" >&2
-    cleanup_failed=1
-  fi
-fi
-exit "${cleanup_failed}"
-`, shellQuote(assetDirectory), shellQuote(workingDirectory), removeVMDir, shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
-}
-
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
 	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
 	if err != nil {
@@ -1440,44 +1361,6 @@ fi
 		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
 	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
-}
-
-func (c Client) stageAssets(workingDirectory string) (string, error) {
-	archive, digest, err := managedHostArchive()
-	if err != nil {
-		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
-	}
-	target := path.Join(workingDirectory, "assets", digest)
-	inputScript := fmt.Sprintf(`set -euo pipefail
-target=%s
-if [ -f "${target}/.complete" ]; then
-  cat >/dev/null
-  exit 0
-fi
-temporary="${target}.tmp.$$"
-trap 'rm -rf -- "${temporary}"' EXIT
-install -d -m 0755 "$(dirname "${target}")"
-rm -rf -- "${temporary}"
-install -d -m 0755 "${temporary}"
-tar -xzf - -C "${temporary}"
-touch "${temporary}/.complete"
-rm -rf -- "${target}"
-mv "${temporary}" "${target}"
-`, shellQuote(target))
-	command := "bash -c " + shellQuote(inputScript)
-	var stageErr error
-	if c.local {
-		cmd := dante_exec.Command("bash", "-c", inputScript)
-		cmd.Stdin = bytes.NewReader(archive)
-		stageErr = cmd.Run()
-	} else {
-		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
-	}
-	if stageErr != nil {
-		err := stageErr
-		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
-	}
-	return target, nil
 }
 
 func validateWorkingDirectory(value string) (string, error) {
@@ -1581,29 +1464,40 @@ func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
 }
 
-// nestedVirtualizationPreflightScript checks, before any guest is created,
-// the three station-side prerequisites nested_virtualization relies on. Each
-// failure names the step that provides it, so a fresh bring-up fails fast
-// with a fix instead of producing hosts that hang in firmware or in the
-// guest kernel.
-const nestedVirtualizationPreflightScript = `
-set -eu
-grep -qw 'kvm-arm.mode=nested' /proc/cmdline || {
-  echo "PRECONDITION FAILED: the host kernel was not booted with kvm-arm.mode=nested (see /proc/cmdline); add it to GRUB_CMDLINE_LINUX, update-grub and reboot before deploying nested-virtualization hosts" >&2
-  exit 1
+func (c Client) stageAssets(workingDirectory string) (string, error) {
+	archive, digest, err := DPFArchive()
+	if err != nil {
+		return "", fmt.Errorf("archive embedded NICo VM assets: %w", err)
+	}
+	target := path.Join(workingDirectory, "assets", digest)
+	inputScript := fmt.Sprintf(`set -euo pipefail
+target=%s
+if [ -f "${target}/.complete" ]; then
+  cat >/dev/null
+  exit 0
+fi
+temporary="${target}.tmp.$$"
+trap 'rm -rf -- "${temporary}"' EXIT
+install -d -m 0755 "$(dirname "${target}")"
+rm -rf -- "${temporary}"
+install -d -m 0755 "${temporary}"
+tar -xzf - -C "${temporary}"
+touch "${temporary}/.complete"
+rm -rf -- "${target}"
+mv "${temporary}" "${target}"
+`, shellQuote(target))
+	command := "bash -c " + shellQuote(inputScript)
+	var stageErr error
+	if c.local {
+		cmd := dante_exec.Command("bash", "-c", inputScript)
+		cmd.Stdin = bytes.NewReader(archive)
+		stageErr = cmd.Run()
+	} else {
+		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
+	}
+	if stageErr != nil {
+		err := stageErr
+		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
+	}
+	return target, nil
 }
-[ -r "${NICO_LOCAL_NESTED_FIRMWARE}" ] || {
-  echo "PRECONDITION FAILED: ${NICO_LOCAL_NESTED_FIRMWARE} is missing; run install-vmaas-host-qemu (it installs the edk2 build that boots at EL2) before deploy-nico-vms" >&2
-  exit 1
-}
-daemon_pid="$(pgrep -f "^${VM_BIN} daemon$" | head -1 || true)"
-[ -n "${daemon_pid}" ] || { echo "PRECONDITION FAILED: the vm daemon for ${VM_BIN} is not running; run install-nico-vm-prereqs" >&2; exit 1; }
-override="$(tr '\0' '\n' <"/proc/${daemon_pid}/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)"
-[ -n "${override}" ] && [ -x "${override}" ] || {
-  echo "PRECONDITION FAILED: the running vm daemon has no VM_QEMU_SYSTEM_AARCH64 override (nested guests need QEMU 10.1+); run install-vmaas-host-qemu after install-nico-vm-prereqs so the daemon is restarted with it" >&2
-  exit 1
-}
-"${override}" -machine virt,help 2>/dev/null | grep -qE '^[[:space:]]*virtualization=' || {
-  echo "PRECONDITION FAILED: ${override} has no virtualization machine option" >&2; exit 1; }
-echo "nested virtualization preflight: kvm-arm.mode=nested, firmware ${NICO_LOCAL_NESTED_FIRMWARE}, daemon QEMU ${override}"
-`

@@ -30,7 +30,7 @@ case "$host_arch" in
   aarch64)
     image_arch=arm64
     include_x86_pxe=false
-    artifact_description='Source-built ARM64 Scout, iPXE, NICo host imager, and DPF DPU imager'
+    artifact_description='Source-built ARM64 Scout, iPXE, and NICo host imager'
     ;;
   *)
     echo "unsupported NICo local host architecture: $host_arch" >&2
@@ -52,7 +52,6 @@ for required in \
   "$asset_root/scout-pre.sh" \
   /usr/share/nico/forge-scout \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
-  "$asset_root/disk-imaging.sh" \
   "$asset_root/host-disk-imaging.sh" \
   "$asset_root/nico-local-tftpd" \
   /usr/local/libexec/nico-local-oci-append; do
@@ -101,24 +100,7 @@ if [[ -x "$asset_root/host-firmware-installer" ]]; then
   build_host_installer=true
 fi
 
-install -d -m 0755 \
-  "$work_dir/qcow-dpu-extra/opt/forge" \
-  "$work_dir/qcow-dpu-extra/etc/cloud/cloud.cfg.d" \
-  "$work_dir/qcow-dpu-extra/etc/systemd/network" \
-  "$work_dir/qcow-output" \
-  "$work_dir/scout-output" \
-  "$work_dir/scout-source/mkosi.profiles" \
-  "$mkosi_cache"
-install -m 0755 "$asset_root/disk-imaging.sh" \
-  "$work_dir/qcow-dpu-extra/opt/forge/disk_imaging.sh"
-if [[ -x "$asset_root/firmware-installer" ]]; then
-  install -m 0755 "$asset_root/firmware-installer" \
-    "$work_dir/qcow-dpu-extra/opt/forge/nico-local-dpf-firmware-installer"
-fi
-install -m 0644 "$asset_root/dhcp.network" \
-  "$work_dir/qcow-dpu-extra/etc/systemd/network/dhcp.network"
-printf '%s\n' 'network: {config: disabled}' \
-  >"$work_dir/qcow-dpu-extra/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg"
+install -d -m 0755 "$work_dir/scout-output" "$work_dir/scout-source/mkosi.profiles" "$mkosi_cache"
 if [[ "$build_host_installer" == true ]]; then
   install -d -m 0755 \
     "$work_dir/qcow-host-extra/opt/forge" \
@@ -220,28 +202,6 @@ docker run --rm --privileged \
   -ec '
     # The builder image already contains mkosi dependencies. A default tools
     # tree also requests x86-only grub-pc-bin, which Ubuntu arm64 cannot install.
-    if [ -x /work/qcow-dpu-extra/opt/forge/nico-local-dpf-firmware-installer ]; then
-      # The raw-BFB installer needs no QCOW tools. Omit them from the copied
-      # package configuration, leaving the upstream host profile unchanged.
-      mkdir -p /work/dpu-source/mkosi.profiles
-      cp /source/pxe/mkosi.conf /work/dpu-source/
-      cp -a /source/pxe/mkosi.profiles/qcow-imager-aarch64 /work/dpu-source/mkosi.profiles/
-      sed -i "/^[[:space:]]*qemu-utils[[:space:]]*$/d" \
-        /work/dpu-source/mkosi.profiles/qcow-imager-aarch64/mkosi.conf
-      set -- --directory=/work/dpu-source
-    else
-      set -- --package=qemu-block-extra
-    fi
-    /vendor/pxe/mkosi/bin/mkosi \
-      --tools-tree= \
-      --profile qcow-imager-aarch64 \
-      --output-dir=/work/qcow-output \
-      --package-cache-directory=/cache \
-      --package=cloud-init \
-      --package=parted \
-      "$@" \
-      --extra-tree=/work/qcow-dpu-extra \
-      build
     if [ -x /work/qcow-host-extra/opt/forge/nico-local-host-firmware-installer ]; then
       /vendor/pxe/mkosi/bin/mkosi \
         --tools-tree= \
@@ -305,23 +265,7 @@ install -m 0755 "$asset_root/nico-local-tftpd" \
 if [[ "$build_host_installer" == true ]]; then
   install -m 0644 "$work_dir/host-qcow-output/qcow-imager.efi" \
     "$context_dir/aarch64/qcow-imager.efi"
-  install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
-    "$context_dir/aarch64/dpu-qcow-imager.efi"
-  # Build the reusable media template here, alongside the static ARM UKI.
-  # Request stamping is separate; normal NICo PXE never selects this medium.
-  /usr/local/libexec/nico-local-installer-media template \
-    "$work_dir/qcow-output/qcow-imager.efi" \
-    "$work_dir/dpu-installer-template.img"
-  install -m 0644 "$work_dir/dpu-installer-template.img" \
-    "$asset_root/dpu-installer-template.img"
-  if cmp -s "$context_dir/aarch64/qcow-imager.efi" \
-    "$context_dir/aarch64/dpu-qcow-imager.efi"; then
-    echo 'ARM64 host and DPU qcow imagers unexpectedly match' >&2
-    exit 1
-  fi
-else
-  install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
-    "$context_dir/aarch64/qcow-imager.efi"
+
 fi
 install -m 0644 "$work_dir/ipxe/upstream/src/bin-arm64-efi/snponly.efi" \
   "$context_dir/aarch64/ipxe.efi"

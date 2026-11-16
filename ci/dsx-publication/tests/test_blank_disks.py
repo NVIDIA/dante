@@ -26,10 +26,10 @@ def archive(path, metadata):
 
 
 class BlankDiskTests(unittest.TestCase):
-    def test_recipe_catalog_covers_sparse_legacy_and_dpf_targets(self):
+    def test_recipe_catalog_contains_dpf_host_disk(self):
         entries = blank.catalog(Path("/source"), Path("/prepared"))
-        self.assertEqual(len(entries), 5)
-        self.assertEqual({entry[2]["nico_host_arch"] for entry in entries if entry[2]}, {"x86_64", "aarch64"})
+        self.assertEqual(len(entries), 1)
+        self.assertEqual({entry[2]["nico_host_arch"] for entry in entries if entry[2]}, {"aarch64"})
 
     def test_rejects_disk_export_without_build_identity(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -64,9 +64,9 @@ class BlankDiskTests(unittest.TestCase):
             with mock.patch.object(blank.subprocess, "run", side_effect=run) as runner:
                 blank.build(source, work)
             report = json.loads((work / "reports/blank-disks.json").read_text())
-            self.assertEqual(len(report), 5)
+            self.assertEqual(len(report), 1)
             self.assertTrue(all(image["guest_boot_required"] is False for image in report))
-            self.assertEqual(runner.call_count, 10)
+            self.assertEqual(runner.call_count, 2)
             self.assertFalse(list((work / "blank-disks").glob("*.tar")))
 
     def test_refuses_recipe_that_has_changed_into_vm_provisioning(self):

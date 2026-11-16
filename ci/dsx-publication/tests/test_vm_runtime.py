@@ -74,29 +74,8 @@ def fixture(root, architecture="arm64"):
 
 
 class RuntimePublicationTest(unittest.TestCase):
-    def test_amd_profile_keeps_arm_dpu_disks_and_cni_with_native_host_outputs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            report, config, local, directory, cache = fixture(Path(directory).resolve(), "amd64")
-            sources = M.payload_sources(directory, cache)
-            M.verify_payload_architecture(sources, "amd64")
-            with self.assertRaisesRegex(ValueError, "wrong host or DPU architecture"):
-                M.verify_payload_architecture(sources, "arm64")
-            images = M.vm_inventory(report, config, REPO, TAG)
-            self.assertEqual({entry["name"]: entry["architecture"] for entry in images},
-                             {name: "arm64" if name in ("dpu-os", "dpu-target") else "amd64"
-                              for name in M.vm_image_names("amd64")})
-            self.assertTrue(all(":v2-amd64-" in entry["reference"] for entry in images))
-            entries = M.cache_inventory(local, images, REPO, TAG)
-            self.assertEqual({entry["architecture"] for entry in entries}, {"arm64", "amd64"})
-            runtime, _ = M.runtime_inventory(report["runtime"]["cache_images"], REPO, TAG, "amd64")
-            self.assertEqual({entry["key"]: entry["platform"] for entry in runtime},
-                             {key: "linux/arm64" if key == "nico-dpf-ovs-cni" else "linux/amd64"
-                              for key in M.RUNTIME_INPUTS})
-            report["vm_images"][0]["architecture"] = "arm64"
-            with self.assertRaises(ValueError):
-                M.vm_inventory(report, config, REPO, TAG)
 
-    def test_all_six_images_require_exact_bundle_and_build_identity(self):
+    def test_all_five_images_require_exact_bundle_and_build_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             report, config, _, _, _ = fixture(Path(directory).resolve())
             images = M.vm_inventory(report, config, REPO, TAG)
@@ -131,7 +110,7 @@ class RuntimePublicationTest(unittest.TestCase):
             report, config, local, _, _ = fixture(Path(directory).resolve())
             images = M.vm_inventory(report, config, REPO, TAG)
             entries = M.cache_inventory(local, images, REPO, TAG)
-            self.assertEqual(7, len(entries))
+            self.assertEqual(6, len(entries))
             self.assertIn("ubuntu26.04-native", {entry["name"] for entry in entries})
             with self.assertRaises(ValueError):
                 M.cache_inventory(local[1:], images, REPO, TAG)
@@ -293,10 +272,10 @@ class RuntimePublicationTest(unittest.TestCase):
             with patch.object(M, "Registry", FakeRegistry), patch.object(M, "inspect_vm", side_effect=lambda binary, state, ref: metadata[ref]), patch.object(M.subprocess, "run", side_effect=command):
                 result = M.publish(root, REPO, TAG, root / "auth.json")
             self.assertTrue(result["complete"])
-            self.assertEqual(6, len(result["vm_images"]))
-            self.assertEqual(7, len(result["vm_image_cache"]))
+            self.assertEqual(5, len(result["vm_images"]))
+            self.assertEqual(6, len(result["vm_image_cache"]))
             self.assertEqual(4, len(result["vm_runtime"]))
-            self.assertEqual(14, len(aliases))  # seven disks, six runtime aliases and the canonical payload
+            self.assertEqual(13, len(aliases))  # six disks, six runtime aliases and the canonical payload
             self.assertNotIn(str(root), json.dumps(result))
             self.assertTrue((root / "reports/vm-images.json").is_file())
             spec = importlib.util.spec_from_file_location("bundle_runtime_test", Path(__file__).resolve().parents[1] / "bundle.py")

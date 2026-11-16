@@ -1,0 +1,473 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Existing single-node MicroK8s, a dedicated NICo site, and a prepared NICo checkout.
+# Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
+# Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
+# Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
+# ARM64 modeled-DPF host: build services, VM disks and runtime before DPF preparation.
+# On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
+# Replace the host, username, paths, and immutable image tag before running.
+# The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
+# registry, source checkouts, images, and the installed VM runtime.
+
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    images:
+      nico-vm-bmc-mock:
+        tag: 25655bd50523
+  environment: microk8s
+  exec_mode: "standard"
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+k8s:
+  kubeconfig_path: "/home/dante-ci/.kube/config"
+ssh:
+  ip_address: "nico-host.invalid"
+  user: ''
+  ssh_key_path: ""
+  password: ''
+tasks:
+  # Existing MicroK8s and DPF prerequisite controllers are required.
+  deploy-dpf:
+    local: false
+    kubeconfig_path: /home/dante-ci/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+    timeout_seconds: 900
+    chart_registry:
+      enabled: false
+    releases:
+      - name: dpf-operator
+        namespace: dpf-operator-system
+        chart: https://helm.ngc.nvidia.com/nvidia/doca/charts/dpf-operator-v26.4.0.tgz
+        version: v26.4.0
+        values_files: [/home/dante-ci/nico/dpf/operator-values.yaml]
+    service_credentials:
+      - name: hbn-user-password
+        namespace: dpf-operator-system
+        key: password
+    manifests: [/home/dante-ci/nico/dpf/cluster.yaml]
+  # deploy-nico runs its stages in a fixed internal order. With dpf_lifecycle
+  # enabled, VM prerequisites, image builds and runtime builds run before
+  # prepare-nico-dpf and deploy-nico-prerequisites. The generator enables
+  # checkout-nico-source for --repository and --revision; validate-nico-registry
+  # and validate-nico are skipped.
+  deploy-nico:
+    max_retries: 1
+    min_successes: 1
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: true
+    simulator_site_lifecycle:
+      enabled: false
+    vm_lifecycle: true
+    hardware_validation: false
+    checkout-nico-source:
+      repository: https://github.com/NVIDIA/infra-controller.git
+      revision: main
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      update: true
+      include_submodules: true
+    validate-nico-registry:
+      skip: true
+    validate-nico:
+      skip: true
+    validate-nico-build-host:
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      minimum_disk_gb: 300
+    deploy-nico-registry:
+      name: nico-registry
+      image: registry:2
+      address: nico-host.invalid
+      port: 5000
+      data_volume: nico-registry-data
+    build-nico-images:
+      source_revision: 0000000000000000000000000000000000000000
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: 0000000000000000000000000000000000000000
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      registry: nico-host.invalid:5000/nico
+      tag: 0000000000000000000000000000000000000000
+      target: images
+      builder_name: dante-nico-nico-host.invalid
+      registry_insecure: true
+      include_machine_a_tron: false
+      timeout_seconds: 28800
+      dpf:
+        enabled: true
+        chart_version: 0.1.0
+        build_version: v0.0.0-dante
+    deploy-nico-microk8s:
+      install_if_missing: false
+      channel: 1.32/stable
+      restart_existing: false
+      bridge_netfilter: true
+      proxy_mode: iptables
+      enable_dns: true
+      enable_hostpath_storage: true
+      ensure_schedulable: true
+      kubeconfig_path: "/home/dante-ci/.kube/config"
+      insecure_registries:
+        - nico-host.invalid:5000
+      wait_timeout_seconds: 1800
+    export-nico-kubeconfig:
+      output_path: kubeconfig/nico-microk8s.yaml
+    prepare-nico-lab-config:
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      output_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      replace_existing: true
+      site_name: dsx-nico-lab
+      metallb_internal_range: 192.168.176.200-192.168.176.220
+      metallb_external_range: 192.168.176.221-192.168.176.230
+      lab_admin_cidr: 192.168.49.0/24
+      lab_oob_cidr: 192.168.50.0/24
+      schedulable_nodes: 1
+      postgres_replicas: 1
+      vault_replicas: 1
+      dpf:
+        enabled: true
+      rms:
+        api_url: "http://rms-api-server.rack-manager.svc.cluster.local:8801"
+        enforce_tls: false
+    configure-nico:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    install-nico-vm-prereqs:
+      working_directory: /home/dante-ci/nico/vm
+      runtime_user_id: 0
+    build-nico-vm-images:
+      enabled: true
+      local: false
+      architecture: arm64
+      working_directory: /home/dante-ci/nico/vm
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      vm_binary_path: /home/dante-ci/nico/vm/bin/vm
+      scout_binary_path: /home/dante-ci/nico/infra-controller-fork/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout
+      registry: nico-host.invalid:5000/nico
+      image_tag: 0000000000000000000000000000000000000000
+      build_support_images: true
+      artifact_cache: true
+      rebuild: false
+    build-nico-vm-runtime:
+      enabled: true
+      local: false
+      working_directory: /home/dante-ci/nico/vm
+      artifact_cache: true
+    prepare-nico-dpf:
+      dpf:
+        enabled: true
+        registry: nico-host.invalid:5000/nico
+        image_tag: 0000000000000000000000000000000000000000
+        chart_version: 0.1.0
+        pod_cidr: 10.1.0.0/16
+      working_directory: /home/dante-ci/nico/vm
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      kubeconfig_path: /home/dante-ci/.kube/config
+    deploy-nico-prerequisites:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      manage: true
+      environment:
+        NICO_SKIP_DPF: "true"
+        NICO_SKIP_RMS: "true"
+        VAULT_STATUS_RETRIES: '120'
+        VAULT_STATUS_SLEEP_SECONDS: '5'
+        VAULT_UNSEAL_ROUNDS: '10'
+        VAULT_INIT_STABILIZE_SECONDS: '30'
+      dpf:
+        enabled: true
+        dpu_interface: nico-vm-oob
+        dpu_cluster_vip: 192.168.50.232
+    deploy-nico-core:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      values:
+        global.image.repository: nico-host.invalid:5000/nico/nico
+        global.image.tag: 0000000000000000000000000000000000000000
+        unbound.enabled: false
+      timeout_seconds: 1800
+    deploy-nico-rest:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      bootstrap_dependencies: true
+      rest_service_namespace: nico-rest
+      rest_service_name: nico-rest-api
+      rest_service_port: 8388
+      temporal_service_namespace: temporal
+      temporal_service_name: temporal-web
+      temporal_service_port: 8080
+      keycloak_service_namespace: nico-rest
+      keycloak_service_name: keycloak
+      keycloak_service_port: 8082
+      values:
+        global.image.repository: nico-host.invalid:5000/nico
+        global.image.tag: 0000000000000000000000000000000000000000
+      timeout_seconds: 1800
+    deploy-nico-openapi:
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      spec_path: rest-api/openapi/spec.yaml
+      container_name: dante-nico-openapi-dsx-nico
+      remote_host: 127.0.0.1
+      remote_port: 8091
+    deploy-nico-flow:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      prepare_dependencies: true
+      values:
+        global.image.repository: nico-host.invalid:5000/nico
+        global.image.tag: 0000000000000000000000000000000000000000
+      timeout_seconds: 1800
+    deploy-nico-site-agent:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      prepare_dependencies: true
+      site_name: dsx-nico-lab
+      organization: test-org
+      flow_enabled: true
+      values:
+        global.image.repository: nico-host.invalid:5000/nico
+        global.image.tag: 0000000000000000000000000000000000000000
+      timeout_seconds: 1800
+    deploy-nico-vms:
+      working_directory: /home/dante-ci/nico/vm
+    exercise-nico-machine-flow:
+      working_directory: /home/dante-ci/nico/vm
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      site_name: dsx-nico-lab
+      register_only: false
+    diagnose-nico:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      namespaces:
+        - kube-system
+        - postgres
+        - local-path-storage
+        - metallb-system
+        - cert-manager
+        - vault
+        - external-secrets
+        - nico-system
+        - temporal
+        - nico-rest
+        - flow
+        - dpf-operator-system
+      tail_lines: 200
+      follow_seconds: 0
+      registry_name: nico-registry
+    analyze-nico-run:
+      title: NICo DPF on existing MicroK8s
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+  # With dpf_lifecycle enabled, destroy-nico removes the DPF modeled VM stack
+  # after destroy-nico-prerequisites. Cleanup retains MicroK8s, the registry,
+  # source checkouts, images, and the installed VM runtime.
+  destroy-nico:
+    run_when: "healthy"
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: true
+    vm_lifecycle: true
+    best_effort: false
+    deregister-nico-machines:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      site_name: dsx-nico-lab
+      deregister_all: true
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi-dsx-nico
+    destroy-nico-site-agent:
+      confirm: true
+      wait_timeout_seconds: 300
+    destroy-nico-flow:
+      confirm: true
+      wait_timeout_seconds: 300
+    destroy-nico-rest:
+      confirm: true
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      wait_timeout_seconds: 300
+    destroy-nico-core:
+      confirm: true
+      wait_timeout_seconds: 300
+    destroy-nico-prerequisites:
+      confirm: true
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    destroy-nico-vms:
+      working_directory: /home/dante-ci/nico/vm
+      kubeconfig_path: "/home/dante-ci/.kube/config"
+      kubectl_path: /snap/microk8s/current/kubectl
+      cleanup_expected_machines: false
+      remove_vm_dir: false
+    destroy-nico-lab:
+      skip: true
+    destroy-nico-microk8s:
+      skip: true
+    destroy-nico-registry:
+      skip: true
+    uninstall-nico-vm-prereqs:
+      skip: true
+    analyze-nico-run:
+      title: NICo DPF on existing MicroK8s
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+  prepare-rms-stratumsim-assets:
+    chart_archive: "rms-chart.tgz"
+    chart_path: "/home/dante-ci/nico/.dante-rms/rack-manager.tgz"
+    registry_config_file: "registry-config.json"
+    image_pull_secret: "dante-simulator-registry"
+    namespaces:
+      - "stratumsim"
+      - "rack-manager"
+    timeout_seconds: 300
+  deploy-stratum-sim:
+    build_image: true
+    build:
+      repository: "ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git"
+      revision: "7e3296a19ec584055b52c52e4f5ea60454ee4361"
+    image_registry:
+      images:
+        stratumsim:
+          "repository": "registry.invalid"
+          "path": "stratumsim"
+          "tag": "ci-v1"
+    namespace: stratumsim
+    name: stratumsim
+    image: "registry.invalid/stratumsim:ci-v1"
+    dataset_file: "equipment.yaml"
+    racks:
+      - "rack-a"
+    image_pull_secrets:
+      - "dante-simulator-registry"
+    timeout_seconds: 600
+  deploy-rms:
+    repository: "https://github.com/dsx-ai-factory/nv-rms.git"
+    revision: "5db9c6b3c3805a8549920111c097358d67b4c2c4"
+    source_path: "/home/dante-ci/nico/.dante-rms/source"
+    image_registry:
+      images:
+        rms:
+          "repository": "registry.invalid"
+          "path": "rms"
+          "tag": "ci-v1"
+    namespace: rack-manager
+    release: rack-manager
+    chart_path: "/home/dante-ci/nico/.dante-rms/rack-manager.tgz"
+    image_repository: ""
+    image_tag: ""
+    values_path: ""
+    values: {}
+    image_pull_secret: "dante-simulator-registry"
+    database_mode: memory
+    insecure: true
+    wait_timeout_seconds: 600
+  destroy-rms:
+    namespace: "rack-manager"
+    release: "rack-manager"
+    # Keep the caller check: destroy-nico applications must have stopped NICo.
+    clients_detached: false
+    skip_if_microk8s_absent: true
+    wait_timeout_seconds: 600
+    run_when: "healthy"
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+    skip_if_microk8s_absent: true
+    run_when: "healthy"
+workflows:
+  deploy-nico-rms-stratumsim:
+    - deploy-dpf
+    - deploy-nico
+    - prepare-rms-stratumsim-assets
+    - deploy-stratum-sim
+    - deploy-rms
+  destroy-nico-rms-stratumsim:
+    - name: destroy-nico
+      config:
+        phase: "applications"
+        best_effort: false
+        run_when: "healthy"
+    - destroy-rms
+    - destroy-stratum-sim
+    - name: destroy-nico
+      config:
+        phase: "infrastructure"
+        best_effort: false
+        run_when: "healthy"
+  deploy-and-destroy-nico-rms-stratumsim:
+    - deploy-dpf
+    - deploy-nico
+    - prepare-rms-stratumsim-assets
+    - deploy-stratum-sim
+    - deploy-rms
+    - name: destroy-nico
+      config:
+        phase: "applications"
+        best_effort: false
+        run_when: "healthy"
+    - destroy-rms
+    - destroy-stratum-sim
+    - name: destroy-nico
+      config:
+        phase: "infrastructure"
+        best_effort: false
+        run_when: "healthy"
+tofu:
+  iac_directory: "/opt/dante/iac"

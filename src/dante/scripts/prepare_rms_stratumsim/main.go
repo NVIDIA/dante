@@ -22,7 +22,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/assets"
@@ -124,7 +123,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	flags.StringVar(&opts.ExecMode, "exec-mode", "standard", "standard or dry-run")
 	flags.StringVar(&opts.IACDirectory, "iac-directory", "", "Absolute repository IAC directory")
 	flags.StringVar(&opts.Workflow, "workflow", "", "RMS/StratumSIM deploy or destroy workflow")
-	flags.BoolVar(&opts.SelfTarget, "self-target", false, "Use the NICo configuration with vm_lifecycle: false")
+	flags.BoolVar(&opts.SelfTarget, "self-target", false, "Run the NICo DPF lifecycle on the runner itself")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -340,7 +339,7 @@ func prepare(opts options, getenv func(string) string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := compose(document, addons, opts.SelfTarget); err != nil {
+	if err := compose(document, addons); err != nil {
 		return false, err
 	}
 	var dataset, chart []byte
@@ -523,7 +522,7 @@ func stringNode(value string) *yaml.Node {
 // are standalone and are added as separate workflow steps around the
 // orchestrators, in the same way the canonical configuration places the mock
 // AI-factory data tasks.
-func compose(document, addons *yaml.Node, selfTarget bool) error {
+func compose(document, addons *yaml.Node) error {
 	root := document.Content[0]
 	tasks, err := lookup(root, "tasks")
 	if err != nil || tasks.Kind != yaml.MappingNode {
@@ -534,13 +533,7 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 		if err != nil || task.Kind != yaml.MappingNode {
 			return fmt.Errorf("base config must define the %s task", name)
 		}
-		vm, err := lookup(task, "vm_lifecycle")
-		if err != nil || vm.Kind != yaml.ScalarNode {
-			return fmt.Errorf("base %s must set vm_lifecycle explicitly", name)
-		}
-		if vm.Value != strconv.FormatBool(!selfTarget) {
-			return errors.New("base config VM lifecycle does not match --self-target")
-		}
+
 	}
 	for _, name := range standaloneAddons {
 		if _, err := lookup(tasks, name); err == nil {

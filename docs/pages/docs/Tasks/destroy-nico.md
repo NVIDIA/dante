@@ -271,7 +271,6 @@ removed or `deregister-nico-machines` handled the records.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `dpf` | object | — | Optional modeled-DPU cleanup |
-| `dpf.enabled` | boolean | `true` | Destroy the DPF modeled VM stack and restore owned attachments after DPF prerequisites are removed |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM destruction |
 | `working_directory` | string | — | Absolute remote NICo VM working directory containing the workspace-local vm binary and state |
 | `remove_vm_dir` | boolean | `false` | If true, remove the NICo VM working directory and its cached images after teardown |

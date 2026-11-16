@@ -77,10 +77,9 @@ def build_fixture(root, architecture, modern=False):
 
 
 class HelperCatalogTests(unittest.TestCase):
-    common = {"firmware-media", "hardware-init", "firmware-installer", "host-firmware-installer",
-              "tenant-bgp", "bmc-proxy", "dhcp-relay", "registry-proxy", "installer-media"}
+    common = {"host-firmware-installer", "tenant-bgp", "bmc-proxy", "dhcp-relay", "registry-proxy"}
     legacy = {"flint", "host-link", "vf-link", "ovsdb-proxy", "platform-detect", "ovs-cni"}
-    shared = {"mlx5-control", "nico-hardware-shim", "nico-flint", "vm-bmc-virsh",
+    shared = {"mlx5-control", "vm-bmc-virsh",
               "nico-local-tftpd", "oci-append", "mlx5-backend"}
 
     def run_catalog(self, root, helpers):
@@ -133,8 +132,6 @@ build_vmctl_helpers "$2" "$3" aarch64-linux-gnu-gcc x86_64-linux-gnu-gcc
                 self.assertEqual({entry[1] for entry in entries}, self.common | self.shared)
                 self.assertEqual(len(entries), len(self.common | self.shared))
                 self.assertFalse(self.legacy.intersection(entry[1] for entry in entries))
-                flint = next(entry for entry in entries if entry[1] == "nico-flint")
-                self.assertEqual(flint[2], str(source / "library/dpu/shims/flint/cmd/nico-flint"))
             self.assertFalse((source / "examples/nico-local-dpf/src/flint").exists())
 
     def test_current_and_pinned_legacy_catalogs_build_each_available_helper_for_both_architectures(self):
@@ -158,9 +155,9 @@ build_vmctl_helpers "$2" "$3" aarch64-linux-gnu-gcc x86_64-linux-gnu-gcc
 
     def test_missing_required_helper_fails_before_any_partial_catalog_build(self):
         with tempfile.TemporaryDirectory() as directory:
-            result, records = self.run_catalog(Path(directory), self.common - {"firmware-media"})
+            result, records = self.run_catalog(Path(directory), self.common - {"host-firmware-installer"})
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Required vmctl helper source is missing: firmware-media", result.stderr)
+            self.assertIn("Required vmctl helper source is missing: host-firmware-installer", result.stderr)
             self.assertEqual(records, [])
 
     def test_additional_source_helper_is_included_without_a_catalog_edit(self):

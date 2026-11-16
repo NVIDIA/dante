@@ -49,10 +49,7 @@ start_unit registry-tls "$runtime/bin/registry-proxy" 192.168.49.250:32443 "http
   "$runtime/dpf-compatibility/registry.crt" "$runtime/dpf-compatibility/registry.key"
 start_unit registry-http "$runtime/bin/registry-proxy" 192.168.50.250:32000 "http://$DANTE_DPF_REGISTRY" - -
 for number in 1 2 3; do
-  start_unit "redfish-$number" /usr/bin/env \
-    "DANTE_DPF_MEDIA_DIRECTORY=$runtime/dpf-media" \
-    "DANTE_DPF_INSTALLER_TEMPLATE=$runtime/boot-artifacts/dpu-installer-template.img" \
-    "DANTE_DPF_STOCK_REDFISH=$([[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim ]] && echo true || echo false)" \
+  start_unit "redfish-$number" \
     "$runtime/bin/bmc-proxy" "$number" \
     "$runtime/dpf-compatibility/redfish.crt" "$runtime/dpf-compatibility/redfish.key"
 done

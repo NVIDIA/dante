@@ -22,11 +22,10 @@ func TestRMSTeardownStopsAfterCallerOrServiceFailure(t *testing.T) {
 		[]string{"destroy-nico/applications", "destroy-rms", "destroy-stratum-sim", "destroy-nico/infrastructure"})
 }
 
-// The control-plane-only graph still carries the mock AI factory demo data,
-// which must be removed before the NICo databases it lives in.
-func TestRMSTeardownWithMockDataStopsAfterCallerOrServiceFailure(t *testing.T) {
-	testRMSTeardownStopsAfterFailure(t, "../../../ci/dsx-nico-workspace/rms-stratumsim/no-vm-lifecycle/dante-nico-rms-stratumsim.yaml",
-		[]string{"destroy-mock-aifactory-data", "destroy-nico/applications", "destroy-rms", "destroy-stratum-sim", "destroy-nico/infrastructure"})
+// Self-target runs use the same DPF teardown order on the runner itself.
+func TestRMSTeardownSelfTargetStopsAfterCallerOrServiceFailure(t *testing.T) {
+	testRMSTeardownStopsAfterFailure(t, "../../../ci/dsx-nico-workspace/rms-stratumsim/self-target/dante-nico-rms-stratumsim.yaml",
+		[]string{"destroy-nico/applications", "destroy-rms", "destroy-stratum-sim", "destroy-nico/infrastructure"})
 }
 
 func testRMSTeardownStopsAfterFailure(t *testing.T, workspace string, order []string) {
@@ -52,7 +51,7 @@ func testRMSTeardownCase(t *testing.T, workspace string, order []string, failAt 
 		conf.Global = tasks.GlobalConfig{Environment: tasks.EnvironmentNoop, ExitOnSuggestion: &exitOnSuggestion}
 		failure := errors.New("synthetic cleanup failure")
 		var ran []string
-		for _, taskName := range []string{"destroy-mock-aifactory-data", "destroy-nico", "destroy-rms", "destroy-stratum-sim"} {
+		for _, taskName := range []string{"destroy-nico", "destroy-rms", "destroy-stratum-sim"} {
 			previous := initFuncNames[taskName]
 			t.Cleanup(func() { initFuncNames[taskName] = previous })
 			initFuncNames[taskName] = func(invocation tasks.WorkflowConfig) (tasks.Task, error) {

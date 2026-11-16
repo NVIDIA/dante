@@ -40,8 +40,8 @@ func TestMachineEnrollmentWaitsForSiteRegistration(t *testing.T) {
 	task := stage{conf: types.Config{SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1, DiscoveryTimeoutSeconds: 5, RegisterOnly: &registerOnly}}
 	api := &siteReadinessAPI{statuses: []string{"Pending", "Registered"}}
 	topology := nico_vm.DefaultManagedHostTopology()
-	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{}), api, &fakeMachineFlowVM{}, nil, topology,
-		func(context.Context) error { return nil }, func(context.Context, *types.Result) error { return nil }, nil, nil)
+	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{}), api, nil, topology,
+		func(context.Context) error { return nil }, func(context.Context, *types.Result) error { return nil })
 	if err != nil || !result.Passed || api.siteCalls != 2 || api.ensureCalls != len(topology) {
 		t.Fatalf("result=%+v site_calls=%d enrollments=%d error=%v", result, api.siteCalls, api.ensureCalls, err)
 	}
@@ -56,10 +56,9 @@ func TestSiteRegistrationTimeoutDoesNotEnrollMachines(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 			defer cancel()
 			api := &siteReadinessAPI{statuses: []string{status}}
-			vm := &fakeMachineFlowVM{}
-			result, err := (stage{}).runMachineFlow(ctx, newResult(resolvedInputs{}), api, vm, nil, nico_vm.DefaultManagedHostTopology(), nil, nil, nil, nil)
-			if !errors.Is(err, context.DeadlineExceeded) || result.Passed || api.ensureCalls != 0 || vm.rearmCalls != 0 || api.siteCalls != 1 {
-				t.Fatalf("result=%+v calls=%d enrollments=%d rearm=%d error=%v", result, api.siteCalls, api.ensureCalls, vm.rearmCalls, err)
+			result, err := (stage{}).runMachineFlow(ctx, newResult(resolvedInputs{}), api, nil, nico_vm.DefaultManagedHostTopology(), nil, nil)
+			if !errors.Is(err, context.DeadlineExceeded) || result.Passed || api.ensureCalls != 0 || api.siteCalls != 1 {
+				t.Fatalf("result=%+v calls=%d enrollments=%d error=%v", result, api.siteCalls, api.ensureCalls, err)
 			}
 		})
 	}

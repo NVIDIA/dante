@@ -69,7 +69,7 @@ def base_manifest3():
             arch: item["reference"] for arch in ("amd64", "arm64")}
     fields = ("vm_images", "vm_runtime", "vm_image_cache")
     base["vm_profiles"] = {}
-    for arch in ("amd64", "arm64"):
+    for arch in ("arm64",):
         report = vm_report("old", arch)
         base["vm_profiles"][arch] = {
             field: report[field] for field in (*fields, "host_architecture", "nico_source_revision", "runtime_image_registry")}
@@ -156,7 +156,7 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(result["component_provenance"]["launch-layer"]["publisher_commit"], "9" * 40)
         self.assertEqual(result["component_provenance"]["vmctl"]["publisher_commit"], PUBLISHER)
         self.assertEqual(result["vm_runtime"], sorted(self.base["vm_runtime"], key=lambda x: x["reference"]))
-        self.assertEqual(len(self.registry.aliases), 14)  # two vmctl + six cache + six disks
+        self.assertEqual(len(self.registry.aliases), 12)  # two vmctl + five cache + five disks
         self.assertTrue(all(x["expected_digest"] == DIGEST for x in self.registry.aliases))
         bundle.manifest_fields(result)
 
@@ -167,7 +167,7 @@ class CompositionTests(unittest.TestCase):
             self.assertEqual(result[field], sorted(self.base[field], key=lambda x: x["reference"]))
         self.assertEqual(result["profiles"], self.base["profiles"])
         self.assertTrue(all(x["digest"] == NEW_DIGEST for x in result["vmctl"]))
-        self.assertEqual(len(self.registry.aliases), 12)
+        self.assertEqual(len(self.registry.aliases), 10)
         self.assertTrue(all(x["digest"] == DIGEST and x["reference"].endswith("-new") for x in result["vm_images"]))
 
     def test_partial_private_refresh_preserves_original_locks_for_unreplaced_groups(self):

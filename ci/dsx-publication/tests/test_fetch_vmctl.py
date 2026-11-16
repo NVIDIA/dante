@@ -107,7 +107,7 @@ class FetchTests(unittest.TestCase):
         manifest.update({key: vm[key] for key in ("vm_images", "vm_runtime", "vm_image_cache")})
         self.assertEqual(fetcher.select(manifest, "arm64"), manifest["vmctl"][0])
         manifest["vm_images"].pop()
-        with self.assertRaisesRegex(ValueError, "six"):
+        with self.assertRaisesRegex(ValueError, "five"):
             fetcher.select(manifest, "arm64")
 
     def assert_absent(self):

@@ -10,11 +10,11 @@ install -d -m 0700 "$working/dpf"
 exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9 || { echo 'another DPF lifecycle operation is running' >&2; exit 1; }
 [[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'DPF runtime ownership mismatch' >&2; exit 1; }
+# shellcheck source=/dev/null
 source "$runtime/environment"
 [[ ! -f $runtime/destroyed ]] || { echo 'prepare-nico-dpf must run again after destruction' >&2; exit 1; }
 adapter=$runtime/source/dante
 example=$runtime/source/examples/nico-local-dpf
-lab=$runtime/source/library/nico/lab
 export DANTE_DPF_RUNTIME=$runtime
 test -f "$runtime/prepared"
 reconcile_api() {
@@ -85,7 +85,9 @@ if [[ $(jq '.items | length' <<<"$enrolled") -gt 0 ]]; then
 else
   "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
   "$example/start-power-controller.sh" </dev/null
-  if [[ ${DANTE_DPF_BFB_MODE:-repository} == stock-rshim && ! -f $runtime/stock-targets-prepared ]]; then
+  # Remove the initial cloud-init drives before the official BFB boots, so
+  # their user-data cannot override DPF's configuration.
+  if [[ ! -f $runtime/stock-targets-prepared ]]; then
     VM_BIN="$VM_BIN" bash "$DANTE_DPF_SOURCE/stock/examples/nico-local/rshim/prepare-targets.sh" 1 2 3 </dev/null
     touch "$runtime/stock-targets-prepared"
   fi

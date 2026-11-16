@@ -85,16 +85,10 @@ OVS CNI is compiled for both architectures from the same pinned public
 Exact bundle configuration records `dpf_cni_source: public-v26.4.0` so runtime
 cache lookup uses the matching source recipe.
 
-VM disks and runtime payloads run in separate `vm-images-arm64` and
-`vm-images-amd64` jobs. Each provisions native host, fabric and BMC disks.
-The AMD64 job waits for and reuses the verified ARM64 DPU disks; modeled DPUs
-remain ARM64 on either host. Both jobs are required for a complete bundle.
-
-VM publication applies the reviewed host adapter through a Go build overlay
-to both publication executables, including when `source_ref` is pinned. All
-six BMC build arguments select the runner's native architecture; DPU disks
-remain ARM64. Updating tooling invalidates the completed VM component record,
-while unchanged disk, helper and builder cache entries remain eligible for reuse.
+VM disks and runtime payloads run in the `vm-images-arm64` job. It builds
+ARM64 host, fabric and BMC disks and the stock installation target. The
+official BFB installs the DPU OS through RShim. Completed VM component
+records retain their exact source and tooling identity.
 
 Partial publication can inherit only components that already satisfy these
 architecture requirements. An older ARM-only base must rebuild the affected
@@ -306,113 +300,28 @@ and
 
 ## Full DPF and VM build bundle
 
-The individual image workflow's `images-publish-all` runs the normal container publication profiles, then the
-standalone DANTE tasks from `docs/examples/dsx/images/bundle.yaml` in order:
+The ARM64 VM publication job builds five disks with Packer: host target, host OS,
+DPU target, fabric, and BMC. The runtime includes the unchanged, checksum-pinned
+NVIDIA BFB and the DPF virtual-board flavor. DPF installs the BFB through the
+guest BMC and RShim.
 
-1. `build-dpf` builds and publishes DPF service containers/charts and Scout.
-2. `build-nico-vm-images` consumes that Scout output and published BMC inputs.
-3. `build-nico-vm-runtime` prepares installer media and runtime artifacts.
-4. `publish-nico-vm-images` publishes the resulting VM images.
+Published disk catalogs and runtime artifacts use immutable references. The
+runtime receipt covers the BFB/host selection metadata, host PXE, vendor CNI,
+and host-side proxies. Application containers and vmctl tools continue to be
+published for their supported architectures.
 
-The runner must be native ARM64 Linux with passwordless sudo, Docker, at least
-300 GiB free on both workspace and Docker filesystems, QEMU/ARM firmware,
-Packer, and an ARM64 compiler. `install-prerequisites.sh vm-images` installs
-the missing tools. The standalone image workflow uses ARM64; the consolidated bundle uses both
-native host architectures. During disk provisioning, package installation and driver/DKMS compilation run directly on
-the runner CPU inside an isolated builder container, rather than inside a full
-TCG guest. Packer still evaluates the reviewed recipes, and vmctl retains their
-parent relationships and build-input cache identities. Small disk-tool
-appliances can still use TCG; the package and driver builds do not. Both full CI
-publication workflows require a successful ext4 loop-mount probe before
-building VM disks on a cache miss. A completed VM component cache hit skips
-that container startup and disk provisioning. Bulk filesystem updates use native
-loop mounts; libguestfs handles disk inspection, resizing and GRUB updates. The standalone
-native task retains the slower libguestfs tar-transfer fallback for hosts
-without usable loop devices. The consolidated workflow gives each build job
-its own 1440-minute timeout by default.
+The build uses `docs/examples/dsx/images/bundle.yaml`. It can reuse vmctl's
+input-addressed disk cache and the selected PXE/CNI caches. The consolidated
+workflow reserves the bundle, builds component reports, then verifies and
+assembles the completed manifest. It does not deploy a live site.
 
-The builder environment is cached in NGC at
-`nico-vm-native-builder:inputs-<digest>`, with its selected native platform and Dockerfile
-identity verified before reuse. Builds select its immutable digest and preserve
-the required driver provisioning. A new bundle tag does not force a builder or
-VM disk rebuild. Older source revisions without the native backend fail the
-preflight explicitly.
-
-After a successful VM publication, the consolidated workflow saves a completed
-component record at `dsx-vm-component:inputs-<digest>`. A later run with the same
-source, tooling, builder, container digests, host toolchain and Ubuntu cloud
-inputs verifies that record and its artifacts, then adds the requested bundle
-aliases. It skips NICo cloning, Scout extraction, VM disk downloads, provisioning
-and runtime packaging. Runtime payload contents use immutable references, so
-changing only the bundle tag does not change their archive bytes.
-
-The record retains the Ubuntu checksum snapshot selected before the build and
-requires the completed disks' build metadata to prove that snapshot. A later
-Ubuntu release does not invalidate a completed publication. All other inputs
-are compared again before saving the record; later cache lookups still check
-the current Ubuntu release. VM disk configuration names `aarch64` and `x86_64`
-are normalized to `arm64` and `amd64` during verification. Runnable container
-configurations must use their exact OCI architecture names.
-
-The first successful run with this cache support creates the record. Changed
-inputs or a confirmed missing artifact use the normal build path, which can
-still reuse individual caches. Authentication, transport, malformed metadata
-and digest errors fail explicitly. Cache inspection reads manifests and small
-configs; it does not download VM disk layers. Container publication likewise
-checks cached groups remotely, downloading layers only when subsequent work
-needs them. Restored QEMU packages are verified without repackaging or uploading
-them again.
-
-New bundle tags reuse unchanged artifact content. Images, vmctl packages, and
-VM artifacts in the same OCI repository are tagged directly from their verified
-manifest digest, without traversing or transferring their layers. Cross-repository
-copies retain digest-preserving artifact copy behavior. Different content at an
-existing destination tag is an error.
-
-Independent image aliases, vmctl aliases and chart publications each run with
-at most four workers.
-Final bundle verification also uses four workers and checks each distinct
-reference once, including runtime aliases and VM cache references. Every required
-check must still succeed before the completed bundle manifest is published.
-Helm packages keep their requested bundle version inside `Chart.yaml`, so a new
-chart version still requires a small deterministic package rewrite; an identical
-existing package skips the upload.
-
-The build uses a private command-only vmctl daemon and a temporary Unix socket.
-It does not need host KVM/vsock or a user systemd service, and it cleans up its
-daemon and builder containers on failure. The deployment fleet retains its
-separate KVM/vsock requirements. Direct standalone task configurations can
-still select the Packer guest backend; full CI publication selects the native
-backend.
-
-Inventory and targeted container-only publication workflows remain unchanged.
-The default publisher source is `main`, which includes the standalone tasks;
-set `source_ref` to a reviewed full commit when a reproducible pin is required.
-Old publisher revisions lacking the bundle command fail explicitly. Internal
-artifact tags are `v1`, service charts `1.0.0`, and binary versions `v1.0.0`.
-The NICo source remains pinned to a full commit and is shared by both builds.
-
-`reports/build-bundle.json` records completed tasks and the first failure.
-The daemon log is streamed during the VM phase, and image/provisioning markers
-identify the active work. Budgeted stages also emit an elapsed/remaining-time
-heartbeat once a minute.
-The batch command invokes the same DANTE task implementations, with their
-configuration overrides and client dry-run behavior. It exits after the
-finite build; interactive workspace Visualizer/block-on-exit defaults remain
-in YAML. The action does not deploy the built VM fleet.
-
-The consolidated workflow also runs the three VM tasks after container
-publication. It extracts Scout from the matching verified build-artifacts image
-and stages the pinned NICo base, so it does not rerun `build-dpf` or rebuild
-already published service containers. The separate portable vmctl matrix still
-builds native packages for both runner architectures.
 
 ## Consolidated bundle publication
 
 **Dante DSX bundle publication** (`dante-dsx-bundle.yml`) gathers all configured
 DSX image profiles, the complete chart catalog, and the native vmctl catalog
-for both shared runner architectures, plus a complete six-disk NICo VM profile
-and runtime for each host architecture, into NGC. It reuses existing component
+for both shared runner architectures, plus a complete five-disk ARM64 NICo VM profile
+and runtime, into NGC. It reuses existing component
 versions, builds missing artifacts, then publishes verified aliases under the
 requested bundle tag. The existing individual image and chart workflows remain
 available.
@@ -431,15 +340,6 @@ gh workflow run dante-dsx-bundle.yml --repo NVIDIA/dante --ref main \
 To test an unmerged change, select its branch for both the workflow branch
 and `source_ref` to use that branch's tooling and source.
 Use a new bundle tag when changing either input.
-
-If an older run fails with `examples/nico-local-dpf/src/flint: No such file or
-directory`, its workflow tooling still requires a helper removed from newer
-publisher sources. The current builder discovers helpers from the verified
-source catalog and builds the shared `nico-flint` shim. Start a new **Run
-workflow** from the branch containing this fix; **Re-run failed jobs** retains
-the original workflow commit. Use a fresh tag because the previous reservation
-belongs to the old source/tooling pair. Existing canonical build artifacts can
-still be reused by the new run.
 
 | Input | Default | Behavior |
 | --- | --- | --- |
@@ -515,7 +415,7 @@ task names:
 | `launch-layer` | All 16 CSC/DH service images, including the VMaaS controllers, and Launch Layer charts and dependencies. |
 | `vmaas` | The shared Launch Layer service images and charts, plus the VMaaS charts and dependencies. |
 | `exchange` | Exchange application images and charts. |
-| `nico` | NICo and VM-support images across applicable source profiles, NICo/DPF charts, and the six provisioned NICo VM disks and runtime. Includes the native AMD64 prerequisite job. |
+| `nico` | NICo and VM-support images across applicable source profiles, NICo/DPF charts, and the five provisioned NICo VM disks and runtime. Includes the native AMD64 prerequisite job. |
 | `rms` | AMD64 and ARM64 simulator and RMS test images across applicable profiles, plus RMS charts. |
 | `vmctl` | Both architectures' vmctl executables, device packages, helpers, firmware, native QEMU runtimes, and standalone blank-disk artifacts. |
 
@@ -644,24 +544,17 @@ The bundle contains:
   the firmware shipped in the QEMU installation. These and the device/ROM
   packages use vmctl's original content-addressed cache keys plus suffixed OCI
   aliases.
-- The five standalone blank-disk recipes: the legacy 128 GiB host and 12 GiB
-  DPU disks, the 16 GiB DPF DPU disk, and the 20 GiB DPF host disks for both
-  guest architectures. The amd64 job builds these with pinned Packer and QEMU
-  disk tools; they do not boot guests or require KVM.
+- The standalone ARM64 DPF host blank-disk recipe. It uses pinned Packer
+  and QEMU disk tools without booting a guest.
+- Five NICo VM disks: `host-blank`, `host-os`, `dpu-target`, `fabric`, and
+  `bmc-arm64`. Destinations use `nico-vm-<name>:v2-arm64-<bundle-tag>`.
+  Build-input caches are reused first. The official BFB installs the DPU OS
+  through RShim.
+- ARM64 DPF static PXE and installation-image containers, plus a verified
+  runtime payload. Host-bound configuration, credentials and VM state are
+  excluded. Runtime aliases preserve input hashes.
 
-- Six NICo VM disks per host profile: `host-blank`, `host-os`, `dpu-target`,
-  `dpu-os`, `fabric`, and `bmc-<host-architecture>`. Host, fabric and BMC disks
-  match the selected native host. Both profiles share the same ARM64 DPU disk
-  digests. Destinations use `nico-vm-<name>:v2-<host-architecture>-<bundle-tag>`
-  (subject to the tag-length rules below). Build-input caches are reused first.
-- Native DPF static PXE and installation-image containers, plus a verified
-  runtime payload for each host architecture. CNI and DPU installer helpers
-  inside the modeled DPU guests remain ARM64. Host-bound configuration,
-  credentials and VM state are excluded. Runtime aliases preserve input hashes.
-
-Externally supplied system/board firmware and the separate legacy generated
-PXE family remain excluded; the modeled DPF PXE runtime is included. The
-workflow provisions disk filesystems but does not deploy the NICo VM fleet.
+The workflow builds VM artifacts without deploying the NICo VM fleet.
 Native QEMU itself does not require KVM to compile.
 
 The bundle keeps the exact user tag at `dsx-bundles:<tag>` and in every component
@@ -683,8 +576,8 @@ Native amd64 image digests are bound to the source, workflow, repository and
 bundle suffix before the ARM64 job can use them.
 
 New publications use manifest schema 3. The final job requires both image
-workers, charts, both vmctl jobs and both VM host jobs. Every host profile must
-contain all six named VM disks, their build-cache aliases and its complete
+workers, charts, both vmctl jobs and the ARM64 VM job. Every host profile must
+contain all five named VM disks, their build-cache aliases and its complete
 runtime catalog. Missing or failed VM/runtime publication
 prevents bundle completion. It verifies all reported registry digests and publishes the completed manifest at:
 
@@ -786,9 +679,9 @@ Bundle selection is not an offline or no-build guarantee. The shared
 [`use-ngc-bundle` skill](../../src/skills/dsx/use-ngc-bundle/SKILL.md) guides
 agents through this flow for natural requests naming a bundle tag.
 
-Schema 1 bundles remain readable, but they do not contain the six provisioned
+Schema 1 bundles remain readable, but they do not contain the five provisioned
 VM images. For schema 2, the configurator projects `image_registry.vm_images`
-as six immutable OCI digest references and the exact runtime cache selectors
+as five immutable OCI digest references and the exact runtime cache selectors
 when the deployment profile matches the VM build's NICo source revision.
 Different profiles keep their own build path and receive a compatibility
 notice; do not silently substitute disks built from another source. This

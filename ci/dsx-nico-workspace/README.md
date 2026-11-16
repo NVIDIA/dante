@@ -96,13 +96,10 @@ existing loopback forward. The generated probe URL follows
 authenticated populated-topology API suite; an empty no-VM lab does not satisfy
 that suite's required rack and allocation collections.
 
-Since the NVUE DPU shim was removed, `canonical/` is generated from the DPF
-profile and `no-vm-lifecycle/` from the normal one. The DPF profile installs
-MicroK8s when absent and leaves `NICO_SKIP_DPF` unset, so NICo's prerequisite
-stage installs DPF on a fresh host. The normal profile explicitly disables
-nested DPF options on its selected stages as well as the DPF lifecycle selector,
-which keeps image builds, generated Core values and prerequisites consistent
-with `NICO_SKIP_DPF: "true"`.
+The canonical profile uses DPF and the official BFB for its 13 VMs. It runs
+the standalone `deploy-dpf` task before `deploy-nico` on an existing MicroK8s
+cluster. Non-DPF VM generation and its no-VM snapshot variant are removed.
+The separate StratumSIM-only workflow retains its own configuration.
 
 ## Updating the snapshot
 

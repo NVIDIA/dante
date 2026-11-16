@@ -43,7 +43,7 @@ import (
 	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/deploy_nico_vms"
 	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow"
 	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/install_nico_vm_prereqs"
-	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/recreate_nico_hosts"
+
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 )
 
@@ -61,12 +61,6 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
 	if err := validateArtifactBuildStages(conf); err != nil {
 		return nil, err
-	}
-	if conf.DeployNicoVms.Bundle.Reference != "" {
-		if conf.PrepareNicoDpf.Bundle.Reference != "" && conf.PrepareNicoDpf.Bundle.Reference != conf.DeployNicoVms.Bundle.Reference {
-			return nil, fmt.Errorf("prepare-nico-dpf and deploy-nico-vms must select the same VM bundle")
-		}
-		conf.PrepareNicoDpf.Bundle = conf.DeployNicoVms.Bundle
 	}
 	conf.ChartRegistry = conf.ChartRegistry.WithDefaults(c.ChartRegistryDefaults())
 	conf.BuildNicoImages.ChartRegistry = conf.BuildNicoImages.ChartRegistry.WithDefaults(conf.ChartRegistry)
@@ -94,26 +88,11 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf.DeployRms.ImageRegistry = conf.DeployRms.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	conf.DeployStratumSim.ImageRegistry = conf.DeployStratumSim.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	conf.DeployRms.ChartRegistry = conf.DeployRms.ChartRegistry.WithDefaults(conf.ChartRegistry)
-	conf.DeployNicoVms.ImageRegistry = conf.DeployNicoVms.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	conf.PrepareNicoDpf.ImageRegistry = conf.PrepareNicoDpf.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:
 		return nil, fmt.Errorf("%s cluster_backend must be %q or %q, got %q", TaskName, types.ClusterBackendMicroK8s, types.ClusterBackendK3s, conf.ClusterBackend)
-	}
-	if enabled(conf.RecreateHosts) && !enabled(conf.VMLifecycle) {
-		return nil, fmt.Errorf("%s recreate_hosts requires vm_lifecycle: true", TaskName)
-	}
-	// deploy-nico-vms deploys either the DPF modeled topology, whose hosts
-	// recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo
-	// for recreated hosts to re-enter. No supported configuration can run host
-	// recreation, so reject it here, before any deployment work, instead of
-	// failing after deploy-nico-vms has completed.
-	if enabled(conf.RecreateHosts) {
-		return nil, fmt.Errorf("%s recreate_hosts is not supported: deploy-nico-vms deploys the DPF topology, which recreate-nico-hosts cannot recreate, or hardware_only, which has no NICo for recreated hosts to re-enter; remove recreate_hosts or set it to false", TaskName)
-	}
-	if err := validateHardwareOnly(conf); err != nil {
-		return nil, err
 	}
 	// exercise-nico-machine-flow submits non-idempotent NICo mutations. As a
 	// standalone task it refused retrying control settings; it now runs inside
@@ -124,45 +103,10 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 			return nil, fmt.Errorf("%s runs exercise-nico-machine-flow, which submits non-idempotent NICo mutations; it requires max_retries: 1, min_successes: 1, and num_executions no greater than 1 (or vm_lifecycle: false, or exercise-nico-machine-flow.skip: true)", TaskName)
 		}
 	}
-	// deploy-nico-vms runs after the control plane is deployed, so a setting it
-	// cannot use must fail here instead of hours into the run.
-	if enabled(conf.VMLifecycle) {
-		if err := deploy_nico_vms.ValidateConfig(conf.DeployNicoVms); err != nil {
-			return nil, fmt.Errorf("%s %w", TaskName, err)
-		}
-		if ignored := deploy_nico_vms.IgnoredFields(conf.DeployNicoVms); len(ignored) > 0 && !enabled(conf.DeployNicoVms.Skip) {
-			log.Warn(TaskName+" deploy-nico-vms ignores settings of the removed non-DPF lab; remove them", "settings", strings.Join(ignored, ", "))
-		}
-	}
 	return &Task{conf: conf, workflowConf: c}, nil
 }
 
 func (t Task) GetName() string { return TaskName }
-
-// validateHardwareOnly rejects, before any stage runs, settings that need a
-// NICo control plane after a hardware-only deploy-nico-vms. The stage itself
-// repeats its own checks for callers that bypass task initialization.
-func validateHardwareOnly(conf types.Config) error {
-	vms := conf.DeployNicoVms
-	if !enabled(conf.VMLifecycle) || !enabled(vms.HardwareOnly) || enabled(vms.Skip) {
-		return nil
-	}
-	switch {
-	case enabled(vms.DPF.Enabled):
-		return fmt.Errorf("%s deploy-nico-vms hardware_only requires dpf.enabled: false", TaskName)
-	case enabled(conf.DPFLifecycle.Enabled):
-		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use DPF; set dpf_lifecycle.enabled: false", TaskName)
-	case vms.Bundle.Reference != "":
-		return fmt.Errorf("%s deploy-nico-vms hardware_only does not use a VM bundle; remove deploy-nico-vms.bundle.reference", TaskName)
-	case vms.ForceInject != 0:
-		return fmt.Errorf("%s deploy-nico-vms hardware_only requires force_inject: 0; an external controller provisions every DPU", TaskName)
-	case enabled(conf.RecreateHosts):
-		return fmt.Errorf("%s recreate_hosts re-enters hosts into NICo and does not support deploy-nico-vms hardware_only", TaskName)
-	case !enabled(conf.ExerciseNicoMachineFlow.Skip):
-		return fmt.Errorf("%s deploy-nico-vms hardware_only starts no NICo control plane; set exercise-nico-machine-flow.skip: true", TaskName)
-	}
-	return nil
-}
 
 func validateArtifactBuildStages(conf types.Config) error {
 	if (enabled(conf.BuildNicoVmImages.Enabled) || enabled(conf.BuildNicoVmRuntime.Enabled)) && (!enabled(conf.DPFLifecycle.Enabled) || !enabled(conf.VMLifecycle)) {
@@ -321,13 +265,6 @@ func (t Task) deployVMs(sr *stages.Results) error {
 	}
 	if _, err := timedStage("deploy-nico-vms", deploy_nico_vms.Run, w, c.DeployNicoVms, sr); err != nil {
 		return err
-	}
-	if enabled(c.RecreateHosts) {
-		if _, err := timedStageCall("recreate-nico-hosts", func() (any, error) {
-			return recreate_nico_hosts.Run(w, c.RecreateNicoHosts, c.DeployNicoVms, sr)
-		}); err != nil {
-			return err
-		}
 	}
 	_, err := timedStage("exercise-nico-machine-flow", exercise_nico_machine_flow.Run, w, c.ExerciseNicoMachineFlow, sr)
 	return err

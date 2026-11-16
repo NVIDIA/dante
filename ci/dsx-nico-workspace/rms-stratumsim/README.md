@@ -19,16 +19,13 @@ Select it in [Dante DSX NICo](../../../.github/workflows/dante-dsx-nico.yml):
 The complete reviewed configurations are
 [`canonical/dante-nico-rms-stratumsim.yaml`](canonical/dante-nico-rms-stratumsim.yaml)
 for a dedicated host and
-[`no-vm-lifecycle/dante-nico-rms-stratumsim.yaml`](no-vm-lifecycle/dante-nico-rms-stratumsim.yaml)
+[`self-target/dante-nico-rms-stratumsim.yaml`](self-target/dante-nico-rms-stratumsim.yaml)
 for `self_target`. A Go preparer composes the existing NICo lifecycle with
 [`addons.yaml`](addons.yaml). Both complete configurations are checked against
 committed snapshots before execution.
 
-The canonical variant uses the DPF profile: its prerequisite stage leaves
-`NICO_SKIP_DPF` unset, so NICo installs DPF. The no-VM variant disables DPF in
-each selected NICo stage and keeps `NICO_SKIP_DPF: "true"`. Both keep
-`NICO_SKIP_RMS: "true"`; the dedicated `deploy-rms` task owns the single RMS
-deployment.
+Both variants use the DPF profile and keep `NICO_SKIP_RMS: "true"`;
+the dedicated `deploy-rms` task owns the single RMS deployment.
 
 ## What one run does
 

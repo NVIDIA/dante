@@ -6,7 +6,7 @@ package imagecatalog
 import "testing"
 
 func TestNativePublicationCoversEveryContainerGroup(t *testing.T) {
-	guests := map[string]bool{"nico-dpf-build-artifacts": true, "nico-vm-arm64-binaries": true}
+	guests := map[string]bool{"nico-dpf-build-artifacts": true}
 	for _, architecture := range []string{"amd64", "arm64"} {
 		t.Run(architecture, func(t *testing.T) {
 			config := catalogConfig()
