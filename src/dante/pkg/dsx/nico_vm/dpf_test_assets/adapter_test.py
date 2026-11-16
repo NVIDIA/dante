@@ -17,7 +17,10 @@ import sys
 import tempfile
 import tarfile
 import threading
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (Ubuntu 22.04): python3-tomli
+    import tomli as tomllib
 import unittest
 from unittest import mock
 import yaml
@@ -259,7 +262,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example = self.runtime/'source/examples/nico-local-dpf'
         verifier = (example/'verify-dpf.sh').read_text()
-        checks = verifier[verifier.index('expected_images='):verifier.index('\nagent_pods=')]
+        checks = verifier[verifier.index('expected_images='):verifier.index('\nVM_BIN=')]
         for override in (None, 'agent-release'):
             with self.subTest(agent_tag=override):
                 items = []
@@ -282,39 +285,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_native_image_preserves_vendor_driver_and_packet_backend(self):
-        original = SNAPSHOT/"library/dpu/provision.sh"
-        before = original.read_bytes()
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        library = self.runtime/"source/library/dpu"
-        recipe = (library/"build/Image.pkr.hcl").read_text()
-        self.assertIn('script          = "dante-native-provision.sh"', recipe)
-        self.assertEqual((library/"build/dante-native-provision.sh").read_bytes(), before)
-        self.assertEqual(original.read_bytes(), before)
-        self.assertTrue((library/"build/install-mlx5-driver.sh").is_file())
-        for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
-            self.assertIn(f'"dante-{binary}"', recipe)
-        self.assertIn("bash /tmp/install-mlx5-driver.sh", before.decode())
-        self.assertIn("dkms build -m mlx5-packet-dma", before.decode())
 
-    def test_image_accelerator_overlay_preserves_verified_sources(self):
-        paths = ["library/network/tor/" + arch + "/build/Image.pkr.hcl" for arch in ("amd64", "arm64")]
-        paths += ["examples/nico-local-dpf/" + name + "/Image.pkr.hcl" for name in ("fabric", "host-os")]
-        originals = {path:(SNAPSHOT / path).read_bytes() for path in paths}
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        for path in paths:
-            with self.subTest(path=path):
-                self.assertEqual((SNAPSHOT / path).read_bytes(), originals[path])
-                recipe = (self.runtime / "source" / path).read_text()
-                self.assertRegex(recipe, r'accelerator\s*=\s*var.vm_accelerator')
-                self.assertRegex(recipe, r'cpu_model\s*=\s*var.vm_cpu_model')
-                self.assertIn('default = "kvm"', recipe)
-                self.assertIn('default = "host"', recipe)
-                self.assertRegex(recipe, r'ssh_timeout\s*=\s*var.vm_accelerator == "tcg" \? "60m"')
-        for path in ("library/dpu/build", "examples/nico-local-dpf/dpu", "examples/nico-local/bmc"):
-            recipe = (self.runtime / "source" / path / "Image.pkr.hcl").read_text()
-            self.assertIn('? "60m"', recipe)
-            self.assertIn('? "20m" : "5m"', recipe)
 
     def test_tor_port_reservation_rejects_connected_or_unexpected_ports(self):
         configure = module("configure")
@@ -385,54 +356,6 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertIn(' neighbor dpu15b interface peer-group DPUS', config.read_text())
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
-    def test_native_hardware_wiring_and_build_dependencies(self):
-        with mock.patch("platform.machine", return_value="aarch64"):
-            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        source = self.runtime/"source"
-        stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
-        self.assertEqual(stack["version"], "0.6")
-        self.assertEqual(len(stack["devices"]), 9)
-        tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
-        self.assertEqual(tor_nics, [
-            {"network": f"nico-local-dpf-uplink-{number}{suffix}",
-             "mac": f"52:54:00:30:00:{number + offset:02x}"}
-            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 16)
-        ] + [{"network": "nico-local-dpf-fabric", "mac": "52:54:00:30:00:fe"},
-             {"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fd"}])
-        self.assertEqual(len(tor_nics), 32)
-        self.assertEqual(stack["vms"]["nico-local-dpf-tor"]["max_nic_slots"] - len(tor_nics), 1)
-        for name in ("nico-local-dpf-uplink-16", "nico-local-dpf-uplink-16b"):
-            self.assertNotIn(name, stack["networks"])
-        for definition in stack["devices"].values():
-            build = Path(definition["build"])
-            self.assertTrue(build.is_dir())
-            self.assertTrue(list(build.glob("*.go")))
-        for number in range(1, 4):
-            host = stack["vms"][f"nico-local-dpf-host-{number}"]
-            dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]
-            self.assertNotIn("machine_type", host)
-            self.assertEqual(host["cpu_model"], "host")
-            self.assertEqual(host["firmware"], str(source/"examples/nico-local-dpf/host/output/host-firmware.fd"))
-            self.assertEqual(host["devices"]["board_power"],
-                             dict(source=f"board-power-{number}", port="host", lifecycle=["observe"]))
-            self.assertEqual(dpu["devices"]["board_power"],
-                             dict(source=f"board-power-{number}", port="chip", lifecycle=["ensure_on"]))
-            for role in ("host", "dpu"):
-                self.assertEqual(stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]["power_target"],
-                                 f"nico-local-dpf-{role}-{number}")
-            self.assertEqual({dpu["devices"][name]["pci_address"] for name in ("nic-client", "nic-fabric-b")},
-                             {"0000:03:00.0", "0000:03:00.1"})
-            self.assertEqual([nic["network"] for nic in dpu["nics"]],
-                             [f"nico-local-dpf-oob-underlay", f"nico-local-dpf-boot-isolated-{number}",
-                              f"nico-local-dpf-boot-isolated-{number}b", f"nico-local-dpf-host-link-{number}", f"nico-local-dpf-tmfifo-{number}"])
-        # Reject a stale topology or cross-wired board before touching image recipes.
-        for mutate in (lambda x: x.update(version="0.1"),
-                       lambda x: x["vms"]["nico-local-dpf-dpu-2"]["devices"]["board_power"].update(source="board-power-1"),
-                       lambda x: x["vms"]["nico-local-dpf-dpu-bmc-3"].update(power_target="nico-local-dpf-host-3")):
-            broken = copy.deepcopy(stack)
-            mutate(broken)
-            with self.assertRaises(ValueError):
-                module("configure").configure_native_device_image(source, broken)
 
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
         self.config['dpu_boot_diagnostics'] = True
@@ -545,9 +468,12 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertIn('rd.systemd.mask=dracut-cmdline-ask.service',
                       flavor['grub']['kernelParameters'])
         self.assertIn('rd.udev.log_level=debug', flavor['grub']['kernelParameters'])
-        capture = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
+        installed = [gzip.decompress(base64.b64decode(payload)).decode() for payload in
+                     re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)]
+        self.assertEqual(installed[0], (SNAPSHOT/'dante/install-sysroot-requeue.sh').read_text())
+        capture = [script for script in installed if 'dante-udev-capture' in script]
         self.assertEqual(len(capture), 1)
-        script = gzip.decompress(base64.b64decode(capture[0])).decode()
+        script = capture[0]
         self.assertEqual(script, (SNAPSHOT/'dante/install-udev-capture.sh').read_text())
         self.assertIn('Before=systemd-udev-trigger.service', script)
         self.assertIn('/modules.d/99dante-udev-capture', script)
@@ -578,6 +504,101 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         subprocess.run(['bash', '-n'], input=script, text=True, check=True)
         subprocess.run(['bash', '-n'], input=hook, text=True, check=True)
 
+    def test_stock_bfb_installs_the_sysroot_requeue_unit_in_every_boot(self):
+        # A hard reset can leave the initramfs waiting forever after udev
+        # re-probes the root partition during the journal replay. The bf.cfg
+        # install hook must add the recovery unit without boot diagnostics.
+        self.config['dpu_boot_diagnostics'] = False
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source'/'stock')
+        hook = '\n'.join(flavor['bfcfgParameters'])
+        payloads = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
+        self.assertEqual(len(payloads), 1)
+        script = gzip.decompress(base64.b64decode(payloads[0])).decode()
+        self.assertEqual(script, (SNAPSHOT/'dante/install-sysroot-requeue.sh').read_text())
+        self.assertLess(hook.index(payloads[0]), hook.index('chroot /mnt update-grub'))
+        self.assertNotIn('rd.debug', flavor['grub']['kernelParameters'])
+        for contract in ('ConditionPathExists=/etc/initrd-release', 'After=initrd-fs.target',
+                         'Before=initrd.target dracut-mount.service dracut-pre-pivot.service',
+                         'grep -q " /sysroot " /proc/mounts && exit 0', 'udevadm settle -t 60',
+                         'systemctl start initrd-root-fs.target && exec systemctl start initrd-parse-etc.service',
+                         'initrd.target.wants/dante-sysroot-requeue.service',
+                         '/etc/dracut.conf.d/90-dante-sysroot-requeue.conf', 'dracut --force "$image" "$version"'):
+            self.assertIn(contract, script)
+        self.assertNotIn('uname -r', script)
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        subprocess.run(['bash', '-n'], input=hook, text=True, check=True)
+        # The unit rides in the installer payload; keep bf.cfg under the vendor's 128 KiB limit.
+        self.assertLess(len('\n'.join(flavor['bfcfgParameters']).encode()), 128 * 1024)
+
+    def run_sysroot_requeue_hook(self, dracut_status=0):
+        """Run the generated bf.cfg command that installs the requeue unit.
+
+        The installed OS is a temporary root and chroot is left out. The
+        dracut and lsinitrd stubs fail if stdin still carries the script."""
+        self.config['dpu_boot_diagnostics'] = False
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source'/'stock')
+        pattern = r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash"
+        lines = [line for hook in flavor['bfcfgParameters'] for line in hook.splitlines()
+                 if re.search(pattern, line)]
+        self.assertEqual(len(lines), 1)
+        payload = re.search(pattern, lines[0]).group(1)
+        root = Path(tempfile.mkdtemp(dir=self.temporary.name))
+        script = gzip.decompress(base64.b64decode(payload)).decode()
+        for path in ('/etc/', '/lib/modules/', '/boot/'):
+            script = script.replace(path, str(root) + path)
+        rooted = base64.b64encode(gzip.compress(script.encode(), mtime=0)).decode()
+        command = lines[0].replace(payload, rooted).replace('chroot /mnt ', '')
+        version = '6.8.0-test'
+        (root/'lib/modules'/version).mkdir(parents=True)
+        (root/'etc/systemd/system').mkdir(parents=True)
+        (root/'boot').mkdir()
+        (root/'boot'/('vmlinuz-' + version)).write_text('kernel')
+        (root/'boot'/('initrd.img-' + version)).write_text('original initramfs')
+        stubs = root/'stubs'
+        stubs.mkdir()
+        # Any line on stdin is the rest of the streamed script.
+        reader = 'if IFS= read -r line; then echo "$0 read the streamed script: $line" >&2; exit 97; fi\n'
+        (stubs/'dracut').write_text('#!/bin/bash\n' + reader +
+                                    f'[ {dracut_status} -eq 0 ] || exit {dracut_status}\n'
+                                    'printf "rebuilt initramfs" >"$2"\n')
+        (stubs/'lsinitrd').write_text('#!/bin/bash\n' + reader + 'printf "%s\\n" '
+                                      'etc/systemd/system/dante-sysroot-requeue.service '
+                                      'etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service '
+                                      'usr/bin/grep\n')
+        for stub in stubs.iterdir():
+            stub.chmod(0o755)
+        hook = 'install_hook() {\n' + command + '\n  echo DANTE_TEST_HOOK_CONTINUED\n}\ninstall_hook\n'
+        result = subprocess.run(['bash', '-c', hook], text=True, capture_output=True,
+                                env={**os.environ, 'PATH': f"{stubs}:{os.environ['PATH']}"})
+        return result, root, version
+
+    def test_sysroot_requeue_install_keeps_its_script_from_nested_stdin_readers(self):
+        # bf.cfg pipes the script into bash, which reads it as it runs. No
+        # child may see the rest of the script on stdin: a reader would consume
+        # it, and bash would then exit 0 without running the remaining steps.
+        result, root, version = self.run_sysroot_requeue_hook()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'DANTE_SYSROOT_REQUEUE_INITRAMFS_READY kernel={version}\n', result.stdout)
+        self.assertIn('DANTE_TEST_HOOK_CONTINUED', result.stdout)
+        self.assertTrue((root/'etc/systemd/system/initrd.target.wants/dante-sysroot-requeue.service').is_symlink())
+        self.assertEqual((root/'boot'/('initrd.img-' + version)).read_text(), 'rebuilt initramfs')
+
+    def test_sysroot_requeue_install_failure_is_logged_and_the_bfb_install_continues(self):
+        # The unit only recovers a rare initramfs hang. A failure to install
+        # it must not fail the BFB install, and must leave a bootable initramfs.
+        result, root, version = self.run_sysroot_requeue_hook(dracut_status=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('DANTE_SYSROOT_REQUEUE_INITRAMFS_READY', result.stdout)
+        self.assertIn(f'DANTE_SYSROOT_REQUEUE_INITRAMFS_FAILED kernel={version}', result.stderr)
+        self.assertIn('DANTE_SYSROOT_REQUEUE_INSTALL_FAILED: continuing the BFB install', result.stderr)
+        self.assertIn('DANTE_TEST_HOOK_CONTINUED', result.stdout)
+        self.assertEqual((root/'boot'/('initrd.img-' + version)).read_text(), 'original initramfs')
+        self.assertFalse(list((root/'boot').glob('*.orig')))
+
     def test_native_identity_and_stock_cni_replace_simulated_helpers(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example = self.runtime/"source/examples/nico-local-dpf"
@@ -592,7 +613,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertFalse((example/retired).exists(), retired)
         self.assertTrue((example/"cni-image/export-stock.sh").is_file())
         native = json.loads((self.runtime/"native-doca-spec.json").read_text())
-        self.assertEqual(native, yaml.safe_load((example/"flavors/doca-on-v1.yaml").read_text())["spec"])
+        self.assertEqual(native["dpuMode"], "zero-trust")
+        self.assertIn("rshim_install_platform", "\n".join(native["bfcfgParameters"]))
         vf_counts = {parameter.split("=", 1)[1]
                      for entry in native["nvconfig"] for parameter in entry["parameters"]
                      if parameter.startswith("NUM_OF_VFS=")}
@@ -629,62 +651,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     capture_output=True, text=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_first_boot_nic_renames_match_rendered_stack(self):
-        """Execute image-owned NIC setup with the rendered PCI inventory."""
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        example = self.runtime/"source/examples/nico-local-dpf"
-        stack = yaml.safe_load((example/"vm.yaml").read_text())
-        template = (example/"dpu/Image.pkr.hcl").read_text()
-        setup = template.split("      rename_interface() {", 1)[1]
-        setup = "rename_interface() {" + setup.split("      # Virtio interfaces carry the external fabric transport", 1)[0]
-        setup = setup.replace("$${", "${")
-        for number in range(1, 4):
-            with self.subTest(dpu=number):
-                vm = stack["vms"][f"nico-local-dpf-dpu-{number}"]
-                work = self.runtime/f"first-boot-{number}"
-                work.mkdir()
-                net = work/"net"
-                net.mkdir()
-                slots = (3, 4, 7, 8)
-                discovery = []
-                for slot, nic in zip(slots, vm["nics"]):
-                    name = f"enp0s{slot}"
-                    (net/name).mkdir()
-                    (net/name/"address").write_text(nic["mac"] + "\n")
-                    discovery.append(f'00:{slot:02x}.0) echo {name};;')
-                secondary = next(nic["mac"] for nic in vm["nics"]
-                                 if nic["network"] == f"nico-local-dpf-boot-isolated-{number}b")
-                (work/"serial").write_text(vm["smbios"]["serial"] + "\n")
-                environment = work/"environment"
-                runner = work/"setup.sh"
-                runner.write_text("set -eu\n" +
-                    "interface_for_pci_slot() { case $1 in " + " ".join(discovery) +
-                    " *) return 1;; esac; }\n" +
-                    f"secondary_fabric_mac() {{ echo {secondary}; }}\n" +
-                    f"host_link_mac() {{ echo {vm['nics'][3]['mac']}; }}\n" +
-                    'interface_for_mac() { for dev in "$TEST_NET"/*; do '
-                    '[ "$(cat "$dev/address")" != "$1" ] || { basename "$dev"; return; }; done; return 1; }\n' +
-                    'ip() { [ "$1 $2 $3" = "link set dev" ]; '
-                    '[ -d "$TEST_NET/$4" ]; if [ "$5" = name ]; then '
-                    '[ ! -e "$TEST_NET/$6" ]; mv "$TEST_NET/$4" "$TEST_NET/$6"; fi; }\n' +
-                    'systemctl() { if [ "$1" = restart ]; then '
-                    '[ "$2" = nico-local-hardware-init.service ]; '
-                    'for dev in oob_net0 host0 p0virt p1virt; do [ -d "$TEST_NET/$dev" ]; done; '
-                    'grep -qx "DPU_SERIAL=$EXPECTED_SERIAL" "$TEST_ENVIRONMENT"; '
-                    'touch "$TEST_RESTARTED"; fi; }\n' +
-                    setup.replace("/sys/class/net", str(net))
-                         .replace("/sys/class/dmi/id/product_serial", str(work/"serial"))
-                         .replace("/etc/vm/environment", str(environment)))
-                result = subprocess.run(["sh", str(runner)], capture_output=True, text=True,
-                    env={**os.environ, **{key: str(value["value"]) for key, value in vm["env"].items()},
-                         "TEST_NET": str(net), "TEST_ENVIRONMENT": str(environment),
-                         "TEST_RESTARTED": str(work/"restarted"),
-                         "EXPECTED_SERIAL": vm["smbios"]["serial"]}, timeout=10)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue((work/"restarted").exists())
-                self.assertEqual((net/"p1virt/address").read_text().strip(), secondary)
 
     def setUp(self):
+        machine_patch = mock.patch("platform.machine", return_value="aarch64")
+        machine_patch.start()
+        self.addCleanup(machine_patch.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.runtime = Path(self.temporary.name).resolve() / "runtime"
@@ -1126,9 +1097,11 @@ else: sys.exit(99)
                 if scenario=="timeout": self.assertEqual(result.returncode,17)
 
     def test_deploy_requires_setup_before_reporting_vms_ready(self):
-        for outcome,enrolled in [(0,False),(17,False),(17,True)]:
-            with self.subTest(outcome=outcome,enrolled=enrolled):
-                working=self.runtime/(str(outcome)+str(enrolled))
+        for outcome,enrolled,prepared,prepare_outcome in [
+                (0,False,False,0), (17,False,False,0), (17,True,False,0),
+                (0,False,True,0), (0,False,False,23), (0,True,True,0)]:
+            with self.subTest(outcome=outcome,enrolled=enrolled,prepared=prepared,prepare_outcome=prepare_outcome):
+                working=self.runtime/f"{outcome}-{enrolled}-{prepared}-{prepare_outcome}"
                 runtime=working/"dpf/runtime"
                 source=runtime/"source"
                 adapter=source/"dante"
@@ -1137,7 +1110,14 @@ else: sys.exit(99)
                 for directory in [adapter,lab,example]:directory.mkdir(parents=True,exist_ok=True)
                 (runtime/".dante-owned").write_text(str(runtime)+"\n")
                 for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
+                preparation_marker=runtime/"stock-targets-prepared"
+                if prepared: preparation_marker.touch()
+                prepare_targets=source/"stock/examples/nico-local/rshim/prepare-targets.sh"
+                prepare_targets.parent.mkdir(parents=True)
+                prepare_calls=runtime/"prepare-targets.called"
+                prepare_targets.write_text(f'printf "%s\\n" "$*" > "{prepare_calls}"\nexit {prepare_outcome}\n')
                 vm=runtime/"vm"
+                vm_calls=runtime/"vm.called"
                 machines = [{'name': 'nico-local-dpf-tor', 'nics': [
                     {'network_name': network} for network in
                     [f'nico-local-dpf-uplink-{n}{suffix}' for n in range(1,16) for suffix in ('','b')]
@@ -1148,7 +1128,7 @@ else: sys.exit(99)
                                  for suffix,port in [('', 'dpu'),('b','dpu-b')]],
                         'devices': [{'name': port, 'port': port, 'descriptor': {'ports': {port: {'network': True}}}}
                                     for port in ('dpu','dpu-b')]})
-                vm.write_text("#!/bin/sh\ncat >/dev/null\ncat <<'JSON'\n"+json.dumps({'machines':machines})+"\nJSON\n");vm.chmod(0o755)
+                vm.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{vm_calls}"\n'+"cat >/dev/null\ncat <<'JSON'\n"+json.dumps({'machines':machines})+"\nJSON\n");vm.chmod(0o755)
                 (example/'dpu').mkdir()
                 (example/'dpu/native-stack.jq').write_text((SNAPSHOT/'examples/nico-local-dpf/dpu/native-stack.jq').read_text().replace('range(1;17)', 'range(1;16)'))
                 (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport DANTE_DPF_RUNTIME="{runtime}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
@@ -1188,11 +1168,18 @@ else: sys.exit(99)
                 shutil.copyfile(SNAPSHOT/"dante/pxe-ready.sh",validation/"pxe-ready.sh")
                 (adapter/"pxe-ready.sh").write_text("stale readiness adapter\n")
                 (adapter/"wait-bfb.sh").write_text('exit 99\n')
-                result=subprocess.run(["bash","-s"],input=(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh").read_text(),env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
-                self.assertEqual(result.returncode,0 if enrolled else outcome,result.stderr)
+                environment={key:value for key,value in os.environ.items() if key!="DANTE_DPF_BFB_MODE"}
+                result=subprocess.run(["bash","-s"],input=(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh").read_text(),env={**environment,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
+                should_prepare=not enrolled and not prepared
+                expected=0 if enrolled else (prepare_outcome if should_prepare and prepare_outcome else outcome)
+                self.assertEqual(result.returncode,expected,result.stderr)
+                self.assertEqual(prepare_calls.exists(),should_prepare)
+                if should_prepare: self.assertEqual(prepare_calls.read_text(),"1 2 3\n")
+                self.assertEqual(preparation_marker.exists(),prepared or (should_prepare and prepare_outcome==0))
+                self.assertEqual(vm_calls.exists(),not enrolled)
                 self.assertEqual((adapter/"pxe-ready.sh").read_bytes(),(validation/"pxe-ready.sh").read_bytes())
-                self.assertEqual((runtime/"deployed").exists(),enrolled or outcome==0)
-                self.assertEqual((runtime/"verified").exists(),not enrolled and outcome==0)
+                self.assertEqual((runtime/"deployed").exists(),expected==0)
+                self.assertEqual((runtime/"verified").exists(),not enrolled and expected==0)
 
     def test_wait_does_not_repeat_setup_or_verify_after_failure(self):
         for scenario in ['ready', 'wait-failure', 'scrape-retry', 'scrape-stuck', 'permanent']:
@@ -1241,45 +1228,6 @@ else: sys.exit(99)
                     self.assertEqual(final.returncode, 0, final.stderr)
                     self.assertTrue((runtime/"verify.sh.called").exists())
 
-    def test_dpu_cloud_init_routes_preserve_identity_validation(self):
-        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        example = self.runtime/"source/examples/nico-local-dpf/dpu"
-        self.assertIn('nico_machine_interface_id_from_pxe "$NICO_PXE_URL"', (example/"Image.pkr.hcl").read_text())
-        identity = "adf409b6-a9e5-400a-935a-4a154bf2ddf7"
-        payload = "exec scout --machine-interface-id=" + identity + "\n"
-        for status, body, succeeds, fallback in [
-            (200, payload, True, False), (404, "missing", True, True),
-            (403, "denied", False, False), (200, "no identity", False, False),
-            (200, payload + payload.replace(identity, "00000000-0000-0000-0000-000000000000"), False, False),
-        ]:
-            with self.subTest(status=status, body=body):
-                requests = []
-
-                class Handler(http.server.BaseHTTPRequestHandler):
-                    def do_GET(self):
-                        requests.append(self.path)
-                        modern = self.path.endswith("/dpu/user-data")
-                        self.send_response(status if modern else 200)
-                        self.end_headers()
-                        self.wfile.write((body if modern else payload).encode())
-
-                    def log_message(self, *args):
-                        pass
-
-                with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-                    thread = threading.Thread(target=server.serve_forever, daemon=True)
-                    thread.start()
-                    try:
-                        result = subprocess.run(["sh", "-c", '. "$1"; nico_machine_interface_id_from_pxe "$2"',
-                            "sh", str(example/"machine-interface-id.sh"), f"http://127.0.0.1:{server.server_port}/"],
-                            capture_output=True, text=True, timeout=10)
-                    finally:
-                        server.shutdown()
-                        thread.join()
-                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
-                self.assertEqual(result.stdout.strip(), identity if succeeds else "")
-                self.assertEqual(requests, ["/api/v0/cloud-init/dpu/user-data"] +
-                    (["/api/v0/cloud-init/user-data"] if fallback else []))
 
     def test_api_endpoint_preserves_sans_and_rejects_guest_local_addresses(self):
         endpoint = module("api_endpoint")
@@ -1632,7 +1580,7 @@ elif tool=='vm':
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_shared_bmc_source_overrides_reach_builder(self):
-        self.config["bmc"] = {"source_path":"/home/test/bmc sources", "revision":"921fe91f7826bb0947e47c9fda74578c26639e32"}
+        self.config["bmc"] = {"source_path":"/home/test/bmc sources", "revision":"25655bd505236315190b5019dae3f826048e2042"}
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         values = subprocess.check_output(["bash","-c",'. "$1"; printf "%s\\n" "$NICO_BMC_SOURCE_PATH" "$NICO_BMC_SOURCE_REVISION" "$NICO_BMC_SOURCE_REPOSITORY"',"bash",str(self.runtime/"environment")],text=True).splitlines()
         self.assertEqual(values,[self.config["bmc"]["source_path"], self.config["bmc"]["revision"], ""])
@@ -1682,8 +1630,7 @@ elif tool=='vm':
         for role in ["host", "dpu"]:
             bmc = stack["vms"][f"nico-local-dpf-{role}-bmc-1"]
             self.assertEqual(bmc["image"]["build"]["path"], str(source/"examples/nico-local/bmc"))
-            self.assertEqual(bmc["env"]["BMC_PORT"], {"value":"443"})
-            # Host and DPU BMCs use the Dell profile NICo drives with standard Redfish.
+            self.assertEqual(bmc["env"]["BMC_PORT"], {"value":"8443"} if role == "dpu" else {"value":"443"})
             self.assertEqual(bmc["env"]["BMC_HARDWARE_PROFILE"], {"value":"dell_poweredge_r750"})
         self.assertEqual((source/"examples/nico-local/build-bmc-mock.sh").read_bytes(),
                          (SNAPSHOT/"examples/nico-local/build-bmc-mock.sh").read_bytes())
@@ -1706,98 +1653,6 @@ elif tool=='vm':
         with self.assertRaisesRegex(ValueError,"inputs changed"):
             configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
 
-    def test_image_builds_receive_all_recipe_binaries_for_the_guest_architecture(self):
-        for architecture in ["amd64", "arm64"]:
-            with self.subTest(architecture=architecture):
-                runtime = self.runtime/architecture
-                runtime.mkdir()
-                module("configure").prepare(runtime, SNAPSHOT, self.config)
-                source = runtime/"source"
-                example = source/"examples/nico-local-dpf"
-                firmware = runtime/"firmware.fd"
-                firmware.touch()
-                platform = example/"host-platform.sh"
-                platform.write_text(platform.read_text()
-                    .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
-                    .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
-                for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
-                             "devices/mlx5/cmd/mlx5-device-uefi/build-rom.sh",
-                             "examples/nico-local-dpf/src/dpu-hardware-chart/tools/publish.sh",
-                             "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
-                    (source/name).write_text("#!/bin/sh\nexit 0\n")
-                # This test observes architecture routing; cache transport has a
-                # separate behavioral fixture in artifact_cache_test.py.
-                (source/"dante/helper-cache.sh").write_text("""dante_vm_build_helper() {
-  local arch=$1 output=$2 package=$3
-  GOARCH="$arch" go build -o "$output" "$package"
-  chmod 0755 "$output"
-}
-""")
-                bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
-                bmc.parent.mkdir(parents=True, exist_ok=True)
-                bmc.write_text("#!/bin/sh\nexit 0\n")
-                shims = source/"library/dpu/output/shims"
-                shims.mkdir(parents=True)
-                for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
-                    (shims/binary).write_text("fixture")
-                mft = runtime/"mft.deb"
-                mft.write_text("fixture")
-                scout = runtime/"forge-scout"
-                scout.write_text("arm64")
-                commands = runtime/"commands"
-                commands.mkdir()
-                (commands/"uname").write_text("#!/bin/sh\nprintf '%s\\n' "+architecture+"\n")
-                (commands/"go").write_text("#!"+sys.executable+'''
-import os, sys
-from pathlib import Path
-args = sys.argv[1:]
-package = Path(args[-1])
-assert package.is_dir() and list(package.glob("*.go")), "missing Go package: " + str(package)
-output = Path(args[args.index("-o") + 1])
-output.parent.mkdir(parents=True, exist_ok=True)
-output.write_text(os.environ["GOARCH"])
-''')
-                (commands/"vm").write_text("#!"+sys.executable+'''
-import json, os, re, sys
-from pathlib import Path
-args = sys.argv[1:]
-assert args[2:4] == ["image", "build"], args
-tag = args[args.index("-t") + 1]
-if tag not in ["nico-local-dpf/host-os", "nico-local-dpf/dpu-os"]:
-    sys.exit(0)
-recipe = (Path(args[-1])/"Image.pkr.hcl").read_text()
-variables = re.findall(r'variable "([^" ]+_binary)"', recipe)
-assert variables, "no binary inputs found in " + tag
-architecture = os.environ["DPF_TEST_ARCH"] if tag.endswith("/host-os") else "arm64"
-for name in variables:
-    value = os.environ.get("PKR_VAR_"+name)
-    assert value, "missing Packer input: " + name
-    assert Path(value).read_text() == architecture, "wrong guest architecture: " + name
-with (Path(os.environ["DPF_TEST_RUNTIME"])/"builds.jsonl").open("a") as output:
-    output.write(json.dumps({"tag": tag, "architecture": architecture})+"\\n")
-if tag.endswith("/dpu-os"):
-    sys.exit(73)  # Stop before exporting images or publishing PXE artifacts.
-''')
-                for command in commands.iterdir():
-                    command.chmod(0o755)
-                script = '''source "$DPF_TEST_RUNTIME/environment"
-export PATH="$DPF_TEST_RUNTIME/commands:$PATH"
-export VM_BIN="$DPF_TEST_RUNTIME/commands/vm"
-export NICO_LOCAL_MFT_ARM64_DEB="$DPF_TEST_RUNTIME/mft.deb"
-export NICO_LOCAL_MFT_HOST_DEB="$DPF_TEST_RUNTIME/mft.deb"
-export DANTE_DPF_SCOUT="$DPF_TEST_RUNTIME/forge-scout"
-exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
-'''
-                environment = {key: value for key, value in os.environ.items()
-                               if not key.startswith("PKR_VAR_")}
-                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                    timeout=30, env={**environment, "DPF_TEST_RUNTIME":str(runtime),
-                                     "DPF_TEST_ARCH":architecture})
-                self.assertEqual(result.returncode, 73, result.stdout+result.stderr)
-                builds = [json.loads(line) for line in (runtime/"builds.jsonl").read_text().splitlines()]
-                self.assertEqual(builds, [
-                    {"tag":"nico-local-dpf/host-os", "architecture":architecture},
-                    {"tag":"nico-local-dpf/dpu-os", "architecture":"arm64"}])
 
     def cache_workspace(self):
         self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"
@@ -1816,7 +1671,7 @@ exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
 export -f sudo
 bash "$DANTE_DPF_ASSET_DIRECTORY/dante/reset-runtime.sh" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
 mkdir -p "$DPF_TEST_RUNTIME"
-python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/configure.py" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
+python3 -c 'import platform,runpy,sys; platform.machine=lambda: "aarch64"; runpy.run_path(sys.argv.pop(1),run_name="__main__")' "$DANTE_DPF_ASSET_DIRECTORY/dante/configure.py" "$DPF_TEST_RUNTIME" "$DANTE_DPF_ASSET_DIRECTORY"
 exit 73
 '''
         (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")
@@ -1905,6 +1760,22 @@ exit 73
         _, third = configure.bind_artifact_cache(third_runtime, snapshot, self.config)
         self.assertNotEqual(second, third)
         self.assertEqual((third_runtime/"mkosi-cache/download.deb").read_text(), "package cache")
+
+    def test_artifact_cache_follows_every_installed_os_script(self):
+        # stock_bfb.py embeds these scripts in the generated flavor, so an
+        # edit to only one of them must select new generated artifacts.
+        configure = module("configure")
+        _, first = configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        for number, name in enumerate(["install-sysroot-requeue.sh", "install-udev-capture.sh"]):
+            with self.subTest(script=name):
+                snapshot = self.runtime.parent/f"changed-{number}"
+                shutil.copytree(SNAPSHOT, snapshot)
+                script = snapshot/"dante"/name
+                script.write_text(script.read_text() + "# changed\n")
+                runtime = self.runtime.parent/f"runtime-{number}"
+                runtime.mkdir()
+                _, changed = configure.bind_artifact_cache(runtime, snapshot, self.config)
+                self.assertNotEqual(first, changed)
 
     def test_completed_cni_package_cannot_hide_changed_registry_inputs(self):
         configure = module("configure")

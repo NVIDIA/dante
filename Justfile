@@ -41,13 +41,10 @@ _default:
 
 # Build the controller-bundled NICo VM tools for their target architectures.
 nico-vm-tools-build:
-    mkdir -p src/nico-vm-tools/linux-amd64 src/nico-vm-tools/linux-arm64 src/nico-vm-tools/systemd
+    mkdir -p src/nico-vm-tools/linux-amd64 src/nico-vm-tools/linux-arm64
     cd src/vm && GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o ../nico-vm-tools/linux-amd64/vm ./cmd/vm
     cd src/vm && GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o ../nico-vm-tools/linux-amd64/vm-bmc-virsh ./library/bmc/shims/virsh/cmd/vm-bmc-virsh
     cd src/vm && GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o ../nico-vm-tools/linux-arm64/vm ./cmd/vm
-    cd src/devtech-dpu-shim && GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o ../nico-vm-tools/linux-arm64/nico-hardware-shim ./cmd/nico-hardware-shim
-    cd src/devtech-dpu-shim && GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o ../nico-vm-tools/linux-arm64/nico-flint ./cmd/nico-flint
-    install -m 0644 src/devtech-dpu-shim/packaging/systemd/nico-hardware-shim.service src/nico-vm-tools/systemd/nico-hardware-shim.service
 
 mktmp:
     mkdir -p ./tmp

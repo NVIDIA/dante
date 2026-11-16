@@ -15,8 +15,7 @@ Still missing from a clean checkout: DANTE must include the updated vmctl
 version, and the documented setup steps need a fresh rebuild check. Merging
 #66 alone does not yet provide a verified unattended install.
 
-To reproduce the tested setup now, use [Kyle's integration branch](https://github.com/kfelternv/dante/tree/codex/spark-tenant-integration)
-and the [setup instructions, pinned versions, and TestWave commands](README.md).
+See the [setup instructions, pinned versions, and TestWave commands](README.md).
 
 The result to reproduce is the selected LL VPC and bare-metal tests, including
 Rocky ARM64 installation through Nico, SSH, and deletion. The full LL and Nico

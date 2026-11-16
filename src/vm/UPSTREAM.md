@@ -12,6 +12,65 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## RShim boot input during a pending DPU reset (2026-11-13)
+
+DANTE-local change to `devices/rshim/model/board.go`,
+`devices/rshim/model/boot_queue.go` and `devices/rshim/bootstream/index.go`,
+with new and updated tests and `DMA.md`/`README.md` notes. It ports the
+change in NVIDIA/vmctl-library#55 (based on main `64f56930`), which is not
+yet merged; vmctl removed `devices/` after
+`d2253fd6`, so a vmctl refresh does not bring it. Import paths are rewritten
+to `github.com/nvidia/dante/src/vm`.
+
+A host RShim daemon starts a BFB upload by selecting boot-stream mode, writing
+the reset key and immediately pushing data. The reset request advances the DPU
+session and clears the boot queues at once, but the lifecycle owner completes
+the reset only after powering the DPU off. Boot FIFO writes and boot DMA
+submissions in that window were rejected with `ErrResetPending` (DMA status
+`6`, which ends the guest stream; a latched fault for the FIFO). The boot
+consumer then saw an empty stream after the reset and reported "BFB resource
+limit exceeded", so the DPU failed to install.
+
+Boot FIFO and boot DMA input for the new session now queue while the reset is
+pending and drain after it completes. Queue capacity still applies (DMA busy,
+FIFO full); stale sessions and failed resets are still rejected; TMFIFO input
+keeps its reset-pending rejection. An empty boot stream is now an invalid
+format ("stream is empty") rather than a resource limit; oversized streams
+keep `ErrLimit`.
+
+DPF labs build the RShim device from the embedded DPF reference
+(`src/dante/pkg/dsx/nico_vm/assets/reference`). Its copies of the three source
+files have the same change, with the reference's `github.com/nvidia-dev/vmctl`
+import path; the reference has no RShim tests or docs. The reference manifest
+records the new file hashes, and the snapshot SHA-256 is now
+`5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`, recomputed
+from the manifest entries with the rules in
+`src/dante/scripts/import_nico_dpf.py`. `source-manifest.sha256` keeps the raw
+upstream hashes. Remove this section when DANTE refreshes RShim from a
+vmctl-library revision that contains the change.
+
+## Python 3.10 file hashing and TOML parsing (2026-11-08)
+
+DANTE-local change to `devices/rshim/standalone/boot.py` and
+`devices/rshim/standalone/dms-probe.sh`, and to their copies in the embedded
+DPF reference (`src/dante/pkg/dsx/nico_vm/assets/reference`), together with
+the reference's `stock/examples/nico-local/rshim/publish-stock-bfb.py` and
+`stock/examples/nico-local/rshim/verify.sh`. These scripts called
+`hashlib.file_digest`, which Python 3.11 added; Ubuntu 22.04 hosts run
+Python 3.10. They now hash in 1 MiB blocks with `hashlib.sha256`, which
+produces the same SHA-256 values, so behaviour is unchanged.
+
+The reference's `examples/nico-local-dpf/hbn/select-chart.py` also runs on the
+VM host and imported `tomllib`, which Python 3.11 added. It now falls back to
+`tomli` (Ubuntu 22.04 package `python3-tomli`, installed by
+`install-nico-vm-prereqs`) when `tomllib` is missing; the parser is the same.
+
+The reference manifest records the modified reference files; its snapshot
+SHA-256 is now `5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`.
+`source-manifest.sha256` keeps the raw upstream hashes of the vendored runtime
+files. Remove this section when vmctl replaces `hashlib.file_digest` and
+`tomllib` in these scripts and DANTE refreshes from that revision.
+
 ## Board power device module (2026-11-04)
 
 Add `devices/power_reset_controller/go.mod` from baseline
@@ -20,6 +79,41 @@ like `devices/mlx5` and `devices/rshim`. The earlier selective imports left it
 out, so `vm devices build` refused the directory as a stack's native device
 ("device must be its own Go module"). The raw source manifest records the
 upstream file. No other file changes.
+
+## BMC virsh shim: bmc-mock 25655bd5 command forms (2026-11-10)
+
+DANTE-local change to `library/bmc/shims/virsh/internal/client.go` and
+`media.go`, not yet in vmctl-library (main `e603fe9` has the old code). The
+bmc-mock pin `25655bd505236315190b5019dae3f826048e2042` creates its CD-ROM
+drives at startup and changes media in place
+(`crates/bmc-mock/src/libvirt/media_lifecycle.rs` and `commands.rs`). The
+shim rejected these command forms, so every VM BMC stopped at startup with
+"unsupported command dumpxml". The shim now:
+
+- Accepts `dumpxml <domain>` (the live definition) and renders it the same as
+  `dumpxml --inactive <domain>`. The vm daemon keeps one definition.
+- Renders the bmc-mock CD-ROM drives as `<disk>` devices in both definitions:
+  `ConfigCd` on `sdc` (alias `ua-bmc-mock-vmedia-ConfigCd`) and the host OS
+  CD `Cd` on `sdb` (alias `ua-bmc-mock-vmedia-Cd`). bmc-mock finds them and
+  does not attach them. A DPU BMC configures only `ConfigCd` and ignores `sdb`.
+- Accepts `update-device <domain> /dev/stdin` with `--config`, `--live` or
+  `--live --config`. An HTTP or HTTPS source on `sdc` downloads and inserts
+  the medium through the daemon; an empty `sdc` ejects and destroys it. The
+  daemon keeps one medium, at `sdc`, so `sdb` accepts only an empty drive.
+- Accepts `attach-device <domain> /dev/stdin` with the same flags for an empty
+  owned drive, as a no-op. The drives are always present.
+
+The earlier forms (`attach-device ... --persistent` and `detach-disk`) are
+unchanged. `bmc_mock_forms_test.go` covers the new forms and the rejected
+ones. `source-manifest.sha256` still records the upstream files.
+
+DPF labs build `vm-bmc-virsh` from the embedded DPF reference
+(`src/dante/pkg/dsx/nico_vm/assets/reference`), not from `src/vm`. The
+reference copies of `client.go` and `media.go` have the same change, with
+the reference's `github.com/nvidia-dev/vmctl` import path. The reference
+manifest records them, and its snapshot digest below includes them. The
+adapter's `testdata/vm-bmc-virsh` stand-in now rejects the forms the shim
+rejects.
 
 ## RShim DMA device and userspace daemon refresh (2026-10-30)
 
@@ -36,7 +130,7 @@ stock examples from merged `7fb5cb880ecb17b0192922c09b9f6b337a071606`, and
 selected native device/platform inputs from library
 `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The legacy DPF profile remains
 pinned to its original baseline. Its manifest records 812 files and snapshot
-SHA-256 `d2a5b38aeb67ab390d3afa5c1b7805c89a4898c182275f45369c33472e662c15`.
+SHA-256 `5f8f825b2626176324abc55d17d4d20eb3c55de1bb9df4b185957ac5653b7255`.
 
 The device adds optional bulk boot DMA, bounded ordered buffering, session
 validation, and duplicate protection. The BMC image builds the pinned
@@ -175,13 +269,15 @@ python3 src/dante/scripts/import_nico_dpf.py /path/to/committed-vmctl-archive \
 The 2026-10-08 refresh adds BMC account persistence, a fixed 32-port ToR,
 mlx5 VF queue-capacity recovery, standalone image validation, and bounded
 virtual-media reservations and guest BMC connections. The raw upstream BMC
-persistence patch is recorded in the DPF manifest. DANTE ports it to its newer
-pinned infra-controller source in the shared `vmctl-bmc-runtime.patch`, including
-both generated-server entry points and the upstream credential-reload tests.
-The shared guest launcher binds `/var/lib/vm-bmc-mock` into the container and
-passes `--account-state-file`; rebuilt BMC containers and VM images are required
-to deploy the change. The combined patch digest participates in DPF cache
-provenance checks, so an older cached simulator cannot silently satisfy it.
+persistence patch is recorded in the DPF manifest. In this refresh DANTE ported
+it to its newer pinned infra-controller source in the shared
+`vmctl-bmc-runtime.patch`, including both generated-server entry points and the
+upstream credential-reload tests. The shared guest launcher bound
+`/var/lib/vm-bmc-mock` into the container and passed `--account-state-file`,
+and the combined patch digest took part in DPF cache provenance checks.
+Since 2026-11-06 upstream bmc-mock persists accounts itself (`--state-file`),
+the shared patch is retired, and the adapter input digest replaces the patch
+digest in those checks; see `src/dante/pkg/dsx/nico_vm/assets/UPSTREAM.md`.
 
 This refresh includes state schema 50, stack format 0.6, native DPDK/DOCA mlx5
 support, updated ToR/EVPN routing, DPU OS recipes, and durable boot-intent

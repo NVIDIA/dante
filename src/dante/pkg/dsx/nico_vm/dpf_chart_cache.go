@@ -75,7 +75,7 @@ func DPFPrepareChartCacheScript(script, workingDirectory string, config charttyp
 	if !config.IsEnabled() {
 		return chartcache.WrapScript(script, config)
 	}
-	const marker = "python3 \"$snapshot/dante/configure.py\" \"$runtime\" \"$snapshot\"\n"
+	const marker = "python3 \"$snapshot/dante/configure.py\" \"$runtime\" \"$snapshot\" </dev/null\n"
 	if strings.Count(script, marker) != 1 {
 		return "", nil, fmt.Errorf("DPF chart hydration requires the known snapshot-copy step")
 	}

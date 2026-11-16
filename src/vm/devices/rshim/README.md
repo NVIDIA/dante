@@ -260,7 +260,9 @@ the bridge regression and the two upgrade-input regressions.
 - `model/`: bounded boot (512 words) and TMFIFO (256 words per direction)
   queues; occupancy status; little-endian register accesses; scratchpads;
   log semaphore and scratch-buffer encoding; asynchronous reset requests with
-  explicit completion; session invalidation on reset/disconnect. Queue words
+  explicit completion; session invalidation on reset/disconnect. Boot FIFO and
+  boot DMA input for the new session is queued while its reset is pending and
+  drained after completion; TMFIFO input is still rejected until then. Queue words
   are 64 bits. Partial transfers retain the unaccepted suffix at the caller.
 - `tmfifo/`: the packed 8-byte console/network/control header, network-order
   payload lengths, checksums (including legacy zero checksum), word padding,

@@ -54,7 +54,7 @@ existing SSH agent during this build; private keys are not copied into the image
 ```bash
 DEVICE_REPO=/absolute/path/to/stratum
 
-git clone ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git "$DEVICE_REPO"
+git clone "https://github.com/NVIDIA/infrasim.git" "$DEVICE_REPO"
 git -C "$DEVICE_REPO" checkout --detach e3828b16616eb15270125352fe16756a0d1f0ee9
 git -C "$DEVICE_REPO" status --short --untracked-files=all
 git -C "$DEVICE_REPO" rev-parse HEAD

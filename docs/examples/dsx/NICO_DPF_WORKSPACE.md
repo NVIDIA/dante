@@ -5,8 +5,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo with DPF on MicroK8s
 
-This workspace deploys NICo with DPF on an existing
-single-node MicroK8s cluster. Its 13 VMs are a ToR plus three groups of host,
+For a full DSX workflow covering NICo, RMS, StratumSIM, DPF and vmctl, use
+the [DSX workflow guide](DSX_WORKSPACE.md). This guide describes the existing
+NICo/DPF component profile and preserves its saved workflow names.
+
+This workspace deploys NICo with DPF on a single-node MicroK8s cluster that
+it installs when absent. Its 13 VMs are a ToR plus three groups of host,
 DPU, host BMC, and DPU BMC. DPF installs the DPU OS and schedules DPU services.
 The workspace uses Expected Machine enrollment and DPF readiness verification;
 it does not include mock data.
@@ -21,8 +25,10 @@ Each workflow runs the single
 [`deploy-nico`](../../pages/docs/Tasks/deploy-nico.md) or
 [`destroy-nico`](../../pages/docs/Tasks/destroy-nico.md) task with
 `dpf_lifecycle.enabled: true`. Deploy prepares the NICo checkout, builds
-service images and charts, reuses MicroK8s, and runs the `prepare-nico-dpf`
-stage to prepare the modeled hardware before Core starts. Its
+service images and charts, installs or reuses MicroK8s, builds the modeled VM
+artifacts on the target (`build-nico-vm-images`, then `build-nico-vm-runtime`),
+and runs the `prepare-nico-dpf` stage to prepare the modeled hardware before
+Core starts. Its
 `deploy-nico-vms` stage completes DPF lab configuration and the BFB readiness
 gate, and its `exercise-nico-machine-flow` stage registers three DPF Expected
 Machines, waits for controller-driven provisioning, and verifies the
@@ -59,8 +65,6 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --visualizer-port 8888 \
   --openapi-port 8091 \
   --kubernetes-proxy-port 18001 \
-  --dpf \
-  --dpf-host-arch DPF_HOST_ARCH \
   --repository https://github.com/OWNER/infra-controller.git \
   --revision BRANCH_OR_COMMIT
 ```
@@ -74,17 +78,19 @@ The key stays on the workstation and is mounted read-only into DANTE.
 
 | Option | Default | Behavior |
 | --- | --- | --- |
-| `--dpf` / `--no-dpf` | `--no-dpf` | Enable or disable DPF in the generated NICo workspace. |
-| `--dpf-host-arch` | `arm64` | `arm64` selects `images` for native services; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
 | `--machines` | `3` | DPF deployment requires exactly three managed hosts. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
 
 ARM64 DPF uses the native service target for both registry cache hits and
 source builds, including source revisions without
-`images-machine-validation-arm`. `prepare-nico-dpf` builds its modeled
-firmware. The DPF lifecycle verifies OperationalReady, Expected Machine
+`images-machine-validation-arm`. `build-nico-vm-images` and
+`build-nico-vm-runtime` build the modeled VM disks, firmware, and runtime
+helpers in the `install-nico-vm-prereqs` working directory, and
+`prepare-nico-dpf` binds to them. Keep the build stages' `working_directory`,
+`registry`, `image_tag`, `chart_version`, and `scout_binary_path` equal to
+`prepare-nico-dpf`'s; the generator rejects a template where they differ. The DPF lifecycle verifies OperationalReady, Expected Machine
 associations, and MachineReady; the separate machine-validation artifact is
-used by the non-DPF lifecycle.
+used by other deployment families.
 
 The generator sets the top-level `deploy-nico.dpf_lifecycle.enabled` and
 `destroy-nico.dpf_lifecycle.enabled` selectors, which run the DPF stages and
@@ -94,7 +100,7 @@ select DPF teardown ordering. Each stage's own DPF behavior is switched by the
 `exercise-nico-machine-flow`, and `destroy-nico-vms`). Service image and
 chart settings live under `build-nico-images.dpf` and `prepare-nico-dpf.dpf`.
 The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
-existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
+MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
 build assets, while `dpf.chart_version` selects the four NICo service charts.
 
 The DPF adapter starts PXE after preparing its network attachments and before
@@ -212,10 +218,12 @@ path of this checkout's `iac` directory. Dry-run checks stage/result flow; live
 DPF readiness requires deployment on the selected target.
 
 
-### Standalone DPF deployment
+### DPF installation
 
-The DPF profile runs `deploy-dpf` before `deploy-nico`, including in the
-combined deploy/destroy workflow. Normal non-DPF profiles are unchanged.
+The three-file NICo component profile runs `deploy-dpf` before `deploy-nico`,
+including in the combined workflow, on an existing MicroK8s cluster. The
+standalone `dante-nico-dpf.yaml` template instead installs MicroK8s when absent
+and lets NICo prerequisites install DPF. Both use the official NVIDIA BFB.
 `deploy-dpf` uses the existing MicroK8s kubeconfig and the pinned published
 DPF operator chart. Before deployment, install DPF's prerequisite controllers
 (cert-manager, Kamaji, Argo CD, maintenance-operator, and NFD) and prepare
@@ -226,7 +234,9 @@ the template does not infer network interfaces or cluster VIPs. The task's
 `releases` list can also install the prerequisite charts in order; see
 [deploy-dpf](../../pages/docs/Tasks/deploy-dpf.md).
 
-NICo prerequisites set `NICO_SKIP_DPF: "true"` to retain the standalone task's
-operator and cluster configuration. Simulation-specific DPU OS and RShim
-adaptations remain in the VM deployment layer. The full-stack templates also
-require MicroK8s and these DPF inputs before their first deployment task.
+To install DPF yourself instead, for example on an existing cluster that
+already runs DPF, add the standalone
+[deploy-dpf](../../pages/docs/Tasks/deploy-dpf.md) task before `deploy-nico`
+and set `NICO_SKIP_DPF: "true"` in the prerequisite stage's environment. The
+full-stack templates use that arrangement and require MicroK8s and the DPF
+inputs before their first deployment task.

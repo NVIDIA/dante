@@ -26,8 +26,6 @@ def validate_arguments(parser, args, ports):
     if args.stratumsim_dataset_racks and not (args.stratumsim_only and args.stratumsim_dataset_file):
         parser.error("--stratumsim-dataset-racks requires --stratumsim-only and --stratumsim-dataset-file")
     if args.stratumsim_only:
-        if args.dpf or args.dpf_host_arch:
-            parser.error("StratumSIM-only workflows do not support DPF; omit --dpf and --dpf-host-arch")
         if not 1 <= args.stratumsim_proxy_port <= 65535:
             parser.error("--stratumsim-proxy-port must be between 1 and 65535")
         if args.stratumsim_proxy_port in ports:

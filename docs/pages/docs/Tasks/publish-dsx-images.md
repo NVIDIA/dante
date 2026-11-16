@@ -47,7 +47,7 @@ builds are performed separately with the procedure below.
 | `platform` | `linux/arm64` | Native builder platform. Individual image targets are reported separately in the inventory. |
 | `single_platform` | `false` | Build runnable catalog containers only for the selected native platform. Used by each consolidated bundle worker before their outputs are joined into verified AMD64/ARM64 indexes; ARM DPU data payloads retain their target architecture. |
 | `work_dir` | `/var/tmp/dante-dsx-images` | Builder checkout and working directory. |
-| `dante_source_path` | workspace selection | Dante repository root for embedded test and VM support builds. The example resolves `../../../..` relative to its workspace. |
+| `dante_source_path` | workspace selection | Dante repository root for embedded test builds. The example resolves `../../../..` relative to its workspace. |
 | `chart_registry` | Global setting | Optional pristine chart cache used by the NICo DPF build; see [publish-dsx-charts](publish-dsx-charts.md). |
 | `groups` | all groups | Select `launch-layer`, `exchange`, `nico`, `simulators`, `rms-tests`, or `vm-support`. |
 | `sources.<name>.repository` | task source defaults | Git URL override for a source checkout. |
@@ -90,7 +90,7 @@ options. The source-built application families include:
 | NICo DPF | `nico-dpf-forge-dpu-agent`, `nico-dpf-forge-dhcp-server`, `nico-dpf-carbide-fmds`, `nico-dpf-otelcol-contrib`, `nico-dpf-transceiver-exporter`, `nico-dpf-build-artifacts`, `nico-dpf-arm64-builder` |
 | Simulators/RMS | `stratumsim`, `stratumsim-rust-builder`, `rms` |
 | RMS tests | `rms-test-service`, `rms-test-device-environment`, `rms-test-runner` |
-| VM support | `nico-vm-arm64-builder`, `nico-vm-arm64-binaries`, `nico-vm-bmc-mock`, `nico-vm-forge-dpu-agent`, `nico-vm-forge-dhcp-server`, `nico-vm-otelcol-contrib`, `nico-vm-hbn-shim`, `nico-vm-router`, `nico-vm-socks`, `nico-vm-pxe-builder` |
+| VM support | `nico-vm-arm64-builder`, `nico-vm-arm64-binaries`, `nico-vm-bmc-mock`, `nico-vm-forge-dpu-agent`, `nico-vm-forge-dhcp-server`, `nico-vm-otelcol-contrib`, `nico-vm-router`, `nico-vm-socks`, `nico-vm-pxe-builder` |
 | DPF runtime support | `nico-dpf-bmc-mock`, `nico-dpf-ovs-cni`, `nico-dpf-pxe-builder` |
 | Generated VM/DPF artifacts | `nico-vm-pxe-artifacts` with `include_pxe`; `nico-dpf-pxe-static` and `nico-dpf-pxe-artifacts` with `include_dpf_pxe` |
 
@@ -114,7 +114,6 @@ and `nico-` prefixes. The following mappings preserve the original image names:
 | `nico-bfb-builder`, `nico-dpf-build-artifacts` | `bfb-builder`, `build-artifacts` |
 | `nico-vm-arm64-binaries` | `arm64-binaries` |
 | `nico-vm-bmc-mock`, `nico-dpf-bmc-mock` | `bmc-mock` |
-| `nico-vm-hbn-shim` | `doca_hbn` |
 | `nico-vm-router`, `nico-vm-socks` | `nico-local-router`, `nico-local-socks` |
 | `nico-vm-pxe-builder`, `nico-dpf-pxe-builder` | `nico-local-pxe-builder` |
 | `nico-vm-pxe-artifacts` | `nico-local-pxe-artifacts` |
@@ -176,7 +175,7 @@ The all-source workflows cover these concrete consumer selections:
 | Publication profile | Consumer and versions |
 | --- | --- |
 | Base catalog | Full-stack example: NICo `b2a72e643609a8c188d06fb31ee2781c638d6bf8`, RMS `5db9c6b3c3805a8549920111c097358d67b4c2c4`, plus the other pinned sources below. |
-| CI NICo | Real NICo Actions: `ahunnargikar-nvidia/infra-controller` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled and Machine-a-Tron disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
+| CI NICo | Real NICo Actions: `https://github.com/dsx-ai-factory/infra-controller.git` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled and Machine-a-Tron disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
 | RMS release | Standalone MicroK8s RMS example: `dsx-ai-factory/nv-rms` at `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb`. Other simulator references are reused. |
 
 The CI NICo pin predates the ARM-only Make targets. Its generated canonical
@@ -206,14 +205,14 @@ The example pins every source used by the catalog:
 
 | Source key | Repository | Revision |
 | --- | --- | --- |
-| `launch-layer` | `ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git` | `v1.1.0-rc.11` |
+| `launch-layer` | `https://github.com/dsx-ai-factory/nvicp.git` | `v1.1.0-rc.11` |
 | `exchange` | `https://github.com/NVIDIA/dsx-exchange.git` | `v2.9.0` |
 | `nico` | `https://github.com/NVIDIA/infra-controller.git` | `b2a72e643609a8c188d06fb31ee2781c638d6bf8` |
-| `nico-vm-bmc` | `https://github.com/dsx-ai-factory/infra-controller.git` | `921fe91f7826bb0947e47c9fda74578c26639e32` |
-| `stratum` | `ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git` | `7e3296a19ec584055b52c52e4f5ea60454ee4361` |
+| `nico-vm-bmc` | `https://github.com/dsx-ai-factory/infra-controller.git` | `25655bd505236315190b5019dae3f826048e2042` |
+| `stratum` | `https://github.com/NVIDIA/infrasim.git` | `7e3296a19ec584055b52c52e4f5ea60454ee4361` |
 | `rms` | `https://github.com/dsx-ai-factory/nv-rms.git` | `5db9c6b3c3805a8549920111c097358d67b4c2c4` |
 | `rms-tests` | `https://github.com/dsx-ai-factory/nv-rms.git` | `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb` |
-| `stratum-tests` | `ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git` | `e3828b16616eb15270125352fe16756a0d1f0ee9` |
+| `stratum-tests` | `https://github.com/NVIDIA/infrasim.git` | `e3828b16616eb15270125352fe16756a0d1f0ee9` |
 
 The VM BMC source is separate because the public NICo revision does not contain
 the BMC image recipe consumed by the VM lifecycle. Test workspaces select the
@@ -225,12 +224,12 @@ global:
     repository: nvcr.io/0494871591892252/devtech-core
     images:
       nico-vm-bmc-mock:
-        tag: 921fe91f7826
+        tag: 25655bd50523
 tasks:
   deploy-nico:
     deploy-nico-vms:
       bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
+      bmc_source_revision: 25655bd505236315190b5019dae3f826048e2042
 ```
 
 When changing that source revision, update the matching per-image tag in the

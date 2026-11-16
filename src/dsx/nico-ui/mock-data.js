@@ -195,7 +195,7 @@
     ],
 
     taskRuns: [
-      { id: "run-rack-validation-882", siteId, operationCode: "RackValidation", status: "Running", targetCount: 6, completedCount: 4, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T16:29:05Z", requestedBy: "ahunnargikar@nvidia.com" },
+      { id: "run-rack-validation-882", siteId, operationCode: "RackValidation", status: "Running", targetCount: 6, completedCount: 4, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T16:29:05Z", requestedBy: "operator@example.com" },
       { id: "run-fw-441", siteId, operationCode: "RackFirmwareUpdate", status: "Completed", targetCount: 2, completedCount: 2, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T14:04:22Z", requestedBy: "platform-automation" },
       { id: "run-bmc-rotation-219", siteId, operationCode: "CredentialRotation", status: "Completed", targetCount: 16, completedCount: 16, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T16:07:00Z", requestedBy: "security-automation" },
       { id: "run-dpu-reprovision-118", siteId, operationCode: "DPUReprovision", status: "Failed", targetCount: 1, completedCount: 0, failedCount: 1, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T13:18:51Z", requestedBy: "site-operator" }

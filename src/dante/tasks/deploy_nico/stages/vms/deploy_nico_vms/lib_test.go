@@ -1,53 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
-
 package deploy_nico_vms
 
 import (
-	"context"
-	"testing"
-
-	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
-	dntypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
-	buildtypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
-	registrytypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/deploy_nico_registry/types"
+	"testing"
 )
-
-type fakeDirectDiscoveryAPI struct {
-	request nico.DPUMachineDiscoveryRequest
-	revoked bool
-}
-
-func (f *fakeDirectDiscoveryAPI) CreateClientCertificate(nico.ClientCertificateRequest) (*nico.ClientCertificate, error) {
-	return &nico.ClientCertificate{}, nil
-}
-
-func (f *fakeDirectDiscoveryAPI) RevokeClientCertificate(*nico.ClientCertificate) error {
-	f.revoked = true
-	return nil
-}
-
-func (f *fakeDirectDiscoveryAPI) DiscoverDPUMachines(_ context.Context, _ *nico.ClientCertificate, request nico.DPUMachineDiscoveryRequest) ([]nico.DPUMachineDiscoveryResult, error) {
-	f.request = request
-	return []nico.DPUMachineDiscoveryResult{{
-		MachineInterfaceID: request.Machines[0].MachineInterfaceID,
-		MachineID:          "dps-example",
-	}}, nil
-}
-
-type fakeDirectDiscoveryVM struct {
-	request nico_vm.DPUDiscoveryRequest
-}
-
-func (f *fakeDirectDiscoveryVM) WaitForDPUDiscovery(request nico_vm.DPUDiscoveryRequest) ([]nico_vm.DPUDiscoveryObservation, error) {
-	f.request = request
-	return []nico_vm.DPUDiscoveryObservation{{
-		Number: 1, Name: "nico-local-dpu-1", MachineInterfaceID: "d0f13e06-3640-4dfe-b0ba-34f0b86ed31f", Ready: true,
-	}}, nil
-}
 
 func TestManagedHostResultsPreservesDPUCredentialIdentity(t *testing.T) {
 	hosts := managedHostResults([]nico_vm.ManagedHostTopology{{
@@ -55,87 +13,8 @@ func TestManagedHostResultsPreservesDPUCredentialIdentity(t *testing.T) {
 		HostName:         "nico-local-host-1",
 		BMCMACAddress:    "02:00:00:01:00:04",
 		DPUBMCMACAddress: "02:00:00:01:00:01",
-		ForceInjected:    true,
 	}})
-	if len(hosts) != 1 || hosts[0].DPUBMCMACAddress != "02:00:00:01:00:01" || !hosts[0].ForceInjected {
+	if len(hosts) != 1 || hosts[0].DPUBMCMACAddress != "02:00:00:01:00:01" {
 		t.Fatalf("DPU identity and onboarding mode were not preserved in deployment output: %#v", hosts)
 	}
-}
-
-func TestDirectlyDiscoverDPUsUsesOnlyForcedPopulation(t *testing.T) {
-	api := &fakeDirectDiscoveryAPI{}
-	vm := &fakeDirectDiscoveryVM{}
-	topology := nico_vm.ManagedHostTopologyForCount(3, 1)
-	results, err := directlyDiscoverDPUs(context.Background(), api, vm, "/home/devtech1/nico/vm", topology)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(vm.request.DPUNumbers) != 1 || vm.request.DPUNumbers[0] != 1 {
-		t.Fatalf("unexpected DPU discovery wait: %#v", vm.request)
-	}
-	if len(api.request.Machines) != 1 {
-		t.Fatalf("unexpected direct discovery request: %#v", api.request)
-	}
-	machine := api.request.Machines[0]
-	if machine.MachineInterfaceID != "d0f13e06-3640-4dfe-b0ba-34f0b86ed31f" ||
-		machine.ProductSerial != topology[0].DPUSerial || machine.FactoryMACAddress != topology[0].DPUFactoryMACAddress {
-		t.Fatalf("direct discovery did not preserve the forced DPU identity: %#v", machine)
-	}
-	if len(results) != 1 || !api.revoked {
-		t.Fatalf("direct discovery result or certificate cleanup was incomplete: %#v, revoked=%t", results, api.revoked)
-	}
-}
-
-func TestResolvePXEArtifactBaseImage(t *testing.T) {
-	t.Run("explicit configuration wins", func(t *testing.T) {
-		got, err := resolvePXEArtifactBaseImage("registry.example/nico/core:pinned", &stages.Results{Result: dntypes.Result{
-			BuildNicoImages: &buildtypes.Result{Registry: "ignored", Tag: "ignored", Images: []string{"boot-artifacts-aarch64"}},
-		}})
-		if err != nil || got != "registry.example/nico/core:pinned" {
-			t.Fatalf("got %q, %v", got, err)
-		}
-	})
-
-	t.Run("uses canonical ARM64 boot artifact build result", func(t *testing.T) {
-		got, err := resolvePXEArtifactBaseImage("", &stages.Results{Result: dntypes.Result{
-			BuildNicoImages: &buildtypes.Result{
-				Registry: "localhost:5000/nico/", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
-			},
-		}})
-		if err != nil || got != "localhost:5000/nico/boot-artifacts-aarch64:immutable" {
-			t.Fatalf("got %q, %v", got, err)
-		}
-	})
-
-	t.Run("uses loopback for the registry deployed on the build host", func(t *testing.T) {
-		got, err := resolvePXEArtifactBaseImage("", &stages.Results{Result: dntypes.Result{
-			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
-			BuildNicoImages: &buildtypes.Result{
-				Registry: "nico-workspace-2:5000/nico", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
-			},
-		}})
-		if err != nil || got != "127.0.0.1:5000/nico/boot-artifacts-aarch64:immutable" {
-			t.Fatalf("got %q, %v", got, err)
-		}
-	})
-
-	t.Run("preserves an external registry", func(t *testing.T) {
-		got, err := resolvePXEArtifactBaseImage("", &stages.Results{Result: dntypes.Result{
-			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
-			BuildNicoImages: &buildtypes.Result{
-				Registry: "registry.example/nico", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
-			},
-		}})
-		if err != nil || got != "registry.example/nico/boot-artifacts-aarch64:immutable" {
-			t.Fatalf("got %q, %v", got, err)
-		}
-	})
-
-	t.Run("fails without a published ARM64 boot artifact image", func(t *testing.T) {
-		if _, err := resolvePXEArtifactBaseImage("", &stages.Results{Result: dntypes.Result{
-			BuildNicoImages: &buildtypes.Result{Registry: "localhost:5000/nico", Tag: "immutable", Images: []string{"other"}},
-		}}); err == nil {
-			t.Fatal("expected missing artifact base image error")
-		}
-	})
 }

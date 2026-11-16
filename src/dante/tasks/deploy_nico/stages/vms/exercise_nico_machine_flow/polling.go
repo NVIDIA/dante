@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
+
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
 )
@@ -290,123 +290,6 @@ func machineHasAllocationHealthAlert(machine nico.MachineFlowMachine) bool {
 	// An old health entry must not hide a different current Error reason.
 	return strings.TrimSpace(current.Status) == "Error" &&
 		strings.TrimSpace(current.Message) == "Machine has one or more health probe alerts that prevents allocation"
-}
-
-func (t stage) pollDPUEnrollment(ctx context.Context, interval time.Duration, result *types.Result, vm machineFlowVM, numbers []int) error {
-	pending := make(map[int]bool, len(numbers))
-	for _, number := range numbers {
-		pending[number] = true
-	}
-	for {
-		remaining := 0
-		for _, number := range numbers {
-			if !pending[number] {
-				continue
-			}
-			remaining++
-			observation, err := vm.ObserveDPUAgent(result.WorkingDirectory, number)
-			resourceID := fmt.Sprintf("nico-local-dpu-%d", number)
-			if err != nil || !observation.Ready || strings.TrimSpace(observation.MachineID) == "" {
-				message := "DPU agent has not enrolled"
-				if err != nil {
-					message = err.Error()
-				}
-				recordTransition(result, "dpu-vm", resourceID, "WaitingForEnrollment", message)
-				continue
-			}
-			pending[number] = false
-			remaining--
-			result.DPUAgents = append(result.DPUAgents, types.DPUAgentObservation{
-				Number: observation.Number, Name: observation.Name,
-				MachineID: observation.MachineID, Ready: observation.Ready,
-			})
-			recordTransition(result, "dpu-vm", resourceID, "Enrolled", observation.MachineID)
-			operation := localOperation("verify-dpu-agent-enrollment", "VM", "vm://"+resourceID, "Enrolled")
-			operation.ResourceType, operation.ResourceID = "dpu-machine", observation.MachineID
-			result.Operations = append(result.Operations, operation)
-		}
-		if remaining == 0 {
-			return nil
-		}
-		if err := waitForPoll(ctx, interval); err != nil {
-			return pollingTimeout("DPU agent enrollment", result.Transitions, err)
-		}
-	}
-}
-
-func (t stage) pollHostReboot(ctx context.Context, interval time.Duration, result *types.Result, vm machineFlowVM, number int, previousBootID, machineID string) (nico_vm.HostBootObservation, error) {
-	resourceID := fmt.Sprintf("nico-local-host-%d", number)
-	for {
-		observation, err := vm.ObserveHostBoot(result.WorkingDirectory, number, previousBootID)
-		if err != nil {
-			recordTransition(result, "host-vm", resourceID, "Rebooting", err.Error())
-		} else if observation.BootID == previousBootID {
-			recordTransition(result, "host-vm", resourceID, "WaitingForNewBoot", previousBootID)
-		} else if !observation.Ready {
-			recordTransition(result, "host-vm", resourceID, "Recovering", observation.BootID)
-		} else {
-			recordTransition(result, "host-vm", resourceID, "Ready", observation.BootID)
-			operation := localOperation("verify-machine-power-effect", "VM", "vm://"+resourceID+"/boot-id", "Boot ID changed and host boundary recovered")
-			operation.ResourceType, operation.ResourceID = "machine", machineID
-			result.Operations = append(result.Operations, operation)
-			return observation, nil
-		}
-		if err := waitForPoll(ctx, interval); err != nil {
-			return nico_vm.HostBootObservation{}, pollingTimeout("host reboot", result.Transitions, err)
-		}
-	}
-}
-
-func (t stage) pollMachineValidation(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, machineID, validationID string) (nico.MachineValidationRun, error) {
-	for {
-		runs, operation, err := api.ListMachineValidationRuns(ctx, machineID)
-		if err != nil {
-			if nico.IsRetryableMachineFlowReadError(err) {
-				if recordTransition(result, "machine-validation-run", validationID, "ObservationRetry", err.Error()) {
-					appendOperations(result, operation)
-				}
-			} else {
-				appendOperations(result, operation)
-				return nico.MachineValidationRun{}, fmt.Errorf("observe Machine validation %s: %w", validationID, err)
-			}
-		} else {
-			run, found := validationRunByID(runs, validationID)
-			if !found {
-				recordTransition(result, "machine-validation-run", validationID, "WaitingForVisibility", "accepted run is not visible yet")
-			} else {
-				state := strings.TrimSpace(run.Status.State)
-				if state == "" {
-					state = "Unknown"
-				}
-				message := fmt.Sprintf("completed %d/%d", run.Status.Completed, run.Status.Total)
-				recordTransition(result, "machine-validation-run", validationID, state, message)
-				switch state {
-				case "Success":
-					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
-					operation.ExpectedTerminal, operation.ActualTerminal = []string{"Success"}, "Success"
-					appendOperations(result, operation)
-					return run, nil
-				case "Failed", "Skipped":
-					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
-					operation.Passed, operation.Message = false, message
-					appendOperations(result, operation)
-					return run, fmt.Errorf("machine validation %s reached %s: %s", validationID, state, message)
-				}
-			}
-		}
-		if err := waitForPoll(ctx, interval); err != nil {
-			return nico.MachineValidationRun{}, pollingTimeout("Machine validation "+validationID, result.Transitions, err)
-		}
-	}
-}
-
-func validationRunByID(runs []nico.MachineValidationRun, id string) (nico.MachineValidationRun, bool) {
-	for _, run := range runs {
-		if run.ValidationID == id {
-			return run, true
-		}
-	}
-	return nico.MachineValidationRun{}, false
 }
 
 func recordTransition(result *types.Result, resourceType, resourceID, state, message string) bool {

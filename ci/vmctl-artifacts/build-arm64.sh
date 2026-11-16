@@ -67,11 +67,9 @@ architectures=(arm64)
 if [[ $amd64 == true ]]; then architectures+=(amd64); fi
 for architecture in "${architectures[@]}"; do
   output=$work/bin/linux-$architecture
-  for helper in flint firmware-media hardware-init host-link vf-link ovsdb-proxy platform-detect firmware-installer host-firmware-installer tenant-bgp bmc-proxy dhcp-relay registry-proxy installer-media ovs-cni; do
+  for helper in host-firmware-installer tenant-bgp bmc-proxy dhcp-relay registry-proxy; do
     dante_vm_build_helper "$architecture" "$output/$helper" "$DANTE_DPF_SOURCE/examples/nico-local-dpf/src/$helper"
   done
-  dante_vm_build_helper "$architecture" "$output/nico-hardware-shim" "$DANTE_DPF_SOURCE/library/dpu/shims/nvue/cmd/nico-hardware-shim" '-ldflags=-s -w'
-  dante_vm_build_helper "$architecture" "$output/nico-flint" "$DANTE_DPF_SOURCE/library/dpu/shims/flint/cmd/nico-flint" '-ldflags=-s -w'
   dante_vm_build_helper "$architecture" "$output/vm-bmc-virsh" "$DANTE_DPF_SOURCE/library/bmc/shims/virsh/cmd/vm-bmc-virsh" '-ldflags=-s -w'
   dante_vm_build_helper "$architecture" "$output/nico-local-tftpd" "$DANTE_DPF_SOURCE/library/nico/lab/cmd/nico-local-tftpd/main.go"
   dante_vm_build_helper "$architecture" "$output/oci-append" "$DANTE_DPF_SOURCE/library/nico/lab/cmd/nico-local-oci-append/main.go"

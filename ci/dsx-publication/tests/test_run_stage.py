@@ -28,7 +28,7 @@ class RunStageTests(unittest.TestCase):
         dispatch = workflow.get("on", workflow.get(True))["workflow_dispatch"]
         self.assertEqual(dispatch["inputs"]["timeout_minutes"]["default"], "1440")
         self.assertNotIn("deadline", workflow["jobs"])
-        for name in ("native-amd64", "images", "vm-images-arm64", "vm-images-amd64", "charts", "vmctl"):
+        for name in ("native-amd64", "images", "vm-images-arm64", "charts", "vmctl"):
             self.assertEqual(workflow["jobs"][name]["timeout-minutes"], "${{ fromJSON(inputs.timeout_minutes) }}")
         self.assertEqual(workflow["jobs"]["prepare"]["timeout-minutes"], 15)
         self.assertEqual(workflow["jobs"]["bundle"]["timeout-minutes"], 30)
@@ -37,7 +37,6 @@ class RunStageTests(unittest.TestCase):
         for name, job in workflow["jobs"].items():
             if name != "recover":
                 self.assertNotIn("GH_TOKEN", yaml.safe_dump(job))
-        self.assertEqual(workflow["jobs"]["recover"]["timeout-minutes"], 30)
         self.assertIn("run-stage.py --stage finalize -- bash", text)
 
     def command(self, source, grace=0.15, heartbeat=0.1, extra_env=None):

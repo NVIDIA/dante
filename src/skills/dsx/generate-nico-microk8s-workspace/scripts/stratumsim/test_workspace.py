@@ -14,7 +14,7 @@ from stratumsim.workspace import FORBIDDEN, WORKFLOW_FILES, generate_stratumsim_
 
 
 class StratumSIMWorkspaceTests(unittest.TestCase):
-    def test_legacy_generator_runs_without_plugin_installed(self):
+    def test_dpf_generator_runs_without_plugin_installed(self):
         # Copy the standalone legacy entrypoint, not this optional package.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -24,7 +24,7 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             shutil.copy2(Path(__file__).resolve().parents[1] / "generate_workspace.py", entrypoint)
             result = subprocess.run([sys.executable, str(entrypoint), "--help"],
                                     capture_output=True, text=True, check=True)
-            self.assertIn("--no-vm-lifecycle", result.stdout)
+            self.assertIn("--minimum-disk-gb", result.stdout)
             self.assertNotIn("--stratumsim-only", result.stdout)
             output = root / "workspace"
             subprocess.run([sys.executable, str(entrypoint), "--dante-repo",
@@ -89,7 +89,7 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 [sys.executable, str(entrypoint), "--workspace-name", "invalid-mixed",
                  "--stratumsim-only", *flags], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2)
-            self.assertIn("StratumSIM-only workflows do not support DPF", result.stderr)
+            self.assertIn("unrecognized arguments", result.stderr)
 
     def test_all_racks_is_explicit_and_does_not_change_single_host_default(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -87,14 +87,15 @@ func TestPristineChartArchiveContainsOnlyOriginalChartInputs(t *testing.T) {
 }
 
 func TestDPFChartHydrationFollowsSnapshotCopyBeforeBuild(t *testing.T) {
-	original := "python3 \"$snapshot/dante/configure.py\" \"$runtime\" \"$snapshot\"\nbash \"$adapter/build.sh\"\n"
+	// Use the real image build script, so that the marker cannot drift from it.
+	original := vmImageBuildScript("/work", "/work/dpf/snapshots/test", "/work/bin/vm", "/work/bin/forge-scout", "")
 	config := charttypes.Config{Repository: "nvcr.io/org/team", NGCAPIKey: "private-chart-key"}
 	script, env, err := DPFPrepareChartCacheScript(original, "/work", config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	copyAt := strings.LastIndex(script, "python3 \"$snapshot/dante/configure.py\"")
-	buildAt := strings.LastIndex(script, "bash \"$adapter/build.sh\"")
+	buildAt := strings.LastIndex(script, "bash \"$runtime/source/dante/build.sh\"")
 	for _, root := range pristineChartRoots {
 		command := chartcache.HydrationCommand("/work/dpf/runtime/source/" + root)
 		at := strings.Index(script, command)

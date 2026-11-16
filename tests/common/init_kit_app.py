@@ -9,7 +9,7 @@ import signal
 import sys
 import psutil
 
-# TODO acwrenn
+# TODO
 # move these to cli arg flags
 
 repo = "https://github.com/NVIDIA-Omniverse/kit-app-template"
@@ -109,7 +109,7 @@ def init_kit_app(*, path="./tmp/kit-app-template", app_name="omni.network_test_s
             write(
                 downs * DOWN_KEY + NL_CHAR + 50 * BACKSPACE_CHAR + app_name.encode("ascii") + NL_CHAR + NL_CHAR + 50 * BACKSPACE_CHAR + version.encode("ascii") + NL_CHAR, h.stdin)
         elif line == b"The application template you have selected requires a setup extension.":
-            # TODO acwrenn
+            # TODO
             # Allow user to customize the setup extension
             write(NL_CHAR + NL_CHAR + NL_CHAR, h.stdin)
         elif line.find(b"? Enter name of application [name-spaced, lowercase, alphanumeric]") != -1:

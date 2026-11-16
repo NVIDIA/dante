@@ -23,7 +23,7 @@ export DSX_STRATUMSIM_RACKS=rack-a
 export DSX_RMS_CHART_ARCHIVE="${scratch}/rms-chart.tgz"
 export DSX_RMS_IMAGE_REPOSITORY=registry.invalid/rms DSX_RMS_IMAGE_TAG=ci-v1
 export DSX_RMS_REPOSITORY=dsx-ai-factory/nv-rms DSX_RMS_REVISION=5db9c6b3c3805a8549920111c097358d67b4c2c4
-export DSX_STRATUM_REPOSITORY=ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+export DSX_STRATUM_REPOSITORY=https://github.com/NVIDIA/infrasim.git
 export DSX_STRATUM_REVISION=7e3296a19ec584055b52c52e4f5ea60454ee4361
 export DSX_KUBECONFIG_PATH=/home/dante-ci/.kube/config
 export DSX_STRATUMSIM_DATASET_YAML=""
@@ -45,15 +45,15 @@ YAML
 
 # Byte-for-byte snapshots make the complete graph and its cleanup policies
 # reviewable. All preparation inputs are synthetic and independent of a cluster.
-for variant in canonical no-vm-lifecycle; do
+for variant in canonical self-target; do
     self_target=false
-    [[ "${variant}" != no-vm-lifecycle ]] || self_target=true
+    [[ "${variant}" != self-target ]] || self_target=true
     snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/${variant}/dante-nico-rms-stratumsim.yaml"
     generated="${scratch}/snapshot-${variant}"
     (
         cd "${ROOT}/src/dante"
         go run ./scripts/prepare_rms_stratumsim \
-            --base-config "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/${variant}/dante-nico-microk8s.yaml" \
+            --base-config "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/canonical/dante-nico-microk8s.yaml" \
             --template "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/addons.yaml" \
             --workspace "${generated}" --target-host nico-host.invalid --remote-user dante-ci \
             --self-target="${self_target}" --exec-mode standard --iac-directory /opt/dante/iac \
@@ -110,8 +110,8 @@ fi
 run_profile "${workspace}" deploy-nico-rms-stratumsim --teardown
 cmp "${scratch}/original.yaml" "${workspace}/dante-nico-rms-stratumsim.yaml"
 
-# A reused workspace cannot silently switch between the full VM graph and
-# the runner graph without VMs, even if a caller gives the same host/user.
+# A reused workspace keeps its original target identity, even if a caller
+# gives the same host/user with a different self-target mode.
 if run_profile "${workspace}" deploy-nico-rms-stratumsim --self-target >"${scratch}/mismatch.log" 2>&1; then
     fail "prepared workspace accepted a different self-target mode"
 fi

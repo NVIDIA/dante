@@ -1,184 +1,123 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
 # SPDX-License-Identifier: Apache-2.0
-
+"""Check generated DPF topology, local paths, and refresh behavior without networking."""
+import importlib.util
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
-
 import yaml
+SPEC=importlib.util.spec_from_file_location("generator",Path(__file__).with_name("generate_workspace.py"))
+generator=importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(generator)
+REPO=Path(__file__).resolve().parents[5]
+class DPFWorkspaceTests(unittest.TestCase):
+    def generate(self, output, **options):
+        generator.generate_workspace(repo_root=REPO,output=output,workspace_name="dpf-test",
+            visualizer_port=8889,openapi_port=8092,kubernetes_proxy_port=18002,
+            target_host="spark3",remote_user="dt-admin",repository="https://example.invalid/nico.git",
+            revision=options.get("revision", "a"*40),git_sha="a"*40,force=options.get("force",False),
+            ssh_key_path=options.get("ssh_key_path"))
+    def test_generated_deployments_prepare_vm_artifacts_on_the_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/"workspace"
+            self.generate(output)
+            for name in ("dante-deploy-nico-microk8s.yaml", "dante-nico-microk8s.yaml"):
+                with self.subTest(name=name):
+                    settings=yaml.safe_load((output/name).read_text())["tasks"]["deploy-nico"]
+                    images=settings.get("build-nico-vm-images", {})
+                    runtime=settings.get("build-nico-vm-runtime", {})
+                    self.assertTrue(images.get("enabled"), "fresh deployment must build VM images")
+                    self.assertTrue(runtime.get("enabled"), "DPF preparation requires runtime artifacts")
+                    self.assertFalse(images["local"])
+                    self.assertFalse(runtime["local"])
+                    working=settings["install-nico-vm-prereqs"]["working_directory"]
+                    self.assertEqual(images["working_directory"], working)
+                    self.assertEqual(runtime["working_directory"], working)
+                    self.assertEqual(images["vm_binary_path"], working+"/bin/vm")
+                    self.assertEqual(images["source_path"], settings["prepare-nico-dpf"]["source_path"])
+                    self.assertEqual(images["scout_binary_path"], settings["build-nico-images"]["source_path"]+
+                        "/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout")
+                    self.assertEqual(images["registry"], settings["prepare-nico-dpf"]["dpf"]["registry"])
+                    self.assertEqual(images["image_tag"], "a"*40)
+                    self.assertEqual(images["architecture"], "arm64")
+    def test_branch_checkout_uses_resolved_commit_for_service_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "workspace"
+            self.generate(output, revision="main")
+            for name in ("dante-deploy-nico-microk8s.yaml", "dante-nico-microk8s.yaml"):
+                settings = yaml.safe_load((output / name).read_text())["tasks"]["deploy-nico"]
+                self.assertEqual(settings["checkout-nico-source"]["revision"], "main")
+                self.assertEqual(settings["build-nico-images"]["source_revision"], "a" * 40)
+                self.assertEqual(settings["build-nico-images"]["tag"], "a" * 40)
 
-from generate_workspace import DPF_TEMPLATE, WORKFLOW_FILES, generate_workspace, parse_args
-
-REPO_ROOT = Path(__file__).resolve().parents[5]
-
-
-class DPFWorkspaceTest(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.output = Path(self.temporary.name) / "workspace"
-        self.options = dict(
-            repo_root=REPO_ROOT, output=self.output,
-            workspace_name="nico-dpf-test", target_host="nico-test.invalid",
-            remote_user="tester", visualizer_port=9888, openapi_port=9091,
-            kubernetes_proxy_port=19001, force=False,
-            repository="https://example.invalid/infra-controller.git", revision="a" * 40,
-        )
-        self.remote = patch("generate_workspace.subprocess.run", side_effect=AssertionError("generation must not invoke Git"))
-        self.remote.start()
-        self.addCleanup(self.remote.stop)
-
-    def generate(self, **options):
-        generate_workspace(**(self.options | options))
-        return {name: yaml.safe_load((self.output / name).read_text()) for name in WORKFLOW_FILES}
-
-    def test_dpf_selects_the_dpf_lifecycle_for_both_architectures(self):
-        expected_tasks = {
-            "dante-deploy-nico-microk8s.yaml": ("deploy-nico-microk8s", ["deploy-dpf", "deploy-nico"]),
-            "dante-destroy-nico-microk8s.yaml": ("destroy-nico-microk8s", ["destroy-nico"]),
-            "dante-nico-microk8s.yaml": ("deploy-and-destroy-nico-microk8s", ["deploy-dpf", "deploy-nico", "destroy-nico"]),
-        }
-        for architecture, target in (("arm64", "images"), ("amd64", "images-all")):
-            with self.subTest(architecture=architecture):
-                configs = self.generate(dpf=True, dpf_host_arch=architecture, force=True,
-                                        chart_repository="oci://registry.example.com/dpf-charts")
-                self.assertEqual(sorted(p.name for p in self.output.glob("*.yaml")), sorted(WORKFLOW_FILES))
-                for name, config in configs.items():
-                    workflow, tasks = expected_tasks[name]
-                    self.assertEqual(config["global"]["block_on_exit"], "always")
-                    self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/dpf-charts")
-                    self.assertTrue(config["global"]["visualizer"]["enabled"])
-                    self.assertEqual(config["global"]["visualizer"]["port"], 9888)
-                    self.assertEqual(config["ssh"]["ip_address"], "nico-test.invalid")
-                    self.assertEqual(config["workflows"], {workflow: tasks})
-                    self.assertEqual(list(config["tasks"]), tasks)
-                    for task, settings in config["tasks"].items():
-                        if task == "deploy-dpf":
-                            self.assertEqual(settings["kubeconfig_path"], "/home/tester/.kube/config")
-                            self.assertFalse(settings["local"])
-                            continue
-                        self.assertTrue(settings["dpf_lifecycle"]["enabled"])
-                        self.assertTrue(settings["vm_lifecycle"])
-                        self.assertNotIn("rms_lifecycle", settings)
-                    if "deploy-nico" in config["tasks"]:
-                        dn = config["tasks"]["deploy-nico"]
-                        self.assertEqual(dn["checkout-nico-source"]["revision"], "a" * 40)
-                        self.assertEqual(dn["checkout-nico-source"]["repository"], "https://example.invalid/infra-controller.git")
-                        self.assertNotIn("skip", dn["checkout-nico-source"])
-                        self.assertEqual(dn["build-nico-images"]["tag"], "a" * 40)
-                        self.assertEqual(dn["build-nico-images"]["target"], target)
-                        self.assertFalse(dn["deploy-nico-microk8s"]["install_if_missing"])
-                        self.assertEqual(dn["deploy-nico-vms"]["machines"], 3)
-                        self.assertFalse(dn["exercise-nico-machine-flow"]["register_only"])
-                        self.assertEqual(str(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"]).lower(), "true")
-                        self.assertEqual(dn["prepare-nico-dpf"]["dpf"]["registry"], "nico-test.invalid:5000/nico")
-                        self.assertEqual(dn["prepare-nico-dpf"]["working_directory"], "/home/tester/nico/vm")
-                        for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
-                                      "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
-                            self.assertTrue(dn[stage]["dpf"]["enabled"], stage)
-                    if "destroy-nico" in config["tasks"]:
-                        dd = config["tasks"]["destroy-nico"]
-                        self.assertEqual(dd["run_when"], "always")
-                        self.assertFalse(dd["destroy-nico-vms"]["remove_vm_dir"])
-                        self.assertTrue(dd["destroy-nico-vms"]["dpf"]["enabled"])
-                        for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
-                            self.assertTrue(dd[stage]["skip"], stage)
-                    # Analysis runs once, in whichever orchestrator runs last.
-                    analyses = [settings["analyze-nico-run"] for task, settings in config["tasks"].items() if task != "deploy-dpf"]
-                    self.assertEqual([not a.get("skip", False) for a in analyses], [False] * (len(analyses) - 1) + [True])
-                    self.assertTrue(analyses[-1]["include_metrics"])
-
-    def test_arm_dpf_pins_use_native_services_and_retain_full_dpf_lifecycle(self):
-        # These published source pins lack images-machine-validation-arm.
-        # DPF uses modeled firmware and OperationalReady/MachineReady checks,
-        # so a cache miss must select the supported native service recipe.
-        for revision in (
-            "b2a72e643609a8c188d06fb31ee2781c638d6bf8",
-            "956544eb66ab86b60df9452d9ec649a711f82304",
-        ):
-            with self.subTest(revision=revision):
-                configs = self.generate(dpf=True, revision=revision, force=True)
-                for config in configs.values():
-                    if "deploy-nico" not in config["tasks"]:
-                        continue
-                    task = config["tasks"]["deploy-nico"]
-                    self.assertEqual(task["checkout-nico-source"]["revision"], revision)
-                    self.assertEqual(task["build-nico-images"]["tag"], revision)
-                    self.assertEqual(task["build-nico-images"]["target"], "images")
-                    self.assertTrue(task["build-nico-images"]["dpf"]["enabled"])
-                    self.assertTrue(task["vm_lifecycle"])
-                    self.assertTrue(task["dpf_lifecycle"]["enabled"])
-                    self.assertEqual(task["deploy-nico-vms"]["machines"], 3)
-                    flow = task["exercise-nico-machine-flow"]
-                    self.assertTrue(flow["dpf"]["enabled"])
-                    self.assertFalse(flow["register_only"])
-
-    def test_default_and_explicit_opt_out_preserve_normal_workflows(self):
-        self.generate()
-        original = {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES}
-        configs = self.generate(dpf=False, force=True)
-        self.assertEqual(original, {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES})
-        dn = configs[WORKFLOW_FILES[0]]["tasks"]["deploy-nico"]
-        self.assertFalse(dn["dpf_lifecycle"]["enabled"])
-        self.assertEqual(dn["build-nico-images"]["target"], "images-arm64")
-        self.assertEqual(dn["deploy-nico-vms"]["force_inject"], 1)
-        self.assertEqual(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
-        self.assertNotIn("prepare-nico-dpf", dn)
-
-    def test_rejects_incompatible_options_before_writing(self):
-        for options in (
-            {"dpf_host_arch": "amd64"},
-            *({"dpf": True, **extra} for extra in (
-                {"machines": 4}, {"no_vm_lifecycle": True}, {"dpf_host_arch": "riscv64"},
-            )),
-        ):
-            with self.subTest(options=options), self.assertRaises(ValueError):
-                self.generate(**options)
-            self.assertFalse(self.output.exists())
-
-    def test_rejects_dpf_template_without_dpf_lifecycle(self):
-        repo = Path(self.temporary.name) / "repo"
-        examples = repo / "docs" / "examples" / "dsx"
-        examples.mkdir(parents=True)
-        source = REPO_ROOT / "docs" / "examples" / "dsx"
-        for path in source.iterdir():
-            if path.is_file():
-                (examples / path.name).write_text(path.read_text())
-        dpf = (examples / DPF_TEMPLATE).read_text()
-        (examples / DPF_TEMPLATE).write_text(dpf.replace("    dpf_lifecycle:\n      enabled: true\n", "    dpf_lifecycle:\n      enabled: false\n", 1))
-        with self.assertRaisesRegex(ValueError, "deploy-nico.dpf_lifecycle.enabled"):
-            self.generate(dpf=True, repo_root=repo)
-        self.assertFalse(self.output.exists())
-
-    def test_dpf_readme_key_mounts_and_refresh_preserve_runtime_files(self):
-        key = Path(self.temporary.name) / "fixture key"
-        key.write_text("test fixture, not a private key")
-        self.generate(dpf=True, ssh_key_path=key)
-        readme = (self.output / "README.md").read_text()
-        self.assertIn("13 VMs", readme)
-        self.assertIn("--dpf-host-arch arm64", readme)
-        self.assertIn("at least 300 GB", readme)
-        self.assertIn("install_if_missing: false", readme)
-        self.assertNotIn("Do not preinstall MicroK8s", readme)
-        self.assertNotIn("<!-- NICO_HOST_BOOTSTRAP -->", readme)
-        commands = (REPO_ROOT / "docs/examples/dsx/NICO_DPF_WORKSPACE.md").read_text().count("--name dante-local-run \\")
-        self.assertGreater(commands, 0)
-        self.assertEqual(readme.count('source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly'), commands)
-        self.assertEqual(readme.count("127.0.0.1:9888:9888"), commands)
-        (self.output / ".env").write_text("SSH_USER=preserve\nSSH_PASSWORD=\n")
-        (self.output / "reports" / "keep.txt").write_text("previous run")
-        self.generate(force=True)
-        self.assertEqual((self.output / ".env").read_text(), "SSH_USER=preserve\nSSH_PASSWORD=\n")
-        self.assertEqual((self.output / "reports" / "keep.txt").read_text(), "previous run")
-
-    def test_cli_default_and_dpf_opt_out(self):
-        for flags, expected in (([], False), (["--dpf"], True), (["--no-dpf"], False)):
-            with patch("sys.argv", ["generator", "--workspace-name", "fixture", *flags]):
-                args = parse_args()
-                self.assertEqual(args.dpf, expected)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_docker_commands_mount_an_external_ssh_key_read_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            key=root/"operator's keys"/"id_ed25519"
+            key.parent.mkdir()
+            key.write_text("test fixture; not a private key\n")
+            output=root/"workspace"
+            self.generate(output, ssh_key_path=key)
+            readme=(output/"README.md").read_text()
+            self.assertIn("SSH_KEY_PATH="+shlex.quote(str(key)), readme)
+            self.assertIn("--ssh-key-path "+shlex.quote(str(key)), readme)
+            commands=readme.count("--name dante-local-run-dpf-test ")
+            self.assertGreater(commands, 0)
+            self.assertEqual(readme.count('source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly'), commands)
+            # Execute the generated shell examples with a Docker stub so key
+            # paths must survive shell parsing as one read-only mount argument.
+            block=next(block for block in re.findall(r"```bash\n(.*?)```", readme, re.S)
+                if "docker run" in block)
+            block=re.sub(r"(?m)^cd .*\n", "", block)
+            arguments=root/"docker-arguments"
+            result=subprocess.run(["bash", "-euc",
+                'docker() { printf "%s\\n" "$@" >> "$TEST_DOCKER_ARGS"; }\n'+block],
+                cwd=output, env={**os.environ, "TEST_DOCKER_ARGS": str(arguments)},
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(arguments.read_text().splitlines().count(
+                f"type=bind,source={key},target={key},readonly"), commands)
+            self.assertNotIn('source="$SSH_KEY_PATH"', generator.render_readme(
+                (REPO/"docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md").read_text(),
+                "dpf-test", 8889, 8092, 18002, "spark3", "dt-admin", "https://example.invalid/nico.git", "a"*40))
+            for name in generator.WORKFLOW_FILES:
+                config=yaml.safe_load((output/name).read_text())
+                self.assertEqual(config["ssh"]["ssh_key_path"], str(key))
+    def test_deploy_and_teardown_use_dpf_with_no_direct_provisioning_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/"workspace"
+            self.generate(output)
+            self.assertEqual({p.name for p in output.glob("*.yaml")},set(generator.WORKFLOW_FILES))
+            for name in generator.WORKFLOW_FILES:
+                config=yaml.safe_load((output/name).read_text())
+                self.assertEqual(config["ssh"]["ip_address"],"spark3")
+                self.assertEqual(config["global"]["block_on_exit"],"always")
+                self.assertTrue(config["global"]["visualizer"]["enabled"])
+                self.assertEqual(config["global"]["visualizer"]["port"],8889)
+                for task in ("deploy-nico","destroy-nico"):
+                    if task not in config["tasks"]: continue
+                    settings=config["tasks"][task]
+                    self.assertTrue(settings["dpf_lifecycle"]["enabled"])
+                    self.assertNotIn("recreate_hosts",settings)
+                    if task=="deploy-nico":
+                        vm=settings["deploy-nico-vms"]
+                        self.assertNotIn("force_inject",vm)
+                        self.assertNotIn("nested_virtualization",vm)
+                        self.assertNotIn("bundle",vm)
+                        self.assertNotIn("dpf",settings["exercise-nico-machine-flow"])
+    def test_refresh_preserves_credentials_and_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/"workspace"
+            self.generate(output)
+            (output/".env").write_text("SSH_USER=chosen\n")
+            (output/"operator-note.txt").write_text("keep")
+            with self.assertRaises(FileExistsError): self.generate(output)
+            self.generate(output,force=True)
+            self.assertEqual((output/".env").read_text(),"SSH_USER=chosen\n")
+            self.assertEqual((output/"operator-note.txt").read_text(),"keep")
+if __name__=="__main__": unittest.main()

@@ -162,19 +162,12 @@ def add_nvlink_switch(stack, numbers):
     stack["vms"][f"{PREFIX}-nico"]["image"] = f"{PREFIX}/control-plane-nvlink:latest"
 
 
-def render(count, native_arm=None, stock_bfb=None):
+def render(count, native_arm=None):
     if not 1 <= count <= 7:
         raise ValueError("NICO_LOCAL_HOST_COUNT must be an integer from 1 through 7")
     stack = yaml.safe_load((EXAMPLE / "vm.yaml").read_text())
     if native_arm is None:
         native_arm = platform.machine() in ("aarch64", "arm64")
-    if stock_bfb is None:
-        mode = os.environ.get('NICO_LOCAL_BFB_MODE', 'repository')
-        if mode not in ('repository', 'stock-rshim'):
-            raise ValueError('NICO_LOCAL_BFB_MODE must be repository or stock-rshim')
-        stock_bfb = mode == 'stock-rshim'
-    if stock_bfb and not native_arm:
-        raise ValueError('the stock BFB profile requires native ARM64 KVM')
     templates = {role: stack["vms"][f"{PREFIX}-{role}-1"]
                  for role in ("host", "dpu", "host-bmc", "dpu-bmc")}
     device_template = stack["devices"]["mlx5nic-1"]
@@ -238,7 +231,7 @@ def render(count, native_arm=None, stock_bfb=None):
                 vm["accelerator"] = "kvm" if native_arm else "tcg"
                 vm["env"]["DPU_FACTORY_MAC"]["value"] = f"02:00:00:{number:02x}:00:02"
             stack["vms"][f"{PREFIX}-{role}-{number}"] = vm
-        if stock_bfb:
+        if native_arm:
             source = f'rshim-{number}'
             network = f'{PREFIX}-tmfifo-{number}'
             stack['devices'][source] = {'build': '../../devices/rshim'}
@@ -248,7 +241,6 @@ def render(count, native_arm=None, stock_bfb=None):
                 'source': source, 'port': 'host',
                 'pci_address': '0000:08:00.0', 'network': network,
             }
-            bmc['env']['NICO_LOCAL_BFB_MODE'] = {'value': 'stock-rshim'}
             bmc['memory_mib'] = 2048
             bmc['machine_type'] = 'virt,iommu=smmuv3'
             dpu = stack['vms'][f'{PREFIX}-dpu-{number}']

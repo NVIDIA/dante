@@ -139,6 +139,7 @@ tasks:
       retry_duration: 15s
 
     build-nico-images:
+      source_revision: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       image_registry:
         # Other components retain their original image names and the build tag.
         images:
@@ -319,7 +320,7 @@ tasks:
   deploy-nico-stratum-sim:
     build_image: true
     build:
-      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+      repository: https://github.com/NVIDIA/infrasim.git
       # Override this pin together with the image tag for another source build.
       revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
     image_registry:

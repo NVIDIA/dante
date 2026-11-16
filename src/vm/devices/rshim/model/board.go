@@ -253,7 +253,9 @@ func (b *Board) Write(offset, value uint64, size uint32) error {
 		b.resetTaken = false
 		b.notifyBoot()
 	case BootFIFOData, HostToTileData:
-		if b.reset != nil {
+		// Boot input written after the reset request belongs to the new
+		// session; see checkBootInput. TMFIFO input is rejected until then.
+		if offset == HostToTileData && b.reset != nil {
 			return b.fail("write FIFO", offset, ErrResetPending)
 		}
 		if b.resetError != nil {
@@ -330,6 +332,25 @@ func (b *Board) checkSession(session, offset uint64) error {
 	}
 	if b.reset != nil {
 		return b.fail("transfer FIFO", offset, ErrResetPending)
+	}
+	if b.resetError != nil {
+		return b.fail("transfer FIFO after failed reset", offset, b.resetError)
+	}
+	return nil
+}
+
+// checkBootInput admits boot-stream input for the current session while its
+// DPU reset is still pending. The reset request already advanced the session
+// and cleared the queues, so these bytes cannot belong to an earlier stream.
+// As with the hardware boot FIFO, which the host may fill before the reset
+// DPU starts draining it, the queue holds them for the boot consumer that
+// starts once the reset completes; capacity still applies, so a full queue
+// is backpressure. The host daemon may start its upload before the lifecycle
+// owner finishes powering the DPU off. Consumers still observe the pending
+// reset, and a stale session or failed reset is still rejected.
+func (b *Board) checkBootInput(session, offset uint64) error {
+	if session != b.session {
+		return b.fail("transfer FIFO", offset, ErrStale)
 	}
 	if b.resetError != nil {
 		return b.fail("transfer FIFO after failed reset", offset, b.resetError)

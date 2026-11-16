@@ -31,6 +31,14 @@ COMPONENTS = {
 }
 
 
+def sha256_stream(stream):
+    """SHA-256 of a binary stream; hashlib.file_digest needs Python 3.11."""
+    checksum = hashlib.sha256()
+    for block in iter(lambda: stream.read(1 << 20), b""):
+        checksum.update(block)
+    return checksum.hexdigest()
+
+
 def write_json(path, value):
     temporary = path.with_name(path.name + ".tmp")
     with open(temporary, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as out:
@@ -117,7 +125,7 @@ class Lifecycle:
             raise RuntimeError("invalid source commit")
         archive = Path(self.req["source_archive"])
         with archive.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            digest = sha256_stream(stream)
         if digest != self.req["source_sha256"]:
             raise RuntimeError("source archive checksum mismatch")
         sources = self.state / "sources"
@@ -182,14 +190,14 @@ class Lifecycle:
             temporary = tools / (name + ".download")
             self.download(url, temporary)
             with temporary.open("rb") as stream:
-                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+                actual = sha256_stream(stream)
             if actual != expected:
                 temporary.unlink()
                 raise RuntimeError("Bazel release checksum mismatch")
             temporary.chmod(0o700)
             temporary.replace(binary)
         with binary.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            if sha256_stream(stream) != expected:
                 raise RuntimeError("cached Bazel checksum mismatch")
         return binary
 

@@ -15,8 +15,12 @@ assert len(jobs) == 1, f'expected one BMC installation journal; found {len(jobs)
 job = json.loads(jobs[0].read_text())
 assert job['phase'] == 'booted', job
 pin = json.loads(pathlib.Path('/usr/share/nico-local/rshim/stock-bfb.json').read_text())
+# hashlib.file_digest needs Python 3.11; keep the check portable to 3.10.
+checksum = hashlib.sha256()
 with (jobs[0].parent / 'stock.bfb').open('rb') as stream:
-    actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    for block in iter(lambda: stream.read(1 << 20), b''):
+        checksum.update(block)
+actual = checksum.hexdigest()
 assert actual == pin['sha256'], (actual, pin['sha256'])
 assert pathlib.Path('/dev/rshim0/console').is_char_device()
 print(f'Installed unchanged vendor BFB: {actual}')

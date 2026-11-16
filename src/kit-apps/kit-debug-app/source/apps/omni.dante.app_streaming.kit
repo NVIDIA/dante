@@ -34,7 +34,7 @@ exts."omni.kit.livestream.app".primaryStream.signalPort = 49100        	# TCP po
 exts."omni.kit.livestream.app".primaryStream.streamPort = 47998         # UDP port for streaming media
 exts."omni.kit.livestream.app".primaryStream.streamType = "webrtc"      # Stream type (webrtc or native)
 exts."omni.kit.livestream.app".primaryStream.targetFps = 60             # Target frames per second
-# NOTE(jshrake): Disable the spectator stream functionality for now.
+# NOTE: Disable the spectator stream functionality for now.
 # When it's enabled, dynamic resizing by the web-client doesn't appear to work correctly, need to track this down
 # [Warning] [omni.kit.livestream.webrtc.plugin] Cannot process static resize of the stream to 800x600 (likely because there are active spectator streams).
 # exts."omni.kit.livestream.app".spectatorStream.0.streamType = "webrtc"

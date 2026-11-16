@@ -317,8 +317,8 @@ registry access. An SSH loopback address is appropriate only when running
 DANTE on the target with separately configured authentication. Never change
 the registry to loopback: guests must reach it.
 
-The DPF profile requires existing single-node MicroK8s, supplied by the EC2
-bootstrap above. Create a workload bootstrap
+The DPF profile installs single-node MicroK8s when it is absent; the EC2
+bootstrap above can also supply it. Create a workload bootstrap
 configuration from the execution deploy file before running the full workload.
 This example requires PyYAML and keeps the source checkout, registry, cluster,
 and kubeconfig export stages only:
