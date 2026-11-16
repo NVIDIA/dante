@@ -90,7 +90,7 @@ func (c client) Exec(flags ...string) (stdout, stderr []byte, err error) {
 }
 
 func (c client) ExecWithStdin(stdin io.Reader, flags ...string) (stdOut, stdErr []byte, err error) {
-	// TODO acwrenn
+	// TODO
 	// This is not good but need to make var interpolation work for tonight.
 	if c.clusterContext != "" {
 		flags = append(flags, fmt.Sprintf("--context=%s", c.clusterContext))

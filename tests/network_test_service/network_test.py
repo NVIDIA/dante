@@ -73,7 +73,7 @@ def test_network_success():
 
 
 def test_network_udp_failure():
-    # TODO acwrenn
+    # TODO
     # Nothing really to actually test here in the target application
     # We are just testing that the kit application echos traffic on the 3 target ports
     # I want to keep this test case in mind though, so leaving this here as a tombstone

@@ -11,7 +11,7 @@ remain self-contained and do not require a Dante checkout.
 
 Historical review on 2026-09-16 used a separate local Dante checkout.
 The actual guided onboarding source is on local branch
-`jshrake/nico-ui-onboarding-flow`, revision
+`nico-ui-onboarding-flow`, revision
 `a318436afb20ae6453fef7cb78d76f5668127903`.
 At review time, the active checkout was another branch at
 `7ef2557a47cc4793e9ed11e4683370c453da2fb1`, with hardware management but without

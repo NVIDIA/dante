@@ -22,7 +22,7 @@ REPOSITORY = "nvcr.io/example/team"
 COMMIT = "a" * 40
 TAG = "bundle-private-test"
 WORKFLOW = "images-publish-all"
-PRIVATE_SOURCE = {"Repository": "ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git", "Revision": "v1.1.0-rc.11"}
+PRIVATE_SOURCE = {"Repository": "ssh://git@git.example.com:12051/team/services.git", "Revision": "v1.1.0-rc.11"}
 
 
 def digest(value):

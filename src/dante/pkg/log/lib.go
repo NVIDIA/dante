@@ -84,7 +84,7 @@ func InitLogging(conf tasks.LogConfig) {
 
 	var h slog.Handler
 	if conf.Structured == nil {
-		// TODO acwrenn
+		// TODO
 		// We should detect if we're running in a remote cluster or a terminal
 		// For now, use our un-structured logger
 		h = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{

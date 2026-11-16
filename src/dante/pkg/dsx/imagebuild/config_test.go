@@ -27,7 +27,7 @@ func TestTaskYAMLDefaultsAndBuildOptions(t *testing.T) {
 		if v.FieldByName("ImageBuild").FieldByName("Registry").String() != DefaultRegistry {
 			t.Fatalf("wrong registry default: %T", config)
 		}
-		if err := yaml.Unmarshal([]byte("build_images: true\ngitlab_repo: git@gitlab.example.com:team/services.git\nimage_build:\n  git_ref: feature/build\n  platform: linux/amd64\n"), config); err != nil {
+		if err := yaml.Unmarshal([]byte("build_images: true\ngitlab_repo: git@git.example.com:team/services.git\nimage_build:\n  git_ref: feature/build\n  platform: linux/amd64\n"), config); err != nil {
 			t.Fatal(err)
 		}
 		if !v.FieldByName("BuildImages").Elem().Bool() || v.FieldByName("ImageBuild").FieldByName("GitRef").String() != "feature/build" || v.FieldByName("ImageBuild").FieldByName("Platform").String() != "linux/amd64" {

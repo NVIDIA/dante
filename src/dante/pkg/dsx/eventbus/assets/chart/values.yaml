@@ -43,7 +43,7 @@ envoyProxy:
   #                          seed                Extra-account CPC leaf seeds
   #   nats-leaf-{account}-cpc-{id}
   #                          pubkey              Extra-account CSC leaf pubkeys
-  # These keys are stored in Vault and were generated from the script https://gitlab-master.nvidia.com/ncp/dsx/event-bus/deploy/-/blob/main/scripts/generate-nkeys.sh
+  # These keys are stored in Vault and were generated from the script https://github.com/dsx-ai-factory/dsx-exchange/blob/main/deploy/scripts/generate-nkeys.sh
 nkeys:
   csc:
     - nats-auth-signing

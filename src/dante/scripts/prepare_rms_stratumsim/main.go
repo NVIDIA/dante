@@ -235,7 +235,7 @@ func readRuntime(getenv func(string) string, deploy bool) (runtimeValues, error)
 	values.StratumSourceRepository = getenv("DSX_STRATUM_REPOSITORY")
 	values.StratumSourceRevision = getenv("DSX_STRATUM_REVISION")
 	if values.StratumSourceRepository == "" {
-		values.StratumSourceRepository = "ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git"
+		values.StratumSourceRepository = "https://github.com/NVIDIA/infrasim.git"
 	}
 	if values.StratumSourceRevision == "" {
 		const revision = "7e3296a19ec584055b52c52e4f5ea60454ee4361"

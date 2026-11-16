@@ -236,7 +236,7 @@ class LoadTimeReportingExtension:
 
             # Write to JSON file with custom serialization
             # ----------------------------
-            # TODO(jshrake): This is a best effort to reduce the size of the data sent to the web-client
+            # TODO: This is a best effort to reduce the size of the data sent to the web-client
             # It may still be the case that the resulting data is too large to send to the web-client and
             # the send will fail silently.
             # ----------------------------

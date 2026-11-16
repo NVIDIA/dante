@@ -175,7 +175,7 @@ The all-source workflows cover these concrete consumer selections:
 | Publication profile | Consumer and versions |
 | --- | --- |
 | Base catalog | Full-stack example: NICo `b2a72e643609a8c188d06fb31ee2781c638d6bf8`, RMS `5db9c6b3c3805a8549920111c097358d67b4c2c4`, plus the other pinned sources below. |
-| CI NICo | Real NICo Actions: `ahunnargikar-nvidia/infra-controller` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled and Machine-a-Tron disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
+| CI NICo | Real NICo Actions: `https://github.com/dsx-ai-factory/infra-controller.git` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled and Machine-a-Tron disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
 | RMS release | Standalone MicroK8s RMS example: `dsx-ai-factory/nv-rms` at `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb`. Other simulator references are reused. |
 
 The CI NICo pin predates the ARM-only Make targets. Its generated canonical
@@ -205,14 +205,14 @@ The example pins every source used by the catalog:
 
 | Source key | Repository | Revision |
 | --- | --- | --- |
-| `launch-layer` | `ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git` | `v1.1.0-rc.11` |
+| `launch-layer` | `https://github.com/dsx-ai-factory/nvicp.git` | `v1.1.0-rc.11` |
 | `exchange` | `https://github.com/NVIDIA/dsx-exchange.git` | `v2.9.0` |
 | `nico` | `https://github.com/NVIDIA/infra-controller.git` | `b2a72e643609a8c188d06fb31ee2781c638d6bf8` |
 | `nico-vm-bmc` | `https://github.com/dsx-ai-factory/infra-controller.git` | `25655bd505236315190b5019dae3f826048e2042` |
-| `stratum` | `ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git` | `7e3296a19ec584055b52c52e4f5ea60454ee4361` |
+| `stratum` | `https://github.com/NVIDIA/infrasim.git` | `7e3296a19ec584055b52c52e4f5ea60454ee4361` |
 | `rms` | `https://github.com/dsx-ai-factory/nv-rms.git` | `5db9c6b3c3805a8549920111c097358d67b4c2c4` |
 | `rms-tests` | `https://github.com/dsx-ai-factory/nv-rms.git` | `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb` |
-| `stratum-tests` | `ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git` | `e3828b16616eb15270125352fe16756a0d1f0ee9` |
+| `stratum-tests` | `https://github.com/NVIDIA/infrasim.git` | `e3828b16616eb15270125352fe16756a0d1f0ee9` |
 
 The VM BMC source is separate because the public NICo revision does not contain
 the BMC image recipe consumed by the VM lifecycle. Test workspaces select the
