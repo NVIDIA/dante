@@ -92,7 +92,7 @@ func TestBuildSyncPushAndHelmValues(t *testing.T) {
 		t.Run(components[0].Name, func(t *testing.T) {
 			events := []string{}
 			target := &fakeTarget{events: &events}
-			path, err := build(target, fakeRunner(&events, ""), "git@gitlab.example.com:team/services.git", buildtypes.Options{GitRef: "v1.2.3", PullSecret: "build-registry"}, components)
+			path, err := build(target, fakeRunner(&events, ""), "git@git.example.com:team/services.git", buildtypes.Options{GitRef: "v1.2.3", PullSecret: "build-registry"}, components)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestFailureNeverStagesDeployValues(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			events := []string{}
 			target := &fakeTarget{events: &events, fail: failure}
-			_, err := build(target, fakeRunner(&events, failure), "https://gitlab.example.com/team/services.git", buildtypes.Options{GitRef: "main"}, Exchange)
+			_, err := build(target, fakeRunner(&events, failure), "https://git.example.com/team/services.git", buildtypes.Options{GitRef: "main"}, Exchange)
 			if err == nil {
 				t.Fatal("expected failure")
 			}
@@ -169,7 +169,7 @@ func TestDryRunAndExchangeOverlay(t *testing.T) {
 	dante_exec.DefaultRecordFile = filepath.Join(t.TempDir(), "actions.jsonl")
 	enabled := true
 	original := map[string]nicotypes.HelmReleaseOverride{"nats-event-bus-csc": {Ref: "custom/chart", ValuesFiles: []string{"custom.yaml"}}, "other": {Version: "1"}}
-	got, err := PrepareExchange(nico.Client{}, &enabled, "ssh://git@gitlab.example.com:12051/team/exchange.git", buildtypes.Options{GitRef: "v2.9.0"}, original)
+	got, err := PrepareExchange(nico.Client{}, &enabled, "ssh://git@git.example.com:12051/team/exchange.git", buildtypes.Options{GitRef: "v2.9.0"}, original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,13 +186,13 @@ func TestDryRunAndExchangeOverlay(t *testing.T) {
 }
 
 func TestValidateSourceOptions(t *testing.T) {
-	for _, repo := range []string{"/tmp/repo", "-x", "ext::command", "https://token@gitlab.example.com/repo", "ssh://git:password@gitlab.example.com/repo"} {
+	for _, repo := range []string{"/tmp/repo", "-x", "ext::command", "https://token@git.example.com/repo", "ssh://git:password@git.example.com/repo"} {
 		if _, err := validate(repo, buildtypes.Options{GitRef: "main"}); err == nil {
 			t.Fatalf("accepted %q", repo)
 		}
 	}
 	for _, options := range []buildtypes.Options{{}, {GitRef: "--help"}, {GitRef: "main", Registry: "host/ns';touch /tmp/x"}, {GitRef: "main", Platform: "linux/ppc64le"}} {
-		if _, err := validate("git@gitlab.example.com:team/repo.git", options); err == nil {
+		if _, err := validate("git@git.example.com:team/repo.git", options); err == nil {
 			t.Fatalf("accepted %#v", options)
 		}
 	}
@@ -208,7 +208,7 @@ func TestWrongArchitectureStopsBeforeTransfer(t *testing.T) {
 		return base(dir, cmd, args...)
 	}
 	target := &fakeTarget{events: &events}
-	_, err := build(target, runner, "git@gitlab.example.com:team/services.git", buildtypes.Options{GitRef: "main"}, DH)
+	_, err := build(target, runner, "git@git.example.com:team/services.git", buildtypes.Options{GitRef: "main"}, DH)
 	if err == nil || !strings.Contains(err.Error(), "expected linux/arm64") {
 		t.Fatalf("expected platform mismatch: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestBuck2SourceBuildUsesARM64Archives(t *testing.T) {
 		return result, err
 	}
 	target := &fakeTarget{events: &events}
-	_, err := build(target, runner, "git@gitlab.example.com:team/services.git", buildtypes.Options{GitRef: "main"}, []Component{{"settings", "settings"}})
+	_, err := build(target, runner, "git@git.example.com:team/services.git", buildtypes.Options{GitRef: "main"}, []Component{{"settings", "settings"}})
 	if err != nil {
 		t.Fatal(err)
 	}

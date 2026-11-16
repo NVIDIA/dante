@@ -53,12 +53,12 @@ func (t Task) validateOptions() error {
 	switch env {
 	case tasks.EnvironmentAKS:
 	case tasks.EnvironmentEKS:
-		// TODO acwrenn
+		// TODO
 		// Validate EKS options
 	case tasks.EnvironmentMicrok8s:
 		// Valid, nothing to do
 	case tasks.EnvironmentNVCF:
-		// TODO acwrenn
+		// TODO
 		// Validate the GPU Capacity
 	case "":
 		env = "<blank>"

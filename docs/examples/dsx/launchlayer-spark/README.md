@@ -116,10 +116,10 @@ reported `RUNNING` and `SSHReachable=True`. No Machine-a-tron, raw SQL tenant
 provisioning, guest key injection, or simulated installation callback was used.
 
 Start with the read-only check below. Do not tear down the existing demo or run
-the installation commands just to review it. Kyle's existing tenant VMs remain
+the installation commands just to review it. the operator's existing tenant VMs remain
 in use. This handoff contains no private keys, tokens, or registry credentials.
 
-This directory accompanies the runtime changes on Kyle's private DANTE
+This directory accompanies the runtime changes on the operator's private DANTE
 `codex/spark-tenant-integration` branch. Use the complete branch rather than
 the earlier standalone handoff patch. It includes LL setup, TCP DNS relay,
 and simulated DPU EVPN cleanup changes. It does not change LL product code
@@ -164,7 +164,7 @@ after a reinstall rather than disabling host-key checking.
 
 ## Code and exact versions
 
-DANTE base: `cc44e3494d2d6fd11b71a64edeb0d167ba5c23cf` on Kyle's
+DANTE base: `cc44e3494d2d6fd11b71a64edeb0d167ba5c23cf` on the operator's
 `codex/spark-tenant-integration` branch, plus the changes accompanying this example. The six setup
 fixes discover Keycloak's service IP, tolerate a missing MQTT scope on first
 setup, allow local images without an NGC pull secret, explicitly select the
@@ -192,7 +192,7 @@ Run on native ARM64 Linux with Docker and MicroK8s. Use clean source checkouts:
 
 ```bash
 git clone --depth 1 --branch v1.1.0-rc.1 \
-  ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git services
+  "https://github.com/dsx-ai-factory/nvicp.git" services
 git clone --depth 1 --branch v2.9.0 https://github.com/NVIDIA/dsx-exchange.git dsx-exchange
 bash build-images.sh "$PWD/services" "$PWD/dsx-exchange"
 ```
@@ -262,7 +262,7 @@ jq -n --rawfile key "$HOME/.ssh/id_ed25519.pub" \
   --arg vpc '01a08e88-bbd4-7b91-b71f-9ef75dc396c0' \
   '{instance_type:"spark-arm",num_instances:1,vpc_id:$vpc,
     ssh_public_key:($key|rtrimstr("\n")),fulfillment_strategy:"BEST_EFFORT",
-    owner:{org_id:"ncx",user_id:"kfelter",username:"kfelter"},
+    owner:{org_id:"ncx",user_id:"example-user",username:"example-user"},
     security_groups:{primary_network_interface:[],gpu_network_interface:[]},
     host_os_profile:"rocky:10.2"}' |
   curl -fsS -H 'Content-Type: application/json' --data-binary @- "http://$compute_ip:8080/v1/requests"
@@ -334,12 +334,12 @@ tests and 1,669 LL tests. Those counts describe collection, not passing runs.
 Exact test sources:
 
 - Nico: `https://gitlab-master.nvidia.com/kfelter/forge-qa-automation`, branch
-  `kfelter/sp15-nico-api`, commit
+  `example-user/sp15-nico-api`, commit
   `5caabc12902f4dce5f1433545769333a1926c216`.
 - LL: `https://gitlab-master.nvidia.com/cstockeriv/vmaas-api-test`,
   commit `663c19aaf8103cac1f4216358f0ca204531c6b2a` on
   `task/test-milestone4-with-testwave`.
-- TestWave: `https://gitlab-master.nvidia.com/testwave/testwave`,
+- TestWave: `https://github.com/NVIDIA/testwave`,
   commit `bc0c051c6968bd61f210a96dd903fde35d10bb3e`, with the native ARM
   artifact-uploader patch in `qa/testwave-native-arm.patch` and the workflow
   annotation propagation fix in `qa/testwave-workflow-annotations.patch`.

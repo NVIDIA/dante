@@ -70,7 +70,7 @@ func setActionTask(task string, attempt int) {
 	defer actionMu.Unlock()
 
 	currentTask = task
-	// TODO acwrenn
+	// TODO
 	// Segment logs by the attempt number
 	// For now, append all logs to an ever-growing ActionLog
 	currentAttempt = attempt

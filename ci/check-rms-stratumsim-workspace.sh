@@ -23,7 +23,7 @@ export DSX_STRATUMSIM_RACKS=rack-a
 export DSX_RMS_CHART_ARCHIVE="${scratch}/rms-chart.tgz"
 export DSX_RMS_IMAGE_REPOSITORY=registry.invalid/rms DSX_RMS_IMAGE_TAG=ci-v1
 export DSX_RMS_REPOSITORY=dsx-ai-factory/nv-rms DSX_RMS_REVISION=5db9c6b3c3805a8549920111c097358d67b4c2c4
-export DSX_STRATUM_REPOSITORY=ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+export DSX_STRATUM_REPOSITORY=https://github.com/NVIDIA/infrasim.git
 export DSX_STRATUM_REVISION=7e3296a19ec584055b52c52e4f5ea60454ee4361
 export DSX_KUBECONFIG_PATH=/home/dante-ci/.kube/config
 export DSX_STRATUMSIM_DATASET_YAML=""

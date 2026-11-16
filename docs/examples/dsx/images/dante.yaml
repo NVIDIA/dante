@@ -57,7 +57,7 @@ tasks:
       - vm-support
     sources:
       launch-layer:
-        repository: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+        repository: https://github.com/dsx-ai-factory/nvicp.git
         revision: v1.1.0-rc.11
       exchange:
         repository: https://github.com/NVIDIA/dsx-exchange.git
@@ -69,7 +69,7 @@ tasks:
         repository: https://github.com/dsx-ai-factory/infra-controller.git
         revision: 25655bd505236315190b5019dae3f826048e2042
       stratum:
-        repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+        repository: https://github.com/NVIDIA/infrasim.git
         revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
       rms:
         repository: https://github.com/dsx-ai-factory/nv-rms.git
@@ -78,7 +78,7 @@ tasks:
         repository: https://github.com/dsx-ai-factory/nv-rms.git
         revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
       stratum-tests:
-        repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+        repository: https://github.com/NVIDIA/infrasim.git
         revision: e3828b16616eb15270125352fe16756a0d1f0ee9
 
 workflows:
