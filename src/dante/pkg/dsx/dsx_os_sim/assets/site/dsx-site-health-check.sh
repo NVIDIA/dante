@@ -78,12 +78,21 @@ for role in "${roles[@]}"; do
     exit 1
   }
 
-  actual_dpu_serial=$(vm_shell "$role-dpu" -- sudo cat /sys/class/dmi/id/product_serial)
+  dpu_details=$("$vm" inspect "$role-dpu")
+  if [[ $(python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' <<<"$dpu_details") == \
+      nico-local/blank-dpu ]]; then
+    # A DPF DPU runs no OS until DPF installs the stock BFB, then the BFB's (with its own host keys); check its
+    # hardware identity.
+    read -r actual_dpu_serial actual_dpu_arch < <(python3 -c \
+      'import json,sys; d=json.load(sys.stdin); print(d["smbios_serial"], d["arch"])' <<<"$dpu_details")
+  else
+    actual_dpu_serial=$(vm_shell "$role-dpu" -- sudo cat /sys/class/dmi/id/product_serial)
+    actual_dpu_arch=$(vm_shell "$role-dpu" -- uname -m)
+  fi
   [[ $actual_dpu_serial == "${dpu_serial[$role]}" ]] || {
     printf 'FAIL: %s serial is %q, expected %s\n' "$role-dpu" "$actual_dpu_serial" "${dpu_serial[$role]}" >&2
     exit 1
   }
-  actual_dpu_arch=$(vm_shell "$role-dpu" -- uname -m)
   arch_matches "$expected_host_arch" "$actual_dpu_arch" || {
     printf 'FAIL: %s architecture does not match expected %s\n' \
       "$role-dpu" "$expected_host_arch" >&2
@@ -93,9 +102,20 @@ for role in "${roles[@]}"; do
   host_system=$("$redfish_curl" "$role-host-bmc" "${host_bmc_ip[$role]}" \
     /redfish/v1/Systems/1 --fail --silent --show-error)
   [[ $host_system == *'"PowerState":"On"'* ]]
+  # A DHS or DH DPU BMC on its factory password (before NICo's ingest rotates it) answers 403 outside AccountService,
+  # as BlueField does, and serves AccountService; that is a healthy BMC awaiting ingest.
   dpu_system=$("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
-    /redfish/v1/Systems/Bluefield --fail --silent --show-error)
-  [[ $dpu_system == *'"PowerState":"On"'* ]]
+    /redfish/v1/Systems/Bluefield --silent --show-error --write-out '\n%{http_code}')
+  dpu_code=${dpu_system##*$'\n'}
+  if [[ $role != csc && $dpu_code == 403 ]] && [[ $("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
+      /redfish/v1/AccountService/Accounts --silent --output /dev/null --write-out '%{http_code}') == 200 ]]; then
+    echo "PASS: $role-dpu-bmc is on its factory password (NICo's ingest rotates it)"
+  else
+    [[ $dpu_code == 200 && $dpu_system == *'"PowerState":"On"'* ]] || {
+      printf 'FAIL: %s Systems/Bluefield answered HTTP %s\n' "$role-dpu-bmc" "$dpu_code" >&2
+      exit 1
+    }
+  fi
 
   echo "PASS: $role host=${host_serial[$role]} dpu=${dpu_serial[$role]}"
 done

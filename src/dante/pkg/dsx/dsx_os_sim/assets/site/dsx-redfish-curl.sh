@@ -24,14 +24,23 @@ readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
 readonly certificates="$root/certificates"
 # The DHS and DH BMCs keep their factory credentials until NICo's ingest rotates them to the site credential.
 case "$bmc" in
-  dhs-host-bmc|dh-host-bmc|dh2-host-bmc|dh3-host-bmc) factory=factory_password ;;
-  dhs-dpu-bmc|dh-dpu-bmc|dh2-dpu-bmc|dh3-dpu-bmc) factory=0penBmc ;;
+  dhs-host-bmc|dh-host-bmc|dh2-host-bmc) factory=factory_password ;;
+  dhs-dpu-bmc|dh-dpu-bmc|dh2-dpu-bmc) factory=0penBmc ;;
+  dh3-host-bmc) factory=factory_password ;;
+  dh3-dpu-bmc) factory=0penBmc ;;
   *) factory= ;;
 esac
 bmc_curl() {
   sudo -n curl --cacert "$certificates/$bmc.pem" --noproxy library-bmc \
     --resolve "library-bmc:443:$address" "$@"
 }
+# DSX_REDFISH_CONFIG names another curl config with the credential to use (check-dsx-new-hardware-contracts.sh's
+# one-time DPU BMC password).
+if [[ -n ${DSX_REDFISH_CONFIG:-} ]]; then
+  [[ -f $DSX_REDFISH_CONFIG && ! -L $DSX_REDFISH_CONFIG ]] || { echo "invalid DSX_REDFISH_CONFIG" >&2; exit 2; }
+  bmc_curl --config "$DSX_REDFISH_CONFIG" "$@" "https://library-bmc$resource"
+  exit
+fi
 if [[ -n $factory ]] && [[ $(bmc_curl --config "$config" --silent --output /dev/null \
     --write-out '%{http_code}' https://library-bmc/redfish/v1/Systems) == 401 ]]; then
   printf 'user = "root:%s"\n' "$factory" | bmc_curl --config - "$@" "https://library-bmc$resource"

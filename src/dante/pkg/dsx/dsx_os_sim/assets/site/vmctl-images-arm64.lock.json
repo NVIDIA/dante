@@ -4,7 +4,6 @@
   "images": {
     "bmc": {"tag": "nico-local/bmc"},
     "dpu": {"tag": "nico-local/dpu-arm64"},
-    "dpu-dpf": {"tag": "nico-local/dpu-dpf-arm64"},
     "node": {"tag": "nico-local/node-arm64"}
   }
 }

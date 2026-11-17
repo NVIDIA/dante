@@ -6,14 +6,15 @@
 Each DS9 BMC address (a *b interface's fixed ds9-oob address) maps to its StratumSim Redfish port, each switch's NVOS
 address (*n) to its NVOS ports (443 NVUE, 22 SSH, 9370 NMX-C, 9339 gNMI); UPSTREAM is the one address of the
 simulator's netns ds9 on ds9-oob that StratumSim's listeners answer on."""
+import pathlib
 import ipaddress, json, sys
 ifaces, ipdir, upstream = sys.argv[1:4]
 routes = {"upstream": str(ipaddress.IPv4Address(upstream)), "bmcs": {}, "relays": {}}
-for line in open(ifaces):
+for line in pathlib.Path(ifaces).read_text().splitlines():
     name, _mac, net, _label, *ports = line.split()
     if net != "oob":
         continue
-    address = open(f"{ipdir}/{name}.ip").read().strip()
+    address = pathlib.Path(f"{ipdir}/{name}.ip").read_text().strip()
     ports = dict(p.split(":") for p in ports)
     if name.endswith("b"):
         routes["bmcs"][address] = int(ports["443"])

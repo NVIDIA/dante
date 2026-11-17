@@ -4,9 +4,17 @@
 set -euo pipefail
 
 readonly vm=${VMCTL_BIN:-${DSX_SITE_OPERATOR_HOME:-$HOME}/vm}
-# The DH DPU's OOB port: the DH host has no dh-admin NIC in the DANTE topology.
-readonly guest=dh-dpu
-readonly parent_mac=02:00:00:03:00:03
+# The DH DPU's OOB port: the DH host has no dh-admin NIC in the DANTE topology. A DPF DPU has no OS until DPF
+# installs the stock BFB, so the DPF data hall uses its BMC's port on the same OOB network.
+guest=dh-dpu parent_mac=02:00:00:03:00:03
+if [[ $("$vm" inspect dh-dpu | python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])') == nico-local/blank-dpu ]]; then
+  guest=dh-dpu-bmc parent_mac=02:00:00:03:00:01
+fi
+readonly guest parent_mac
+if ! "$vm" shell "$guest" -- sh -c 'command -v busybox' >/dev/null; then
+  echo "SKIP DH DHCP/PXE/TFTP client exercise: $guest has no busybox"
+  exit 0
+fi
 readonly test_interface=dsxpxe
 readonly test_mac=02:00:00:03:fe:03
 parent=$("$vm" shell "$guest" -- ip -o link show |

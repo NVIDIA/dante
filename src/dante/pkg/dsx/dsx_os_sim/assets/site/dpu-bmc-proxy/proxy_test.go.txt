@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -58,12 +59,125 @@ func TestBFBVersions(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("\xff", 5000) + inventory))
 	}))
 	defer server.Close()
-	versions, err := bfbVersions(server.Client(), server.URL)
+	versions, digest, err := inspectBFB(server.Client(), server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if versions["DPU_UEFI"] != "4.13.0-26-g9c0ed2f" || versions["DPU_BSP"] != "4.13.0.13827" {
 		t.Fatalf("unexpected versions %v", versions)
+	}
+	whole := sha256.Sum256([]byte(strings.Repeat("\xff", 5000) + inventory))
+	if digest != hex.EncodeToString(whole[:]) {
+		t.Fatalf("digest %s does not cover the whole image", digest)
+	}
+}
+
+// DPF must name the pinned stock BFB (NICo's bfb_url points at the site's copy): any other BFB is refused before the
+// BMC installs anything, so the versions the proxy reports are always the installed BFB's.
+func TestInstallBFBRefusesABFBOtherThanThePinnedOne(t *testing.T) {
+	image := "\x00" + `"Description": "This JSON represents the software inventory",` + "\x00" +
+		`"Members": [{"Name": "BF3_UEFI", "Version": "u"},` + "\x00" +
+		`{"Name": "BF3_BSP", "Version": "b"}],` + "\x00" + `"Members@odata.count": 2` + "\x00"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(image))
+	}))
+	defer server.Close()
+	vm := filepath.Join(t.TempDir(), "vm")
+	if err := os.WriteFile(vm, []byte("#!/bin/sh\ntouch \"$0.ran\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{config: bmcConfig{Name: "dh-dpu-bmc"},
+		stock: &stockInstall{BFB: "/state/stock-bfb/bf-bundle-3.4.0-92.bfb", BFBSHA256: strings.Repeat("a", 64), VM: vm}}
+	sel := selection{host: strings.TrimPrefix(server.URL, "https://"), bfb: "dpf-operator-system-bf-bundle-x.bfb"}
+	err := b.installBFB(server.Client(), sel, []byte("UPDATE_DPU_OS=yes\n"))
+	if err == nil || !strings.Contains(err.Error(), "installs only the pinned stock BFB bf-bundle-3.4.0-92.bfb") {
+		t.Fatalf("a different BFB was accepted: %v", err)
+	}
+	if _, err := os.Stat(vm + ".ran"); err == nil {
+		t.Fatal("the BMC install ran for a refused BFB")
+	}
+}
+
+// The installed OS's host key comes from the DPU's console line carrying this install's nonce, never an older one.
+func TestTrustInstalledHostKeyUsesThisInstallsConsoleLine(t *testing.T) {
+	dir := t.TempDir()
+	oldKey := "ssh-ed25519 " + strings.Repeat("A", 68)
+	newKey := "ssh-ed25519 " + strings.Repeat("B", 68)
+	nonce := strings.Repeat("c", 32)
+	console := "boot\r\nDSX-HOSTKEY " + strings.Repeat("d", 32) + " " + oldKey + "\r\n" +
+		"[  12.0] noise DSX-HOSTKEY " + nonce + " " + newKey + "\r\nlogin:"
+	if err := os.WriteFile(filepath.Join(dir, "console"), []byte(console), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vm := filepath.Join(dir, "vm")
+	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"logs dh-dpu\") cat \"" + filepath.Join(dir, "console") + "\" ;;\n" +
+		"\"inspect dh-dpu\") echo '{\"id\":\"4a712baf-c66a-4b51-9e9f-0123456789ab\",\"image\":\"nico-local/blank-dpu\"}' ;;\n" +
+		"*) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(vm, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	knownHosts := filepath.Join(dir, "identity.known_hosts")
+	before := "vm-11111111-2222-3333-4444-555555555555 " + oldKey + "\nvm-4a712baf-c66a-4b51-9e9f-0123456789ab " + oldKey + "\n"
+	if err := os.WriteFile(knownHosts, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{config: bmcConfig{Name: "dh-dpu-bmc", DPU: "dh-dpu"}, stock: &stockInstall{VM: vm, KnownHosts: knownHosts}}
+	if err := b.trustInstalledHostKey(nonce); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(knownHosts)
+	want := "vm-11111111-2222-3333-4444-555555555555 " + oldKey + "\nvm-4a712baf-c66a-4b51-9e9f-0123456789ab " + newKey + "\n"
+	if string(after) != want {
+		t.Fatalf("known_hosts:\n%s\nwant:\n%s", after, want)
+	}
+	if info, _ := os.Stat(knownHosts); info.Mode().Perm() != 0o600 {
+		t.Fatalf("known_hosts mode %v", info.Mode().Perm())
+	}
+	if err := b.trustInstalledHostKey(strings.Repeat("e", 32)); err == nil {
+		t.Fatal("a nonce the console never printed was trusted")
+	}
+}
+
+// DPF downloads the pinned BFB from the cluster networks at its SHA-pinned path only; bf.cfg files stay OOB-only.
+func TestMediaStorePublishesThePinnedBFBToDPF(t *testing.T) {
+	bfb := filepath.Join(t.TempDir(), "stock.bfb")
+	if err := os.WriteFile(bfb, []byte("bfb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newMediaStore(t.TempDir(), "http://10.45.1.1:18600", bfb, []string{"10.45.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("f", 64)
+	if err := store.publishBFB(sha, "bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb", []string{"10.0.0.0/8"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := store.add([]byte("token=secret\n"), ".cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := "/bfb/" + sha + "/bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb"
+	for _, check := range []struct {
+		client, path string
+		status       int
+	}{
+		{"10.44.0.11:5000", published, http.StatusOK},
+		{"10.45.0.21:5000", published, http.StatusOK},
+		{"192.168.1.5:5000", published, http.StatusNotFound},
+		{"10.44.0.11:5000", "/bfb/" + strings.Repeat("0", 64) + "/bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb", http.StatusNotFound},
+		{"10.44.0.11:5000", strings.TrimPrefix(cfg, "http://10.45.1.1:18600"), http.StatusNotFound},
+		{"10.44.0.11:5000", bfbMediaPath, http.StatusNotFound},
+	} {
+		request := httptest.NewRequest(http.MethodGet, check.path, nil)
+		request.RemoteAddr = check.client
+		recorder := httptest.NewRecorder()
+		store.ServeHTTP(recorder, request)
+		if recorder.Code != check.status {
+			t.Errorf("%s %s: %d, want %d", check.client, check.path, recorder.Code, check.status)
+		}
+	}
+	if err := store.publishBFB("../x", "a.bfb", nil); err == nil {
+		t.Fatal("an invalid BFB path was published")
 	}
 }
 
@@ -148,43 +262,120 @@ func TestActionResponseHasABody(t *testing.T) {
 	}
 }
 
-// An install whose bf.cfg matches a medium older than the four newest gets that medium back: add must not let prune
+// An install whose bf.cfg matches an input older than the four newest gets that input back: add must not let prune
 // remove it (it would return the URL of a deleted file).
-func TestMediaStoreKeepsTheSelectedMedium(t *testing.T) {
+func TestMediaStoreKeepsTheSelectedInput(t *testing.T) {
 	dir := t.TempDir()
-	store, err := newMediaStore(dir, "http://10.45.1.1:18080/media/", nil)
+	store, err := newMediaStore(dir, "http://10.45.1.1:18080/media/", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bfCfg := []byte("BFB_CONFIG=synthetic\n")
 	digest := sha256.Sum256(bfCfg)
-	selected := filepath.Join(dir, hex.EncodeToString(digest[:])+".iso")
+	selected := filepath.Join(dir, hex.EncodeToString(digest[:])+".cfg")
 	old := time.Now().Add(-time.Hour)
 	for i, name := range []string{selected, "a", "b", "c", "d"} {
 		if i > 0 {
-			name = filepath.Join(dir, strings.Repeat(name, 64)+".iso")
+			name = filepath.Join(dir, strings.Repeat(name, 64)+".cfg")
 		}
-		if err := os.WriteFile(name, []byte("iso"), 0o600); err != nil {
+		if err := os.WriteFile(name, []byte("cfg"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		// The selected medium is the oldest; the other four are newer.
+		// The selected input is the oldest; the other four are newer.
 		stamp := old.Add(time.Duration(i) * time.Minute)
 		if err := os.Chtimes(name, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}
-	url, err := store.add(bfCfg)
+	url, sum, err := store.add(bfCfg, ".cfg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "http://10.45.1.1:18080/media/" + hex.EncodeToString(digest[:]) + ".iso"; url != want {
-		t.Fatalf("url %q, want %q", url, want)
+	if want := "http://10.45.1.1:18080/media/" + hex.EncodeToString(digest[:]) + ".cfg"; url != want || sum != hex.EncodeToString(digest[:]) {
+		t.Fatalf("url %q digest %q, want %q", url, sum, want)
 	}
 	if _, err := os.Stat(selected); err != nil {
-		t.Fatalf("the selected medium was pruned: %v", err)
+		t.Fatalf("the selected input was pruned: %v", err)
 	}
-	entries, _ := filepath.Glob(filepath.Join(dir, "*.iso"))
+	entries, _ := filepath.Glob(filepath.Join(dir, "*.cfg"))
 	if len(entries) != 4 {
-		t.Fatalf("%d media kept, want 4", len(entries))
+		t.Fatalf("%d inputs kept, want 4", len(entries))
+	}
+}
+
+// The media server answers only its clients, and only the pinned BFB and staged bf.cfg files.
+func TestMediaStoreServesOnlyItsInputs(t *testing.T) {
+	dir := t.TempDir()
+	bfb := filepath.Join(t.TempDir(), "stock.bfb")
+	if err := os.WriteFile(bfb, []byte("bfb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newMediaStore(dir, "http://10.45.1.1:18600", bfb, []string{"10.45.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url, _, err := store.add([]byte("token=secret\n"), ".cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := strings.TrimPrefix(url, "http://10.45.1.1:18600")
+	for _, check := range []struct {
+		client, path string
+		status       int
+	}{
+		{"10.45.1.31:5000", bfbMediaPath, http.StatusOK},
+		{"10.45.1.31:5000", path, http.StatusOK},
+		{"10.45.0.33:5000", path, http.StatusNotFound},
+		{"10.45.1.31:5000", "/../stock.bfb", http.StatusNotFound},
+		{"10.45.1.31:5000", strings.TrimSuffix(path, ".cfg") + ".iso", http.StatusNotFound},
+	} {
+		request := httptest.NewRequest(http.MethodGet, check.path, nil)
+		request.RemoteAddr = check.client
+		recorder := httptest.NewRecorder()
+		store.ServeHTTP(recorder, request)
+		if recorder.Code != check.status {
+			t.Errorf("%s %s: %d, want %d", check.client, check.path, recorder.Code, check.status)
+		}
+	}
+}
+
+// The suffix follows DPF's bf.cfg, and the whole stays within the installer's bf.cfg limit.
+func TestInstallStockAppendsTheSuffixWithinTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	suffix := filepath.Join(dir, "suffix")
+	if err := os.WriteFile(suffix, []byte("device=/dev/vda\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vm := filepath.Join(dir, "vm")
+	// A stand-in vm CLI: records its arguments and the script on stdin.
+	if err := os.WriteFile(vm, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$0.args\"\ncat >\"$0.stdin\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newMediaStore(filepath.Join(dir, "media"), "http://10.45.1.1:18600", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{config: bmcConfig{Name: "dh-dpu-bmc"}, media: store, stateDir: dir,
+		stock: &stockInstall{BFB: "x", BFBSHA256: strings.Repeat("a", 64), Suffix: suffix, VM: vm}}
+	nonce := strings.Repeat("0", 32)
+	if err := b.installStock([]byte("UPDATE_DPU_OS=yes\n\n"), nonce); err != nil {
+		t.Fatal(err)
+	}
+	staged, _ := filepath.Glob(filepath.Join(dir, "media", "*.cfg"))
+	if len(staged) != 1 {
+		t.Fatalf("%d staged bf.cfg files, want 1", len(staged))
+	}
+	if body, _ := os.ReadFile(staged[0]); string(body) != "UPDATE_DPU_OS=yes\nDSX_SITE_INSTALL_NONCE="+nonce+"\ndevice=/dev/vda\n" {
+		t.Fatalf("staged bf.cfg %q", body)
+	}
+	args, _ := os.ReadFile(vm + ".args")
+	if !strings.HasPrefix(string(args), "shell\ndh-dpu-bmc\n--\nsudo\nsh\n-s\n--\nhttp://10.45.1.1:18600/stock.bfb\n") {
+		t.Fatalf("vm arguments %q", args)
+	}
+	if script, _ := os.ReadFile(vm + ".stdin"); string(script) != bmcInstallScript {
+		t.Fatal("the BMC install script was not sent on stdin")
+	}
+	if err := b.installStock(bytes.Repeat([]byte("#"), maxInstallCfgBytes), nonce); err == nil {
+		t.Fatal("a bf.cfg over the installer limit was staged")
 	}
 }

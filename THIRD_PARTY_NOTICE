@@ -485,13 +485,16 @@ own license terms:
 
 - vmctl and vmctl-library at the revisions in `site/UPSTREAM.md`.
 - NVIDIA infra-controller `crates/bmc-mock` at the pinned revision.
+- The BlueField stock BFB and the DOCA `rshim` package at the pinned digests.
 - The StratumSim image.
 - The Ubuntu 22.04 arm64 cloud image, the Ubuntu and Debian packages in the
-  package locks, and the Go toolchain.
+  package locks, the container base images of DANTE's `bmc-mock`
+  Containerfile, and the Go toolchain.
 - The `docker.io/library/ubuntu:22.04` base image of the host container.
 
-Carried `*.patch` files change the pinned vmctl and infra-controller sources
-at build time on the host. The patched sources are not relicensed under
+The carried `*.patch` file changes the pinned vmctl source at build time on the
+host. It is a diff of vmctl's own code and keeps vmctl's MIT license
+(`vm-bmc-shim-bmc-mock-forms.patch.license`). The patched sources are not relicensed under
 DANTE's Apache-2.0 license.
 
 ## Copied NVIDIA source under the MIT License

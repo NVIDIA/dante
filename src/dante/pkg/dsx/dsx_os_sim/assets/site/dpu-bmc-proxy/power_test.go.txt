@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeMachines struct {
+	state    map[string]string
+	calls    []string
+	startErr error
+}
+
+func (f *fakeMachines) states(context.Context) (map[string]string, error) {
+	out := make(map[string]string, len(f.state))
+	for name, state := range f.state {
+		out[name] = state
+	}
+	return out, nil
+}
+
+func (f *fakeMachines) kill(_ context.Context, name string) error {
+	f.calls = append(f.calls, "kill "+name)
+	f.state[name] = "stopped"
+	return nil
+}
+
+func (f *fakeMachines) start(_ context.Context, name string) error {
+	f.calls = append(f.calls, "start "+name)
+	if f.startErr != nil {
+		return f.startErr
+	}
+	f.state[name] = "running"
+	return nil
+}
+
+// NICo reboots a DPF host with ForceOff and then On: the DPU stops and starts with it.
+func TestPowerFollowerCyclesTheDPUWithItsHost(t *testing.T) {
+	vm := &fakeMachines{state: map[string]string{"dh-host": "running", "dh-dpu": "running"}}
+	f := newPowerFollower(vm, []powerUnit{{host: "dh-host", dpu: "dh-dpu", install: &sync.Mutex{}}})
+	f.poll()
+	vm.state["dh-host"] = "stopped"
+	f.poll()
+	f.poll()
+	vm.state["dh-host"] = "running"
+	f.poll()
+	f.poll()
+	if want := []string{"kill dh-dpu", "start dh-dpu"}; !reflect.DeepEqual(vm.calls, want) {
+		t.Fatalf("calls %v, want %v", vm.calls, want)
+	}
+}
+
+// A host stopped when the proxy starts (blank hosts before ingest) never stops its DPU, and a DPU already stopped is
+// not started by a host power-on the follower did not pair with a stop.
+func TestPowerFollowerIgnoresHostsItNeverSawRunning(t *testing.T) {
+	vm := &fakeMachines{state: map[string]string{"dh-host": "stopped", "dh-dpu": "running"}}
+	f := newPowerFollower(vm, []powerUnit{{host: "dh-host", dpu: "dh-dpu"}})
+	f.poll()
+	f.poll()
+	vm.state["dh-host"] = "running"
+	vm.state["dh-dpu"] = "stopped"
+	f.poll()
+	if len(vm.calls) != 0 {
+		t.Fatalf("calls %v, want none", vm.calls)
+	}
+}
+
+func TestPowerFollowerLeavesAnInstallingDPURunning(t *testing.T) {
+	install := &sync.Mutex{}
+	install.Lock()
+	vm := &fakeMachines{state: map[string]string{"dh-host": "running", "dh-dpu": "running"}}
+	f := newPowerFollower(vm, []powerUnit{{host: "dh-host", dpu: "dh-dpu", install: install}})
+	f.poll()
+	vm.state["dh-host"] = "stopped"
+	f.poll()
+	vm.state["dh-host"] = "running"
+	f.poll()
+	if len(vm.calls) != 0 {
+		t.Fatalf("calls %v, want none", vm.calls)
+	}
+}
+
+func TestPowerFollowerRetriesAFailedStart(t *testing.T) {
+	now := time.Unix(0, 0)
+	vm := &fakeMachines{state: map[string]string{"dh-host": "running", "dh-dpu": "running"}, startErr: errors.New("busy")}
+	f := newPowerFollower(vm, []powerUnit{{host: "dh-host", dpu: "dh-dpu"}})
+	f.now = func() time.Time { return now }
+	f.poll()
+	vm.state["dh-host"] = "stopped"
+	f.poll()
+	vm.state["dh-host"] = "running"
+	f.poll()
+	f.poll() // within the retry interval: no second attempt
+	vm.startErr = nil
+	now = now.Add(powerRetryInterval)
+	f.poll()
+	if want := []string{"kill dh-dpu", "start dh-dpu", "start dh-dpu"}; !reflect.DeepEqual(vm.calls, want) {
+		t.Fatalf("calls %v, want %v", vm.calls, want)
+	}
+	if vm.state["dh-dpu"] != "running" {
+		t.Fatal("DPU not running after the retry")
+	}
+}

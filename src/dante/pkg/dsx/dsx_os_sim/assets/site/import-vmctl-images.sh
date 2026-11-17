@@ -24,11 +24,10 @@ path, expected_arch = sys.argv[1:]
 data = json.load(open(path, encoding="utf-8"))
 if data.get("schema") != "dsx-site-vmctl-images-resolved/v1" or data.get("architecture") != expected_arch:
     raise SystemExit("resolved image list schema or architecture mismatch")
-expected_tags = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64",
-                 "dpu-dpf": "nico-local/dpu-dpf-arm64"}
+expected_tags = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64"}
 images = data.get("images")
 if not isinstance(images, dict) or set(images) != set(expected_tags):
-    raise SystemExit("resolved image list must contain node, bmc, dpu and dpu-dpf")
+    raise SystemExit("resolved image list must contain node, bmc and dpu")
 for name, tag in expected_tags.items():
     image = images[name]
     if image.get("tag") != tag:
@@ -39,7 +38,7 @@ for name, tag in expected_tags.items():
     print(name, tag, artifact, sep="\t")
 PY
 )
-((${#images[@]} == 4)) || fail 'could not read the resolved image list'
+((${#images[@]} == 3)) || fail 'could not read the resolved image list'
 
 for entry in "${images[@]}"; do
   IFS=$'\t' read -r name tag artifact <<<"$entry"
@@ -62,7 +61,6 @@ for entry in "${images[@]}"; do
   case "$name" in
     node) key_dir=node-arm64 ;;
     dpu) key_dir=dpu-arm64 ;;
-    dpu-dpf) key_dir=dpu-dpf-arm64 ;;
     *) key_dir=bmc ;;
   esac
   install -d -m 0755 "$hardware_dir/nico-local/$key_dir"

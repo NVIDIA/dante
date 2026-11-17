@@ -77,8 +77,36 @@ fi
 install -m 0644 "$temporary" "$config"
 networkctl reload
 networkctl reconfigure "$interface" || true
-ip address replace "$cidr" dev "$interface"
-ip link set "$interface" up
+# networkctl reconfigure returns before networkd has reapplied the link, and Ubuntu 24.04's networkd (the BMC image)
+# first drops addresses it didn't configure: an address set now can vanish before the route is added. Wait for
+# networkd to finish the link, then make sure of the address and the route.
+setup_state() { networkctl list --no-legend "$interface" 2>/dev/null | awk '{ print $NF }'; }
+i=0
+while [ "$i" -lt 30 ]; do
+  case $(setup_state) in configured | unmanaged | failed | linger) break ;; esac
+  sleep 1
+  i=$((i + 1))
+done
+diagnose() {
+  echo "configure-dsx-guest-network.sh: $1 on $interface" >&2
+  ip -br address show dev "$interface" >&2 || true
+  ip route show >&2 || true
+  networkctl status --no-pager "$interface" >&2 || true
+}
+i=0
+until ip -4 -o address show dev "$interface" | grep -q " ${cidr} "; do
+  [ "$i" -lt 10 ] || { diagnose "address $cidr did not stay"; exit 1; }
+  ip address replace "$cidr" dev "$interface"
+  ip link set "$interface" up
+  sleep 1
+  i=$((i + 1))
+done
 if [ -n "$route" ]; then
-  ip route replace "${route%,*}" via "${route#*,}" dev "$interface"
+  i=0
+  until ip route replace "${route%,*}" via "${route#*,}" dev "$interface"; do
+    [ "$i" -lt 10 ] || { diagnose "route ${route%,*} via ${route#*,} failed"; exit 1; }
+    ip address replace "$cidr" dev "$interface"
+    sleep 1
+    i=$((i + 1))
+  done
 fi

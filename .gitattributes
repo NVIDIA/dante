@@ -18,16 +18,4 @@ src/vm/devices/mlx5/cmd/mlx5-device-uefi/patches/0001-golan-preserve-probed-driv
 src/dante/pkg/dsx/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
 src/vm/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
 src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
-src/dante/pkg/dsx/dsx_os_sim/assets/site/bmc-container-debian-mirror.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/bmc-ilo-event-log.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/bmc-podman-cache-compat.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/bmc-runtime-password.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/bmc-start-ejects-media.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/dante-bmc-runtime-secret.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/dante-hardware-only.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/dsx-site-hardware.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/manager-reset-to-defaults.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-bmc-shutdown-fallback.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-firmware-dpu-http-boot.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-runtime-dsx-site.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-vsock-connect-timeout.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-bmc-shim-bmc-mock-forms.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

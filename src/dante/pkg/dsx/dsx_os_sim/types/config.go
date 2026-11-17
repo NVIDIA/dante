@@ -22,12 +22,12 @@ type Site struct {
 	UbuntuArchiveURL          string        `yaml:"ubuntu_archive_url" default:"http://archive.ubuntu.com/ubuntu" helptext:"Ubuntu archive base URL (apt mirror for amd64 guest images)"`
 	UbuntuPortsURL            string        `yaml:"ubuntu_ports_url" default:"http://ports.ubuntu.com/ubuntu-ports" helptext:"Ubuntu ports archive base URL (apt mirror for arm64 guest images, and single packages)"`
 	DebianURL                 string        `yaml:"debian_url" default:"http://deb.debian.org/debian" helptext:"Debian archive base URL (the DPU router image, the BMC container build and the arm64 iPXE package)"`
-	InfraControllerArchiveURL string        `yaml:"infra_controller_archive_url" default:"https://github.com/NVIDIA/infra-controller/archive" helptext:"Base URL of infra-controller source archives (<url>/<commit>.tar.gz) for the BMC container build"`
+	InfraControllerArchiveURL string        `yaml:"infra_controller_archive_url" default:"https://github.com/dsx-ai-factory/infra-controller/archive" helptext:"Base URL of infra-controller source archives (<url>/<commit>.tar.gz) for the BMC container build"`
 	GoProxy                   string        `yaml:"goproxy" default:"https://proxy.golang.org" helptext:"Go module proxy for the Go toolchain and Go builds"`
 	CloudImageURL             string        `yaml:"cloud_image_url" default:"https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img" helptext:"Ubuntu 22.04 arm64 cloud image (qcow2) that the guest images are built from"`
 	CloudImageSHA256          string        `yaml:"cloud_image_sha256" default:"e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed" helptext:"SHA-256 of cloud_image_url"`
-	VmctlRepository           string        `yaml:"vmctl_repository" default:"https://github.com/NVIDIA-dev/vmctl.git" helptext:"vmctl source repository"`
-	LibraryRepository         string        `yaml:"vmctl_library_repository" default:"https://github.com/NVIDIA-dev/vmctl-library.git" helptext:"vmctl-library source repository"`
+	VmctlRepository           string        `yaml:"vmctl_repository" default:"https://github.com/NVIDIA/vmctl.git" helptext:"vmctl source repository"`
+	LibraryRepository         string        `yaml:"vmctl_library_repository" default:"https://github.com/NVIDIA/vmctl-library.git" helptext:"vmctl-library source repository"`
 	RedfishPassword           string        `yaml:"redfish_password" envalias:"DSX_SITE_REDFISH_PASSWORD" secret:"true" helptext:"64 hexadecimal characters for the site BMCs; empty generates one per simulator"`
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`

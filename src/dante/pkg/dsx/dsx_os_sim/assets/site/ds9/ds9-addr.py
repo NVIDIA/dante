@@ -7,8 +7,9 @@ Compute boot NICs: ds9-host 10.47.0.0/22, address 10.47.0.11 + 18 * rack index +
 ds9-oob 10.48.0.0/21, address 10.48.0.16 + 40 * rack index + position in the rack (compute BMCs, switch BMCs, switch
 NVOS, shelf BMCs). ds9-dcim.py declares the same addresses to NICo (fixed expected-record addresses), so the
 formulas are the contract between the simulator and the site's DCIM."""
+import pathlib
 import ipaddress, json, sys
-mf = json.load(open(sys.argv[1])); ipdir = sys.argv[2]
+mf = json.loads(pathlib.Path(sys.argv[1]).read_text()); ipdir = sys.argv[2]
 racks = {r: i for i, r in enumerate(mf["racks"])}
 plan = {}
 for d in mf["devices"]:
@@ -28,5 +29,5 @@ nets = (ipaddress.ip_network("10.47.0.0/22"), ipaddress.ip_network("10.48.0.0/21
 assert all(any(a in n and a != n.broadcast_address for n in nets) for a in plan.values()), "address out of range"
 assert len(set(plan.values())) == len(plan), "duplicate address"
 for name, addr in plan.items():
-    open(f"{ipdir}/{name}.ip", "w").write(f"{addr}\n")
+    pathlib.Path(f"{ipdir}/{name}.ip").write_text(f"{addr}\n")
 print(f"{len(plan)} fixed addresses")

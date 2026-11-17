@@ -42,16 +42,14 @@ seed_ssh_host_keys() {
   # entries with one unique UUID-bound key per guest.
   printf 'vm-* %s\n' "$node_key" >>"$pending"
   printf 'vm-* %s\n' "$bmc_key" >>"$pending"
-  # The DANTE-topology DPU image (DHS DPU, fabric router) and the data hall's DPF DPU image.
+  # The DANTE-topology DPU image (the fabric router). The DPF DPUs start blank.
   if [[ $host_arch == arm64 ]]; then
-    local image key_file key
-    for image in dpu-arm64 dpu-dpf-arm64; do
-      key_file="$hardware_dir/nico-local/$image/$image-ssh_host_ed25519_key.pub"
-      [[ -f $key_file && ! -L $key_file ]] || { echo "missing authoritative $image guest SSH host key: $key_file" >&2; exit 1; }
-      key=$(<"$key_file")
-      [[ $key == ssh-ed25519\ * ]]
-      printf 'vm-* %s\n' "$key" >>"$pending"
-    done
+    local key_file key
+    key_file="$hardware_dir/nico-local/dpu-arm64/dpu-arm64-ssh_host_ed25519_key.pub"
+    [[ -f $key_file && ! -L $key_file ]] || { echo "missing authoritative dpu-arm64 guest SSH host key: $key_file" >&2; exit 1; }
+    key=$(<"$key_file")
+    [[ $key == ssh-ed25519\ * ]]
+    printf 'vm-* %s\n' "$key" >>"$pending"
   fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
