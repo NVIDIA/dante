@@ -8,5 +8,8 @@
   "mlx5OptionRom": {
     "device": "15b3:a2dc",
     "sha256": "8aa1c15e429f67578b06be6393f49f197acdbae4db2578bc31c1964b9ba6ceca"
+  },
+  "rshimLoader": {
+    "sha256": "5f91aa86e07db1ec2fa205aa596d359172817a0816819e423f09d2c56a652a6e"
   }
 }
