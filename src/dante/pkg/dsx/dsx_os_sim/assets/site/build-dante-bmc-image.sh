@@ -87,8 +87,21 @@ install -d -m 0755 "$source_dir/crates/vm-bmc-mock"
   tar -xf - -C "$source_dir/crates/vm-bmc-mock"
 patch --forward --batch --fuzz=0 --directory "$source_dir" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"
 
-# The Containerfile pins its base images by digest; DEBIAN_MIRROR replaces their Debian sources.
+# The Containerfile pins its base images by digest under Docker Hub short names, which the host's Podman does not
+# resolve (no unqualified-search registries): qualify them. DEBIAN_MIRROR replaces their Debian sources.
+base_image() {
+  local value
+  value=$(sed -n "s/^ARG $1=//p" "$adapter_inputs/Containerfile")
+  [[ $value =~ ^[a-z0-9][a-z0-9._-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || {
+    echo "DANTE's Containerfile has no pinned Docker Hub $1" >&2
+    exit 1
+  }
+  printf '%s/library/%s\n' "${DSX_SITE_DOCKER_HUB:-docker.io}" "$value"
+}
+rust_image=$(base_image RUST_IMAGE)
+runtime_image=$(base_image RUNTIME_IMAGE)
 podman build --platform "linux/$host_arch" \
+  --build-arg RUST_IMAGE="$rust_image" --build-arg RUNTIME_IMAGE="$runtime_image" \
   --build-arg DEBIAN_MIRROR="$debian_mirror" \
   --build-arg VERSION="dsx-site-$source_commit" \
   --build-arg CI_COMMIT_SHORT_SHA="$source_commit" \
