@@ -193,11 +193,18 @@ elif "archive" in args:
         state.write_text('{"fixture":"retained account state"}\n')
         launcher = self.root/"run-bmc.sh"
         script = (ASSETS/"bmc/run-bmc.sh").read_text()
-        for directory in ("/etc/vm/", "/sys/class/net/", "/run/", "/var/lib/vm-bmc-mock"):
+        for directory in ("/etc/vm/", "/sys/class/net/", "/run/", "/var/lib/vm-bmc-mock", "/var/lib/nico-bmc/"):
             script = script.replace(directory, str(guest)+directory)
         launcher.write_text(script)
         self.tool("ip", 'print("inet 192.0.2.10/24")\n')
         self.tool("timeout", 'pass\n')
+        # Every BMC has a self-signed certificate; these tests cover the containers,
+        # so the fake OpenSSL writes placeholder PEM files without logging.
+        self.tool("openssl", '''import sys
+args=sys.argv[1:]
+open(args[args.index("-keyout")+1],"w").write("key\\n")
+open(args[args.index("-out")+1],"w").write("certificate\\n")
+''')
         # TEST_MEDIA is the adapter's block list; TEST_MEDIA_FAIL fails an adapter command.
         self.tool("podman", '''import json, os, sys
 args=sys.argv[1:]
@@ -343,20 +350,29 @@ open(args[args.index("-out")+1],"w").write("certificate for "+args[args.index("-
         # before bmc-mock starts; these tests cover the bmc-mock run itself.
         return [args for args in calls if not (args[0] == "run" and "domblklist" in args)]
 
-    def test_guest_launcher_defaults_keep_image_certificate_without_redfish_auth(self):
-        _, launcher = self.standalone_launcher([])
+    def test_guest_launcher_always_requires_redfish_auth_and_a_self_signed_certificate(self):
+        guest, launcher = self.standalone_launcher([])
         calls = self.launch(launcher)
-        self.assertEqual([args[0] for args in calls], ["run"])
-        args = calls[0]
+        self.assertEqual([args[0] for args in calls], ["openssl", "run"])
+        # The default server name follows the BMC's role and instance.
+        self.assertIn("/CN=nico-local-host-bmc-2", calls[0])
+        args = calls[1]
         self.assertEqual(args[args.index("--port")+1], "8443")
-        self.assertNotIn("--redfish-auth", args)
-        self.assertNotIn("--cert-path", args)
-        self.assertFalse(any("nico-bmc-tls" in arg for arg in args))
+        self.assertIn("--redfish-auth", args)
+        mounted = str(guest)+"/run/nico-bmc-tls"
+        self.assertEqual(args[args.index("--cert-path")+1], mounted)
+        self.assertIn(str(guest)+"/var/lib/nico-bmc/tls:"+mounted+":ro", args)
+        # The removed settings no longer select the image certificate or
+        # unauthenticated Redfish.
+        environment = guest/"etc/vm/environment"
+        environment.write_text(environment.read_text()+"\nBMC_REDFISH_AUTH=false\nBMC_TLS_CERTIFICATE=image\n")
+        args = self.launch(launcher)[-1]
+        self.assertIn("--redfish-auth", args)
+        self.assertIn("--cert-path", args)
 
-    def test_guest_launcher_standalone_bmc_keeps_its_certificate_across_restarts(self):
+    def test_guest_launcher_keeps_its_certificate_across_restarts(self):
         guest, launcher = self.standalone_launcher([
-            "BMC_PORT=443", "BMC_REDFISH_AUTH=true",
-            "BMC_TLS_CERTIFICATE=self-signed", "BMC_TLS_SERVER_NAME=lab-host-bmc-2",
+            "BMC_PORT=443", "BMC_TLS_SERVER_NAME=lab-host-bmc-2",
         ])
         tls = guest/"var/lib/nico-bmc/tls"
         first = self.launch(launcher)
@@ -386,8 +402,7 @@ open(args[args.index("-out")+1],"w").write("certificate for "+args[args.index("-
 
     def test_guest_launcher_reports_certificate_generation_failure(self):
         guest, launcher = self.standalone_launcher([
-            "BMC_PORT=443", "BMC_REDFISH_AUTH=true",
-            "BMC_TLS_CERTIFICATE=self-signed", "BMC_TLS_SERVER_NAME=lab-host-bmc-2",
+            "BMC_PORT=443", "BMC_TLS_SERVER_NAME=lab-host-bmc-2",
         ])
         # OpenSSL fails after writing a partial certificate, as it can when
         # the guest disk is full.
@@ -406,8 +421,8 @@ sys.exit(1)
         tls = guest/"var/lib/nico-bmc/tls"
         self.assertEqual(sorted(path.name for path in tls.iterdir()), [])
 
-    def test_guest_launcher_rejects_invalid_standalone_settings(self):
-        for setting in ("BMC_REDFISH_AUTH=yes", "BMC_TLS_CERTIFICATE=acme", "BMC_TLS_SERVER_NAME=bad_name", "BMC_TLS_SERVER_NAME=-lead"):
+    def test_guest_launcher_rejects_invalid_server_names(self):
+        for setting in ("BMC_TLS_SERVER_NAME=bad_name", "BMC_TLS_SERVER_NAME=-lead"):
             _, launcher = self.standalone_launcher([setting])
             result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 2, setting)
