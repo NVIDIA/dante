@@ -19,6 +19,7 @@ MACs (locally administered): 02:00:00:<0x10 + rack index>:<role>:<index>; role 0
 Usage:
   gen-ds9-subset.py manifest FIXTURE OUT_DEVICES_JSON RACK [RACK...]
   gen-ds9-subset.py config FIXTURE DEVICES_JSON IP_DIR OUT_CONFIG_JSON [--scout] [--forge-endpoint URL]"""
+import pathlib
 import json, os, sys, yaml, argparse
 
 # BMC and NVOS interfaces: NICo underlay segment ds9-oob (42 racks x 40 addresses do not fit the data hall's dh-oob).
@@ -32,7 +33,7 @@ PORT0 = int(os.environ.get("DS9_PORT0", "28000"))
 
 
 def load(fixture):
-    return yaml.safe_load(open(fixture))
+    return yaml.safe_load(pathlib.Path(fixture).read_text())
 
 
 def selected(src, racks):
@@ -101,19 +102,20 @@ def manifest(args):
                 port += 1
     for d in devices:
         d["name"] = f"{names[d['rack']]}-{NAMES[d['kind']]}-{d['index']}"
-    json.dump({"racks": args.racks, "rack_names": {r: names[r] for r in args.racks}, "devices": devices},
-              open(args.out, "w"), indent=1)
+    with open(args.out, "w") as handle:
+        json.dump({"racks": args.racks, "rack_names": {r: names[r] for r in args.racks}, "devices": devices},
+                  handle, indent=1)
     n = sum(len(d["interfaces"]) for d in devices)
     print(f"{len(devices)} devices, {n} interfaces, ports {PORT0}-{port - 1}")
 
 
 def config(args):
     src = load(args.fixture)
-    mf = json.load(open(args.devices))
+    mf = json.loads(pathlib.Path(args.devices).read_text())
     eq = selected(src, mf["racks"])
     labels = {e["label"] for e in eq}
     devs = {d["label"]: d for d in mf["devices"]}
-    ip = lambda name: open(f"{args.ipdir}/{name}.ip").read().strip()
+    ip = lambda name: pathlib.Path(f"{args.ipdir}/{name}.ip").read_text().strip()
     for e in eq:
         e["children"] = [c for c in e.get("children") or [] if c in labels]
         if e.get("parent") not in labels:
@@ -172,7 +174,8 @@ def config(args):
     if args.scout:
         out["forge_services"] = [{"label": "dh-nico", "endpoint": args.forge_endpoint,
                                   "server_verification": "insecure"}]
-    json.dump(out, open(args.out, "w"), default=str)
+    with open(args.out, "w") as handle:
+        json.dump(out, handle, default=str)
     print(f"{len(eq)} equipment, scout={'on' if args.scout else 'off'}")
 
 

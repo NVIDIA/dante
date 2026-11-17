@@ -22,16 +22,14 @@ readonly UBUNTU_PORTS_URL=${DSX_SITE_UBUNTU_PORTS_URL:-http://ports.ubuntu.com/u
 readonly DEBIAN_URL=${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}
 readonly CLOUD_IMAGE_URL=${DSX_SITE_CLOUD_IMAGE_URL:-https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img}
 readonly CLOUD_IMAGE_SHA256=${DSX_SITE_CLOUD_IMAGE_SHA256:-e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed}
-readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-https://github.com/NVIDIA/infra-controller/archive}
+readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-https://github.com/dsx-ai-factory/infra-controller/archive}
 # The VM layer: vmctl main with vmctl-library's device models (build-vm-source.sh).
-readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA-dev/vmctl.git}
-readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA-dev/vmctl-library.git}
-readonly VMCTL_REVISION=6dccd44cbb4c4d1ce63b66df1d0e548c9e6af65a
-readonly VMCTL_LIBRARY_REVISION=4efbc6a2f2174563f9c707d2ad5a09be0ad4ad4f
-# The DPF DPU image's mlx5 guest agent and packet-DMA driver come from DANTE's src/vm at this revision (see site/UPSTREAM.md).
-readonly DANTE_REPOSITORY=${DSX_SITE_DANTE_REPOSITORY:-https://github.com/NVIDIA/dante.git}
-readonly DANTE_DPF_VM_REVISION=4bb2986e5fac9437c318c7184442fb45a04ee6f2
-readonly VM_SOURCE_SHA256=a0675e7d3976d8241721eac2c9b9693b845c76c25daaccad296a0780c1e8e119
+readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA/vmctl.git}
+readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA/vmctl-library.git}
+# vmctl-library #56 (the device models, with the BlueField-3 RShim) and its own vmctl core pin.
+readonly VMCTL_REVISION=4d651c3d6e66f8f596befdf6837bf22471283117
+readonly VMCTL_LIBRARY_REVISION=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
+readonly VM_SOURCE_SHA256=2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
 # vmctl's own QEMU build and device Go, which the emulated BlueFields (native mlx5 device) run on.
@@ -41,8 +39,8 @@ readonly WORK_DIR=${DSX_SITE_WORK_DIR:-/var/lib/dsx-site}
 readonly INPUTS_DIR=${DSX_SITE_INPUTS_DIR:?DSX_SITE_INPUTS_DIR is required}
 readonly ROOT="$WORK_DIR/$TYPE_NAME"
 readonly ASSETS_ROOT=${DSX_SITE_ASSETS_DIR:?DSX_SITE_ASSETS_DIR is required}
-# The simulator's own files, and DANTE's in-tree inputs that DANTE stages beside them: nico-local, the DPF DPU image
-# inputs (nico-dpf) and the prebuilt DPU shim (dpu-shim).
+# The simulator's own files, and DANTE's in-tree nico-local tree (its BMC runtime and bmc-mock adapter), which DANTE
+# stages beside them.
 readonly ASSETS="$ASSETS_ROOT/site"
 readonly DANTE_ASSETS="$ASSETS_ROOT/dante"
 readonly NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH.lock.json"
@@ -56,7 +54,6 @@ readonly OUTPUTS="$ROOT/outputs"
 # Runtime copies of the inputs, readable by the operator. The Redfish password is supplied or generated.
 readonly RUNTIME_SECRETS="$ROOT/secrets"
 readonly REDFISH_PASSWORD="$RUNTIME_SECRETS/redfish-password"
-readonly REDFISH_FACTORY_PASSWORD="$RUNTIME_SECRETS/redfish-factory-password"
 readonly REDFISH_CURL_CONFIG="$RUNTIME_SECRETS/redfish.curl"
 readonly TPM_CA_KEY="$INPUTS_DIR/tpm-ca-key"
 readonly TPM_CA_CERT="$INPUTS_DIR/tpm-ca-cert"
@@ -154,7 +151,16 @@ build_mlx5_rom() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends build-essential perl liblzma-dev >&2 || return 1
   install -d -m 0755 -o "$OPERATOR" -g "$OPERATOR" "$CATALOG/ipxe-build"
   as_operator env IPXE_BUILD_DIR="$CATALOG/ipxe-build" IPXE_JOBS="$(nproc)" bash "$script" >&2 || return 1
-  cp -f -- "$SOURCE/devices/mlx5/internal/optionrom/rom/15b3a2dc.efirom" "$output"
+  cp -f -- "$SOURCE/devices/mlx5/shared/optionrom/rom/15b3a2dc/15b3a2dc.efirom" "$output"
+}
+
+# The RShim device's ARM64 EFI loader, which the device embeds at build time: vmctl-library's own recipe (Clang, LLD).
+build_rshim_loader() {
+  local output=$1 script="$SOURCE/devices/rshim/bootmedia/loader/build.sh"
+  [[ -f $script ]] || return 1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends clang lld >&2 || return 1
+  as_operator bash "$script" >&2 || return 1
+  cp -f -- "$SOURCE/devices/rshim/bootmedia/loader/build/bootaa64.efi" "$output"
 }
 
 # edk2 for the EL2 VMaaS worker: Ubuntu's qemu-efi-aarch64 package (architecture all) at VERSION.
@@ -164,28 +170,7 @@ build_vmaas_edk2() {
     "$UBUNTU_PORTS_URL/pool/main/e/edk2/qemu-efi-aarch64_${version}_all.deb"
 }
 
-# The DPF DPU image carries the emulated BlueField's guest agent (mlx5-backend) and packet-DMA driver. Neither is in
-# vmctl-library or DANTE main any more; dsx-site's DPF DPU image was built from DANTE's src/vm at DANTE_DPF_VM_REVISION,
-# so the recipe checks that tree out (only src/vm) and builds from it.
-dante_dpf_vm_source() {
-  local tree="$CATALOG/dante-$DANTE_DPF_VM_REVISION"
-  if [[ ! -f $tree/src/vm/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c ]]; then
-    rm -rf -- "$tree"
-    catalog_git clone --quiet --no-checkout --filter=blob:none "$DANTE_REPOSITORY" "$tree" >&2 || return 1
-    catalog_git -C "$tree" sparse-checkout set --no-cone /src/vm >&2 || return 1
-    catalog_git -C "$tree" checkout --quiet "$DANTE_DPF_VM_REVISION" >&2 || return 1
-    chown -R "$OPERATOR:$OPERATOR" "$tree"
-  fi
-  printf '%s\n' "$tree/src/vm"
-}
-
-build_mlx5_backend() {
-  local output=$1 vm_source
-  vm_source=$(dante_dpf_vm_source) || return 1
-  as_operator bash -c "cd '$vm_source/devices/mlx5' && CGO_ENABLED=1 GOOS=linux GOARCH=$OUTER_ARCH go build -trimpath -o '$output' ./cmd/mlx5-backend"
-}
-
-# NICo's bmc-mock container (DANTE's pinned infra-controller source with its patches), which the BMC image carries.
+# NICo's bmc-mock container (DANTE's vm-bmc-mock adapter in its pinned bmc-mock source), which the BMC image carries.
 ensure_bmc_container() {
   local bmc_reference_file="$STATE/bmc-image-reference" bmc_archive="$STATE/bmc-image-reference.oci.tar"
   if [[ -f "$MARKERS/bmc-image-$PAYLOAD_SHA256" && -s "$bmc_archive" && -s "$bmc_archive.sha256" ]] &&
@@ -205,23 +190,17 @@ vmctl_image_tag() {
   values=("schema=dsx-site-vmctl-image/v1" "name=$name" "arch=$OUTER_ARCH" "cloud-image=$CLOUD_IMAGE_SHA256")
   files=("$ASSETS/build-vmctl-images.sh" "$ASSETS/create-vmctl-image-artifact.py" "$ASSETS/vm-nico-node-bootstrap.service")
   case $name in
-    node) files+=("$DANTE_HARDWARE/nico-local/node/first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
+    node) files+=("$ASSETS/node-first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
     bmc)
       files+=("$DANTE_HARDWARE"/nico-local/bmc/{run-bmc.sh,first-boot.sh,vm-nico-bmc.service}
-        "$DANTE_HARDWARE"/nico-local/bmc-mock/{source.env,vmctl-bmc-runtime.patch} "$ASSETS/ubuntu-bmc.packages"
-        "$ASSETS/build-dante-bmc-image.sh" "$ASSETS"/bmc-*.patch "$ASSETS/manager-reset-to-defaults.patch")
+        "$ASSETS/ubuntu-bmc.packages" "$ASSETS/build-dante-bmc-image.sh" "$ASSETS/build-bmc-image-guest.sh"
+        "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch")
+      mapfile -t -O "${#files[@]}" files < <(find "$DANTE_HARDWARE/nico-local/bmc-mock" -type f | LC_ALL=C sort)
       values+=("vmctl=$VMCTL_REVISION" "vmctl-library=$VMCTL_LIBRARY_REVISION")
       ;;
     dpu)
       files+=("$ASSETS/dpu-first-boot.sh" "$ASSETS/ubuntu-dpu.packages" "$ASSETS/debian-router.packages"
-        "$ASSETS/build-dpu-image-guest.sh" "$ASSETS/stage-dpu-shim.sh")
-      mapfile -t -O "${#files[@]}" files < <(find "$DANTE_ASSETS/dpu-shim" -type f 2>/dev/null | LC_ALL=C sort)
-      ;;
-    dpu-dpf)
-      files+=("$ASSETS/ubuntu-dpf-dpu.packages")
-      mapfile -t -O "${#files[@]}" files < <(find "$ASSETS/dpf-dpu" "$DANTE_ASSETS/nico-dpf" -type f ! -name '*.license' |
-        LC_ALL=C sort)
-      values+=("vmctl=$VMCTL_REVISION" "vmctl-library=$VMCTL_LIBRARY_REVISION" "dante-dpf-vm=$DANTE_DPF_VM_REVISION")
+        "$ASSETS/build-dpu-image-guest.sh")
       ;;
     *) fail "unknown vmctl image: $name" ;;
   esac
@@ -236,30 +215,18 @@ vmctl_image_tag() {
   } | sha256sum | cut -c1-32
 }
 
-# Build one vmctl image of the lock (node, bmc, dpu, dpu-dpf) with build-vmctl-images.sh's export mode. The artifact
+# Build one vmctl image of the lock (node, bmc, dpu) with build-vmctl-images.sh's export mode. The artifact
 # is a tar of the image archive and its SSH host public key, which import-vmctl-images.sh imports.
 build_vmctl_image() {
   local output=$1 name=$2 kind work
   local -a inputs=()
   kind=$name
-  [[ $name == dpu-dpf ]] && kind=dpf-dpu
   # On the work disk: the image archives are gigabytes.
   work=$(as_operator mktemp -d -p "$STATE" .image-build.XXXXXX)
   case $name in
     bmc)
       ensure_bmc_container || { rm -rf -- "$work"; return 1; }
       inputs=(NICO_BMC_VIRSH_BINARY="$SOURCE/build/bin/vm-bmc-virsh" NICO_BMC_IMAGE_ARCHIVE="$STATE/bmc-image-reference.oci.tar")
-      ;;
-    dpu)
-      as_operator install -d -m 0700 "$work/dpu-software"
-      as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/stage-dpu-shim.sh" "$work/dpu-software" >&2 ||
-        { rm -rf -- "$work"; return 1; }
-      inputs=(DSX_SITE_DPU_SOFTWARE_DIR="$work/dpu-software")
-      ;;
-    dpu-dpf)
-      build_mlx5_backend "$work/mlx5-backend" || { rm -rf -- "$work"; return 1; }
-      # The packet-DMA driver comes from the same DANTE src/vm tree as the backend.
-      inputs=(DSX_SITE_VM_SOURCE_DIR="$(dante_dpf_vm_source)" DSX_SITE_MLX5_BACKEND="$work/mlx5-backend")
       ;;
   esac
   as_operator env \
@@ -268,7 +235,7 @@ build_vmctl_image() {
     DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
     DSX_SITE_IMAGE_KIND="$kind" \
     DSX_SITE_IMAGE_EXPORT_DIR="$work" \
-    "${inputs[@]}" \
+    ${inputs[@]+"${inputs[@]}"} \
     bash "$ASSETS/build-vmctl-images.sh" >&2 || { rm -rf -- "$work"; return 1; }
   as_operator mv -- "$work/$kind-aarch64-image.tar.gz" "$work/image.tar.gz" &&
     as_operator mv -- "$work/$kind-aarch64-ssh_host_ed25519_key.pub" "$work/ssh_host_ed25519_key.pub" &&
@@ -419,7 +386,7 @@ EOF
   package_lock="$ASSETS/ubuntu-outer.packages"
   [[ -f $package_lock && ! -L $package_lock ]] || fail "outer package lock is missing"
   # What the BareMetal container image lacks of Ubuntu's cloud image: python3, ping, busybox, the D-Bus user session,
-  # cpio (dsx-dpu-software.sh), and the C toolchain the native devices build with.
+  # cpio, and the C toolchain the native devices build with.
   local baremetal_lock="$ASSETS/ubuntu-outer-baremetal.packages"
   [[ -f $baremetal_lock && ! -L $baremetal_lock ]] || fail "BareMetal package lock is missing"
   while IFS= read -r package; do
@@ -459,10 +426,9 @@ stage_credentials() {
   fi
   [[ $password =~ ^[0-9A-Fa-f]{64}$ ]] || fail "Redfish password must be 64 hexadecimal characters"
   printf '%s\n' "$password" >"$REDFISH_PASSWORD"
-  [[ -s "$REDFISH_FACTORY_PASSWORD" ]] || openssl rand -hex 32 >"$REDFISH_FACTORY_PASSWORD"
   printf 'user = "root:%s"\n' "$password" >"$REDFISH_CURL_CONFIG"
-  chown "$OPERATOR:$OPERATOR" "$REDFISH_PASSWORD" "$REDFISH_FACTORY_PASSWORD" "$REDFISH_CURL_CONFIG"
-  chmod 0600 "$REDFISH_PASSWORD" "$REDFISH_FACTORY_PASSWORD" "$REDFISH_CURL_CONFIG"
+  chown "$OPERATOR:$OPERATOR" "$REDFISH_PASSWORD" "$REDFISH_CURL_CONFIG"
+  chmod 0600 "$REDFISH_PASSWORD" "$REDFISH_CURL_CONFIG"
   unset password
 }
 
@@ -494,8 +460,13 @@ stage_source() {
     rm -rf -- "$SOURCE"
     mkdir -p "$SOURCE"
     tar -xzf "$vm_source_archive" -C "$SOURCE" --no-same-owner
-    grep -q 'module github.com/nvidia-dev/vmctl' "$SOURCE/go.mod" || \
+    grep -q 'module github.com/NVIDIA/vmctl' "$SOURCE/go.mod" || \
       fail "pinned VM source is invalid"
+    # The DPF DPUs get the stock BFB from their BMCs over vmctl-library's BlueField-3 RShim device.
+    [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "pinned VM source has no RShim device"
+    # vmctl #330 (merged after this core pin): the BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends.
+    git -C "$SOURCE" apply --check "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
+    git -C "$SOURCE" apply "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "pinned VM source predates vmctl #308"
@@ -509,26 +480,23 @@ stage_source() {
     log "staged the pinned VM source ($(sed -n 's/^- vmctl `\([0-9a-f]\{12\}\).*/vmctl \1/p' "$SOURCE/VM-SOURCE.md"))"
   fi
 
-  if [[ -f "$MARKERS/dante-hardware-$PAYLOAD_SHA256" && -x "$DANTE_HARDWARE/nico-local/run.sh" ]]; then
+  if [[ -f "$MARKERS/dante-hardware-$PAYLOAD_SHA256" && -x "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ]]; then
     log "using existing DANTE hardware assets"
   else
-    # DANTE's own nico-local tree, staged with this run's assets, laid out as nico-local/ like a git archive of
-    # src/dante/pkg/dsx/nico_vm/assets (dante-hardware-only.patch strips that path with -p7).
-    [[ -x "$DANTE_ASSETS/nico-local/run.sh" && ! -L "$DANTE_ASSETS/nico-local" ]] || \
+    # DANTE's own nico-local tree (its BMC runtime: run-bmc.sh, first boot and unit, and the vm-bmc-mock adapter),
+    # staged with this run's assets and used unpatched. The BMCs run in run-bmc.sh's standalone mode, which the stack
+    # selects (BMC_REDFISH_AUTH, BMC_TLS_CERTIFICATE=self-signed). The site starts its own stacks
+    # (start-dsx-site-stacks.sh); the node image's first boot hook is the site's (node-first-boot.sh).
+    [[ -x "$DANTE_ASSETS/nico-local/bmc/run-bmc.sh" && ! -L "$DANTE_ASSETS/nico-local" ]] || \
       fail "the staged assets lack DANTE's nico-local tree"
     rm -rf -- "$DANTE_HARDWARE"
     mkdir -p "$DANTE_HARDWARE"
     cp -R --no-preserve=ownership -- "$DANTE_ASSETS/nico-local" "$DANTE_HARDWARE/nico-local"
-    git -C "$DANTE_HARDWARE" apply --check -p7 "$ASSETS/dante-hardware-only.patch"
-    git -C "$DANTE_HARDWARE" apply -p7 "$ASSETS/dante-hardware-only.patch"
-    for patch_file in dsx-site-hardware.patch dante-bmc-runtime-secret.patch; do
-      git -C "$DANTE_HARDWARE" apply --check -p1 "$ASSETS/$patch_file"
-      git -C "$DANTE_HARDWARE" apply -p1 "$ASSETS/$patch_file"
-    done
-    rm -f -- "$DANTE_HARDWARE/nico-local/bmc/Image.pkr.hcl" \
-      "$DANTE_HARDWARE/nico-local/node/Image.pkr.hcl" \
-      "$DANTE_HARDWARE/nico-local/node-arm64/Image.pkr.hcl"
-    sh -n "$DANTE_HARDWARE/nico-local/run.sh"
+    grep -q 'BMC_REDFISH_AUTH' "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ||
+      fail "DANTE's run-bmc.sh has no standalone BMC mode"
+    install -D -m 0755 "$ASSETS/node-first-boot.sh" "$DANTE_HARDWARE/nico-local/node/first-boot.sh"
+    rm -f -- "$DANTE_HARDWARE/nico-local/bmc/Image.pkr.hcl"
+    sh -n "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh"
     touch "$MARKERS/dante-hardware-$PAYLOAD_SHA256"
     log "staged DANTE's nico-local hardware assets"
   fi
@@ -563,9 +531,9 @@ stage_tools_and_runtime() {
   for helper in configure-dsx-guest-network.sh configure-dsx-site-network.sh \
     configure-dsx-site-egress.sh exercise-dsx-pxe-fixture.sh dsx-site-health-check.sh \
     check-dsx-new-hardware-contracts.sh check-dsx-host-ssh-auth.sh \
-    capture-dsx-bmc-certificates.sh configure-dsx-bmc-auth.sh dsx-redfish-curl.sh \
+    start-dsx-bmc-services.sh capture-dsx-bmc-certificates.sh configure-dsx-bmc-auth.sh dsx-redfish-curl.sh \
     setup-dante-hardware-network.sh rotate-dsx-guest-host-keys.sh \
-    validate-dsx-redfish-restart.sh stitch-dsx-admin-vni.sh dsx-dpu-software.sh; do
+    validate-dsx-redfish-restart.sh stitch-dsx-admin-vni.sh; do
     ln -sfn "$ASSETS/$helper" "$OPERATOR_HOME/$helper"
   done
   cat >"$ROOT/bin/vm" <<EOF
@@ -622,6 +590,10 @@ fetch_native_input() {
       builder=build_mlx5_rom
       tag="vmctl-library-${VMCTL_LIBRARY_REVISION:0:12}"
       ;;
+    rshimLoader)
+      builder=build_rshim_loader
+      tag="vmctl-library-${VMCTL_LIBRARY_REVISION:0:12}"
+      ;;
     *) fail "unknown native-device input: $key" ;;
   esac
   [[ $tag =~ ^[A-Za-z0-9_.-]+$ ]] || fail "invalid $key catalog tag"
@@ -664,12 +636,16 @@ stage_native_devices() {
   chmod -R u=rwX,go=rX -- "$VM_GO_ROOT/$GO_VERSION"
   # The mlx5 device embeds the host function's iPXE UEFI driver at build time.
   fetch_native_input mlx5OptionRom "$ROOT/15b3a2dc.efirom"
-  install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$ROOT/15b3a2dc.efirom" \
-    "$SOURCE/devices/mlx5/internal/optionrom/rom/15b3a2dc.efirom"
+  install -D -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$ROOT/15b3a2dc.efirom" \
+    "$SOURCE/devices/mlx5/shared/optionrom/rom/15b3a2dc/15b3a2dc.efirom"
+  # The RShim device embeds its ARM64 EFI loader at build time.
+  fetch_native_input rshimLoader "$ROOT/bootaa64.efi"
+  install -D -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$ROOT/bootaa64.efi" \
+    "$SOURCE/devices/rshim/bootmedia/loader/build/bootaa64.efi"
   # Activate them as vm host setup would (it cannot run here; see stage_tools_and_runtime).
   ln -sfn "$build_id" "$VM_NATIVE_QEMU_ROOT/current"
   ln -sfn "$GO_VERSION" "$VM_GO_ROOT/current"
-  log "staged vmctl's native QEMU ($build_id), device Go toolchain and mlx5 option ROM"
+  log "staged vmctl's native QEMU ($build_id), device Go toolchain, mlx5 option ROM and RShim loader"
 }
 
 # The BMC guests run NICo's bmc-mock container under this reference; the BMC image carries it (build_vmctl_image).
@@ -678,10 +654,11 @@ stage_images() {
   log "BMC container reference: localhost/nico/bmc-mock:dsx-site"
 }
 
-# DANTE's topology: hosts behind their DPUs on blank disks, noble DPUs (DPF in the data halls) and a fabric router.
+# DANTE's topology: hosts behind their DPUs on blank disks, blank DPF DPUs (DPF installs the stock BFB over RShim)
+# and a fabric router.
 # Every image of the lock comes from the catalog, tagged by its build inputs, or is built and published here; the
 # resolved list ($STATE/vmctl-images.json) is what import-vmctl-images.sh imports during the topology stage. The
-# blank host disk is created here.
+# blank host and DPU disks are created here.
 stage_dante_topology_images() {
   local resolved="$STATE/vmctl-images.json" name tag vmctl_tag artifact entry entries=""
   local -a lock_entries
@@ -696,18 +673,17 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 if data.get("schema") != "dsx-site-vmctl-images/v2" or data.get("architecture") != sys.argv[2]:
     raise SystemExit("vmctl image lock schema or architecture mismatch")
-expected = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64",
-            "dpu-dpf": "nico-local/dpu-dpf-arm64"}
+expected = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64"}
 images = data.get("images")
 if not isinstance(images, dict) or set(images) != set(expected):
-    raise SystemExit("vmctl image lock must name exactly node, bmc, dpu and dpu-dpf")
+    raise SystemExit("vmctl image lock must name exactly node, bmc and dpu")
 for name, tag in expected.items():
     if images[name].get("tag") != tag:
         raise SystemExit(f"unexpected {name} tag")
     print(name, tag, sep="\t")
 PY
   )
-  ((${#lock_entries[@]} == 4)) || fail "could not read the vmctl image lock"
+  ((${#lock_entries[@]} == 3)) || fail "could not read the vmctl image lock"
   for entry in "${lock_entries[@]}"; do
     IFS=$'\t' read -r name vmctl_tag <<<"$entry"
     tag=$(vmctl_image_tag "$name")
@@ -732,7 +708,7 @@ print(json.dumps({"schema": "dsx-site-vmctl-images-resolved/v1", "architecture":
     DSX_SITE_IMAGE_KIND=blank \
     bash "$ASSETS/build-vmctl-images.sh"
   touch "$MARKERS/dante-topology-images-$PAYLOAD_SHA256"
-  log "prepared the DANTE-topology images (node, bmc, dpu, dpu-dpf from the catalog; blank)"
+  log "prepared the DANTE-topology images (node, bmc, dpu from the catalog; blank host and DPU)"
 }
 
 # The TPM manufacturer: every simulator mints its own host TPMs (unique EKs and NICo machine IDs, as on real
@@ -842,32 +818,28 @@ stage_topology() {
     as_operator env \
       VM_BIN="$ROOT/bin/vm" \
       VM_STATE_DIR="$STATE" \
-      NICO_LOCAL_MODE=hardware-only \
-      NICO_LOCAL_MACHINE_COUNT=4 \
-      NICO_LOCAL_FORCE_INJECT=4 \
-      NICO_LOCAL_VM_MANIFEST="$DANTE_HARDWARE/nico-local/dsx-site.yaml" \
-      NICO_HARDWARE_VM_MANIFESTS="$role_manifests" \
+      DSX_SITE_MACHINE_COUNT=4 \
+      DSX_SITE_STACK_MANIFESTS="$role_manifests" \
+      DSX_SITE_ASSETS_SHA256="$PAYLOAD_SHA256" \
       NICO_LOCAL_NODE_IMAGE="$node_image" \
       NICO_LOCAL_BMC_IMAGE="$bmc_image" \
-      NICO_BMC_IMAGE_ARCHIVE="$image_lock" \
-      NICO_BMC_VIRSH_BINARY="$SOURCE/build/bin/vm-bmc-virsh" \
-      NICO_VM_ASSET_SHA256="$PAYLOAD_SHA256" \
       DSX_DANTE_HARDWARE_DIR="$DANTE_HARDWARE" \
       DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
       DSX_SITE_VMCTL_IMAGE_LOCK="$image_lock" \
-      NICO_HARDWARE_EXPORT_NETWORKS=false \
-      NICO_HARDWARE_PRE_UP_HOOK="$ASSETS/setup-dante-hardware-network.sh" \
+      DSX_SITE_PRE_UP_HOOK="$ASSETS/setup-dante-hardware-network.sh" \
       DSX_SITE_NETWORK_MANIFEST="$ASSETS/stack-networks.yaml" \
-      NICO_HARDWARE_IMAGE_BUILDER="$ASSETS/build-vmctl-images.sh" \
-      bash "$DANTE_HARDWARE/nico-local/run.sh" || { report_vm_start_logs; fail "the DANTE hardware stacks did not start"; }
+      DSX_SITE_IMAGE_BUILDER="$ASSETS/build-vmctl-images.sh" \
+      bash "$ASSETS/start-dsx-site-stacks.sh" || { report_vm_start_logs; fail "the site's hardware stacks did not start"; }
     as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
     as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"
     touch "$MARKERS/topology-$PAYLOAD_SHA256"
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
-  as_operator env DSX_BMC_SEED_ONLY=1 bash "$ASSETS/configure-dsx-bmc-auth.sh"
+  # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
+  as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
   as_operator bash "$ASSETS/capture-dsx-bmc-certificates.sh"
+  # Every BMC starts on its factory credentials; the CSC's get the site credential here, NICo's ingest rotates the rest.
   as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
   as_operator bash "$ASSETS/configure-dsx-site-egress.sh"
   as_operator bash "$ASSETS/configure-dsx-fabric-router.sh"

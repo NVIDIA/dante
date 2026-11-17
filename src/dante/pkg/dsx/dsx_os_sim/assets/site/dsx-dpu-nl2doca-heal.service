@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX DPF DPU: check HBN nl2doca and heal it after a DOCA OVS crash
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dsx-dpu-nl2doca-heal
+TimeoutStartSec=180

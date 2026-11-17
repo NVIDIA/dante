@@ -9,9 +9,10 @@ host interface on ds9-host. Every address is the fixed one ds9-addr.py wrote (ds
 Serials come from each device's Redfish (its StratumSim port on the upstream address, with the DS9 BMC router's serial
 fix), as NICo reads them through the router: compute System_0, switch MGX_NVSwitch_0, power shelf PowerShelf_0.
 RACK...: only these racks. DS9_UPSTREAM: StratumSim's address (default 10.48.0.2)."""
+import pathlib
 import base64, hashlib, json, os, re, shlex, ssl, sys, urllib.request
 
-mf = json.load(open(sys.argv[1])); ipdir = sys.argv[2]; only = set(sys.argv[3:])
+mf = json.loads(pathlib.Path(sys.argv[1]).read_text()); ipdir = sys.argv[2]; only = set(sys.argv[3:])
 BMC = ("root", "0penBmc"); NVOS = ("admin", "admin")
 ctx = ssl._create_unverified_context()
 q = lambda *a: " ".join(shlex.quote(str(x)) for x in a)
@@ -20,9 +21,10 @@ SERIAL = re.compile(rb"STRATUMSIM-(?:CHS|SYS)-[A-Z0-9-]+")  # as ds9-bmc-router.
 def get(port, path):
     r = urllib.request.Request(f"https://{UPSTREAM}:{port}/redfish/v1{path}",
                                headers={"Authorization": "Basic " + base64.b64encode(":".join(BMC).encode()).decode()})
-    data = urllib.request.urlopen(r, context=ctx, timeout=15).read()
+    with urllib.request.urlopen(r, context=ctx, timeout=15) as response:
+        data = response.read()
     return json.loads(SERIAL.sub(lambda m: b"SIM-" + hashlib.sha256(m.group(0)).hexdigest()[:16].upper().encode(), data))
-ip = lambda name: open(f"{ipdir}/{name}.ip").read().strip()
+ip = lambda name: pathlib.Path(f"{ipdir}/{name}.ip").read_text().strip()
 TYPES = {"compute": "Compute", "switch": "Switch", "power-shelf": "PowerShelf"}
 def placement(d):  # NVL72 layout, top to bottom: shelves 1-2, compute 1-10, switches 1-9, compute 11-18, shelves 3-4
     i, kind = d["index"], d["kind"]

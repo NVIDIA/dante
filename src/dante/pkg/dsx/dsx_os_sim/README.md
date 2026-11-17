@@ -27,9 +27,7 @@ these trees:
 | `dsx-site.sh`, `catalog.sh`, `validate-host.sh` | `assets/` | Stage runner, artifact catalog, host check |
 | `host-container/` | `assets/host-container/` | `Containerfile` and `host-container.sh` for host container mode |
 | `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/` |
-| `dante/nico-local/` | `pkg/dsx/nico_vm` (`NICoLocalAssets()`) | DANTE's in-tree nico-local tree |
-| `dante/nico-dpf/base/`, `dante/nico-dpf/dpu/` | `pkg/dsx/nico_dpf` (`Assets()`) | DPF DPU image inputs |
-| `dante/dpu-shim/` | `nico_vm.BundledDPUShimFiles()` | DANTE's prebuilt linux-arm64 DPU shim, when the controller has it |
+| `dante/nico-local/` | `pkg/dsx/nico_vm` (`NICoLocalAssets()`) | DANTE's in-tree nico-local tree: the BMC runtime and the `vm-bmc-mock` adapter |
 
 The archive gives mode `0755` to `*.sh`, `*.py` and extension-less files that
 start with `#!` or are ELF files. All other files get mode `0644`. Go sources

@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Build the vmctl images used by the DSX site topology without Packer: node, bmc, the DANTE-topology DPU image (dpu)
-# or the data hall's DPF DPU image (dpf-dpu), for dsx-site.sh's artifact catalog, or the blank host disk (blank).
+# Build the vmctl images used by the DSX site topology without Packer: node, bmc and the fabric router's image (dpu),
+# for dsx-site.sh's artifact catalog, or the blank disks (blank: the blank host and, on arm64, the DPF DPUs' blank
+# target, which DPF installs the stock BFB onto over RShim).
 # With a resolved image list (DSX_SITE_VMCTL_IMAGE_LOCK) and DSX_SITE_IMAGE_KIND=all, it imports the catalog's images
 # instead (import-vmctl-images.sh).
 set -Eeuo pipefail
@@ -17,12 +18,14 @@ readonly host_arch=${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required}
 readonly image_kind=${DSX_SITE_IMAGE_KIND:-all}
 readonly bmc_virsh=${NICO_BMC_VIRSH_BINARY:-}
 readonly bmc_image_archive=${NICO_BMC_IMAGE_ARCHIVE:-}
-readonly dpu_software=${DSX_SITE_DPU_SOFTWARE_DIR:-}
-# dpf-dpu: the DANTE vm source (the mlx5 packet DMA driver) and the arm64 mlx5-backend built from it.
-readonly vm_source=${DSX_SITE_VM_SOURCE_DIR:-}
-readonly mlx5_backend=${DSX_SITE_MLX5_BACKEND:-}
-# DANTE's DPF DPU image inputs (src/dante/pkg/dsx/nico_dpf/assets base and dpu), staged with these assets.
-readonly dante_dpf=${DSX_SITE_DANTE_DPF_DIR:-$(dirname -- "${BASH_SOURCE[0]}")/../dante/nico-dpf}
+# The BMC's RShim tools for the stock BFB path (DANTE's stock-rshim profile): the released DOCA 3.4.0 rshim package
+# for Ubuntu 24.04 from NVIDIA's public DOCA repository, pinned by digest. The noble BMC runs it on its own libraries.
+readonly rshim_deb_sha256=b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb
+readonly rshim_deb_url=${DSX_SITE_RSHIM_DEB_URL:-https://linux.mellanox.com/public/repo/doca/3.4.0/ubuntu24.04/arm64-sbsa/pool/rshim_2.7.3-0.g17aaf11.2604086_arm64.deb}
+# The BMC image upgrades to noble in place from this dated Ubuntu snapshot, like DANTE's BMC image (Ubuntu 24.04).
+# ubuntu-bmc.packages pins that snapshot's versions; move both together.
+readonly ubuntu_noble_snapshot=20261022T000000Z
+readonly ubuntu_snapshot_url=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 # Package mirrors for the guests: Ubuntu (amd64 guests), Ubuntu ports (arm64 guests) and Debian (the router image).
 readonly ubuntu_archive_url=${DSX_SITE_UBUNTU_ARCHIVE_URL:-http://archive.ubuntu.com/ubuntu}
 readonly ubuntu_ports_url=${DSX_SITE_UBUNTU_PORTS_URL:-http://ports.ubuntu.com/ubuntu-ports}
@@ -94,7 +97,7 @@ case "$host_arch" in
 esac
 [[ -n $vm || -n $export_dir ]] || fail "VM_BIN is required"
 [[ -z $export_dir || ( -d $export_dir && ! -L $export_dir ) ]] || fail "export directory is missing: $export_dir"
-case "$image_kind" in all|node|bmc|dpu|dpf-dpu|blank) ;; *) fail "DSX_SITE_IMAGE_KIND must be all, node, bmc, dpu, dpf-dpu or blank" ;; esac
+case "$image_kind" in all|node|bmc|dpu|blank) ;; *) fail "DSX_SITE_IMAGE_KIND must be all, node, bmc, dpu or blank" ;; esac
 builds() { [[ $image_kind == "$1" || ( $image_kind == all && ( $1 == node || $1 == bmc ) ) ]]; }
 
 # The catalog provides the node, BMC and DPU images; blank-host images are always built here.
@@ -113,19 +116,8 @@ if builds bmc; then
 fi
 if builds dpu; then
   [[ $host_arch == arm64 ]] || fail "the DPU image is built for arm64 only"
-  [[ -d $dpu_software && ! -L $dpu_software ]] || fail "DPU software directory is missing"
-  (cd "$dpu_software" && sha256sum --check --status SHA256SUMS) || fail "DPU software checksum mismatch"
 fi
-if builds dpf-dpu; then
-  # Its inputs (the DOCA repository, pkgs.k8s.io) are fetched only when the catalog lacks the image.
-  [[ -n $export_dir ]] || fail "the DPF DPU image is built only for the catalog (DSX_SITE_IMAGE_EXPORT_DIR)"
-  [[ $host_arch == arm64 ]] || fail "the DPF DPU image is built for arm64 only"
-  [[ -f $vm_source/devices/mlx5/guest/dma-driver/mlx5_packet_dma.c ]] || fail "DSX_SITE_VM_SOURCE_DIR is not the DANTE vm source"
-  [[ -x $mlx5_backend && ! -L $mlx5_backend ]] || fail "DSX_SITE_MLX5_BACKEND is not an executable"
-  [[ -f $dante_dpf/base/build/install-mlx5-driver.sh && -f $dante_dpf/dpu/install-kubernetes.sh ]] ||
-    fail "the staged assets lack DANTE's DPF DPU image inputs ($dante_dpf)"
-fi
-for mirror in "$ubuntu_archive_url" "$ubuntu_ports_url" "$debian_url"; do
+for mirror in "$ubuntu_archive_url" "$ubuntu_ports_url" "$debian_url" "$ubuntu_snapshot_url" "$rshim_deb_url"; do
   [[ $mirror =~ ^https?://[A-Za-z0-9._:@%+~/-]+$ ]] || fail "invalid package mirror URL: $mirror"
 done
 mkdir -p "$build_root" "$base_root"
@@ -154,6 +146,21 @@ download_base() {
   chmod 0600 "$pending"
   mv -f -- "$pending" "$image"
   printf '%s\n' "$image"
+}
+
+download_rshim_deb() {
+  local deb="$base_root/rshim.deb" pending
+  if [[ -s $deb ]] && [[ $(sha256sum "$deb" | awk '{print $1}') == "$rshim_deb_sha256" ]]; then
+    printf '%s\n' "$deb"
+    return
+  fi
+  pending="$deb.pending"
+  rm -f -- "$pending"
+  curl --fail --silent --show-error --location --retry 3 -o "$pending" "$rshim_deb_url"
+  [[ $(sha256sum "$pending" | awk '{print $1}') == "$rshim_deb_sha256" ]] || fail "rshim package checksum mismatch: $rshim_deb_url"
+  chmod 0600 "$pending"
+  mv -f -- "$pending" "$deb"
+  printf '%s\n' "$deb"
 }
 
 # The builder guest is ephemeral and reached only on 127.0.0.1 through QEMU's host forward. Its build can regenerate the
@@ -227,7 +234,7 @@ build_image() {
   known_hosts="$work/known_hosts"
   console="$work/console.log"
   qmp_socket="$work/qmp.sock"
-  case "$kind" in node) port=22221 ;; bmc) port=22222 ;; dpf-dpu) port=22224 ;; *) port=22223 ;; esac
+  case "$kind" in node) port=22221 ;; bmc) port=22222 ;; *) port=22223 ;; esac
   ssh-keygen -q -t ed25519 -N '' -f "$key" -C dsx-site-ephemeral-builder
   ssh-keygen -q -t ed25519 -N '' -f "$host_key" -C dsx-site-ephemeral-host
   printf 'dsx-site-image-builder %s\n' "$(<"$host_key.pub")" >"$known_hosts"
@@ -254,11 +261,13 @@ EOF
   qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$overlay"
   base_size=$(qemu-img info --output=json "$base" | python3 -c \
     'import json,sys; print(json.load(sys.stdin)["virtual-size"])')
-  # The DPU image upgrades to noble in place and carries podman and the router image.
+  # The DPU and BMC images upgrade to noble in place; the DPU image also carries podman and the router image.
   local disk_gib=8 memory_mib=1536
   [[ $kind == dpu ]] && disk_gib=16 memory_mib=3072
-  # DANTE's DPF DPU disk; the DKMS builds need the memory.
-  [[ $kind == dpf-dpu ]] && disk_gib=32 memory_mib=6144
+  # The arm64 BMC image keeps the 1.5 GB stock BFB its DPU BMCs install over RShim.
+  [[ $kind == bmc && $guest_arch == aarch64 ]] && disk_gib=12
+  # The BMC's noble upgrade needs the DPU builder's memory.
+  [[ $kind == bmc ]] && memory_mib=3072
   if (( base_size < disk_gib * 1024 * 1024 * 1024 )); then
     qemu-img resize -q "$overlay" "${disk_gib}G"
   fi
@@ -334,30 +343,10 @@ EOF
     copy_guest "$key" "$port" "$known_hosts" "$script_dir/ubuntu-dpu.packages" /tmp/ubuntu-packages.lock
     validate_package_lock "$script_dir/debian-router.packages"
     copy_guest "$key" "$port" "$known_hosts" "$script_dir/debian-router.packages" /tmp/router-packages.lock
-    for file in nico-hardware-shim nico-flint nico-hardware-shim.service; do
-      copy_guest "$key" "$port" "$known_hosts" "$dpu_software/$file" "/tmp/$file"
-    done
     guest_mirrors "$work/mirrors.env"
     copy_guest "$key" "$port" "$known_hosts" "$work/mirrors.env" /tmp/dsx-site-mirrors.env
     copy_guest "$key" "$port" "$known_hosts" "$script_dir/build-dpu-image-guest.sh" /tmp/build-dpu-image-guest.sh
     run_guest_build "$key" "$port" "$known_hosts" dsx-dpu-build /tmp/build-dpu-image-guest.sh 100
-  elif [[ $kind == dpf-dpu ]]; then
-    validate_package_lock "$script_dir/ubuntu-dpf-dpu.packages"
-    ssh_guest "$key" "$port" "$known_hosts" 'install -d -m 0700 /tmp/dsx-dpf /tmp/dsx-dpf/mlx5-packet-dma'
-    copy_guest "$key" "$port" "$known_hosts" "$script_dir/ubuntu-dpf-dpu.packages" /tmp/dsx-dpf/ubuntu-packages.lock
-    tar -C "$dante_dpf" -czf "$work/dante-nico-dpf.tar.gz" base dpu
-    copy_guest "$key" "$port" "$known_hosts" "$work/dante-nico-dpf.tar.gz" /tmp/dsx-dpf/
-    copy_guest "$key" "$port" "$known_hosts" "$mlx5_backend" /tmp/dsx-dpf/mlx5-backend
-    for file in mlx5_packet_dma.c Makefile dkms.conf; do
-      copy_guest "$key" "$port" "$known_hosts" "$vm_source/devices/mlx5/guest/dma-driver/$file" "/tmp/dsx-dpf/mlx5-packet-dma/$file"
-    done
-    for file in "$script_dir"/dpf-dpu/*; do
-      copy_guest "$key" "$port" "$known_hosts" "$file" /tmp/dsx-dpf/
-    done
-    copy_guest "$key" "$port" "$known_hosts" "$script_dir/vm-nico-node-bootstrap.service" /tmp/dsx-dpf/
-    guest_mirrors "$work/mirrors.env"
-    copy_guest "$key" "$port" "$known_hosts" "$work/mirrors.env" /tmp/dsx-dpf/mirrors.env
-    run_guest_build "$key" "$port" "$known_hosts" dsx-dpf-dpu-build /tmp/dsx-dpf/build-image-guest.sh 180
   else
     for file in run-bmc.sh first-boot.sh vm-nico-bmc.service; do
       copy_guest "$key" "$port" "$known_hosts" "$hardware_dir/nico-local/bmc/$file" "/tmp/$file"
@@ -366,43 +355,23 @@ EOF
     copy_guest "$key" "$port" "$known_hosts" "$bmc_image_archive" /tmp/bmc-image.oci.tar
     validate_package_lock "$script_dir/ubuntu-bmc.packages"
     copy_guest "$key" "$port" "$known_hosts" "$script_dir/ubuntu-bmc.packages" /tmp/ubuntu-packages.lock
-    ssh_guest "$key" "$port" "$known_hosts" "sudo env UBUNTU_MIRROR=$(guest_ubuntu_mirror "$guest_arch") sh -s" <<'EOF'
-set -eu
-cat >/etc/apt/sources.list.d/ubuntu.sources <<APT
-Types: deb
-URIs: $UBUNTU_MIRROR/
-Suites: jammy jammy-updates jammy-security
-Components: main universe restricted multiverse
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-APT
-rm -f /etc/apt/sources.list
-apt-get update -q
-set --
-while IFS= read -r package; do set -- "$@" "$package"; done </tmp/ubuntu-packages.lock
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends --allow-downgrades "$@"
-install -d -m 0755 /usr/local/libexec /etc/containers/registries.conf.d /etc/vm
-cat >/etc/vm/nico-local-defaults <<'DEFAULTS'
-BMC_HARDWARE_PROFILE=${BMC_HARDWARE_PROFILE:-hpe_proliant_dl380a_gen11}
-BMC_DPU_COUNT=${BMC_DPU_COUNT:-1}
-BMC_DPU_INDEX=${BMC_DPU_INDEX:-0}
-BMC_DPU_BMC_FIRMWARE=${BMC_DPU_BMC_FIRMWARE:-BF-25.10-24}
-BMC_DPU_UEFI_FIRMWARE=${BMC_DPU_UEFI_FIRMWARE:-4.13.2-12-g943a91640d}
-BMC_DPU_CEC_FIRMWARE=${BMC_DPU_CEC_FIRMWARE:-00.02.0195.0000_n02}
-BMC_DPU_NIC_FIRMWARE=${BMC_DPU_NIC_FIRMWARE:-32.47.3576}
-DEFAULTS
-install -m 0755 /tmp/vm-bmc-virsh /usr/local/libexec/vm-bmc-virsh
-install -m 0755 /tmp/first-boot.sh /usr/local/libexec/vm-first-boot
-install -m 0755 /tmp/run-bmc.sh /usr/local/libexec/vm-nico-run-bmc
-install -m 0644 /tmp/vm-nico-bmc.service /etc/systemd/system/vm-nico-bmc.service
-podman load --input /tmp/bmc-image.oci.tar
-rm -f /tmp/bmc-image.oci.tar
-EOF
+    local rshim_deb= rshim_local
+    if [[ $guest_arch == aarch64 ]]; then
+      rshim_local=$(download_rshim_deb)
+      rshim_deb=/tmp/rshim.deb
+      copy_guest "$key" "$port" "$known_hosts" "$rshim_local" "$rshim_deb"
+    fi
+    copy_guest "$key" "$port" "$known_hosts" "$script_dir/build-bmc-image-guest.sh" /tmp/build-bmc-image-guest.sh
+    ssh_guest "$key" "$port" "$known_hosts" "printf '%s\\n' UBUNTU_NOBLE_SNAPSHOT=$ubuntu_noble_snapshot \
+      UBUNTU_SNAPSHOT_URL=$ubuntu_snapshot_url RSHIM_DEB=$rshim_deb RSHIM_DEB_SHA256=$rshim_deb_sha256 |
+      sudo tee /tmp/dsx-bmc-build.env >/dev/null"
+    run_guest_build "$key" "$port" "$known_hosts" dsx-bmc-build /tmp/build-bmc-image-guest.sh 60
   fi
   log "sanitizing $kind/$guest_arch builder guest"
-  # noble socket-activates sshd, so the DPU image's bridge follows ssh.socket.
+  # noble socket-activates sshd, so the DPU and BMC images' bridge follows ssh.socket.
   local ssh_unit='After=ssh.service
 Requires=ssh.service'
-  [[ $kind == dpu || $kind == dpf-dpu ]] && ssh_unit='After=ssh.socket ssh.service
+  [[ $kind == dpu || $kind == bmc ]] && ssh_unit='After=ssh.socket ssh.service
 Wants=ssh.socket'
   ssh_guest "$key" "$port" "$known_hosts" "sudo sh -s" <<EOF
 set -eu
@@ -431,7 +400,7 @@ sync
 systemd-run --on-active=2 systemctl poweroff
 EOF
   local key_dir=bmc
-  case "$kind" in node) key_dir=$node_dir ;; dpu) key_dir=dpu-arm64 ;; dpf-dpu) key_dir=dpu-dpf-arm64 ;; esac
+  case "$kind" in node) key_dir=$node_dir ;; dpu) key_dir=dpu-arm64 ;; esac
   install -d -m 0755 "$hardware_dir/nico-local/$key_dir"
   install -m 0644 "$host_key.pub" \
     "$hardware_dir/nico-local/$key_dir/$key_dir-ssh_host_ed25519_key.pub"
@@ -444,7 +413,7 @@ EOF
   log "flattening $kind/$guest_arch image"
   qemu-img convert -q -O qcow2 "$overlay" "$flattened"
   log "packaging $kind/$guest_arch image"
-  if [[ $kind == node || $kind == dpu || $kind == dpf-dpu ]]; then
+  if [[ $kind == node || $kind == dpu ]]; then
     python3 "$script_dir/create-vmctl-image-artifact.py" \
       --disk "$flattened" --output "$work/image.tar.gz" --name "$tag" \
       --arch "$guest_arch" --probe-interval 2s \
@@ -464,7 +433,8 @@ EOF
   log "imported $tag"
 }
 
-# DANTE's blank host: an empty sparse disk that network boots once; NICo installs its OS.
+# DANTE's blank host: an empty sparse disk that network boots once; NICo installs its OS. On arm64 also the blank
+# DPF DPU target (DANTE's dpu-target): a 32 GiB disk the stock BFB is installed onto over RShim.
 build_blank_image() {
   local work="$build_root/blank-$node_guest_arch"
   rm -rf -- "$work"
@@ -474,8 +444,16 @@ build_blank_image() {
     --disk "$work/disk.qcow2" --output "$work/image.tar.gz" --name nico-local/blank-host \
     --arch "$node_guest_arch" --boot-once-network
   "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag nico-local/blank-host --replace
-  rm -rf -- "$work"
   log "imported nico-local/blank-host"
+  if [[ $node_guest_arch == aarch64 ]]; then
+    rm -f -- "$work/disk.qcow2" "$work/image.tar.gz"
+    qemu-img create -q -f qcow2 "$work/disk.qcow2" 32G
+    python3 "$script_dir/create-vmctl-image-artifact.py" \
+      --disk "$work/disk.qcow2" --output "$work/image.tar.gz" --name nico-local/blank-dpu --arch "$node_guest_arch"
+    "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag nico-local/blank-dpu --replace
+    log "imported nico-local/blank-dpu"
+  fi
+  rm -rf -- "$work"
 }
 
 if builds node; then
@@ -486,9 +464,6 @@ if builds bmc; then
 fi
 if builds dpu; then
   build_image dpu "$node_guest_arch" "$node_base_arch" nico-local/dpu-arm64
-fi
-if builds dpf-dpu; then
-  build_image dpf-dpu "$node_guest_arch" "$node_base_arch" nico-local/dpu-dpf-arm64
 fi
 if builds blank; then
   build_blank_image

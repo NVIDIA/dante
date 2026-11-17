@@ -7,14 +7,26 @@ SPDX-License-Identifier: Apache-2.0
 
 This directory holds the dsx-site simulator files that `dsx-site.sh` runs on
 the target host. DANTE stages them as `site/` next to DANTE's own in-tree
-inputs (`dante/nico-local`, `dante/nico-dpf/{base,dpu}` and the prebuilt
-`dante/dpu-shim`).
+`dante/nico-local` tree.
 
 ## Notes
 
-- The simulator uses DANTE's in-tree `nico_vm/assets/nico-local`,
-  `nico_dpf/assets/base` and `nico_dpf/assets/dpu` and DANTE's prebuilt DPU
-  shim (`src/devtech-dpu-shim`). `stage-dpu-shim.sh` stages the shim.
+- The simulator uses DANTE's in-tree `nico_vm/assets/nico-local` unpatched:
+  `bmc/run-bmc.sh`, its first boot and unit, and the `vm-bmc-mock` adapter
+  (`bmc-mock/`). The BMCs run in `run-bmc.sh`'s standalone mode, which
+  `stack-arm64.yaml` selects with `BMC_REDFISH_AUTH` and
+  `BMC_TLS_CERTIFICATE=self-signed`. Every BMC starts on its factory
+  credentials; `configure-dsx-bmc-auth.sh` gives the CSC BMCs the site
+  credential and NICo's ingest rotates the others.
+- The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
+  longer has a hardware-only mode. `node-first-boot.sh` is the node image's
+  first-boot hook, from DANTE's last nico-local node image.
+- The DPF DPUs start on blank targets (`nico-local/blank-dpu`). Each DPU BMC
+  has vmctl-library's BlueField-3 RShim device, and `dpu-bmc-proxy` installs
+  the stock BFB through it when DPF asks for one, with DPF's `bf.cfg` and the
+  virtual-board suffix `dpf-bfcfg/make-bfcfg-suffix.py` writes. It serves the
+  BFB at `/bfb/SHA256/NAME` on both OOB gateways' media port; a site config's
+  NICo `[dpf.deployments.bf3] bfb_url` names that URL.
 - The lock files have no URLs or registry names. Catalog tags come from build
   inputs. `import-vmctl-images.sh` imports from the artifact catalog.
 - Package and source mirrors are `DSX_SITE_*` settings with public defaults.
@@ -29,25 +41,24 @@ repository root gives the license notice for these files.
 
 | Input | Repository | Revision | Use |
 | --- | --- | --- | --- |
-| VM layer | `vmctl` | `6dccd44cbb4c4d1ce63b66df1d0e548c9e6af65a` | `build-vm-source.sh`; reference archive SHA-256 `a0675e7d3976d8241721eac2c9b9693b845c76c25daaccad296a0780c1e8e119` |
-| Device models (`mlx5`, `power_reset_controller`) | `vmctl-library` | `4efbc6a2f2174563f9c707d2ad5a09be0ad4ad4f` | `build-vm-source.sh` |
-| bmc-mock | `NVIDIA/infra-controller` | `921fe91f7826bb0947e47c9fda74578c26639e32` | `build-dante-bmc-image.sh`; archive SHA-256 `25923e8c8763c384fd94f60c0361dab1beb33dbe424eb097b877fc631cc759fb` |
+| VM layer | `vmctl` | `4d651c3d6e66f8f596befdf6837bf22471283117` | `build-vm-source.sh`; vmctl-library's core pin; reference archive SHA-256 `2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e` |
+| Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `build-vm-source.sh` |
+| bmc-mock | `dsx-ai-factory/infra-controller` | `25655bd505236315190b5019dae3f826048e2042` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `a5e816cffff9af103302c942695ab3bfcbea95eb6b00c9651684b13e0a2ce9df` |
+| Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
+| RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
 | StratumSim | StratumSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |
-| Base cloud image | Ubuntu 22.04 | `release-20261020` | `build-vmctl-images.sh` (`cloud_image_url`, `cloud_image_sha256`) |
+| Base cloud image | Ubuntu 22.04 | `release-20261020` | `build-vmctl-images.sh` (`cloud_image_url`, `cloud_image_sha256`); the BMC and DPU images upgrade to Ubuntu 24.04 from snapshot `20261022T000000Z` |
 | Host container base image | `docker.io/library/ubuntu:22.04` | `sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | `host-container/Containerfile` (`host_container.base_image`) |
 
 ## Carried patches
 
 | Patch | Applies to | Applied by |
 | --- | --- | --- |
-| `dante-hardware-only.patch` (`-p7`), `dsx-site-hardware.patch`, `dante-bmc-runtime-secret.patch` (`-p1`) | DANTE `src/dante/pkg/dsx/nico_vm/assets/nico-local` | `dsx-site.sh` `stage_source` |
-| `bmc-container-debian-mirror.patch`, `bmc-podman-cache-compat.patch`, `bmc-runtime-password.patch`, `manager-reset-to-defaults.patch`, `bmc-ilo-event-log.patch` | `infra-controller` `921fe91f` `crates/bmc-mock`, after DANTE's `nico-local/bmc-mock/vmctl-bmc-runtime.patch` | `build-dante-bmc-image.sh` |
+| `vm-bmc-shim-bmc-mock-forms.patch` (MIT, as vmctl) | The VM source's BMC shim (`library/bmc/shims/virsh`): the virsh forms DANTE's `vm-bmc-mock` adapter sends, from a later vmctl main revision than the pinned core | `dsx-site.sh` `stage_source` |
 
 The DPUs set `netboot: {protocols: [http]}` in `stack-arm64.yaml` (vmctl #309), so
 the DPU firmware network-boots over UEFI HTTP only. The hosts set `tpm: {}` (vmctl #310): each
-host has a persistent swtpm TPM 2.0, signed by the CA in `<state>/tpm-ca`. The BMC container build keeps
-`bmc-podman-cache-compat.patch` because the host container has Podman 3.4, and
-bmc-mock's BuildKit cache mounts need Podman 4 or later.
+host has a persistent swtpm TPM 2.0, signed by the CA in `<state>/tpm-ca`.
 
 ## Sources that need credentials
 

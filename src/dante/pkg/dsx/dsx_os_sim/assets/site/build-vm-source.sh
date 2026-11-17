@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Build vm-source.tar.gz, the VM source of the dsx-site catalog (dsx-site.sh build_vm_source): vmctl's main at
-# VMCTL_REVISION, with the emulated devices the site runs (mlx5, power_reset_controller) taken from vmctl-library at
-# LIBRARY_REVISION, where the device models now live. Nothing is patched here; bring-up applies the DSX site patches.
+# VMCTL_REVISION, with the emulated devices the site runs (mlx5, power_reset_controller, rshim) taken from
+# vmctl-library at LIBRARY_REVISION, where the device models now live. Nothing is patched here; bring-up applies the DSX site patches.
 #
 #   build-vm-source.sh <vmctl checkout> <vmctl-library checkout> <output.tar.gz>
 #
@@ -12,11 +12,14 @@
 # same revisions always give the same SHA-256.
 set -Eeuo pipefail
 
-readonly VMCTL_REVISION=6dccd44cbb4c4d1ce63b66df1d0e548c9e6af65a
-readonly LIBRARY_REVISION=4efbc6a2f2174563f9c707d2ad5a09be0ad4ad4f
+# vmctl-library #56: the device models on the NVIDIA module path, including the BlueField-3 RShim device and its
+# reset-pending fix (#55). VMCTL_REVISION is that revision's own core pin (deps/vmctl), so the devices build against
+# the core they were tested with.
+readonly VMCTL_REVISION=4d651c3d6e66f8f596befdf6837bf22471283117
+readonly LIBRARY_REVISION=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
 # Core directories bring-up neither builds nor reads.
 readonly EXCLUDED=(.codex .github docs examples integration)
-readonly LIBRARY_DEVICES=(mlx5 power_reset_controller)
+readonly LIBRARY_DEVICES=(mlx5 power_reset_controller rshim)
 
 fail() { echo "build-vm-source: $*" >&2; exit 1; }
 
@@ -24,7 +27,7 @@ fail() { echo "build-vm-source: $*" >&2; exit 1; }
 vmctl=$1 library=$2 output=$3
 git -C "$vmctl" cat-file -e "$VMCTL_REVISION^{commit}" 2>/dev/null || fail "vmctl checkout lacks $VMCTL_REVISION"
 git -C "$library" cat-file -e "$LIBRARY_REVISION^{commit}" 2>/dev/null || fail "vmctl-library checkout lacks $LIBRARY_REVISION"
-[[ $(git -C "$vmctl" show "$VMCTL_REVISION:go.mod" | head -1) == 'module github.com/nvidia-dev/vmctl' ]] ||
+[[ $(git -C "$vmctl" show "$VMCTL_REVISION:go.mod" | head -1) == 'module github.com/NVIDIA/vmctl' ]] ||
   fail "$VMCTL_REVISION is not vmctl"
 
 work=$(mktemp -d)
@@ -43,17 +46,22 @@ for device in "${LIBRARY_DEVICES[@]}"; do
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = """// Use the Core revision pinned by the deps/vmctl submodule for checkout builds.
+new = """// Checkout builds and tests use this repository; vm builds use its embedded SDK.
+replace github.com/NVIDIA/vmctl => ../..
+"""
+for old in ("""// Use the Core revision pinned by the deps/vmctl submodule for checkout builds.
 // Switch to a tagged vmctl dependency after the first Core release.
 // Device package builds through vm use its embedded SDK.
-replace github.com/nvidia-dev/vmctl => ../../deps/vmctl
-"""
-new = """// Checkout builds and tests use this repository; vm builds use its embedded SDK.
-replace github.com/nvidia-dev/vmctl => ../..
-"""
-if text.count(old) != 1:
+replace github.com/NVIDIA/vmctl => ../../deps/vmctl
+""", """// Use the Core revision pinned by the deps/vmctl submodule for checkout builds.
+// Device package builds through vm use its embedded SDK.
+replace github.com/NVIDIA/vmctl => ../../deps/vmctl
+"""):
+    if text.count(old) == 1:
+        open(path, "w").write(text.replace(old, new))
+        break
+else:
     sys.exit(f"{path}: unexpected vmctl replace directive")
-open(path, "w").write(text.replace(old, new))
 EOF
 done
 
@@ -62,7 +70,7 @@ cat >"$tree/VM-SOURCE.md" <<EOF
 # DSX site VM source
 
 - vmctl \`$VMCTL_REVISION\` (main), without ${EXCLUDED[*]}
-- \`devices/${LIBRARY_DEVICES[0]}\` and \`devices/${LIBRARY_DEVICES[1]}\` from vmctl-library \`$LIBRARY_REVISION\` (main), with
+- \`devices/\`: ${LIBRARY_DEVICES[*]} from vmctl-library \`$LIBRARY_REVISION\` (main), with
   their \`replace\` pointing at this tree instead of vmctl-library's \`deps/vmctl\` submodule
 
 Built by DANTE's dsx-site \`build-vm-source.sh\`. Bring-up applies the DSX site patches.

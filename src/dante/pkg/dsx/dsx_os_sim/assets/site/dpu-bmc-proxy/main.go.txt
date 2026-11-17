@@ -33,7 +33,11 @@ const (
 )
 
 type bmcConfig struct {
-	Name               string `json:"name"`
+	Name string `json:"name"`
+	// DPU is the machine this BMC powers and installs; its new host key goes to vm's known_hosts.
+	DPU string `json:"dpu"`
+	// Host is the machine whose slot powers the DPU; the power follower (power.go) stops and starts the DPU with it.
+	Host               string `json:"host"`
 	Address            string `json:"address"`
 	Listen             string `json:"listen"`
 	UpstreamCA         string `json:"upstreamCA"`
@@ -41,10 +45,16 @@ type bmcConfig struct {
 }
 
 type config struct {
-	StateDir     string      `json:"stateDir"`
-	MediaListen  string      `json:"mediaListen"`
-	MediaClients []string    `json:"mediaClients"`
-	BMCs         []bmcConfig `json:"bmcs"`
+	StateDir     string   `json:"stateDir"`
+	MediaListen  string   `json:"mediaListen"`
+	MediaClients []string `json:"mediaClients"`
+	// MediaExtraListen adds media listeners, such as the gateway of another area's OOB network.
+	MediaExtraListen []string `json:"mediaExtraListen"`
+	// BFBClients may download the pinned BFB at /bfb/SHA256/NAME (DPF, from the cluster networks).
+	BFBClients []string      `json:"bfbClients"`
+	BFBName    string        `json:"bfbName"`
+	Stock      *stockInstall `json:"stockInstall"`
+	BMCs       []bmcConfig   `json:"bmcs"`
 }
 
 type bmc struct {
@@ -52,6 +62,8 @@ type bmc struct {
 	state     *bmcState
 	upstream  *http.Client
 	media     *mediaStore
+	stock     *stockInstall
+	stateDir  string
 	installMu sync.Mutex
 }
 
@@ -76,26 +88,44 @@ func run(path string) error {
 	if cfg.StateDir == "" || cfg.MediaListen == "" || len(cfg.BMCs) == 0 {
 		return errors.New("config needs stateDir, mediaListen and bmcs")
 	}
-	media, err := newMediaStore(filepath.Join(cfg.StateDir, "media"), "http://"+cfg.MediaListen, cfg.MediaClients)
+	if cfg.Stock == nil || cfg.Stock.BFB == "" || cfg.Stock.BFBSHA256 == "" || cfg.Stock.Suffix == "" || cfg.Stock.VM == "" {
+		return errors.New("config needs stockInstall: bfb, bfbSha256, bfcfgSuffix and vm")
+	}
+	media, err := newMediaStore(filepath.Join(cfg.StateDir, "media"), "http://"+cfg.MediaListen, cfg.Stock.BFB, cfg.MediaClients)
 	if err != nil {
 		return err
 	}
-	failures := make(chan error, len(cfg.BMCs)+1)
-	go func() {
-		server := &http.Server{Addr: cfg.MediaListen, Handler: media, ReadHeaderTimeout: 10 * time.Second}
-		failures <- fmt.Errorf("media server: %w", server.ListenAndServe())
-	}()
+	if cfg.BFBName != "" {
+		if err := media.publishBFB(cfg.Stock.BFBSHA256, cfg.BFBName, cfg.BFBClients); err != nil {
+			return err
+		}
+	}
+	listeners := append([]string{cfg.MediaListen}, cfg.MediaExtraListen...)
+	failures := make(chan error, len(cfg.BMCs)+len(listeners))
+	for _, address := range listeners {
+		go func() {
+			server := &http.Server{Addr: address, Handler: media, ReadHeaderTimeout: 10 * time.Second}
+			failures <- fmt.Errorf("media server %s: %w", address, server.ListenAndServe())
+		}()
+	}
+	var units []powerUnit
 	for _, entry := range cfg.BMCs {
-		b, err := newBMC(entry, filepath.Join(cfg.StateDir, entry.Name), media)
+		b, err := newBMC(entry, filepath.Join(cfg.StateDir, entry.Name), media, cfg.Stock)
 		if err != nil {
 			return fmt.Errorf("%s: %w", entry.Name, err)
 		}
+		if entry.Host != "" && entry.DPU != "" {
+			units = append(units, powerUnit{host: entry.Host, dpu: entry.DPU, install: &b.installMu})
+		}
 		go func() { failures <- fmt.Errorf("%s: %w", entry.Name, b.serve()) }()
+	}
+	if len(units) > 0 {
+		go newPowerFollower(vmCLI(cfg.Stock.VM), units).run()
 	}
 	return <-failures
 }
 
-func newBMC(cfg bmcConfig, stateDir string, media *mediaStore) (*bmc, error) {
+func newBMC(cfg bmcConfig, stateDir string, media *mediaStore, stock *stockInstall) (*bmc, error) {
 	if net.ParseIP(cfg.Address) == nil || cfg.Listen == "" || cfg.UpstreamCA == "" || cfg.UpstreamServerName == "" {
 		return nil, errors.New("bmc needs address, listen, upstreamCA and upstreamServerName")
 	}
@@ -116,7 +146,8 @@ func newBMC(cfg bmcConfig, stateDir string, media *mediaStore) (*bmc, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &bmc{config: cfg, state: state, upstream: &http.Client{Transport: transport, Timeout: 120 * time.Second}, media: media}, nil
+	return &bmc{config: cfg, state: state, upstream: &http.Client{Transport: transport, Timeout: 120 * time.Second},
+		media: media, stock: stock, stateDir: stateDir}, nil
 }
 
 func (b *bmc) serve() error {

@@ -35,3 +35,8 @@ networks:
   dh3-uplink-p1: {mtu: 9216}
   dh3-dpu-wire-p0: {mtu: 9216}
   dh3-dpu-wire-p1: {mtu: 9216}
+  # Each DPF DPU's tmfifo_net0 and its BMC's RShim host function.
+  dhs-tmfifo: {mtu: 1500}
+  dh-tmfifo: {mtu: 1500}
+  dh2-tmfifo: {mtu: 1500}
+  dh3-tmfifo: {mtu: 1500}

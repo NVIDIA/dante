@@ -18,8 +18,9 @@ candidates=(
 for guest in "${candidates[@]}"; do
   image=$("$vm" inspect "$guest" 2>/dev/null |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' 2>/dev/null) || continue
-  # Blank hosts (DANTE topology) run no OS until NICo installs one.
-  [[ $image == nico-local/blank-host ]] || guests+=("$guest")
+  # Blank hosts (DANTE topology) run no OS until NICo installs one; blank DPF DPUs none until DPF installs the stock
+  # BFB, which brings its own host keys.
+  [[ $image == nico-local/blank-* ]] || guests+=("$guest")
 done
 readonly guests
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it); "site" is the fabric router.

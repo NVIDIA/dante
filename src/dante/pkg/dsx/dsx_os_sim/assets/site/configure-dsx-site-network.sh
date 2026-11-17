@@ -27,10 +27,12 @@ export_network() {
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
 readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
 selected() { [[ $roles == *" ${1%%-*} "* ]]; }
-# Hosts behind their DPUs (DANTE topology) have no admin NIC; NICo addresses them.
-blank_host() {
-  [[ $("$vm" inspect "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])') == nico-local/blank-host ]]
+# Hosts behind their DPUs (DANTE topology) have no admin NIC; NICo addresses them. DPF DPUs have no OS until DPF
+# installs the stock BFB, whose oob_net0 leases from NICo.
+blank_guest() {
+  [[ $("$vm" inspect "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])') == nico-local/blank-* ]]
 }
+blank=()
 reachable=(
   10.44.1.11 10.44.1.12 10.44.1.14
   10.44.1.21 10.44.1.22 10.44.1.24
@@ -40,10 +42,11 @@ reachable=(
 )
 configure_guest() {
   local guest=$1 interface=$2 mac=$3 cidr=$4 gateway=${5:-} dns=${6:-} route=${7:-}
-  if [[ -n $gateway ]]; then
-    blank_host "$guest" && return 0
-    reachable+=("${cidr%/*}")
+  if blank_guest "$guest"; then
+    blank+=("${cidr%/*}")
+    return 0
   fi
+  [[ -z $gateway ]] || reachable+=("${cidr%/*}")
   selected "$guest" || return 0
   "$vm" shell "$guest" -- sudo rm -f /tmp/configure-dsx-guest-network.sh
   "$vm" cp "$guest_helper" "$guest:/tmp/configure-dsx-guest-network.sh"
@@ -89,6 +92,7 @@ configure_oob_guest dh3-dpu enp0s3 02:00:00:05:00:03 10.45.1.52/24
 configure_oob_guest dh3-host-bmc enp1s0 02:00:00:05:00:04 10.45.1.54/24
 
 for address in "${reachable[@]}"; do
+  [[ " ${blank[*]} " != *" $address "* ]] || continue
   # A guest can miss the first ping while its new address settles.
   for attempt in {1..15}; do
     ping -c 1 -W 2 "$address" >/dev/null && continue 2
@@ -103,6 +107,7 @@ bmc_and_dpu_addresses=(10.44.1.11 10.44.1.12 10.44.1.14 10.44.1.21 10.44.1.22 10
 bmc_and_dpu_addresses+=(10.45.1.41 10.45.1.42 10.45.1.44)
 bmc_and_dpu_addresses+=(10.45.1.51 10.45.1.52 10.45.1.54)
 for address in "${bmc_and_dpu_addresses[@]}"; do
+  [[ " ${blank[*]} " != *" $address "* ]] || continue
   for attempt in {1..15}; do
     "$vm" shell csc-host -- ping -c 1 -W 2 "$address" >/dev/null && continue 2
   done

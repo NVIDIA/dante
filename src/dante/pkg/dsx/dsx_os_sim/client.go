@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -37,9 +36,8 @@ type archiveEntry struct {
 	content []byte
 }
 
-// Archive returns the staged assets as a deterministic tar.gz and its SHA-256: the embedded dsx-site assets, DANTE's
-// in-tree nico-local tree (dante/nico-local) and DPF DPU image inputs (dante/nico-dpf/base, dante/nico-dpf/dpu), and,
-// when the controller has them, DANTE's prebuilt linux-arm64 DPU shim (dante/dpu-shim).
+// Archive returns the staged assets as a deterministic tar.gz and its SHA-256: the embedded dsx-site assets and
+// DANTE's in-tree nico-local tree (dante/nico-local: the BMC runtime and the vm-bmc-mock adapter).
 func Archive() ([]byte, string, error) {
 	entries, err := archiveEntries()
 	if err != nil {
@@ -83,8 +81,8 @@ func archiveEntries() ([]archiveEntry, error) {
 	if entries, err = appendTree(entries, own, ".", ""); err != nil {
 		return nil, fmt.Errorf("add the dsx-site assets: %w", err)
 	}
-	// Go sources in the dsx-site assets are stored as *.go.txt and go.mod.txt (as in pkg/dsx/nico_dpf), so the
-	// DANTE module does not build them; they regain their names on the host.
+	// Go sources in the dsx-site assets are stored as *.go.txt and go.mod.txt, so the DANTE module does not build
+	// them; they regain their names on the host.
 	for index := range entries {
 		entries[index].name = goSourceName(entries[index].name)
 	}
@@ -95,21 +93,11 @@ func archiveEntries() ([]archiveEntry, error) {
 	if entries, err = appendTree(entries, nicoLocal, ".", "dante/nico-local"); err != nil {
 		return nil, fmt.Errorf("add DANTE's nico-local assets: %w", err)
 	}
-	dpf, err := nico_dpf.Assets()
-	if err != nil {
-		return nil, fmt.Errorf("open DANTE's nico_dpf assets: %w", err)
-	}
-	for _, dir := range []string{"base", "dpu"} {
-		if entries, err = appendTree(entries, dpf, dir, "dante/nico-dpf/"+dir); err != nil {
-			return nil, fmt.Errorf("add DANTE's nico_dpf %s assets: %w", dir, err)
-		}
-	}
-	return appendDPUShim(entries)
+	return entries, nil
 }
 
 // executable reports whether a staged file gets mode 0755: shell and Python scripts, and extension-less files that
-// start with a shebang or are ELF executables (the prebuilt DPU shim). Git's modes for the dsx-site assets follow the
-// same rule.
+// start with a shebang or are ELF executables. Git's modes for the dsx-site assets follow the same rule.
 func executable(name string, content []byte) bool {
 	base := path.Base(name)
 	if strings.HasSuffix(base, ".sh") || strings.HasSuffix(base, ".py") {
@@ -150,31 +138,6 @@ func appendTree(entries []archiveEntry, tree fs.FS, dir, prefix string) ([]archi
 		return nil
 	})
 	return entries, err
-}
-
-// appendDPUShim adds DANTE's prebuilt DPU shim from the controller's tool directory. Without it (a development
-// build, unit tests) the archive omits it, and only a DPU image build that needs it fails.
-func appendDPUShim(entries []archiveEntry) ([]archiveEntry, error) {
-	files := nico_vm.BundledDPUShimFiles()
-	names := make([]string, 0, len(files))
-	for name, source := range files {
-		if _, err := os.Stat(source); err != nil {
-			if os.IsNotExist(err) {
-				return entries, nil
-			}
-			return nil, fmt.Errorf("inspect DANTE DPU shim %s: %w", source, err)
-		}
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		content, err := os.ReadFile(files[name])
-		if err != nil {
-			return nil, fmt.Errorf("read DANTE DPU shim %s: %w", files[name], err)
-		}
-		entries = append(entries, archiveEntry{name: "dante/dpu-shim/" + name, content: content})
-	}
-	return entries, nil
 }
 
 // Client runs dsx-site work on one host. In dry-run mode every host action records a named action event and returns

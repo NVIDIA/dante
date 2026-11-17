@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Customize the DPU image builder guest (runs as root, as a systemd unit): noble in place from
-# the Ubuntu ports mirror, the NICo DPU OS packages, DANTE's shim and router image, and the vmctl boot hook.
+# the Ubuntu ports mirror, the OS packages, DANTE's router image, and the vmctl boot hook. The fabric router guest
+# runs it.
 set -eu
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
-# DANTE's DPU runs Ubuntu 24.04 (kernel 6.8, iproute2 6.1): the shim's EVPN needs VXLAN vnifilter and VRFs.
+# Ubuntu 24.04 (kernel 6.8, iproute2 6.1): the fabric router's EVPN needs VXLAN vnifilter and VRFs.
 # Mirrors (UBUNTU_PORTS_URL, DEBIAN_URL) from build-vmctl-images.sh.
 . /tmp/dsx-site-mirrors.env
 cat >/etc/apt/sources.list.d/ubuntu.sources <<APT
@@ -48,7 +49,7 @@ kernel=$(sed -n 's/^linux-image-\([^=]*\)=.*/\1/p' /tmp/ubuntu-packages.lock)
 printf '%s\n' vrf >/etc/modules-load.d/dsx-vrf.conf
 
 # DANTE's router image (router/Dockerfile) from the Debian mirror, verified by the Debian archive keyring;
-# the shim runs it as the DPU's EVPN router and the fabric router guest runs it too.
+# the fabric router guest runs it.
 set --
 while IFS= read -r package; do set -- "$@" "$package"; done </tmp/router-packages.lock
 work=$(mktemp -d)
@@ -67,11 +68,7 @@ install -d -m 0755 /usr/local/libexec
 install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot
 install -m 0644 /tmp/vm-nico-node-bootstrap.service /etc/systemd/system/vm-nico-node-bootstrap.service
 systemctl enable vm-nico-node-bootstrap.service
-# The NICo DPU kit enables the shim once the site's NICo addresses are known.
-install -m 0755 /tmp/nico-hardware-shim /usr/local/bin/nico-hardware-shim
-install -m 0755 /tmp/nico-flint /usr/local/bin/flint
-install -m 0644 /tmp/nico-hardware-shim.service /etc/systemd/system/nico-hardware-shim.service
-rm -f /tmp/nico-hardware-shim /tmp/nico-flint /tmp/nico-hardware-shim.service /tmp/*.lock /tmp/vm-first-boot \
+rm -f /tmp/*.lock /tmp/vm-first-boot \
   /tmp/dsx-site-mirrors.env \
   /tmp/vm-nico-node-bootstrap.service /tmp/build-dpu-image-guest.sh
 sync

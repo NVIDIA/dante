@@ -15,11 +15,12 @@ INVENTORY (JSON):
                            "serial": "...", "bmc_mac": "...", "nvos_mac": "...",
                            "labels": ["slot_id:3", ...]}]}]}                # labels: optional, compute hosts
 Compute hosts must already be expected machines (machineIngest); they are matched by BMC MAC."""
+import pathlib
 import json, shlex, sys
 
 TYPES = {"compute": "Compute", "switch": "Switch", "power-shelf": "PowerShelf"}
 q = lambda *a: " ".join(shlex.quote(str(x)) for x in a)
-for rack in json.load(open(sys.argv[1] if len(sys.argv) > 1 else "/var/lib/dsx-site-rack/rack-inventory.json"))["racks"]:
+for rack in json.loads(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/var/lib/dsx-site-rack/rack-inventory.json").read_text())["racks"]:
     rid, group, devices = rack["rack_id"], rack["group"], rack["devices"]
     bmc, nvos = rack["bmc_credentials"], rack.get("nvos_credentials") or {}
     retain = "true" if rack.get("retain_bmc_credentials") else "false"

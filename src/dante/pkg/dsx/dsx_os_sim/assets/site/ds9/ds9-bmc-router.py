@@ -26,6 +26,7 @@ DateTime gets the current time, and the BMC firmware item (*FW_BMC_0) is describ
 Usage: ds9-bmc-router.py --routes ROUTES_JSON --certificate CERT --key KEY [--port 10443 | --sidecar]
 ROUTES_JSON: {"upstream": IP, "bmcs": {address: port}, "relays": {address: {"443": port, "22": port, ...}}}
 DS9_ROUTER_WORKERS (default 1): processes pre-forked on the listening sockets (one Python process is GIL-bound)."""
+import pathlib
 import argparse, datetime, hashlib, http.client, ipaddress, json, os, re, select, socket, socketserver, ssl, \
     threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -44,7 +45,7 @@ def short(m):
 
 
 def load_routes(filename):
-    config = json.load(open(filename))
+    config = json.loads(pathlib.Path(filename).read_text())
     upstream = str(ipaddress.IPv4Address(config["upstream"]))
     bmcs = {str(ipaddress.IPv4Address(a)): int(p) for a, p in config["bmcs"].items()}
     relays = {str(ipaddress.IPv4Address(a)): {int(k): int(v) for k, v in ports.items()}

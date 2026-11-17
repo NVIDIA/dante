@@ -9,9 +9,7 @@ import (
 	"compress/gzip"
 	"io"
 	"io/fs"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -39,9 +37,11 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 	}
 	for _, name := range []string{"dsx-site.sh", "catalog.sh", "validate-host.sh", "host-container/Containerfile",
 		"host-container/host-container.sh", "site/build-vm-source.sh", "site/stack-arm64.yaml",
-		"site/stage-dpu-shim.sh", "dante/nico-local/run.sh", "dante/nico-local/bmc/run-bmc.sh",
-		"dante/nico-dpf/base/build/install-mlx5-driver.sh", "dante/nico-dpf/dpu/install-kubernetes.sh",
-		"site/dpu-bmc-proxy/go.mod", "site/dpu-bmc-proxy/main.go", "dante/nico-dpf/base/shims/nvue/nvue.go.txt"} {
+		"site/start-dsx-site-stacks.sh", "site/node-first-boot.sh", "site/build-bmc-image-guest.sh",
+		"site/vm-bmc-shim-bmc-mock-forms.patch", "site/dpf-bfcfg/make-bfcfg-suffix.py",
+		"dante/nico-local/bmc/run-bmc.sh", "dante/nico-local/bmc-mock/Containerfile",
+		"dante/nico-local/bmc-mock/source.env", "site/dpu-bmc-proxy/go.mod", "site/dpu-bmc-proxy/main.go",
+		"site/dpu-bmc-proxy/power.go"} {
 		if _, ok := modes[name]; !ok {
 			t.Errorf("archive lacks %s", name)
 		}
@@ -59,9 +59,10 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 		if strings.HasSuffix(name, ".tar.gz") {
 			t.Errorf("archive embeds an opaque tarball: %s", name)
 		}
-		if strings.HasPrefix(name, "dante/nico-dpf/") && !strings.HasPrefix(name, "dante/nico-dpf/base/") &&
-			!strings.HasPrefix(name, "dante/nico-dpf/dpu/") {
-			t.Errorf("archive carries nico_dpf input outside base and dpu: %s", name)
+		// DANTE main has no hardware-only run.sh, DPU shim or custom DPF DPU image inputs; the site uses none.
+		if name == "dante/nico-local/run.sh" || strings.HasPrefix(name, "dante/nico-dpf/") ||
+			strings.HasPrefix(name, "dante/dpu-shim/") {
+			t.Errorf("archive carries a removed DANTE input: %s", name)
 		}
 	}
 }
@@ -96,45 +97,6 @@ func archiveFiles(t *testing.T, archive []byte) map[string]archiveFile {
 	return files
 }
 
-func TestArchiveStagesDANTEPrebuiltDPUShim(t *testing.T) {
-	tools := t.TempDir()
-	for name, content := range map[string]string{
-		"linux-arm64/nico-hardware-shim":     "\x7fELF shim",
-		"linux-arm64/nico-flint":             "\x7fELF flint",
-		"systemd/nico-hardware-shim.service": "[Unit]\n",
-	} {
-		file := filepath.Join(tools, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("DANTE_NICO_VM_TOOLS_DIR", tools)
-	archive, _, err := Archive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := archiveFiles(t, archive)
-	for name, mode := range map[string]int64{"dante/dpu-shim/nico-hardware-shim": 0o755, "dante/dpu-shim/nico-flint": 0o755,
-		"dante/dpu-shim/nico-hardware-shim.service": 0o644} {
-		if file, ok := files[name]; !ok || file.mode != mode {
-			t.Errorf("archive entry %s = %+v, want mode %o", name, file, mode)
-		}
-	}
-	t.Setenv("DANTE_NICO_VM_TOOLS_DIR", t.TempDir())
-	archive, _, err = Archive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name := range archiveFiles(t, archive) {
-		if strings.HasPrefix(name, "dante/dpu-shim/") {
-			t.Errorf("archive has %s without the prebuilt shim", name)
-		}
-	}
-}
-
 func TestArchiveEmbedsNoCertificate(t *testing.T) {
 	archive, _, err := Archive()
 	if err != nil {
@@ -148,7 +110,9 @@ func TestArchiveEmbedsNoCertificate(t *testing.T) {
 }
 
 // Every dsx-site asset carries the SPDX header in its own comment syntax, or a .license sidecar when its format has no
-// comments (JSON, patches, package lists).
+// comments (JSON, patches, package lists). A carried diff of vmctl's own code keeps vmctl's MIT license.
+var mitAssets = map[string]bool{"assets/site/vm-bmc-shim-bmc-mock-forms.patch": true}
+
 func TestAssetsCarryLicenses(t *testing.T) {
 	err := fs.WalkDir(assets, "assets", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || strings.HasSuffix(name, ".license") {
@@ -161,8 +125,12 @@ func TestAssetsCarryLicenses(t *testing.T) {
 		if strings.Contains(string(content), "SPDX-License-Identifier: Apache-2.0") {
 			return nil
 		}
+		license := "SPDX-License-Identifier: Apache-2.0"
+		if mitAssets[name] {
+			license = "SPDX-License-Identifier: MIT"
+		}
 		sidecar, err := assets.ReadFile(name + ".license")
-		if err != nil || !strings.Contains(string(sidecar), "SPDX-License-Identifier: Apache-2.0") {
+		if err != nil || !strings.Contains(string(sidecar), license) {
 			t.Errorf("%s has no SPDX header and no .license sidecar", name)
 		}
 		return nil
