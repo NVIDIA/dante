@@ -275,6 +275,25 @@ elif args[0]=="wait": print("0")
         self.assertIn("invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART", result.stderr)
         self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
 
+    def test_guest_launcher_passes_graceful_restart_escalation_only_when_set(self):
+        # The shim's opt-in GracefulRestart escalation reaches the BMC container
+        # only when configured; unset or empty leaves the arguments unchanged.
+        launcher, _ = self.guest_launcher()
+        _, _, default = self.run_launcher(launcher)
+        self.assertFalse(any(arg.startswith("VM_BMC_GRACEFUL_RESTART_FORCE_AFTER") for arg in default))
+        _, _, empty = self.run_launcher(launcher, VM_BMC_GRACEFUL_RESTART_FORCE_AFTER="")
+        self.assertEqual(empty, default)
+        _, _, args = self.run_launcher(launcher, VM_BMC_GRACEFUL_RESTART_FORCE_AFTER="5m")
+        setting = args.index("VM_BMC_GRACEFUL_RESTART_FORCE_AFTER=5m")
+        self.assertEqual(args[setting-1], "--env")
+        self.assertLess(setting, args.index("nico/bmc:test"), "the setting is a podman option, not a bmc-mock argument")
+        # An unsafe value fails before anything starts.
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"VM_BMC_GRACEFUL_RESTART_FORCE_AFTER": "5m; true"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid VM_BMC_GRACEFUL_RESTART_FORCE_AFTER", result.stderr)
+        self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
     def test_guest_launcher_runs_the_adapter_entrypoint(self):
         # An image without the adapter (a stale or upstream-only bmc-mock under
         # the same tag) must fail to start, not serve without the VM extensions.
