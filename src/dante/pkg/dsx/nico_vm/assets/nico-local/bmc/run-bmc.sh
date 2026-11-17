@@ -59,6 +59,16 @@ case "$hpe_legacy_restart:$BMC_HARDWARE_PROFILE" in
   true:*) echo "BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true requires an hpe_* BMC_HARDWARE_PROFILE" >&2; exit 2 ;;
   *) echo "invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART" >&2; exit 2 ;;
 esac
+# A vm-bmc-virsh shim that supports it escalates its own GracefulRestart to
+# ForceRestart when the host has not restarted after this delay, for a host
+# that ignores ACPI shutdown (for example, one sitting in firmware). The shim
+# validates the value: empty or 0 is off, otherwise a duration such as 5m, at
+# most 1h. Unset or empty passes nothing, which leaves graceful restarts as they
+# are. Set it in /etc/vm/environment for the BMCs that should escalate.
+restart_force_after=${VM_BMC_GRACEFUL_RESTART_FORCE_AFTER:-}
+case "$restart_force_after" in
+  *[!0-9a-z.]*) echo "invalid VM_BMC_GRACEFUL_RESTART_FORCE_AFTER" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -208,6 +218,7 @@ podman run --detach --replace --name "$container_name" --network host \
   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
   ${tls_volume:+--volume "$tls_volume"} \
+  ${restart_force_after:+--env "VM_BMC_GRACEFUL_RESTART_FORCE_AFTER=$restart_force_after"} \
   "$NICO_BMC_IMAGE" "$@" >/dev/null
 podman logs --follow "$container_name" &
 logs_pid=$!
