@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `deploy-dsx-site` brings up a dsx-site simulator on the SSH target host. The
-simulator has a VM topology, BMCs, DPF DPUs and StratumSim racks. The host
+simulator has a VM topology, BMCs, DPF DPUs and InfraSim racks. The host
 must be arm64. Run `validate-dsx-site-host` first.
 
 The task does these steps:
@@ -42,9 +42,10 @@ The default stage list `all` runs these stages in order:
 Large artifacts come from the OCI repository in `registry`. If the registry
 reports that an artifact does not exist, the host builds it. Any other
 registry failure stops the run. With `artifact_publish: true`, the host pushes
-the artifacts that it builds. The StratumSim image uses an NVIDIA-internal
-source by default. Set `stratum_git_token` if the registry does not have this
-image.
+the artifacts that it builds. The InfraSim (formerly StratumSim) source is
+not public yet. If the registry does not have its image, set
+`stratum_repository`, and `stratum_git_token` when the repository needs
+credentials.
 
 ## Parameters
 
@@ -61,8 +62,8 @@ image.
 | `registry_tls_verify` | boolean | `true` | No | Verify the TLS certificate of the registry. Set `false` for a local plain-HTTP registry |
 | `artifact_publish` | boolean | `false` | No | Push the artifacts that this run builds to `registry` |
 | `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
-| `stratum_repository` | string | `https://gitlab-master.nvidia.com/dcgm/stratum/stratum.git` | No | StratumSim source repository (HTTPS). The build uses the commit in the dsx-site StratumSim lock |
-| `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the StratumSim repository and its private Cargo dependencies. Necessary only if the registry does not have the StratumSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
+| `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses the commit in the dsx-site InfraSim lock |
+| `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the InfraSim repository and its private Cargo dependencies. Necessary only if the registry does not have the InfraSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
 | `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host) |
 | `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
 | `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Ubuntu ports archive base URL (apt mirror for arm64 guest images and single packages) |

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# rack-sim-down.sh: release the rack's DHCP leases and remove the rack (netns, veth, StratumSim, state).
+# rack-sim-down.sh: release the rack's DHCP leases and remove the rack (netns, veth, InfraSim, state).
 set -uo pipefail
 for f in /run/rack-sim/*.udhcpc.pid; do [[ -f $f ]] && kill -USR2 "$(cat "$f")" 2>/dev/null; done
 sleep 3

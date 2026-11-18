@@ -22,6 +22,8 @@ tasks:
     operator: ubuntu
     # OCI repository for the prebuilt artifacts; empty builds every artifact on the host.
     registry: registry.example.com/REPLACE_WITH_TEAM/dsx-site
+    # Needed only when the registry lacks the InfraSim image:
+    # stratum_repository: https://git.example.com/REPLACE_WITH_GROUP/stratum.git
     # Set DSX_SITE_REGISTRY_USER and DSX_SITE_REGISTRY_TOKEN in the environment for a private registry.
     artifact_publish: false
     # Run the Ubuntu 22.04 userland in a container, for example on an Ubuntu 24.04 host with arm64 nested KVM.

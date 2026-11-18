@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """ds9-router-manifests.py apply DIR RUN: the data hall objects of the DS9 BMC router, as a JSON v1 List.
 
-DANTE's StratumSim dataset router: an in-cluster Deployment + Service that NICo's BMC_PROXY points at, running
+DANTE's InfraSim dataset router: an in-cluster Deployment + Service that NICo's BMC_PROXY points at, running
 ds9-bmc-router.py with the simulator's routes. The List: Namespace ds9-bmc, ConfigMap ds9-bmc-router (router.py,
 routes.json), Secret ds9-bmc-router-tls, Deployment and Service ds9-bmc-router (:443). (RMS reaches the addresses
 directly, through the simulator's bridge: ds9-up.sh bridge.)

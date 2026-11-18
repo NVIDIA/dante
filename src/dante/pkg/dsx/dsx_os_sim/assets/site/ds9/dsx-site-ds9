@@ -2,9 +2,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# dsx-site-ds9: the simulator's DS9 racks, 42 Vera Rubin NVL72 racks of StratumSim compute trays, NVLink switch trays
-# and power shelves (the GTC Berlin demo's dataset) whose BMCs, NVOS interfaces and compute trays' boot NICs have fixed
-# addresses on the data hall's ds9-oob and ds9-host segments. The BMC and NVOS addresses are virtual (DANTE's StratumSim
+# dsx-site-ds9: the simulator's DS9 racks, 42 Vera Rubin NVL72 racks of InfraSim compute trays, NVLink switch trays
+# and power shelves (a demo dataset) whose BMCs, NVOS interfaces and compute trays' boot NICs have fixed
+# addresses on the data hall's ds9-oob and ds9-host segments. The BMC and NVOS addresses are virtual (DANTE's InfraSim
 # dataset design): the data hall reaches them through the DS9 BMC router (`router`).
 #   up       start the racks (idempotent; keeps a loaded dataset)
 #   down     remove the racks
@@ -39,7 +39,7 @@ export DS9_SIM_IMAGE
 case $cmd in
   down) exec bash "$lib/ds9-up.sh" down "$lib" ;;
   scout)
-    # Reload with simulated Scout, then wait until every session settles and print the outcome. StratumSim never resends
+    # Reload with simulated Scout, then wait until every session settles and print the outcome. InfraSim never resends
     # an uncertain enrollment; only another scout (a fresh config load) retries it.
     DS9_SCOUT=1 bash "$lib/ds9-up.sh" load "$lib" > /dev/null
     for _ in $(seq 120); do

@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# ds9-up.sh STEP DIR: run the DS9 racks (StratumSim) on the data hall's ds9-oob and ds9-host networks, next to the
+# ds9-up.sh STEP DIR: run the DS9 racks (InfraSim) on the data hall's ds9-oob and ds9-host networks, next to the
 # dsx-rack-01 rack (rack-sim-up.sh). Run as root on the outer host. DIR has ds9.yaml (the Stratum fixture),
 # devices.json (gen-ds9-subset.py manifest), gen-ds9-subset.py, ds9-addr.py and ds9-routes.py.
-# BMCs and NVOS have fixed ds9-oob addresses that no interface holds (DANTE's StratumSim dataset design): StratumSim
+# BMCs and NVOS have fixed ds9-oob addresses that no interface holds (DANTE's InfraSim dataset design): InfraSim
 # serves each device on its own port of one upstream address, and the data hall reaches them through the DS9 BMC router
 # (ds9-bmc-router.py), which maps each address to its port: in the data hall cluster for NICo (BMC_PROXY), and here
 # for everything that connects to the addresses themselves (RMS: Redfish, NVOS SSH/NVUE/NMX-C/gNMI; the bridge step).
@@ -16,16 +16,16 @@
 #           tray boot NIC (ds9-host) with its manifest MAC
 #   static  each interface's fixed address (ds9-addr.py; BMC and NVOS addresses are only written, for the DCIM and the
 #           router) and a per-boot-NIC route table, so Scout's traffic leaves through its NIC
-#   upstream  StratumSim's one ds9-oob address, $DS9_UPSTREAM (10.48.0.2), on the dh-oob veth, routed back via 10.48.0.1
-#   sim     the StratumSim container ds9-sim (image DS9_SIM_IMAGE) in netns ds9
-#   load    generate the StratumSim configuration and load it, unless it is loaded; DS9_SCOUT=1 regenerates it with
+#   upstream  InfraSim's one ds9-oob address, $DS9_UPSTREAM (10.48.0.2), on the dh-oob veth, routed back via 10.48.0.1
+#   sim     the InfraSim container ds9-sim (image DS9_SIM_IMAGE) in netns ds9
+#   load    generate the InfraSim configuration and load it, unless it is loaded; DS9_SCOUT=1 regenerates it with
 #           simulated Scout on every compute tray and reloads it (after NICo predicted the trays' hosts)
 #   routes  the DS9 BMC router's routes ($run/routes.json: BMC address -> Redfish port, NVOS address -> NVOS ports) and
 #           its self-signed TLS certificate ($run/router.pem, router.key)
 #   bridge  DANTE's network bridge on the simulator side: this host routes every DS9 BMC and NVOS address to the one
 #           next hop $DS9_UPSTREAM (one neighbor entry, not 1680), netns ds9 holds them as local addresses (ip route
 #           local, no interface) and ds9-bmc-router.py --sidecar answers them by local destination (DS9_ROUTER_WORKERS)
-#   down    remove the racks (netns, veths, StratumSim and its state, gateways)
+#   down    remove the racks (netns, veths, InfraSim and its state, gateways)
 set -euo pipefail
 step=$1; dir=$(realpath "$2"); ns=ds9; run=/run/ds9-sim; api=http://127.0.0.1:8088; upstream=${DS9_UPSTREAM:-10.48.0.2}
 mkdir -p $run
@@ -121,7 +121,7 @@ static)
   done < $run/ifaces
   echo "fixed addresses applied: $n" ;;
 upstream)
-  # StratumSim's listeners bind 0.0.0.0 in netns ds9: this one address on the dh-oob veth serves every device's port.
+  # InfraSim's listeners bind 0.0.0.0 in netns ds9: this one address on the dh-oob veth serves every device's port.
   # Replies to the data hall (pods, nodes) leave via the ds9-oob gateway (the netns has no default route).
   # Table 3999: the boot NICs' per-source tables are 4000 + their ifaces line.
   nsx ip -4 addr show dev d9-oob | grep -q " $upstream/21 " || nsx ip addr add "$upstream/21" dev d9-oob
@@ -148,15 +148,15 @@ load)
     echo "DS9 racks already loaded"; exit 0
   fi
   python3 "$dir/gen-ds9-subset.py" config "$dir/ds9.yaml" "$dir/devices.json" $run $run/ds9.json "${scout[@]}"
-  # A load replaces every rack simulator (1428 at 42 racks); with Scout on enrolled trays it outlasts StratumSim's
+  # A load replaces every rack simulator (1428 at 42 racks); with Scout on enrolled trays it outlasts InfraSim's
   # default 60 s API request timeout, which aborts it partway (HTTP 408, part of the racks reloaded). DANTE sets the
   # fleet submission deadline the same way before its load (nico_factory/scout.go, timeout_seconds default 1800).
   code=$(nsx curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
     -d "{\"http_api_request_timeout_secs\": 1800}" $api/api/v1/settings)
-  [[ $code == 200 ]] || { echo "StratumSim settings (API request timeout): HTTP $code" >&2; exit 1; }
+  [[ $code == 200 ]] || { echo "InfraSim settings (API request timeout): HTTP $code" >&2; exit 1; }
   code=$(nsx curl -sS -X POST -H 'Content-Type: application/json' --data-binary @$run/ds9.json $api/api/v1/config/load \
     -o $run/load.out -w '%{http_code}')
-  [[ $code == 200 ]] || { echo "StratumSim config load: HTTP $code" >&2; head -c 2000 $run/load.out >&2; exit 1; }
+  [[ $code == 200 ]] || { echo "InfraSim config load: HTTP $code" >&2; head -c 2000 $run/load.out >&2; exit 1; }
   for label in $(python3 -c 'import json,sys; [print(e["label"]) for e in json.load(open(sys.argv[1]))["equipment"]]' $run/ds9.json); do
     nsx curl -s -o /dev/null -X POST $api/api/v1/simulators/$label/start || true
   done

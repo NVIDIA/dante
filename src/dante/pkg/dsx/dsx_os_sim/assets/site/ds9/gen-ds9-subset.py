@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""gen-ds9-subset.py: build a StratumSim configuration for a subset of the DS9 dataset (Stratum fixture
+"""gen-ds9-subset.py: build a InfraSim configuration for a subset of the DS9 dataset (Stratum fixture
 tests/fixtures/brickyard/brickyard-s115-pdn-nvl72-cooling.yaml, 82 Vera Rubin NVL72 racks) for the dsx-site
 data hall, plus the device manifest that ds9-up.sh uses to give every management interface its own MAC,
 fixed address and listener ports.
 
 Selected racks keep their compute trays, NVLink switch trays, power shelves, busbar and rack power panel.
 Every compute tray gets a BMC interface on ds9-oob and a boot NIC on ds9-host (NICo's host-inband segment for
-DPU-less hosts); with --scout the boot NIC is the source of StratumSim's native simulated Scout (forge_agent role
+DPU-less hosts); with --scout the boot NIC is the source of InfraSim's native simulated Scout (forge_agent role
 scout), which calls the data hall NICo's DiscoverMachine. Switch trays get an NVOS protocol (NVUE, SSH, NMX-C,
 gNMI, chassis location) as DANTE's RMS test topology declares them. Addresses are the fixed ones ds9-addr.py
 writes (NICo's expected records declare the same).
@@ -27,8 +27,8 @@ OOB_NET = {"label": "ds9-oob", "family": "ipv4", "cidr": "10.48.0.0/21", "mtu": 
 # Compute tray host NICs: NICo host-inband segment ds9-host (the data hall admin segment lives behind the DPUs).
 ADMIN_NET = {"label": "ds9-host", "family": "ipv4", "cidr": "10.47.0.0/22", "mtu": 1500, "gateway": "10.47.0.1"}
 NVOS_PROFILE = {"nvos_version": "25.03.0762", "hardware_platform": "vera-rubin-nvl-switch-tray"}
-# StratumSim listener ports (one per protocol per device; 42 racks use 2814): all below 32768, where Linux's ephemeral
-# range starts (StratumSim listeners there failed to bind at 42 racks).
+# InfraSim listener ports (one per protocol per device; 42 racks use 2814): all below 32768, where Linux's ephemeral
+# range starts (InfraSim listeners there failed to bind at 42 racks).
 PORT0 = int(os.environ.get("DS9_PORT0", "28000"))
 
 
@@ -52,7 +52,7 @@ def selected(src, racks):
 
 
 def rack_names(src):
-    """Display names as the GTC Berlin demo shows them: rack-<row>-<position>. Brickyard racks are s115-nvl72-<row>-<pos>
+    """Display names as the demo dataset shows them: rack-<row>-<position>. Brickyard racks are s115-nvl72-<row>-<pos>
     (rows a1..f4); row is the rank of the row among all of the fixture's rows, so a name never depends on the selection.
     Rack 0 is the simulator's own rack (dsx-site-rack: the data hall hosts)."""
     racks = [e["label"] for e in src["equipment"] if e["type"] == "vera-rubin-nvl72-rack"]
@@ -134,7 +134,7 @@ def config(args):
                         "mac": i["mac"], "assignment": assign})
         p = d["ports"]
         if d["kind"] == "switch":
-            # NVOS owns its own management MAC; only the BMC is a StratumSim management interface.
+            # NVOS owns its own management MAC; only the BMC is a InfraSim management interface.
             e["management_interfaces"] = [m for m in mis if m["id"] == "bmc"]
             e["protocols"] = [
                 {"type": "Redfish", "address": "0.0.0.0", "port": p["redfish"], "management_interface": "bmc"},
@@ -160,7 +160,7 @@ def config(args):
             # A VR NVL72 compute tray: two NVIDIA Vera CPUs (88 cores, 176 threads each).
             e["hardware"] = {"architecture": "aarch64", "cpus": [{"model": "NVIDIA Vera", "vendor": "NVIDIA", "sockets": 2,
                                                                    "cores_per_socket": 88, "threads_per_socket": 176}]}
-            # No modeled TPM: the data hall NICo runs with attestation off (as DANTE), because StratumSim's Scout
+            # No modeled TPM: the data hall NICo runs with attestation off (as DANTE), because InfraSim's Scout
             # cannot answer NICo's attest-key challenge on a re-discovery.
             if args.scout:
                 e["forge_agent"] = {"role": "scout", "service": "dh-nico", "source_interface": "boot-0"}

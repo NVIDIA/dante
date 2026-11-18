@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Redfish identity adapter for the dsx-site-stratum rack.
 
-StratumSim derives every Redfish serial as STRATUMSIM-CHS|SYS-<label>-<resource>-<hash> (over 32 characters,
+InfraSim derives every Redfish serial as STRATUMSIM-CHS|SYS-<label>-<resource>-<hash> (over 32 characters,
 and only GB200 compute and DPU profiles accept authored serials), but site inventories and NICo key devices by
 serials of at most 32 characters. This proxy terminates TLS for each device's Redfish address (iptables
-REDIRECTs <device-ip>:443 here), forwards the request unchanged to that device's StratumSim listener, and
+REDIRECTs <device-ip>:443 here), forwards the request unchanged to that device's InfraSim listener, and
 rewrites each generated serial in the response to a stable short serial: SIM-<16 hex of sha256(serial)>.
 It also adds the current DateTime to Manager resources that lack one (the Vera Rubin power shelf's BMC), as
-NICo checks BMC time before ingesting a device. Remove each part once StratumSim serves it.
+NICo checks BMC time before ingesting a device. Remove each part once InfraSim serves it.
 
 Usage: redfish-identity-proxy.py LISTEN_PORT IFACES_FILE IP_DIR CERT KEY"""
 import datetime, hashlib, http.client, json, http.server, re, socket, socketserver, ssl, struct, sys

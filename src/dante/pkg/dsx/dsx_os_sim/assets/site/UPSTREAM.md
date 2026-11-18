@@ -46,7 +46,7 @@ repository root gives the license notice for these files.
 | bmc-mock | `dsx-ai-factory/infra-controller` | `25655bd505236315190b5019dae3f826048e2042` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `a5e816cffff9af103302c942695ab3bfcbea95eb6b00c9651684b13e0a2ce9df` |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
-| StratumSim | StratumSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |
+| InfraSim | InfraSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |
 | Base cloud image | Ubuntu 22.04 | `release-20261020` | `build-vmctl-images.sh` (`cloud_image_url`, `cloud_image_sha256`); the BMC and DPU images upgrade to Ubuntu 24.04 from snapshot `20261022T000000Z` |
 | Host container base image | `docker.io/library/ubuntu:22.04` | `sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | `host-container/Containerfile` (`host_container.base_image`) |
 
@@ -62,10 +62,11 @@ host has a persistent swtpm TPM 2.0, signed by the CA in `<state>/tpm-ca`.
 
 ## Sources that need credentials
 
-Every artifact has a build recipe. The StratumSim recipe reads NVIDIA-internal
-sources, which are the defaults of its settings. It reads `stratum_repository`
-and the private Cargo Git dependencies of StratumSim. Set `stratum_git_token`
-if the repositories need credentials.
+Every artifact has a build recipe. The InfraSim (formerly StratumSim) recipe
+reads sources that are not public yet: `stratum_repository`, which has no
+default, and the private Cargo Git dependencies of InfraSim. Set
+`stratum_repository`, and `stratum_git_token` if the repositories need
+credentials.
 
-If the configured registry has the StratumSim image, a run does not need the
+If the configured registry has the InfraSim image, a run does not need the
 credentials.
