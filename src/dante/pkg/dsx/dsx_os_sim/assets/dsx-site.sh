@@ -799,6 +799,9 @@ stage_topology() {
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
   [[ -s $image_lock ]] || fail "no resolved vmctl images: run the dante_topology_images stage first"
+  # destroy stops the VM daemon, and the runtime stage does not run again for the same assets: start it here.
+  as_operator systemctl --user start vm-daemon.service
+  as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
     install -m 0644 -o "$OPERATOR" -g "$OPERATOR" \
