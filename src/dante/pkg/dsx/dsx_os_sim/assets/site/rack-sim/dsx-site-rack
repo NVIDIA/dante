@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# dsx-site-rack: the simulator's data hall rack, one Vera Rubin NVL72 rack of StratumSim power shelves and NVLink switch
+# dsx-site-rack: the simulator's data hall rack, one Vera Rubin NVL72 rack of InfraSim power shelves and NVLink switch
 # trays whose BMCs and NVOS interfaces lease their addresses on the data hall's OOB network like real devices.
 #   up         start the rack (idempotent) and refresh the published inventory
 #   down       remove the rack and release its leases

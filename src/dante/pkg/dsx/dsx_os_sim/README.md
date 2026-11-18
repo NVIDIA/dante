@@ -11,7 +11,7 @@ over SSH and runs its stages as root. The site has these parts:
 - Common Services and Data Hall Services.
 - Two data hall units with DPF-managed BlueField-3 DPUs.
 - The VMaaS worker.
-- One StratumSim rack and the DS9 racks.
+- One InfraSim rack and the DS9 racks.
 
 The tasks `deploy-dsx-site`, `validate-dsx-site`, `validate-dsx-site-host` and
 `destroy-dsx-site` use the `Client` in `client.go`. The shared host settings
@@ -146,9 +146,10 @@ made from the build inputs, for example source pins and the patch set.
 5. If `artifact_publish` is `true`, the catalog pushes the artifact that it
    built.
 
-Every artifact has a build recipe. The StratumSim recipe reads
-NVIDIA-internal sources by default. `site/UPSTREAM.md` lists the credentials
-that it needs.
+Every artifact has a build recipe. The InfraSim (formerly
+StratumSim) recipe reads a source that is not public yet and has no default
+(`stratum_repository`). `site/UPSTREAM.md` lists the credentials that it
+needs.
 
 ## Dry-run
 

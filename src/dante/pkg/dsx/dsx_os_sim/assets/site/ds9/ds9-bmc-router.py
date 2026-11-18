@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """DS9 BMC router: the DS9 racks' Redfish and NVOS endpoints without one network address per device.
 
-A port of DANTE's StratumSim dataset router (src/dante/pkg/dsx/stratumsim/stratumsim_dataset_router.py) and of the
-pod-local network bridge of its NICo factory (src/dante/pkg/dsx/nico_factory/assets/network_bridge.py). StratumSim
+A port of DANTE's InfraSim dataset router (src/dante/pkg/dsx/stratumsim/stratumsim_dataset_router.py) and of the
+pod-local network bridge of its NICo factory (src/dante/pkg/dsx/nico_factory/assets/network_bridge.py). InfraSim
 serves every DS9 device on its own port of one upstream address (10.48.0.2 in the simulator's netns ds9); the
 expected records keep each device's fixed ds9-oob address, which no interface holds.
 
 Two places run it:
   router   (Deployment ds9-bmc/ds9-bmc-router, Service :443): NICo's Redfish client, pointed here by the dynamic
            config BMC_PROXY, sends each request with "Forwarded: host=<BMC address>". A DS9 BMC goes to its
-           StratumSim port; any other BMC (the simulator's VM, rack and DPU BMCs) passes through unchanged to
+           InfraSim port; any other BMC (the simulator's VM, rack and DPU BMCs) passes through unchanged to
            <address>:443, as BMC_PROXY sends every BMC here.
   sidecar  (--sidecar; the simulator's bridge in netns ds9, where every DS9 address is local: ip route add local A dev lo,
            and the host routes them all via the upstream): what connects to the addresses directly (RMS). A connection's
@@ -20,7 +20,7 @@ Two places run it:
            an Argo CD application, so the simulator carries it.
 
 The Redfish responses of DS9 devices get the identity fixes of the earlier per-address proxy (NICo requires them):
-StratumSim's generated serials (over 32 characters) become SIM-<16 hex of sha256(serial)>, a Manager without
+InfraSim's generated serials (over 32 characters) become SIM-<16 hex of sha256(serial)>, a Manager without
 DateTime gets the current time, and the BMC firmware item (*FW_BMC_0) is described as "BMC image".
 
 Usage: ds9-bmc-router.py --routes ROUTES_JSON --certificate CERT --key KEY [--port 10443 | --sidecar]
@@ -68,7 +68,7 @@ def fix(data):
         except ValueError:
             pass
     if b"FW_BMC_0" in data:
-        # OpenBMC (bmcweb) describes the BMC firmware item as "BMC image"; StratumSim leaves Description empty, and
+        # OpenBMC (bmcweb) describes the BMC firmware item as "BMC image"; InfraSim leaves Description empty, and
         # NICo Flow reads a tray's firmware version only from an item with that description (or ID BMC/FW_BMC_0).
         try:
             doc = json.loads(data)

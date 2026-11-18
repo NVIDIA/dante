@@ -6,8 +6,8 @@
 vera-rubin-nvl72-5-racks-external-dhcp fixture, plus a device manifest with each management interface's
 MAC and its local listener ports.
 
-StratumSim allows only same-generation devices in a rack, and NICo identifies a switch BMC by its
-MGX_NVSwitch_0 chassis, which StratumSim serves only for the Vera Rubin switch tray; so the rack is VR.
+InfraSim allows only same-generation devices in a rack, and NICo identifies a switch BMC by its
+MGX_NVSwitch_0 chassis, which InfraSim serves only for the Vera Rubin switch tray; so the rack is VR.
 
 Usage: gen-rack-dataset.py FIXTURE OUT_DATASET OUT_MANIFEST [RACK_ID]"""
 import json, sys, yaml

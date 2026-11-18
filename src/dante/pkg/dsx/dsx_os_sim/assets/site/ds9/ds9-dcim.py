@@ -6,9 +6,9 @@ nico-admin-cli command per line (as dcim-plan.py does for dsx-rack-01). Per rack
 vr_nvl72r1_c2g4 selects VR_NVL72R1_C2G4_NVIDIA: 18 compute, 9 switches, 4 power shelves), the expected rack, its
 switches and power shelves, and each compute tray as an expected machine without a DPU whose boot NIC is its primary
 host interface on ds9-host. Every address is the fixed one ds9-addr.py wrote (ds9-oob and ds9-host have no DHCP).
-Serials come from each device's Redfish (its StratumSim port on the upstream address, with the DS9 BMC router's serial
+Serials come from each device's Redfish (its InfraSim port on the upstream address, with the DS9 BMC router's serial
 fix), as NICo reads them through the router: compute System_0, switch MGX_NVSwitch_0, power shelf PowerShelf_0.
-RACK...: only these racks. DS9_UPSTREAM: StratumSim's address (default 10.48.0.2)."""
+RACK...: only these racks. DS9_UPSTREAM: InfraSim's address (default 10.48.0.2)."""
 import pathlib
 import base64, hashlib, json, os, re, shlex, ssl, sys, urllib.request
 

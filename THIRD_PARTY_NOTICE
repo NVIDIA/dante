@@ -486,7 +486,7 @@ own license terms:
 - vmctl and vmctl-library at the revisions in `site/UPSTREAM.md`.
 - NVIDIA infra-controller `crates/bmc-mock` at the pinned revision.
 - The BlueField stock BFB and the DOCA `rshim` package at the pinned digests.
-- The StratumSim image.
+- The InfraSim (formerly StratumSim) image.
 - The Ubuntu 22.04 arm64 cloud image, the Ubuntu and Debian packages in the
   package locks, the container base images of DANTE's `bmc-mock`
   Containerfile, and the Go toolchain.

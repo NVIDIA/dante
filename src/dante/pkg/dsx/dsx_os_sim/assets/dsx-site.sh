@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # dsx-site: a simulated DSX site (Common Services, Data Hall Services and two data hall units with DPF-managed
-# BlueField-3s, the VMaaS worker, one StratumSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 host.
+# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 host.
 # DANTE's deploy-dsx-site task stages this directory on the host and runs it as root, one stage at a time:
 #   dsx-site.sh STAGE [STAGE...]      dsx-site.sh all
 # Inputs come from the environment (DSX_SITE_*); nothing here assumes how the host was provisioned.
@@ -492,8 +492,11 @@ stage_source() {
     rm -rf -- "$DANTE_HARDWARE"
     mkdir -p "$DANTE_HARDWARE"
     cp -R --no-preserve=ownership -- "$DANTE_ASSETS/nico-local" "$DANTE_HARDWARE/nico-local"
-    grep -q 'BMC_REDFISH_AUTH' "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ||
-      fail "DANTE's run-bmc.sh has no standalone BMC mode"
+    # Either form of run-bmc.sh works: Redfish authentication and the self-signed certificate selected by the
+    # stack's BMC_REDFISH_AUTH and BMC_TLS_CERTIFICATE, or always on (the stack's settings are then unused).
+    grep -q -- '--redfish-auth' "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" &&
+      grep -q -- '--cert-path' "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ||
+      fail "DANTE's run-bmc.sh cannot run a BMC with Redfish authentication and its own certificate"
     install -D -m 0755 "$ASSETS/node-first-boot.sh" "$DANTE_HARDWARE/nico-local/node/first-boot.sh"
     rm -f -- "$DANTE_HARDWARE/nico-local/bmc/Image.pkr.hcl"
     sh -n "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh"
@@ -849,7 +852,7 @@ stage_topology() {
   as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
 }
 
-# Build the StratumSim image from source, as DANTE's imagebuild.buildStratumSource does: clone the pinned commit, build
+# Build the InfraSim image from source, as DANTE's imagebuild.buildStratumSource does: clone the pinned commit, build
 # Stratum's own stratumsim-rust-builder toolchain image, then run the release Bazel build of the arm64 OCI tarball in it
 # as an unprivileged build user. Git credentials come from a token file through a credential helper (the clone and
 # Stratum's private Cargo git dependencies), never from argv or the image.
@@ -857,8 +860,8 @@ stage_topology() {
 build_stratumsim() {
   local output=$1 commit=$2 image=$3 repository=${DSX_SITE_STRATUM_REPOSITORY:-} token=${DSX_SITE_STRATUM_GIT_TOKEN_FILE:-}
   local work source builder cache loaded uid gid helper
-  [[ -n $repository ]] || fail "StratumSim build: DSX_SITE_STRATUM_REPOSITORY is empty"
-  [[ $repository == https://* ]] || fail "StratumSim build: stratum_repository must be an HTTPS URL"
+  [[ -n $repository ]] || fail "InfraSim build: DSX_SITE_STRATUM_REPOSITORY is empty"
+  [[ $repository == https://* ]] || fail "InfraSim build: stratum_repository must be an HTTPS URL"
   work=$(mktemp -d -p "$STATE" .stratumsim-build.XXXXXX)
   source="$work/source"
   cache="$STATE/stratumsim-bazel-cache"
@@ -871,9 +874,9 @@ build_stratumsim() {
     install -d -m 0700 -o "$uid" -g "$gid" "$work/credentials"
     install -m 0400 -o "$uid" -g "$gid" "$token" "$work/credentials/token"
   else
-    log "StratumSim build: no stratum_git_token; the clone works only if the repository is public"
+    log "InfraSim build: no stratum_git_token; the clone works only if the repository is public"
   fi
-  log "StratumSim build: cloning $repository at $commit"
+  log "InfraSim build: cloning $repository at $commit"
   (
     cd "$source"
     git init -q . && git remote add origin "$repository"
@@ -885,12 +888,12 @@ build_stratumsim() {
       GIT_TERMINAL_PROMPT=0 git fetch -q --depth 1 origin "$commit"
     fi
     git checkout -q --detach FETCH_HEAD
-  ) || { rm -rf -- "$work"; fail "StratumSim build: could not fetch $commit from $repository"; }
-  [[ $(git -C "$source" rev-parse HEAD) == "$commit" ]] || { rm -rf -- "$work"; fail "StratumSim build: checkout is not $commit"; }
+  ) || { rm -rf -- "$work"; fail "InfraSim build: could not fetch $commit from $repository"; }
+  [[ $(git -C "$source" rev-parse HEAD) == "$commit" ]] || { rm -rf -- "$work"; fail "InfraSim build: checkout is not $commit"; }
   chown -R "$uid:$gid" "$source"
   builder="localhost/stratumsim-rust-builder:${commit:0:12}"
   if ! podman image exists "$builder"; then
-    log "StratumSim build: building $builder"
+    log "InfraSim build: building $builder"
     # The builder seeds its Bazel repository cache from a checkout archive, made as the Dockerfile's header and
     # Stratum's own publisher make it.
     mkdir -p "$source/rust-builder-publish"
@@ -901,9 +904,9 @@ build_stratumsim() {
       --build-arg "STRATUMSIM_BUILDER_REVISION=$commit" \
       -t "$builder" -f "$source/Dockerfile.stratumsim-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
       { tail -n 40 "$STATE/stratumsim-builder.log" >&2; rm -rf -- "$work"
-        fail "StratumSim build: the builder image did not build (log: $STATE/stratumsim-builder.log)"; }
+        fail "InfraSim build: the builder image did not build (log: $STATE/stratumsim-builder.log)"; }
   fi
-  log "StratumSim build: Bazel release build (this takes a while)"
+  log "InfraSim build: Bazel release build (this takes a while)"
   local -a mounts=(-v "$source:/workspace" -v "$cache:/bazel-cache")
   [[ -s $work/credentials/token ]] && mounts+=(-v "$work/credentials/token:/run/dsx-stratum/token:ro")
   # The same build-user wrapper as DANTE (stratumBuildUserScript): Bazel runs as the operator's UID and GID.
@@ -921,20 +924,20 @@ build_stratumsim() {
       cp bazel-bin/bazel/images/stratumsim_image_load_linux_arm64/tarball.tar /workspace/.stratumsim.tar' \
     >"$STATE/stratumsim-bazel.log" 2>&1 ||
     { tail -n 60 "$STATE/stratumsim-bazel.log" >&2; rm -rf -- "$work"
-      fail "StratumSim build: the Bazel build failed (log: $STATE/stratumsim-bazel.log)"; }
+      fail "InfraSim build: the Bazel build failed (log: $STATE/stratumsim-bazel.log)"; }
   loaded=$(podman load --input "$source/.stratumsim.tar" | sed -n 's/^Loaded image[^:]*: //p' | tail -n 1)
-  [[ -n $loaded ]] || { rm -rf -- "$work"; fail "StratumSim build: the Bazel tarball has no image"; }
+  [[ -n $loaded ]] || { rm -rf -- "$work"; fail "InfraSim build: the Bazel tarball has no image"; }
   podman tag "$loaded" "$image"
   [[ $(podman image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == linux/arm64 ]] ||
-    { rm -rf -- "$work"; fail "StratumSim build: $image is not linux/arm64"; }
+    { rm -rf -- "$work"; fail "InfraSim build: $image is not linux/arm64"; }
   podman save --quiet --output "$work/image.tar" "$image"
   gzip -n -c "$work/image.tar" >"$output.pending" && mv -f -- "$output.pending" "$output"
   rm -rf -- "$work"
-  log "StratumSim build: built $image from $commit"
+  log "InfraSim build: built $image from $commit"
 }
 
-# Load the StratumSim image a lock names (rack-sim or ds9). Both locks pin the same build, so they share one catalog
-# artifact, "stratumsim", tagged with StratumSim's source commit. The image ID in the lock is the dsx-site reference
+# Load the InfraSim image a lock names (rack-sim or ds9). Both locks pin the same build, so they share one catalog
+# artifact, "stratumsim", tagged with InfraSim's source commit. The image ID in the lock is the dsx-site reference
 # build; a build from the same commit can differ in its ID, so a different ID is reported, not refused.
 load_stratumsim() {
   local lock=$1 label=$2 want image image_id tag temporary
@@ -959,15 +962,15 @@ load_stratumsim() {
   printf '%s\n' "$image"
 }
 
-# The data hall rack: StratumSim power shelves and NVLink switch trays on dh-oob (assets/rack-sim, dsx-site-rack).
+# The data hall rack: InfraSim power shelves and NVLink switch trays on dh-oob (assets/rack-sim, dsx-site-rack).
 stage_rack() {
   local lock="$ASSETS/rack-sim/stratumsim-$OUTER_ARCH.lock.json" image
-  # StratumSim is published for arm64 only: other architectures run the site without the rack.
+  # InfraSim is published for arm64 only: other architectures run the site without the rack.
   if [[ ! -f $lock ]]; then
-    log "no StratumSim build for $OUTER_ARCH: data hall rack skipped"
+    log "no InfraSim build for $OUTER_ARCH: data hall rack skipped"
     return 0
   fi
-  image=$(load_stratumsim "$lock" StratumSim)
+  image=$(load_stratumsim "$lock" InfraSim)
   install -d -m 0755 /usr/local/lib/dsx-site-rack /var/lib/dsx-site-rack
   install -m 0644 "$ASSETS"/rack-sim/{rack.json,devices.json} /usr/local/lib/dsx-site-rack/
   install -m 0755 "$ASSETS"/rack-sim/{rack-sim-up.sh,rack-sim-down.sh,udhcpc-rack.sh,redfish-identity-proxy.py,publish-rack.py,dcim-plan.py,compat-inventory.py} \
@@ -977,7 +980,7 @@ stage_rack() {
   install -m 0644 "$ASSETS/rack-sim/dsx-site-rack.service" /etc/systemd/system/dsx-site-rack.service
   systemctl daemon-reload
   systemctl enable dsx-site-rack.service >/dev/null
-  # StratumSim's container logs to the unit's journal too; show the rack's own output.
+  # InfraSim's container logs to the unit's journal too; show the rack's own output.
   systemctl restart dsx-site-rack.service || {
     journalctl -u dsx-site-rack.service -n 2000 --no-pager | grep -v ' conmon\[' | tail -n 60 >&2
     fail "data hall rack did not start"
@@ -988,13 +991,13 @@ stage_rack() {
   log "data hall rack ready: $(dsx-site-rack status | wc -l) interfaces (dsx-site-rack)"
 }
 
-# The DS9 racks: 42 Vera Rubin NVL72 racks of StratumSim compute trays, NVLink switch trays and power shelves on the
+# The DS9 racks: 42 Vera Rubin NVL72 racks of InfraSim compute trays, NVLink switch trays and power shelves on the
 # data hall's ds9-oob and ds9-host segments (assets-stratum-ui/ds9, dsx-site-ds9). They come up without simulated
 # Scout; the bring-up's DS9 ingest declares them to the data hall's NICo and turns Scout on (dsx-site-ds9 scout).
 stage_ds9() {
   local lock="$ASSETS/ds9/stratumsim-$OUTER_ARCH.lock.json" image
-  [[ -f $lock ]] || fail "no DS9 StratumSim build for $OUTER_ARCH"
-  image=$(load_stratumsim "$lock" "DS9 StratumSim")
+  [[ -f $lock ]] || fail "no DS9 InfraSim build for $OUTER_ARCH"
+  image=$(load_stratumsim "$lock" "DS9 InfraSim")
   install -d -m 0755 /usr/local/lib/dsx-site-ds9 /var/lib/dsx-site-ds9
   install -m 0644 "$ASSETS"/ds9/{ds9.yaml,devices.json} /usr/local/lib/dsx-site-ds9/
   install -m 0755 "$ASSETS"/ds9/{ds9-up.sh,gen-ds9-subset.py,ds9-addr.py,ds9-dcim.py,ds9-routes.py,ds9-bmc-router.py,ds9-router-manifests.py} \

@@ -15,7 +15,7 @@ import (
 
 const (
 	TaskName    = "deploy-dsx-site"
-	Description = "Brings up a dsx-site simulator (VM topology, BMCs, DPF DPUs, StratumSim racks) on the SSH target host"
+	Description = "Brings up a dsx-site simulator (VM topology, BMCs, DPF DPUs, InfraSim racks) on the SSH target host"
 )
 
 type Task struct {

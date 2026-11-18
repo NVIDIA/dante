@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """ds9-routes.py IFACES IP_DIR UPSTREAM: the DS9 BMC router's routes (ds9-bmc-router.py), as JSON on stdout.
 
-Each DS9 BMC address (a *b interface's fixed ds9-oob address) maps to its StratumSim Redfish port, each switch's NVOS
+Each DS9 BMC address (a *b interface's fixed ds9-oob address) maps to its InfraSim Redfish port, each switch's NVOS
 address (*n) to its NVOS ports (443 NVUE, 22 SSH, 9370 NMX-C, 9339 gNMI); UPSTREAM is the one address of the
-simulator's netns ds9 on ds9-oob that StratumSim's listeners answer on."""
+simulator's netns ds9 on ds9-oob that InfraSim's listeners answer on."""
 import pathlib
 import ipaddress, json, sys
 ifaces, ipdir, upstream = sys.argv[1:4]

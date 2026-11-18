@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# rack-sim-up.sh DIR: run the dsx-site-stratum rack (StratumSim) on the data hall OOB network.
+# rack-sim-up.sh DIR: run the dsx-site-stratum rack (InfraSim) on the data hall OOB network.
 # Each device management interface is a macvlan with its own MAC in netns rack-sim, leases its address
 # from the area's DHCP (relayed to the data hall NICo), and forwards its well-known ports to its
-# StratumSim listener. Run as root on the outer host. DIR has rack.yaml, devices.json, udhcpc-rack.sh.
+# InfraSim listener. Run as root on the outer host. DIR has rack.yaml, devices.json, udhcpc-rack.sh.
 set -euo pipefail
 dir=$(realpath "$1"); ns=rack-sim; image=${RACK_SIM_IMAGE:?RACK_SIM_IMAGE is required}
 oob_gw=${RACK_SIM_OOB_GATEWAY:-10.45.1.1}
@@ -63,7 +63,7 @@ for i in $(seq 90); do
   sleep 2
 done
 [[ $missing -eq 0 ]] || { echo "$missing rack interface(s) have no DHCP lease" >&2; exit 1; }
-# StratumSim in the namespace.
+# InfraSim in the namespace.
 if ! podman container exists rack-sim; then
   # The image runs as uid 65532 and writes /state and /app/traces (canonical trace uploads); give it
   # writable volumes owned by that user (:U), as DANTE mounts /app/traces.
@@ -71,7 +71,7 @@ if ! podman container exists rack-sim; then
     -v rack-sim-state:/state:U -v rack-sim-traces:/app/traces:U "$image" >/dev/null
 fi
 for i in $(seq 60); do ip netns exec $ns curl -sf -o /dev/null http://127.0.0.1:8088/api/v1/datacenter && break; sleep 2; done
-# Load the dataset unless StratumSim already runs its first power shelf (keeps `up` idempotent).
+# Load the dataset unless InfraSim already runs its first power shelf (keeps `up` idempotent).
 probe=$(grep -o '"lab-[a-z0-9-]*-ps-1"' "$dir/rack.json" | head -n 1 | tr -d '"')
 [[ -n $probe ]] || { echo "no power shelf in $dir/rack.json" >&2; exit 1; }
 if ! ip netns exec $ns curl -sf http://127.0.0.1:8088/api/v1/simulators | grep -qF "$probe"; then

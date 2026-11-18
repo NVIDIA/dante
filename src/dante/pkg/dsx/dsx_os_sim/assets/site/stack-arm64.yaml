@@ -91,7 +91,7 @@ vms:
     firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     # DPF + VMaaS, lean: 48 GiB against a measured floor of 37.6 GiB, the CSC's peak pod requests (19.6 GiB) plus
     # NKE's reserve (16 GiB systemReserved, 1 GiB kubeReserved, eviction headroom: about 18 GiB below capacity). Its
-    # peak working set was 25.2 GiB (sizing run 77174614).
+    # peak working set was 25.2 GiB.
     cpus: 24
     memory_mib: 49152
     volumes: [{source: csc-host-data}]
@@ -111,7 +111,7 @@ vms:
   csc-dpu:
     image: nico-local/node-arm64
     cpus: 4
-    # Lean: the shim DPU used 0.15 GiB (sizing run 77174614).
+    # Lean: the shim DPU used 0.15 GiB.
     memory_mib: 2048
     arch: aarch64
     firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
@@ -203,7 +203,7 @@ vms:
     arch: aarch64
     firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     # With the DS9 racks (stratum-ui): the data hall's NICo manages ~760 machines and ~1700 BMCs. Measured with 42 racks
-    # on a Station: a 38 GiB node working set (nico-ssh-console-rs 6.4 GiB, PostgreSQL, NICo API), which the lean
+    # on one host: a 38 GiB node working set (nico-ssh-console-rs 6.4 GiB, PostgreSQL, NICo API), which the lean
     # 56 GiB leaves no room for after NKE's ~18 GiB reserve; 80 GiB adds headroom for the NICo API (6 GiB limit) and
     # PostgreSQL (3 x 8 GiB limits) the stratum-ui site config sets.
     cpus: 24
@@ -335,7 +335,7 @@ vms:
     # need (pod requests 4.4 GiB plus four 4 GiB VMaaS test guests). 24 vCPUs: its NIC is
     # the emulated mlx5 host PF, and mlx5e opens one channel per CPU with 5 CQs each plus a drop CQ (24 vCPUs: 121, 241
     # during an MTU change). vm-mlx5-host-pf-limits.patch scales the host PF's limits with its MSI-X vectors; the
-    # model's default of 64 CQs failed CREATE_CQ at 24 vCPUs (Q1 76245572).
+    # model's default of 64 CQs failed CREATE_CQ at 24 vCPUs.
     cpus: 24
     memory_mib: 49152
     smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0001}

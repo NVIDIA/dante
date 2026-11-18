@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 [Unit]
-Description=DSX site simulator DS9 racks (StratumSim)
+Description=DSX site simulator DS9 racks (InfraSim)
 After=network-online.target dsx-site-rack.service
 Wants=network-online.target
 
