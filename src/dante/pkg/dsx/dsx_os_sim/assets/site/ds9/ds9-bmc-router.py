@@ -27,6 +27,7 @@ Usage: ds9-bmc-router.py --routes ROUTES_JSON --certificate CERT --key KEY [--po
 ROUTES_JSON: {"upstream": IP, "bmcs": {address: port}, "relays": {address: {"443": port, "22": port, ...}}}
 DS9_ROUTER_WORKERS (default 1): processes pre-forked on the listening sockets (one Python process is GIL-bound)."""
 import pathlib
+import sys
 import argparse, datetime, hashlib, http.client, ipaddress, json, os, re, select, socket, socketserver, ssl, \
     threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -181,8 +182,8 @@ def relay(downstream, upstream_port):
                 if not data:
                     return
                 (up if s is downstream else downstream).sendall(data)
-    except OSError:
-        pass
+    except OSError as e:
+        print("ds9-bmc-router: relay to port %d closed: %s" % (upstream_port, e), file=sys.stderr)
     finally:
         up.close()
         downstream.close()

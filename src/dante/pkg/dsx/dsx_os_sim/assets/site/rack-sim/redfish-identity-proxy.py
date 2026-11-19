@@ -54,8 +54,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     doc["DateTime"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
                     doc["DateTimeLocalOffset"] = "+00:00"
                     data = json.dumps(doc).encode()
-            except ValueError:
-                pass
+            except ValueError as e:
+                print(f"redfish-identity-proxy: {self.path}: Manager body is not JSON, forwarding unchanged: {e}",
+                      file=sys.stderr)
         self.send_response(resp.status, resp.reason)
         for k, v in resp.getheaders():
             if k.lower() not in ("content-length", "transfer-encoding", "connection"): self.send_header(k, v)
