@@ -3,7 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 set -Eeuo pipefail
 
-readonly destination=${DSX_SITE_OPERATOR_HOME:-$HOME}/dsx-site-endpoints
+# The operator owns the endpoint inventory; root keeps the copy with the Redfish password.
+readonly operator=${DSX_SITE_OPERATOR:?DSX_SITE_OPERATOR is required}
+readonly operator_home=${DSX_SITE_OPERATOR_HOME:?DSX_SITE_OPERATOR_HOME is required}
+operator_group=$(id -gn "$operator")
+readonly operator_group
+readonly destination=$operator_home/dsx-site-endpoints
 readonly credentials=/root/.simulator-creds
 readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
 readonly certificates="$root/certificates"
@@ -11,7 +16,7 @@ readonly secrets=${DSX_SITE_SECRETS_DIR:?DSX_SITE_SECRETS_DIR is required}
 readonly redfish_password="$secrets/redfish-password"
 readonly host_arch=${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required}
 
-pending=$(mktemp ${DSX_SITE_OPERATOR_HOME:-$HOME}/.dsx-site-endpoints.XXXXXX)
+pending=$(mktemp "$operator_home/.dsx-site-endpoints.XXXXXX")
 credentials_pending=$(mktemp /root/.simulator-creds.XXXXXX)
 trap 'rm -f -- "$pending" "$credentials_pending"' EXIT
 chmod 0600 "$pending"
@@ -53,7 +58,7 @@ if [[ $host_arch == arm64 ]]; then
 else
   printf '%s\n' DHS_HOST_IP=10.44.0.23 DH_HOST_IP=10.45.0.33 DH2_HOST_IP=10.45.0.43 DH3_HOST_IP=10.45.0.53 >>"$pending"
 fi
-chown ubuntu:ubuntu "$pending"
+chown "$operator:$operator_group" "$pending"
 mv -f -- "$pending" "$destination"
 
 [[ -s "$redfish_password" && ! -L "$redfish_password" ]]
@@ -67,6 +72,6 @@ mv -f -- "$credentials_pending" "$credentials"
 unset password
 trap - EXIT
 
-[[ $(stat -c '%U:%G %a' "$destination") == 'ubuntu:ubuntu 600' ]]
+[[ $(stat -c '%U:%G %a' "$destination") == "$operator:$operator_group 600" ]]
 [[ $(stat -c '%U:%G %a' "$credentials") == 'root:root 600' ]]
 echo 'PASS published DSX site endpoint and access inventory'

@@ -76,10 +76,15 @@ marker.
 Two stages are not part of `all`:
 
 - `health` runs the site health checks. It fails when `bringup-complete` is
-  missing.
-- `destroy` stops the stacks, the rack and DS9 services, and the VM daemon. It
-  removes the topology and `bringup-complete` markers. With
-  `DSX_SITE_PURGE=true`, it also deletes `<work_dir>/dsx-site`.
+  missing. It repeats the rack and DS9 checks for each of those stages that ran
+  on the host, and reports a stage that did not run.
+- `destroy` stops what this simulator owns: the rack and DS9 services, its
+  stacks, and QEMU processes that run from its state directory. Other guests of
+  the operator are left alone. When everything has stopped, it removes the
+  topology, rack, DS9 and `bringup-complete` markers. With
+  `DSX_SITE_PURGE=true`, it then stops the operator's VM daemon and deletes
+  `<work_dir>/dsx-site`. It fails, and keeps the markers and the state, when
+  something is still running or when the VM daemon serves other guests.
 
 ## Environment contract
 

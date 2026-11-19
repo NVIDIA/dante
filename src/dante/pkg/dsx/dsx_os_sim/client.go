@@ -190,6 +190,9 @@ func (c Client) inputsDir() string { return path.Join(c.site.WorkDir, "inputs") 
 
 // Stage copies the embedded assets and the inputs to the host. It returns the asset digest.
 func (c Client) Stage() (string, error) {
+	if err := c.site.Validate(); err != nil {
+		return "", fmt.Errorf("dsx-site settings: %w", err)
+	}
 	archive, digest, err := Archive()
 	if err != nil {
 		return "", fmt.Errorf("archive dsx-site assets: %w", err)

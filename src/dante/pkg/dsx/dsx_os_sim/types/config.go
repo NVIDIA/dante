@@ -4,11 +4,16 @@
 // Package types defines the dsx-site host settings shared by the dsx-site tasks.
 package types
 
+import (
+	"fmt"
+	"regexp"
+)
+
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
 // The target host itself comes from the workflow's ssh settings.
 type Site struct {
 	WorkDir                   string        `yaml:"work_dir" default:"/var/lib/dsx-site" helptext:"Directory on the host for the simulator's state, catalog cache and outputs"`
-	Operator                  string        `yaml:"operator" default:"ubuntu" helptext:"Existing non-root host user that owns the VM daemon and the guests"`
+	Operator                  string        `yaml:"operator" default:"ubuntu" helptext:"Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true"`
 	HostKind                  string        `yaml:"host_kind" default:"host" helptext:"host for an ordinary machine; container for a privileged systemd container whose large data must live under work_dir"`
 	Registry                  string        `yaml:"registry" helptext:"OCI repository prefix for dsx-site artifacts, for example registry.example.com/team/dsx-site; empty builds every artifact on the host"`
 	RegistryUser              string        `yaml:"registry_user" envalias:"DSX_SITE_REGISTRY_USER" helptext:"Registry user name"`
@@ -47,4 +52,22 @@ type HostContainer struct {
 // ContainerEnabled reports whether stages run inside the host container.
 func (s Site) ContainerEnabled() bool {
 	return s.HostContainer.Enabled != nil && *s.HostContainer.Enabled
+}
+
+var operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+
+// Validate rejects settings the simulator cannot honor. The host container image creates one user, ubuntu, so the
+// operator cannot be another user there.
+func (s Site) Validate() error {
+	operator := s.Operator
+	if operator == "" {
+		operator = "ubuntu"
+	}
+	if operator == "root" || !operatorName.MatchString(operator) {
+		return fmt.Errorf("operator %q is not a non-root user name", s.Operator)
+	}
+	if s.ContainerEnabled() && operator != "ubuntu" {
+		return fmt.Errorf("operator %q is not supported with host_container.enabled: the host container provides only the user ubuntu", s.Operator)
+	}
+	return nil
 }

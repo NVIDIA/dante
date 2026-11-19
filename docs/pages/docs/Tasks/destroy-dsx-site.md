@@ -12,9 +12,21 @@ task stages the assets and runs `dsx-site.sh destroy`. The `destroy` stage does
 these steps:
 
 1. Stop and disable the `dsx-site-ds9` and `dsx-site-rack` services.
-2. Stop each VM stack and the VM daemon of `operator`.
-3. Remove the topology markers and the bring-up completion marker.
-4. With `purge: true`, delete `<work_dir>/dsx-site`.
+2. Stop each VM stack of the simulator.
+3. Stop QEMU processes of `operator` that still run from the simulator's state
+   directory. Other guests of `operator` are not touched.
+4. Check that the services and the guests have stopped.
+5. Remove the topology, rack and DS9 markers and the bring-up completion
+   marker.
+6. With `purge: true`, stop the VM daemon of `operator` and delete
+   `<work_dir>/dsx-site`.
+
+The task fails when a service or a guest is still running after steps 1 to 3.
+The markers and the state then stay on the host, and the task can run again.
+
+The VM daemon of `operator` is shared with every other VM workload of that
+user. The task stops it only for a purge. A purge fails, and keeps the state,
+while the daemon runs guests that do not belong to the simulator.
 
 Without `purge`, the state and the artifact cache stay under `work_dir`. A
 later `deploy-dsx-site` uses them again.
@@ -30,7 +42,7 @@ stops and removes the host container. `work_dir` stays on the host.
 | `purge` | boolean | `false` | No | Also delete the simulator state under `work_dir`, including the artifact cache |
 | `remove_container` | boolean | `false` | No | Also remove the host container when `host_container` is enabled |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
-| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests |
+| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
 | `registry` | string | `""` | No | OCI repository prefix for dsx-site artifacts, for example `registry.example.com/team/dsx-site`. Empty builds every artifact on the host |
 | `registry_user` | string | `""` | No | Registry user name. Environment alias `DSX_SITE_REGISTRY_USER` |

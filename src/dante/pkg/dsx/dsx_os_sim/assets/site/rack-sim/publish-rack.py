@@ -6,7 +6,9 @@ in the bring-up's rack-inventory format: the rack, its group (topology dsxsim_vr
 profile), factory credentials, and per device its kind, name, manufacturer, chassis serial (read from the device's own
 Redfish) and management MACs. The data hall hosts (dh-host, and dh2-host on BareMetal) are the rack's compute trays."""
 import base64, json, ssl, sys, urllib.request
-mf = json.load(open(sys.argv[1])); ifdir = sys.argv[2]
+with open(sys.argv[1]) as f:
+    mf = json.load(f)
+ifdir = sys.argv[2]
 ctx = ssl._create_unverified_context()
 def get(ip, path):
     r = urllib.request.Request(f"https://{ip}/redfish/v1{path}",
@@ -20,7 +22,8 @@ devices.append({"kind": "compute", "name": "dh3-host", "manufacturer": "HPE", "s
                 "bmc_mac": "02:00:00:05:00:04"})
 for d in mf["devices"]:
     n = ("ps" if d["kind"] == "power-shelf" else "sw") + str(d["index"])
-    ip = open(f"{ifdir}/{n}-bmc.ip").read().strip()
+    with open(f"{ifdir}/{n}-bmc.ip") as f:
+        ip = f.read().strip()
     c = get(ip, "/Chassis/" + ("PowerShelf_0" if d["kind"] == "power-shelf" else "MGX_NVSwitch_0"))
     e = {"kind": d["kind"], "name": d["label"], "manufacturer": c["Manufacturer"], "serial": c["SerialNumber"],
          "bmc_mac": d["interfaces"][0]["mac"]}

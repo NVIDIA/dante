@@ -50,7 +50,9 @@ disk_gib=$(( $(df --output=avail -k "$WORK_DIR" | tail -1) / 1024 / 1024 ))
 
 # Operator user (in container mode the container image provides it)
 if [[ $CONTAINER == true ]]; then
-  pass operator "$OPERATOR (in the host container)"
+  # The host container image creates one user, ubuntu.
+  [[ $OPERATOR == ubuntu ]] && pass operator "$OPERATOR (in the host container)" ||
+    bad operator "the host container provides only the user ubuntu, not $OPERATOR"
 elif id "$OPERATOR" >/dev/null 2>&1; then
   pass operator "$OPERATOR"
 elif [[ $FIX == true ]]; then
