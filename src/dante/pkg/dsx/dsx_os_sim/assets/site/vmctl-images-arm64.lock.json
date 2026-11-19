@@ -1,0 +1,9 @@
+{
+  "schema": "dsx-site-vmctl-images/v2",
+  "architecture": "arm64",
+  "images": {
+    "bmc": {"tag": "nico-local/bmc"},
+    "dpu": {"tag": "nico-local/dpu-arm64"},
+    "node": {"tag": "nico-local/node-arm64"}
+  }
+}

@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX site simulator DS9 racks (InfraSim)
+After=network-online.target dsx-site-rack.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dsx-site-ds9 up
+ExecStop=/usr/local/bin/dsx-site-ds9 down
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

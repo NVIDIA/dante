@@ -1,0 +1,717 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+version: "0.6"
+name: dsx-site-three-role
+
+# Each DPF unit's BlueField-3 (the DHS unit and both data hall units), as in DANTE's nico-local-dpf: vmctl's emulated
+# mlx5 (one host PF, two DPU uplink PFs), the board power its host and DPU share, and the RShim its DPU BMC installs
+# the stock BFB through (DANTE's stock-rshim profile). Paths are relative to the role
+# stacks (nico-local/dsx-site-roles/). The device owns SR-IOV: num_vfs matches NUM_OF_VFS=16 in NICo's BF3 DPU flavor,
+# or it rejects DPF's mlxconfig.
+devices:
+  dhs-mlx5:
+    parameters:
+      mac: "02:00:00:02:00:02"
+      num_vfs: "16"
+    build: ../../../dante-vm/devices/mlx5/cmd/mlx5-direct
+  dhs-board-power:
+    build: ../../../dante-vm/devices/power_reset_controller
+  dhs-rshim:
+    build: ../../../dante-vm/devices/rshim
+  dh-mlx5:
+    parameters:
+      mac: "02:00:00:03:00:02"
+      num_vfs: "16"
+    build: ../../../dante-vm/devices/mlx5/cmd/mlx5-direct
+  dh-board-power:
+    build: ../../../dante-vm/devices/power_reset_controller
+  dh-rshim:
+    build: ../../../dante-vm/devices/rshim
+  dh2-mlx5:
+    parameters:
+      mac: "02:00:00:04:00:02"
+      num_vfs: "16"
+    build: ../../../dante-vm/devices/mlx5/cmd/mlx5-direct
+  dh2-board-power:
+    build: ../../../dante-vm/devices/power_reset_controller
+  dh2-rshim:
+    build: ../../../dante-vm/devices/rshim
+  dh3-mlx5:
+    parameters:
+      mac: "02:00:00:05:00:02"
+      num_vfs: "16"
+    build: ../../../dante-vm/devices/mlx5/cmd/mlx5-direct
+  dh3-board-power:
+    build: ../../../dante-vm/devices/power_reset_controller
+  dh3-rshim:
+    build: ../../../dante-vm/devices/rshim
+
+networks:
+  site-admin: {mtu: 1500}
+  site-oob: {mtu: 1500}
+  dh-admin: {mtu: 1500}
+  dh-oob: {mtu: 1500}
+  csc-host-link: {mtu: 9000}
+  dhs-host-link: {mtu: 9000}
+  dh-host-link: {mtu: 9000}
+  dh2-host-link: {mtu: 9000}
+  dh3-host-link: {mtu: 9000}
+  dh-fabric: {mtu: 9216}
+  site-fabric: {mtu: 9216}
+  dhs-uplink-p0: {mtu: 9216}
+  dhs-uplink-p1: {mtu: 9216}
+  dhs-dpu-wire-p0: {mtu: 9216}
+  dhs-dpu-wire-p1: {mtu: 9216}
+  dh-uplink-p0: {mtu: 9216}
+  dh-uplink-p1: {mtu: 9216}
+  dh-dpu-wire-p0: {mtu: 9216}
+  dh-dpu-wire-p1: {mtu: 9216}
+  dh2-uplink-p0: {mtu: 9216}
+  dh2-uplink-p1: {mtu: 9216}
+  dh2-dpu-wire-p0: {mtu: 9216}
+  dh2-dpu-wire-p1: {mtu: 9216}
+  dh3-uplink-p0: {mtu: 9216}
+  dh3-uplink-p1: {mtu: 9216}
+  dh3-dpu-wire-p0: {mtu: 9216}
+  dh3-dpu-wire-p1: {mtu: 9216}
+  # Each DPF DPU's tmfifo_net0 and its BMC's RShim host function.
+  dhs-tmfifo: {mtu: 1500}
+  dh-tmfifo: {mtu: 1500}
+  dh2-tmfifo: {mtu: 1500}
+  dh3-tmfifo: {mtu: 1500}
+
+volumes:
+  csc-host-data: {size: 200GiB}
+  dhs-host-data: {size: 200GiB}
+
+vms:
+  csc-host:
+    image: nico-local/node-arm64
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # DPF + VMaaS, lean: 48 GiB against a measured floor of 37.6 GiB, the CSC's peak pod requests (19.6 GiB) plus
+    # NKE's reserve (16 GiB systemReserved, 1 GiB kubeReserved, eviction headroom: about 18 GiB below capacity). Its
+    # peak working set was 25.2 GiB.
+    cpus: 24
+    memory_mib: 49152
+    volumes: [{source: csc-host-data}]
+    smbios: {manufacturer: DSX, product: Common Services Host, serial: DSX-CSC-0001}
+    nics:
+      - {network: site-admin, mac: "02:00:00:01:00:02"}
+      - {network: csc-host-link, mac: "52:54:00:11:01:01"}
+    wait_ready: true
+    # A persistent TPM 2.0 (vmctl #310): NICo attests each host by its endorsement key.
+    tpm: {}
+    env:
+      ENDPOINT_MAC: {value: "52:54:00:11:01:01"}
+      ENDPOINT_ADDRESS: {value: "10.123.1.11/24"}
+      ENDPOINT_INTERFACE: {value: host0}
+      ENDPOINT_MANAGEMENT_MAC: {value: "02:00:00:01:00:02"}
+      ENDPOINT_MANAGEMENT_DHCP: {value: "true"}
+  csc-dpu:
+    image: nico-local/node-arm64
+    cpus: 4
+    # Lean: the shim DPU used 0.15 GiB.
+    memory_mib: 2048
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # A BlueField's UEFI network-boots over HTTP only; without PXE the DPU reaches HTTP boot inside NICo's one-time boot window.
+    netboot: {protocols: [http]}
+    # -cpu host on the node gives SVE, which neither BlueField-3 (Cortex-A78) nor the nested KubeVirt guests have.
+    cpu_model: "host,sve=off"
+    smbios: {manufacturer: Nvidia, product: BlueField-3 DPU, serial: MT020000010003}
+    nics:
+      - {network: site-oob, mac: "02:00:00:01:00:03"}
+      - {network: csc-host-link, mac: "52:54:00:11:01:02"}
+    wait_ready: true
+    depends_on: [csc-host]
+    ready_timeout: 20m
+    env:
+      ENDPOINT_MAC: {value: "52:54:00:11:01:02"}
+      ENDPOINT_ADDRESS: {value: "10.123.1.21/24"}
+      ENDPOINT_INTERFACE: {value: host0}
+      ENDPOINT_MANAGEMENT_MAC: {value: "02:00:00:01:00:03"}
+      ENDPOINT_MANAGEMENT_DHCP: {value: "true"}
+  csc-host-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: csc-host
+    smbios: {manufacturer: DSX, product: Host BMC, serial: "1"}
+    nics:
+      - {network: site-oob, mac: "02:00:00:01:00:04"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:01:00:04"}
+      NICO_REDFISH_HOST_MAC: {value: "02:00:00:01:00:02"}
+      BMC_HARDWARE_PROFILE: {value: hpe_proliant_dl380a_gen11}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: host}
+      BMC_INSTANCE_INDEX: {value: "1"}
+      BMC_CHASSIS_SERIAL: {value: DSX-CSC-0001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:01:00:02"}
+      BMC_MANAGER_MAC: {value: "02:00:00:01:00:04"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [csc-dpu]
+  csc-dpu-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: csc-dpu
+    smbios: {manufacturer: DSX, product: DPU BMC, serial: "1"}
+    nics:
+      - {network: site-oob, mac: "02:00:00:01:00:01"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:01:00:01"}
+      BMC_HARDWARE_PROFILE: {value: generic_ami}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: dpu}
+      BMC_INSTANCE_INDEX: {value: "1"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_INDEX: {value: "0"}
+      BMC_CHASSIS_SERIAL: {value: MTDSXCSC0001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:01:00:03"}
+      BMC_MANAGER_MAC: {value: "02:00:00:01:00:01"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [csc-host-bmc]
+
+  dhs-host:
+    # DANTE topology: the host sits behind its DPU with a blank disk and network boots through it.
+    image: nico-local/blank-host
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # With the DS9 racks (stratum-ui): the data hall's NICo manages ~760 machines and ~1700 BMCs. Measured with 42 racks
+    # on one host: a 38 GiB node working set (nico-ssh-console-rs 6.4 GiB, PostgreSQL, NICo API), which the lean
+    # 56 GiB leaves no room for after NKE's ~18 GiB reserve; 80 GiB adds headroom for the NICo API (6 GiB limit) and
+    # PostgreSQL (3 x 8 GiB limits) the stratum-ui site config sets.
+    cpus: 24
+    memory_mib: 81920
+    volumes: [{source: dhs-host-data}]
+    smbios: {manufacturer: DSX, product: Data Hall Services Host, serial: DSX-DHS-0001}
+    # Like a BlueField host, its only NIC is the DPU's host PF (MAC 02:00:00:02:00:02); it network boots through it.
+    # At 24 vCPUs it needs vm-mlx5-host-pf-limits.patch (mlx5e opens 5 CQs per CPU).
+    nics: []
+    devices:
+      board_power: {source: dhs-board-power, port: host, lifecycle: [observe]}
+      nic: {source: dhs-mlx5, port: host}
+    wait_ready: false
+    tpm: {}
+  dhs-dpu:
+    # The CSC NICo's DPF provisions this DPU as the data hall NICo's DPF does dh-dpu: a blank target its BMC installs
+    # the stock BFB onto over RShim, sized as a 16 GB BlueField-3.
+    image: nico-local/blank-dpu
+    cpus: 8
+    memory_mib: 16384
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # A BlueField's UEFI network-boots over HTTP only; without PXE the DPU reaches HTTP boot inside NICo's one-time boot window.
+    netboot: {protocols: [http]}
+    # -cpu host on the node gives SVE, which neither BlueField-3 (Cortex-A78) nor the nested KubeVirt guests have.
+    cpu_model: "host,sve=off"
+    smbios: {manufacturer: Nvidia, product: BlueField-3 DPU, serial: MT020000020003}
+    # oob_net0, then the private virtio wires behind the emulated p0/p1, then host0 (as in DANTE's vm.yaml), and
+    # tmfifo_net0 on the RShim's network.
+    nics:
+      - {network: site-oob, mac: "02:00:00:02:00:03"}
+      - {network: dhs-dpu-wire-p0, mac: "52:54:00:20:02:21"}
+      - {network: dhs-dpu-wire-p1, mac: "52:54:00:22:02:21"}
+      - {network: dhs-host-link, mac: "52:54:00:11:02:02"}
+      - {network: dhs-tmfifo, mac: "02:00:00:02:00:05"}
+    devices:
+      board_power: {source: dhs-board-power, port: chip, lifecycle: [ensure_on]}
+      nic-p0: {source: dhs-mlx5, port: dpu, network: dhs-uplink-p0, pci_address: "0000:03:00.0"}
+      nic-p1: {source: dhs-mlx5, port: dpu-b, network: dhs-uplink-p1, pci_address: "0000:03:00.1"}
+      rshim: {source: dhs-rshim, port: chip}
+    # No OS until DPF installs the stock BFB: started, not waited for.
+    wait_ready: false
+    depends_on: [dhs-host]
+    env:
+      DPU_OOB_MAC: {value: "02:00:00:02:00:03"}
+      DPU_WIRE_P0_MAC: {value: "52:54:00:20:02:21"}
+      DPU_WIRE_P1_MAC: {value: "52:54:00:22:02:21"}
+      DPU_HOST_MAC: {value: "52:54:00:11:02:02"}
+  dhs-host-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dhs-host
+    smbios: {manufacturer: DSX, product: Host BMC, serial: "2"}
+    nics:
+      - {network: site-oob, mac: "02:00:00:02:00:04"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:02:00:04"}
+      NICO_REDFISH_HOST_MAC: {value: "02:00:00:02:00:02"}
+      BMC_HARDWARE_PROFILE: {value: hpe_proliant_dl380a_gen11}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: host}
+      BMC_INSTANCE_INDEX: {value: "2"}
+      BMC_CHASSIS_SERIAL: {value: DSX-DHS-0001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:02:00:02"}
+      BMC_MANAGER_MAC: {value: "02:00:00:02:00:04"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dhs-dpu]
+  dhs-dpu-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dhs-dpu
+    smbios: {manufacturer: DSX, product: DPU BMC, serial: "2"}
+    # The RShim host function bfb-install drives (DANTE's stock-rshim profile): behind an SMMUv3, 2 GiB for the BFB.
+    machine_type: virt,iommu=smmuv3
+    memory_mib: 2048
+    devices:
+      rshim: {source: dhs-rshim, port: host, pci_address: "0000:08:00.0", network: dhs-tmfifo}
+    nics:
+      - {network: site-oob, mac: "02:00:00:02:00:01"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:02:00:01"}
+      BMC_HARDWARE_PROFILE: {value: generic_ami}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: dpu}
+      BMC_INSTANCE_INDEX: {value: "2"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_INDEX: {value: "0"}
+      BMC_CHASSIS_SERIAL: {value: MTDSXDHS0001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:02:00:03"}
+      BMC_MANAGER_MAC: {value: "02:00:00:02:00:01"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dhs-host-bmc]
+
+  dh-host:
+    image: nico-local/blank-host
+    arch: aarch64
+    # DPF + VMaaS: the VMaaS tenant worker (nested KVM at EL2) behind its DPF DPU. Its NIC is a native device (the
+    # DPU's host PF), so vmctl starts it on its native QEMU 10.2.4, not through the EL2 wrapper's QEMU 11.0.0: VHE EL2
+    # needs QEMU >= 10.1 (checked at bring-up) and edk2 2025.11 (stage_baremetal_el2). SVE stays off for EL2.
+    firmware: /opt/dsx-vmaas-edk2/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    machine_type: "virt,virtualization=on,gic-version=3"
+    cpu_model: "host,sve=off"
+    # VMaaS tenant worker (K2): KubeVirt, OVN-Kubernetes and the customer VMs. 48 GiB is twice the worker's measured
+    # need (pod requests 4.4 GiB plus four 4 GiB VMaaS test guests). 24 vCPUs: its NIC is
+    # the emulated mlx5 host PF, and mlx5e opens one channel per CPU with 5 CQs each plus a drop CQ (24 vCPUs: 121, 241
+    # during an MTU change). vm-mlx5-host-pf-limits.patch scales the host PF's limits with its MSI-X vectors; the
+    # model's default of 64 CQs failed CREATE_CQ at 24 vCPUs.
+    cpus: 24
+    memory_mib: 49152
+    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0001}
+    # Like a BlueField host, its only NIC is the DPU's host PF (MAC 02:00:00:03:00:02); it network boots through it.
+    nics: []
+    devices:
+      board_power: {source: dh-board-power, port: host, lifecycle: [observe]}
+      nic: {source: dh-mlx5, port: host}
+    wait_ready: false
+    tpm: {}
+  dh-dpu:
+    # DPF provisions this DPU (the stock BFB over RShim from its BMC, then its Kubernetes join and HBN), so it starts
+    # blank, not on NICo's shim image. Sized as a 16 GB BlueField-3: NICo's BF3 DPUFlavor reserves 6 GiB of
+    # hugepages and HBN requests another 6 GiB.
+    image: nico-local/blank-dpu
+    cpus: 8
+    memory_mib: 16384
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # A BlueField's UEFI network-boots over HTTP only; without PXE the DPU reaches HTTP boot inside NICo's one-time boot window.
+    netboot: {protocols: [http]}
+    # -cpu host on the node gives SVE, which neither BlueField-3 (Cortex-A78) nor the nested KubeVirt guests have.
+    cpu_model: "host,sve=off"
+    smbios: {manufacturer: Nvidia, product: BlueField-3 DPU, serial: MT020000030003}
+    # oob_net0, then the private virtio wires behind the emulated p0/p1, then host0 (as in DANTE's vm.yaml), and
+    # tmfifo_net0 on the RShim's network.
+    nics:
+      - {network: dh-oob, mac: "02:00:00:03:00:03"}
+      - {network: dh-dpu-wire-p0, mac: "52:54:00:20:03:21"}
+      - {network: dh-dpu-wire-p1, mac: "52:54:00:22:03:21"}
+      - {network: dh-host-link, mac: "52:54:00:11:03:02"}
+      - {network: dh-tmfifo, mac: "02:00:00:03:00:05"}
+    devices:
+      board_power: {source: dh-board-power, port: chip, lifecycle: [ensure_on]}
+      nic-p0: {source: dh-mlx5, port: dpu, network: dh-uplink-p0, pci_address: "0000:03:00.0"}
+      nic-p1: {source: dh-mlx5, port: dpu-b, network: dh-uplink-p1, pci_address: "0000:03:00.1"}
+      rshim: {source: dh-rshim, port: chip}
+    # No OS until DPF installs the stock BFB: started, not waited for.
+    wait_ready: false
+    depends_on: [dh-host]
+    env:
+      DPU_OOB_MAC: {value: "02:00:00:03:00:03"}
+      DPU_WIRE_P0_MAC: {value: "52:54:00:20:03:21"}
+      DPU_WIRE_P1_MAC: {value: "52:54:00:22:03:21"}
+      DPU_HOST_MAC: {value: "52:54:00:11:03:02"}
+  dh-host-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh-host
+    smbios: {manufacturer: DSX, product: Host BMC, serial: "3"}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:03:00:04"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:03:00:04"}
+      NICO_REDFISH_HOST_MAC: {value: "02:00:00:03:00:02"}
+      BMC_HARDWARE_PROFILE: {value: hpe_proliant_dl380a_gen11}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: host}
+      BMC_INSTANCE_INDEX: {value: "3"}
+      BMC_CHASSIS_SERIAL: {value: DSX-DH-0001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:03:00:02"}
+      BMC_MANAGER_MAC: {value: "02:00:00:03:00:04"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh-dpu]
+  dh-dpu-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh-dpu
+    smbios: {manufacturer: DSX, product: DPU BMC, serial: "3"}
+    # The RShim host function bfb-install drives (DANTE's stock-rshim profile): behind an SMMUv3, 2 GiB for the BFB.
+    machine_type: virt,iommu=smmuv3
+    memory_mib: 2048
+    devices:
+      rshim: {source: dh-rshim, port: host, pci_address: "0000:08:00.0", network: dh-tmfifo}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:03:00:01"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:03:00:01"}
+      BMC_HARDWARE_PROFILE: {value: generic_ami}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: dpu}
+      BMC_INSTANCE_INDEX: {value: "3"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_INDEX: {value: "0"}
+      BMC_CHASSIS_SERIAL: {value: MTDSXDH00001}
+      BMC_SYSTEM_MAC: {value: "02:00:00:03:00:03"}
+      BMC_MANAGER_MAC: {value: "02:00:00:03:00:01"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh-host-bmc]
+
+  dh2-host:
+    # The data hall's second unit (its own role stack, dh2): the same DPF-managed BlueField-3 and blank host as dh,
+    # so DPF has two DPU nodes. Identities follow dh with unit number 4 (MACs 02:00:00:04:00:0x, dh-oob .41/.42/.44,
+    # serials DSX-DH-0002 and MT020000040003).
+    image: nico-local/blank-host
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # 8 vCPUs: NVKE reserves one CPU for Kubernetes on tenant nodes; at 2, OVN-Kubernetes could not schedule.
+    cpus: 8
+    memory_mib: 16384
+    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0002}
+    nics: []
+    devices:
+      board_power: {source: dh2-board-power, port: host, lifecycle: [observe]}
+      nic: {source: dh2-mlx5, port: host}
+    wait_ready: false
+    tpm: {}
+  dh2-dpu:
+    image: nico-local/blank-dpu
+    cpus: 8
+    memory_mib: 16384
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # A BlueField's UEFI network-boots over HTTP only; without PXE the DPU reaches HTTP boot inside NICo's one-time boot window.
+    netboot: {protocols: [http]}
+    # BareMetal only (dh2 needs it): no SVE, as on a BlueField-3 (Cortex-A78).
+    cpu_model: "host,sve=off"
+    smbios: {manufacturer: Nvidia, product: BlueField-3 DPU, serial: MT020000040003}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:04:00:03"}
+      - {network: dh2-dpu-wire-p0, mac: "52:54:00:20:04:21"}
+      - {network: dh2-dpu-wire-p1, mac: "52:54:00:22:04:21"}
+      - {network: dh2-host-link, mac: "52:54:00:11:04:02"}
+      - {network: dh2-tmfifo, mac: "02:00:00:04:00:05"}
+    devices:
+      board_power: {source: dh2-board-power, port: chip, lifecycle: [ensure_on]}
+      nic-p0: {source: dh2-mlx5, port: dpu, network: dh2-uplink-p0, pci_address: "0000:03:00.0"}
+      nic-p1: {source: dh2-mlx5, port: dpu-b, network: dh2-uplink-p1, pci_address: "0000:03:00.1"}
+      rshim: {source: dh2-rshim, port: chip}
+    # No OS until DPF installs the stock BFB: started, not waited for.
+    wait_ready: false
+    depends_on: [dh2-host]
+    env:
+      DPU_OOB_MAC: {value: "02:00:00:04:00:03"}
+      DPU_WIRE_P0_MAC: {value: "52:54:00:20:04:21"}
+      DPU_WIRE_P1_MAC: {value: "52:54:00:22:04:21"}
+      DPU_HOST_MAC: {value: "52:54:00:11:04:02"}
+  dh2-host-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh2-host
+    smbios: {manufacturer: DSX, product: Host BMC, serial: "4"}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:04:00:04"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:04:00:04"}
+      NICO_REDFISH_HOST_MAC: {value: "02:00:00:04:00:02"}
+      BMC_HARDWARE_PROFILE: {value: hpe_proliant_dl380a_gen11}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: host}
+      BMC_INSTANCE_INDEX: {value: "4"}
+      BMC_CHASSIS_SERIAL: {value: DSX-DH-0002}
+      BMC_SYSTEM_MAC: {value: "02:00:00:04:00:02"}
+      BMC_MANAGER_MAC: {value: "02:00:00:04:00:04"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh2-dpu]
+  dh2-dpu-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh2-dpu
+    smbios: {manufacturer: DSX, product: DPU BMC, serial: "4"}
+    # The RShim host function bfb-install drives (DANTE's stock-rshim profile): behind an SMMUv3, 2 GiB for the BFB.
+    machine_type: virt,iommu=smmuv3
+    memory_mib: 2048
+    devices:
+      rshim: {source: dh2-rshim, port: host, pci_address: "0000:08:00.0", network: dh2-tmfifo}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:04:00:01"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:04:00:01"}
+      BMC_HARDWARE_PROFILE: {value: generic_ami}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: dpu}
+      BMC_INSTANCE_INDEX: {value: "4"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_INDEX: {value: "0"}
+      BMC_CHASSIS_SERIAL: {value: MTDSXDH00002}
+      BMC_SYSTEM_MAC: {value: "02:00:00:04:00:03"}
+      BMC_MANAGER_MAC: {value: "02:00:00:04:00:01"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh2-host-bmc]
+
+  dh3-host:
+    # The data hall's third unit (its own role stack, dh3), built like the second: unit number 5 (MACs
+    # 02:00:00:05:00:0x, dh-oob .51/.52/.54, serials DSX-DH-0003 and MT020000050003).
+    image: nico-local/blank-host
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # 8 vCPUs: NVKE reserves one CPU for Kubernetes on tenant nodes; at 2, OVN-Kubernetes could not schedule.
+    cpus: 8
+    memory_mib: 16384
+    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0003}
+    nics: []
+    devices:
+      board_power: {source: dh3-board-power, port: host, lifecycle: [observe]}
+      nic: {source: dh3-mlx5, port: host}
+    wait_ready: false
+    tpm: {}
+  dh3-dpu:
+    image: nico-local/blank-dpu
+    cpus: 8
+    memory_mib: 16384
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    # A BlueField's UEFI network-boots over HTTP only; without PXE the DPU reaches HTTP boot inside NICo's one-time boot window.
+    netboot: {protocols: [http]}
+    # No SVE, as on a BlueField-3 (Cortex-A78).
+    cpu_model: "host,sve=off"
+    smbios: {manufacturer: Nvidia, product: BlueField-3 DPU, serial: MT020000050003}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:05:00:03"}
+      - {network: dh3-dpu-wire-p0, mac: "52:54:00:20:05:21"}
+      - {network: dh3-dpu-wire-p1, mac: "52:54:00:22:05:21"}
+      - {network: dh3-host-link, mac: "52:54:00:11:05:02"}
+      - {network: dh3-tmfifo, mac: "02:00:00:05:00:05"}
+    devices:
+      board_power: {source: dh3-board-power, port: chip, lifecycle: [ensure_on]}
+      nic-p0: {source: dh3-mlx5, port: dpu, network: dh3-uplink-p0, pci_address: "0000:03:00.0"}
+      nic-p1: {source: dh3-mlx5, port: dpu-b, network: dh3-uplink-p1, pci_address: "0000:03:00.1"}
+      rshim: {source: dh3-rshim, port: chip}
+    # No OS until DPF installs the stock BFB: started, not waited for.
+    wait_ready: false
+    depends_on: [dh3-host]
+    env:
+      DPU_OOB_MAC: {value: "02:00:00:05:00:03"}
+      DPU_WIRE_P0_MAC: {value: "52:54:00:20:05:21"}
+      DPU_WIRE_P1_MAC: {value: "52:54:00:22:05:21"}
+      DPU_HOST_MAC: {value: "52:54:00:11:05:02"}
+  dh3-host-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh3-host
+    smbios: {manufacturer: DSX, product: Host BMC, serial: "5"}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:05:00:04"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:05:00:04"}
+      NICO_REDFISH_HOST_MAC: {value: "02:00:00:05:00:02"}
+      BMC_HARDWARE_PROFILE: {value: hpe_proliant_dl380a_gen11}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: host}
+      BMC_INSTANCE_INDEX: {value: "5"}
+      BMC_CHASSIS_SERIAL: {value: DSX-DH-0003}
+      BMC_SYSTEM_MAC: {value: "02:00:00:05:00:02"}
+      BMC_MANAGER_MAC: {value: "02:00:00:05:00:04"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh3-dpu]
+  dh3-dpu-bmc:
+    image: nico-local/bmc
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    power_target: dh3-dpu
+    smbios: {manufacturer: DSX, product: DPU BMC, serial: "5"}
+    # The RShim host function bfb-install drives (DANTE's stock-rshim profile): behind an SMMUv3, 2 GiB for the BFB.
+    machine_type: virt,iommu=smmuv3
+    memory_mib: 2048
+    devices:
+      rshim: {source: dh3-rshim, port: host, pci_address: "0000:08:00.0", network: dh3-tmfifo}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:05:00:01"}
+    env:
+      NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
+      BMC_MAC: {value: "02:00:00:05:00:01"}
+      BMC_HARDWARE_PROFILE: {value: generic_ami}
+      # A standalone BMC (DANTE run-bmc.sh): Redfish on 443 with authentication and a persistent self-signed
+      # certificate; its name is the one the site's Redfish clients verify.
+      BMC_PORT: {value: "443"}
+      BMC_REDFISH_AUTH: {value: "true"}
+      BMC_TLS_CERTIFICATE: {value: self-signed}
+      BMC_TLS_SERVER_NAME: {value: library-bmc}
+      BMC_MACHINE_ROLE: {value: dpu}
+      BMC_INSTANCE_INDEX: {value: "5"}
+      BMC_DPU_COUNT: {value: "1"}
+      BMC_DPU_INDEX: {value: "0"}
+      BMC_CHASSIS_SERIAL: {value: MTDSXDH00003}
+      BMC_SYSTEM_MAC: {value: "02:00:00:05:00:03"}
+      BMC_MANAGER_MAC: {value: "02:00:00:05:00:01"}
+      BMC_DPU_BMC_FIRMWARE: {value: BF-25.10-24}
+      BMC_DPU_UEFI_FIRMWARE: {value: 4.13.2-12-g943a91640d}
+      BMC_DPU_BSP_FIRMWARE: {value: DOCA-2.9.1}
+      BMC_DPU_CEC_FIRMWARE: {value: 00.02.0195.0000_n02}
+      BMC_DPU_NIC_FIRMWARE: {value: 32.47.3576}
+    wait_ready: true
+    depends_on: [dh3-host-bmc]
+  site-router:
+    # DANTE's fabric router: one EVPN fabric for both areas; its services VRF reaches site-admin, and
+    # admin VNIs are bridged into site-admin or dh-admin (stitch-dsx-admin-vni.sh).
+    image: nico-local/dpu-arm64
+    arch: aarch64
+    firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+    cpus: 2
+    memory_mib: 2048
+    smbios: {manufacturer: DSX, product: Fabric Router, serial: DSX-FABRIC-0001}
+    # Nine NICs: vm defaults to eight managed NIC slots.
+    max_nic_slots: 16
+    nics:
+      - {network: site-fabric, mac: "52:54:00:20:00:01"}
+      - {network: site-admin, mac: "52:54:00:20:00:02"}
+      - {network: dh-admin, mac: "52:54:00:20:00:03"}
+      # The data hall DPU's two HBN uplinks (p0, p1): unnumbered eBGP, as on a ToR pair.
+      - {network: dh-uplink-p0, mac: "52:54:00:30:03:01"}
+      - {network: dh-uplink-p1, mac: "52:54:00:30:03:11"}
+      # dh2-dpu's HBN uplinks.
+      - {network: dh2-uplink-p0, mac: "52:54:00:30:04:01"}
+      - {network: dh2-uplink-p1, mac: "52:54:00:30:04:11"}
+      # dhs-dpu's HBN uplinks.
+      - {network: dhs-uplink-p0, mac: "52:54:00:30:02:01"}
+      - {network: dhs-uplink-p1, mac: "52:54:00:30:02:11"}
+      # dh3-dpu's HBN uplinks.
+      - {network: dh3-uplink-p0, mac: "52:54:00:30:05:01"}
+      - {network: dh3-uplink-p1, mac: "52:54:00:30:05:11"}
+    wait_ready: true
+    env:
+      DPU_FABRIC_MAC: {value: "52:54:00:20:00:01"}
+      DPU_FABRIC_ADDRESS: {value: "10.120.0.1/24"}
+      ENDPOINT_MANAGEMENT_MAC: {value: "52:54:00:20:00:02"}

@@ -1,0 +1,160 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os/exec"
+	"sync"
+	"time"
+)
+
+// A BlueField-3 in DPU mode draws its power from the host's PCIe slot, so a host power cycle restarts the DPU and its
+// firmware: that is how saved NV configuration (DPF's mlxconfig set) takes effect. In vm the host and the DPU are
+// separate machines, and the host BMC powers only the host. The power follower couples them for each DPF unit: when
+// its host stops (NICo's ForceOff before DPF's reboot), the DPU loses power too, and when the host runs again the DPU
+// starts with it. A host the follower never saw running is left alone, and a DPU whose BMC is installing a BFB over
+// RShim keeps running, so bring-up and installs are unaffected. A reboot inside a running host does not stop it, as on
+// hardware.
+
+const (
+	powerPollInterval  = 2 * time.Second
+	powerRetryInterval = 30 * time.Second
+	powerCommandTime   = 2 * time.Minute
+)
+
+// machineStates is what the follower needs from the vm CLI: each machine's state ("running", "stopped" or "frozen"),
+// and stopping or starting one.
+type machineStates interface {
+	states(ctx context.Context) (map[string]string, error)
+	kill(ctx context.Context, name string) error
+	start(ctx context.Context, name string) error
+}
+
+type vmCLI string
+
+func (v vmCLI) states(ctx context.Context) (map[string]string, error) {
+	out, err := exec.CommandContext(ctx, string(v), "ps", "--format", "json").Output()
+	if err != nil {
+		return nil, fmt.Errorf("vm ps: %w", err)
+	}
+	var listing struct {
+		Machines []struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		} `json:"machines"`
+	}
+	if err := json.Unmarshal(out, &listing); err != nil {
+		return nil, fmt.Errorf("vm ps: %w", err)
+	}
+	states := make(map[string]string, len(listing.Machines))
+	for _, machine := range listing.Machines {
+		states[machine.Name] = machine.State
+	}
+	return states, nil
+}
+
+func (v vmCLI) kill(ctx context.Context, name string) error {
+	if out, err := exec.CommandContext(ctx, string(v), "kill", name).CombinedOutput(); err != nil {
+		return fmt.Errorf("vm kill %s: %w: %s", name, err, out)
+	}
+	return nil
+}
+
+func (v vmCLI) start(ctx context.Context, name string) error {
+	if out, err := exec.CommandContext(ctx, string(v), "start", name).CombinedOutput(); err != nil {
+		return fmt.Errorf("vm start %s: %w: %s", name, err, out)
+	}
+	return nil
+}
+
+// powerUnit is one DPF unit's host and DPU, with the DPU BMC's install lock.
+type powerUnit struct {
+	host, dpu string
+	install   *sync.Mutex
+}
+
+type powerFollower struct {
+	vm    machineStates
+	units []powerUnit
+	now   func() time.Time
+	// hostRunning is each host's state at the last poll; absent until the first one.
+	hostRunning map[string]bool
+	// cut holds the DPUs the follower stopped with their host, and when it may next try to start each.
+	cut map[string]time.Time
+}
+
+func newPowerFollower(vm machineStates, units []powerUnit) *powerFollower {
+	return &powerFollower{vm: vm, units: units, now: time.Now, hostRunning: map[string]bool{}, cut: map[string]time.Time{}}
+}
+
+func (f *powerFollower) run() {
+	for {
+		f.poll()
+		time.Sleep(powerPollInterval)
+	}
+}
+
+func (f *powerFollower) poll() {
+	ctx, cancel := context.WithTimeout(context.Background(), powerCommandTime)
+	defer cancel()
+	states, err := f.vm.states(ctx)
+	if err != nil {
+		log.Printf("power follower: %v", err)
+		return
+	}
+	for _, unit := range f.units {
+		hostState, ok := states[unit.host]
+		if !ok {
+			continue
+		}
+		running := hostState == "running"
+		was, seen := f.hostRunning[unit.host]
+		f.hostRunning[unit.host] = running
+		switch {
+		case seen && was && hostState == "stopped":
+			f.powerOff(ctx, unit, states[unit.dpu])
+		case running:
+			if next, cut := f.cut[unit.dpu]; cut && !f.now().Before(next) {
+				f.powerOn(ctx, unit, states[unit.dpu])
+			}
+		}
+	}
+}
+
+func (f *powerFollower) powerOff(ctx context.Context, unit powerUnit, dpuState string) {
+	if dpuState != "running" {
+		return
+	}
+	if unit.install != nil {
+		if !unit.install.TryLock() {
+			log.Printf("power follower: %s stopped while its DPU's BMC installs a BFB; %s keeps running", unit.host, unit.dpu)
+			return
+		}
+		defer unit.install.Unlock()
+	}
+	if err := f.vm.kill(ctx, unit.dpu); err != nil {
+		log.Printf("power follower: %s stopped, but %v", unit.host, err)
+		return
+	}
+	f.cut[unit.dpu] = time.Time{}
+	log.Printf("power follower: %s stopped; stopped %s with it", unit.host, unit.dpu)
+}
+
+func (f *powerFollower) powerOn(ctx context.Context, unit powerUnit, dpuState string) {
+	if dpuState == "running" {
+		delete(f.cut, unit.dpu)
+		return
+	}
+	if err := f.vm.start(ctx, unit.dpu); err != nil {
+		f.cut[unit.dpu] = f.now().Add(powerRetryInterval)
+		log.Printf("power follower: %s runs again, but %v (retrying in %v)", unit.host, err, powerRetryInterval)
+		return
+	}
+	delete(f.cut, unit.dpu)
+	log.Printf("power follower: %s runs again; started %s", unit.host, unit.dpu)
+}

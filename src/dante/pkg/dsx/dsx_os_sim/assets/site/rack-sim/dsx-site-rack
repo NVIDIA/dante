@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# dsx-site-rack: the simulator's data hall rack, one Vera Rubin NVL72 rack of InfraSim power shelves and NVLink switch
+# trays whose BMCs and NVOS interfaces lease their addresses on the data hall's OOB network like real devices.
+#   up         start the rack (idempotent) and refresh the published inventory
+#   down       remove the rack and release its leases
+#   renew      lease every address again (after the data hall's DHCP is handed to its NICo)
+#   inventory  print the rack inventory for the bring-up's rack-ingest, with dh-host as its only compute tray (the shape
+#              pipelines from before the DCIM expect); --all lists every compute tray
+#   dcim       print the nico-admin-cli commands that declare the rack to the data hall's NICo, as a site's DCIM does
+#   status     print the rack's interfaces and leases
+set -euo pipefail
+lib=/usr/local/lib/dsx-site-rack
+state=/var/lib/dsx-site-rack
+cmd=${1:-status}
+case $cmd in
+  inventory) [[ ${2:-} == --all ]] && exec cat "$state/rack-inventory.json"
+    exec python3 "$lib/compat-inventory.py" "$state/rack-inventory.json" ;;
+  dcim) exec python3 "$lib/dcim-plan.py" "$state/rack-inventory.json" ;;
+  status) exec cat /run/rack-sim/ifaces 2>/dev/null ;;
+  up|down|renew) [[ $EUID -eq 0 ]] || exec sudo -n "$0" "$@" ;;
+  *) echo "usage: dsx-site-rack up|down|renew|inventory [--all]|dcim|status" >&2; exit 2 ;;
+esac
+export RACK_SIM_IMAGE=$(cat "$state/image")
+case $cmd in
+  down) exec bash "$lib/rack-sim-down.sh" ;;
+  renew)
+    for f in /run/rack-sim/*.udhcpc.pid; do [[ -f $f ]] && kill -USR2 "$(cat "$f")" 2>/dev/null; done
+    sleep 2
+    for f in /run/rack-sim/*.udhcpc.pid; do [[ -f $f ]] && kill "$(cat "$f")" 2>/dev/null; rm -f "$f" /run/rack-sim/"$(basename "$f" .udhcpc.pid)".ip; done ;;
+esac
+bash "$lib/rack-sim-up.sh" "$lib" > /run/dsx-site-rack-up.log 2>&1 || { cat /run/dsx-site-rack-up.log >&2; exit 1; }
+python3 "$lib/publish-rack.py" "$lib/devices.json" /run/rack-sim > "$state/rack-inventory.json.new"
+install -m 0644 "$state/rack-inventory.json.new" "$state/rack-inventory.json"; rm -f "$state/rack-inventory.json.new"
+echo "dsx-site-rack $cmd: $(wc -l < /run/rack-sim/ifaces) interfaces leased"

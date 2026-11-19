@@ -22,6 +22,18 @@ func bundledToolDirectory() string {
 	return defaultBundledToolDirectory
 }
 
+// BundledDPUShimFiles returns the controller paths of DANTE's prebuilt linux-arm64 DPU shim, keyed by file name:
+// nico-hardware-shim, nico-flint and the nico-hardware-shim.service unit. The DANTE image builds them from
+// src/devtech-dpu-shim; DANTE_NICO_VM_TOOLS_DIR overrides the directory.
+func BundledDPUShimFiles() map[string]string {
+	directory := bundledToolDirectory()
+	return map[string]string{
+		"nico-hardware-shim":         path.Join(directory, "linux-arm64", "nico-hardware-shim"),
+		"nico-flint":                 path.Join(directory, "linux-arm64", "nico-flint"),
+		"nico-hardware-shim.service": path.Join(directory, "systemd", "nico-hardware-shim.service"),
+	}
+}
+
 func bundledVMBinaryPathForArchitecture(architecture string) string {
 	return path.Join(bundledToolDirectory(), "linux-"+architecture, "vm")
 }

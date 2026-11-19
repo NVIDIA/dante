@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Configure the vmctl NICo node after each boot
+After=cloud-final.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'test -e /run/vm-nico-local-node-ready || exec /usr/local/libexec/vm-first-boot'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=cloud-init.target

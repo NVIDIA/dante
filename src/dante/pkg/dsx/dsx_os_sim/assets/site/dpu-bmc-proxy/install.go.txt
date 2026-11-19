@@ -1,0 +1,636 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+const (
+	dpuOSTarget   = "redfish/v1/UpdateService/FirmwareInventory/DPU_OS"
+	maxBFCfgBytes = 256 << 10
+	// The BFB installer's bf.cfg limit, for DPF's bf.cfg with the virtual-board suffix.
+	maxInstallCfgBytes = 128 << 10
+	// DPF's InstallationTimeout is an hour per DPU.
+	installTimeout = 55 * time.Minute
+)
+
+// selection is the BFB and bf.cfg a DPF SimpleUpdate names: <registry>/bfb/??<bfb>,bfcfg/<name>?/bfb-to-install.
+type selection struct {
+	host, bfb, bfCfg string
+}
+
+// installTask is a BFB install's Redfish task.
+type installTask struct {
+	State   string `json:"state"`
+	Percent int    `json:"percent"`
+	Message string `json:"message"`
+}
+
+func parseSimpleUpdate(body []byte) (selection, bool, error) {
+	var request struct {
+		Targets          []string
+		TransferProtocol string
+		ImageURI         string
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		return selection{}, false, fmt.Errorf("decode SimpleUpdate: %w", err)
+	}
+	if !slices.ContainsFunc(request.Targets, func(target string) bool { return strings.TrimLeft(target, "/") == dpuOSTarget }) {
+		return selection{}, false, nil
+	}
+	if len(request.Targets) != 1 {
+		return selection{}, false, errors.New("a DPU_OS SimpleUpdate has exactly one target")
+	}
+	if !strings.EqualFold(request.TransferProtocol, "HTTPS") {
+		return selection{}, false, errors.New("DPU_OS TransferProtocol must be HTTPS")
+	}
+	imageURI := request.ImageURI
+	if !strings.Contains(imageURI, "://") {
+		imageURI = "https://" + imageURI
+	}
+	parsed, err := url.Parse(imageURI)
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Path != "/bfb/" {
+		return selection{}, false, errors.New("ImageURI is not a DPF BFB registry install path")
+	}
+	// The registry is DPF's, inside the site: only private IPv4 addresses.
+	if ip := net.ParseIP(parsed.Hostname()); ip == nil || ip.To4() == nil || !ip.IsPrivate() {
+		return selection{}, false, errors.New("ImageURI must name the BFB registry by a private IPv4 address")
+	}
+	query := parsed.RawQuery
+	if !strings.HasPrefix(query, "?") || !strings.HasSuffix(query, "?/bfb-to-install") {
+		return selection{}, false, errors.New("ImageURI is not a combined BFB and bf.cfg path")
+	}
+	entries := strings.Split(strings.TrimSuffix(strings.TrimPrefix(query, "?"), "?/bfb-to-install"), ",")
+	if len(entries) != 2 || !strings.HasSuffix(entries[0], ".bfb") || !safeSegment.MatchString(entries[0]) ||
+		!strings.HasPrefix(entries[1], "bfcfg/") || !safePath(entries[1]) {
+		return selection{}, false, errors.New("ImageURI must select one BFB and one bf.cfg")
+	}
+	return selection{host: parsed.Host, bfb: entries[0], bfCfg: entries[1]}, true, nil
+}
+
+var safeSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func safePath(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." || !safeSegment.MatchString(segment) {
+			return false
+		}
+	}
+	return true
+}
+
+func (sel selection) url(path string) string {
+	return "https://" + sel.host + "/bfb/" + path
+}
+
+// registry is a client for DPF's BFB registry, verified against the CA DPF puts in the BMC truststore.
+func (s *bmcState) registry() (*http.Client, error) {
+	s.mu.Lock()
+	roots, trusted := s.trustPool(), len(s.data.Truststore)
+	s.mu.Unlock()
+	if trusted == 0 {
+		return nil, errors.New("the truststore is empty: DPF's CA is needed to verify its BFB registry")
+	}
+	return &http.Client{Timeout: 30 * time.Minute, Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
+	}}, nil
+}
+
+// simpleUpdate answers a DPU_OS install with a task and installs in the background: the proxy checks that the BFB DPF
+// named is the pinned stock BFB (NICo's bfb_url names the site's copy), the DPU's BMC installs it with DPF's bf.cfg and
+// the virtual-board suffix over RShim (installStock), and the proxy reports that BFB's firmware versions.
+func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
+	client, err := b.state.registry()
+	if err != nil {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", err.Error())
+	}
+	bfCfg, err := fetchBFCfg(client, sel.url(sel.bfCfg))
+	if err != nil {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.ResourceAtUriUnauthorized", "fetch bf.cfg: "+err.Error())
+	}
+	id := b.state.newTask("installing " + sel.bfb)
+	go func() {
+		b.installMu.Lock()
+		defer b.installMu.Unlock()
+		if err := b.installBFB(client, sel, bfCfg); err != nil {
+			log.Printf("%s: install %s: %v", b.config.Name, sel.bfb, err)
+			b.state.setTask(id, installTask{State: "Exception", Message: err.Error()})
+			return
+		}
+		log.Printf("%s: installed %s", b.config.Name, sel.bfb)
+		b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: "installed " + sel.bfb})
+	}()
+	header.Set("Location", "/redfish/v1/TaskService/Tasks/"+id)
+	_, value := b.state.task(id)
+	return http.StatusAccepted, value
+}
+
+func (b *bmc) installBFB(client *http.Client, sel selection, bfCfg []byte) error {
+	if b.stock == nil {
+		return errors.New("no stock BFB install is configured")
+	}
+	versions, digest, err := inspectBFB(client, sel.url(sel.bfb))
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(digest, b.stock.BFBSHA256) {
+		return fmt.Errorf("DPF named %s with SHA-256 %s, but this site installs only the pinned stock BFB %s "+
+			"(SHA-256 %s): set NICo's [dpf.deployments.bf3] bfb_url to the site's copy", sel.bfb, digest,
+			filepath.Base(b.stock.BFB), b.stock.BFBSHA256)
+	}
+	nonce, err := installNonce()
+	if err != nil {
+		return err
+	}
+	if err := b.installStock(bfCfg, nonce); err != nil {
+		return err
+	}
+	if err := b.trustInstalledHostKey(nonce); err != nil {
+		// The DPU is installed and DPF can proceed; only vm shell to it stays refused.
+		log.Printf("%s: warning: %v", b.config.Name, err)
+	}
+	return b.state.setInstalled(versions)
+}
+
+func installNonce() (string, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(nonce[:]), nil
+}
+
+// stockInstall is the pinned stock BFB the BMCs install (D2), the bf.cfg suffix (D3) and the vm CLI the proxy reaches
+// each BMC guest with (D4).
+type stockInstall struct {
+	BFB       string `json:"bfb"`
+	BFBSHA256 string `json:"bfbSha256"`
+	Suffix    string `json:"bfcfgSuffix"`
+	VM        string `json:"vm"`
+	// KnownHosts is vm's managed known_hosts, which receives each installed DPU's new host key.
+	KnownHosts string `json:"knownHosts"`
+}
+
+// bmcInstallScript runs in the DPU BMC guest as root (sh -s BFB_URL BFB_SHA256 CFG_URL CFG_SHA256): it fetches the
+// BFB (kept between installs) and bf.cfg from the proxy's media server, runs the released bfb-install over RShim and
+// waits for the installed OS's "DPU is ready". bfb-install can exit zero after a CRITICAL ERROR, so its log decides.
+const bmcInstallScript = `set -eu
+bfb_url=$1 bfb_sha=$2 cfg_url=$3 cfg_sha=$4
+dir=/var/lib/dsx-dpf-install
+install -d -m 0700 "$dir"
+fetch() {
+  if [ -f "$3" ] && printf '%s  %s\n' "$2" "$3" | sha256sum -c --status; then return 0; fi
+  rm -f "$3" "$3.part"
+  curl --fail --silent --show-error --retry 3 --connect-timeout 30 -o "$3.part" "$1"
+  printf '%s  %s\n' "$2" "$3.part" | sha256sum -c --status || { echo "checksum mismatch: $1" >&2; exit 1; }
+  mv "$3.part" "$3"
+}
+fetch "$bfb_url" "$bfb_sha" "$dir/stock.bfb"
+fetch "$cfg_url" "$cfg_sha" "$dir/bf.cfg"
+trap 'rm -f "$dir/bf.cfg"' EXIT
+systemctl start dsx-site-rshim.service
+for attempt in $(seq 60); do [ -e /dev/rshim0/boot ] && break; sleep 2; done
+[ -e /dev/rshim0/boot ] || { echo "no RShim at /dev/rshim0" >&2; exit 1; }
+log=$dir/bfb-install.log
+status=0
+bfb-install --bfb "$dir/stock.bfb" --config "$dir/bf.cfg" --rshim rshim0 >"$log" 2>&1 || status=$?
+cat "$log"
+[ "$status" -eq 0 ] || { echo "bfb-install exited $status" >&2; exit 1; }
+ready() { grep -Eq 'INFO\[[^]]*\]: DPU is ready' "$1"; }
+failed() { grep -Eq '^ *ERR\[|CRITICAL ERROR' "$1"; }
+deadline=$(($(date +%s) + 1800))
+until ready "$log"; do
+  failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
+  [ "$(date +%s)" -lt "$deadline" ] || { echo "the installed DPU never reported ready" >&2; exit 1; }
+  sleep 5
+  cat /dev/rshim0/misc >>"$log" 2>/dev/null || true
+done
+failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
+echo "DSX-BFB-INSTALL: ready"
+`
+
+// installStock stages DPF's bf.cfg with the suffix on the media server and runs bmcInstallScript in the BMC guest
+// through vm shell, with the install's output kept in the BMC's state directory.
+func (b *bmc) installStock(bfCfg []byte, nonce string) error {
+	stock := b.stock
+	if stock == nil {
+		return errors.New("no stock BFB install is configured")
+	}
+	suffix, err := os.ReadFile(stock.Suffix)
+	if err != nil {
+		return fmt.Errorf("read the bf.cfg suffix: %w", err)
+	}
+	config := append(bytes.TrimRight(bytes.Clone(bfCfg), "\n"), '\n')
+	// The suffix prints the installed OS's new SSH host key with this nonce on the DPU's console (D3).
+	config = append(config, "DSX_SITE_INSTALL_NONCE="+nonce+"\n"...)
+	config = append(config, suffix...)
+	if len(config) > maxInstallCfgBytes {
+		return fmt.Errorf("bf.cfg with the virtual-board suffix is %d bytes, over %d", len(config), maxInstallCfgBytes)
+	}
+	cfgURL, cfgSHA, err := b.media.add(config, ".cfg")
+	if err != nil {
+		return err
+	}
+	logPath := filepath.Join(b.stateDir, "bfb-install.log")
+	output, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer output.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, stock.VM, "shell", b.config.Name, "--", "sudo", "sh", "-s", "--",
+		b.media.bfbURL(), stock.BFBSHA256, cfgURL, cfgSHA)
+	command.Stdin = strings.NewReader(bmcInstallScript)
+	command.Stdout, command.Stderr = output, output
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("install the stock BFB through %s (log %s): %w", b.config.Name, logPath, err)
+	}
+	return nil
+}
+
+func (b *bmc) expect(method, path string, body []byte, as identity) error {
+	response, err := b.call(method, path, body, as, http.Header{"Content-Type": {"application/json"}})
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	reply, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("%s %s: %s %s", method, path, response.Status, strings.TrimSpace(string(reply)))
+	}
+	return nil
+}
+
+// get fetches location and fails unless it answers 200.
+func get(client *http.Client, location string) (*http.Response, error) {
+	response, err := client.Get(location)
+	if err == nil && response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		err = fmt.Errorf("%s: %s", location, response.Status)
+	}
+	return response, err
+}
+
+func fetchBFCfg(client *http.Client, location string) ([]byte, error) {
+	response, err := get(client, location)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBFCfgBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxBFCfgBytes {
+		return nil, fmt.Errorf("%s is larger than %d bytes", location, maxBFCfgBytes)
+	}
+	return body, nil
+}
+
+// inspectBFB reads the whole BFB at location and returns its SHA-256 and the software inventory it carries, as DPF reads
+// it (bfb/util/version.go): the printable runs from "This JSON represents" to "Members@odata.count". It maps BF3_UEFI,
+// BF3_BSP, BF3_ATF and DOCA to the BMC's DPU_* entries.
+func inspectBFB(client *http.Client, location string) (map[string]string, string, error) {
+	response, err := get(client, location)
+	if err != nil {
+		return nil, "", err
+	}
+	defer response.Body.Close()
+	digest := sha256.New()
+	reader := bufio.NewReaderSize(io.TeeReader(response.Body, digest), 1<<20)
+	var lines []string
+	var current []rune
+	inside := false
+	for {
+		character, _, err := reader.ReadRune()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("read %s: %w", location, err)
+		}
+		if character <= 0x7f && unicode.IsPrint(character) {
+			current = append(current, character)
+			continue
+		}
+		if len(current) >= 4 {
+			line := string(current)
+			if strings.Contains(line, "This JSON represents") {
+				lines, inside = append(lines, "{"), true
+			}
+			if inside {
+				lines = append(lines, strings.TrimSpace(line))
+				if strings.Contains(line, `"Members@odata.count":`) {
+					lines = append(lines, "}")
+					break
+				}
+			}
+		}
+		current = current[:0]
+	}
+	// Hash the rest of the image: the inventory sits near its start.
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return nil, "", fmt.Errorf("read %s: %w", location, err)
+	}
+	var inventory struct {
+		Members []struct{ Name, Version string }
+	}
+	if json.Unmarshal([]byte(strings.Join(lines, "\n")), &inventory) != nil {
+		return nil, "", fmt.Errorf("%s carries no software inventory", location)
+	}
+	versions := map[string]string{}
+	for _, member := range inventory.Members {
+		switch member.Name {
+		case "BF3_UEFI":
+			versions["DPU_UEFI"] = member.Version
+		case "BF3_BSP":
+			versions["DPU_BSP"] = member.Version
+		case "BF3_ATF":
+			versions["DPU_ATF"] = member.Version
+		case "DOCA":
+			versions["DPU_OS"] = "DOCA " + member.Version
+		}
+	}
+	if versions["DPU_UEFI"] == "" || versions["DPU_BSP"] == "" {
+		return nil, "", fmt.Errorf("%s inventory lacks BF3_UEFI or BF3_BSP", location)
+	}
+	return versions, hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+func (s *bmcState) setInstalled(versions map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for component, version := range versions {
+		s.data.Installed[component] = version
+	}
+	return s.save()
+}
+
+func (s *bmcState) newTask(message string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.NextTask++
+	id := fmt.Sprintf("dsx-dpf-install-%d", s.data.NextTask)
+	s.data.Tasks[id] = installTask{State: "Running", Message: message}
+	s.persist()
+	return id
+}
+
+func (s *bmcState) setTask(id string, value installTask) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Tasks[id] = value
+	s.persist()
+}
+
+func (s *bmcState) task(id string) (int, any) {
+	s.mu.Lock()
+	value, ok := s.data.Tasks[id]
+	s.mu.Unlock()
+	if !ok {
+		return http.StatusNotFound, redfishError("Base.1.13.0.ResourceNotFound", "no such task")
+	}
+	status := "OK"
+	if value.State == "Exception" {
+		status = "Critical"
+	}
+	return http.StatusOK, map[string]any{
+		"@odata.id": "/redfish/v1/TaskService/Tasks/" + id, "@odata.type": "#Task.v1_10_0.Task",
+		"Id": id, "Name": "BFB install", "TaskState": value.State, "TaskStatus": status,
+		"PercentComplete": value.Percent,
+		"Messages":        []map[string]string{{"Message": value.Message, "Severity": status}},
+	}
+}
+
+// mediaStore serves the BMCs' install inputs, to allowed clients only: each bf.cfg by content digest (it carries the
+// DPU's cluster join token) and the pinned stock BFB.
+type mediaStore struct {
+	dir, base  string
+	bfb        string
+	clients    []*net.IPNet
+	bfbPath    string
+	bfbClients []*net.IPNet
+	mu         sync.Mutex
+}
+
+var mediaName = regexp.MustCompile(`^/([0-9a-f]{64})\.cfg$`)
+
+const bfbMediaPath = "/stock.bfb"
+
+func newMediaStore(dir, base, bfb string, clients []string) (*mediaStore, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	store := &mediaStore{dir: dir, base: strings.TrimSuffix(base, "/"), bfb: bfb}
+	networks, err := parseNetworks(clients)
+	if err != nil {
+		return nil, err
+	}
+	store.clients = networks
+	return store, nil
+}
+
+func parseNetworks(cidrs []string) ([]*net.IPNet, error) {
+	var networks []*net.IPNet
+	for _, cidr := range cidrs {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return nil, fmt.Errorf("media client %q: %w", cidr, err)
+		}
+		networks = append(networks, network)
+	}
+	return networks, nil
+}
+
+// publishBFB serves the pinned BFB read-only to DPF at /bfb/SHA256/NAME, the URL NICo's [dpf.deployments.bf3] bfb_url
+// names, for clients in the cluster networks. DPF downloads it once per BFB object and serves it to the BMCs itself.
+func (m *mediaStore) publishBFB(sha256, name string, clients []string) error {
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(sha256) || !safeSegment.MatchString(name) {
+		return fmt.Errorf("invalid published BFB %q %q", sha256, name)
+	}
+	networks, err := parseNetworks(clients)
+	if err != nil {
+		return err
+	}
+	m.bfbPath, m.bfbClients = "/bfb/"+sha256+"/"+name, networks
+	return nil
+}
+
+func (m *mediaStore) bfbURL() string { return m.base + bfbMediaPath }
+
+// add stores one input by its digest and returns its URL and digest.
+func (m *mediaStore) add(data []byte, extension string) (string, string, error) {
+	digest := sha256.Sum256(data)
+	name := hex.EncodeToString(digest[:])
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path := filepath.Join(m.dir, name+extension)
+	if _, err := os.Stat(path); err != nil {
+		if err := os.WriteFile(path+".pending", data, 0o600); err != nil {
+			return "", "", err
+		}
+		if err := os.Rename(path+".pending", path); err != nil {
+			return "", "", err
+		}
+	}
+	// The selected input is the newest, even when it existed already: prune must not remove it.
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err != nil {
+		return "", "", err
+	}
+	m.prune(extension)
+	return m.base + "/" + name + extension, name, nil
+}
+
+// prune keeps the four newest inputs; the one staged last stays until the next install replaces it.
+func (m *mediaStore) prune(extension string) {
+	const keep = 4
+	entries, _ := filepath.Glob(filepath.Join(m.dir, "*"+extension))
+	sort.Slice(entries, func(i, j int) bool {
+		a, _ := os.Stat(entries[i])
+		b, _ := os.Stat(entries[j])
+		return a != nil && b != nil && a.ModTime().After(b.ModTime())
+	})
+	for index, entry := range entries {
+		if index >= keep {
+			os.Remove(entry)
+		}
+	}
+}
+
+func (m *mediaStore) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	host, _, _ := net.SplitHostPort(request.RemoteAddr)
+	client := net.ParseIP(host)
+	contains := func(network *net.IPNet) bool { return network.Contains(client) }
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		http.NotFound(response, request)
+		return
+	}
+	if m.bfbPath != "" && request.URL.Path == m.bfbPath && m.bfb != "" && slices.ContainsFunc(m.bfbClients, contains) {
+		http.ServeFile(response, request, m.bfb)
+		return
+	}
+	if !slices.ContainsFunc(m.clients, contains) {
+		http.NotFound(response, request)
+		return
+	}
+	if request.URL.Path == bfbMediaPath && m.bfb != "" {
+		http.ServeFile(response, request, m.bfb)
+		return
+	}
+	matches := mediaName.FindStringSubmatch(request.URL.Path)
+	if matches == nil {
+		http.NotFound(response, request)
+		return
+	}
+	http.ServeFile(response, request, filepath.Join(m.dir, matches[1]+".cfg"))
+}
+
+// knownHostsMu serializes this process's updates of vm's managed known_hosts; the BMCs install concurrently.
+var knownHostsMu sync.Mutex
+
+var installedHostKey = regexp.MustCompile(`DSX-HOSTKEY ([0-9a-f]{32}) (ssh-ed25519 [A-Za-z0-9+/]{68})`)
+
+var machineIDPattern = regexp.MustCompile(`^[0-9a-f-]{36}$`)
+
+// trustInstalledHostKey records the installed OS's new SSH host key in vm's managed known_hosts, so vm shell to the DPU
+// keeps strict host key checking. The key comes from the DPU's own serial console (vm logs), where the bf.cfg suffix
+// printed it with this install's nonce: the console belongs to that machine alone, so no network path is trusted.
+func (b *bmc) trustInstalledHostKey(nonce string) error {
+	stock := b.stock
+	if stock.KnownHosts == "" || b.config.DPU == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	console, err := exec.CommandContext(ctx, stock.VM, "logs", b.config.DPU).Output()
+	if err != nil {
+		return fmt.Errorf("read %s's console for its host key: %w", b.config.DPU, err)
+	}
+	key := ""
+	for _, match := range installedHostKey.FindAllStringSubmatch(string(console), -1) {
+		if match[1] == nonce {
+			key = match[2]
+		}
+	}
+	if key == "" {
+		return fmt.Errorf("%s printed no host key for install %s; vm shell %s refuses its new key", b.config.DPU, nonce,
+			b.config.DPU)
+	}
+	inspect, err := exec.CommandContext(ctx, stock.VM, "inspect", b.config.DPU).Output()
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", b.config.DPU, err)
+	}
+	var machine struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(inspect, &machine); err != nil || !machineIDPattern.MatchString(machine.ID) {
+		return fmt.Errorf("inspect %s returned no machine ID", b.config.DPU)
+	}
+	if err := replaceKnownHost(stock.KnownHosts, "vm-"+machine.ID, key); err != nil {
+		return err
+	}
+	log.Printf("%s: trusted %s's installed host key", b.config.Name, b.config.DPU)
+	return nil
+}
+
+// replaceKnownHost replaces alias's entries in the known_hosts file at path with one key, atomically.
+func replaceKnownHost(path, alias, key string) error {
+	knownHostsMu.Lock()
+	defer knownHostsMu.Unlock()
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read the managed known_hosts: %w", err)
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimRight(string(current), "\n"), "\n") {
+		if line != "" && !strings.HasPrefix(line, alias+" ") {
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, alias+" "+key)
+	pending, err := os.CreateTemp(filepath.Dir(path), ".known-hosts-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(pending.Name())
+	if _, err := pending.WriteString(strings.Join(lines, "\n") + "\n"); err != nil {
+		pending.Close()
+		return err
+	}
+	if err := pending.Chmod(0o600); err != nil {
+		pending.Close()
+		return err
+	}
+	if err := pending.Close(); err != nil {
+		return err
+	}
+	return os.Rename(pending.Name(), path)
+}

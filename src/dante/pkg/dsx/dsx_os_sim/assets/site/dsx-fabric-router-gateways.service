@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX site fabric router: gateways for the data hall's tenant L3 VNIs
+After=dsx-fabric-router.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /etc/dsx-router/tenant-gateways.py
