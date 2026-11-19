@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# The DSX OS simulator on one arm64 host over SSH. Replace the host, the SSH key and the registry.
+global:
+  environment: noop
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+ssh:
+  ip_address: REPLACE_WITH_DSX_SITE_HOST
+  user: REPLACE_WITH_REMOTE_USER
+  ssh_key_path: /absolute/local/path/to/ssh-key
+
+tasks:
+  # The site settings that every dsx-site task shares; the other tasks merge them with <<: *dsx-site.
+  validate-dsx-site: &dsx-site
+    work_dir: /var/lib/dsx-site
+    operator: ubuntu
+    # OCI repository for the prebuilt artifacts; empty builds every artifact on the host.
+    registry: registry.example.com/REPLACE_WITH_TEAM/dsx-site
+    # Needed only when the registry lacks the InfraSim image:
+    # stratum_repository: https://git.example.com/REPLACE_WITH_GROUP/stratum.git
+    # Set DSX_SITE_REGISTRY_USER and DSX_SITE_REGISTRY_TOKEN in the environment for a private registry.
+    artifact_publish: false
+    # Run the Ubuntu 22.04 userland in a container, for example on an Ubuntu 24.04 host with arm64 nested KVM.
+    host_container:
+      enabled: true
+  validate-dsx-site-host:
+    <<: *dsx-site
+    fix: true
+  deploy-dsx-site:
+    <<: *dsx-site
+    # Empty runs every stage.
+    stages: []
+  destroy-dsx-site:
+    <<: *dsx-site
+    purge: false
+    remove_container: false
+
+workflows:
+  deploy-dsx-os-sim:
+    - validate-dsx-site-host
+    - deploy-dsx-site
+    - validate-dsx-site
+  destroy-dsx-os-sim:
+    - destroy-dsx-site

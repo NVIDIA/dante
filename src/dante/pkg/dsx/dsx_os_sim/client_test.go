@@ -1,0 +1,236 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package dsx_os_sim
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"io/fs"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/creasty/defaults"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
+)
+
+func TestArchiveIsDeterministicAndComplete(t *testing.T) {
+	first, firstSum, err := Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, secondSum, err := Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstSum != secondSum || !bytes.Equal(first, second) {
+		t.Fatalf("archive is not deterministic: %s != %s", firstSum, secondSum)
+	}
+	files := archiveFiles(t, first)
+	modes := map[string]int64{}
+	for name, file := range files {
+		modes[name] = file.mode
+	}
+	for _, name := range []string{"dsx-site.sh", "catalog.sh", "validate-host.sh", "host-container/Containerfile",
+		"host-container/host-container.sh", "site/build-vm-source.sh", "site/stack-arm64.yaml",
+		"site/start-dsx-site-stacks.sh", "site/node-first-boot.sh", "site/build-bmc-image-guest.sh",
+		"site/vm-bmc-shim-bmc-mock-forms.patch", "site/dpf-bfcfg/make-bfcfg-suffix.py",
+		"dante/nico-local/bmc/run-bmc.sh", "dante/nico-local/bmc-mock/Containerfile",
+		"dante/nico-local/bmc-mock/source.env", "site/dpu-bmc-proxy/go.mod", "site/dpu-bmc-proxy/main.go",
+		"site/dpu-bmc-proxy/power.go"} {
+		if _, ok := modes[name]; !ok {
+			t.Errorf("archive lacks %s", name)
+		}
+	}
+	for name, want := range map[string]int64{"dsx-site.sh": 0o755, "site/rack-sim/publish-rack.py": 0o755,
+		"host-container/Containerfile": 0o644, "site/stack-arm64.yaml": 0o644, "site/ubuntu-outer.packages.license": 0o644} {
+		if modes[name] != want {
+			t.Errorf("%s mode = %o, want %o", name, modes[name], want)
+		}
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "site/") && strings.HasSuffix(name, ".txt") && strings.Contains(name, ".go") {
+			t.Errorf("archive keeps the stored name of a dsx-site Go source: %s", name)
+		}
+		if strings.HasSuffix(name, ".tar.gz") {
+			t.Errorf("archive embeds an opaque tarball: %s", name)
+		}
+		// DANTE main has no hardware-only run.sh, DPU shim or custom DPF DPU image inputs; the site uses none.
+		if name == "dante/nico-local/run.sh" || strings.HasPrefix(name, "dante/nico-dpf/") ||
+			strings.HasPrefix(name, "dante/dpu-shim/") {
+			t.Errorf("archive carries a removed DANTE input: %s", name)
+		}
+	}
+}
+
+type archiveFile struct {
+	mode    int64
+	content []byte
+}
+
+func archiveFiles(t *testing.T, archive []byte) map[string]archiveFile {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]archiveFile{}
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[header.Name] = archiveFile{mode: header.Mode, content: content}
+	}
+	return files
+}
+
+func TestArchiveEmbedsNoCertificate(t *testing.T) {
+	archive, _, err := Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range archiveFiles(t, archive) {
+		if strings.Contains(string(file.content), "BEGIN "+"CERTIFICATE") {
+			t.Errorf("%s embeds a certificate", name)
+		}
+	}
+}
+
+// Every dsx-site asset carries the SPDX header in its own comment syntax, or a .license sidecar when its format has no
+// comments (JSON, patches, package lists). A carried diff of vmctl's own code keeps vmctl's MIT license.
+var mitAssets = map[string]bool{"assets/site/vm-bmc-shim-bmc-mock-forms.patch": true}
+
+func TestAssetsCarryLicenses(t *testing.T) {
+	err := fs.WalkDir(assets, "assets", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || strings.HasSuffix(name, ".license") {
+			return walkErr
+		}
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(content), "SPDX-License-Identifier: Apache-2.0") {
+			return nil
+		}
+		license := "SPDX-License-Identifier: Apache-2.0"
+		if mitAssets[name] {
+			license = "SPDX-License-Identifier: MIT"
+		}
+		sidecar, err := assets.ReadFile(name + ".license")
+		if err != nil || !strings.Contains(string(sidecar), license) {
+			t.Errorf("%s has no SPDX header and no .license sidecar", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArchiveScriptsParse(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	archive, _, err := Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range archiveFiles(t, archive) {
+		if !strings.HasSuffix(name, ".sh") {
+			continue
+		}
+		command := exec.Command(bash, "-n")
+		command.Stdin = bytes.NewReader(file.content)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Errorf("%s does not parse: %v\n%s", name, err, output)
+		}
+	}
+}
+
+func TestEnvForcesContainerHostKind(t *testing.T) {
+	enabled := true
+	site := types.Site{WorkDir: "/var/lib/dsx-site", HostKind: "host"}
+	site.HostContainer.Enabled = &enabled
+	env := NewClient(nil, site).env("abc")
+	if env["DSX_SITE_HOST_KIND"] != "container" {
+		t.Fatalf("DSX_SITE_HOST_KIND = %q, want container", env["DSX_SITE_HOST_KIND"])
+	}
+	if env["DSX_SITE_ASSETS_DIR"] != "/var/lib/dsx-site/assets/abc" || env["DSX_SITE_INPUTS_DIR"] != "/var/lib/dsx-site/inputs" {
+		t.Fatalf("unexpected directories: %q %q", env["DSX_SITE_ASSETS_DIR"], env["DSX_SITE_INPUTS_DIR"])
+	}
+}
+
+// The host container's base image is pinned by digest, and the Containerfile and host-container.sh fall back to the
+// same reference as the task default.
+func TestHostContainerBaseImageIsPinned(t *testing.T) {
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	base := site.HostContainer.BaseImage
+	if !regexp.MustCompile(`^docker\.io/library/ubuntu:22\.04@sha256:[0-9a-f]{64}$`).MatchString(base) {
+		t.Fatalf("base_image default %q is not an Ubuntu 22.04 digest", base)
+	}
+	for name, want := range map[string]string{"assets/host-container/Containerfile": "ARG BASE_IMAGE=" + base + "\n",
+		"assets/host-container/host-container.sh": "DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-" + base + "}"} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), want) {
+			t.Errorf("%s lacks %q", name, want)
+		}
+	}
+}
+
+// The operator is honored on a host, and rejected in the host container, whose image has only the user ubuntu.
+func TestSiteValidateOperator(t *testing.T) {
+	enabled := true
+	container := types.Site{Operator: "sim"}
+	container.HostContainer.Enabled = &enabled
+	defaultContainer := types.Site{}
+	defaultContainer.HostContainer.Enabled = &enabled
+	for name, test := range map[string]struct {
+		site  types.Site
+		valid bool
+	}{
+		"default":                 {types.Site{}, true},
+		"other user on a host":    {types.Site{Operator: "sim"}, true},
+		"root":                    {types.Site{Operator: "root"}, false},
+		"not a user name":         {types.Site{Operator: "sim; reboot"}, false},
+		"other user, container":   {container, false},
+		"default user, container": {defaultContainer, true},
+	} {
+		if err := test.site.Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
+		}
+	}
+	if _, err := NewClient(nil, container).Stage(); err == nil || !strings.Contains(err.Error(), "host container") {
+		t.Errorf("Stage() = %v, want the host container operator error", err)
+	}
+}
+
+// The endpoint inventory belongs to the configured operator, not to a fixed user.
+func TestAccessPublisherHonorsOperator(t *testing.T) {
+	content, err := assets.ReadFile("assets/site/publish-dsx-site-access.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "ubuntu") || !strings.Contains(string(content), `chown "$operator:$operator_group"`) {
+		t.Error("publish-dsx-site-access.sh does not assign the endpoint inventory to the configured operator")
+	}
+}

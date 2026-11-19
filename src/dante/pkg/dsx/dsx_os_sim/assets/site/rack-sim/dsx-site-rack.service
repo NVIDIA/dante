@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX site simulator data hall rack (InfraSim)
+After=network-online.target dsx-site-dante-dhcp.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dsx-site-rack up
+ExecStop=/usr/local/bin/dsx-site-rack down
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

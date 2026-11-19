@@ -68,9 +68,11 @@ import (
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf/types"
+	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
+	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
@@ -86,6 +88,8 @@ import (
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
+	validate_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/validate_dsx_site/types"
+	validate_dsx_site_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_dsx_site_host/types"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
@@ -212,9 +216,11 @@ type TasksConfig struct {
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        deploy_dpf.Config                          `yaml:"deploy-dpf"`
+	DeployDsxSite                    deploy_dsx_site.Config                     `yaml:"deploy-dsx-site"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
+	DestroyDsxSite                   destroy_dsx_site.Config                    `yaml:"destroy-dsx-site"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
@@ -230,6 +236,8 @@ type TasksConfig struct {
 	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
 	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
 	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
+	ValidateDsxSite                  validate_dsx_site.Config                   `yaml:"validate-dsx-site"`
+	ValidateDsxSiteHost              validate_dsx_site_host.Config              `yaml:"validate-dsx-site-host"`
 	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       apply_event_bus_jetstream_crds.Config      `yaml:"apply-event-bus-jetstream-crds"`
@@ -365,9 +373,11 @@ type WorkflowResults struct {
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        *deploy_dpf.Result                          `yaml:"deploy-dpf"`
+	DeployDsxSite                    *deploy_dsx_site.Result                     `yaml:"deploy-dsx-site"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
+	DestroyDsxSite                   *destroy_dsx_site.Result                    `yaml:"destroy-dsx-site"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
@@ -383,6 +393,8 @@ type WorkflowResults struct {
 	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
 	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
 	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`
+	ValidateDsxSite                  *validate_dsx_site.Result                   `yaml:"validate-dsx-site"`
+	ValidateDsxSiteHost              *validate_dsx_site_host.Result              `yaml:"validate-dsx-site-host"`
 	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       *apply_event_bus_jetstream_crds.Result      `yaml:"apply-event-bus-jetstream-crds"`

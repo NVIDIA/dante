@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The dsx-site host userland: Ubuntu 22.04 with systemd as PID 1, for a host whose own release or kernel differs
+# (for example Ubuntu 24.04 with a kernel that has arm64 nested KVM). dsx-site.sh installs its pinned packages on top.
+ARG BASE_IMAGE=docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
+FROM ${BASE_IMAGE}
+
+ENV container=docker \
+    DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8
+
+RUN apt-get update -q \
+ && apt-get install -y -q --no-install-recommends \
+      systemd systemd-sysv dbus dbus-user-session sudo openssh-server openssh-client \
+      ca-certificates curl kmod iproute2 iptables python3 git tar gzip xz-utils unzip file openssl \
+      less procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# The operator: dsx-site's VM daemon and guests run as this user.
+RUN useradd --create-home --shell /bin/bash --groups sudo ubuntu \
+ && printf 'ubuntu ALL=(ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/90-dsx-site-ubuntu \
+ && chmod 0440 /etc/sudoers.d/90-dsx-site-ubuntu
+
+# Units that need hardware or a console the container does not have. The host loads kernel modules.
+RUN systemctl mask systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket \
+      systemd-modules-load.service getty@tty1.service console-getty.service systemd-remount-fs.service \
+      systemd-firstboot.service sys-kernel-config.mount \
+ && systemctl enable ssh.service
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

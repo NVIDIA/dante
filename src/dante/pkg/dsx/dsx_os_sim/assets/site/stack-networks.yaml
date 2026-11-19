@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+version: "0.6"
+name: dsx-site-three-role
+
+networks:
+  site-admin: {mtu: 1500}
+  site-oob: {mtu: 1500}
+  dh-admin: {mtu: 1500}
+  dh-oob: {mtu: 1500}
+  csc-host-link: {mtu: 9000}
+  dhs-host-link: {mtu: 9000}
+  dh-host-link: {mtu: 9000}
+  dh2-host-link: {mtu: 9000}
+  dh3-host-link: {mtu: 9000}
+  dh-fabric: {mtu: 9216}
+  site-fabric: {mtu: 9216}
+  # The DHS DPU's emulated uplinks to the fabric router, and the private wires its packet backend uses.
+  dhs-uplink-p0: {mtu: 9216}
+  dhs-uplink-p1: {mtu: 9216}
+  dhs-dpu-wire-p0: {mtu: 9216}
+  dhs-dpu-wire-p1: {mtu: 9216}
+  # The data hall DPU's.
+  dh-uplink-p0: {mtu: 9216}
+  dh-uplink-p1: {mtu: 9216}
+  dh-dpu-wire-p0: {mtu: 9216}
+  dh-dpu-wire-p1: {mtu: 9216}
+  # The second unit's (dh2; its host link is the BareMetal stack's).
+  dh2-uplink-p0: {mtu: 9216}
+  dh2-uplink-p1: {mtu: 9216}
+  dh2-dpu-wire-p0: {mtu: 9216}
+  dh2-dpu-wire-p1: {mtu: 9216}
+  # The third data hall unit's (dh3).
+  dh3-uplink-p0: {mtu: 9216}
+  dh3-uplink-p1: {mtu: 9216}
+  dh3-dpu-wire-p0: {mtu: 9216}
+  dh3-dpu-wire-p1: {mtu: 9216}
+  # Each DPF DPU's tmfifo_net0 and its BMC's RShim host function.
+  dhs-tmfifo: {mtu: 1500}
+  dh-tmfifo: {mtu: 1500}
+  dh2-tmfifo: {mtu: 1500}
+  dh3-tmfifo: {mtu: 1500}

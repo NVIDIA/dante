@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# The DPF DPU BMC proxy (dpu-bmc-proxy/, run as the operator's system service). Routed traffic to each DPF-managed DPU
+# BMC's port 443 (DPF and NICo, from the CSC or data hall cluster) is DNATed to its listener on the gateway of the BMC's
+# OOB network (site-oob or dh-oob); the outer host's own Redfish calls (health checks, ~/dsx-redfish-curl.sh) still
+# reach the BMC directly. The media port also serves the pinned stock BFB to DPF at /bfb/SHA256/NAME on both OOB
+# gateways, the URL a site config's NICo [dpf.deployments.bf3] bfb_url names. The proxy checks that DPF's install names that BFB, each BMC installs it over RShim
+# with DPF's bf.cfg and the virtual-board suffix (dpf-bfcfg/make-bfcfg-suffix.py), and the installed OS's new SSH host
+# key goes from the DPU's console to vm's managed known_hosts.
+set -Eeuo pipefail
+
+readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
+readonly assets=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly binary="$root/bin/dsx-dpu-bmc-proxy"
+readonly config="$root/state/dpu-bmc-proxy.json"
+readonly state="$root/state/dpu-bmc-proxy"
+readonly gateway=10.45.1.1 site_gateway=10.44.1.1
+readonly media_port=18600
+readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
+# The stock BFB DANTE qualified (nico_vm reference stock/examples/rshim/stock-bfb.json), pinned by digest.
+readonly stock_bfb_name=bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb
+readonly stock_bfb_sha256=691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1
+readonly stock_bfb_url=${DSX_SITE_STOCK_BFB_URL:-https://content.mellanox.com/BlueField/BFBs/Ubuntu24.04/$stock_bfb_name}
+readonly stock_bfb="$root/state/stock-bfb/$stock_bfb_name"
+readonly suffix="$root/state/dpu-bmc-proxy-bfcfg-suffix.sh"
+readonly known_hosts="$root/state/ssh/identity.known_hosts"
+# DPF's BFB download comes from the CSC and data hall clusters' networks.
+readonly bfb_clients='["10.0.0.0/8"]'
+# The DPF-managed BMCs, one per DPF unit: name, bootstrap address, the proxy's listener and MAC (the follower checks
+# addresses against it). The DHS DPU's BMC is on site-oob.
+readonly bmcs=(
+  "dh-dpu-bmc 10.45.1.31 $gateway:18443 02:00:00:03:00:01"
+  "dh2-dpu-bmc 10.45.1.41 $gateway:18444 02:00:00:04:00:01"
+  "dhs-dpu-bmc 10.44.1.21 $site_gateway:18445 02:00:00:02:00:01"
+  "dh3-dpu-bmc 10.45.1.51 $gateway:18446 02:00:00:05:00:01"
+)
+
+fail() { echo "configure-dsx-dpu-bmc-proxy: $*" >&2; exit 1; }
+
+install -d -m 0700 "${stock_bfb%/*}"
+if ! printf '%s  %s\n' "$stock_bfb_sha256" "$stock_bfb" | sha256sum --check --status 2>/dev/null; then
+  rm -f -- "$stock_bfb" "$stock_bfb.pending"
+  curl --fail --silent --show-error --location --retry 3 \
+    --output "$stock_bfb.pending" "$stock_bfb_url" || fail "could not download the stock BFB"
+  printf '%s  %s\n' "$stock_bfb_sha256" "$stock_bfb.pending" | sha256sum --check --status ||
+    fail "stock BFB SHA-256 mismatch"
+  mv -f -- "$stock_bfb.pending" "$stock_bfb"
+fi
+# The installed DPU OS authorizes the guests' vmctl SSH key, so vm shell and the proxy reach each DPU.
+stack_keys="$root/state/dpu-stack-keys.pub"
+[[ -s $root/state/ssh/identity ]] || fail "vmctl's guest SSH key is missing"
+ssh-keygen -y -f "$root/state/ssh/identity" | awk '{ print $1, $2 }' >"$stack_keys"
+[[ -s $stack_keys ]] || fail "could not read vmctl's guest SSH public key"
+python3 "$assets/dpf-bfcfg/make-bfcfg-suffix.py" "$root/source/dante-nico-vm/nico-local/dsx-site.yaml" \
+  "$stack_keys" "$suffix"
+
+(cd "$assets/dpu-bmc-proxy" && CGO_ENABLED=0 go build -trimpath -o "$binary.pending" .)
+mv -f -- "$binary.pending" "$binary"
+install -d -m 0700 "$state"
+
+entries=()
+for entry in "${bmcs[@]}"; do
+  read -r name address listen mac <<<"$entry"
+  [[ -s $root/certificates/$name.pem ]] || fail "no captured certificate for $name"
+  entries+=("$name" "$address" "$listen" "$root/certificates/$name.pem" "$mac")
+done
+python3 - "$config" "$state" "$gateway:$media_port" "$site_gateway:$media_port" "$stock_bfb" "$stock_bfb_sha256" \
+  "$stock_bfb_name" "$bfb_clients" "$suffix" "$vm" "$known_hosts" "${entries[@]}" <<'PY'
+import json, os, sys
+
+path, state, media, site_media, bfb, bfb_sha256, bfb_name, bfb_clients, suffix, vm, known_hosts, *fields = sys.argv[1:]
+# Each BMC powers and installs the DPU of the same unit (dh-dpu-bmc: dh-dpu), whose host (dh-host) powers it: the proxy
+# stops and starts the DPU with its host, as the host's slot power does on hardware (dpu-bmc-proxy/power.go).
+bmcs = [{"name": name, "dpu": name.removesuffix("-bmc"), "host": name.removesuffix("-dpu-bmc") + "-host",
+         "address": address, "listen": listen, "upstreamCA": ca, "upstreamServerName": "library-bmc", "mac": mac}
+        for name, address, listen, ca, mac in zip(*[iter(fields)] * 5)]
+document = {"stateDir": state, "mediaListen": media, "mediaClients": ["10.45.1.0/24", "10.44.1.0/24"],
+            "mediaExtraListen": [site_media], "bfbClients": json.loads(bfb_clients), "bfbName": bfb_name,
+            "stockInstall": {"bfb": bfb, "bfbSha256": bfb_sha256, "bfcfgSuffix": suffix, "vm": vm,
+                             "knownHosts": known_hosts}, "bmcs": bmcs}
+pending = path + ".pending"
+with open(pending, "w", encoding="utf-8") as handle:
+    json.dump(document, handle, indent=2)
+os.chmod(pending, 0o600)
+os.replace(pending, path)
+PY
+
+sudo tee /etc/systemd/system/dsx-dpu-bmc-proxy.service >/dev/null <<EOF
+[Unit]
+Description=DSX site DPF DPU BMC proxy (DPF's Redfish install, certificates and mTLS)
+After=network-online.target
+
+[Service]
+User=$(id -un)
+# vm shell reaches each BMC guest for the stock BFB install.
+Environment=XDG_RUNTIME_DIR=/run/user/$(id -u)
+ExecStart=$binary $config
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+# A BMC leases a new address from its area's NICo at ingest; the follower moves the proxy and its DNAT with it.
+sudo tee /etc/systemd/system/dsx-dpu-bmc-proxy-follow.service >/dev/null <<EOF
+[Unit]
+Description=Keep the DSX site DPU BMC proxy on each BMC's current address
+
+[Service]
+Type=oneshot
+User=$(id -un)
+Environment=XDG_RUNTIME_DIR=/run/user/$(id -u)
+ExecStart=/usr/bin/env bash $assets/dpu-bmc-proxy-follow.sh $config
+EOF
+sudo tee /etc/systemd/system/dsx-dpu-bmc-proxy-follow.timer >/dev/null <<'EOF'
+[Unit]
+Description=Keep the DSX site DPU BMC proxy on each BMC's current address
+
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=20s
+
+[Install]
+WantedBy=timers.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable dsx-dpu-bmc-proxy.service >/dev/null
+sudo systemctl restart dsx-dpu-bmc-proxy.service
+sudo systemctl enable --now dsx-dpu-bmc-proxy-follow.timer >/dev/null
+
+for entry in "${bmcs[@]}"; do
+  read -r name address listen mac <<<"$entry"
+  rule=(-d "$address/32" -p tcp --dport 443 -j DNAT --to-destination "$listen")
+  sudo iptables -t nat -C PREROUTING "${rule[@]}" 2>/dev/null || sudo iptables -t nat -A PREROUTING "${rule[@]}"
+  # The service root is unauthenticated; it answers once the proxy reaches the BMC.
+  curl --silent --fail --insecure --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors "https://$listen/redfish/v1" ||
+    fail "the proxy for $name does not answer on $listen"
+done
+# The URLs a site config's [dpf.deployments.bf3] bfb_url can name: the CSC's DHS DPU on site-oob, the data hall's DPUs on
+# dh-oob.
+for media_gateway in "$site_gateway" "$gateway"; do
+  bfb_path="http://$media_gateway:$media_port/bfb/$stock_bfb_sha256/$stock_bfb_name"
+  curl --silent --fail --head --output /dev/null --retry 10 --retry-delay 1 --retry-all-errors "$bfb_path" ||
+    fail "the pinned BFB is not served at $bfb_path"
+done
+echo PASS
