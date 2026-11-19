@@ -54,7 +54,7 @@ credentials.
 | `skip` | boolean | `false` | No | Skip the dsx-site bring-up |
 | `stages` | list of strings | `[]` (`all`) | No | Stages to run, in order. Empty runs every stage of `all` |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
-| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests |
+| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
 | `registry` | string | `""` | No | OCI repository prefix for dsx-site artifacts, for example `registry.example.com/team/dsx-site`. Empty builds every artifact on the host |
 | `registry_user` | string | `""` | No | Registry user name. Environment alias `DSX_SITE_REGISTRY_USER` |

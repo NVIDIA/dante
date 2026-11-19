@@ -20,7 +20,8 @@ The script checks these items:
 - `cpus`, `memory`, `disk`: `min_cpus`, `min_memory_gib` and `min_disk_gib`.
   The disk check uses the free space under `work_dir`.
 - `operator`: the `operator` user exists. In container mode, the container
-  image supplies the user.
+  image supplies the user `ubuntu`, and the check fails for another
+  `operator`.
 - `kvm-devices`, `kvm-group`: `/dev/kvm`, `/dev/vhost-net` and
   `/dev/vhost-vsock` have one group with read-write access, and `operator` is
   in that group.
@@ -53,7 +54,7 @@ reboots the host. Do these changes yourself, then run the task again.
 | `min_memory_gib` | integer | `350` | No | Minimum memory in GiB |
 | `min_disk_gib` | integer | `1000` | No | Minimum free disk in GiB under `work_dir` |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
-| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests |
+| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
 | `registry` | string | `""` | No | OCI repository prefix for dsx-site artifacts, for example `registry.example.com/team/dsx-site`. Empty builds every artifact on the host |
 | `registry_user` | string | `""` | No | Registry user name. Environment alias `DSX_SITE_REGISTRY_USER` |

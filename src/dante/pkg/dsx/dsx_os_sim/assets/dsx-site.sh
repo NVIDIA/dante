@@ -799,7 +799,7 @@ stage_topology() {
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
   [[ -s $image_lock ]] || fail "no resolved vmctl images: run the dante_topology_images stage first"
-  # destroy stops the VM daemon, and the runtime stage does not run again for the same assets: start it here.
+  # A purge stops the VM daemon, and the runtime stage does not run again for the same assets: start it here.
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
@@ -965,6 +965,22 @@ load_stratumsim() {
   printf '%s\n' "$image"
 }
 
+# The checks that the rack and DS9 stages end with. stage_health repeats them for every stage that ran on this host.
+# The data hall rack: its service is running and it has 16 devices, including dh3-host's compute tray (publish-rack.py).
+check_rack() {
+  systemctl is-active --quiet dsx-site-rack.service || fail "data hall rack service is not running"
+  dsx-site-rack inventory --all | python3 -c 'import json,sys; d=json.load(sys.stdin)["racks"][0]["devices"]; assert len(d) == 16, len(d)' ||
+    fail "data hall rack inventory is incomplete"
+}
+
+# The DS9 racks: the service is running, the manifest has every device and every device interface exists.
+check_ds9() {
+  systemctl is-active --quiet dsx-site-ds9.service || fail "DS9 rack service is not running"
+  [[ $(dsx-site-ds9 devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))') == 1302 ]] ||
+    fail "DS9 rack manifest is incomplete"
+  [[ $(dsx-site-ds9 status | wc -l) == 2436 ]] || fail "DS9 rack interfaces are incomplete"
+}
+
 # The data hall rack: InfraSim power shelves and NVLink switch trays on dh-oob (assets/rack-sim, dsx-site-rack).
 stage_rack() {
   local lock="$ASSETS/rack-sim/stratumsim-$OUTER_ARCH.lock.json" image
@@ -988,9 +1004,8 @@ stage_rack() {
     journalctl -u dsx-site-rack.service -n 2000 --no-pager | grep -v ' conmon\[' | tail -n 60 >&2
     fail "data hall rack did not start"
   }
-  # The data hall rack: 16 devices, including dh3-host's compute tray (publish-rack.py).
-  dsx-site-rack inventory --all | python3 -c 'import json,sys; d=json.load(sys.stdin)["racks"][0]["devices"]; assert len(d) == 16, len(d)' ||
-    fail "data hall rack inventory is incomplete"
+  check_rack
+  touch "$MARKERS/rack-deployed"
   log "data hall rack ready: $(dsx-site-rack status | wc -l) interfaces (dsx-site-rack)"
 }
 
@@ -1014,9 +1029,8 @@ stage_ds9() {
     journalctl -u dsx-site-ds9.service -n 2000 --no-pager | grep -v ' conmon\[' | tail -n 60 >&2
     fail "DS9 racks did not start"
   }
-  [[ $(dsx-site-ds9 devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))') == 1302 ]] ||
-    fail "DS9 rack manifest is incomplete"
-  [[ $(dsx-site-ds9 status | wc -l) == 2436 ]] || fail "DS9 rack interfaces are incomplete"
+  check_ds9
+  touch "$MARKERS/ds9-deployed"
   log "DS9 racks ready: 42 racks, $(dsx-site-ds9 status | wc -l) interfaces (dsx-site-ds9)"
 }
 
@@ -1027,6 +1041,7 @@ stage_acceptance() {
   as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
   DSX_SITE_ROOT="$ROOT" DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
+    DSX_SITE_OPERATOR="$OPERATOR" DSX_SITE_OPERATOR_HOME="$OPERATOR_HOME" \
     bash "$ASSETS/publish-dsx-site-access.sh"
   printf '%s\n' "$PAYLOAD_SHA256" >"$MARKERS/bringup-complete"
 }
@@ -1082,34 +1097,104 @@ stage_native_el2() {
 }
 
 # Not part of "all": the health checks a scheduler can repeat, and teardown.
+# Health covers every component that was deployed on this host: the VM topology, the hardware contracts, and the
+# rack and DS9 services when their stages ran. A stage that did not run here is reported, not passed silently.
 stage_health() {
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
   as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  if [[ -f "$MARKERS/rack-deployed" ]]; then
+    check_rack
+    log "data hall rack: healthy"
+  else
+    log "data hall rack: not deployed on this host (the rack stage did not run); not validated"
+  fi
+  if [[ -f "$MARKERS/ds9-deployed" ]]; then
+    check_ds9
+    log "DS9 racks: healthy"
+  else
+    log "DS9 racks: not deployed on this host (the ds9 stage did not run); not validated"
+  fi
 }
 
+# The operator's QEMU processes, one PID per line. "site" prints the ones that belong to this simulator: vmctl gives
+# every guest a disk or volume under its state directory, so their command lines name a file in $STATE. "other" prints
+# the rest, which belong to another VM workload of the same operator and are never touched.
+operator_qemu_pids() {
+  local scope=$1 pid executable
+  for pid in $(pgrep -u "$OPERATOR" -f qemu-system- || true); do
+    IFS= read -r -d '' executable <"/proc/$pid/cmdline" 2>/dev/null || continue
+    [[ ${executable##*/} == qemu-system-* ]] || continue
+    if tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "$STATE/"; then
+      [[ $scope == site ]] && printf '%s\n' "$pid"
+    else
+      [[ $scope == other ]] && printf '%s\n' "$pid"
+    fi
+  done
+  return 0
+}
+
+# Signal this simulator's remaining QEMU processes and wait for them to exit. True when none is left.
+stop_site_qemus() {
+  local signal=$1 wait=$2 pid
+  for pid in $(operator_qemu_pids site); do
+    kill "-$signal" "$pid" 2>/dev/null || true
+  done
+  for ((; wait > 0; wait--)); do
+    [[ -z $(operator_qemu_pids site) ]] && return 0
+    sleep 1
+  done
+  [[ -z $(operator_qemu_pids site) ]]
+}
+
+# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
+# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
+# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
+# the markers and the state, so that the teardown can be repeated.
 stage_destroy() {
-  local manifest
-  systemctl disable --now dsx-site-ds9.service dsx-site-rack.service 2>/dev/null || true
+  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
+  for unit in dsx-site-ds9.service dsx-site-rack.service; do
+    # A unit that this simulator never installed on the host has nothing to stop.
+    [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
+    systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
+    if systemctl is-active --quiet "$unit"; then
+      log "ERROR: $unit is still running"
+      failed=1
+    fi
+  done
   if [[ -x "$ROOT/bin/vm" ]]; then
     for manifest in "$DANTE_HARDWARE"/nico-local/dsx-site-roles/stack-*.yaml; do
       [[ -f $manifest ]] || continue
       # A host on a blank disk has no OS to answer the shutdown request; force the stop after the graceful timeout.
       as_operator "$ROOT/bin/vm" stack down -f "$manifest" ||
         as_operator "$ROOT/bin/vm" stack down --force -f "$manifest" ||
-        log "could not stop the stack in $manifest"
+        log "could not stop the stack in $manifest; checking its guests"
     done
   fi
-  as_operator systemctl --user stop vm-daemon.service 2>/dev/null || true
-  # A failed stop can leave a guest running without its daemon. Stop any QEMU of this simulator that is left.
-  if pkill -u "$OPERATOR" -f '/usr/local/lib/vm/qemu/.*/qemu-system-' 2>/dev/null; then
-    log "stopped QEMU processes that the VM daemon did not stop"
-    sleep 5
-    pkill -KILL -u "$OPERATOR" -f '/usr/local/lib/vm/qemu/.*/qemu-system-' 2>/dev/null || true
+  # A failed stop can leave a guest of this simulator running. Stop those processes, and only those.
+  if [[ -n $(operator_qemu_pids site) ]]; then
+    log "stopping this simulator's QEMU processes that the VM daemon did not stop"
+    stop_site_qemus TERM 30 || stop_site_qemus KILL 10 || true
   fi
-  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete"
-  if [[ ${DSX_SITE_PURGE:-false} == true ]]; then
+  if [[ -n $(operator_qemu_pids site) ]]; then
+    log "ERROR: QEMU processes of this simulator are still running: $(operator_qemu_pids site | tr '\n' ' ')"
+    failed=1
+  fi
+  # The operator's VM daemon is shared with any other VM workload of that user. It is stopped only to purge, because
+  # it holds the state directory open, and only when it serves no other guest.
+  if [[ $failed == 0 && $purge == true ]] && as_operator systemctl --user is-active --quiet vm-daemon.service; then
+    if [[ -n $(operator_qemu_pids other) ]]; then
+      log "ERROR: the VM daemon of $OPERATOR runs other guests, so it cannot be stopped to purge $ROOT"
+      failed=1
+    elif ! as_operator systemctl --user stop vm-daemon.service; then
+      log "ERROR: could not stop the VM daemon of $OPERATOR"
+      failed=1
+    fi
+  fi
+  [[ $failed == 0 ]] || fail "teardown did not finish; the stage markers and $ROOT are kept, repeat destroy after fixing the cause"
+  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
+  if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
     log "removed $WORK_DIR/$TYPE_NAME"
   fi

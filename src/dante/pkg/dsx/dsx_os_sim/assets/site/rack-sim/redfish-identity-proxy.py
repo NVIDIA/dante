@@ -12,17 +12,22 @@ It also adds the current DateTime to Manager resources that lack one (the Vera R
 NICo checks BMC time before ingesting a device. Remove each part once InfraSim serves it.
 
 Usage: redfish-identity-proxy.py LISTEN_PORT IFACES_FILE IP_DIR CERT KEY"""
-import datetime, hashlib, http.client, json, http.server, re, socket, socketserver, ssl, struct, sys
+import datetime, hashlib, http.client, json, http.server, re, socket, socketserver, ssl, sys
 ifaces = ipdir = None
 SERIAL = re.compile(rb"STRATUMSIM-(?:CHS|SYS)-[A-Z0-9-]+")
 short = lambda m: b"SIM-" + hashlib.sha256(m.group(0)).hexdigest()[:16].upper().encode()
 
 def routes():
     r = {}
-    for line in open(ifaces):
+    with open(ifaces) as f:
+        lines = f.readlines()
+    for line in lines:
         name, _mac, _label, *ports = line.split()
-        try: ip = open(f"{ipdir}/{name}.ip").read().strip()
-        except OSError: continue
+        try:
+            with open(f"{ipdir}/{name}.ip") as f:
+                ip = f.read().strip()
+        except OSError:
+            continue  # the interface has no address yet
         for p in ports:
             if p.startswith("443:"): r[ip] = int(p.split(":")[1])
     return r

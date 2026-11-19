@@ -16,6 +16,14 @@ The `health` stage runs these checks:
 - The site health check (`dsx-site-health-check.sh`).
 - The new hardware contracts (`check-dsx-new-hardware-contracts.sh`).
 - The host SSH authentication (`check-dsx-host-ssh-auth.sh`).
+- The data hall rack, when the `rack` stage ran on the host: the
+  `dsx-site-rack` service is running and the rack inventory is complete.
+- The DS9 racks, when the `ds9` stage ran on the host: the `dsx-site-ds9`
+  service is running, and the device manifest and the device interfaces are
+  complete.
+
+The log names each of the two rack stages that did not run on the host. The
+task does not validate a stage that did not run.
 
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
 host. A scheduler can run the task again at any time.
@@ -26,7 +34,7 @@ host. A scheduler can run the task again at any time.
 |---|---|---|---|---|
 | `skip` | boolean | `false` | No | Skip the dsx-site acceptance checks |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
-| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests |
+| `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
 | `registry` | string | `""` | No | OCI repository prefix for dsx-site artifacts, for example `registry.example.com/team/dsx-site`. Empty builds every artifact on the host |
 | `registry_user` | string | `""` | No | Registry user name. Environment alias `DSX_SITE_REGISTRY_USER` |

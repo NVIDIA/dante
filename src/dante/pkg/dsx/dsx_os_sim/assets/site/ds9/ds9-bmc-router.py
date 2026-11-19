@@ -66,7 +66,7 @@ def fix(data):
                 doc["DateTimeLocalOffset"] = "+00:00"
                 data = json.dumps(doc).encode()
         except ValueError:
-            pass
+            pass  # not JSON after all: forward the body unchanged
     if b"FW_BMC_0" in data:
         # OpenBMC (bmcweb) describes the BMC firmware item as "BMC image"; InfraSim leaves Description empty, and
         # NICo Flow reads a tray's firmware version only from an item with that description (or ID BMC/FW_BMC_0).
@@ -86,7 +86,7 @@ def fix(data):
             describe(doc)
             data = json.dumps(doc).encode()
         except ValueError:
-            pass
+            pass  # not JSON after all: forward the body unchanged
     return data
 
 

@@ -14,7 +14,8 @@ import json, sys, yaml
 
 fixture, out_ds, out_mf = sys.argv[1:4]
 rack_id = sys.argv[4] if len(sys.argv) > 4 else "dsx-rack-01"
-src = yaml.safe_load(open(fixture))
+with open(fixture) as f:
+    src = yaml.safe_load(f)
 rack = "lab-vera-rubin-rack-01"
 keep_types = {"vera-rubin-power-shelf-110kw", "vera-rubin-nvl-switch-tray", "vera-rubin-rack-busbar-5000a"}
 eq = [e for e in src["equipment"]
@@ -54,6 +55,8 @@ out.update(name="dsx-site-stratum rack",
            description="One Vera Rubin NVL72 rack of power shelves and NVLink switch trays for the dsx-site data hall",
            metadata=dict(src["metadata"], datacenter_id="dsx-site-stratum", datacenter_name="dsx-site-stratum rack"),
            equipment=eq)
-yaml.safe_dump(out, open(out_ds, "w"), sort_keys=False)
-json.dump({"rack_id": rack_id, "rack_label": rack, "devices": devices}, open(out_mf, "w"), indent=1)
+with open(out_ds, "w") as f:
+    yaml.safe_dump(out, f, sort_keys=False)
+with open(out_mf, "w") as f:
+    json.dump({"rack_id": rack_id, "rack_label": rack, "devices": devices}, f, indent=1)
 print(f"{len(devices)} devices, {sum(len(d['interfaces']) for d in devices)} interfaces")

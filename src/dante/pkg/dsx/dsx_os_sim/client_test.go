@@ -196,3 +196,41 @@ func TestHostContainerBaseImageIsPinned(t *testing.T) {
 		}
 	}
 }
+
+// The operator is honored on a host, and rejected in the host container, whose image has only the user ubuntu.
+func TestSiteValidateOperator(t *testing.T) {
+	enabled := true
+	container := types.Site{Operator: "sim"}
+	container.HostContainer.Enabled = &enabled
+	defaultContainer := types.Site{}
+	defaultContainer.HostContainer.Enabled = &enabled
+	for name, test := range map[string]struct {
+		site  types.Site
+		valid bool
+	}{
+		"default":                 {types.Site{}, true},
+		"other user on a host":    {types.Site{Operator: "sim"}, true},
+		"root":                    {types.Site{Operator: "root"}, false},
+		"not a user name":         {types.Site{Operator: "sim; reboot"}, false},
+		"other user, container":   {container, false},
+		"default user, container": {defaultContainer, true},
+	} {
+		if err := test.site.Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
+		}
+	}
+	if _, err := NewClient(nil, container).Stage(); err == nil || !strings.Contains(err.Error(), "host container") {
+		t.Errorf("Stage() = %v, want the host container operator error", err)
+	}
+}
+
+// The endpoint inventory belongs to the configured operator, not to a fixed user.
+func TestAccessPublisherHonorsOperator(t *testing.T) {
+	content, err := assets.ReadFile("assets/site/publish-dsx-site-access.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "ubuntu") || !strings.Contains(string(content), `chown "$operator:$operator_group"`) {
+		t.Error("publish-dsx-site-access.sh does not assign the endpoint inventory to the configured operator")
+	}
+}
