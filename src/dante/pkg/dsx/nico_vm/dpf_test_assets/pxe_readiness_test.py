@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -15,6 +16,78 @@ import unittest
 
 sys.dont_write_bytecode = True
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+
+
+class StockBFBPXEInitTest(unittest.TestCase):
+    def run_init(self, architecture="aarch64", missing=None, corrupt=None):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        inputs = root / "inputs"
+        outputs = root / "outputs"
+        producer = (ASSETS / "reference/library/nico/lab/build-pxe-artifacts.sh").read_text()
+        # Use the producer's actual ARM64 output names; the retired DPU QCOW
+        # installer must not be invented by the fixture to satisfy the consumer.
+        arm_outputs = set(re.findall(r'"\$context_dir/aarch64/([^"$]+)"', producer))
+        self.assertEqual(arm_outputs, {"qcow-imager.efi", "ipxe.efi", "scout.efi", "scout.squashfs"})
+        files = {"aarch64/" + name: "boot artifact" for name in arm_outputs}
+        files.update({"x86_64/" + name: "boot artifact"
+                      for name in ("ipxe.efi", "scout.efi", "scout.squashfs")})
+        for kind, digest, disk in [("dpu-image", "a" * 64, "disk.bfb"),
+                                   ("host-image", "b" * 64, "disk.qcow2")]:
+            files.update({kind + "/top-hash": "sha256:" + digest,
+                          kind + "/layer-sha256": "c" * 64,
+                          kind + "/layers/" + digest + "/" + disk: "image payload"})
+        if missing:
+            del files[missing]
+        if corrupt:
+            files[corrupt[0]] = corrupt[1]
+        for name, content in files.items():
+            path = inputs / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        patch = json.loads((ASSETS / "reference/library/nico/lab/k8s/pxe-dpf-patch.json").read_text())
+        command = patch["spec"]["template"]["spec"]["initContainers"][0]["command"]
+        locations = {"forge-boot-artifacts": outputs / "http", "tftp": outputs / "tftp"}
+        locations.update({name: inputs / name for name in ("aarch64", "x86_64", "dpu-image", "host-image")})
+        # Redirect literal container mount roots only, leaving variable-relative
+        # destinations such as $artifact_root/aarch64 intact.
+        script = re.sub(r'(?<![\w$}])/(forge-boot-artifacts|tftp|aarch64|x86_64|dpu-image|host-image)(?=[/\s;"\']|$)',
+                        lambda match: str(locations[match[1]]), command[-1])
+        result = subprocess.run([*command[:-1], script], capture_output=True, text=True, timeout=5,
+                                env={**os.environ, "NICO_LOCAL_HOST_ARCH": architecture})
+        return result, outputs
+
+    def test_stock_bfb_layout_initializes_without_a_dpu_qcow_installer(self):
+        for architecture in ("aarch64", "x86_64"):
+            with self.subTest(architecture=architecture):
+                result, outputs = self.run_init(architecture)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ("qcow-imager.efi", "ipxe.efi", "scout.efi", "scout.squashfs"):
+                    self.assertTrue((outputs / "http/blobs/internal/aarch64" / name).is_file())
+                    self.assertTrue((outputs / "tftp/aarch64" / name).is_file())
+                self.assertFalse(list(outputs.rglob("dpu-qcow-imager.efi")))
+
+    def test_missing_required_boot_or_install_payload_still_fails(self):
+        for missing in ("aarch64/qcow-imager.efi", "aarch64/scout.efi", "x86_64/ipxe.efi",
+                        "x86_64/scout.efi", "x86_64/scout.squashfs",
+                        "dpu-image/layers/" + "a" * 64 + "/disk.bfb",
+                        "host-image/layers/" + "b" * 64 + "/disk.qcow2"):
+            with self.subTest(missing=missing):
+                result, _ = self.run_init("x86_64", missing=missing)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_invalid_digest_metadata_still_fails(self):
+        for kind in ("host-image", "dpu-image"):
+            for name in ("top-hash", "layer-sha256"):
+                for invalid in ("", "a" * 63, "g" * 64):
+                    with self.subTest(kind=kind, name=name, invalid=invalid):
+                        result, _ = self.run_init(corrupt=(kind + "/" + name, invalid))
+                        self.assertNotEqual(result.returncode, 0)
+
+    def test_unsupported_architecture_still_fails(self):
+        result, _ = self.run_init("unsupported")
+        self.assertNotEqual(result.returncode, 0)
 
 MOCK = r'''#!/usr/bin/env python3
 import json,os,pathlib,sys

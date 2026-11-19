@@ -12,6 +12,20 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Stock-BFB PXE init artifact contract (2026-11-19)
+
+DANTE-local change to the embedded reference's
+`library/nico/lab/k8s/pxe-dpf-patch.json`. The stock-BFB path no longer builds
+`dpu-qcow-imager.efi`, so PXE initialization no longer requires that retired
+custom DPU installer in its HTTP or TFTP directory. Host imaging, Scout,
+x86 boot artifacts, stock BFB payload, and digest-metadata checks remain.
+
+The regression executes the actual init command against the current producer's
+ARM64 output names and checks that missing required payloads or malformed
+metadata still fail. The reference manifest records the modified patch and
+snapshot SHA-256 `c4324d8d7a1d4872c3ea9103376c2a926868aae57e106cd80f1ead1fa1f73c64`.
+Upstream source revisions are unchanged; no new vmctl revision is claimed.
+
 ## RShim boot input during a pending DPU reset (2026-11-13)
 
 DANTE-local change to `devices/rshim/model/board.go`,
