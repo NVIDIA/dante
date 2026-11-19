@@ -144,6 +144,7 @@ type ConfigPaths struct {
 type ConfigureRequest struct {
 	SourcePath      string
 	ConfigDirectory string
+	FlowValuesPath  string
 	RequireAll      bool
 }
 
@@ -151,27 +152,6 @@ type ConfigureRequest struct {
 type ConfigureResult struct {
 	SourcePath string      `yaml:"source_path"`
 	Paths      ConfigPaths `yaml:"paths"`
-}
-
-// MachineATronRequest describes one idempotent simulated-host deployment.
-type MachineATronRequest struct {
-	SourcePath           string
-	Instances            int
-	ImageRegistry        string
-	ImageTag             string
-	Namespace            string
-	RegistryPullUsername string
-	RegistryPullSecret   string
-}
-
-// MachineATronResult records the requested machine-a-tron fleet.
-type MachineATronResult struct {
-	SourcePath    string
-	Instances     int
-	ImageRegistry string
-	ImageTag      string
-	Release       string
-	Namespace     string
 }
 
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
@@ -321,20 +301,6 @@ type DestroyReleaseRequest struct {
 	DeleteNamespace    bool
 	WaitTimeoutSeconds int
 	Confirm            bool
-}
-
-// DestroyMachineATronRequest runs the upstream simulation-only cleanup contract.
-type DestroyMachineATronRequest struct {
-	SourcePath                 string
-	Namespace                  string
-	ForceCleanupWithoutRelease bool
-	DeleteNamespace            bool
-	WaitTimeoutSeconds         int
-	KeepDatabase               bool
-	KeepNicoCoreConfig         bool
-	KeepVaultCredential        bool
-	KeepDPFCustomResources     bool
-	Confirm                    bool
 }
 
 // DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.

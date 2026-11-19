@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite and machine-a-tron install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results. Its lifecycle HTTP client also authenticates through Keycloak, exercises live NICo APIs, and records secret-free validation evidence.
+The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results. Its lifecycle HTTP client also authenticates through Keycloak, exercises live NICo APIs, and records secret-free validation evidence.
 
 Task code does not invoke `helm`, `kubectl`, or NICo shell entrypoints directly. Standard execution uses DANTE's existing Helm, Kubernetes, and command clients; dry-run execution records actions without changing the cluster.
 
@@ -80,7 +80,7 @@ and requires an existing `HOST_INBAND` network for its configured DHCP relay.
 It sends a DHCP discovery packet through the site's DHCP service, uses
 anonymous TLS for `DiscoverMachine(create_machine=false)`, and keeps the returned
 machine-scoped scout certificate in memory for subsequent scout calls. It does
-not borrow a DHCP or Machine-a-Tron service identity, change RBAC, create network
+not borrow a DHCP service identity, change RBAC, create network
 segments, or claim physical boot, TPM attestation, or media-erasure verification.
 Unsupported scout actions fail explicitly. `GetForgeMachineSnapshot` and
 `GetForgeNetworkSegments` expose read-only lifecycle/network evidence; all these
@@ -185,7 +185,7 @@ The corresponding tasks accept `helper_pod`:
 | `helper_pod.image` | Empty | Uses the task's existing helper image; accepts an explicit tagged or digest-pinned mirror reference. |
 | `helper_pod.pull_secret_name` | Empty | Uses an existing image pull secret in the helper Pod's namespace. Empty retains Kubernetes service-account/default credential behavior. |
 
-The PostgreSQL checks use `postgres:16-alpine`. Their tasks are
+The PostgreSQL checks use their task-defined client image defaults. Their tasks are
 `apply-cnpg-resources` (helper namespace `launchlayer-dh`) and
 `apply-csc-resources` (`cnpg-shared`). Set the same selection on
 `deploy-launch-layer-dh`, `deploy-launch-layer-csc`, and

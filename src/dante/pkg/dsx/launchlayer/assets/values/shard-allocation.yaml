@@ -13,14 +13,6 @@ shardAllocation:
     # retired), and this image carries the allocator, /app/migrate and the
     # migrations. Older layouts pinned the tag and overrode the command.
     repository: fcypcg1knhby/vmaas-dev/mono-shard-allocation
-  # Note kept for a possible future rebuild: a lab-patched allocator once
-  # relaxed internal/allocator/storage.go's selectHostExclusiveNodes guard
-  # (`total_cpu_cores > 0 OR total_memory_gbytes > 0 OR total_gpus > 0`)
-  # behind an allocation.allow-zero-resource-nodes option, because
-  # Machine-A-Tron's simulated machines report zero hardware specs. The
-  # stock allocator rejects such nodes. Rebuild by cross-compiling the
-  # patched binary (GOOS=linux GOARCH=arm64, the real Dockerfile's ldflags)
-  # onto this image if MAT-driven host allocation needs it.
   additionalVolumes:
     - name: tenant-kubeconfig
       secret:
@@ -140,16 +132,6 @@ shardAllocation:
         capacity-request-subject: com.nvidia.launchlayer.compute.capacity.request
         instance-event-subject: com.nvidia.launchlayer.compute.instance.event.>
     allocation:
-      # DROPPED along with the lab-patched image above (see image.tag
-      # comment): this lab's whole node fleet reports zero CPU/memory/GPU
-      # specs (Machine-A-Tron doesn't simulate hardware inventory), so the
-      # real upstream guard against placeholder/empty nodes will exclude
-      # every real node again with the stock v1.1.33 allocator now in use
-      # -- it doesn't implement this config option at all (unrecognized
-      # field, effectively a no-op either way). Left commented, not
-      # deleted, as the config-side half of what to restore if the
-      # patched image gets rebuilt.
-      # allow-zero-resource-nodes: true
       # Real DH's own value; vpc-shard isn't deployed yet (deferred).
       # Confirmed non-blocking by adversarial review reading the real Go
       # source (internal/allocator/vpcprefix/client.go): the client
@@ -180,7 +162,7 @@ shardAllocation:
             - gpu
           full-host: true
         # Lab-specific addition, not in real ytl-dev1-dh1's config -- this
-        # lab's actual NICo fleet (Machine-A-Tron simulated) reports
+        # lab's modeled NICo fleet reports
         # node_type "GB200-Compute-Tray" for all 288 nodes, which matches
         # neither l40s's nor dgx200's real node-types. Rather than alter
         # either of those (kept verbatim from real prod), added this as a
@@ -203,21 +185,6 @@ shardAllocation:
           # assignment/requirement entirely for this instance type -- see
           # internal/allocator/reservation.go's requiresVPCPrefixes.
           zero-dpu: true
-        # Machine-A-Tron's own Controller-Mode simulated fleet (separate
-        # from the static 288-row seed population above, and from the
-        # real qemu fleet in RUNBOOK-real-bmc-fleet-discovery.md) --
-        # reports node_type "PowerEdge-R750" via real Redfish discovery
-        # (crates/bmc-mock's Dell PowerEdge R750 profile). Not zero-DPU:
-        # this fleet simulates 2 real DPUs per host
-        # (dpuPerHostCount: 2), so full VPC-prefix assignment applies,
-        # unlike gb200-tray above.
-        mat-dell-r750:
-          compute-form: baremetal-host
-          kind: nico
-          host-os-profile: ubuntu:26.04
-          node-types:
-            - PowerEdge-R750
-          full-host: true
         # Scout-discovered KVM lab hosts: deploy-nico-vms blank hosts that
         # completed a real NICo PXE/scout discovery cycle report node_type
         # KVM-Virtual-Machine. Mirrors the SP15-validated spark-arm

@@ -336,7 +336,7 @@ config = yaml.safe_load((run / "dante-deploy-nico-microk8s.yaml").read_text())
 bootstrap = copy.deepcopy(config)
 deploy = bootstrap["tasks"]["deploy-nico"]
 deploy["vm_lifecycle"] = False
-for group in ("dpf_lifecycle", "machine_a_tron_lifecycle", "simulator_site_lifecycle"):
+for group in ("dpf_lifecycle", "simulator_site_lifecycle"):
     deploy[group] = {"enabled": False}
 keep = {"checkout-nico-source", "deploy-nico-registry",
         "deploy-nico-microk8s", "export-nico-kubeconfig"}

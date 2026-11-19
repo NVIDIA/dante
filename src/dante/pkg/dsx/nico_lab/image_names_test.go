@@ -13,7 +13,7 @@ import (
 
 func TestRequiredImagePlatformsMatchSourceTargets(t *testing.T) {
 	for _, target := range []string{"images", "images-arm64", "images-all"} {
-		req := BuildImagesRequest{Target: target, Architecture: "arm64", IncludeMachineATron: true, DPFEnabled: true}
+		req := BuildImagesRequest{Target: target, Architecture: "arm64", DPFEnabled: true}
 		images, err := ImageInventory(req)
 		if err != nil {
 			t.Fatal(err)
@@ -30,22 +30,19 @@ func TestRequiredImagePlatformsMatchSourceTargets(t *testing.T) {
 			if got := requiredImagePlatforms(req, image); !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s/%s requires %v, got %v", target, image.Key, want, got)
 			}
-			if image.Key == "machine-a-tron" && image.Platform != "linux/arm64" {
-				t.Fatalf("native machine-a-tron was treated as multiarch: %+v", image)
-			}
 		}
 	}
 }
 
 func TestImageInventoryUsesSourceRepositoryNames(t *testing.T) {
 	for _, dpf := range []bool{false, true} {
-		req := BuildImagesRequest{Target: "images-all", DPFEnabled: dpf, SourceRevision: strings.Repeat("a", 40), IncludeMachineATron: true, Architecture: "arm64", Registry: "localhost:5000/build", Tag: "source", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+		req := BuildImagesRequest{Target: "images-all", DPFEnabled: dpf, SourceRevision: strings.Repeat("a", 40), Architecture: "arm64", Registry: "localhost:5000/build", Tag: "source", ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
 		inventory, err := ImageInventory(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]string{
-			"nico": "nico", "nico-rest-api": "nico-rest-api", "nico-mcp": "nico-mcp", "machine-a-tron": "machine-a-tron",
+			"nico": "nico", "nico-rest-api": "nico-rest-api", "nico-mcp": "nico-mcp",
 			"machine-validation": "machine-validation", "machine-validation-runner": "machine-validation-runner",
 			"boot-artifacts-x86_64": "boot-artifacts-x86_64", "nico-pxe-builder": "carbide-pxe-builder",
 			"nico-buildcontainer-amd64": "nico-buildcontainer", "nico-buildcontainer-arm64": "nico-buildcontainer",

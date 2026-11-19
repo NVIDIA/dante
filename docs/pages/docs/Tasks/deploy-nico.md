@@ -239,11 +239,13 @@ The key travels through Docker's standard input and is not part of image
 references or publication reports. This also applies to the simulator, VM and
 DPF image stages; custom registry hosts use their own Docker credentials.
 
-Runs the upstream image targets and builds `crates/machine-a-tron/Dockerfile`
-for the simulator image. Command output streams into the report and the
-Visualizer. Before the build, DANTE configures the dedicated BuildKit builder
+Runs the upstream NICo image targets. Command output streams into the report
+and the Visualizer. Before the build, DANTE configures the dedicated BuildKit builder
 with the host's non-loopback DNS resolvers and runs a DNS preflight; a failing
 preflight stops the stage before the long build.
+
+Machine-a-Tron support has been removed from DANTE. Its image-build, installation,
+cleanup, and lab-compatibility options are no longer available.
 
 - `target: images` builds native service images for the detected host
   architecture (`uname -m`, normalized to `amd64` or `arm64`).
@@ -271,7 +273,7 @@ unchanged. The build requires a matching source checkout with no tracked changes
 the preceding checkout result, or a full commit already supplied as `tag`.
 
 The result records the source path, registry, tag, target, detected
-architecture, published images (including `machine-a-tron` unless disabled),
+architecture, published service and validation images,
 and, with DPF, `dpf_enabled` and the `dpf_charts` references. The NICo release
 stages use its registry and tag as the lowest-precedence default for
 `global.image.repository` and `global.image.tag`; an explicit `values_path`
@@ -289,7 +291,6 @@ and `prepare-nico-dpf` use the DPF artifacts by default.
 | `packaging_builder_name` | string | unset | Optional existing Buildx builder for machine-validation runner/config and boot-artifact packaging only. Empty uses `builder_name`; `default` keeps these large payloads on the build host's local Docker daemon. |
 | `bfb_kernel_version` | string | unset | Explicit NVIDIA 64K kernel ABI, such as `6.8.0-1064-nvidia-64k`, for the physical BFB ARM Scout and loader profiles. Requires `target: images-all` and `dpf.enabled: false`; empty preserves upstream kernel selection. |
 | `registry_insecure` | boolean | `true` | Configure the dedicated builder to push to the registry over insecure HTTP |
-| `include_machine_a_tron` | boolean | `true` | Build and publish the machine-a-tron simulator image for the detected target architecture |
 | `dpf` | object | — | DPF configuration; enabled by default |
 | `dpf.enabled` | boolean | `true` | Build and publish ARM64 DPF lab service images and OCI Helm charts |
 | `dpf.chart_version` | string | `0.1.0` | SemVer version assigned to the four published DPF service charts |
@@ -453,13 +454,11 @@ first host as the gateway and reserves the first five addresses; IPv6,
 undersized, and overlapping ranges are rejected. These ranges are for
 functional lab validation, not production network planning.
 
-By default the generated Core site TOML sets `allow_insecure_discovery = true`
-so machine-a-tron's shared source IP can be discovered. This weakens discovery
-identity validation and is only for test environments. With `dpf.enabled`, the
-stage activates Core's DPF configuration, keeps `allow_insecure_discovery =
-false`, and uses the `build-nico-images` DPF artifacts unless the `dpf.*`
-overrides are set (supply all four overrides when using prebuilt artifacts).
-Set `dpf.bfb_url` to select a published BlueField-3 boot image.
+The generated Core site TOML keeps `allow_insecure_discovery = false` so normal
+source-IP discovery validation remains enabled. With `dpf.enabled`, the stage
+activates Core's DPF configuration and uses the `build-nico-images` DPF artifacts
+unless the `dpf.*` overrides are set (supply all four overrides when using
+prebuilt artifacts). Set `dpf.bfb_url` to select a published BlueField-3 boot image.
 
 Set `rms.api_url` to connect Core to RMS deployed by the standalone
 [`deploy-rms`](deploy-rms.md) task; HTTP
@@ -503,11 +502,17 @@ Validates the (generated) checkout and publishes normalized values-file paths
 for the prerequisites, Core, REST, Flow, site-agent, and MetalLB. Later stages
 use these paths and the source path when their own fields are empty.
 
+For public NICo revisions with standalone Flow, set `flow_values_path` to
+`helm/nico-flow/values.yaml` and `deploy-nico-flow.chart_path` to the absolute
+`helm/nico-flow` directory in the same prepared checkout. The full DSX profile
+sets both explicitly and retains `require_all: true`.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo configuration discovery |
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
 | `config_directory` | string | — | Optional directory containing site-specific NICo values; defaults to helm-prereqs/values under source_path |
+| `flow_values_path` | string | `helm/charts/nico-flow/values.yaml` | Flow values file, absolute or relative to `source_path`; select `helm/nico-flow/values.yaml` for the standalone chart layout. |
 | `require_all` | boolean | `true` | Require values files for prerequisites, Core, REST, Flow, site-agent, and MetalLB |
 
 ### DPF and Prerequisite Stages

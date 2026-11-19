@@ -86,19 +86,27 @@ func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
 		configDir = filepath.Join(root, configDir)
 	}
 
+	// Allow the selected source revision's Flow layout without relaxing file checks.
+	flowValues := strings.TrimSpace(req.FlowValuesPath)
+	if flowValues == "" {
+		flowValues = filepath.Join(filepath.FromSlash(FlowChartPath), "values.yaml")
+	}
+	if !filepath.IsAbs(flowValues) {
+		flowValues = filepath.Join(root, flowValues)
+	}
 	result = ConfigureResult{
 		SourcePath: root,
 		Paths: ConfigPaths{
 			Prerequisites: filepath.Join(filepath.Dir(configDir), "values.yaml"),
 			Core:          filepath.Join(configDir, "nico-core.yaml"),
 			REST:          filepath.Join(configDir, "nico-rest.yaml"),
-			Flow:          filepath.Join(root, filepath.FromSlash(FlowChartPath), "values.yaml"),
+			Flow:          flowValues,
 			SiteAgent:     filepath.Join(configDir, "nico-site-agent.yaml"),
 			MetalLB:       filepath.Join(configDir, "metallb-config.yaml"),
 		},
 	}
 
-	if _, err := os.Stat(result.Paths.Flow); err != nil {
+	if _, err := os.Stat(result.Paths.Flow); strings.TrimSpace(req.FlowValuesPath) == "" && err != nil {
 		legacy := filepath.Join(root, filepath.FromSlash(LegacyFlowChartPath), "values.yaml")
 		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
 			result.Paths.Flow = legacy

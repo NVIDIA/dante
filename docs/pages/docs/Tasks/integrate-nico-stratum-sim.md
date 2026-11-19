@@ -526,7 +526,7 @@ NICo's DHCP threading as described above. No simulator source patch, host
 firewall rule, or database write is involved.
 
 The task must run after `deploy-nico-stratum-sim` and the NICo control plane.
-The separate workflow contains no Machine-a-Tron tasks. It uses internal NICo and SSH
+The separate workflow uses internal NICo and SSH
 clients, short-lived Vault-issued mTLS credentials, and emits no BMC password.
 Before enabling discovery it reconciles the three site-wide Vault credentials
 that NICo validates as preconditions: the BMC rotation target and the host and
@@ -581,7 +581,7 @@ uses a reproducible, explicitly simulated, self-signed EK certificate for the
 lab discovery contract; it does not register a trusted TPM CA or claim hardware
 attestation. Physical boot, storage erasure, and workload execution are not
 performed. Unsupported measurement, validation, or firmware actions fail
-explicitly instead of reporting success. VM lifecycle and Machine-a-Tron are
+explicitly instead of reporting success. VM lifecycle is
 not required by this mode.
 
 | Parameter | Type | Default | Required | Description |

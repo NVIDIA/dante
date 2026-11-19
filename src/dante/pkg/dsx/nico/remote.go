@@ -71,27 +71,38 @@ func (c Client) configureRemote(req ConfigureRequest) (ConfigureResult, error) {
 	} else if !path.IsAbs(configDir) {
 		configDir = path.Join(root, configDir)
 	}
+	// Resolve the explicit Flow layout on the remote filesystem, as the local client does.
+	flowValues := strings.TrimSpace(req.FlowValuesPath)
+	if flowValues == "" {
+		flowValues = path.Join(FlowChartPath, "values.yaml")
+	}
+	if !path.IsAbs(flowValues) {
+		flowValues = path.Join(root, flowValues)
+	}
 	result := ConfigureResult{
 		SourcePath: root,
 		Paths: ConfigPaths{
 			Prerequisites: path.Join(path.Dir(configDir), "values.yaml"),
 			Core:          path.Join(configDir, "nico-core.yaml"),
 			REST:          path.Join(configDir, "nico-rest.yaml"),
-			Flow:          path.Join(root, FlowChartPath, "values.yaml"),
+			Flow:          flowValues,
 			SiteAgent:     path.Join(configDir, "nico-site-agent.yaml"),
 			MetalLB:       path.Join(configDir, "metallb-config.yaml"),
 		},
 	}
-	// NICo moved the Flow chart from helm/charts/nico-flow to helm/nico-flow.
-	// Use the current location, or the earlier one for an older checkout.
-	legacyFlow := path.Join(root, LegacyFlowChartPath, "values.yaml")
-	probe := fmt.Sprintf("if [ ! -f %s ] && [ -f %s ]; then echo DANTE_NICO_FLOW_LAYOUT=legacy; fi\n",
-		shellQuote(result.Paths.Flow), shellQuote(legacyFlow))
-	if output, err := c.remoteScriptCapture(probe, nil); err != nil {
-		return ConfigureResult{}, fmt.Errorf("locate NICo Flow chart in remote checkout: %w", err)
-	} else if strings.Contains(output, "DANTE_NICO_FLOW_LAYOUT=legacy") {
-		result.Paths.Flow = legacyFlow
+	if strings.TrimSpace(req.FlowValuesPath) == "" {
+		// NICo moved the Flow chart from helm/charts/nico-flow to helm/nico-flow.
+		// Use the current location, or the earlier one for an older checkout.
+		legacyFlow := path.Join(root, LegacyFlowChartPath, "values.yaml")
+		probe := fmt.Sprintf("if [ ! -f %s ] && [ -f %s ]; then echo DANTE_NICO_FLOW_LAYOUT=legacy; fi\n",
+			shellQuote(result.Paths.Flow), shellQuote(legacyFlow))
+		if output, err := c.remoteScriptCapture(probe, nil); err != nil {
+			return ConfigureResult{}, fmt.Errorf("locate NICo Flow chart in remote checkout: %w", err)
+		} else if strings.Contains(output, "DANTE_NICO_FLOW_LAYOUT=legacy") {
+			result.Paths.Flow = legacyFlow
+		}
 	}
+
 	required := []string{path.Join(root, "helm", "Chart.yaml")}
 	if req.RequireAll {
 		required = append(required, result.Paths.Prerequisites, result.Paths.Core, result.Paths.REST, result.Paths.Flow, result.Paths.SiteAgent, result.Paths.MetalLB)

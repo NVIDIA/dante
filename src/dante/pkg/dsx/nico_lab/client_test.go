@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -316,110 +317,6 @@ func TestNicoCoreDatacenterASNCompatibilityRejectsUnexpectedParent(t *testing.T)
 	assert.Assert(t, strings.Contains(string(output), "unexpected TOML parent [firmware_global]"))
 }
 
-func TestNicoCoreInsecureDiscoveryCompatibilityAddsRootAssignmentIdempotently(t *testing.T) {
-	root := t.TempDir()
-	coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
-	assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
-	assert.NilError(t, os.WriteFile(coreValues, []byte(`nico-api:
-  siteConfig:
-    nicoApiSiteConfig: |
-      sitename = "nico-local-lab"
-      deny_prefixes = []
-
-      # Site explorer
-      [site_explorer]
-      run_interval = "30s"
-`), 0o644))
-
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
-		nicoCoreInsecureDiscoveryCompatibilityPython
-	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.NilError(t, err, string(output))
-	firstContent, err := os.ReadFile(coreValues)
-	assert.NilError(t, err)
-	first := string(firstContent)
-	assert.Equal(t, strings.Count(first, "allow_insecure_discovery = true"), 1)
-	assert.Assert(t,
-		strings.Index(first, "allow_insecure_discovery = true") < strings.Index(first, "[site_explorer]"))
-	assert.Assert(t, strings.Contains(first,
-		"# Shared-IP machine-a-tron compatibility; test environments only.\n"+
-			"      allow_insecure_discovery = true\n"))
-
-	output, err = exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.NilError(t, err, string(output))
-	secondContent, err := os.ReadFile(coreValues)
-	assert.NilError(t, err)
-	assert.Equal(t, string(secondContent), first)
-}
-
-func TestNicoCoreInsecureDiscoveryCompatibilityRejectsUnsafeOrUnexpectedAssignments(t *testing.T) {
-	tests := []struct {
-		name        string
-		siteConfig  string
-		errorString string
-	}{
-		{
-			name: "explicit root false",
-			siteConfig: `      allow_insecure_discovery = false
-
-      [site_explorer]
-`,
-			errorString: "root allow_insecure_discovery = false conflicts",
-		},
-		{
-			name: "nested true",
-			siteConfig: `      [site_explorer]
-      allow_insecure_discovery = true
-`,
-			errorString: "must be at TOML root, found under [site_explorer]",
-		},
-		{
-			name: "duplicate root true",
-			siteConfig: `      allow_insecure_discovery = true
-      allow_insecure_discovery = true
-
-      [site_explorer]
-`,
-			errorString: "expected at most one NICo Core allow_insecure_discovery assignment",
-		},
-		{
-			name: "non-boolean value",
-			siteConfig: `      allow_insecure_discovery = "true"
-
-      [site_explorer]
-`,
-			errorString: "root allow_insecure_discovery has unexpected value",
-		},
-		{
-			name: "malformed occurrence",
-			siteConfig: `      allow_insecure_discovery true
-
-      [site_explorer]
-`,
-			errorString: "unexpected NICo Core allow_insecure_discovery occurrence",
-		},
-	}
-
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
-		nicoCoreInsecureDiscoveryCompatibilityPython
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
-			assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
-			original := "nico-api:\n  siteConfig:\n    nicoApiSiteConfig: |\n" + test.siteConfig
-			assert.NilError(t, os.WriteFile(coreValues, []byte(original), 0o644))
-
-			output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-			assert.Assert(t, err != nil)
-			assert.Assert(t, strings.Contains(string(output), test.errorString), string(output))
-			content, readErr := os.ReadFile(coreValues)
-			assert.NilError(t, readErr)
-			assert.Equal(t, string(content), original)
-		})
-	}
-}
-
 func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
 	root := t.TempDir()
 	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
@@ -555,6 +452,65 @@ for relative, replacements in absolute_dns_replacements.items():
 	}
 }
 
+func TestLabDNSRewritesSupportStandaloneFlow(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		missing   string
+		flowMoved bool
+		wantError string
+	}{
+		{name: "DPF VM profile prepares service values"},
+		{name: "public Flow chart retains DNS rewrites", flowMoved: true},
+		{name: "missing both Flow chart locations is rejected", missing: "helm/charts/nico-flow/values.yaml", wantError: "helm/nico-flow/values.yaml"},
+		{name: "other required source files remain guarded", missing: "helm-prereqs/values/nico-site-agent.yaml", wantError: "nico-site-agent.yaml"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			script, err := BuildPrepareLabConfigScript(LabConfigRequest{}, "/source", "/lab", "test")
+			assert.NilError(t, err)
+			start := strings.Index(script, "absolute_dns_replacements = {")
+			assert.Assert(t, start >= 0)
+			end := strings.Index(script[start:], "    path.write_text(content)\n")
+			assert.Assert(t, end >= 0)
+			rewrites := script[start : start+end+len("    path.write_text(content)\n")]
+			loop := strings.Index(rewrites, "for relative, replacements in absolute_dns_replacements.items():")
+			assert.Assert(t, loop >= 0)
+			// Public NICo retains chart values but has retired the installer.
+			python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + rewrites[:loop] + `
+for relative, replacements in absolute_dns_replacements.items():
+    if relative == sys.argv[2]:
+        continue
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('\n'.join(replacements))
+if sys.argv[3] == 'true':
+    # Match the public revision's chart relocation, with no legacy chart left.
+    old = root / 'helm/charts/nico-flow/values.yaml'
+    new = root / 'helm/nico-flow/values.yaml'
+    new.parent.mkdir(parents=True, exist_ok=True)
+    old.rename(new)
+` + rewrites[loop:]
+			root := t.TempDir()
+			output, err := exec.Command("python3", "-c", python, root, scenario.missing, strconv.FormatBool(scenario.flowMoved)).CombinedOutput()
+			if scenario.wantError != "" {
+				assert.Assert(t, err != nil)
+				assert.Assert(t, strings.Contains(string(output), scenario.wantError), string(output))
+				return
+			}
+			assert.NilError(t, err, string(output))
+			values, err := os.ReadFile(filepath.Join(root, "helm-prereqs/values/nico-site-agent.yaml"))
+			assert.NilError(t, err)
+			assert.Assert(t, strings.Contains(string(values), "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"))
+			flowPath := "helm/charts/nico-flow/values.yaml"
+			if scenario.flowMoved {
+				flowPath = "helm/nico-flow/values.yaml"
+			}
+			flow, err := os.ReadFile(filepath.Join(root, flowPath))
+			assert.NilError(t, err)
+			assert.Assert(t, strings.Contains(string(flow), "url: nico-api.nico-system.svc.cluster.local.:1079"))
+		})
+	}
+}
+
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
 	assert.ErrorContains(t, err, "images, images-all, or images-arm64")
@@ -614,64 +570,16 @@ func TestBuildImagesDryRunUsesDetectedRemoteArchitecture(t *testing.T) {
 	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
 
 	result, err := NewClient().BuildImages(BuildImagesRequest{
-		SourcePath:          "/srv/nico/infra-controller",
-		Registry:            "spark:5000/nico",
-		Tag:                 "test",
-		Target:              "images",
-		BuilderName:         "dante-nico-test",
-		IncludeMachineATron: false,
+		SourcePath:  "/srv/nico/infra-controller",
+		Registry:    "spark:5000/nico",
+		Tag:         "test",
+		Target:      "images",
+		BuilderName: "dante-nico-test",
 	})
 	assert.NilError(t, err)
 	assert.Equal(t, result.SourcePath, "/srv/nico/infra-controller")
 	assert.Equal(t, result.Architecture, "remote")
 	assert.Assert(t, !slices.Contains(result.Images, "machine-a-tron"))
-}
-
-func TestBuildImagesDryRunIncludesMachineATron(t *testing.T) {
-	originalMode := dante_exec.DefaultExecMode
-	dante_exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
-
-	result, err := NewClient().BuildImages(BuildImagesRequest{
-		SourcePath: "/srv/nico/infra-controller", Registry: "spark:5000/nico", Tag: "test",
-		Target: "images", BuilderName: "dante-nico-test", IncludeMachineATron: true,
-	})
-	assert.NilError(t, err)
-	assert.Assert(t, slices.Contains(result.Images, "machine-a-tron"))
-	assert.DeepEqual(t, machineATronBuildArgs("dante-nico-test", "crates/machine-a-tron/Dockerfile", "spark:5000/nico/machine-a-tron:test", "arm64"), []string{
-		"docker", "buildx", "build", "--builder", "dante-nico-test", "--platform", "linux/arm64",
-		"--file", "crates/machine-a-tron/Dockerfile", "--push", "--tag", "spark:5000/nico/machine-a-tron:test", ".",
-	})
-}
-
-func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testing.T) {
-	req := BuildImagesRequest{
-		Registry: "spark:5000/nico", Tag: "test", Target: "images",
-		RegistryInsecure: true, IncludeMachineATron: true,
-	}
-	script := renderBuildImagesScript(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", 7200, "arm64",
-		buildImagesMakeArgs(req, "arm64"))
-	commands := renderBuildImagesCommands(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", "arm64",
-		buildImagesMakeArgs(req, "arm64"))
-	command := exec.Command("bash", "-n")
-	command.Stdin = strings.NewReader(commands)
-	output, err := command.CombinedOutput()
-	assert.NilError(t, err, string(output))
-	assert.Assert(t, strings.HasPrefix(script, "timeout 7200s bash -c "))
-	assert.Assert(t, strings.Contains(commands, "/srv/nico/infra-controller/crates/machine-a-tron/Dockerfile"))
-	assert.Assert(t, strings.Contains(commands, "/run/systemd/resolve/resolv.conf"))
-	assert.Assert(t, strings.Contains(commands, "[dns]"))
-	assert.Assert(t, strings.Contains(commands, "BuildKit cannot resolve deb.debian.org after 5 attempts"))
-	assert.Assert(t, strings.Contains(commands, "Docker Hub rate limited BuildKit after 5 attempts"))
-	assert.Assert(t, strings.Contains(commands, `retry_delay=$((30 << (dns_attempt - 1)))`))
-	assert.Assert(t, strings.Contains(commands, `docker buildx build --builder "${builder_name}" --progress plain --network default -`))
-	makeIndex := strings.Index(commands, "make ")
-	dnsPreflightIndex := strings.Index(commands, "dns_preflight_dockerfile=")
-	machineATronIndex := strings.Index(commands, "linux/arm64")
-	assert.Assert(t, makeIndex >= 0)
-	assert.Assert(t, dnsPreflightIndex >= 0)
-	assert.Assert(t, dnsPreflightIndex < makeIndex)
-	assert.Assert(t, machineATronIndex > makeIndex)
 }
 
 func TestBuildkitPreflightBacksOffExponentiallyForDockerHubRateLimit(t *testing.T) {
@@ -707,15 +615,6 @@ printf '%s\n' "$1" >>"${DANTE_DELAYS}"
 	delayLog, err := os.ReadFile(delays)
 	assert.NilError(t, err)
 	assert.Equal(t, string(delayLog), "30\n60\n")
-}
-
-func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {
-	req := BuildImagesRequest{
-		Registry: "spark:5000/nico", Tag: "test", Target: "images", IncludeMachineATron: false,
-	}
-	script := renderBuildImagesScript(req, "/srv/nico", "dante-nico-test", "spark:5000", 7200, "amd64",
-		buildImagesMakeArgs(req, "amd64"))
-	assert.Assert(t, !strings.Contains(script, "machine-a-tron"))
 }
 
 func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {

@@ -25,7 +25,7 @@ usable so it can produce its own timing, logs, and report.
 | [`validate-nico-build-host`](./validate_nico_build_host) | Check Linux, architecture, checkout contents, tools, and free disk |
 | [`deploy-nico-registry`](./deploy_nico_registry) | Create or start a persistent lab OCI registry |
 | [`validate-nico-registry`](./validate_nico_registry) | Probe the registry and require selected image manifests |
-| [`build-nico-images`](./build_nico_images) | Run `make images` or `make images-all`, publish images, create the Core alias, and build machine-a-tron by default |
+| [`build-nico-images`](./build_nico_images) | Run `make images` or `make images-all`, publish images, create the Core alias |
 | [`configure-nico-registry-trust`](./configure_nico_registry_trust) | Install the K3s registry configuration on the current node |
 | [`deploy-nico-k3s`](./deploy_nico_k3s) | Install the current host as a K3s server or agent |
 | [`deploy-nico-microk8s`](./deploy_nico_microk8s) | Install or reconcile a single-node MicroK8s cluster on the Spark |
@@ -85,12 +85,6 @@ The supported top-level build has two scopes:
 - `machine-validation`
 - `boot-artifacts-x86_64`
 - `boot-artifacts-aarch64`
-
-Neither upstream target publishes the `machine-a-tron` simulator, so DANTE
-builds it from `crates/machine-a-tron/Dockerfile` by default with the shared
-registry, tag, and Buildx builder. The simulator always targets `linux/amd64`,
-and the image can be used by externally managed simulators. Set
-`build-nico-images.include_machine_a_tron: false` to omit it explicitly.
 
 Use `make images` for initial Kubernetes control-plane deployment. Use
 `make images-all` when validating machine discovery, Preboot Execution

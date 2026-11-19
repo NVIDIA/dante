@@ -32,7 +32,6 @@ type Config struct {
 	InventoryOnly        *bool             `yaml:"inventory_only" default:"false" helptext:"Resolve and report all image references without accessing registries or building"`
 	FailFast             *bool             `yaml:"fail_fast" default:"false" helptext:"Stop after the first failed image group; the batch publisher also stops subsequent profiles"`
 	IncludeDPF           *bool             `yaml:"include_dpf" default:"true" helptext:"Include the NICo DPF service containers and required build artifact"`
-	IncludeMachineATron  *bool             `yaml:"include_machine_a_tron" default:"true" helptext:"Include machine-a-tron"`
 	IncludeDPFPXE        *bool             `yaml:"include_dpf_pxe" default:"false" helptext:"Include generated DPF static and firmware containers; requires explicit source and artifact inputs"`
 	PXEArtifactBaseImage string            `yaml:"pxe_artifact_base_image" helptext:"Pinned base image for generated PXE artifacts"`
 	DPFPXEBaseImage      string            `yaml:"dpf_pxe_base_image" helptext:"Pinned base image for generated modeled-DPF static PXE containers"`

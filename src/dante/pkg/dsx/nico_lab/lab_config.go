@@ -115,7 +115,7 @@ if asn_table is not None:
     core_values.write_text(''.join(core_lines))
 `
 
-const nicoCoreInsecureDiscoveryCompatibilityPython = "discovery_value = 'true'\n" + nicoCoreDiscoveryConfigurationPython
+const nicoCoreSecureDiscoveryConfigurationPython = "discovery_value = 'false'\n" + nicoCoreDiscoveryConfigurationPython
 
 const nicoCoreDPFConfigurationPython = "discovery_value = 'false'\n" + nicoCoreDiscoveryConfigurationPython + `
 # Enable only the upstream DPF marker lines inside the Core site TOML.
@@ -140,11 +140,7 @@ core_lines[site_marker + 1:site_end] = site_lines
 core_values.write_text(''.join(core_lines))
 `
 
-const nicoCoreDiscoveryConfigurationPython = `# In the single-pod machine-a-tron lab, every simulated machine reaches
-# Core from the same Kubernetes pod IP while supplying its own DHCP-selected
-# interface ID. Secure discovery intentionally rejects that topology. Make the
-# sanctioned test-only escape hatch declarative in the generated site config so
-# Core starts with it enabled, before machine-a-tron begins discovery.
+const nicoCoreDiscoveryConfigurationPython = `# Keep source-IP discovery validation enabled in generated lab values.
 core_values = root / 'helm-prereqs/values/nico-core.yaml'
 core_lines = core_values.read_text().splitlines(keepends=True)
 site_markers = [
@@ -207,7 +203,7 @@ if insecure_assignments:
             f'{insecure_value!r} in {core_values}'
         )
     if insecure_value != discovery_value:
-        requirement = 'shared-IP machine-a-tron lab' if discovery_value == 'true' else 'DPF secure discovery'
+        requirement = 'secure discovery'
         raise RuntimeError(
             f'NICo Core root allow_insecure_discovery = {insecure_value} conflicts with the '
             f'{requirement} requirement in {core_values}; refusing '
@@ -234,8 +230,7 @@ else:
     indent_width = len(core_lines[first_table]) - len(core_lines[first_table].lstrip())
     indent = core_lines[first_table][:indent_width]
     newline = '\r\n' if core_lines[first_table].endswith('\r\n') else '\n'
-    discovery_comment = ('Shared-IP machine-a-tron compatibility; test environments only.'
-                         if discovery_value == 'true' else 'DPF uses normal source-IP discovery validation.')
+    discovery_comment = 'Normal source-IP discovery validation.'
     inserted_lines = [
         f'{indent}# {discovery_comment}{newline}',
         f'{indent}allow_insecure_discovery = {discovery_value}{newline}',
@@ -330,7 +325,7 @@ func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 	if err != nil {
 		return "", err
 	}
-	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
+	coreProvisioningConfig := nicoCoreSecureDiscoveryConfigurationPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
 		if req.ChartRegistry.IsEnabled() {
@@ -780,6 +775,9 @@ absolute_dns_compatible_values = {
 }
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
+    # Public NICo moved the Flow chart out of helm/charts; keep its DNS rewrites.
+    if relative == 'helm/charts/nico-flow/values.yaml' and not path.exists():
+        path = root / 'helm/nico-flow/values.yaml'
     content = path.read_text()
     if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
         # The spark-arm64 fork uses the namespace-qualified short name here.

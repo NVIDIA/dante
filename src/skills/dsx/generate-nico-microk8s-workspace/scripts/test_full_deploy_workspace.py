@@ -103,6 +103,12 @@ class FullDeployWorkspaceTests(unittest.TestCase):
                 for key in ("deploy-rms", "deploy-stratum-sim", "build-nico-vm-images", "build-nico-vm-runtime"):
                     self.assertFalse(phase[key]["enabled"])
             nico = config["tasks"]["deploy-nico"]
+            self.assertTrue(nico["vm_lifecycle"])
+            self.assertTrue(nico["dpf_lifecycle"]["enabled"])
+            # Discovery and installation must select the same Flow chart.
+            flow_chart = nico["deploy-nico-flow"]["chart_path"]
+            self.assertTrue(flow_chart.endswith("/helm/nico-flow"))
+            self.assertEqual(nico["configure-nico"]["flow_values_path"], flow_chart + "/values.yaml")
             self.assertEqual(nico["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
             self.assertFalse(nico["build-nico-images"]["dpf"]["enabled"])
             self.assertTrue(nico["validate-nico"]["fail_on_error"])
