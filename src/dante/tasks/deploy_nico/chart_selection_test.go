@@ -117,6 +117,7 @@ func TestReleaseCustomChartPathOptOut(t *testing.T) {
 	}{
 		{path: "/srv/custom/core"},
 		{path: "/srv/prepared-other/helm"},
+		{path: "/srv/prepared/helm/nico-flow", disabledName: "nico-flow"},
 		{path: "/srv/prepared/helm/charts/nico-flow", disabledName: "nico-flow"},
 		{path: "/srv/prepared/helm", wantError: true},
 		{path: "/srv/prepared/helm/custom", wantError: true},

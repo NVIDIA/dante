@@ -10,18 +10,16 @@ These assets support the ARM64 service image and chart builds in
 
 | Asset | Purpose |
 | --- | --- |
-| `services.Dockerfile` | Runtime images for the DPU agent and DHCP server, with ARM64 libudev and service entrypoints. |
-| `configure-agent-chart.py` | Adds the optional `forgeSystem.apiServer` setting to the DPU-agent chart. |
+| `services.Dockerfile` | Runtime image for the DPU agent, with MFT and the service entrypoint. |
 
 Build behavior:
 
 - The package client renders the commands with task configuration and routes
   execution through its existing SSH, timeout, and dry-run boundary.
-- Cross-compiler builds use the dedicated Buildx builder. ARM64 libudev files
-  are exported from that image into the temporary service build context,
-  because a docker-container Buildx builder cannot consume a daemon-local
-  image through an ordinary Dockerfile `FROM` reference.
-- Service containers use the unmodified checksum-pinned MFT package.
+- Cross-compiler builds use the dedicated Buildx builder.
+- The DHCP server and FMDS images are built from NICo's own Dockerfiles under
+  `bluefield/containers`, with the cross-compiled binaries as build context.
+- The DPU agent container uses the unmodified checksum-pinned MFT package.
 - Cargo runs on every invocation to account for source changes, using its
   incremental cache. Outputs use the `target-arm64-local` directory;
   the Cargo cache is isolated under `target/dante-dpf/cargo`.

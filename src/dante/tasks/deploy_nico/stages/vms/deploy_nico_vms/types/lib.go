@@ -13,6 +13,7 @@ type DPFConfig struct {
 	DiscoveryRetrySeconds int   `yaml:"discovery_retry_seconds" default:"0" helptext:"NICo lab controller reboot retry interval; zero preserves the existing setting, otherwise at least 300 seconds"`
 	HostMemoryMiB         int   `yaml:"host_memory_mib" default:"0" helptext:"Managed host RAM in MiB; zero preserves the prepared stack, otherwise at least 4096; DPU memory is unchanged"`
 	ControlPlaneOnly      *bool `yaml:"control_plane_only" default:"false" helptext:"Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning"`
+	WidenMetalLBASN       *bool `yaml:"widen_metallb_asn" default:"false" helptext:"Declare the installed MetalLB BGPPeer ASN fields as int64 before creating the lab peer; needed when Kubernetes 1.35 or later rejects the int32 bounds of MetalLB 0.15 and earlier"`
 }
 
 type Result struct {

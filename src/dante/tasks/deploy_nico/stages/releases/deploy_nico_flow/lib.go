@@ -47,7 +47,7 @@ func (t stage) run(prior *stages.Results) error {
 		}
 	}
 	if values == "" && source != "" {
-		values = filepath.Join(source, "helm", "charts", "nico-flow", "values.yaml")
+		values = filepath.Join(source, filepath.FromSlash(nico.FlowChartPath), "values.yaml")
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
@@ -61,10 +61,8 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
-	chartPath := conf.ChartPath
-	if chartPath == "" {
-		chartPath = filepath.Join(source, "helm", "charts", "nico-flow")
-	}
+	chartPath := defaultChartPath(conf.ChartPath, source, prior)
+	conf.Config.ChartPath = chartPath
 	manage := conf.Manage == nil || *conf.Manage
 	if manage && (conf.PrepareDependencies == nil || *conf.PrepareDependencies) {
 		if err := client.PrepareFlow(nico.FlowPreparationRequest{SourcePath: source, ChartPath: chartPath, ValuesPath: values}); err != nil {
@@ -72,8 +70,8 @@ func (t stage) run(prior *stages.Results) error {
 		}
 	}
 	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
-		Phase: stageName, RelativeChart: "helm/charts/nico-flow",
-		RelativeValues: "helm/charts/nico-flow/values.yaml",
+		Phase: stageName, RelativeChart: nico.FlowChartPath,
+		RelativeValues: nico.FlowChartPath + "/values.yaml",
 		Release:        "flow", Namespace: "flow",
 		Values: imageDefaults,
 	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
@@ -84,4 +82,19 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	prior.DeployNicoFlow = &result
 	return nil
+}
+
+// defaultChartPath returns the configured chart path, or the Flow chart in the
+// NICo checkout. configure-nico records where it found the chart's own values
+// file, which also covers a checkout that still has the earlier chart layout.
+// A custom values file does not move the chart, and a different source
+// checkout uses its own chart.
+func defaultChartPath(configured, source string, prior *stages.Results) string {
+	if configured != "" {
+		return configured
+	}
+	if prior != nil && prior.ConfigureNico != nil && prior.ConfigureNico.Flow != "" && filepath.Clean(source) == filepath.Clean(prior.ConfigureNico.SourcePath) {
+		return filepath.Dir(prior.ConfigureNico.Flow)
+	}
+	return filepath.Join(source, filepath.FromSlash(nico.FlowChartPath))
 }

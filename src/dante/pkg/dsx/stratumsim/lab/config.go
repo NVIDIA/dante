@@ -29,7 +29,6 @@ func Apply(req nico_lab.LabConfigRequest, conf Config) (nico_lab.LabConfigReques
 	if !host && !proxy {
 		return req, nil
 	}
-	req.SkipMachineATronCompatibility = true
 	req.AdditionalPatches = append(req.AdditionalPatches,
 		stratumSIMBMCProxyCompatibility(proxy), stratumSIMHostLifecycleCompatibility(host),
 		stratumSIMHealthCheckCompatibility(host), stratumSIMARM64PrerequisitesCompatibility(true))

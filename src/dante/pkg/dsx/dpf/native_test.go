@@ -17,6 +17,7 @@ func TestNativeRecipesRetainSourceAndRejectMissingSelectors(t *testing.T) {
 	destination := filepath.Join(root, "recipes")
 	fixtures := map[string]string{
 		"carbide-fmds":         "FROM pinned/runtime\nCOPY target/aarch64-unknown-linux-gnu/release/carbide-fmds /usr/bin/\n",
+		"forge-dhcp-server":    "FROM --platform=linux/arm64 pinned/runtime\nCOPY target/aarch64-unknown-linux-gnu/release/forge-dhcp-server /bin/\n",
 		"otelcol-contrib":      "RUN GOARCH=arm64 go build\nCOPY --from=builder /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1\n",
 		"transceiver-exporter": "FROM --platform=linux/arm64 runtime\nRUN curl https://example.invalid/release-linux-arm64.tar.gz\n",
 	}
@@ -69,7 +70,7 @@ func TestNativeRecipesRetainSourceAndRejectMissingSelectors(t *testing.T) {
 func TestNativeDPFBuildSelectsActualAMD64Binaries(t *testing.T) {
 	req := BuildRequest{RuntimeArchitecture: "amd64", Registry: "registry/nico", Tag: "source", BuilderName: "builder", DPFBuildVersion: "v0.0.0-dante"}
 	script := BuildCommands(req, "amd64")
-	for _, required := range []string{"--target=x86_64-unknown-linux-gnu", "target-amd64-local", "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig", "/lib/x86_64-linux-gnu/libudev.so.1", "--platform 'linux/amd64'"} {
+	for _, required := range []string{"--target=x86_64-unknown-linux-gnu", "target-amd64-local", "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig", "/containers/forge-dhcp-server/Dockerfile", "--platform 'linux/amd64'"} {
 		if !strings.Contains(script, required) {
 			t.Errorf("missing native build input %s", required)
 		}

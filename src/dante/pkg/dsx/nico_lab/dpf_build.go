@@ -9,7 +9,6 @@ import "github.com/nvidia/dante/src/dante/pkg/dsx/dpf"
 var dpfServiceImages = dpf.ServiceImages
 var dpfServiceCharts = dpf.ServiceCharts
 var dpfServicesDockerfile = dpf.ServicesDockerfile
-var dpfAgentChartAdapter = dpf.AgentChartAdapter
 var dpfBuildxRetryScript = dpf.BuildxRetryScript
 
 func dpfBuildRequest(req BuildImagesRequest) dpf.BuildRequest {

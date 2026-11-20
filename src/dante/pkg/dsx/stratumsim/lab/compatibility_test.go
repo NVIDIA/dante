@@ -56,30 +56,6 @@ func TestStratumSIMProxyDoesNotChangeLegacyLab(t *testing.T) {
 	assert.Equal(t, stratumSIMBMCProxyCompatibility(false), "")
 }
 
-func TestStratumSIMSkipsMachineATronCompatibility(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		req  nico_lab.LabConfigRequest
-		want bool
-	}{
-		{"legacy", nico_lab.LabConfigRequest{}, true},
-		{"proxy", applyLabConfig(t, Config{StratumSIMBMCProxy: boolPointer(true)}), false},
-		{"lifecycle", applyLabConfig(t, Config{StratumSIMHostLifecycle: boolPointer(true)}), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			script, err := nico_lab.BuildPrepareLabConfigScript(tc.req, "/source", "/lab", "test-site")
-			assert.NilError(t, err)
-			for _, compatibility := range []string{
-				"machine_a_tron_chart_values =",
-				"serial_console_source =",
-				"machine_a_tron_bmc_hosts =",
-			} {
-				assert.Equal(t, strings.Contains(script, compatibility), tc.want)
-			}
-		})
-	}
-}
-
 func TestStratumSIMARM64PostgresOperatorCompatibility(t *testing.T) {
 	assert.Equal(t, stratumSIMARM64PrerequisitesCompatibility(false), "")
 	legacy, err := nico_lab.BuildPrepareLabConfigScript(nico_lab.LabConfigRequest{}, "/source", "/lab", "test-site")
