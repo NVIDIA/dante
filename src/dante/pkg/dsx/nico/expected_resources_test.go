@@ -655,3 +655,24 @@ func operationText(operations []LifecycleOperationResult) string {
 	}
 	return string(encoded)
 }
+
+func TestExpectedResourceChangesIgnoresKeysAddedToDesiredObjects(t *testing.T) {
+	desired := map[string]any{
+		"name":                 "host-1",
+		"hostLifecycleProfile": map[string]any{"disableLockdown": true},
+	}
+	// NICo returns every profile setting, including ones the caller did not set.
+	resource := map[string]any{
+		"name":                 "host-1",
+		"hostLifecycleProfile": map[string]any{"disableLockdown": true, "retainHbnConfigOnBoot": nil},
+	}
+	assert.Equal(t, len(expectedResourceChanges(resource, desired)), 0)
+
+	resource["hostLifecycleProfile"] = map[string]any{"disableLockdown": false, "retainHbnConfigOnBoot": nil}
+	assert.DeepEqual(t, expectedResourceChanges(resource, desired), map[string]any{
+		"hostLifecycleProfile": map[string]any{"disableLockdown": true},
+	})
+
+	resource["hostLifecycleProfile"] = nil
+	assert.Equal(t, len(expectedResourceChanges(resource, desired)), 1)
+}

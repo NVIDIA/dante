@@ -77,8 +77,8 @@ if [ "$publish_pxe" = true ]; then
           rm -f -- "$temporary"
         }
         trap cleanup EXIT HUP INT TERM
-        install -d -m 0755 "$(dirname -- "$destination")"
         umask 022
+        mkdir -p "$(dirname -- "$destination")"
         cat >"$temporary"
         test -s "$temporary"
         mv -f -- "$temporary" "$destination"

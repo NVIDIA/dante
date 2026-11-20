@@ -14,8 +14,7 @@ import (
 	"gotest.tools/v3/assert"
 )
 
-// Keep the upstream configuration switches in this small chart fixture so
-// Helm exercises endpoint, signing, mount, argument, and rollout behavior.
+// A small stand-in for the upstream DPU-agent chart, packaged unmodified.
 var dpfAgentChartFixture = map[string]string{
 	"Chart.yaml":  "apiVersion: v2\nname: nico-dpu-agent\nversion: 0.1.0\n",
 	"values.yaml": "fmds:\n  sign_proxy_url: ''\nsupplementalNetworkConfig: {}\n",
@@ -86,23 +85,6 @@ func writeDPFAgentChartFixture(t *testing.T, chart string) {
 	}
 }
 
-func TestDPFAgentChartCoreEndpoint(t *testing.T) {
-	for _, tool := range []string{"helm", "python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is required for chart rendering tests")
-		}
-	}
-	directory := t.TempDir()
-	chart := filepath.Join(directory, "chart")
-	writeDPFAgentChartFixture(t, chart)
-	adapter := filepath.Join(directory, "configure-agent-chart.py")
-	assert.NilError(t, os.WriteFile(adapter, []byte(dpfAgentChartAdapter), 0o644))
-	command := exec.Command("python3", "test_assets/dpf_chart_test.py", adapter, chart)
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	output, err := command.CombinedOutput()
-	assert.NilError(t, err, string(output))
-}
-
 func TestDPFBuildVersions(t *testing.T) {
 	for _, version := range []string{"1", "1.2", "v1.2.3", "01.2.3", "1.2.3;bad", "1.2.3\n"} {
 		req := BuildImagesRequest{DPFEnabled: true, DPFChartVersion: version}
@@ -141,19 +123,19 @@ func TestDPFBuildCommands(t *testing.T) {
 		{name: "disabled"},
 		{name: "missing-input", enabled: true, missing: "Cargo.lock"},
 		{name: "missing-fmds-recipe", enabled: true, missing: "bluefield/containers/carbide-fmds/Dockerfile"},
+		{name: "missing-dhcp-recipe", enabled: true, missing: "bluefield/containers/forge-dhcp-server/Dockerfile"},
 		{name: "missing-native-pxe-builder", enabled: true, target: "images-all", missing: "dev/docker/Dockerfile.pxe-build-container"},
 		{name: "missing-pxe-submodule", enabled: true, target: "images-all", missing: "pxe/ipxe/upstream/src/Makefile"},
 		{name: "compiler-failure", enabled: true, failTool: "compiler"},
 		{name: "strip-failure", enabled: true, failTool: "strip"},
 		{name: "version-mismatch", enabled: true, failTool: "version"},
-		{name: "library-export-failure", enabled: true, failTool: "libraries"},
 		{name: "push-failure", enabled: true, failTool: "push"},
 		{name: "registry-eof-recovers", enabled: true, failTool: "registry-eof"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			root, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir()
 			logPath := filepath.Join(t.TempDir(), "commands")
-			for _, file := range []string{"Makefile", "Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64", "dev/docker/Dockerfile.pxe-build-container", "pxe/mkosi/bin/mkosi", "pxe/ipxe/upstream/src/Makefile", "bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile"} {
+			for _, file := range []string{"Makefile", "Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64", "dev/docker/Dockerfile.pxe-build-container", "pxe/mkosi/bin/mkosi", "pxe/ipxe/upstream/src/Makefile", "bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/forge-dhcp-server/Dockerfile", "bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile"} {
 				if file == scenario.missing {
 					continue
 				}
@@ -169,6 +151,7 @@ func TestDPFBuildCommands(t *testing.T) {
 			if scenario.native {
 				for name, text := range map[string]string{
 					"carbide-fmds":         "FROM runtime\nCOPY target/aarch64-unknown-linux-gnu/release/carbide-fmds /usr/bin/\n",
+					"forge-dhcp-server":    "FROM --platform=linux/arm64 runtime\nCOPY target/aarch64-unknown-linux-gnu/release/forge-dhcp-server /bin/\n",
 					"otelcol-contrib":      "RUN GOARCH=arm64 go build\nCOPY /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1\n",
 					"transceiver-exporter": "FROM --platform=linux/arm64 runtime\nRUN curl release-linux-arm64.tar.gz\n",
 				} {
@@ -207,23 +190,18 @@ if [[ $tool == docker && ${1:-} == run ]]; then
       done
       ;;
     *' aarch64-linux-gnu-strip '*) [[ $DPF_TEST_FAIL != strip ]] || exit 44;;
-    *' /dpf-libs/'*)
-      [[ $DPF_TEST_FAIL != libraries ]] || exit 45
-      for arg in "$@"; do
-        if [[ $arg == *:/dpf-libs ]]; then
-          touch "${arg%:/dpf-libs}/libudev.so.1" "${arg%:/dpf-libs}/libudev.so.1.7.5"
-        fi
-      done
-      ;;
   esac
 fi
 if [[ $tool == docker && " $* " == *' --target '* ]]; then
   context=${!#}
-  test -f "$context/cross-libs/libudev.so.1"
-  test -f "$context/cross-libs/libudev.so.1.7.5"
-  for binary in forge-dpu-agent forge-dhcp-server; do
-    test -x "$context/target-arm64-local/aarch64-unknown-linux-gnu/release/$binary"
-  done
+  test -x "$context/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dpu-agent"
+fi
+if [[ $tool == docker && " $* " == *' --file '*'/bluefield/containers/forge-dhcp-server/Dockerfile '* ]]; then
+  context=${!#}
+  binary=$context/target/aarch64-unknown-linux-gnu/release/forge-dhcp-server
+  test -x "$binary"
+  cmp "$binary" "$DPF_TEST_ROOT/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dhcp-server"
+  [[ " $* " != *' --target '* ]]
 fi
 if [[ $tool == docker && " $* " == *' --file '*'/bluefield/containers/carbide-fmds/Dockerfile '* ]]; then
   context=${!#}
@@ -264,7 +242,7 @@ fi
 `
 
 			if scenario.native {
-				fake = strings.NewReplacer("target-arm64-local", "target-amd64-local", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "aarch64-linux-gnu-strip", "strip", "/bluefield/containers/carbide-fmds/Dockerfile", "/containers/carbide-fmds/Dockerfile").Replace(fake)
+				fake = strings.NewReplacer("target-arm64-local", "target-amd64-local", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "aarch64-linux-gnu-strip", "strip", "/bluefield/containers/carbide-fmds/Dockerfile", "/containers/carbide-fmds/Dockerfile", "/bluefield/containers/forge-dhcp-server/Dockerfile", "/containers/forge-dhcp-server/Dockerfile").Replace(fake)
 			}
 			for _, tool := range []string{"docker", "make", "helm", "sleep"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte(fake), 0o755))
@@ -307,7 +285,7 @@ fi
 				assert.Equal(t, strings.Count(text, "--file "+filepath.Join(root, "bluefield/containers/carbide-fmds/Dockerfile")), 2)
 				assert.Equal(t, strings.Count(text, " cargo build "), 1, "must retain compiled binaries")
 				assert.Equal(t, strings.Count(text, "--target dpu-agent"), 1, "must not repeat earlier image builds")
-				assert.Equal(t, strings.Count(text, "--target dhcp-server"), 1)
+				assert.Equal(t, strings.Count(text, "--file "+filepath.Join(root, "bluefield/containers/forge-dhcp-server/Dockerfile")), 1)
 				assert.Equal(t, strings.Count(text, "make "), 1)
 				assert.Equal(t, strings.Count(text, "sleep 5\n"), 1)
 			}
@@ -325,7 +303,7 @@ fi
 				assert.Assert(t, !strings.Contains(text, "helm ") && !strings.Contains(text, "dpf-cross"))
 				return
 			}
-			if scenario.failTool == "compiler" || scenario.failTool == "strip" || scenario.failTool == "version" || scenario.failTool == "libraries" {
+			if scenario.failTool == "compiler" || scenario.failTool == "strip" || scenario.failTool == "version" {
 				assert.Assert(t, !strings.Contains(text, "helm push") && !strings.Contains(text, "--target dpu-agent"))
 				return
 			}
@@ -349,6 +327,7 @@ fi
 			assert.Assert(t, strings.Contains(text, "aarch64-linux-gnu-strip"))
 			assert.Assert(t, strings.Contains(text, "--file "+filepath.Join(root, "bluefield/containers/carbide-fmds/Dockerfile")), "FMDS must use NICo's own runtime image")
 			assert.Assert(t, !strings.Contains(text, "--target fmds"))
+			assert.Assert(t, !strings.Contains(text, "--target dhcp-server"), "the DHCP server must use NICo's own runtime image")
 			assert.Equal(t, strings.Contains(text, "helm push --plain-http"), scenario.insecure)
 			wantPushes := 4
 			if scenario.failTool == "push" {

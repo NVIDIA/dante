@@ -77,10 +77,20 @@ func (c Client) configureRemote(req ConfigureRequest) (ConfigureResult, error) {
 			Prerequisites: path.Join(path.Dir(configDir), "values.yaml"),
 			Core:          path.Join(configDir, "nico-core.yaml"),
 			REST:          path.Join(configDir, "nico-rest.yaml"),
-			Flow:          path.Join(root, "helm", "charts", "nico-flow", "values.yaml"),
+			Flow:          path.Join(root, FlowChartPath, "values.yaml"),
 			SiteAgent:     path.Join(configDir, "nico-site-agent.yaml"),
 			MetalLB:       path.Join(configDir, "metallb-config.yaml"),
 		},
+	}
+	// NICo moved the Flow chart from helm/charts/nico-flow to helm/nico-flow.
+	// Use the current location, or the earlier one for an older checkout.
+	legacyFlow := path.Join(root, LegacyFlowChartPath, "values.yaml")
+	probe := fmt.Sprintf("if [ ! -f %s ] && [ -f %s ]; then echo DANTE_NICO_FLOW_LAYOUT=legacy; fi\n",
+		shellQuote(result.Paths.Flow), shellQuote(legacyFlow))
+	if output, err := c.remoteScriptCapture(probe, nil); err != nil {
+		return ConfigureResult{}, fmt.Errorf("locate NICo Flow chart in remote checkout: %w", err)
+	} else if strings.Contains(output, "DANTE_NICO_FLOW_LAYOUT=legacy") {
+		result.Paths.Flow = legacyFlow
 	}
 	required := []string{path.Join(root, "helm", "Chart.yaml")}
 	if req.RequireAll {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	release "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 )
@@ -23,7 +24,7 @@ func releaseChartSelections(conf types.Config) []releaseChartSelection {
 	return []releaseChartSelection{
 		{"deploy-nico-core", "nico", "helm", conf.DeployNicoCore.Config},
 		{"deploy-nico-rest", "nico-rest", "helm/rest/nico-rest", conf.DeployNicoRest.Config},
-		{"deploy-nico-flow", "nico-flow", "helm/charts/nico-flow", conf.DeployNicoFlow.Config},
+		{"deploy-nico-flow", "nico-flow", nico.FlowChartPath, conf.DeployNicoFlow.Config},
 		{"deploy-nico-site-agent", "nico-rest-site-agent", "helm/rest/nico-rest-site-agent", conf.DeployNicoSiteAgent.Config},
 	}
 }
@@ -74,7 +75,8 @@ func prepareReleaseChartSelections(conf *types.Config, raw types.Config) error {
 			}
 			matched := ""
 			for _, candidate := range releaseChartSelections(raw) {
-				if relative == filepath.FromSlash(candidate.path) {
+				// A checkout from before NICo moved the Flow chart is the same chart.
+				if relative == filepath.FromSlash(candidate.path) || (candidate.name == "nico-flow" && relative == filepath.FromSlash(nico.LegacyFlowChartPath)) {
 					matched = candidate.name
 					break
 				}
