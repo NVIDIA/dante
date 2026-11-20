@@ -420,67 +420,6 @@ func TestNicoCoreInsecureDiscoveryCompatibilityRejectsUnsafeOrUnexpectedAssignme
 	}
 }
 
-func TestMachineATronMatZeroCompatibilityIsGuardedAndIdempotent(t *testing.T) {
-	root := t.TempDir()
-	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
-	labValues := filepath.Join(root, "helm-prereqs", "values", "machine-a-tron.yaml")
-	installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
-	for _, path := range []string{chartValues, labValues, installer} {
-		assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	}
-	assert.NilError(t, os.WriteFile(chartValues, []byte("pods:\n  mat-0:\n    machines: {}\n"), 0o644))
-	assert.NilError(t, os.WriteFile(labValues, []byte(`# bmc_proxy = "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local:1266"
-machineATron:
-  configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"
-pods:
-  default:
-    machines: {}
-`), 0o644))
-	assert.NilError(t, os.WriteFile(installer, []byte(`RELEASE="nico-machine-a-tron"
-BMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"
-pods:
-  default:
-    machines: {}
-cat > "$MERGED_VALUES" <<EOF
-image:
-  repository: "${MAT_IMAGE_REPO}"
-  tag: "${MAT_IMAGE_TAG}"
-EOF
-kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE" --ignore-not-found
-kubectl rollout status deployment/"$RELEASE" -n "$MAT_NAMESPACE"
-kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT_NAMESPACE"
-kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
-`), 0o700))
-
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
-		machineATronCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
-	for range 2 {
-		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-		assert.NilError(t, err, string(output))
-	}
-
-	valuesContent, err := os.ReadFile(labValues)
-	assert.NilError(t, err)
-	values := string(valuesContent)
-	assert.Assert(t, strings.Contains(values, "pods:\n  mat-0:"))
-	assert.Assert(t, strings.Contains(values,
-		`configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local."`))
-	assert.Assert(t, !strings.Contains(values, "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"))
-
-	installerContent, err := os.ReadFile(installer)
-	assert.NilError(t, err)
-	setup := string(installerContent)
-	assert.Assert(t, strings.Contains(setup, `MAT_RESOURCE="${RELEASE}-mat-0"`))
-	assert.Assert(t, strings.Contains(setup, `BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"`))
-	assert.Assert(t, strings.Contains(setup, `machineATron:
-  configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
-	assert.Assert(t, strings.Contains(setup, `pullPolicy: Always`))
-	assert.Assert(t, strings.Contains(setup, `secret "${MAT_RESOURCE}-tls"`))
-	assert.Assert(t, strings.Contains(setup, `deployment/"${MAT_RESOURCE}"`))
-	assert.Assert(t, strings.Contains(setup, `certificate/"${MAT_RESOURCE}-certificate"`))
-	assert.Assert(t, strings.Contains(setup, `deploy/${MAT_RESOURCE}`))
-}
-
 func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
 	root := t.TempDir()
 	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
@@ -513,142 +452,6 @@ func TestMetalLBReleaseParserCompatibilityAcceptsCurrentSetup(t *testing.T) {
 	assert.NilError(t, err, string(output))
 }
 
-func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
-	root := t.TempDir()
-	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
-	labValues := filepath.Join(root, "helm-prereqs", "values", "machine-a-tron.yaml")
-	installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
-	for _, path := range []string{chartValues, labValues, installer} {
-		assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	}
-	assert.NilError(t, os.WriteFile(chartValues, []byte("pods:\n  mat-0:\n    machines: {}\n"), 0o644))
-	assert.NilError(t, os.WriteFile(labValues, []byte(`machineATron:
-  configureBmcProxyHost: "nico-machine-a-tron-default-bmc-mock.nico-mat.svc.cluster.local"
-pods:
-  default:
-    machines: {}
-`), 0o644))
-	assert.NilError(t, os.WriteFile(installer, []byte(`RELEASE="nico-machine-a-tron"
-BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-default-bmc-mock}"
-pods:
-  default:
-    machines: {}
-cat > "$MERGED_VALUES" <<EOF
-image:
-  repository: "${MAT_IMAGE_REPO}"
-  tag: "${MAT_IMAGE_TAG}"
-EOF
-kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE" --ignore-not-found
-kubectl rollout status deployment/"$RELEASE" -n "$MAT_NAMESPACE"
-kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT_NAMESPACE"
-kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
-`), 0o700))
-
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
-		machineATronCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
-	for range 2 {
-		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-		assert.NilError(t, err, string(output))
-	}
-
-	valuesContent, err := os.ReadFile(labValues)
-	assert.NilError(t, err)
-	assert.Assert(t, strings.Contains(string(valuesContent),
-		`configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local."`))
-	installerContent, err := os.ReadFile(installer)
-	assert.NilError(t, err)
-	setup := string(installerContent)
-	assert.Assert(t, strings.Contains(setup, `MAT_RESOURCE="${RELEASE}-mat-0"`))
-	assert.Assert(t, strings.Contains(setup, `BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"`))
-}
-
-func TestMachineATronNamespaceCompatibilityDoesNotRequireMatZeroChart(t *testing.T) {
-	root := t.TempDir()
-	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
-	installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
-	assert.NilError(t, os.MkdirAll(filepath.Dir(chartValues), 0o755))
-	assert.NilError(t, os.MkdirAll(filepath.Dir(installer), 0o755))
-	assert.NilError(t, os.WriteFile(chartValues, []byte("pods:\n  default:\n    machines: {}\n"), 0o644))
-	assert.NilError(t, os.WriteFile(installer, []byte(`cat > "$MERGED_VALUES" <<EOF
-image:
-  repository: "${MAT_IMAGE_REPO}"
-  tag: "${MAT_IMAGE_TAG}"
-EOF
-`), 0o700))
-
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" + machineATronCompatibilityPython
-	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.NilError(t, err, string(output))
-
-	installerContent, err := os.ReadFile(installer)
-	assert.NilError(t, err)
-	assert.Assert(t, strings.Contains(string(installerContent), `machineATron:
-  configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
-}
-
-func TestMachineATronRedfishSerialConsoleCompatibilityAddsDisabledIPMIIdempotently(t *testing.T) {
-	root := t.TempDir()
-	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
-	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
-	assert.NilError(t, os.WriteFile(serialConsole, []byte(`pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
-    builder()
-        .ssh(&protocol_builder().service_enabled(true).port(port).build())
-        .build()
-}
-`), 0o644))
-
-	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
-		machineATronRedfishSerialConsoleCompatibilityPython
-	for range 2 {
-		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-		assert.NilError(t, err, string(output))
-	}
-
-	content, err := os.ReadFile(serialConsole)
-	assert.NilError(t, err)
-	assert.Equal(t, strings.Count(string(content), ".ipmi(&protocol_builder().service_enabled(false).build())"), 1)
-	assert.Assert(t, strings.Contains(string(content), ".ssh(&protocol_builder().service_enabled(true).port(port).build())"))
-}
-
-func TestMachineATronRedfishSerialConsoleCompatibilityPreservesUpstreamFix(t *testing.T) {
-	root := t.TempDir()
-	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
-	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
-	content := `pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
-    builder()
-        .ssh(&protocol_builder().service_enabled(true).port(port).build())
-        // Legacy libredfish requires both SSH and IPMI whenever SerialConsole is present,
-        // even though Redfish permits unsupported protocols to be omitted.
-        .ipmi(&protocol_builder().service_enabled(false).build())
-        .build()
-}
-`
-	assert.NilError(t, os.WriteFile(serialConsole, []byte(content), 0o644))
-	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
-		machineATronRedfishSerialConsoleCompatibilityPython
-	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.NilError(t, err, string(output))
-	after, err := os.ReadFile(serialConsole)
-	assert.NilError(t, err)
-	assert.Equal(t, string(after), content)
-}
-
-func TestMachineATronRedfishSerialConsoleCompatibilityRejectsUnknownVariant(t *testing.T) {
-	root := t.TempDir()
-	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
-	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
-	assert.NilError(t, os.WriteFile(serialConsole, []byte(`pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
-    unrecognized_builder(port)
-}
-`), 0o644))
-
-	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
-		machineATronRedfishSerialConsoleCompatibilityPython
-	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.Assert(t, err != nil)
-	assert.Assert(t, strings.Contains(string(output), "simulated SSH SerialConsole source was not recognized"), string(output))
-}
-
 func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	req := LabConfigRequest{
 		ReplaceExisting:      true,
@@ -671,18 +474,6 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	for _, expected := range []string{
 		`git -C "${output}" submodule update --init --recursive`,
 		`cluster_domain_value = '  cluster_domain: "cluster.local."'`,
-		`'helm-prereqs/values/machine-a-tron.yaml': {`,
-		`'helm-prereqs/values/machine-a-tron-scale.yaml': {`,
-		`'helm-prereqs/values/machine-a-tron-scale-4500.yaml': {`,
-		`'helm-prereqs/values/machine-a-tron-multipod.yaml': {`,
-		`'helm/charts/nico-machine-a-tron/values.yaml': {`,
-		`'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"'`,
-		`'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'`,
-		`'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'`,
-		`f'configureBmcProxyHost: "{host}."'`,
-		`'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."'`,
-		`.ipmi(&protocol_builder().service_enabled(false).build())`,
-		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
 		`replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)`,
 		`unseal_vault = root / 'helm-prereqs/unseal_vault.sh'`,
@@ -743,8 +534,6 @@ for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     values = list(replacements)
-    if relative == 'helm/charts/nico-flow/values.yaml':
-        values.remove('address: https://vault.vault:8200')
     if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
         values = [value for value in values if not value.startswith('address: "https://vault.vault')]
         values.append('` + prerequisiteVaultAddress + `')
@@ -752,14 +541,6 @@ for relative, replacements in absolute_dns_replacements.items():
 ` + rewriteLoop
 			output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
 			assert.NilError(t, err, string(output))
-
-			flowValues, err := os.ReadFile(filepath.Join(root, "helm/charts/nico-flow/values.yaml"))
-			assert.NilError(t, err)
-			assert.Assert(t, !strings.Contains(string(flowValues), "address: https://vault.vault"))
-			assert.Assert(t, strings.Contains(
-				string(flowValues),
-				"host: nico-pg-cluster.postgres.svc.cluster.local.",
-			))
 
 			prerequisiteValues, err := os.ReadFile(filepath.Join(
 				root,

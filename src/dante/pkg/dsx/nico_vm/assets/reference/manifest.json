@@ -1730,7 +1730,7 @@
     {
       "path": "examples/nico-local-dpf/verify.sh",
       "storage": "examples/nico-local-dpf/verify.sh",
-      "sha256": "e801930cd56765994f6ec2f686fe8eb5b252b1f77985d8db345ae5b68790b37c"
+      "sha256": "b24802d185b2b08b648144a340523d99c47b0dcce2f9885c9d7a9dc512fac308"
     },
     {
       "path": "examples/nico-local-dpf/vm.yaml",
@@ -2305,12 +2305,12 @@
     {
       "path": "library/nico/lab/k8s/pxe-dpf-patch.json",
       "storage": "library/nico/lab/k8s/pxe-dpf-patch.json",
-      "sha256": "4435682c997458542372252c37f92addee6e90d17e374d9cd89b0df51f3816e7"
+      "sha256": "e12c1f208832bdb7964bd2869f7d32f05d9bfb082475c90a852d05466de44793"
     },
     {
       "path": "library/nico/lab/k8s/pxe-patch.json",
       "storage": "library/nico/lab/k8s/pxe-patch.json",
-      "sha256": "673e7e9156ce82732c947c4d87707153d610e21922925cae56ed5124ee9d74c1"
+      "sha256": "d087b86dfdbab5601fff1b81f5ab024a653a653774936800d883f9f6462a7313"
     },
     {
       "path": "library/nico/lab/nico-local-dpf-compatibility.service",
@@ -2335,7 +2335,7 @@
     {
       "path": "library/nico/lab/publish-site-root.sh",
       "storage": "library/nico/lab/publish-site-root.sh",
-      "sha256": "94b47a65f61329a4f047b1eb6b700572084b4f7c5e1a1b4313387b6675fd58d2"
+      "sha256": "f4cc0bf80b24f8dd42dd5dbb8f70b86859d61b5d13dcc68a78a417c0ac3b781b"
     },
     {
       "path": "library/nico/lab/quiesce-deployment.sh",

@@ -1,12 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM debian:bookworm-slim AS runtime
-# The client exports these exact libraries from the cross-compiler
-# image, making them available to DANTE's isolated Buildx builder.
-COPY cross-libs/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1
-COPY cross-libs/libudev.so.1.7.5 /lib/aarch64-linux-gnu/libudev.so.1.7.5
-
 # Install unmodified, checksum-pinned MFT, matching the DPU kernel package.
 FROM ubuntu:24.04 AS mft-runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -20,7 +14,3 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM mft-runtime AS dpu-agent
 COPY target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dpu-agent /opt/carbide/forge-dpu-agent
 ENTRYPOINT ["/opt/carbide/forge-dpu-agent"]
-
-FROM runtime AS dhcp-server
-COPY target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dhcp-server /opt/carbide/forge-dhcp-server
-ENTRYPOINT ["/opt/carbide/forge-dhcp-server"]

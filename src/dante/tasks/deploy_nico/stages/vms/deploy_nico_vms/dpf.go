@@ -48,6 +48,7 @@ func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
 		"DANTE_DPF_CONTROL_PLANE_ONLY":      strconv.FormatBool(t.conf.DPF.ControlPlaneOnly != nil && *t.conf.DPF.ControlPlaneOnly),
 		"DANTE_DPF_DISCOVERY_RETRY_SECONDS": strconv.Itoa(t.conf.DPF.DiscoveryRetrySeconds),
 		"DANTE_DPF_HOST_MEMORY_MIB":         strconv.Itoa(t.conf.DPF.HostMemoryMiB),
+		"DANTE_DPF_WIDEN_METALLB_ASN":       strconv.FormatBool(t.conf.DPF.WidenMetalLBASN != nil && *t.conf.DPF.WidenMetalLBASN),
 	}); err != nil {
 		return fmt.Errorf("deploy NICo DPF VMs: %w", err)
 	}

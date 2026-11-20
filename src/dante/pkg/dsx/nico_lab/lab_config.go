@@ -246,130 +246,6 @@ else:
     core_values.write_text(''.join(core_lines))
 `
 
-const machineATronCompatibilityPython = `# Some NICo revisions renamed the chart's built-in machine-a-tron pod from
-# "default" to "mat-0" without updating either the lab values file or the
-# installer-generated overlay and resource lookups. Helm deep-merges map keys,
-# so that mismatch creates two active pods and the chart rejects override mode
-# as a multipod deployment. Keep the inputs and installer aligned with the
-# names rendered by the chart. Always make the installer's generated values
-# use its runtime namespace when configuring the BMC proxy.
-machine_a_tron_chart_values = root / 'helm/charts/nico-machine-a-tron/values.yaml'
-machine_a_tron_values = root / 'helm-prereqs/values/machine-a-tron.yaml'
-machine_a_tron_installer = root / 'helm-prereqs/setup-machine-a-tron.sh'
-
-def replace_guarded(path, old, new, description):
-    content = path.read_text()
-    count = content.count(old)
-    if count == 1:
-        path.write_text(content.replace(old, new, 1))
-        return
-    if count > 1:
-        raise RuntimeError(f'multiple NICo machine-a-tron {description} values found in {path}')
-    if new not in content:
-        raise RuntimeError(f'NICo machine-a-tron {description} was not recognized in {path}')
-
-chart_content = machine_a_tron_chart_values.read_text()
-if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
-    for path in (machine_a_tron_values, machine_a_tron_installer):
-        content = path.read_text()
-        content, count = re.subn(
-            r'^pods:\n  default:\s*$',
-            'pods:\n  mat-0:',
-            content,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if count == 0 and not re.search(r'^pods:\n  mat-0:\s*$', content, flags=re.MULTILINE):
-            raise RuntimeError(f'NICo machine-a-tron pod map was not recognized in {path}')
-        path.write_text(content)
-
-    old_bmc_fqdns = (
-        'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local',
-        'nico-machine-a-tron-default-bmc-mock.nico-mat.svc.cluster.local',
-    )
-    new_bmc_fqdn = 'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'
-    content = machine_a_tron_values.read_text()
-    new_bmc_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}"'
-    new_bmc_rooted_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}."'
-    if new_bmc_value not in content and new_bmc_rooted_value not in content:
-        recognized = []
-        for host in old_bmc_fqdns:
-            for suffix in ('', '.'):
-                value = f'  configureBmcProxyHost: "{host}{suffix}"'
-                if value in content:
-                    recognized.append((value, suffix))
-        if len(recognized) != 1:
-            raise RuntimeError(
-                f'expected one recognized NICo machine-a-tron configureBmcProxyHost in '
-                f'{machine_a_tron_values}; found {len(recognized)}'
-            )
-        old_value, suffix = recognized[0]
-        replacement = new_bmc_rooted_value if suffix else new_bmc_value
-        content = content.replace(old_value, replacement, 1)
-    for host in old_bmc_fqdns:
-        content = content.replace(host, new_bmc_fqdn)
-    machine_a_tron_values.write_text(content)
-
-    installer_content = machine_a_tron_installer.read_text()
-    release_value = 'RELEASE="nico-machine-a-tron"'
-    mat_resource_value = 'MAT_RESOURCE="${RELEASE}-mat-0"'
-    if mat_resource_value not in installer_content:
-        replace_guarded(
-            machine_a_tron_installer,
-            release_value,
-            release_value + '\n' + mat_resource_value,
-            'MAT_RESOURCE variable',
-        )
-        installer_content = machine_a_tron_installer.read_text()
-
-    desired_bmc_service = 'BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"'
-    if desired_bmc_service not in installer_content:
-        bmc_service_candidates = (
-            'BMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"',
-            'BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-default-bmc-mock}"',
-        )
-        recognized = [value for value in bmc_service_candidates if value in installer_content]
-        if len(recognized) != 1:
-            raise RuntimeError(
-                f'expected one recognized NICo machine-a-tron BMC_MOCK_SVC in '
-                f'{machine_a_tron_installer}; found {len(recognized)}'
-            )
-        installer_content = installer_content.replace(recognized[0], desired_bmc_service, 1)
-        machine_a_tron_installer.write_text(installer_content)
-
-    installer_replacements = (
-        (
-            'kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE"',
-            'kubectl delete secret "${MAT_RESOURCE}-tls" -n "$MAT_NAMESPACE"',
-            'client certificate Secret lookup',
-        ),
-        (
-            'kubectl rollout status deployment/"$RELEASE" -n "$MAT_NAMESPACE"',
-            'kubectl rollout status deployment/"${MAT_RESOURCE}" -n "$MAT_NAMESPACE"',
-            'Deployment rollout lookup',
-        ),
-        (
-            'kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT_NAMESPACE"',
-            'kubectl wait --for=condition=Ready certificate/"${MAT_RESOURCE}-certificate" -n "$MAT_NAMESPACE"',
-            'Certificate readiness lookup',
-        ),
-        (
-            'kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}',
-            'kubectl logs -n ${MAT_NAMESPACE} deploy/${MAT_RESOURCE}',
-            'Deployment diagnostic lookup',
-        ),
-    )
-    for old, new, description in installer_replacements:
-        replace_guarded(machine_a_tron_installer, old, new, description)
-
-replace_guarded(
-    machine_a_tron_installer,
-    '  tag: "${MAT_IMAGE_TAG}"\nEOF',
-    '  tag: "${MAT_IMAGE_TAG}"\n  pullPolicy: Always\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF',
-    'namespace-aware configureBmcProxyHost overlay',
-)
-`
-
 const metalLBReleaseParserCompatibilityPython = `# helmfile.yaml contains both a
 # metallb repository and a metallb release. Scope setup.sh's chart/version
 # lookup to the releases section so it cannot stop at the next repository.
@@ -389,67 +265,6 @@ elif match_count != 0 or setup_content.count(new_release_match) != 2:
     raise RuntimeError(
         f'NICo MetalLB helmfile release parser was not recognized in {setup_script}'
     )
-`
-
-const machineATronAbsoluteDNSPython = `# The compatibility pass may rename the
-# default Machine-a-Tron pod to mat-0, which also changes the BMC mock Service
-# name. Root whichever guarded hostname variant survived that pass.
-machine_a_tron_bmc_hosts = (
-    'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local',
-    'nico-machine-a-tron-default-bmc-mock.nico-mat.svc.cluster.local',
-    'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local',
-)
-machine_a_tron_values = root / 'helm-prereqs/values/machine-a-tron.yaml'
-content = machine_a_tron_values.read_text()
-matched_hosts = [
-    host for host in machine_a_tron_bmc_hosts
-    if f'configureBmcProxyHost: "{host}"' in content
-    or f'configureBmcProxyHost: "{host}."' in content
-]
-if len(matched_hosts) != 1:
-    raise RuntimeError(
-        f'expected one recognized NICo machine-a-tron configureBmcProxyHost in '
-        f'{machine_a_tron_values}; found {len(matched_hosts)}'
-    )
-host = matched_hosts[0]
-content = content.replace(
-    f'configureBmcProxyHost: "{host}"',
-    f'configureBmcProxyHost: "{host}."',
-    1,
-)
-machine_a_tron_values.write_text(content)
-`
-
-const machineATronRedfishSerialConsoleCompatibilityPython = `# nv-redfish 0.15
-# requires both protocol members when a Redfish SerialConsole object is
-# present. Machine-a-Tron's dynamically injected SSH console used to emit only
-# SSH, which makes NICo reject otherwise healthy simulated BMCs before
-# pre-ingestion. Preserve the live SSH port and explicitly report IPMI as
-# disabled for this SSH-only simulator path.
-serial_console_source = root / 'crates/bmc-mock/src/redfish/serial_console.rs'
-if serial_console_source.exists():
-    content = serial_console_source.read_text()
-    old = '''pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
-    builder()
-        .ssh(&protocol_builder().service_enabled(true).port(port).build())
-        .build()
-}'''
-    new = '''pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
-    builder()
-        .ssh(&protocol_builder().service_enabled(true).port(port).build())
-        .ipmi(&protocol_builder().service_enabled(false).build())
-        .build()
-}'''
-    if old in content:
-        serial_console_source.write_text(content.replace(old, new, 1))
-    elif new not in '\n'.join(
-        line for line in content.splitlines()
-        if not line.lstrip().startswith('//')
-    ):
-        raise RuntimeError(
-            f'NICo machine-a-tron simulated SSH SerialConsole source was not '
-            f'recognized in {serial_console_source}'
-        )
 `
 
 func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) {
@@ -521,12 +336,6 @@ func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 		if req.ChartRegistry.IsEnabled() {
 			coreProvisioningConfig += "\n" + nicoDPFOperatorChartHydrationPython
 		}
-	}
-	machineATronCompatibility := machineATronCompatibilityPython + "\n" +
-		machineATronRedfishSerialConsoleCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
-	if req.SkipMachineATronCompatibility {
-		// Its source-layout guards must not block this independent workflow.
-		machineATronCompatibility = ""
 	}
 	hydration := ""
 	if req.ChartRegistry.IsEnabled() {
@@ -936,66 +745,6 @@ preflight.write_text(content)
 preflight.chmod(0o700)
 
 absolute_dns_replacements = {
-    'helm-prereqs/values/machine-a-tron.yaml': {
-        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
-            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
-    },
-    'helm-prereqs/values/machine-a-tron-scale.yaml': {
-        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
-            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
-    },
-    'helm-prereqs/values/machine-a-tron-scale-4500.yaml': {
-        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
-            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
-    },
-    'helm-prereqs/values/machine-a-tron-multipod.yaml': {
-        'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local:1079':
-            'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local.:1079',
-    },
-    'helm/charts/nico-machine-a-tron/values.yaml': {
-        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
-            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
-    },
-    'helm-prereqs/setup-machine-a-tron.sh': {
-        'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local"':
-            'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."',
-    },
-    'helm-prereqs/values/nico-site-agent.yaml': {
-        'address: "nico-rest-site-manager.nico-rest:8100"':
-            'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"',
-        'DB_ADDR: "nico-pg-cluster.postgres.svc.cluster.local"':
-            'DB_ADDR: "nico-pg-cluster.postgres.svc.cluster.local."',
-        'TEMPORAL_HOST: "temporal-frontend.temporal"':
-            'TEMPORAL_HOST: "temporal-frontend-headless.temporal.svc.cluster.local."',
-    },
-    'helm/charts/nico-flow/values.yaml': {
-        'host: nico-pg-cluster.postgres.svc.cluster.local':
-            'host: nico-pg-cluster.postgres.svc.cluster.local.',
-        'url: nico-api.nico-system.svc.cluster.local:1079':
-            'url: nico-api.nico-system.svc.cluster.local.:1079',
-        'host: temporal-frontend-headless.temporal.svc.cluster.local':
-            'host: temporal-frontend-headless.temporal.svc.cluster.local.',
-        'address: https://vault.vault:8200':
-            'address: https://vault.vault.svc.cluster.local.:8200',
-    },
-    'helm/rest/nico-rest/charts/nico-rest-api/values.yaml': {
-        'host: nico-pg-cluster.postgres.svc.cluster.local':
-            'host: nico-pg-cluster.postgres.svc.cluster.local.',
-        'host: temporal-frontend.temporal':
-            'host: temporal-frontend.temporal.svc.cluster.local.',
-        'svcEndpoint: "https://nico-rest-site-manager:8100/v1/site"':
-            'svcEndpoint: "https://nico-rest-site-manager.nico-rest.svc.cluster.local.:8100/v1/site"',
-    },
-    'helm/rest/nico-rest/charts/nico-rest-db/values.yaml': {
-        'host: nico-pg-cluster.postgres.svc.cluster.local':
-            'host: nico-pg-cluster.postgres.svc.cluster.local.',
-    },
-    'helm/rest/nico-rest/charts/nico-rest-workflow/values.yaml': {
-        'host: postgres.postgres':
-            'host: nico-pg-cluster.postgres.svc.cluster.local.',
-        'host: temporal-frontend.temporal':
-            'host: temporal-frontend.temporal.svc.cluster.local.',
-    },
     'rest-api/temporal-helm/temporal/values.yaml': {
         'host: "postgres.postgres.svc.cluster.local"':
             'host: "postgres.postgres.svc.cluster.local."',
@@ -1023,13 +772,6 @@ absolute_dns_replacements = {
             "printf 'https://vault.%%s.svc.cluster.local.:8200'",
     },
 }
-# Flow revisions before infra-controller 856d2e2 configured Vault directly in
-# the chart. Current revisions use the chart-managed data-encryption Secret and
-# no longer contain that value. Keep rewriting the legacy value when present,
-# but do not require an obsolete setting to be reintroduced.
-optional_absolute_dns_replacements = {
-    ('helm/charts/nico-flow/values.yaml', 'address: https://vault.vault:8200'),
-}
 absolute_dns_compatible_values = {
     ('helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl',
      'address: "https://vault.vault:8200"'): (
@@ -1054,8 +796,6 @@ for relative, replacements in absolute_dns_replacements.items():
         matched = next((value for value in compatible_values if value in content), None)
         if matched is not None:
             content = content.replace(matched, new)
-        elif (relative, old) in optional_absolute_dns_replacements:
-            continue
         else:
             raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
     path.write_text(content)
@@ -1071,6 +811,5 @@ cleanup=false
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
 			strings.Join(req.AdditionalPatches, "\n")+"\n"+
-			metalLBReleaseParserCompatibilityPython+"\n"+
-			machineATronCompatibility), nil
+			metalLBReleaseParserCompatibilityPython), nil
 }
