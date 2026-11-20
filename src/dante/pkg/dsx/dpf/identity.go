@@ -10,8 +10,10 @@ import (
 	"regexp"
 )
 
-// IsAdaptedService reports whether the service is built by Dante's Dockerfile,
-// independently of the NICo source pin. Its cache must include that packaging recipe.
+// IsAdaptedService reports whether the service's cache tag carries a digest of
+// the NICo source commit and Dante's service Dockerfile. The DPU agent is built
+// by that Dockerfile. The DHCP server was until it moved to NICo's own recipe,
+// and keeps the digest so images cached from the earlier build are not reused.
 func IsAdaptedService(name string) bool {
 	return name == "forge-dpu-agent" || name == "forge-dhcp-server"
 }

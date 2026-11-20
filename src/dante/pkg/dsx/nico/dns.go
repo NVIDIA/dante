@@ -25,6 +25,13 @@ func setSiteAgentCoreAddress(values map[string]any, address string) error {
 	return nil
 }
 
+// FlowChartPath is the NICo Flow chart's location in the NICo source tree.
+// LegacyFlowChartPath is where it lived before NICo moved it.
+const (
+	FlowChartPath       = "helm/nico-flow"
+	LegacyFlowChartPath = "helm/charts/nico-flow"
+)
+
 const (
 	nicoPostgresServiceDNS     = "nico-pg-cluster.postgres.svc.cluster.local."
 	nicoCoreServiceDNS         = "nico-api.nico-system.svc.cluster.local."

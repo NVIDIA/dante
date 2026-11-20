@@ -608,11 +608,32 @@ func verifyExpectedResource(
 func expectedResourceChanges(resource, desired map[string]any) map[string]any {
 	changes := make(map[string]any)
 	for field, value := range desired {
-		if !reflect.DeepEqual(resource[field], value) {
+		if !expectedResourceFieldMatches(resource[field], value) {
 			changes[field] = value
 		}
 	}
 	return changes
+}
+
+// expectedResourceFieldMatches compares one desired field with its read-back
+// value. A desired object matches when every key it names matches, so keys
+// NICo adds to a nested object, such as a newer HostLifecycleProfile setting,
+// are not treated as drift.
+func expectedResourceFieldMatches(actual, desired any) bool {
+	desiredObject, ok := desired.(map[string]any)
+	if !ok {
+		return reflect.DeepEqual(actual, desired)
+	}
+	actualObject, ok := actual.(map[string]any)
+	if !ok {
+		return false
+	}
+	for key, value := range desiredObject {
+		if !expectedResourceFieldMatches(actualObject[key], value) {
+			return false
+		}
+	}
+	return true
 }
 
 // expectedResourceID returns the trimmed NICo resource ID.

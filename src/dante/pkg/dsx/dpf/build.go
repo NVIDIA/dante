@@ -17,9 +17,6 @@ import (
 //go:embed assets/services.Dockerfile
 var ServicesDockerfile string
 
-//go:embed assets/configure-agent-chart.py
-var AgentChartAdapter string
-
 //go:embed assets/buildx-retry.sh
 var BuildxRetryScript string
 
@@ -47,7 +44,7 @@ func BuildPreflight() string {
 	script.WriteString("command -v helm >/dev/null || { echo 'DPF image builds require Helm with OCI support' >&2; exit 1; }\ncommand -v strings >/dev/null || { echo 'DPF version checks require binutils strings' >&2; exit 1; }\ncommand -v python3 >/dev/null || { echo 'DPF chart preparation requires Python 3' >&2; exit 1; }\n")
 	for _, file := range []string{
 		"Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64",
-		"bluefield/containers/carbide-fmds/Dockerfile",
+		"bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/forge-dhcp-server/Dockerfile",
 		"bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile",
 	} {
 		fmt.Fprintf(&script, "[ -f \"${root}/%s\" ] || { echo %s >&2; exit 1; }\n", file, shellQuote("DPF build input missing: "+file))
@@ -69,7 +66,7 @@ func BuildCommands(req BuildRequest, architecture string) string {
 	if runtimeArch != "arm64" && runtimeArch != "amd64" {
 		return "echo 'unsupported DPF runtime architecture' >&2\nexit 1\n"
 	}
-	target, targetDir, strip, libraries := "aarch64-unknown-linux-gnu", "target-arm64-local", "aarch64-linux-gnu-strip", "aarch64-linux-gnu"
+	target, targetDir, strip := "aarch64-unknown-linux-gnu", "target-arm64-local", "aarch64-linux-gnu-strip"
 	compilerRecipe := "${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64"
 	compilerSetup, compilerEnv := "", ""
 	binaries := "--bin carbide-fmds --bin forge-dpu-agent --bin forge-dhcp-server --bin forge-scout"
@@ -77,7 +74,7 @@ func BuildCommands(req BuildRequest, architecture string) string {
 	checked := "carbide-fmds forge-dpu-agent forge-scout"
 	servicesRecipe := ServicesDockerfile
 	if runtimeArch == "amd64" {
-		target, targetDir, strip, libraries = "x86_64-unknown-linux-gnu", "target-amd64-local", "strip", "x86_64-linux-gnu"
+		target, targetDir, strip = "x86_64-unknown-linux-gnu", "target-amd64-local", "strip"
 		compilerRecipe = "${dpf_work}/compiler.Dockerfile"
 		compilerSetup = "cp \"${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64\" \"${dpf_work}/compiler.Dockerfile\"\ncat >>\"${dpf_work}/compiler.Dockerfile\" <<'DANTE_NATIVE_COMPILER'\n" + NativeCompilerOverlay + "\nDANTE_NATIVE_COMPILER\n"
 		compilerEnv = "  --env PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig --env PKG_CONFIG_SYSROOT_DIR=/ \\\n"
@@ -115,31 +112,31 @@ for binary in %s; do
     exit 1
   fi
 done
-mkdir -p "${dpf_work}/%s/%s/release" "${dpf_work}/cross-libs"
-for binary in forge-dpu-agent forge-dhcp-server; do
-  install -m 0755 "${dpf_release}/${binary}" "${dpf_work}/%s/%s/release/${binary}"
+mkdir -p "${dpf_work}/%s/%s/release"
+install -m 0755 "${dpf_release}/forge-dpu-agent" "${dpf_work}/%s/%s/release/forge-dpu-agent"
+for binary in carbide-fmds forge-dhcp-server; do
+  mkdir -p "${dpf_work}/${binary}/target/%s/release"
+  install -m 0755 "${dpf_release}/${binary}" "${dpf_work}/${binary}/target/%s/release/${binary}"
 done
-mkdir -p "${dpf_work}/fmds/target/%s/release"
-install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/%s/release/carbide-fmds"
-docker run --rm --user "$(id -u):$(id -g)" --volume "${dpf_work}/cross-libs:/dpf-libs" \
-  "${dpf_cross_image}" sh -ec 'cp -L /lib/%s/libudev.so.1 /lib/%s/libudev.so.1.7.5 /dpf-libs/'
 printf '%%s' %s | base64 -d >"${dpf_work}/Dockerfile"
 `, compilerSetup, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote("linux/"+architecture), compilerRecipe,
 		targetDir, targetDir, compilerEnv, shellQuote("VERSION="+req.DPFBuildVersion), target, binaries,
 		targetDir, target, stripped, strip, targetDir, target, checked, shellQuote(req.DPFBuildVersion),
-		targetDir, target, targetDir, target, target, target, libraries, libraries, shellQuote(base64.StdEncoding.EncodeToString([]byte(servicesRecipe))))
+		targetDir, target, targetDir, target, target, target, shellQuote(base64.StdEncoding.EncodeToString([]byte(servicesRecipe))))
 	recipeRoot := "${root}/bluefield/containers"
 	if runtimeArch == "amd64" {
 		fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/native-recipes.py\"\npython3 \"${dpf_work}/native-recipes.py\" \"${root}\" \"${dpf_work}/containers\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(NativeRecipeAdapter))))
 		recipeRoot = "${dpf_work}/containers"
 	}
-	for index, target := range []string{"dpu-agent", "dhcp-server"} {
-		image := shellQuote(req.Registry + "/" + ServiceImages[index] + ":" + req.Tag)
-		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --target %s --tag %s \"${dpf_work}\"\n",
-			image, shellQuote("linux/"+runtimeArch), shellQuote(target), image)
+	agentImage := shellQuote(req.Registry + "/forge-dpu-agent:" + req.Tag)
+	fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --target dpu-agent --tag %s \"${dpf_work}\"\n",
+		agentImage, shellQuote("linux/"+runtimeArch), agentImage)
+	// NICo's charts start these services by the paths in NICo's own runtime images.
+	for _, image := range []string{"forge-dhcp-server", "carbide-fmds"} {
+		tag := shellQuote(req.Registry + "/" + image + ":" + req.Tag)
+		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --file \"%s/%s/Dockerfile\" --tag %s \"${dpf_work}/%s\"\n",
+			tag, shellQuote("linux/"+runtimeArch), recipeRoot, image, tag, image)
 	}
-	fmdsImage := shellQuote(req.Registry + "/carbide-fmds:" + req.Tag)
-	fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --file \"%s/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", fmdsImage, shellQuote("linux/"+runtimeArch), recipeRoot, fmdsImage)
 	for _, image := range ServiceImages[3:] {
 		tag := shellQuote(req.Registry + "/" + image + ":" + req.Tag)
 		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform %s --push --file \"%s/%s/Dockerfile\" --tag %s \"${root}\"\n",
@@ -156,7 +153,6 @@ func ChartCommands(req BuildRequest) string {
 		// Work on the pristine temporary copy before applying the fixed adapter.
 		script.WriteString("(cd \"${dpf_work}/charts/source\"; " + chartcache.HydrationCommand(".") + ")\n")
 	}
-	fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/configure-agent-chart.py\"\npython3 \"${dpf_work}/configure-agent-chart.py\" \"${dpf_work}/charts/source/nico-dpu-agent\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(AgentChartAdapter))))
 	for _, chart := range ServiceCharts {
 		fmt.Fprintf(&script, "helm package \"${dpf_work}/charts/source/%s\" --destination \"${dpf_work}\" --version %s --app-version %s\n",
 			chart, shellQuote(req.DPFChartVersion), shellQuote(req.Tag))

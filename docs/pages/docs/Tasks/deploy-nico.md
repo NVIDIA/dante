@@ -961,6 +961,7 @@ power state; final verification runs after provisioning.
 | `dpf.control_plane_only` | `false` | Reconcile the API endpoint and certificate without operating on VMs. |
 | `dpf.discovery_retry_seconds` | `0` | Preserve the retry interval, or set at least 300 seconds. |
 | `dpf.host_memory_mib` | `0` | Preserve host RAM, or set at least 4096 MiB. |
+| `dpf.widen_metallb_asn` | `false` | Declare the installed MetalLB BGPPeer ASN fields as int64 before creating the lab peer. Needed when Kubernetes 1.35 or later rejects the int32 bounds of MetalLB 0.15 and earlier. |
 
 #### `exercise-nico-machine-flow`
 

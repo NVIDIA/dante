@@ -66,6 +66,28 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual(admin.combine.call_args_list, [mock.call(['config-' + name], 1) for name in reads])
                 self.assertEqual(sleep.call_args_list, [mock.call(10)] * (expected_calls - 1))
 
+    def test_metallb_asn_format_is_widened_only_where_int32_cannot_hold_the_bound(self):
+        routing = module("routed-services")
+        def crd(my, peer):
+            return {'spec': {'versions': [{'schema': {'openAPIV3Schema': {'properties': {'spec': {'properties': {
+                'myASN': my, 'peerASN': peer, 'peerPort': {'format': 'int32', 'maximum': 16384}}}}}}}]}}
+        wide = {'format': 'int32', 'maximum': 4294967295}
+        base = '/spec/versions/0/schema/openAPIV3Schema/properties/spec/properties/'
+        for case, document, fields in [('legacy', crd(dict(wide), dict(wide)), ['myASN', 'peerASN']),
+                                       ('fixed', crd({'format': 'int64', 'maximum': 4294967295}, {'format': 'int64', 'maximum': 4294967295}), [])]:
+            calls = []
+            def run(*args):
+                calls.append(args)
+                return json.dumps(document)
+            with self.subTest(case=case), mock.patch.object(routing, 'run', side_effect=run):
+                self.assertEqual(routing.widen_metallb_asn_format(['kube-fixture']), len(fields))
+                self.assertEqual(calls[0], ('kube-fixture', 'get', 'crd', 'bgppeers.metallb.io', '-o', 'json'))
+                if fields:
+                    self.assertEqual(calls[1][:6], ('kube-fixture', 'patch', 'crd', 'bgppeers.metallb.io', '--type=json', '-p'))
+                    self.assertEqual(json.loads(calls[1][6]), [{'op': 'replace', 'value': 'int64', 'path': base + f + '/format'} for f in fields])
+                else:
+                    self.assertEqual(len(calls), 1)
+
     def test_gateway_recovers_only_stale_frr_locks_and_restores_timer(self):
         routing = module("routed-services")
         for stale, retry_fails in [(False, False), (True, False), (True, True)]:

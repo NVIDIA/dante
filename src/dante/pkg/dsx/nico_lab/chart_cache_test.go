@@ -42,7 +42,7 @@ func TestLabChartHydrationPrecedesSitePatches(t *testing.T) {
 	}
 }
 
-func TestDPFChartHydrationFailureStopsPatchAndPublication(t *testing.T) {
+func TestDPFChartHydrationFailureStopsPublication(t *testing.T) {
 	for _, denied := range []bool{false, true} {
 		t.Run(map[bool]string{false: "available-or-missing", true: "denied"}[denied], func(t *testing.T) {
 			dir := t.TempDir()
@@ -70,8 +70,8 @@ if [[ $1 == helper && $2 == hydrate ]]; then
  [[ $DENIED != true ]] || exit 19
  exit 0
 fi
-printf 'patch\n' >>"$TRACE"
-printf 'patched\n' >"$2/values.yaml"
+printf 'unexpected python3 call\n' >>"$TRACE"
+exit 23
 `
 			if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(fake), 0755); err != nil {
 				t.Fatal(err)
@@ -92,10 +92,10 @@ printf 'patched\n' >"$2/values.yaml"
 				t.Fatal(err)
 			}
 			if denied && string(data) != "hydrate\n" {
-				t.Fatalf("registry error reached source patch/publication: %s", data)
+				t.Fatalf("registry error reached publication: %s", data)
 			}
-			if !denied && (!strings.HasPrefix(string(data), "hydrate\npatch\n") || strings.Count(string(data), "push\n") != 4) {
-				t.Fatalf("successful hydration did not retain four local patched packages: %s", data)
+			if !denied && (!strings.HasPrefix(string(data), "hydrate\npackage\n") || strings.Count(string(data), "push\n") != 4) {
+				t.Fatalf("successful hydration did not publish four unmodified chart packages: %s", data)
 			}
 			data, err = os.ReadFile(filepath.Join(source, "bluefield/charts/nico-dpu-agent/values.yaml"))
 			if err != nil || string(data) != "pristine\n" {

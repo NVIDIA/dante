@@ -105,7 +105,7 @@ kube get pod "$api_pod" -n nico-system -o jsonpath='{.metadata.annotations.k8s\.
 relay_pod=$(check_attachment nico-local-dhcp-relay oob 192.168.50.1)
 check_attachment nico-local-dhcp-relay admin 192.168.49.1 >/dev/null
 
-for artifact in ipxe.efi qcow-imager.efi dpu-qcow-imager.efi scout.efi; do
+for artifact in ipxe.efi qcow-imager.efi scout.efi; do
   kube exec -n nico-system "$pxe_pod" -- test -s "/forge-boot-artifacts/blobs/internal/aarch64/$artifact"
 done
 if [ "$NICO_LOCAL_HOST_ARCH" = x86_64 ]; then

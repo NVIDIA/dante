@@ -29,7 +29,7 @@ func TestConfigureResolvesConventionalPaths(t *testing.T) {
 	result, err := NewClient("").Configure(ConfigureRequest{SourcePath: root})
 	assert.NilError(t, err)
 	assert.Equal(t, result.Paths.Core, filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml"))
-	assert.Equal(t, result.Paths.Flow, filepath.Join(root, "helm", "charts", "nico-flow", "values.yaml"))
+	assert.Equal(t, result.Paths.Flow, filepath.Join(root, "helm", "nico-flow", "values.yaml"))
 }
 
 func TestConfigureRejectsNonNicoCheckout(t *testing.T) {

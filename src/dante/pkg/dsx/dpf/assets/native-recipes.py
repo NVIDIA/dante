@@ -9,6 +9,7 @@ import sys
 def stage(source: pathlib.Path, destination: pathlib.Path) -> None:
     replacements = {
         "carbide-fmds": {"target/aarch64-unknown-linux-gnu/": "target/x86_64-unknown-linux-gnu/"},
+        "forge-dhcp-server": {"target/aarch64-unknown-linux-gnu/": "target/x86_64-unknown-linux-gnu/", "--platform=linux/arm64": "--platform=linux/amd64"},
         "otelcol-contrib": {"GOARCH=arm64": "GOARCH=amd64", "/lib/aarch64-linux-gnu/": "/lib/x86_64-linux-gnu/"},
         "transceiver-exporter": {"linux-arm64.tar.gz": "linux-amd64.tar.gz", "--platform=linux/arm64": "--platform=linux/amd64"},
     }

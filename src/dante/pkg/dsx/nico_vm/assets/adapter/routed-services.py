@@ -80,6 +80,27 @@ def discover_admin_settings(admin, dpu, count):
             time.sleep(10)
 
 
+def widen_metallb_asn_format(kube):
+    """Declare MetalLB BGP ASNs as int64 where the installed CRD says int32.
+
+    MetalLB through 0.15 bounds 32-bit unsigned ASNs with format int32.
+    Kubernetes 1.35 and later enforce that format, so every BGPPeer is
+    rejected. MetalLB main declares the same fields as int64.
+    """
+    crd = json.loads(run(*kube, 'get', 'crd', 'bgppeers.metallb.io', '-o', 'json'))
+    patch = []
+    for index, version in enumerate(crd['spec']['versions']):
+        properties = version['schema']['openAPIV3Schema']['properties']['spec']['properties']
+        for field in ('myASN', 'peerASN'):
+            schema = properties.get(field, {})
+            if schema.get('format') == 'int32' and schema.get('maximum', 0) > 2**31 - 1:
+                patch.append({'op': 'replace', 'value': 'int64', 'path':
+                    f'/spec/versions/{index}/schema/openAPIV3Schema/properties/spec/properties/{field}/format'})
+    if patch:
+        run(*kube, 'patch', 'crd', 'bgppeers.metallb.io', '--type=json', '-p', json.dumps(patch))
+    return len(patch)
+
+
 def main(phase):
     example = Path(os.environ['DANTE_DPF_SOURCE'])/'examples/nico-local-dpf'
     vm = os.environ['VM_BIN']
@@ -104,6 +125,8 @@ def main(phase):
             resource['metadata']['name'] = 'dante-nico-tor'
         manifest['items'][1]['spec']['peers'] = ['dante-nico-tor']
         payload = json.dumps(manifest)
+        if os.environ.get('DANTE_DPF_WIDEN_METALLB_ASN') == 'true':
+            widen_metallb_asn_format(kube)
         run(*kube, 'apply', '--dry-run=server', '-f', '-', input=payload)
         pools = json.loads(run(*kube, 'get', 'ipaddresspools', '-n', 'metallb-system', '-o', 'json'))
         names = {p['metadata']['name'] for p in pools['items']}
