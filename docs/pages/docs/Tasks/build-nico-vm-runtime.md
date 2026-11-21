@@ -33,3 +33,5 @@ dante execute --workspace /var/tmp/dante-image-workspace --config dante.yaml --w
 ```
 
 The result includes the prepared deployment stack, artifact receipt, published cache image references, and completion status. A deployment verifies the receipt before using the runtime. Dry-run records intended actions without creating files.
+
+When a cached PXE image and the runtime image are both in the build registry, the stage tags the cached image there instead of exporting it from Docker and uploading it again. The final PXE image, which adds the stock BFB and the host image, is restored the same way when `image_registry.artifact_publish` is true and an earlier build on this host published the same inputs; its selection metadata is kept under `dpf/cache/pxe-final`.

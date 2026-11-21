@@ -35,14 +35,22 @@ if [[ $NICO_LOCAL_IMAGE_ARCH == amd64 ]]; then
 fi
 "$lab/build-pxe-artifacts.sh"
 bfb=$(python3 "$source_root/stock/examples/rshim/stock-bfb.py" --cache "$DANTE_DPF_CACHE/stock-bfb")
-python3 "$source_root/dante/stock_bfb.py" publish "$runtime" "$bfb"
 if [[ -n ${DANTE_DPF_PXE_FINAL_CACHE_IMAGE:-} && ${DANTE_DPF_RUNTIME_CACHE_PUBLISH:-false} == true ]]; then
   base_id=$(docker image inspect --format '{{.Id}}' "$NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE")
   digest=$(dante_dpf_input_digest final "$base_id" stock-bfb "$bfb" "$runtime/inputs/host-image.vmi")
   DANTE_DPF_FINAL_CACHE_REFERENCE=${DANTE_DPF_PXE_FINAL_CACHE_IMAGE}-inputs$digest
-  dante_dpf_publish_final "$NICO_LOCAL_PXE_ARTIFACT_IMAGE"
 fi
-
+# A final image published from the same inputs is tagged in the registry
+# instead of being assembled and uploaded again.
+if dante_dpf_restore_final "$NICO_LOCAL_PXE_ARTIFACT_IMAGE" "$NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT"; then
+  :
+else
+  cache_status=$?
+  [[ $cache_status == 3 ]] || exit "$cache_status"
+  python3 "$source_root/dante/stock_bfb.py" publish "$runtime" "$bfb"
+  dante_dpf_publish_final "$NICO_LOCAL_PXE_ARTIFACT_IMAGE"
+  dante_dpf_save_final_metadata "$NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT"
+fi
 
 # Reuse a supplied validated CNI package, or export the unchanged vendor image.
 cni_cache=$DANTE_DPF_ARTIFACTS/cni

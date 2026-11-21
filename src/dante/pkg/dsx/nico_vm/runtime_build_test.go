@@ -3,6 +3,7 @@
 package nico_vm
 
 import (
+	"fmt"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -88,6 +89,68 @@ func TestRuntimeReadOnlyCacheSkipsPublication(t *testing.T) {
 		if err != nil || strings.Contains(string(output), "unexpected-docker") {
 			t.Fatalf("%s unexpectedly published: %v %s", test.function, err, output)
 		}
+	}
+}
+
+// A final PXE image published from the same inputs is tagged inside the
+// staging registry and its saved selection metadata is restored. Anything
+// else reports a miss, so the caller assembles the image.
+func TestRuntimeFinalImageIsRestoredInsideStagingRegistry(t *testing.T) {
+	const reference = "registry.test:5000/nico/final:tag-inputs" + "0123456789abcdef0123456789abcdef"
+	for _, test := range []struct {
+		name, registry, exists string
+		saved, resaveFails     bool
+		status                 int
+	}{
+		{name: "hit", registry: "registry.test:5000", exists: "0", saved: true, status: 0},
+		{name: "no saved metadata", registry: "registry.test:5000", exists: "0", status: 3},
+		// A later save that fails part way leaves nothing to restore.
+		{name: "later save failed", registry: "registry.test:5000", exists: "0", saved: true, resaveFails: true, status: 3},
+		{name: "image missing", registry: "registry.test:5000", exists: "3", saved: true, status: 3},
+		{name: "other registry", registry: "other.test", exists: "0", saved: true, status: 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			script := `set -u
+source assets/adapter/pxe-cache.sh
+skopeo() { printf 'skopeo %s\n' "$*"; }
+docker() { echo unexpected-docker; return 99; }
+dante_registry_image_exists() { return "$EXISTS"; }
+export DANTE_DPF_CACHE="$ROOT/cache" DANTE_DPF_FINAL_CACHE_REFERENCE="$REFERENCE"
+mkdir -p "$ROOT/built/dpu" "$ROOT/built/host"
+for kind in dpu host; do echo "$kind-top" >"$ROOT/built/$kind/top-hash"; echo "$kind-layer" >"$ROOT/built/$kind/layer-sha256"; done
+[[ $SAVED != true ]] || dante_dpf_save_final_metadata "$ROOT/built"
+if [[ $RESAVE_FAILS == true ]]; then
+  rm "$ROOT/built/host/layer-sha256"
+  dante_dpf_save_final_metadata "$ROOT/built" 2>/dev/null && exit 97
+fi
+dante_dpf_restore_final registry.test:5000/nico/nico:tag-dpf-pxe "$ROOT/restored"
+status=$?
+cat "$ROOT/restored/host/top-hash" "$ROOT/restored/dpu/layer-sha256" 2>/dev/null
+exit "$status"`
+			cmd := exec.Command("bash", "-c", script)
+			cmd.Env = append(os.Environ(), "ROOT="+root, "REFERENCE="+reference, "DANTE_DPF_REGISTRY="+test.registry,
+				"EXISTS="+test.exists, "SAVED="+fmt.Sprint(test.saved), "RESAVE_FAILS="+fmt.Sprint(test.resaveFails))
+			output, err := cmd.CombinedOutput()
+			status := 0
+			if exit, ok := err.(*exec.ExitError); ok {
+				status = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if status != test.status || strings.Contains(string(output), "unexpected-docker") {
+				t.Fatalf("status %d, expected %d: %s", status, test.status, output)
+			}
+			restored := "skopeo copy --src-no-creds --src-tls-verify=false --dest-no-creds --dest-tls-verify=false docker://" + reference +
+				" docker://registry.test:5000/nico/nico:tag-dpf-pxe\nregistry.test:5000/nico/nico:tag-dpf-pxe\n" +
+				"DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-artifacts " + reference + "\nhost-top\ndpu-layer\n"
+			if test.status == 0 && string(output) != restored {
+				t.Fatalf("restore output:\n%s\nexpected:\n%s", output, restored)
+			}
+			if test.status != 0 && strings.Contains(string(output), "skopeo") {
+				t.Fatalf("a miss tagged an image: %s", output)
+			}
+		})
 	}
 }
 

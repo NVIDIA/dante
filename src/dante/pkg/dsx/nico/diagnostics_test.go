@@ -5,6 +5,11 @@ package nico
 
 import (
 	"encoding/base64"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -92,4 +97,144 @@ DANTE_NICO_DIAG_WARNING_EVENT_COUNT=7
 	assert.Equal(t, len(result.ConfigurationVersions), 1)
 	assert.Equal(t, result.ConfigurationVersions[0].Path, "/srv/nico/helm-prereqs/values.yaml")
 	assert.Equal(t, result.ConfigurationVersions[0].SHA256, "abcdef123456")
+}
+
+// The namespaces are read at the same time and printed in the configured
+// order. The stub holds the first namespace until the second has started, so
+// reading them one after another would time out.
+func TestDiagnosticsNamespaceScriptReadsNamespacesTogetherAndPrintsThemInOrder(t *testing.T) {
+	directory := t.TempDir()
+	stub := `#!/bin/bash
+namespace=""
+arguments=("$@")
+for index in "${!arguments[@]}"; do
+  if [[ ${arguments[$index]} == -n ]]; then namespace=${arguments[$((index + 1))]}; fi
+done
+case "$1 $2" in
+  "get all")
+    if [[ $namespace == first ]]; then
+      for attempt in $(seq 1 100); do
+        [[ -e "` + directory + `/second.started" ]] && break
+        sleep 0.1
+      done
+      [[ -e "` + directory + `/second.started" ]] || echo "first was not read together with second"
+    else
+      touch "` + directory + `/second.started"
+    fi
+    echo "resources of $namespace" ;;
+  "get pods") echo "pod/$namespace-pod" ;;
+  "describe pod") echo "description of $5" ;;
+  "logs -n")
+    if [[ " $* " == *" --previous "* ]]; then echo "no previous container" >&2; exit 1; fi
+    echo "logs of $4 $7" ;;
+esac
+`
+	assert.NilError(t, os.WriteFile(filepath.Join(directory, "kubectl"), []byte(stub), 0o755))
+	command := exec.Command("bash", "-c", diagnosticsNamespaceScript([]string{"first", " ", "second"}, 200))
+	command.Env = append(os.Environ(), "PATH="+directory+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+directory)
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	assert.Equal(t, string(output), strings.Join([]string{
+		"=== Namespace first: resources ===",
+		"resources of first",
+		"=== Namespace first: describe pod first-pod ===",
+		"description of first-pod",
+		"=== Namespace first: logs for pod first-pod ===",
+		"logs of first-pod --tail=200",
+		"=== Namespace first: previous logs for pod first-pod ===",
+		"no previous container",
+		"=== Namespace second: resources ===",
+		"resources of second",
+		"=== Namespace second: describe pod second-pod ===",
+		"description of second-pod",
+		"=== Namespace second: logs for pod second-pod ===",
+		"logs of second-pod --tail=200",
+		"=== Namespace second: previous logs for pod second-pod ===",
+		"no previous container",
+		"",
+	}, "\n"))
+	// Each namespace's file is removed once it has been printed.
+	left, err := filepath.Glob(filepath.Join(directory, "tmp.*"))
+	assert.NilError(t, err)
+	assert.Equal(t, len(left), 0)
+}
+
+// A namespace whose file cannot be created is read at once, after the
+// namespaces ahead of it have been printed, so the configured order holds.
+func TestDiagnosticsNamespaceScriptKeepsTheOrderWhenALaterFileCannotBeCreated(t *testing.T) {
+	directory := t.TempDir()
+	stubs := map[string]string{
+		// The first file is created; the second is refused.
+		"mktemp": "#!/bin/sh\nif [ -e \"" + directory + "/made\" ]; then echo 'no space left on device' >&2; exit 1; fi\ntouch \"" + directory + "/made\"\nexec /usr/bin/mktemp \"$@\"\n",
+		"kubectl": `#!/bin/bash
+case "$1 $2" in
+  "get all") [[ $4 != first ]] || sleep 1; echo "resources of $4" ;;
+esac
+`,
+	}
+	for name, stub := range stubs {
+		assert.NilError(t, os.WriteFile(filepath.Join(directory, name), []byte(stub), 0o755))
+	}
+	command := exec.Command("bash", "-c", diagnosticsNamespaceScript([]string{"first", "second"}, 200))
+	command.Env = append(os.Environ(), "PATH="+directory+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+directory)
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	assert.Equal(t, string(output), strings.Join([]string{
+		"no space left on device",
+		"=== Namespace first: resources ===",
+		"resources of first",
+		"=== Namespace second: resources ===",
+		"resources of second",
+		"",
+	}, "\n"))
+}
+
+func TestDiagnosticsNamespaceScriptPrintsANamespaceWhoseFileCannotBeCreated(t *testing.T) {
+	directory := t.TempDir()
+	stubs := map[string]string{
+		"mktemp": "#!/bin/sh\necho 'no space left on device' >&2\nexit 1\n",
+		"kubectl": `#!/bin/bash
+case "$1 $2" in
+  "get all") echo "resources of $4" ;;
+esac
+`,
+	}
+	for name, stub := range stubs {
+		assert.NilError(t, os.WriteFile(filepath.Join(directory, name), []byte(stub), 0o755))
+	}
+	command := exec.Command("bash", "-c", diagnosticsNamespaceScript([]string{"first", "second"}, 200))
+	command.Env = append(os.Environ(), "PATH="+directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	assert.Equal(t, string(output), strings.Join([]string{
+		"no space left on device",
+		"=== Namespace first: resources ===",
+		"resources of first",
+		"no space left on device",
+		"=== Namespace second: resources ===",
+		"resources of second",
+		"",
+	}, "\n"))
+}
+
+// The cleanup runs under the remote script's errexit: it leaves the script's
+// exit status alone when no reader is running, and removes the report files
+// when collection stops early.
+func TestDiagnosticsCleanupKeepsTheExitStatusAndRemovesReportFiles(t *testing.T) {
+	directory := t.TempDir()
+	output, err := exec.Command("bash", "-c", "set -euo pipefail\n"+diagnosticsCleanup+"true\n").CombinedOutput()
+	assert.NilError(t, err, string(output))
+
+	docker, namespace := filepath.Join(directory, "docker"), filepath.Join(directory, "namespace")
+	for _, file := range []string{docker, namespace} {
+		assert.NilError(t, os.WriteFile(file, nil, 0o600))
+	}
+	script := "set -euo pipefail\n" + diagnosticsCleanup + "docker_usage='" + docker + "'\nsleep 30 >'" + docker + "' &\nnamespace_outputs+=('" + namespace + "')\nexit 7\n"
+	err = exec.Command("bash", "-c", script).Run()
+	var exit *exec.ExitError
+	assert.Assert(t, errors.As(err, &exit))
+	assert.Equal(t, exit.ExitCode(), 7)
+	left, err := os.ReadDir(directory)
+	assert.NilError(t, err)
+	assert.Equal(t, len(left), 0)
 }

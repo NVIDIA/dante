@@ -190,6 +190,11 @@ build {
       "sudo install -m 0644 /tmp/vm-nico-bmc.service /etc/systemd/system/vm-nico-bmc.service",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo systemctl enable vm-vsock-ssh.service",
+      # A daily package upgrade restarts services and aborts a DPU installation in progress.
+      "sudo systemctl mask apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service",
+      # The recipe leaves the links unconfigured until the BMC service sets them up,
+      # so waiting for the network only delays every boot by its two-minute timeout.
+      "sudo systemctl mask systemd-networkd-wait-online.service",
       "sudo cloud-init clean --logs",
       "sudo rm -f /var/lib/dbus/machine-id",
       "sudo truncate -s 0 /etc/machine-id"

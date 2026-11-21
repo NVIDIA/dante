@@ -107,6 +107,7 @@ type StartRequest struct {
 	SMBIOSProduct      string
 	SMBIOSSerial       string
 	NICModel           string
+	NetworkBoot        string
 	Firmware           string
 	CPUs               int
 	HugetlbBacked      bool

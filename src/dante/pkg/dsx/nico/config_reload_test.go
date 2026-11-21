@@ -20,13 +20,15 @@ deployment = {"metadata": {"name": "nico-api", "annotations": {"meta.helm.sh/rel
  {"configMap": {"name": "site"}}, {"secret": {"secretName": "do-not-read"}}]}}}}
 foreign = copy.deepcopy(deployment)
 foreign["metadata"]["annotations"]["meta.helm.sh/release-name"] = "another-release"
+second = copy.deepcopy(deployment)
+second["metadata"]["name"] = "nico-dhcp"
 calls = []
 config = {"data": {"site.toml": "version = 'old'"}}
 def run(args, **kwargs):
     command = args[3:]
     calls.append(command)
     if command[:2] == ["get", "deployments"]:
-        return json.dumps({"items": [deployment, foreign]})
+        return json.dumps({"items": [deployment, second, foreign]})
     if command[:3] == ["get", "configmap", "site"]:
         return json.dumps(config)
     if command[:2] == ["get", "pods"]:
@@ -35,12 +37,16 @@ def run(args, **kwargs):
         assert command == ["wait", "--for=delete", "pod/old-api", "--timeout=300s"]
         return ""
     if command[0] == "patch":
-        deployment["spec"]["template"]["metadata"].update(json.loads(command[-1])["spec"]["template"]["metadata"])
+        target = deployment if command[1] == "deployment/nico-api" else second
+        target["spec"]["template"]["metadata"].update(json.loads(command[-1])["spec"]["template"]["metadata"])
         return ""
-    assert command[:3] == ["rollout", "status", "deployment/nico-api"], command
+    assert command[:2] == ["rollout", "status"] and command[2] in ("deployment/nico-api", "deployment/nico-dhcp"), command
     return ""
 refresh("nico-system", "nico", run)
-assert sum(c[0] == "patch" for c in calls) == 1
+assert sum(c[0] == "patch" for c in calls) == 2
+# Both rollouts start before either is awaited, so they run concurrently.
+order = [c[0] for c in calls if c[0] in ("patch", "rollout")]
+assert order == ["patch", "patch", "rollout", "rollout"], order
 assert any(c[0] == "wait" for c in calls)
 calls.clear()
 config["metadata"] = {"resourceVersion": "new-metadata-only"}
@@ -50,7 +56,7 @@ assert any(c[0] == "rollout" for c in calls)
 calls.clear()
 config["data"]["site.toml"] = "version = 'new'"
 refresh("nico-system", "nico", run)
-assert sum(c[0] == "patch" for c in calls) == 1
+assert sum(c[0] == "patch" for c in calls) == 2
 `
 	// The embedded script's CLI guard is disabled for this fixture invocation.
 	script = "__name__ = 'fixture'\n" + script

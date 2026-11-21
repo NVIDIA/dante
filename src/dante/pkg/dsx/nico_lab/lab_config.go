@@ -325,6 +325,23 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	}, nil
 }
 
+// submoduleUpdateScript populates the submodules of the worktree at ${output}
+// from the checkout at ${source}.
+const submoduleUpdateScript = `# The source checkout already holds its submodules. Lend their objects to the
+# new worktree so that it downloads only what the checkout lacks.
+reference="$(git -C "${source}" rev-parse --absolute-git-dir)/dante-submodule-reference"
+# Worktrees prepared earlier borrow through the same path, so it is only added to.
+git init --quiet --bare "${reference}"
+touch "${reference}/objects/info/alternates"
+git -C "${source}" submodule foreach --recursive --quiet 'git rev-parse --absolute-git-dir HEAD' |
+  while read -r module && read -r commit; do
+    grep -Fqx "${module}/objects" "${reference}/objects/info/alternates" ||
+      printf '%s/objects\n' "${module}" >>"${reference}/objects/info/alternates"
+    git -C "${reference}" update-ref "refs/dante/${commit}" "${commit}"
+  done || echo 'NICo submodules will be downloaded in full' >&2
+(umask 022; git -C "${output}" submodule update --init --recursive --reference "${reference}")
+`
+
 func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
 	serviceConfig, err := renderDPFServicesPython(req)
 	if err != nil {
@@ -361,8 +378,7 @@ fi
 (umask 022; git -C "${source}" worktree add --detach "${output}" HEAD)
 cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
-(umask 022; git -C "${output}" submodule update --init --recursive)
-%sremote_arch="$(uname -m)"
+%s%sremote_arch="$(uname -m)"
 python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path
 import ipaddress
@@ -803,7 +819,7 @@ for relative, replacements in absolute_dns_replacements.items():
 %s
 PY
 cleanup=false
-`, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting), hydration,
+`, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting), submoduleUpdateScript, hydration,
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
 		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(strings.TrimSpace(req.LabAdminCIDR)),
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),

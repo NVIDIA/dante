@@ -109,6 +109,13 @@ func (r AnchorReconciler) anchorConsumers(ctx context.Context) (map[string]bool,
 		return nil, err
 	}
 	for _, machine := range machines {
+		if machine.BootIntent != nil {
+			// A start prepares its network namespaces before it saves a
+			// runtime; an accepted boot already consumes them.
+			for _, nic := range machine.NICs {
+				consumers[nic.NetworkID] = true
+			}
+		}
 		if machine.State == domain.MachineStopped || machine.Runtime == nil {
 			continue
 		}

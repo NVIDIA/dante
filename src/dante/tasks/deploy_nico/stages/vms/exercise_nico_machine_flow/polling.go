@@ -238,7 +238,14 @@ func (t stage) pollExpectedMachineCoreLinks(ctx context.Context, interval time.D
 	}
 }
 
+// machineMissingOnSiteGrace is how long REST may report a machine as missing
+// on its site before that is final. REST marks a machine missing when an
+// inventory collected before the machine existed is processed after it, and
+// clears the mark with the next inventory that carries the machine.
+var machineMissingOnSiteGrace = 3 * time.Minute
+
 func (t stage) pollMachineReady(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, machineID, operationName string) error {
+	var missingSince time.Time
 	for {
 		machine, operation, err := api.GetMachine(ctx, machineID)
 		operation.Name = operationName
@@ -257,6 +264,9 @@ func (t stage) pollMachineReady(ctx context.Context, interval time.Duration, res
 				state = "Unknown"
 			}
 			recordTransition(result, "machine", machineID, state, machineStatusMessage(machine))
+			if state != "Error" || !machineIsMissingOnSite(machine) {
+				missingSince = time.Time{}
+			}
 			switch state {
 			case "Ready":
 				operation.ExpectedTerminal, operation.ActualTerminal = []string{"Ready"}, "Ready"
@@ -269,6 +279,16 @@ func (t stage) pollMachineReady(ctx context.Context, interval time.Duration, res
 				// other Error causes (for example failed attestation) stay terminal.
 				if state == "Error" && machineHasAllocationHealthAlert(machine) {
 					break
+				}
+				// A machine missing from one late inventory is reported again
+				// by the next; one that stays missing is terminal.
+				if state == "Error" && machineIsMissingOnSite(machine) {
+					if missingSince.IsZero() {
+						missingSince = time.Now()
+					}
+					if time.Since(missingSince) < machineMissingOnSiteGrace {
+						break
+					}
 				}
 				operation.Passed, operation.Message = false, machineStatusMessage(machine)
 				appendOperations(result, operation)
@@ -290,6 +310,16 @@ func machineHasAllocationHealthAlert(machine nico.MachineFlowMachine) bool {
 	// An old health entry must not hide a different current Error reason.
 	return strings.TrimSpace(current.Status) == "Error" &&
 		strings.TrimSpace(current.Message) == "Machine has one or more health probe alerts that prevents allocation"
+}
+
+// machineIsMissingOnSite matches the status REST records for a machine its
+// site's latest inventory did not carry.
+func machineIsMissingOnSite(machine nico.MachineFlowMachine) bool {
+	if len(machine.StatusHistory) == 0 {
+		return false
+	}
+	current := machine.StatusHistory[0]
+	return strings.TrimSpace(current.Status) == "Error" && strings.TrimSpace(current.Message) == "Machine is missing on Site"
 }
 
 func recordTransition(result *types.Result, resourceType, resourceID, state, message string) bool {

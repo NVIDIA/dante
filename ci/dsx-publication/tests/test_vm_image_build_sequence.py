@@ -71,7 +71,8 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 (source / "dante/stock_bfb.py").write_text("")
                 (source / "dante/image-cache.sh").write_text("")
                 (source / "dante/helper-cache.sh").write_text(
-                    'dante_vm_build_helper() { mkdir -p "$(dirname "$2")"; printf helper > "$2"; }\n')
+                    'dante_vm_build_helper() { mkdir -p "$(dirname "$2")"; printf helper > "$2"; }\n'
+                    'dante_vm_export_image() { "$VM_BIN" --state-dir "$VM_STATE_DIR" image export --flatten "$1" --output "$2"; }\n')
                 (example / "host-platform.sh").write_text('''nico_local_select_host_platform() {
   export NICO_LOCAL_HOST_ARCH="$TEST_HOST_ARCH" NICO_LOCAL_IMAGE_ARCH="$TEST_IMAGE_ARCH"
   export NICO_LOCAL_HOST_FIRMWARE="$TEST_ROOT/firmware.fd"

@@ -159,6 +159,9 @@ func (c Config) Validate() error {
 		if _, err := acceleration.Parse(vm.Accelerator); err != nil {
 			return fmt.Errorf("VM %q accelerator: %w", name, err)
 		}
+		if vm.NetworkBoot != "" && vm.NetworkBoot != domain.NetworkBootHTTP {
+			return fmt.Errorf("VM %q network_boot %q is unsupported; supported value is %q", name, vm.NetworkBoot, domain.NetworkBootHTTP)
+		}
 		if _, err := vm.ResolveEnv(func(string) (string, bool) { return "", true }); err != nil {
 			return fmt.Errorf("VM %q env: %w", name, err)
 		}

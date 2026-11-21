@@ -55,6 +55,30 @@ func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*typ
 	return prior.DeployNicoPrerequisites, err
 }
 
+// withPreparedDPFNetwork fills an unset DPU interface or cluster address from
+// the prepare-nico-dpf result. It reads that result only when a value is
+// unset: deploy-nico runs this stage beside prepare-nico-dpf with both values
+// passed in, and prepare-nico-dpf is then still writing its result.
+func withPreparedDPFNetwork(conf types.Config, prior *stages.Results) types.Config {
+	if conf.DPF.Enabled == nil || !*conf.DPF.Enabled {
+		return conf
+	}
+	if conf.DPF.DPUInterface != "" && conf.DPF.DPUClusterVIP != "" {
+		return conf
+	}
+	prepared := prior.PrepareNicoDpf
+	if prepared == nil {
+		return conf
+	}
+	if conf.DPF.DPUInterface == "" {
+		conf.DPF.DPUInterface = prepared.DPUInterface
+	}
+	if conf.DPF.DPUClusterVIP == "" {
+		conf.DPF.DPUClusterVIP = prepared.DPUClusterVIP
+	}
+	return conf
+}
+
 func (t stage) run(prior *stages.Results) error {
 	if t.conf.Skip != nil && *t.conf.Skip {
 		log.Notice("deploy-nico-prerequisites skipped")
@@ -68,15 +92,7 @@ func (t stage) run(prior *stages.Results) error {
 		return fmt.Errorf("deploy-nico-prerequisites requires source_path or configure-nico results")
 	}
 	manage := t.conf.Manage == nil || *t.conf.Manage
-	conf := t.conf
-	if conf.DPF.Enabled != nil && *conf.DPF.Enabled && prior.PrepareNicoDpf != nil {
-		if conf.DPF.DPUInterface == "" {
-			conf.DPF.DPUInterface = prior.PrepareNicoDpf.DPUInterface
-		}
-		if conf.DPF.DPUClusterVIP == "" {
-			conf.DPF.DPUClusterVIP = prior.PrepareNicoDpf.DPUClusterVIP
-		}
-	}
+	conf := withPreparedDPFNetwork(t.conf, prior)
 	if manage {
 		sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 		if err != nil {

@@ -48,6 +48,11 @@ type Board struct {
 	logIndex       int
 	started        time.Time
 	bootChanged    chan struct{}
+
+	// tthOffered is how many TMFIFO words the last status read reported and
+	// the host has not read yet; tthDropped is how many of those a DPU
+	// disconnect or reset then discarded.
+	tthOffered, tthDropped int
 }
 
 func New(owner string) *Board {
@@ -158,6 +163,10 @@ func (b *Board) Read(offset uint64, size uint32) (uint64, error) {
 			value = uint64(b.htt.count) // #nosec G115 -- FIFO operations preserve a count between zero and the fixed capacity.
 		case TileToHostStatus:
 			value = uint64(b.tth.count) // #nosec G115 -- FIFO operations preserve a count between zero and the fixed capacity.
+			// The high dword of the same status read reports nothing new.
+			if offset == TileToHostStatus {
+				b.tthOffered, b.tthDropped = b.tth.count, 0
+			}
 		case ScratchBufferControl:
 			value = uint64(b.logIndex) // #nosec G115 -- Log writes, reads and seeks preserve an index between zero and 127.
 		case Semaphore0:
@@ -178,10 +187,20 @@ func (b *Board) Read(offset uint64, size uint32) (uint64, error) {
 			if size != 8 {
 				return 0, b.fail("read TMFIFO", offset, ErrAccess)
 			}
-			if b.tth.count == 0 {
+			switch {
+			case b.tthDropped != 0:
+				// The host reads the status and then that many words. A DPU
+				// that disconnects or resets in between takes the words
+				// with it; the host then reads zero instead of faulting the
+				// device for good. Words sent since then wait for the next
+				// status read.
+				b.tthDropped--
+			case b.tth.count != 0:
+				value = b.tth.pop()
+				b.tthOffered = max(b.tthOffered-1, 0)
+			default:
 				return 0, b.fail("read TMFIFO", offset, ErrEmpty)
 			}
-			value = b.tth.pop()
 		default:
 			return 0, b.fail("read", offset, ErrUnsupported)
 		}
@@ -247,7 +266,7 @@ func (b *Board) Write(offset, value uint64, size uint32) error {
 		b.boot.reset()
 		b.bootOrder.reset()
 		b.htt.reset()
-		b.tth.reset()
+		b.dropOffered()
 		b.resetError = nil
 		b.reset = &ResetRequest{Session: b.session, BootMode: uint8(b.bootMode)} // #nosec G115 -- BootControl accepts only modes zero through three; New initializes mode one.
 		b.resetTaken = false
@@ -321,9 +340,17 @@ func (b *Board) Disconnect() {
 	b.boot.reset()
 	b.bootOrder.reset()
 	b.htt.reset()
-	b.tth.reset()
+	b.dropOffered()
 	b.reset, b.resetError = nil, nil
 	b.notifyBoot()
+}
+
+// dropOffered discards the DPU's TMFIFO output and remembers how many of the
+// discarded words the host was already told to read.
+func (b *Board) dropOffered() {
+	b.tthDropped += min(b.tthOffered, b.tth.count)
+	b.tthOffered = 0
+	b.tth.reset()
 }
 
 func (b *Board) checkSession(session, offset uint64) error {

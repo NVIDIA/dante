@@ -1060,7 +1060,7 @@
     {
       "path": "devices/rshim/model/board.go",
       "storage": "devices/rshim/model/board.go.txt",
-      "sha256": "915efb67ea9b8a511d36ae64d984faae16ea7c2b894a2d42db27f4b45b9d3bd0"
+      "sha256": "18e52d644a684e85e3a6e828ac1af16758ecf69107e33106adcf4b425621dbba"
     },
     {
       "path": "devices/rshim/model/boot_queue.go",
@@ -1385,7 +1385,7 @@
     {
       "path": "examples/nico-local-dpf/fabric/evpn-gateway.py",
       "storage": "examples/nico-local-dpf/fabric/evpn-gateway.py",
-      "sha256": "47f7813eabb835444e41c888ceaac8e6627e162516e62b5a5c340742cd5ca531"
+      "sha256": "42b165185f94a96dafcc96390e1f4b35317c3611053822497b5dcc7cf2e62a3d"
     },
     {
       "path": "examples/nico-local-dpf/fabric/first-boot.sh",

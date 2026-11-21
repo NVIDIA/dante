@@ -8,8 +8,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 )
 
 //go:embed assets/pxe/cargo-wrapper.sh
@@ -56,7 +54,7 @@ func renderPXEBuildCommands(req BuildImagesRequest, architecture string) string 
 			// ImageInventory validates the same reference before this is executed.
 			return "echo " + shellQuote(err.Error()) + " >&2\nexit 1\n"
 		}
-		script.WriteString(imagecache.ShellHelpers())
+		script.WriteString(imageCacheShellHelpers(req))
 		fmt.Fprintf(&script, "if dante_pull_cached_image %s %s %s; then\n dante_pxe_builder_cached=true\nelse\n cache_status=$?\n [ \"${cache_status}\" -eq 3 ] || exit \"${cache_status}\"\nfi\n", shellQuote(ref), shellQuote("linux/"+architecture), shellQuote(local))
 	}
 	fmt.Fprintf(&script, `if [ "${dante_pxe_builder_cached}" != true ]; then

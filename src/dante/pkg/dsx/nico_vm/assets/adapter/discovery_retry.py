@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Apply an explicit VM-lab controller retry interval without image changes."""
+"""Apply explicit VM-lab controller timers without image changes."""
 import hashlib
 import json
 from pathlib import Path
@@ -10,17 +10,41 @@ from core_values import set_values
 from k8s_state import kube
 
 
-def configure(runtime, seconds):
-    if seconds < 300:
+def configure(runtime, seconds, power_down_wait=0, iteration=0, exploration=0, preingestion=0,
+              machine_validation=True):
+    """Set each nonzero timer; zero preserves the deployed value.
+
+    machine_validation False turns NICo's machine validation off; True
+    preserves the deployed setting.
+    """
+    if seconds and seconds < 300:
         raise ValueError('discovery retry must be at least 300 seconds')
+    if min(power_down_wait, iteration, exploration, preingestion) < 0:
+        raise ValueError('controller timers must not be negative')
+    tables = {}
+    if seconds:
+        tables.setdefault('machine_state_controller', {})['failure_retry_time'] = str(seconds) + 's'
+    if power_down_wait:
+        tables.setdefault('machine_state_controller', {})['power_down_wait'] = str(power_down_wait) + 's'
+    if iteration:
+        tables['machine_state_controller.controller'] = {'iteration_time': str(iteration) + 's'}
+    # Site Explorer and preingestion each advance a discovered BMC by one
+    # step per run, so a machine is created several runs after it is expected.
+    if exploration:
+        tables['site_explorer'] = {'run_interval': str(exploration) + 's'}
+    if preingestion:
+        tables['firmware_global'] = {'run_interval': str(preingestion) + 's'}
+    if not machine_validation:
+        tables['machine_validation_config'] = {'enabled': False}
+    if not tables:
+        return
     name = 'nico-api-site-config-files'
     resource = json.loads(kube('get', 'configmap', name, '-n', 'nico-system', '-o', 'json'))
     data = resource['data']
     keys = [key for key in ('nico-api-site-config.toml', 'carbide-api-site-config.toml') if key in data]
     if not keys:
         raise ValueError('NICo controller configuration is missing')
-    updated = {key: set_values(data[key], {'machine_state_controller': {
-        'failure_retry_time': str(seconds) + 's'}}) for key in keys}
+    updated = {key: set_values(data[key], tables) for key in keys}
     before_path = runtime / 'backups/kubernetes-before.json'
     after_path = runtime / 'backups/kubernetes-after.json'
     before, after = json.loads(before_path.read_text()), json.loads(after_path.read_text())
@@ -59,4 +83,4 @@ def configure(runtime, seconds):
 
 
 if __name__ == '__main__':
-    configure(Path(sys.argv[1]), int(sys.argv[2]))
+    configure(Path(sys.argv[1]), *map(int, sys.argv[2:7]), machine_validation=sys.argv[7] != 'false')

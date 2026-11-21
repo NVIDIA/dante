@@ -197,7 +197,7 @@ var (
 		"deploy-lls": deploy_lls.InitTask,
 		// deploy_memcached.InitTask located at tasks/deploy_memcached/lib.go:29:1,
 		"deploy-memcached": deploy_memcached.InitTask,
-		// deploy_nico.InitTask located at tasks/deploy_nico/lib.go:60:1,
+		// deploy_nico.InitTask located at tasks/deploy_nico/lib.go:63:1,
 		"deploy-nico": deploy_nico.InitTask,
 		// deploy_notifications.InitTask located at tasks/deploy_notifications/lib.go:31:1,
 		"deploy-notifications": deploy_notifications.InitTask,

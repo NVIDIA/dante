@@ -11,6 +11,7 @@ import (
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_rms"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_stratum_sim"
 	"strings"
+	"sync"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -27,7 +28,9 @@ import (
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/config/configure_nico"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/config/prepare_nico_lab_config"
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/deploy_nico_prerequisites"
+	deploy_nico_prerequisites_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/deploy_nico_prerequisites/types"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf"
+	prepare_nico_dpf_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf/types"
 	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_core"
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_flow"
 	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_openapi"
@@ -168,28 +171,7 @@ func (t Task) deploy(sr *stages.Results) error {
 	if _, err := timedStage("configure-nico", configure_nico.Run, w, c.ConfigureNico, sr); err != nil {
 		return err
 	}
-	if enabled(c.DPFLifecycle.Enabled) {
-		// prepare-nico-dpf consumes the install-nico-vm-prereqs result, so the
-		// DPF lifecycle installs the VM prerequisites ahead of it.
-		if enabled(c.VMLifecycle) {
-			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
-				return err
-			}
-			// Keep the generated flavor and deployment selection consistent.
-			images := c.BuildNicoVmImages
-			images.DPUBootDiagnostics = c.PrepareNicoDpf.DPF.DPUBootDiagnostics
-			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, images, sr); err != nil {
-				return err
-			}
-			if _, err := timedStage("build-nico-vm-runtime", build_nico_vm_runtime.Run, w, c.BuildNicoVmRuntime, sr); err != nil {
-				return err
-			}
-		}
-		if _, err := timedStage("prepare-nico-dpf", prepare_nico_dpf.Run, w, c.PrepareNicoDpf, sr); err != nil {
-			return err
-		}
-	}
-	if _, err := timedStage("deploy-nico-prerequisites", deploy_nico_prerequisites.Run, w, c.DeployNicoPrerequisites, sr); err != nil {
+	if err := t.deployPrerequisites(sr); err != nil {
 		return err
 	}
 	if _, err := timedStage("deploy-rms", deploy_rms.Run, w, c.DeployRms, sr); err != nil {
@@ -222,6 +204,81 @@ func (t Task) deploy(sr *stages.Results) error {
 	return nil
 }
 
+// deployPrerequisites prepares the DPF lab and installs the cluster
+// prerequisites.
+func (t Task) deployPrerequisites(sr *stages.Results) error {
+	w, c := t.workflowConf, t.conf
+	prerequisites := c.DeployNicoPrerequisites
+	prepare := prepare_nico_dpf.Run
+	cluster := func() error {
+		_, err := timedStage("deploy-nico-prerequisites", deploy_nico_prerequisites.Run, w, prerequisites, sr)
+		return err
+	}
+	if !enabled(c.DPFLifecycle.Enabled) {
+		return cluster()
+	}
+	lab := func() error {
+		// prepare-nico-dpf consumes the install-nico-vm-prereqs result, so the
+		// DPF lifecycle installs the VM prerequisites ahead of it.
+		if enabled(c.VMLifecycle) {
+			if _, err := timedStage("install-nico-vm-prereqs", install_nico_vm_prereqs.Run, w, c.InstallNicoVmPrereqs, sr); err != nil {
+				return err
+			}
+			// Keep the generated flavor and deployment selection consistent.
+			images := c.BuildNicoVmImages
+			images.DPUBootDiagnostics = c.PrepareNicoDpf.DPF.DPUBootDiagnostics
+			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, images, sr); err != nil {
+				return err
+			}
+			if _, err := timedStage("build-nico-vm-runtime", build_nico_vm_runtime.Run, w, c.BuildNicoVmRuntime, sr); err != nil {
+				return err
+			}
+		}
+		_, err := timedStage("prepare-nico-dpf", prepare, w, c.PrepareNicoDpf, sr)
+		return err
+	}
+	if !enabled(c.ParallelLabBuild) {
+		if err := lab(); err != nil {
+			return err
+		}
+		return cluster()
+	}
+	// prepare-nico-dpf restarts the API server, which fails a prerequisites
+	// install in progress. Beside that install it leaves the restart pending,
+	// and the restart runs here, after both are done.
+	prepare = prepare_nico_dpf.RunBesidePrerequisites
+	prerequisites = prerequisitesBesideLab(prerequisites, c.PrepareNicoDpf)
+	return labBesidePrerequisites(lab, cluster, func() error {
+		return prepare_nico_dpf.RestartAPI(w, c.PrepareNicoDpf, sr)
+	})
+}
+
+// labBesidePrerequisites prepares the lab and installs the prerequisites
+// together, then restarts the API server once neither is using it.
+func labBesidePrerequisites(lab, cluster, restartAPI func() error) error {
+	if err := together(lab, cluster); err != nil {
+		return err
+	}
+	return restartAPI()
+}
+
+// prerequisitesBesideLab returns the prerequisites configuration to use when
+// the prerequisites install while the lab is built and prepared. They take
+// only the DPU interface and cluster address from prepare-nico-dpf, and both
+// are fixed, so they are passed in here instead of read from its result.
+func prerequisitesBesideLab(prerequisites deploy_nico_prerequisites_types.Config, prepare prepare_nico_dpf_types.Config) deploy_nico_prerequisites_types.Config {
+	if !prepare_nico_dpf.Prepares(prepare) {
+		return prerequisites
+	}
+	if prerequisites.DPF.DPUInterface == "" {
+		prerequisites.DPF.DPUInterface = prepare_nico_dpf.DPUInterface
+	}
+	if prerequisites.DPF.DPUClusterVIP == "" {
+		prerequisites.DPF.DPUClusterVIP = prepare_nico_dpf.DPUClusterVIP
+	}
+	return prerequisites
+}
+
 func (t Task) deployCluster(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
 	if strings.TrimSpace(c.ClusterBackend) == types.ClusterBackendK3s {
@@ -240,11 +297,27 @@ func (t Task) deployCluster(sr *stages.Results) error {
 
 func (t Task) deployReleases(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
-	if _, err := timedStage("deploy-nico-core", deploy_nico_core.Run, w, c.DeployNicoCore, sr); err != nil {
+	core := func() error {
+		_, err := timedStage("deploy-nico-core", deploy_nico_core.Run, w, c.DeployNicoCore, sr)
 		return err
 	}
-	if _, err := timedStage("deploy-nico-rest", deploy_nico_rest.Run, w, c.DeployNicoRest, sr); err != nil {
+	rest := func() error {
+		_, err := timedStage("deploy-nico-rest", deploy_nico_rest.Run, w, c.DeployNicoRest, sr)
 		return err
+	}
+	if enabled(c.ParallelReleases) {
+		// Core and REST install separate releases into separate namespaces and
+		// each records its own result, so neither waits for the other.
+		if err := together(core, rest); err != nil {
+			return err
+		}
+	} else {
+		if err := core(); err != nil {
+			return err
+		}
+		if err := rest(); err != nil {
+			return err
+		}
 	}
 	if _, err := timedStage("deploy-nico-openapi", deploy_nico_openapi.Run, w, c.DeployNicoOpenapi, sr); err != nil {
 		return err
@@ -287,6 +360,22 @@ func (t Task) runAlways(sr *stages.Results) error {
 		log.Error(fmt.Sprintf("%s: analyze-nico-run failed: %s", TaskName, err))
 		errs = append(errs, err)
 	}
+	return errors.Join(errs...)
+}
+
+// together runs the stages at the same time, waits for all of them, and
+// returns every error.
+func together(stages ...func() error) error {
+	errs := make([]error, len(stages))
+	var wait sync.WaitGroup
+	for i, stage := range stages {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			errs[i] = stage()
+		}()
+	}
+	wait.Wait()
 	return errors.Join(errs...)
 }
 

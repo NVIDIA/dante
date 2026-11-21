@@ -111,3 +111,22 @@ PY
   install -d -m 0755 "$(dirname "$output")" || return 1
   install -m 0755 "$directory/binary" "$output"
 }
+
+# Export a flattened image, reusing the last export while the image it came
+# from is unchanged. The export rewrites the whole disk, about a gigabyte for
+# the host image, on every build otherwise.
+dante_vm_export_image() {
+  local tag=$1 output=$2 state=${VM_STATE_DIR:?} current
+  current=$("$VM_BIN" --state-dir "$state" image ls --json |
+    jq -r --arg tag "$tag" '[.[] | select(.tag == $tag and .current)][0].hash // empty') || return 1
+  [[ -n $current ]] || { echo "no current image is tagged $tag" >&2; return 1; }
+  if [[ -s $output && -f $output.image && $(<"$output.image") == "$current" ]]; then
+    printf 'Reusing the export of %s (%s)\n' "$tag" "$current"
+    return 0
+  fi
+  # Remove the record first, so an interrupted export is never taken for a
+  # complete one.
+  rm -f -- "$output.image" "$output" || return 1
+  "$VM_BIN" --state-dir "$state" image export --flatten "$tag" --output "$output" || return 1
+  printf '%s\n' "$current" >"$output.image"
+}

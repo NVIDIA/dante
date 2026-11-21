@@ -24,6 +24,16 @@ import (
 //go:embed scripts/dpf.sh
 var prepareScript string
 
+//go:embed scripts/restart-api.sh
+var restartAPIScript string
+
+// The prepared lab always reaches the control plane through this interface
+// and address.
+const (
+	DPUInterface  = "nico-vm-oob"
+	DPUClusterVIP = "192.168.50.232"
+)
+
 func (t stage) prepareDPF(prior *stages.Results) error {
 	req, err := resolveRequest(t.conf, prior)
 	if err != nil {
@@ -70,13 +80,35 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	} {
 		env[key] = value
 	}
+	if t.deferAPIRestart {
+		env["DANTE_DPF_DEFER_API_RESTART"] = "1"
+	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, prepareScript, env); err != nil {
 		return fmt.Errorf("prepare NICo DPF on existing MicroK8s: %w", err)
 	}
 	prior.PrepareNicoDpf = &types.Result{WorkingDirectory: req.WorkingDirectory, AssetDirectory: assets, AssetSHA256: digest,
 		StackPath:        path.Join(req.WorkingDirectory, "dpf/runtime/source/examples/nico-local-dpf/vm.yaml"),
-		PXEArtifactImage: pxeArtifactReference(req.PXEArtifactBaseImage, req.ImageTag), DPUInterface: "nico-vm-oob", DPUClusterVIP: "192.168.50.232"}
+		PXEArtifactImage: pxeArtifactReference(req.PXEArtifactBaseImage, req.ImageTag), DPUInterface: DPUInterface, DPUClusterVIP: DPUClusterVIP}
 	return nil
+}
+
+func (t stage) restartAPI(prepared *types.Result) error {
+	ssh, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
+	if err != nil {
+		return err
+	}
+	defer closeSSH()
+	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, restartAPIScript, restartAPIEnvironment(prepared)); err != nil {
+		return fmt.Errorf("restart the MicroK8s API server for DPF bootstrap authentication: %w", err)
+	}
+	return nil
+}
+
+func restartAPIEnvironment(prepared *types.Result) map[string]string {
+	return map[string]string{
+		"DANTE_DPF_WORKING_DIRECTORY": prepared.WorkingDirectory,
+		"DANTE_DPF_ASSET_DIRECTORY":   prepared.AssetDirectory,
+	}
 }
 
 func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, error) {

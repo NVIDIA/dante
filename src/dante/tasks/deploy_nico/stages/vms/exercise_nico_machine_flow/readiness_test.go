@@ -71,7 +71,7 @@ func TestMachineReadinessPersistentHealthErrorHonorsDeadline(t *testing.T) {
 }
 
 func TestMachineReadinessOtherErrorsRemainTerminal(t *testing.T) {
-	for _, message := range []string{"Machine has failed SKU verification", "Machine measurements failed signature check", "Machine is missing on Site", ""} {
+	for _, message := range []string{"Machine has failed SKU verification", "Machine measurements failed signature check", ""} {
 		t.Run(message, func(t *testing.T) {
 			machine := allocationHealthError()
 			// Retain an older health alert to ensure it cannot mask this cause.
@@ -83,5 +83,48 @@ func TestMachineReadinessOtherErrorsRemainTerminal(t *testing.T) {
 				t.Fatalf("terminal error retried: calls=%d operations=%+v error=%v", api.machineCalls, result.Operations, err)
 			}
 		})
+	}
+}
+
+func missingOnSiteError() nico.MachineFlowMachine {
+	return nico.MachineFlowMachine{ID: "host-1", Status: "Error", StatusHistory: []nico.MachineStatusHistory{{
+		Status: "Error", Message: "Machine is missing on Site",
+	}}}
+}
+
+// REST marks a new machine missing when it processes an inventory collected
+// before the machine existed, and clears it with the next inventory.
+func TestMachineReadinessWaitsForAMachineMissingFromOneInventory(t *testing.T) {
+	api := &machineReadinessAPI{observations: []nico.MachineFlowMachine{
+		missingOnSiteError(), missingOnSiteError(), {ID: "host-1", Status: "Initializing"}, {ID: "host-1", Status: "Ready"},
+	}}
+	result := &types.Result{}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := (stage{}).pollMachineReady(ctx, 0, result, api, "host-1", "readiness")
+	if err != nil || api.machineCalls != 4 {
+		t.Fatalf("calls=%d error=%v", api.machineCalls, err)
+	}
+	if len(result.Transitions) != 3 || result.Transitions[0].Message != "Machine is missing on Site" || result.Transitions[2].State != "Ready" {
+		t.Fatalf("the missing report was not retained: %+v", result.Transitions)
+	}
+	if len(result.Operations) != 1 || !result.Operations[0].Passed || result.Operations[0].ActualTerminal != "Ready" {
+		t.Fatalf("readiness must only pass on Ready: %+v", result.Operations)
+	}
+}
+
+func TestMachineReadinessAMachineThatStaysMissingIsTerminal(t *testing.T) {
+	defer func(grace time.Duration) { machineMissingOnSiteGrace = grace }(machineMissingOnSiteGrace)
+	machineMissingOnSiteGrace = 20 * time.Millisecond
+	api := &machineReadinessAPI{observations: []nico.MachineFlowMachine{missingOnSiteError()}}
+	result := &types.Result{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := (stage{}).pollMachineReady(ctx, 5*time.Millisecond, result, api, "host-1", "readiness")
+	if err == nil || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "entered terminal state Error: Machine is missing on Site") {
+		t.Fatalf("a machine that stays missing must be terminal: %v", err)
+	}
+	if api.machineCalls < 2 || len(result.Operations) != 1 || result.Operations[0].Passed {
+		t.Fatalf("calls=%d operations=%+v", api.machineCalls, result.Operations)
 	}
 }

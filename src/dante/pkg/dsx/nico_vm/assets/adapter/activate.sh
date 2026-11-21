@@ -48,6 +48,19 @@ sudo -n test -s "$runtime/dpf-compatibility/registry.crt"
 start_unit registry-tls "$runtime/bin/registry-proxy" 192.168.49.250:32443 "http://$DANTE_DPF_REGISTRY" \
   "$runtime/dpf-compatibility/registry.crt" "$runtime/dpf-compatibility/registry.key"
 start_unit registry-http "$runtime/bin/registry-proxy" 192.168.50.250:32000 "http://$DANTE_DPF_REGISTRY" - -
+# Every new DPU disk pulls the public DPF service images again. Serve them
+# from pull-through caches whose volumes outlive the deployment, so only the
+# first deployment on this host downloads them. install-image-mirrors.sh
+# points the DPUs at these ports; keep the two lists identical.
+for mirror in ghcr.io=5101 nvcr.io=5102 quay.io=5103 registry.k8s.io=5104; do
+  container=$DANTE_DPF_UNIT_PREFIX-mirror-${mirror%=*}
+  start_unit "mirror-${mirror#*=}" /bin/sh -c \
+    'docker rm -f "$1" >/dev/null 2>&1 || :
+     exec docker run --rm --name "$1" --network host \
+       -e "REGISTRY_HTTP_ADDR=192.168.50.250:$3" -e "REGISTRY_PROXY_REMOTEURL=https://$2" \
+       -v "dante-nico-mirror-$2:/var/lib/registry" registry:2' \
+    sh "$container" "${mirror%=*}" "${mirror#*=}"
+done
 for number in 1 2 3; do
   start_unit "redfish-$number" \
     "$runtime/bin/bmc-proxy" "$number" \

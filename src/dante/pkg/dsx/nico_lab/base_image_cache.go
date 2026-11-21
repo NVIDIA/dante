@@ -8,8 +8,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 )
 
 //go:embed assets/pxe/docker-cache-wrapper.sh
@@ -20,8 +18,8 @@ func renderBaseImageCacheCommands(req BuildImagesRequest) string {
 		return renderDockerBuildWrapper(req)
 	}
 	var script strings.Builder
-	script.WriteString(imagecache.ShellHelpers())
-	script.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure))
+	script.WriteString(imageCacheShellHelpers(req))
+	script.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure, insecureRegistryHost(req.Registry, req.RegistryInsecure)))
 	script.WriteString("export DANTE_NICO_CACHED_BUILD_TAGS=''\n")
 	for _, spec := range baseImageInventory(req) {
 		ref, err := resolveBaseImageReference(req, spec)

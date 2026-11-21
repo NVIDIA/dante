@@ -155,9 +155,9 @@ func TestMediaOwnerMigrationPreservesBMCAndData(t *testing.T) {
 	dir := t.TempDir()
 	db := openStoreAtMigrationVersion(t, dir, 50)
 	for _, id := range []string{"bmc", "target"} {
-		if err := insertMachine(t.Context(), db, domain.Machine{ID: id, Name: id, State: domain.MachineStopped}); err != nil {
-			t.Fatal(err)
-		}
+		// The current machine codec writes tables that schema 50 lacks.
+		execMediaSQL(t, db, `INSERT INTO machines (`+machineColumns+`) VALUES (
+ ?, ?, '', NULL, '', '', '', '', '', '', '', '', '', '', 0, 0, 0, 0, 0, '', 'stopped', '2026-10-22T00:00:00Z', '', '', 0)`, id, id)
 	}
 	execMediaSQL(t, db, `INSERT INTO power_bindings VALUES ('bmc','target','2026-10-22T00:00:00Z','2026-10-22T00:00:00Z')`)
 	for _, id := range []string{"data", "cd"} {
@@ -190,11 +190,11 @@ func TestMediaOwnerMigrationPreservesBMCAndData(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `SELECT option_json FROM machine_boot_settings`).Scan(&saved); err != nil || saved != selection {
 		t.Fatalf("boot setting changed: %q %v", saved, err)
 	}
-	if backups := migrationBackups(t, dir, 50, 51); len(backups) != 1 {
+	if backups := migrationBackups(t, dir, 50, 52); len(backups) != 1 {
 		t.Fatalf("migration backups=%v", backups)
 	}
 	version, err := readStoredSchemaVersion(t.Context(), db)
-	if err != nil || version != 51 {
+	if err != nil || version != 52 {
 		t.Fatalf("version=%d %v", version, err)
 	}
 	rows, err := db.QueryContext(t.Context(), `PRAGMA foreign_key_check`)
@@ -219,11 +219,11 @@ func TestMediaOwnerMigrationRejectsUnmergedFileBackedMedia(t *testing.T) {
 	store := MustNew(dir)
 	t.Cleanup(func() { closeTestResource(t, store) })
 	_, err := store.ListVolumes(t.Context())
-	backups := migrationBackups(t, dir, 50, 51)
+	backups := migrationBackups(t, dir, 50, 52)
 	if len(backups) != 1 {
 		t.Fatalf("migration backup = %v", backups)
 	}
-	want := "state database migration failed\n  source: " + filepath.Join(dir, databaseName) + "\n  target version: 51\n  migration backup: " + backups[0] + "\n  problem: unmerged file-backed media must be cleaned up before migration\n  volume: draft\n  storage path: " + path + "\n  hint: use the matching preview vm to remove its test stacks and media, then retry; the database has not been changed"
+	want := "state database migration failed\n  source: " + filepath.Join(dir, databaseName) + "\n  target version: 52\n  migration backup: " + backups[0] + "\n  problem: unmerged file-backed media must be cleaned up before migration\n  volume: draft\n  storage path: " + path + "\n  hint: use the matching preview vm to remove its test stacks and media, then retry; the database has not been changed"
 	if err == nil || err.Error() != want {
 		t.Fatalf("migration error=%v, want %s", err, want)
 	}

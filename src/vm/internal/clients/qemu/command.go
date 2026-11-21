@@ -13,6 +13,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/domain"
 )
 
 const oneShotNetworkBootDeviceID = "vm-network-boot-device"
@@ -160,6 +161,13 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 	}
 	if request.Firmware != "" {
 		args = append(args, "-bios", request.Firmware)
+	}
+	if request.NetworkBoot == domain.NetworkBootHTTP {
+		// edk2 otherwise tries PXE over IPv4 and IPv6 on each network boot
+		// device and reaches HTTP boot only after both time out.
+		args = append(args,
+			"-fw_cfg", "name=opt/org.tianocore/IPv4PXESupport,string=n",
+			"-fw_cfg", "name=opt/org.tianocore/IPv6PXESupport,string=n")
 	}
 	networkBootDeviceID, networkBootAssigned := oneShotNetworkBootDevice(request, hostArchitecture)
 	indexedNetworkBoot := request.BootOnceNetwork && networkBootAssigned

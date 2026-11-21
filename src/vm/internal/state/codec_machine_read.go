@@ -83,6 +83,10 @@ func hydrateMachine(ctx context.Context, r sqlRunner, machine *domain.Machine) e
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("load machine firmware pin: %w", err)
 	}
+	err = r.QueryRowContext(ctx, "SELECT mode FROM machine_network_boot WHERE machine_id = ?", machine.ID).Scan(&machine.NetworkBoot)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("load machine network boot mode: %w", err)
+	}
 
 	if err := hydrateMachineDevices(ctx, r, machine); err != nil {
 		return err

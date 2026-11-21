@@ -81,9 +81,7 @@ PKR_VAR_nico_bmc_virsh_binary="$bmc_build/dante-vm-bmc-virsh" \
 arm_image -t nico-local-dpf/dpu-target "$source_root/stock/examples/dpf/images/target"
 python3 "$source_root/dante/stock_bfb.py" authorize "$runtime"
 for name in host; do
-  output=$runtime/inputs/$name-image.vmi
-  rm -f -- "$output"
-  "$VM_BIN" --state-dir "$VM_STATE_DIR" image export --flatten "nico-local-dpf/$name-os" --output "$output"
+  dante_vm_export_image "nico-local-dpf/$name-os" "$runtime/inputs/$name-image.vmi"
 done
 if [[ ${DANTE_DPF_VM_IMAGES_ONLY:-false} == true ]]; then
   PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
