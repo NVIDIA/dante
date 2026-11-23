@@ -69,6 +69,16 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 (root / "inputs").mkdir()
                 (source / "devices/rshim/bootmedia/loader/build.sh").write_text("")
                 (source / "dante/stock_bfb.py").write_text("")
+                shutil.copyfile(ADAPTER / "tenant-time.py", source / "dante/tenant-time.py")
+                (root / "config.json").write_text(json.dumps({"source_path": str(source)}))
+                values = source / "helm-prereqs/values/nico-core.yaml"
+                values.parent.mkdir(parents=True)
+                values.write_text(json.dumps({"nico-dhcp": {"config": {"kea": {
+                    "hookParameters": {"ntpServer": "192.0.2.10,192.0.2.11"}}}}}))
+                host_os = example / "host-os"
+                host_os.mkdir()
+                shutil.copyfile(ADAPTER.parent / "reference/examples/nico-local-dpf/host-os/Image.pkr.hcl",
+                                host_os / "Image.pkr.hcl")
                 (source / "dante/image-cache.sh").write_text("")
                 (source / "dante/helper-cache.sh").write_text(
                     'dante_vm_build_helper() { mkdir -p "$(dirname "$2")"; printf helper > "$2"; }\n')
@@ -100,6 +110,10 @@ class ImageBuildSequenceTests(unittest.TestCase):
                 result = subprocess.run(["bash", str(BUILD_SCRIPT)], env=environment,
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((host_os / "90-nico-local.sources").read_text(),
+                                 "server 192.0.2.10 iburst\nserver 192.0.2.11 iburst\n")
+                self.assertIn("/etc/chrony/sources.d/90-nico-local.sources",
+                              (host_os / "Image.pkr.hcl").read_text())
                 calls = [json.loads(line) for line in (root / "commands.jsonl").read_text().splitlines()]
                 image_builds = [call for call in calls if call["args"][:2] == ["image", "build"]]
                 stack_builds = [call for call in calls if call["args"][:2] == ["stack", "build"]]

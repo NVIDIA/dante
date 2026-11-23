@@ -91,13 +91,14 @@ func (s *MachineFlowSession) ReconcileExpectedResource(
 		}
 		resource["id"] = id
 
-		return ExpectedResourceResult{
+		result := ExpectedResourceResult{
 			Kind:     spec.Kind,
 			ID:       id,
 			SiteID:   spec.SiteID,
 			Action:   ExpectedResourceCreated,
 			Resource: resource,
-		}, []LifecycleOperationResult{
+		}
+		operations := []LifecycleOperationResult{
 			dryRunMachineFlowOperation(
 				"list-"+string(spec.Kind)+"s",
 				http.MethodGet,
@@ -119,7 +120,8 @@ func (s *MachineFlowSession) ReconcileExpectedResource(
 				string(spec.Kind),
 				id,
 			),
-		}, nil
+		}
+		return result, operations, nil
 	}
 
 	contractOp, err := validateExpectedResourceOpenAPIContract(s.req, definition)
