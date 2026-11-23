@@ -1818,6 +1818,37 @@ elif tool=='vm':
         self.assertEqual(result.stdout, "current cleanup, retained ownership\n")
         self.assertEqual((legacy/"destroy.sh").read_text(), "exit 99\n")
 
+    def test_destroy_task_handles_absent_runtime_without_accepting_unowned_paths(self):
+        for state in ["absent", "unowned", "wrong-owner", "symlink", "dangling-symlink"]:
+            with self.subTest(state=state):
+                working = self.runtime/state
+                runtime = working/"dpf/runtime"
+                runtime.parent.mkdir(parents=True)
+                if state in ["unowned", "wrong-owner"]:
+                    runtime.mkdir()
+                    if state == "wrong-owner":
+                        (runtime/".dante-owned").write_text("/another/deployment\n")
+                elif state in ["symlink", "dangling-symlink"]:
+                    target = working/"outside"
+                    if state == "symlink":
+                        target.mkdir()
+                    runtime.symlink_to(target)
+                result = subprocess.run(
+                    ["bash", str(DESTROY_TASKS/"vms/destroy_nico_vms/scripts/dpf.sh")],
+                    env={**os.environ, "DANTE_DPF_WORKING_DIRECTORY": str(working)},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, state == "absent", result.stderr)
+                if state == "absent":
+                    self.assertIn("No DPF runtime exists", result.stdout)
+                    self.assertFalse(runtime.exists())
+                elif state in ["unowned", "wrong-owner"]:
+                    self.assertIn("ownership mismatch", result.stderr)
+                    self.assertTrue(runtime.is_dir())
+                else:
+                    self.assertIn("must not be symlinks", result.stderr)
+                    self.assertTrue(runtime.is_symlink())
+
     def test_initial_flavor_configuration_preserves_reference_ownership_guards(self):
         if not shutil.which("jq"):
             self.skipTest("jq is required for flavor ownership tests")

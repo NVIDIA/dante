@@ -25,6 +25,38 @@ func nicoLabVPCVNIRangesPython() string {
 	return strings.Join(lines, `\n`)
 }
 
+const vaultCertificateReloadCompatibilityPython = `# The sidecar shares the Vault server's process namespace. pidof also finds
+# short-lived CLI processes (including operator init); signalling those can
+# discard the only copy of the initialization keys after Vault commits them.
+vault_values = root / 'helm-prereqs/operators/values/vault.yaml'
+content = vault_values.read_text()
+old_signal_block = '''              if [ ! -z "$(pidof vault)" ]; then
+                kill -s HUP $(pidof vault)
+                echo "SIGHUP sent to Vault — reloading TLS certificates."
+                last_ca_updated=$ca_updated
+              fi'''
+safe_signal_block = r'''              vault_server_pid=""
+              for vault_pid in $(pidof vault); do
+                # Only the server accepts certificate reloads, never CLI commands.
+                if [ "$(tr '\000' '\n' < "/proc/${vault_pid}/cmdline" | sed -n '2p')" = server ]; then
+                  vault_server_pid=$vault_pid
+                  break
+                fi
+              done
+              if [ -n "$vault_server_pid" ]; then
+                kill -s HUP "$vault_server_pid"
+                echo "SIGHUP sent to Vault server — reloading TLS certificates."
+                last_ca_updated=$ca_updated
+              fi'''
+if content.count(old_signal_block) == 1 and safe_signal_block not in content:
+    content = content.replace(old_signal_block, safe_signal_block, 1)
+elif content.count(safe_signal_block) != 1 or old_signal_block in content:
+    raise RuntimeError(f'Vault certificate reload signal targeting was not recognized in {vault_values}')
+if 'kill -s HUP $(pidof vault)' in content:
+    raise RuntimeError(f'unsafe Vault certificate reload signal remains in {vault_values}')
+vault_values.write_text(content)
+`
+
 const nicoCoreDatacenterASNCompatibilityPython = `# Some NICo revisions place the root datacenter_asn assignment after the
 # [machine_state_controller] header. TOML keeps that table active until the next
 # header, so Core discards the assignment as an unknown machine-controller key
@@ -813,5 +845,6 @@ cleanup=false
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+healthChecks+"\n"+
 			strings.Join(req.AdditionalPatches, "\n")+"\n"+
-			metalLBReleaseParserCompatibilityPython), nil
+			metalLBReleaseParserCompatibilityPython+"\n"+
+			vaultCertificateReloadCompatibilityPython), nil
 }

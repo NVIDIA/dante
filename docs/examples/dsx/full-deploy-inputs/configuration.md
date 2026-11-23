@@ -48,6 +48,9 @@ already passed through workspace path resolution before reaching that client.
 Use a runner built from the selected DANTE checkout: these behaviors are in its
 clients and embedded VM adapters, rather than extra workspace switches.
 
+- Vault certificate reloads signal only the `vault server` process. The sidecar
+  shares its process namespace with Vault CLI commands; signalling every process
+  named `vault` can interrupt initialization before its keys are saved.
 - The stock-BFB PXE contract checks the required current payloads and digests.
   Site-CA publication supports the non-root PXE server, and the exported host
   disk is made readable after validation.
@@ -80,3 +83,7 @@ If a deploy fails, preserve its report and reconcile partial state before
 resuming the same checkpoint. In particular, observe HBN readiness before
 retrying the final `deploy-nico#2` boundary. Keep successful tasks and enrolled
 disks, and retain the original failure evidence and readiness gates.
+
+Destroy also supports a deployment that failed before creating its DPF VM
+runtime. An absent runtime needs no VM cleanup; an existing runtime still
+requires its matching ownership marker, and symlinked paths are rejected.
