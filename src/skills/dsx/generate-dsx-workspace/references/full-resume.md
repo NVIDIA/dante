@@ -70,3 +70,10 @@ Warm teardown has two NICo entries: applications and infrastructure.
 Use the selected report's actual ordered graph when choosing an occurrence;
 older teardown reports can have only two NICo entries. Resume an older report
 with its existing graph rather than regenerating it into the newer shape.
+
+For a final NICo task blocked by an HBN rollout, inspect pod/container readiness
+on every expected node before selecting that resume boundary. Preserve enrolled
+guest disks and detached cloud-init drives. Initial PXE recovery uses durable
+per-VM receipts; reconcile an uncertain power operation instead of deleting its
+receipt or manually replaying the mutation. The generated `configuration.md`
+describes these runtime behaviors and the unchanged readiness gates.

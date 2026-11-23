@@ -11,14 +11,23 @@ and profiles; do not reconstruct task graphs or manually patch generated YAML.
 
 ## NICo source revision
 
-Use the repository's default pinned NICo commit unless the user explicitly
-requests another version. Read the default from
+For a repeat, redeploy or resume of a selected deployment, retain its verified
+immutable source inputs and dataset, including the NICo revision in
+`inputs-manifest.json`. The existing workspace identifies the version to repeat;
+do not replace it merely because the repository default differs.
+
+For a new deployment without selected workspace inputs, use the repository's
+default pinned NICo commit unless the user requests another version. Read it from
 `tasks.build-dpf.source_revision` in `docs/examples/dsx/images/bundle.yaml`;
 keep checkout revisions, `--git-sha`/`nico_revision`, and derived image tags
 aligned with that commit. A request to deploy, rebuild, or use the latest
 DANTE does not authorize changing the NICo pin or selecting `main`.
 For an explicitly requested NGC bundle, use its manifest's compatible NICo
 commit as required by `use-ngc-bundle`.
+
+Verify the selected commit against its configured source repository before
+teardown. If unavailable, resolve that source/access problem rather than
+silently changing the revision or removing the current stack first.
 
 ## Request routing
 
@@ -73,6 +82,16 @@ documentation entrypoint. Backend stage configuration keys, including
 `deploy-nico-microk8s` and `destroy-nico-microk8s`, retain their runtime-defined
 names. Do not rename stage keys, kubeconfig paths or the shared renderer to
 change workflow terminology.
+
+The full deploy generator also emits `configuration.md` from the canonical
+[deployment configuration contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md).
+Use it when reviewing Flow paths, component ownership, DPF operator values,
+cache settings, readiness gates or recovery behavior. Generated Flow values and
+chart paths must select the same standalone chart and use absolute target
+paths. Relative path-tagged task YAML resolves against the workspace.
+Keep strict values discovery, VM image rebuilding and disabled portable
+artifact reuse in the canonical profile. Runtime adapter fixes require a
+matching DANTE runner; generating YAML does not update an older binary.
 
 ## Runtime and evidence
 

@@ -12,6 +12,75 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Final stock-BFB VM verification (2026-11-20)
+
+DANTE-local change to `examples/nico-local-dpf/verify.sh`: the final boot
+artifact check no longer requires the retired `dpu-qcow-imager.efi`. Host
+imaging, iPXE, Scout, architecture-specific payloads, and BFB/host image digest
+and payload checks remain. The reference manifest includes this local change;
+upstream source revisions are unchanged.
+
+The DANTE `verify-vms.py` adapter also handles the exact legacy artifact loop
+in a retained prepared verifier, executing the corrected check in memory.
+It preserves the original verifier file and its other checks, rejects unknown
+loop contracts, and is used for deployment and post-enrollment verification.
+Regression fixtures execute the actual final payload checks for both fresh
+and retained verifiers and still reject missing required images or metadata.
+
+## DANTE ToR uplink validation (2026-11-20)
+
+DANTE-local change to `examples/nico-local-dpf/dpu/native-stack.jq`, stored
+under `src/dante/pkg/dsx/nico_dpf/assets/dpu/`. The verifier accepts an explicit
+`tor_uplink_pairs` jq argument and retains the standalone default of 16 pairs.
+DANTE supplies 15 pairs to match its management NIC reservation and loads the
+current packaged verifier on checkpoint resume. The deployment wrapper retains
+the owned prepared VM stack with its cloud-init drives detached, rather than
+reapplying the original launch definition. Native DPU device bindings, dual
+uplinks, fabric and management attachment checks remain required.
+
+The regression uses the production setup command and prepared topology;
+fixtures no longer rewrite the expected uplink count. It rejects missing,
+extra or misbound attachments and checks the standalone default separately.
+The reference manifest and snapshot below include this local change; upstream
+source revisions are unchanged.
+
+## Non-root PXE site-root publication (2026-11-19)
+
+DANTE-local changes to `library/nico/lab/publish-site-root.sh` and both
+`library/nico/lab/k8s/pxe*-patch.json` artifact init configurations. Newly
+created artifact directories inherit the pod's fsGroup, but do not inherit
+group write permission. Initialization now grants group write on only
+`blobs/internal`, where the non-root PXE process atomically publishes the
+public site CA certificate. The publisher preserves existing directory modes
+and fails explicitly if the destination directory is not writable.
+
+PXE remains non-root; no world write permission is added. The regression runs
+the actual init and publication commands with separate root and UID/GID 10001
+identities, covering publication, rotation, empty input and unwritable output.
+The reference manifest and snapshot digest below include these local changes.
+Upstream source revisions are unchanged.
+
+## Stock-BFB PXE init artifact contract (2026-11-19)
+
+DANTE-local change to the embedded reference's
+`library/nico/lab/k8s/pxe-dpf-patch.json`. The DPF init container makes the published
+host disk readable by the PXE server after copying the private VM archive.
+The stock-BFB path no longer builds
+`dpu-qcow-imager.efi`, so PXE initialization no longer requires that retired
+custom DPU installer in its HTTP or TFTP directory. Host imaging, Scout,
+x86 boot artifacts, stock BFB payload, and digest-metadata checks remain.
+
+The DPF example's `fabric/evpn-gateway.py` also supports the default external
+tenant routing profile on the explicitly provisioned lab subnet. Its return
+route uses the tenant-specific route target. The gateway uses the common
+router MAC from the stock NICo example for all VNIs on its VTEP.
+
+The regression executes the actual init command against the current producer's
+ARM64 output names and checks that missing required payloads or malformed
+metadata still fail. The reference manifest records the modified patch and
+snapshot SHA-256 `477167011e95e5a1f7600077435787d5ac25c4b7c3732973191a8d421e4dd5a2`.
+Upstream source revisions are unchanged; no new vmctl revision is claimed.
+
 ## RShim boot input during a pending DPU reset (2026-11-13)
 
 DANTE-local change to `devices/rshim/model/board.go`,

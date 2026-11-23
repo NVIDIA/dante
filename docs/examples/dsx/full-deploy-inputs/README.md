@@ -3,6 +3,11 @@
 This workspace contains one deploy-only workflow, `deploy-dsx-full`,
 in `deploy-dsx-full.yaml`.
 
+[Deployment configuration](configuration.md) records the generated settings,
+workspace versus target path rules, embedded runtime behavior, and cleanup and
+resume boundaries. The generator supplies these settings; keep host identity,
+immutable source inputs and credentials in their documented locations.
+
 The canonical order is:
 
 1. `deploy-nico`: source, registry, service/simulator builds, MicroK8s, lab configuration, VM host prerequisites and shared NICo prerequisites.

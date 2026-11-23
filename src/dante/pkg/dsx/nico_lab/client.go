@@ -192,14 +192,17 @@ func (c Client) runCapture(script string) (string, error) {
 	return string(output), err
 }
 
-var validateSourceCheckoutScript = strings.Replace(sourceCheckoutGuardTemplate, "# DANTE_BUILD_OUTPUT_VALIDATION", sourceBuildOutputValidationScript(), 1)
+var validateSourceCheckoutScript = strings.NewReplacer(
+	"# DANTE_NATIVE_BUILD_OUTPUT_VALIDATION", buildhost.FilterNativeBuildOutputs,
+	"# DANTE_BUILD_OUTPUT_VALIDATION", sourceBuildOutputValidationScript(),
+).Replace(sourceCheckoutGuardTemplate)
 
 const sourceCheckoutGuardTemplate = `if ! "${created}"; then
   checkout_status="$(git -C "${source_path}" status --porcelain)"
   # Native DPF builds use separate output directories, which older NICo
   # revisions do not ignore. Allow only its untracked directory entry; tracked
   # edits, a file/symlink at that path, and unrelated untracked files still fail.
-  checkout_status="$(printf '%s\n' "${checkout_status}" | sed -E '\#^\?\? target-(arm64|amd64)-local/$#d')"
+  # DANTE_NATIVE_BUILD_OUTPUT_VALIDATION
   # prepare-nico-lab-config clones submodules into its own detached worktree,
   # but git's submodule bookkeeping is shared across worktrees of the same
   # repository, which can leave an empty, unpopulated submodule directory
@@ -489,8 +492,6 @@ func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registry
 }
 
 func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint, architecture string, makeArgs []string) string {
-	machineATronPreflight := ""
-	machineATronBuild := ""
 	dpfPreflight, dpfBuild := "", ""
 	if req.DPFEnabled {
 		dpfPreflight = renderDPFBuildPreflight()
@@ -517,15 +518,7 @@ grep -Eq '^images-machine-validation-arm[[:space:]]*:' "${root}/Makefile" || {
 `
 		}
 	}
-	if req.IncludeMachineATron {
-		dockerfile := path.Join("crates", "machine-a-tron", "Dockerfile")
-		dockerfilePath := path.Join(root, dockerfile)
-		image := req.Registry + "/machine-a-tron:" + req.Tag
-		machineATronPreflight = fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\n",
-			shellQuote(dockerfilePath), shellQuote("machine-a-tron Dockerfile not found: "+dockerfilePath))
-		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image, architecture)) + "\n"
-	}
-	sourceBuild := "set -euo pipefail\nmake " + shellJoin(makeArgs) + "\n" + renderNativeValidationRunner(req, architecture) + machineATronBuild + "\n" + dpfBuild
+	sourceBuild := "set -euo pipefail\nmake " + shellJoin(makeArgs) + "\n" + renderNativeValidationRunner(req, architecture) + "\n" + dpfBuild
 	return fmt.Sprintf(`set -euo pipefail
 root=%s
 builder_name=%s
@@ -535,7 +528,6 @@ preflight_log="$(mktemp)"
 trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'NICo source builds require Python 3 for isolated registry authentication' >&2; exit 1; }
-%s
 %s
 %s
 if %s; then
@@ -550,7 +542,7 @@ cd "${root}"
 %s
 export root builder_name builder_config preflight_log
 dante_nico_with_public_nvcr_auth "${registry_endpoint}" bash -c %s
-`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
+`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight,
 		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, buildxBuilderSetupScript(req.ReuseBuilder),
 		validateBuildkitDNSScript, renderBaseImageCacheCommands(req)+renderPXEBuildCommands(req, architecture)+renderBFBBuildCommands(req, architecture), publicNVCRBuildAuth, shellQuote(sourceBuild))
 }
@@ -618,18 +610,6 @@ func renderNativeValidationRunner(req BuildImagesRequest, architecture string) s
 		return ""
 	}
 	return shellJoin([]string{"docker", "buildx", "build", "--platform", "linux/arm64", "--load", "--build-arg", "CONTAINER_RUNTIME_X86_64=" + req.Registry + "/nico-runtime-container:" + req.Tag + "-arm64", "--tag", "machine-validation-runner:" + req.Tag, "--file", "dev/docker/Dockerfile.machine-validation-runner", "."}) + "\n"
-}
-
-func machineATronBuildArgs(builderName, dockerfile, image, architecture string) []string {
-	return []string{
-		"docker", "buildx", "build",
-		"--builder", builderName,
-		"--platform", "linux/" + architecture,
-		"--file", dockerfile,
-		"--push",
-		"--tag", image,
-		".",
-	}
 }
 
 func (c Client) detectRemoteImageArchitecture() (string, error) {

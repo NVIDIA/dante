@@ -7,12 +7,19 @@ explicitly pinned infra-controller checkout. This standalone task produces the
 DPU agent, DHCP server, FMDS, OpenTelemetry collector, and transceiver exporter
 images, plus the four service charts. Scout is cross-compiled and returned as a
 local build-host path. It does not build the upstream DPF operator, VM images,
-NICo Core, or machine-a-tron, and does not access Kubernetes.
+or NICo Core, and does not access Kubernetes.
 
 This is an explicit source build, using Cargo and BuildKit caches. It does not
 use the broad `publish-dsx-images` inventory or silently substitute published
 service containers. Use `pull-dsx-images` when prepared containers are wanted.
 The existing NICo combined builder delegates to the same DPF recipes.
+
+Warm redeployments may retain the untracked `target-arm64-local/` and
+`target-amd64-local/` directories produced by native builds. The clean-source
+check accepts those exact directories without deleting their caches. Files or
+symlinks at either path, tracked edits (including edits inside those directories),
+and other untracked files still fail validation. The pinned `source_revision`
+must still match the checkout's HEAD.
 
 ## Parameters
 

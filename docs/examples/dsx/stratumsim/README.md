@@ -1,7 +1,7 @@
 # NICo with StratumSIM
 
 This separate workflow family runs a dedicated NICo lab with StratumSIM hosts.
-There are no VM lifecycle, Machine-a-Tron, or mock AI Factory population tasks.
+There are no VM lifecycle or mock AI Factory population tasks.
 Generate with `--stratumsim-only`. The deployment checks the shared image
 repository, pulls an available image, and builds missing images from pinned
 Stratum source. To select another image, provide `--stratumsim-image` with a tag
@@ -191,7 +191,7 @@ in the workspace's protected `SSH_PASSWORD` value; DANTE uses it as the default
 for NICo sudo operations. Do not put a password in YAML or a shell command.
 
 
-No KVM, VM daemon, or Machine-a-Tron is required. Native StratumSIM DHCP/PXE
+No KVM or VM daemon is required. Native StratumSIM DHCP/PXE
 requires a single-node Linux target with Multus and bridge/static CNI plugins.
 The workflow's `deploy-nico-microk8s` task configures and verifies Calico's
 `kubernetes-internal-ip` address detection before simulator integration.

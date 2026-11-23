@@ -21,7 +21,6 @@ type Config struct {
 	PackagingBuilderName string            `yaml:"packaging_builder_name" helptext:"Optional existing Buildx builder for machine-validation and boot-artifact packaging only; empty uses the main builder"`
 	BFBKernelVersion     string            `yaml:"bfb_kernel_version" helptext:"Optional Ubuntu kernel version for physical BFB Scout and loader builds; empty preserves upstream kernel selection"`
 	RegistryInsecure     *bool             `yaml:"registry_insecure" default:"true" helptext:"Configure the dedicated builder to push to the registry over insecure HTTP"`
-	IncludeMachineATron  *bool             `yaml:"include_machine_a_tron" default:"true" helptext:"Build and publish the machine-a-tron simulator image for the detected target architecture"`
 	DPF                  DPFConfig         `yaml:"dpf" helptext:"DPF configuration; enabled by default"`
 	TimeoutSeconds       int               `yaml:"timeout_seconds" default:"28800" helptext:"Maximum time allowed for the complete image build"`
 }

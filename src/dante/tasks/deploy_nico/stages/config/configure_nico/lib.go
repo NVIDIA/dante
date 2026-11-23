@@ -40,9 +40,11 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
+	// Public NICo keeps Flow outside the umbrella chart's charts directory.
 	configured, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).Configure(nico.ConfigureRequest{
 		SourcePath:      t.conf.SourcePath,
 		ConfigDirectory: t.conf.ConfigDirectory,
+		FlowValuesPath:  t.conf.FlowValuesPath,
 		RequireAll:      requireAll,
 	})
 	if err != nil {

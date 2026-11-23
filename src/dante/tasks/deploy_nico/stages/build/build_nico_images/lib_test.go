@@ -23,48 +23,8 @@ func TestConfigDefaults(t *testing.T) {
 	assert.Equal(t, config.BFBKernelVersion, "")
 	assert.Equal(t, config.TimeoutSeconds, 28800)
 	assert.Assert(t, config.RegistryInsecure != nil && *config.RegistryInsecure)
-	assert.Assert(t, config.IncludeMachineATron != nil && *config.IncludeMachineATron)
 	assert.Assert(t, config.DPF.Enabled != nil && *config.DPF.Enabled)
 	assert.Equal(t, config.DPF.ChartVersion, "0.1.0")
-}
-
-func TestBuildNicoImagesDryRunIncludesMachineATronByDefault(t *testing.T) {
-	originalMode := dante_exec.DefaultExecMode
-	dante_exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
-	config := task_types.Config{
-		SourcePath: "/srv/nico/infra-controller", Registry: "registry.example/nico", Tag: "abc123",
-	}
-	assert.NilError(t, defaults.Set(&config))
-	task := stage{conf: config}
-
-	results := &stages.Results{}
-
-	err := task.run(results)
-	assert.NilError(t, err)
-	assert.Assert(t, results.BuildNicoImages != nil)
-	assert.Equal(t, results.BuildNicoImages.SourcePath, "/srv/nico/infra-controller")
-	assert.Assert(t, slices.Contains(results.BuildNicoImages.Images, "machine-a-tron"))
-}
-
-func TestBuildNicoImagesDryRunCanExcludeMachineATron(t *testing.T) {
-	originalMode := dante_exec.DefaultExecMode
-	dante_exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
-	includeMachineATron := false
-	config := task_types.Config{
-		SourcePath: "/srv/nico/infra-controller", Registry: "registry.example/nico", Tag: "abc123",
-		IncludeMachineATron: &includeMachineATron,
-	}
-	assert.NilError(t, defaults.Set(&config))
-	task := stage{conf: config}
-
-	results := &stages.Results{}
-
-	err := task.run(results)
-	assert.NilError(t, err)
-	assert.Assert(t, results.BuildNicoImages != nil)
-	assert.Assert(t, !slices.Contains(results.BuildNicoImages.Images, "machine-a-tron"))
 }
 
 func TestBuildNicoImagesDryRunIncludesDPFArtifacts(t *testing.T) {

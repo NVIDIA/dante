@@ -7,14 +7,31 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from k8s_state import kube
 
 
-def resources(image, upstream, pxe_address, api_address):
+def routed_ntp_servers(services):
+    addresses = set()
+    for service in services['items']:
+        if not re.fullmatch(r'nico-ntp-external-\d+', service['metadata']['name']):
+            continue
+        ingress = service.get('status', {}).get('loadBalancer', {}).get('ingress', [])
+        if len(ingress) != 1 or not ingress[0].get('ip'):
+            raise ValueError('NTP requires one routed IPv4 address per service')
+        addresses.add(str(ipaddress.IPv4Address(ingress[0]['ip'])))
+    if not addresses:
+        raise ValueError('NICo routed NTP services are missing')
+    return sorted(addresses, key=ipaddress.IPv4Address)
+
+
+def resources(image, upstream, pxe_address, api_address, ntp_addresses=()):
     api_address = str(ipaddress.IPv4Address(api_address))
     pxe_address = str(ipaddress.IPv4Address(pxe_address))
+    ntp_records = '\n'.join(f'        {ipaddress.IPv4Address(address)} carbide-ntp.forge nico-ntp.forge'
+                            for address in ntp_addresses)
     blocks = []
     for subnet in ["192.168.50"]:
         blocks.append(f""".:53 {{
@@ -24,6 +41,7 @@ def resources(image, upstream, pxe_address, api_address):
         {api_address} nico-api.nico-system
         {api_address} carbide-api.forge nico-api.forge nico-api.nico-system.svc.cluster.local carbide-api.forge-system.svc.cluster.local
         {pxe_address} carbide-pxe.forge nico-pxe.forge carbide-static-pxe.forge nico-pxe.nico-system.svc.cluster.local
+{ntp_records}
         fallthrough
     }}
     forward . {upstream}
@@ -35,6 +53,7 @@ def resources(image, upstream, pxe_address, api_address):
         {api_address} nico-api.nico-system
         {api_address} carbide-api.forge nico-api.forge nico-api.nico-system.svc.cluster.local carbide-api.forge-system.svc.cluster.local
         {pxe_address} carbide-pxe.forge nico-pxe.forge carbide-static-pxe.forge nico-pxe.nico-system.svc.cluster.local
+{ntp_records}
         fallthrough
     }}
     forward . {upstream}
@@ -219,7 +238,8 @@ if __name__ == '__main__':
     api_addresses = api_service.get('status', {}).get('loadBalancer', {}).get('ingress', [])
     if len(api_addresses) != 1 or not api_addresses[0].get('ip'):
         raise ValueError('Scout requires one routed API LoadBalancer IPv4 address')
-    manifest = resources(image,upstream,addresses[0]['ip'],api_addresses[0]['ip'])
+    ntp_addresses = routed_ntp_servers(json.loads(kube('get', 'services', '-n', 'nico-system', '-o', 'json')))
+    manifest = resources(image,upstream,addresses[0]['ip'],api_addresses[0]['ip'],ntp_addresses)
     kube('apply','-f','-',input=json.dumps(manifest))
     kube('rollout', 'status', 'deployment/nico-local-dpf-dns', '-n', 'nico-system', '--timeout=3m')
     kube('patch', 'deployment', 'nico-pxe', '-n', 'nico-system', '--type=merge', '-p',

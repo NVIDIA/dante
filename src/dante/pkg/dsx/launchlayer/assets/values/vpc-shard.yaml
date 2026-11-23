@@ -100,17 +100,7 @@ vpcShard:
           # lab-specific CIDR NICo actually has configured, not a values
           # mechanism change.
           site-prefix: 7.243.100.0/25
-          # LAB DEVIATION, config-driven (not hardcoded): this option was
-          # turned on for Machine-A-Tron's simulated zero-DPU fleet, which
-          # needs NICo's autoNetwork path (target VPC networkVirtualizationType
-          # FLAT) -- see values/inventory.yaml's matching zero_dpu_hosts
-          # option. Turned back off now that we're provisioning against the
-          # real, DPU-managed qemu fleet discovered this session (see
-          # RUNBOOK-real-bmc-fleet-discovery.md and
-          # SESSION-FINDINGS-launch-layer-e2e.md), which uses real explicit
-          # VPC-prefix interfaces (FNN) like real prod -- default false
-          # matches upstream exactly when unset, so this is a revert to real
-          # behavior, not a new deviation.
+          # DPU-managed hosts use the upstream VPC-prefix networking path.
           flat-networking: false
         # UDN-backed virtualized VPCs (VMs). vpc-shard's VirtualMachine
         # provisioner handles VPCs of vpc_type VIRTUALIZED: it creates the

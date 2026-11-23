@@ -13,7 +13,7 @@ import (
 func TestSinglePlatformInventorySeparatesRuntimeAndGuestPayloads(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			req := BuildImagesRequest{SinglePlatform: true, Architecture: arch, Target: "images-all", DPFEnabled: true, IncludeMachineATron: true, Tag: strings.Repeat("a", 40), ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
+			req := BuildImagesRequest{SinglePlatform: true, Architecture: arch, Target: "images-all", DPFEnabled: true, Tag: strings.Repeat("a", 40), ImageRegistry: cachetypes.Config{Repository: "nvcr.io/org/team"}}
 			images, err := ImageInventory(req)
 			if err != nil {
 				t.Fatal(err)
@@ -28,7 +28,7 @@ func TestSinglePlatformInventorySeparatesRuntimeAndGuestPayloads(t *testing.T) {
 					t.Errorf("unexpected opposite native base: %s", image.Key)
 				}
 			}
-			for _, key := range []string{"nico", "machine-validation", "machine-validation-runner", "boot-artifacts-x86_64", "machine-a-tron", "nico-dpf-forge-dpu-agent", "nico-dpf-carbide-fmds", "nico-dpf-arm64-builder", "nico-buildcontainer-" + arch} {
+			for _, key := range []string{"nico", "machine-validation", "machine-validation-runner", "boot-artifacts-x86_64", "nico-dpf-forge-dpu-agent", "nico-dpf-carbide-fmds", "nico-dpf-arm64-builder", "nico-buildcontainer-" + arch} {
 				if !found[key] {
 					t.Errorf("missing %s", key)
 				}

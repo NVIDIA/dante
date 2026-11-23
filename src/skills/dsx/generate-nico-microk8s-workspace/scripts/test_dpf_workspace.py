@@ -57,7 +57,9 @@ class DPFWorkspaceTests(unittest.TestCase):
 
     def test_docker_commands_mount_an_external_ssh_key_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            # Match the generator's canonical paths on systems where the
+            # temporary directory is reached through a symlink (for example macOS).
+            root=Path(directory).resolve()
             key=root/"operator's keys"/"id_ed25519"
             key.parent.mkdir()
             key.write_text("test fixture; not a private key\n")

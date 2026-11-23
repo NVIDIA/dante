@@ -63,7 +63,7 @@ def generate_if_selected(args):
     output = args.output.expanduser().resolve()
     if output.exists() and any(p.name != FILE for p in output.glob("*.yaml")):
         raise ValueError("full deployment requires a separate workspace without other workflow YAML files")
-    if not args.force and any((output / name).exists() for name in (FILE, "README.md", "stage-inputs.sh", "inputs-manifest.json", "datasets/equipment.yaml")):
+    if not args.force and any((output / name).exists() for name in (FILE, "README.md", "configuration.md", "stage-inputs.sh", "inputs-manifest.json", "datasets/equipment.yaml")):
         raise FileExistsError("refusing to replace a full deployment workspace without --force")
     dataset = args.full_deploy_dataset.expanduser().read_bytes()
     if not dataset.strip() or args.full_deploy_dataset.suffix.lower() not in (".yaml", ".yml"):
@@ -101,6 +101,7 @@ def generate_if_selected(args):
                "files": {name: item["sha256"] for name, item in inputs.items()}}
     files["inputs-manifest.json"] = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode()
     files["README.md"] = render((examples / "full-deploy-inputs/README.md").read_text()).replace("8888", str(args.visualizer_port)).encode()
+    files["configuration.md"] = render((examples / "full-deploy-inputs/configuration.md").read_text()).encode()
     # Validate every source/input before the first workspace write. Credentials
     # and the external SSH key are never included in this generated manifest.
     output.mkdir(parents=True, exist_ok=True)

@@ -9,6 +9,10 @@ runtime=$working/dpf/runtime
 install -d -m 0700 "$working/dpf"
 exec 9>"$working/dpf/lifecycle.lock"
 flock -n 9 || { echo 'another DPF lifecycle operation is running' >&2; exit 1; }
+if [[ ! -e $runtime ]]; then
+  echo 'No DPF runtime exists; nothing to destroy'
+  exit 0
+fi
 [[ -f $runtime/.dante-owned && $(<"$runtime/.dante-owned") == "$runtime" ]] || { echo 'DPF runtime ownership mismatch' >&2; exit 1; }
 if [[ ! -f $runtime/environment ]]; then
   # A rejected reference/configuration has not reached host preparation.

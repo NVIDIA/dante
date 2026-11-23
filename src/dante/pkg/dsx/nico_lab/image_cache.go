@@ -48,9 +48,6 @@ func RequiredImages(req BuildImagesRequest) []string {
 			images = append(images, "boot-artifacts-aarch64")
 		}
 	}
-	if req.IncludeMachineATron {
-		images = append(images, "machine-a-tron")
-	}
 	if req.DPFEnabled {
 		images = append(images, dpfServiceImages...)
 	}
@@ -99,7 +96,7 @@ func ImageInventory(req BuildImagesRequest) ([]ImageSpec, error) {
 		if name == "machine-validation-runner" {
 			platform = "linux/amd64"
 		}
-		if name == "machine-a-tron" || name == "nico-pxe-builder" || name == "nico-dpf-arm64-builder" || name == "nico-bfb-builder" || name == "nico-bfb-arm64-builder" {
+		if name == "nico-pxe-builder" || name == "nico-dpf-arm64-builder" || name == "nico-bfb-builder" || name == "nico-bfb-arm64-builder" {
 			platform = "linux/" + architecture
 		}
 		if req.SinglePlatform && name != "nico-dpf-build-artifacts" {

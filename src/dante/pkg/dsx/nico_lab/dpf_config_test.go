@@ -25,7 +25,7 @@ func TestCoreDPFConfiguration(t *testing.T) {
 		{name: "missing enabled", dpfConfig: "[dpf]\n[dpf.services]\nenabled = true", wantError: "exactly one boolean"},
 		{name: "duplicate enabled", dpfConfig: "[dpf]\nenabled = true\nenabled = false", wantError: "exactly one boolean"},
 		{name: "non boolean", dpfConfig: "[dpf]\nenabled = \"true\"", wantError: "exactly one boolean"},
-		{name: "insecure discovery conflict", rootConfig: "allow_insecure_discovery = true\n", dpfConfig: "[dpf]\nenabled = true", wantError: "DPF secure discovery requirement"},
+		{name: "insecure discovery conflict", rootConfig: "allow_insecure_discovery = true\n", dpfConfig: "[dpf]\nenabled = true", wantError: "secure discovery requirement"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -74,6 +74,8 @@ func TestLabConfigSelectsDPFTransform(t *testing.T) {
 			t.Fatal(err)
 		}
 		assert.Equal(t, strings.Contains(script, nicoCoreDPFConfigurationPython), enabled)
-		assert.Equal(t, strings.Contains(script, nicoCoreInsecureDiscoveryCompatibilityPython), !enabled)
+		assert.Assert(t, strings.Contains(script, nicoCoreSecureDiscoveryConfigurationPython))
+		assert.Assert(t, !strings.Contains(script, "discovery_value = 'true'"))
+		assert.Assert(t, !strings.Contains(script, "machine-a-tron"))
 	}
 }

@@ -160,6 +160,9 @@ func TestInventoryIncludesAllSelectedFamiliesWithoutDuplicateKeys(t *testing.T) 
 			t.Fatalf("duplicate key %s", image.Key)
 		}
 		seen[image.Key] = true
+		if image.Key == "machine-a-tron" {
+			t.Fatal("retired simulator must never be included in the default catalog")
+		}
 		if image.Reference == "" {
 			t.Errorf("missing reference: %s", image.Key)
 		}
@@ -167,7 +170,7 @@ func TestInventoryIncludesAllSelectedFamiliesWithoutDuplicateKeys(t *testing.T) 
 			t.Errorf("NVCR path exceeds supported team depth: %s", image.Reference)
 		}
 	}
-	for _, key := range []string{"mono-settings", "auth-callout", "nico", "machine-a-tron", "stratumsim", "rms", "rms-test-runner"} {
+	for _, key := range []string{"mono-settings", "auth-callout", "nico", "stratumsim", "rms", "rms-test-runner"} {
 		if !seen[key] {
 			t.Errorf("missing family image %s", key)
 		}
@@ -176,7 +179,6 @@ func TestInventoryIncludesAllSelectedFamiliesWithoutDuplicateKeys(t *testing.T) 
 	disabled := false
 	config.Groups = []string{"nico"}
 	config.IncludeDPF = &disabled
-	config.IncludeMachineATron = &disabled
 	reduced, err := Inventory(config)
 	if err != nil {
 		t.Fatal(err)

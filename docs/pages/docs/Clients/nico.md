@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite and machine-a-tron install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results. Its lifecycle HTTP client also authenticates through Keycloak, exercises live NICo APIs, and records secret-free validation evidence.
+The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results. Its lifecycle HTTP client also authenticates through Keycloak, exercises live NICo APIs, and records secret-free validation evidence.
 
 Task code does not invoke `helm`, `kubectl`, or NICo shell entrypoints directly. Standard execution uses DANTE's existing Helm, Kubernetes, and command clients; dry-run execution records actions without changing the cluster.
 
@@ -80,7 +80,7 @@ and requires an existing `HOST_INBAND` network for its configured DHCP relay.
 It sends a DHCP discovery packet through the site's DHCP service, uses
 anonymous TLS for `DiscoverMachine(create_machine=false)`, and keeps the returned
 machine-scoped scout certificate in memory for subsequent scout calls. It does
-not borrow a DHCP or Machine-a-Tron service identity, change RBAC, create network
+not borrow a DHCP service identity, change RBAC, create network
 segments, or claim physical boot, TPM attestation, or media-erasure verification.
 Unsupported scout actions fail explicitly. `GetForgeMachineSnapshot` and
 `GetForgeNetworkSegments` expose read-only lifecycle/network evidence; all these
@@ -148,6 +148,14 @@ The NICo client uses existing workflow configuration rather than adding a new to
 | Kubeconfig | `k8s.kubeconfig_path` or earlier stage result | Kubernetes cluster targeted by deploy and validation operations |
 | NICo checkout | `deploy-nico.configure-nico.source_path` or a stage block's `source_path` | Unified NVIDIA `infra-controller` checkout containing `helm/` and `helm-prereqs/` |
 | Values | Stage block `values_path` or `configure-nico` stage result | Site-specific Helm values kept outside DANTE source |
+| Flow values | `deploy-nico.configure-nico.flow_values_path` | Explicit standalone Flow values file; relative task YAML paths resolve against the workflow workspace. Use an absolute target path for remote execution. Empty discovers the current layout with legacy fallback. |
+
+When calling the Go client directly, `ConfigureRequest.FlowValuesPath` and
+`ConfigDirectory` accept paths relative to `SourcePath`. Task YAML goes through
+the workflow loader first: its path-tagged fields have already been made
+absolute relative to the workspace. With `RequireAll: true`, both client
+transports require every selected values file to exist. Fallback applies only
+when the Flow override is empty, even when `RequireAll` is false.
 
 REST database credentials are read from the operator-generated `nico-rest-pg-creds` Secret and written only to a mode-0600 temporary Helm values file. They are not placed in command arguments or task results.
 
@@ -185,7 +193,7 @@ The corresponding tasks accept `helper_pod`:
 | `helper_pod.image` | Empty | Uses the task's existing helper image; accepts an explicit tagged or digest-pinned mirror reference. |
 | `helper_pod.pull_secret_name` | Empty | Uses an existing image pull secret in the helper Pod's namespace. Empty retains Kubernetes service-account/default credential behavior. |
 
-The PostgreSQL checks use `postgres:16-alpine`. Their tasks are
+The PostgreSQL checks use their task-defined client image defaults. Their tasks are
 `apply-cnpg-resources` (helper namespace `launchlayer-dh`) and
 `apply-csc-resources` (`cnpg-shared`). Set the same selection on
 `deploy-launch-layer-dh`, `deploy-launch-layer-csc`, and

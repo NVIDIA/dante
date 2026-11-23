@@ -39,7 +39,6 @@ tasks:
     packaging_builder_name: default
     nico_target: images-all
     include_dpf: true
-    include_machine_a_tron: true
     # Compiler images are included by default. Generated images need disks/base images.
     include_pxe: false
     include_dpf_pxe: false
@@ -98,7 +97,6 @@ workflows:
         groups: [nico, vm-support]
         nico_target: images-all
         include_dpf: false
-        include_machine_a_tron: false
         # The pinned NVIDIA driver builds against this reviewed Ubuntu kernel.
         bfb_kernel_version: 6.8.0-1064-nvidia-64k
         image_registry:

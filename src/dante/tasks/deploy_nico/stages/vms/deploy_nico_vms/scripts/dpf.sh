@@ -83,17 +83,22 @@ if [[ $(jq '.items | length' <<<"$enrolled") -gt 0 ]]; then
   }
   echo 'Enrolled DPUs detected; preserving controller-owned guest disks, boot state, and power'
 else
-  "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
-  "$example/start-power-controller.sh" </dev/null
   # Remove the initial cloud-init drives before the official BFB boots, so
-  # their user-data cannot override DPF's configuration.
+  # their user-data cannot override DPF's configuration. On resume, the launch
+  # manifest still describes those original drives. Reapplying it would request
+  # guest restarts and undo preparation; retain the owned prepared stack instead.
   if [[ ! -f $runtime/stock-targets-prepared ]]; then
+    "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
+    "$example/start-power-controller.sh" </dev/null
     VM_BIN="$VM_BIN" bash "$DANTE_DPF_SOURCE/stock/examples/nico-local/rshim/prepare-targets.sh" 1 2 3 </dev/null
     touch "$runtime/stock-targets-prepared"
+  else
+    echo 'Retaining the owned prepared VM stack with cloud-init drives detached'
+    "$example/start-power-controller.sh" </dev/null
   fi
   # Use current lifecycle validation with the recorded image/configuration inputs.
   bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh" </dev/null
-  "$example/verify.sh" </dev/null
+  python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/verify-vms.py" "$example/verify.sh" </dev/null
 fi
 # Once enrolled, NICo/DPF may intentionally power down hosts and their links.
 # exercise-nico-machine-flow verifies the complete stack after provisioning.

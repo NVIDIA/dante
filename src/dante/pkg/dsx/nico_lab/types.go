@@ -80,7 +80,6 @@ type BuildImagesRequest struct {
 	BFBKernelVersion     string
 	ReuseBuilder         bool
 	RegistryInsecure     bool
-	IncludeMachineATron  bool
 	DPFEnabled           bool
 	DPFChartVersion      string
 	DPFBuildVersion      string

@@ -6,6 +6,7 @@ package nico
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,6 +192,57 @@ func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
 	assert.ErrorContains(t, err, "verify-expected-machine-inventory returned an empty collection")
 	assert.Assert(t, !result.Passed)
 	assert.Assert(t, !operationNamed(result.Operations, "verify-expected-machine-inventory").Passed)
+}
+
+func TestValidateLifecycleAllowsEmptyTenantCollections(t *testing.T) {
+	overrides := map[string]any{}
+	for _, route := range []string{"instance/type", "allocation", "instance", "vpc"} {
+		overrides["/v2/org/test-org/nico/"+route] = []any{}
+	}
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(successfulLifecycleHandler(t, overrides)), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.NilError(t, err)
+	assert.Assert(t, result.Passed)
+	assert.Equal(t, len(result.Operations), 18)
+	assert.Equal(t, len(result.Skipped), 3)
+	for i, kind := range []string{"allocation", "instance", "vpc"} {
+		assert.Equal(t, result.Skipped[i].Operation, "verify-"+kind+"-detail")
+		assert.Assert(t, strings.Contains(result.Skipped[i].Reason, "empty"))
+	}
+}
+
+func TestValidateLifecycleStillRejectsBrokenTenantCollectionsAndDetails(t *testing.T) {
+	for _, kind := range []string{"instance/type", "allocation", "instance", "vpc"} {
+		for _, code := range []int{http.StatusForbidden, http.StatusOK} {
+			t.Run(fmt.Sprintf("%s/%d", kind, code), func(t *testing.T) {
+				fallback := successfulLifecycleHandler(t, nil)
+				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/v2/org/test-org/nico/"+kind {
+						writeLifecycleJSON(t, w, code, map[string]any{"error": "not a collection"})
+						return
+					}
+					fallback.ServeHTTP(w, r)
+				})
+				result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+				assert.Assert(t, err != nil)
+				assert.Assert(t, !result.Passed)
+			})
+		}
+	}
+	for _, kind := range []string{"allocation", "instance", "vpc"} {
+		for _, override := range []map[string]any{
+			{"/v2/org/test-org/nico/" + kind: []any{map[string]any{"name": "missing-id"}}},
+			{"/v2/org/test-org/nico/" + kind + "/" + kind + "-1": map[string]any{"id": "wrong-id"}},
+		} {
+			result, err := NewLifecycleHTTPClient(handlerHTTPClient(successfulLifecycleHandler(t, override)), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+			assert.Assert(t, err != nil)
+			assert.Assert(t, !result.Passed)
+		}
+	}
+	req := validLifecycleRequest()
+	req.ExpectedMachineCount = 3
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(successfulLifecycleHandler(t, nil)), false).ValidateLifecycle(context.Background(), req)
+	assert.Assert(t, err != nil)
+	assert.Assert(t, !result.Passed)
 }
 
 func TestValidateLifecycleAllowsEmptyRackInventoryWithoutConfiguration(t *testing.T) {

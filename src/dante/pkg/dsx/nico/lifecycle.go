@@ -167,39 +167,27 @@ func (c *LifecycleHTTPClient) ValidateLifecycle(ctx context.Context, req Lifecyc
 		return finishLifecycle(result, err)
 	}
 
-	_, op, err = c.readCollection(ctx, req, token, "verify-instance-types", apiRoot+"/instance/type", evidenceRoot+"/instance/type", "instance-type", true)
+	_, op, err = c.readCollection(ctx, req, token, "verify-instance-types", apiRoot+"/instance/type", evidenceRoot+"/instance/type", "instance-type", false)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
 		return finishLifecycle(result, err)
 	}
 
-	allocations, op, err := c.readCollection(ctx, req, token, "verify-allocations", apiRoot+"/allocation", evidenceRoot+"/allocation", "allocation", true)
+	allocations, op, err := c.readCollection(ctx, req, token, "verify-allocations", apiRoot+"/allocation", evidenceRoot+"/allocation", "allocation", false)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
 		return finishLifecycle(result, err)
 	}
-	allocationID, err := firstResourceID(allocations, "allocation")
-	if err != nil {
-		return failLastOperation(result, err.Error())
-	}
-	op, err = c.readDetail(ctx, req, token, "verify-allocation-detail", apiRoot+"/allocation/"+url.PathEscape(allocationID), evidenceRoot+"/allocation/{id}", "allocation", allocationID)
-	result.Operations = append(result.Operations, op)
-	if err != nil {
+	if err := c.readOptionalDetail(ctx, req, token, &result, allocations, apiRoot, evidenceRoot, "allocation"); err != nil {
 		return finishLifecycle(result, err)
 	}
 
-	instances, op, err := c.readCollection(ctx, req, token, "verify-instances", apiRoot+"/instance", evidenceRoot+"/instance", "instance", true)
+	instances, op, err := c.readCollection(ctx, req, token, "verify-instances", apiRoot+"/instance", evidenceRoot+"/instance", "instance", false)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
 		return finishLifecycle(result, err)
 	}
-	instanceID, err := firstResourceID(instances, "instance")
-	if err != nil {
-		return failLastOperation(result, err.Error())
-	}
-	op, err = c.readDetail(ctx, req, token, "verify-instance-detail", apiRoot+"/instance/"+url.PathEscape(instanceID), evidenceRoot+"/instance/{id}", "instance", instanceID)
-	result.Operations = append(result.Operations, op)
-	if err != nil {
+	if err := c.readOptionalDetail(ctx, req, token, &result, instances, apiRoot, evidenceRoot, "instance"); err != nil {
 		return finishLifecycle(result, err)
 	}
 
@@ -209,18 +197,12 @@ func (c *LifecycleHTTPClient) ValidateLifecycle(ctx context.Context, req Lifecyc
 		return finishLifecycle(result, err)
 	}
 
-	vpcs, op, err := c.readCollection(ctx, req, token, "verify-vpcs", apiRoot+"/vpc", evidenceRoot+"/vpc", "vpc", true)
+	vpcs, op, err := c.readCollection(ctx, req, token, "verify-vpcs", apiRoot+"/vpc", evidenceRoot+"/vpc", "vpc", false)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
 		return finishLifecycle(result, err)
 	}
-	vpcID, err := firstResourceID(vpcs, "vpc")
-	if err != nil {
-		return failLastOperation(result, err.Error())
-	}
-	op, err = c.readDetail(ctx, req, token, "verify-vpc-detail", apiRoot+"/vpc/"+url.PathEscape(vpcID), evidenceRoot+"/vpc/{id}", "vpc", vpcID)
-	result.Operations = append(result.Operations, op)
-	if err != nil {
+	if err := c.readOptionalDetail(ctx, req, token, &result, vpcs, apiRoot, evidenceRoot, "vpc"); err != nil {
 		return finishLifecycle(result, err)
 	}
 
@@ -480,6 +462,25 @@ func (c *LifecycleHTTPClient) readObject(ctx context.Context, req LifecycleReque
 	}
 	op.ActualTerminal = "JSON object"
 	return object, op, nil
+}
+
+// readOptionalDetail exercises existing tenant resources without creating workloads.
+func (c *LifecycleHTTPClient) readOptionalDetail(ctx context.Context, req LifecycleRequest, token string, result *LifecycleResult, items []map[string]any, apiRoot, evidenceRoot, resourceType string) error {
+	name := "verify-" + resourceType + "-detail"
+	if len(items) == 0 {
+		result.Skipped = append(result.Skipped, LifecycleSkip{Operation: name, Reason: "Collection is empty; read-only validation creates no resources for detail reads."})
+		return nil
+	}
+	id, err := firstResourceID(items, resourceType)
+	if err != nil {
+		// Attribute invalid inventory to the collection that supplied it.
+		last := &result.Operations[len(result.Operations)-1]
+		last.Passed, last.Message = false, err.Error()
+		return err
+	}
+	op, err := c.readDetail(ctx, req, token, name, apiRoot+"/"+resourceType+"/"+url.PathEscape(id), evidenceRoot+"/"+resourceType+"/{id}", resourceType, id)
+	result.Operations = append(result.Operations, op)
+	return err
 }
 
 func (c *LifecycleHTTPClient) readDetail(ctx context.Context, req LifecycleRequest, token, name, requestPath, evidencePath, resourceType, resourceID string) (LifecycleOperationResult, error) {

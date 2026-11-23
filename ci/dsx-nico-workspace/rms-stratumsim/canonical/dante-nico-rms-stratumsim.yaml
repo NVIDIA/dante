@@ -152,7 +152,6 @@ tasks:
       target: images
       builder_name: dante-nico-nico-host.invalid
       registry_insecure: true
-      include_machine_a_tron: false
       timeout_seconds: 28800
       dpf:
         enabled: true

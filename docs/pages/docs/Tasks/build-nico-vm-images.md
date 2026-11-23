@@ -9,6 +9,15 @@ Build the five ARM64 VM disks used by DPF: host target, host OS, DPU target, fab
 
 The runner needs Packer, Go, QEMU, ARM firmware, Docker, Skopeo, Python/PyYAML, and the selected image inputs. `accelerator: auto` probes KVM and can use TCG for disk builds. Live deployment requires ARM64 KVM.
 
+Newly built modeled host OS images install chrony and use the NICo NTP servers
+from `nico-dhcp.config.kea.hookParameters.ntpServer` in the prepared
+`source_path/helm-prereqs/values/nico-core.yaml`. This lets tenant guests
+synchronize time over the lab service network. The value must contain
+comma-separated unicast IPv4 addresses. The Ubuntu public NTS pool file is
+retained with a `.disabled` suffix so chrony does not wait for unreachable
+authenticated Internet sources. Reusing a published VM image retains
+the time configuration already baked into that image.
+
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `dpu_memory_mib` | `12288` | Memory per stock-BFB DPU in MiB; must be positive |
@@ -17,7 +26,7 @@ The runner needs Packer, Go, QEMU, ARM firmware, Docker, Skopeo, Python/PyYAML, 
 | `build_support_images` | `false` | Build and publish missing BMC, CNI and PXE builder inputs on the selected build host before building VM disks |
 | `local` | `true` | Run on the DANTE runner; false executes on the configured SSH target with target-local paths |
 | `working_directory` | `unset` | Dedicated VM image workspace on the selected build host |
-| `source_path` | `unset` | Pinned NICo source checkout used by the embedded VM recipes |
+| `source_path` | `unset` | Prepared NICo source checkout used by the embedded VM recipes, including configured DHCP/NTP values |
 | `vm_binary_path` | `unset` | DANTE vm executable for the native build host |
 | `scout_binary_path` | `unset` | ARM64 forge-scout extracted from the published build-artifacts container |
 | `registry` | `unset` | Existing local HTTP registry/repository prefix for staging pulled containers |

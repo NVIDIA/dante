@@ -492,7 +492,7 @@ func TestAllProfilesCoverPinnedConsumers(t *testing.T) {
 						if settings.BFBKernelVersion != "6.8.0-1064-nvidia-64k" {
 							t.Fatalf("CI physical BFB kernel selection diverged: %q", settings.BFBKernelVersion)
 						}
-						if source != ciSource || settings.NicoTarget != "images-all" || *settings.IncludeDPF || *settings.IncludeMachineATron {
+						if source != ciSource || settings.NicoTarget != "images-all" || *settings.IncludeDPF {
 							t.Fatalf("CI NICo selection diverged: %+v", settings)
 						}
 						for _, key := range []string{"nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-forge-dpu-agent", "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib"} {

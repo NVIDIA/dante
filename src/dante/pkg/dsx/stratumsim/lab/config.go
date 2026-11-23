@@ -31,7 +31,7 @@ func Apply(req nico_lab.LabConfigRequest, conf Config) (nico_lab.LabConfigReques
 	}
 	req.AdditionalPatches = append(req.AdditionalPatches,
 		stratumSIMBMCProxyCompatibility(proxy), stratumSIMHostLifecycleCompatibility(host),
-		stratumSIMHealthCheckCompatibility(host), stratumSIMARM64PrerequisitesCompatibility(true))
+		nico_lab.HardwareHealthCheckCompatibility(host && !req.DPFEnabled), stratumSIMARM64PrerequisitesCompatibility(true))
 	if stress {
 		req.AdditionalPatches = append(req.AdditionalPatches, initialStressResources+"\napply_initial_stress_resources(root)\n")
 	}

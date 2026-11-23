@@ -425,6 +425,15 @@ func finalizeOperationGroup(group *operationGroup, required []string, incomplete
 		}
 	}
 	if missing := missingOperationNames(group.Operations, required); len(missing) > 0 {
+		if len(required) == 2 && len(missing) == 1 && missing[0] == required[1] {
+			for _, operation := range group.Operations {
+				if operation.Name == required[0] && operation.StatusCode == 200 && operation.ActualTerminal == "count=0" {
+					group.Status = "empty_collection_verified"
+					group.Reason = "Authenticated collection read passed with no resources; selected-resource detail was not exercised."
+					return
+				}
+			}
+		}
 		group.Status = "incomplete"
 		group.Reason = fmt.Sprintf("%s Missing operations: %s.", incompleteReason, strings.Join(missing, ", "))
 		return

@@ -24,8 +24,9 @@ const (
 )
 
 type stage struct {
-	conf         types.Config
-	workflowConf tasks.WorkflowConfig
+	conf              types.Config
+	workflowConf      tasks.WorkflowConfig
+	recoverInitialPXE func(context.Context) error
 }
 
 type machineFlowSession interface {
@@ -108,6 +109,9 @@ func (t stage) run(prior *stages.Results) error {
 		insecureSkipVerify,
 	)
 	result := newResult(resolved)
+	t.recoverInitialPXE = func(ctx context.Context) error {
+		return recoverInitialPXEHosts(ctx, remoteNICo, nico_vm.NewClient(sshClient), result)
+	}
 	sessionCtx, cancelSession := context.WithTimeout(context.Background(), time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	session, err := t.pollMachineFlowSession(sessionCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result,
 		func(ctx context.Context) (machineFlowSession, []nico.LifecycleOperationResult, error) {

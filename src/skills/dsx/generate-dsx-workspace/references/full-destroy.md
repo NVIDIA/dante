@@ -57,3 +57,11 @@ This teardown removes the deployed stack and configured owned resources. Source
 mirrors, equipment inputs, staged configuration and manual recovery files outside
 the selected cleanup paths are retained. Do not describe it as an operating
 system reinstall or an unrestricted deletion of the target's filesystem.
+
+Check the registry data volume and both selected builder caches explicitly,
+along with the VM workspace's disks, state, downloads and generated helpers.
+The next full deploy uses `rebuild: true` for VM images and
+`artifact_cache: false` for VM image/runtime builds. Shared installed toolchains
+outside the deployment root may remain; record them separately from removed
+deployment artifacts. Image cleanup is scoped to owned tags and can leave
+untagged content that has other references.

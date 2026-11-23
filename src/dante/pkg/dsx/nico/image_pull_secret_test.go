@@ -23,7 +23,7 @@ func TestImagePullSecretSSHExitStatusAndStdinCredential(t *testing.T) {
 	t.Cleanup(func() { danteexec.DefaultExecMode = previous })
 	for _, status := range []uint32{0, 37} {
 		t.Run(fmt.Sprintf("exit-%d", status), func(t *testing.T) {
-			sshClient, capture := newMachineATronCaptureSSHClient(t, status)
+			sshClient, capture := newCaptureSSHClient(t, status)
 			key := "ssh-stdin-only-ngc-key-$literal-'quote"
 			completed := make(chan error, 1)
 			go func() {
@@ -41,7 +41,7 @@ func TestImagePullSecretSSHExitStatusAndStdinCredential(t *testing.T) {
 			if err != nil && (!strings.Contains(err.Error(), "prepare DSX image-pull secret launch-layer/dante-dsx-registry failed") || strings.Contains(err.Error(), key)) {
 				t.Fatalf("remote failure omitted context or exposed credential: %v", err)
 			}
-			var execution machineATronSSHExecution
+			var execution capturedSSHExecution
 			select {
 			case execution = <-capture:
 			case <-time.After(5 * time.Second):

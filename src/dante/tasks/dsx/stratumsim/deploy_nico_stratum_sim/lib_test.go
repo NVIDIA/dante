@@ -54,11 +54,9 @@ func TestDeployStratumSIMDryRunReturnsSharedEndpoints(t *testing.T) {
 		RedfishEnabled: &enabled,
 	}}
 
-	disabled := false
 	buildConfig := buildtypes.Config{
 		SourcePath: "/tmp/nico-source", Registry: "registry.example/nico", Tag: "revision1",
-		Target: "images", BuilderName: "dante-nico", IncludeMachineATron: &disabled,
-	}
+		Target: "images", BuilderName: "dante-nico"}
 	prior := &stages.Results{}
 	built, err := build_nico_images.Run(conf, buildConfig, prior)
 	assert.NilError(t, err)

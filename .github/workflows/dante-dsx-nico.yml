@@ -40,7 +40,7 @@
 #
 # No GPU is involved anywhere. No DSX task references CUDA or nvidia-smi, and
 # validate-nico-build-host checks only Linux, git/make/docker, and free disk:
-# Machine-a-Tron simulates managed hosts and the VM fleet is QEMU. The shared
+# The managed-host VM fleet uses QEMU. The shared
 # GPU runner groups therefore buy nothing over nv-cpu-general for this, and the
 # runner only needs to be a Go toolchain plus an SSH client.
 #

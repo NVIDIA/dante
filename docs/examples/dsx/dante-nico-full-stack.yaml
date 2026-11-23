@@ -144,7 +144,6 @@ tasks:
       target: images-arm64
       builder_name: TARGET_HOST_BUILDER_NAME
       registry_insecure: true
-      include_machine_a_tron: true
       timeout_seconds: 28800
 
     deploy-nico-microk8s:

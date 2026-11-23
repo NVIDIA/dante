@@ -112,7 +112,7 @@ On September 11, 2026 (UTC), Launch Layer completed a bare-metal request against
 Nico in DANTE. Nico's standard installer wrote Rocky Linux 10.2 ARM64 onto a
 blank VM disk. Rocky booted, configured both requested SSH keys through
 cloud-init, and sent its own successful phone-home request. Launch Layer then
-reported `RUNNING` and `SSHReachable=True`. No Machine-a-tron, raw SQL tenant
+reported `RUNNING` and `SSHReachable=True`. No raw SQL tenant
 provisioning, guest key injection, or simulated installation callback was used.
 
 Start with the read-only check below. Do not tear down the existing demo or run

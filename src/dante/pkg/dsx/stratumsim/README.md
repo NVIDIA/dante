@@ -44,7 +44,7 @@ REST token refresh is explicitly enabled for long-running sessions and never
 replays a mutating API request.
 
 There is no new runtime service, module dependency, registry image or database
-writer. vmctl, Machine-a-Tron, mock-data workflows and replica counts are not
+writer. vmctl, mock-data workflows and replica counts are not
 part of this package. General MicroK8s node-networking safeguards remain platform
 behavior rather than simulator policy.
 

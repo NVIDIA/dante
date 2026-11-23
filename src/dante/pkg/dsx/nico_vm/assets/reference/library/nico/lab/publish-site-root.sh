@@ -77,8 +77,14 @@ if [ "$publish_pxe" = true ]; then
           rm -f -- "$temporary"
         }
         trap cleanup EXIT HUP INT TERM
+        directory=$(dirname -- "$destination")
         umask 022
-        mkdir -p "$(dirname -- "$destination")"
+        mkdir -p -- "$directory"
+        # Preserve fsGroup write permission established by the init container.
+        [ -w "$directory" ] || {
+          echo "PXE site root directory is not writable: $directory (check artifact init permissions)" >&2
+          exit 1
+        }
         cat >"$temporary"
         test -s "$temporary"
         mv -f -- "$temporary" "$destination"

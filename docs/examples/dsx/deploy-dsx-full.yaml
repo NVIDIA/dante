@@ -137,7 +137,6 @@ tasks:
       target: images
       builder_name: dante-nico-@WORKSPACE_NAME@
       registry_insecure: true
-      include_machine_a_tron: false
       timeout_seconds: 28800
       dpf:
         enabled: false
@@ -177,6 +176,9 @@ tasks:
         enforce_tls: false
     configure-nico:
       source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      # The pinned public revision deploys Flow as a standalone chart.
+      flow_values_path: "@FULL_ROOT@/infra-controller-dante-lab/helm/nico-flow/values.yaml"
+      require_all: true
     install-nico-vm-prereqs:
       working_directory: "@FULL_ROOT@/vm"
       runtime_user_id: 0
@@ -244,6 +246,8 @@ tasks:
       remote_port: 8091
     deploy-nico-flow:
       source_path: "@FULL_ROOT@/infra-controller-dante-lab"
+      # Match configuration discovery instead of the legacy umbrella-chart path.
+      chart_path: "@FULL_ROOT@/infra-controller-dante-lab/helm/nico-flow"
       prepare_dependencies: true
       values:
         global.image.repository: nico-host-1:5000/nico

@@ -148,8 +148,6 @@ tasks:
       target: images
       builder_name: dante-nico-nico-host-invalid
       registry_insecure: true
-      # This workflow no longer deploys a Machine-a-Tron fleet.
-      include_machine_a_tron: false
       timeout_seconds: 28800
 
     deploy-nico-microk8s:

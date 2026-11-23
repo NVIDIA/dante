@@ -221,9 +221,8 @@ successful mutation, the UI refreshes the relevant collection and polls the
 canonical resource detail until `Ready` or `Error`; deletion converges only
 after the detail endpoint returns `404`. The default provider polling window is
 long enough for NICo Core's address-drain period plus REST inventory
-publication. Machine-a-Tron is not in this network
-or fabric control path: these state transitions originate in NICo and reconcile
-through NICo's network and fabric integrations.
+publication. These state transitions originate in NICo and reconcile through
+its network and fabric integrations.
 
 Kubernetes controller kinds and Pods are collected independently. Successful
 controller results remain visible when another Kubernetes kind fails, and Pod
