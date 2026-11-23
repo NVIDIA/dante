@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -448,65 +447,6 @@ for relative, replacements in absolute_dns_replacements.items():
 				string(prerequisiteValues),
 				`address: "https://vault.vault.svc.cluster.local.:8200"`,
 			))
-		})
-	}
-}
-
-func TestLabDNSRewritesSupportStandaloneFlow(t *testing.T) {
-	for _, scenario := range []struct {
-		name      string
-		missing   string
-		flowMoved bool
-		wantError string
-	}{
-		{name: "DPF VM profile prepares service values"},
-		{name: "public Flow chart retains DNS rewrites", flowMoved: true},
-		{name: "missing both Flow chart locations is rejected", missing: "helm/charts/nico-flow/values.yaml", wantError: "helm/nico-flow/values.yaml"},
-		{name: "other required source files remain guarded", missing: "helm-prereqs/values/nico-site-agent.yaml", wantError: "nico-site-agent.yaml"},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			script, err := BuildPrepareLabConfigScript(LabConfigRequest{}, "/source", "/lab", "test")
-			assert.NilError(t, err)
-			start := strings.Index(script, "absolute_dns_replacements = {")
-			assert.Assert(t, start >= 0)
-			end := strings.Index(script[start:], "    path.write_text(content)\n")
-			assert.Assert(t, end >= 0)
-			rewrites := script[start : start+end+len("    path.write_text(content)\n")]
-			loop := strings.Index(rewrites, "for relative, replacements in absolute_dns_replacements.items():")
-			assert.Assert(t, loop >= 0)
-			// Public NICo retains chart values but has retired the installer.
-			python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + rewrites[:loop] + `
-for relative, replacements in absolute_dns_replacements.items():
-    if relative == sys.argv[2]:
-        continue
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('\n'.join(replacements))
-if sys.argv[3] == 'true':
-    # Match the public revision's chart relocation, with no legacy chart left.
-    old = root / 'helm/charts/nico-flow/values.yaml'
-    new = root / 'helm/nico-flow/values.yaml'
-    new.parent.mkdir(parents=True, exist_ok=True)
-    old.rename(new)
-` + rewrites[loop:]
-			root := t.TempDir()
-			output, err := exec.Command("python3", "-c", python, root, scenario.missing, strconv.FormatBool(scenario.flowMoved)).CombinedOutput()
-			if scenario.wantError != "" {
-				assert.Assert(t, err != nil)
-				assert.Assert(t, strings.Contains(string(output), scenario.wantError), string(output))
-				return
-			}
-			assert.NilError(t, err, string(output))
-			values, err := os.ReadFile(filepath.Join(root, "helm-prereqs/values/nico-site-agent.yaml"))
-			assert.NilError(t, err)
-			assert.Assert(t, strings.Contains(string(values), "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"))
-			flowPath := "helm/charts/nico-flow/values.yaml"
-			if scenario.flowMoved {
-				flowPath = "helm/nico-flow/values.yaml"
-			}
-			flow, err := os.ReadFile(filepath.Join(root, flowPath))
-			assert.NilError(t, err)
-			assert.Assert(t, strings.Contains(string(flow), "url: nico-api.nico-system.svc.cluster.local.:1079"))
 		})
 	}
 }

@@ -356,6 +356,17 @@ func TestBuildLifecycleEvidenceDoesNotPassPartialReadCoverage(t *testing.T) {
 	assert.Assert(t, strings.Contains(evidence.DiscoveryAndInventory.Reason, "verify-machine-detail"))
 }
 
+func TestBuildLifecycleEvidenceReportsEmptyCollectionWithoutDetailCoverage(t *testing.T) {
+	evidence := buildLifecycleEvidence(runSummary{Readiness: &validate_types.Result{
+		Lifecycle: &validate_types.LifecycleResult{Operations: []validate_types.LifecycleOperationResult{
+			{Name: "verify-allocations", Method: "GET", StatusCode: 200, ActualTerminal: "count=0", Passed: true},
+		}},
+	}})
+	assert.Equal(t, evidence.ResourceLifecycle.Allocations.Status, "empty_collection_verified")
+	assert.Assert(t, strings.Contains(evidence.ResourceLifecycle.Allocations.Reason, "detail was not exercised"))
+	assert.Assert(t, !evidence.Certification.FullLifecycleCertified)
+}
+
 func TestBuildLifecycleEvidenceRecordsCleanupWithoutClaimingPreservation(t *testing.T) {
 	evidence := buildLifecycleEvidence(runSummary{Tasks: []taskSummary{
 		{Name: "destroy-nico-rest", Phase: "destroy", Status: "success"},

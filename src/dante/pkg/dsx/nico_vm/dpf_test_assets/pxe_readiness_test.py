@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the adapted lab entrypoint with bounded Kubernetes/HTTP fixtures."""
 import importlib.util
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -18,13 +19,44 @@ sys.dont_write_bytecode = True
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 
 
+class TenantBootRoutingTest(unittest.TestCase):
+    def test_external_routes_require_the_lab_prefix_and_tenant_vni_target(self):
+        path = ASSETS / "reference/examples/nico-local-dpf/fabric/evpn-gateway.py"
+        spec = importlib.util.spec_from_file_location("evpn_gateway", path)
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
+        prefix = ipaddress.IPv4Network("10.123.0.0/29")
+        path = {"valid": True, "vni": 51008, "peer": {"interface": "dpu1"},
+                "extendedCommunity": {"string": "RT:4266030000:50500 RT:4266030000:51008"}}
+        route = {"routeType": 5, "ipLen": 31, "ip": "10.123.0.0", "paths": [path]}
+        rib = {"rd": {"tenant": route}}
+        self.assertFalse(gateway.discover(rib))
+        context = gateway.discover(rib, prefix)["51008"]
+        self.assertEqual(context["prefixes"], ["10.123.0.0/31"])
+        self.assertEqual(context["import_rt"], "4266030000:51008")
+        route["ip"] = "10.123.0.8"
+        self.assertFalse(gateway.discover(rib, prefix))
+        route["ip"] = "10.123.0.0"
+        path["extendedCommunity"]["string"] = "RT:4266030000:50500"
+        with self.assertRaisesRegex(ValueError, "VNI-specific"):
+            gateway.discover(rib, prefix)
+
+
 class StockBFBPXEInitTest(unittest.TestCase):
-    def run_init(self, architecture="aarch64", missing=None, corrupt=None):
+    def run_init(self, architecture="aarch64", missing=None, corrupt=None,
+                 patch_name="pxe-dpf-patch.json", fs_group=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name).resolve()
         inputs = root / "inputs"
         outputs = root / "outputs"
+        if fs_group is not None:
+            # Model kubelet's fsGroup setup before the root init container runs.
+            root.chmod(0o755)
+            http = outputs / "http"
+            http.mkdir(parents=True)
+            os.chown(http, 0, fs_group)
+            http.chmod(0o2775)
         producer = (ASSETS / "reference/library/nico/lab/build-pxe-artifacts.sh").read_text()
         # Use the producer's actual ARM64 output names; the retired DPU QCOW
         # installer must not be invented by the fixture to satisfy the consumer.
@@ -38,6 +70,8 @@ class StockBFBPXEInitTest(unittest.TestCase):
             files.update({kind + "/top-hash": "sha256:" + digest,
                           kind + "/layer-sha256": "c" * 64,
                           kind + "/layers/" + digest + "/" + disk: "image payload"})
+        if patch_name == "pxe-patch.json":
+            files["dpu-image/layers/" + "a" * 64 + "/disk.qcow2"] = "image payload"
         if missing:
             del files[missing]
         if corrupt:
@@ -46,7 +80,9 @@ class StockBFBPXEInitTest(unittest.TestCase):
             path = inputs / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
-        patch = json.loads((ASSETS / "reference/library/nico/lab/k8s/pxe-dpf-patch.json").read_text())
+            if name.startswith("host-image/") and name.endswith("/disk.qcow2"):
+                path.chmod(0o600)
+        patch = json.loads((ASSETS / "reference/library/nico/lab/k8s" / patch_name).read_text())
         command = patch["spec"]["template"]["spec"]["initContainers"][0]["command"]
         locations = {"forge-boot-artifacts": outputs / "http", "tftp": outputs / "tftp"}
         locations.update({name: inputs / name for name in ("aarch64", "x86_64", "dpu-image", "host-image")})
@@ -67,6 +103,8 @@ class StockBFBPXEInitTest(unittest.TestCase):
                     self.assertTrue((outputs / "http/blobs/internal/aarch64" / name).is_file())
                     self.assertTrue((outputs / "tftp/aarch64" / name).is_file())
                 self.assertFalse(list(outputs.rglob("dpu-qcow-imager.efi")))
+                disk, = (outputs / "http/blobs/internal/host-image").rglob("disk.qcow2")
+                self.assertEqual(disk.stat().st_mode & 0o444, 0o444)
 
     def test_missing_required_boot_or_install_payload_still_fails(self):
         for missing in ("aarch64/qcow-imager.efi", "aarch64/scout.efi", "x86_64/ipxe.efi",
@@ -88,6 +126,108 @@ class StockBFBPXEInitTest(unittest.TestCase):
     def test_unsupported_architecture_still_fails(self):
         result, _ = self.run_init("unsupported")
         self.assertNotEqual(result.returncode, 0)
+
+    def test_site_root_publisher_shell_syntax(self):
+        script = ASSETS / "reference/library/nico/lab/publish-site-root.sh"
+        result = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def run_final_verifier(self, architecture='aarch64', legacy=False, missing=None, corrupt=False):
+        initialized, outputs = self.run_init(architecture)
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        if missing:
+            (outputs/'http/blobs/internal'/missing).unlink()
+        if corrupt:
+            (outputs/'http/blobs/internal/dpu-image/top-hash').write_text('sha256:invalid')
+        canonical = (ASSETS/'reference/examples/nico-local-dpf/verify.sh').read_text()
+        start = canonical.index('for artifact in ipxe.efi qcow-imager.efi')
+        end = canonical.index('# DHCP leases, Redfish readiness')
+        payload = canonical[start:end]
+        if legacy:
+            payload = payload.replace('ipxe.efi qcow-imager.efi scout.efi; do',
+                                      'ipxe.efi qcow-imager.efi dpu-qcow-imager.efi scout.efi; do', 1)
+        mock = outputs/'kube.py'
+        mock.write_text('''import os,subprocess,sys
+args=sys.argv[1:]
+assert args[0]=='exec',args
+command=[a.replace('/forge-boot-artifacts',os.environ['ARTIFACT_ROOT']) for a in args[args.index('--')+1:]]
+raise SystemExit(subprocess.run(command).returncode)
+''')
+        verifier = outputs/'verify.sh'
+        verifier.write_text('kube() { '+shlex.quote(sys.executable)+' '+shlex.quote(str(mock))+' "$@"; }\n'
+                            'set -eu\npxe_pod=fixture\n'+payload)
+        original = verifier.read_bytes()
+        result = subprocess.run([sys.executable,str(ASSETS/'adapter/verify-vms.py'),str(verifier)],
+                                env={**os.environ,'NICO_LOCAL_HOST_ARCH':architecture,
+                                     'ARTIFACT_ROOT':str(outputs/'http')},capture_output=True,text=True,timeout=10)
+        self.assertEqual(verifier.read_bytes(), original, 'retained verifier must remain unchanged')
+        return result
+
+    def test_final_verification_accepts_stock_bfb_without_retired_dpu_installer(self):
+        for architecture in ('aarch64','x86_64'):
+            for legacy in (False,True):
+                with self.subTest(architecture=architecture,legacy=legacy):
+                    result = self.run_final_verifier(architecture,legacy)
+                    self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_final_verification_still_requires_boot_host_and_bfb_payloads(self):
+        for missing in ('aarch64/ipxe.efi','aarch64/qcow-imager.efi','aarch64/scout.efi',
+                        'dpu-image/layers/'+'a'*64+'/disk.bfb',
+                        'host-image/layers/'+'b'*64+'/disk.qcow2','x86_64/scout.squashfs'):
+            with self.subTest(missing=missing):
+                self.assertNotEqual(self.run_final_verifier('x86_64',True,missing).returncode,0)
+        self.assertNotEqual(self.run_final_verifier(legacy=True,corrupt=True).returncode,0)
+
+    def test_final_verification_rejects_unknown_contract_before_execution(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        verifier = root/'verify.sh'
+        sentinel = root/'executed'
+        verifier.write_text('touch '+shlex.quote(str(sentinel)))
+        result = subprocess.run([sys.executable,str(ASSETS/'adapter/verify-vms.py'),str(verifier)],
+                                capture_output=True,text=True,timeout=5)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('unsupported VM verifier',result.stderr)
+        self.assertFalse(sentinel.exists())
+
+    @unittest.skipUnless(os.geteuid() == 0, "requires root to model distinct init and PXE users")
+    def test_nonroot_site_root_publication_after_root_init(self):
+        publisher = (ASSETS / "reference/library/nico/lab/publish-site-root.sh").read_text()
+        # Execute the actual in-container publishing command, as the PXE user.
+        command = re.search(r"-- sh -ec '(.*?)' sh \"\$destination\"", publisher, re.S)[1]
+        for patch in ("pxe-dpf-patch.json", "pxe-patch.json"):
+            with self.subTest(patch=patch):
+                result, outputs = self.run_init(patch_name=patch, fs_group=10001)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                directory = outputs / "http/blobs/internal"
+                destination = directory / "site-root.pem"
+                self.assertEqual(directory.stat().st_uid, 0)
+                self.assertEqual(directory.stat().st_gid, 10001)
+                self.assertFalse(directory.stat().st_mode & 0o002, "must not be world writable")
+
+                def publish(certificate):
+                    return subprocess.run(["sh", "-ec", command, "sh", str(destination)],
+                                          input=certificate, capture_output=True, text=True,
+                                          user=10001, group=10001, extra_groups=[], timeout=5)
+
+                for certificate in ("first site CA\n", "rotated site CA\n"):
+                    result = publish(certificate)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(destination.read_text(), certificate)
+                    self.assertEqual(destination.stat().st_mode & 0o777, 0o644)
+                    self.assertTrue(directory.stat().st_mode & 0o020)
+                    self.assertEqual(list(directory.glob("site-root.pem.tmp.*")), [])
+                result = publish("")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(destination.read_text(), "rotated site CA\n")
+                self.assertEqual(list(directory.glob("site-root.pem.tmp.*")), [])
+                directory.chmod(0o2755)
+                result = publish("must not replace the CA\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("not writable", result.stderr)
+                self.assertEqual(destination.read_text(), "rotated site CA\n")
+                self.assertEqual(list(directory.glob("site-root.pem.tmp.*")), [])
 
 MOCK = r'''#!/usr/bin/env python3
 import json,os,pathlib,sys

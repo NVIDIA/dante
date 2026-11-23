@@ -67,6 +67,7 @@ func (t stage) pollSite(ctx context.Context, interval time.Duration, result *typ
 }
 
 func (t stage) pollExpectedMachineAssociations(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession) error {
+	var nextPXEObservation time.Time
 	pending := make(map[int]bool, len(result.ExpectedMachines))
 	for index := range result.ExpectedMachines {
 		pending[index] = result.ExpectedMachines[index].MachineID == ""
@@ -75,6 +76,15 @@ func (t stage) pollExpectedMachineAssociations(ctx context.Context, interval tim
 		}
 	}
 	for {
+		// Firmware may finish its failed fallback sequence after routing becomes
+		// ready. Keep observing while discovery is pending; the VM receipt fences
+		// the actual power mutation to one attempt per identity.
+		if t.recoverInitialPXE != nil && time.Now().After(nextPXEObservation) {
+			if err := t.recoverInitialPXE(ctx); err != nil {
+				return err
+			}
+			nextPXEObservation = time.Now().Add(30 * time.Second)
+		}
 		remaining := 0
 		for index := range result.ExpectedMachines {
 			if !pending[index] {

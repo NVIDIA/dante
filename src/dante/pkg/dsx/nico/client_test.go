@@ -50,8 +50,14 @@ func TestConfigureStandaloneFlowRetainsRequiredFileChecks(t *testing.T) {
 		assert.Equal(t, result.Paths.Flow, filepath.Join(root, "helm/nico-flow/values.yaml"))
 	}
 	assert.NilError(t, os.Remove(filepath.Join(root, "helm/nico-flow/values.yaml")))
+	legacy := filepath.Join(root, "helm/charts/nico-flow/values.yaml")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(legacy), 0o755))
+	assert.NilError(t, os.WriteFile(legacy, []byte("test: true\n"), 0o644))
 	_, err := NewClient("").Configure(ConfigureRequest{SourcePath: root, FlowValuesPath: "helm/nico-flow/values.yaml", RequireAll: true})
 	assert.ErrorContains(t, err, "flow configuration not found")
+	result, err := NewClient("").Configure(ConfigureRequest{SourcePath: root, RequireAll: true})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Paths.Flow, legacy)
 }
 
 func TestConfigureRemoteChecksSelectedStandaloneFlow(t *testing.T) {

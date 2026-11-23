@@ -20,6 +20,8 @@ import time
 
 STATE = Path('/run/nico-evpn-gateway/state.json')
 VTEP = '10.120.0.1'
+TENANT_PREFIX = Path('/etc/nico-local-tenant-prefix')
+ROUTER_MAC = '02:00:01:00:00:01'
 ASN = 65000
 GRACE = 60
 
@@ -34,7 +36,7 @@ def paths(value):
         raise ValueError('invalid FRR path list')
 
 
-def discover(rib):
+def discover(rib, tenant_prefix=None):
     if not isinstance(rib, dict):
         raise ValueError('expected FRR EVPN RIB object')
     result = {}
@@ -49,7 +51,7 @@ def discover(rib):
                 if not path.get('valid') or not re.fullmatch(r'dpu(?:[1-9]|1[0-6])b?', path.get('peer', {}).get('interface', '')):
                     continue
                 targets = re.findall(r'\bRT:(\d+:\d+)\b', path.get('extendedCommunity', {}).get('string', ''))
-                roles = [rt for rt in targets if rt.split(':')[1] in ('50400', '50200')]
+                roles = [rt for rt in targets if rt.split(':')[1] in ('50400', '50200', '50500')]
                 if not roles:
                     continue
                 if len(roles) != 1:
@@ -60,10 +62,14 @@ def discover(rib):
                 network = ipaddress.ip_network(f"{route['ip']}/{route['ipLen']}")
                 if network.version != 4:
                     continue
+                # The external profile imports service VIPs. Only leak return
+                # routes inside the tenant prefix provisioned on this lab uplink.
+                if roles[0].endswith(':50500') and (tenant_prefix is None or not network.subnet_of(tenant_prefix)):
+                    continue
                 # A tenant-specific RT prevents importing every tenant sharing
                 # NICo's global :50200 service-return policy community.
                 specific = [rt for rt in targets if rt not in roles and int(rt.split(':')[1]) == vni]
-                if roles[0].endswith(':50200') and not specific:
+                if roles[0].endswith((':50200', ':50500')) and not specific:
                     raise ValueError(f'tenant VNI {vni} lacks an unambiguous VNI-specific route target')
                 # RT communities are an unordered set. Different peers may
                 # add auto-derived RTs while sharing the explicit VNI target.
@@ -133,7 +139,8 @@ def ensure_links(vni, links):
         raise ValueError(f'interface {vxlan} has unexpected VNI')
     if vrf in links and links[vrf]['linkinfo']['info_data']['table'] != 100000 + number:
         raise ValueError(f'interface {vrf} has unexpected routing table')
-    mac = '02:00:01:' + ':'.join(f'{b:02x}' for b in number.to_bytes(3, 'big'))
+    # HBN keeps one neighbor MAC per gateway VTEP across its L3VNIs.
+    mac = ROUTER_MAC
     run('ip', 'link', 'set', bridge, 'master', vrf, 'address', mac, 'addrgenmode', 'none')
     run('ip', 'link', 'set', vxlan, 'master', bridge, 'addrgenmode', 'none')
     run('ip', 'link', 'set', vxlan, 'type', 'bridge_slave', 'neigh_suppress', 'on', 'learning', 'off')
@@ -185,13 +192,14 @@ def config(contexts, removed=(), running=''):
 
 
 def reconcile():
-    desired = discover(json.loads(run('vtysh', '-c', 'show bgp l2vpn evpn route detail json')))
+    tenant = ipaddress.IPv4Network(TENANT_PREFIX.read_text().strip()) if TENANT_PREFIX.exists() else None
+    desired = discover(json.loads(run('vtysh', '-c', 'show bgp l2vpn evpn route detail json')), tenant)
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
     contexts = retain_missing(desired, previous, time.time())
     # A failed discovery never reaches here, so it cannot withdraw live state.
     links = {link['ifname']: link for link in json.loads(run('ip', '-d', '-j', 'link', 'show'))}
     running = run('vtysh', '-c', 'show running-config')
-    changed = contexts != previous or any(any(n not in links for n in names(v)) or f'vrf {names(v)[0]}\n' not in running for v in contexts)
+    changed = contexts != previous or any(any(n not in links for n in names(v)) or links.get(names(v)[1], {}).get('address') != ROUTER_MAC or f'vrf {names(v)[0]}\n' not in running for v in contexts)
     if changed:
         removed = set(previous) - set(contexts)
         with tempfile.NamedTemporaryFile(mode='w', suffix='.conf') as candidate:

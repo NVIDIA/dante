@@ -333,7 +333,9 @@ def configure_tor_ports(source, stack):
     example = source / "examples/nico-local-dpf"
     replace_checked(example / "fabric/first-boot.sh", "seq 1 16", "seq 1 15")
     replace_checked(example / "fabric/first-boot.sh", "awk -v count=16", "awk -v count=15")
-    replace_checked(example / "dpu/native-stack.jq", "range(1;17)", "range(1;16)")
+    replace_checked(example / "dpu/native-stack.jq",
+                    "($ARGS.named.tor_uplink_pairs // 16)",
+                    "($ARGS.named.tor_uplink_pairs // 15)")
 
 
 def prepare(runtime, snapshot, config):

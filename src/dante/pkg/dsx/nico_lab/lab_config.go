@@ -321,6 +321,13 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 }
 
 func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
+	if err := validateRMSConnection(req.RMSAPIURL, req.RMSEnforceTLS); err != nil {
+		return "", err
+	}
+	healthChecks := HardwareHealthCheckCompatibility(req.DPFEnabled)
+	if strings.HasPrefix(strings.ToLower(req.RMSAPIURL), "http://") {
+		healthChecks += plaintextRMSHealthCompatibility(req.RMSAPIURL)
+	}
 	serviceConfig, err := renderDPFServicesPython(req)
 	if err != nil {
 		return "", err
@@ -775,9 +782,6 @@ absolute_dns_compatible_values = {
 }
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
-    # Public NICo moved the Flow chart out of helm/charts; keep its DNS rewrites.
-    if relative == 'helm/charts/nico-flow/values.yaml' and not path.exists():
-        path = root / 'helm/nico-flow/values.yaml'
     content = path.read_text()
     if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
         # The spark-arm64 fork uses the namespace-qualified short name here.
@@ -807,7 +811,7 @@ cleanup=false
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
-			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
+			coreProvisioningConfig+"\n"+serviceConfig+"\n"+healthChecks+"\n"+
 			strings.Join(req.AdditionalPatches, "\n")+"\n"+
 			metalLBReleaseParserCompatibilityPython), nil
 }

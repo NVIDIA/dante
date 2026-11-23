@@ -502,17 +502,18 @@ Validates the (generated) checkout and publishes normalized values-file paths
 for the prerequisites, Core, REST, Flow, site-agent, and MetalLB. Later stages
 use these paths and the source path when their own fields are empty.
 
-For public NICo revisions with standalone Flow, set `flow_values_path` to
-`helm/nico-flow/values.yaml` and `deploy-nico-flow.chart_path` to the absolute
-`helm/nico-flow` directory in the same prepared checkout. The full DSX profile
-sets both explicitly and retains `require_all: true`.
+By default, Flow values are discovered at `helm/nico-flow/values.yaml`, with a
+fallback to the legacy `helm/charts/nico-flow/values.yaml` layout. An explicit
+`flow_values_path` is required to exist and does not use that fallback. The full
+DSX profile selects the standalone values and chart paths explicitly and
+retains `require_all: true`.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo configuration discovery |
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
 | `config_directory` | string | — | Optional directory containing site-specific NICo values; defaults to helm-prereqs/values under source_path |
-| `flow_values_path` | string | `helm/charts/nico-flow/values.yaml` | Flow values file, absolute or relative to `source_path`; select `helm/nico-flow/values.yaml` for the standalone chart layout. |
+| `flow_values_path` | string | Auto-discovered | Flow values file, absolute or relative to `source_path`; empty selects the current layout with legacy fallback. |
 | `require_all` | boolean | `true` | Require values files for prerequisites, Core, REST, Flow, site-agent, and MetalLB |
 
 ### DPF and Prerequisite Stages
@@ -538,6 +539,10 @@ OOB, and fabric networks, and updates Core values with the modeled BF3 BFB
 and service settings. Original values are retained under `dpf/runtime/backups`.
 It does not build disks, helpers, containers, or charts. Missing artifacts fail
 with an instruction to run the explicit build task.
+
+The modeled resolver publishes API, PXE and NTP service names on the lab
+networks. `carbide-ntp.forge` and `nico-ntp.forge` resolve to the published NICo
+NTP service VIPs so DPU agents can advertise time servers through DHCP.
 
 The native flavor is `nico-local-doca-on-v1`, with stock HBN 3.4.0 and vendor
 CNI. The ToR uses a `10.125.0.0/30` provisioning transit to the MicroK8s host.
@@ -974,6 +979,15 @@ Register the DPF Expected Machines, wait for their Core links, and observe
 DPF-controlled provisioning followed by host readiness. `register_only` stops
 after registration and Core linkage.
 
+The modeled DPF flow installs admin PXE return routes before its longer service
+verification. After routing and DPF verification pass, a host still in Core's
+`HostInitializing/WaitingForDiscovery` state may receive one NICo-managed retry
+if its current firmware log ends in the UEFI shell after an HTTP boot failure.
+The retry is fenced durably per VM identity before the power request; a resume
+does not replay an uncertain request. Hosts that have booted an OS or progressed
+past initial discovery are preserved. FRR lock recovery waits for BGP startup
+with bounded retries before continuing gateway configuration.
+
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `skip` | `false` | If true, skip the live NICo Machine flow |
@@ -1041,6 +1055,20 @@ supplying any entry replaces the complete default list. After readiness passes,
 `api_validation_mode: probe` requests `api_url`, and `lifecycle` runs the
 authenticated read-only NICo API suite, creating temporary REST and Keycloak
 forwards when needed. Bearer tokens and client secrets are never recorded.
+
+The read-only suite requires registered sites, Expected Machines, and discovered
+machines, including the configured minimum machine count and matching machine
+detail. Instance types, allocations, instances, and VPCs may be empty after a
+fresh deployment. Their collection endpoints must still return valid successful
+responses. Allocation, instance, and VPC detail reads run when resources exist;
+otherwise they are explicitly recorded as skipped. Validation creates no tenant
+workloads. Empty collection evidence does not certify resource detail coverage.
+
+For DPF labs, the upstream hardware-health probe checks `/livez`. When the lab
+explicitly uses a plaintext RMS URL, the upstream validator calls the read-only
+RMS `GetVersion` RPC from the NICo API pod and requires gRPC status 0. TLS
+deployments retain the RMS certificate check. The RMS database credential
+check applies to both transports in the RMS namespace.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |

@@ -407,8 +407,7 @@ type LifecycleOperationResult struct {
 	Message          string   `yaml:"message,omitempty" json:"message,omitempty"`
 }
 
-// LifecycleSkip records an operation that the selected environment does not
-// support. A skip is evidence and must always carry a reason.
+// LifecycleSkip records an unsupported or inapplicable operation. A skip is evidence and must always carry a reason.
 type LifecycleSkip struct {
 	Operation string `yaml:"operation" json:"operation"`
 	Reason    string `yaml:"reason" json:"reason"`

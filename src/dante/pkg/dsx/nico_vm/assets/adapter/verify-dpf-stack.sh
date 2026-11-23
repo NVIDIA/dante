@@ -12,4 +12,5 @@ source "$runtime/environment"
 [[ ! -f $runtime/destroyed ]] || { echo 'DPF runtime was destroyed' >&2; exit 1; }
 # Core intentionally powers hosts down while onboarding. Only check the full
 # running stack after the REST machine lifecycle has reached Ready.
-"$DANTE_DPF_SOURCE/examples/nico-local-dpf/verify.sh" </dev/null
+python3 "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/verify-vms.py" \
+  "$DANTE_DPF_SOURCE/examples/nico-local-dpf/verify.sh" </dev/null

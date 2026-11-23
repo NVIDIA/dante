@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "c4324d8d7a1d4872c3ea9103376c2a926868aae57e106cd80f1ead1fa1f73c64",
+  "snapshot_sha256": "477167011e95e5a1f7600077435787d5ac25c4b7c3732973191a8d421e4dd5a2",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -1340,7 +1340,7 @@
     {
       "path": "examples/nico-local-dpf/dpu/native-stack.jq",
       "storage": "_dpf/dpu/native-stack.jq",
-      "sha256": "af9cbafe4b59bdad843c263edda6ea0e8564576f2e39ab5177b053dbba691413"
+      "sha256": "a38c1788e3698fb8e8535db2417301a96a2f9a50316fabc7a0e247d651d366c3"
     },
     {
       "path": "examples/nico-local-dpf/dpu/ready-service-nodes.jq",
@@ -1385,7 +1385,7 @@
     {
       "path": "examples/nico-local-dpf/fabric/evpn-gateway.py",
       "storage": "examples/nico-local-dpf/fabric/evpn-gateway.py",
-      "sha256": "47f7813eabb835444e41c888ceaac8e6627e162516e62b5a5c340742cd5ca531"
+      "sha256": "0a0e888bf74e651c323fef11e0b6ede8eeb7b3c5d5ca4dd3a4351afd8e359cd5"
     },
     {
       "path": "examples/nico-local-dpf/fabric/first-boot.sh",
@@ -2305,7 +2305,7 @@
     {
       "path": "library/nico/lab/k8s/pxe-dpf-patch.json",
       "storage": "library/nico/lab/k8s/pxe-dpf-patch.json",
-      "sha256": "e12c1f208832bdb7964bd2869f7d32f05d9bfb082475c90a852d05466de44793"
+      "sha256": "69fcb345a2724e674556f67f2f4f64a6008489154b9f23ec649a388fd8aece0c"
     },
     {
       "path": "library/nico/lab/k8s/pxe-patch.json",
@@ -2335,7 +2335,7 @@
     {
       "path": "library/nico/lab/publish-site-root.sh",
       "storage": "library/nico/lab/publish-site-root.sh",
-      "sha256": "f4cc0bf80b24f8dd42dd5dbb8f70b86859d61b5d13dcc68a78a417c0ac3b781b"
+      "sha256": "79589e53af76f1de48e4172d619247f70cbdd904aea1aa60d1ae484b8837aa3d"
     },
     {
       "path": "library/nico/lab/quiesce-deployment.sh",
