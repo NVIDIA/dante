@@ -48,7 +48,8 @@ global:
       development_auth:
         enabled: true
         client_id: ncx-service
-        client_secret: nico-local-secret
+        client_secret: "" # Set NICO_DEV_CLIENT_SECRET in the protected runner environment.
+        admin_password: "" # Set NICO_DEV_ADMIN_PASSWORD when administrator access is needed.
       kubernetes_status: true
       kubernetes_api_base_path: /proxy/nico-k8s/
     nico_kubernetes_proxy:
