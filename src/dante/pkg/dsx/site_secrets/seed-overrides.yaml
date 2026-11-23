@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# deploy-local-identity's built-in seed overrides for the DSX SBOM. A generated
+# entry takes the fields of its most specific match; "{*}" is the text that "*"
+# matched. An exact entry that the render does not show is added: the SBOM's
+# charts from Helm repositories read these, and the render reader cannot
+# template those charts. See the deploy-local-identity task page.
+secrets:
+  # Registry credentials hold the NGC API key.
+  - {mount: kv/ngc, path: "*", fields: {key: ngc_api_key}}
+  # Confidential clients: the secret that Keycloak holds for each.
+  - {type: kv-v1, mount: "services/dsx/clients/*", path: issue/creds, fields: {client_id: "literal:{*}", secret: "keycloak_client_secret:{*}"}}
+  - {type: kv-v1, mount: services/dsx/clients/ahr, path: issue/creds, fields: {client_id: "literal:ahr", secret: "keycloak_client_secret:ahr"}}
+  - {type: kv-v1, mount: services/dsx/clients/nke, path: issue/creds, fields: {client_id: "literal:nke", secret: "keycloak_client_secret:nke", service_id: "literal:nke"}}
+  - {mount: kv/components, path: carbide-rest/keycloak-client-secret, fields: {keycloak-client-secret: "keycloak_client_secret:nico-rest-site"}}
+  # Keys of a fixed size.
+  - {mount: kv/components, path: carbide-rest/temporal-encryption-key, fields: {temporal-encryption-key: random_hex32}}
+  - {mount: kv/components, path: nico-flow/data-encryption-key, fields: {flow-data-encryption-key: random_base64_32}}
+  # Database logins. NICo needs a carbide password of 64 characters.
+  - {mount: kv/components, path: cnpg-shared/carbide-db-credentials, fields: {username: "literal:carbide", password: random_hex32}}
+  - {mount: kv/components, path: cnpg-shared/rms-db-credentials, fields: {username: "literal:rms", password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/temporal-db-credentials, fields: {username: "literal:temporal", password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/temporal-shared-db-credentials, fields: {username: "literal:temporal-shared", password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/dps-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/grafana-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/maestro-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/testwave-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-compute-api-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-events-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-ledger-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-settings-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-sg-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-shard-allocation-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-storage-api-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-tenant-mgmt-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-vpc-db-credentials, fields: {password: random_password}}
+  - {mount: kv/components, path: cnpg-shared/ll-vpc-shard-db-credentials, fields: {password: random_password}}
+  - mount: kv/components
+    path: kiwi/services/cnpg
+    fields:
+      temporal_user: random_password
+      temporal_password: random_password
+      temporal_visibility_user: random_password
+      temporal_visibility_password: random_password
+      config_store_user: random_password
+      config_store_password: random_password
+      dhcp_user: random_password
+      dhcp_password: random_password
+      nautobot_user: random_password
+      nautobot_password: random_password
+  # The NICo SSH console's host key.
+  - {mount: kv/components, path: carbide/ssh-host-key, fields: {ssh_host_ed25519_key: ssh_host_key, ssh_host_ed25519_key_pub: "ssh_host_key:public"}}
+  # BlueField factory-default logins.
+  - {mount: kv/components, path: dpu/factory-default-bmc-root, fields: {username: "literal:root", password: "literal:0penBmc"}}
+  - {mount: kv/components, path: dpu/factory-default-uefi-auth, fields: {username: "literal:", password: "literal:bluefield"}}
+  # The identity service's active signing key.
+  - {mount: kv/components, path: dsx-identity-keys/active-kid, fields: {active_kid: "transit_kid:dsx-identity-keys", alg: "literal:RS256"}}
+  # Event bus NKeys: one key for each identity, the same in every field that names it.
+  - {mount: kv/components, path: "event-bus/nkeys/v2/*", fields: {pubkey: "nkey:user:{*}:public", seed: "nkey:user:{*}:seed"}}
+  - {mount: kv/components, path: "event-bus/nkeys/v2/csc/nats-leaf-*", fields: {pubkey: "nkey:user:leaf-{*}:public"}}
+  - {mount: kv/components, path: event-bus/nkeys/v2/csc/nats-auth-signing, fields: {pubkey: "nkey:account:csc/nats-auth-signing:public", seed: "nkey:account:csc/nats-auth-signing:seed"}}
+  - {mount: kv/components, path: event-bus/nkeys/v2/csc/nats-xkey, fields: {pubkey: "nkey:curve:csc/nats-xkey:public", seed: "nkey:curve:csc/nats-xkey:seed"}}
+  - {mount: kv/components, path: event-bus/nkeys/v2/csc/nats-nack-user, fields: {pubkey: "nkey:user:csc/nats-nack-user:public", seed: "nkey:user:csc/nats-nack-user:seed", nack-user.nk: "nkey:user:csc/nats-nack-user:seed"}}
+  - {mount: kv/components, path: event-bus/nkeys/v2/csc/auth-callout-keys, fields: {nkey-seed: "nkey:user:csc/nats-authx-user:seed", issuer-seed: "nkey:account:csc/nats-auth-signing:seed", xkey-seed: "nkey:curve:csc/nats-xkey:seed"}}
