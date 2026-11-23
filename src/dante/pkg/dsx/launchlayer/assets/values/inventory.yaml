@@ -79,16 +79,7 @@ inventory:
           server_url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
           org: test-org
           api_name: nico
-          # LAB DEVIATION, config-driven: this option was turned on for
-          # Machine-A-Tron's simulated zero-DPU fleet (which needs NICo's
-          # autoNetwork/FLAT path -- see values/vpc-shard.yaml's matching
-          # flat-networking option). Turned back off now that we're
-          # provisioning against the real, DPU-managed qemu fleet
-          # discovered this session (see RUNBOOK-real-bmc-fleet-discovery.md
-          # and SESSION-FINDINGS-launch-layer-e2e.md), which uses real
-          # explicit VPC-prefix interfaces (FNN) like real prod -- default
-          # false matches upstream exactly when unset, so this is a revert
-          # to real behavior, not a new deviation.
+          # Modeled DPU-managed hosts use explicit VPC-prefix networking.
           zero_dpu_hosts: false
           # Real ytl-dev1-dh1 site_id (907a2d62-...) is a different, real
           # NICo deployment we don't have. Use our own lab's actual (and

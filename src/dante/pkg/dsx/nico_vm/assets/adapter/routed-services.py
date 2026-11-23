@@ -55,29 +55,66 @@ def reconcile_gateway(vm):
     try:
         guest('systemctl', 'stop', unit)
         guest('systemctl', 'restart', 'frr.service')
-        guest('systemctl', 'start', unit)
+        # systemctl restart returns before bgpd's configuration socket is
+        # necessarily ready. Bound convergence instead of racing its startup.
+        for attempt in range(15):
+            try:
+                summary = json.loads(guest('vtysh', '-c', 'show bgp ipv4 unicast summary json'))
+                if summary.get('as') != 65000:
+                    raise ValueError('modeled ToR BGP is not ready after FRR recovery')
+                guest('systemctl', 'start', unit)
+                break
+            except (subprocess.CalledProcessError, ValueError):
+                if attempt == 14:
+                    raise
+                time.sleep(2)
     finally:
         guest('systemctl', 'start', timer)
 
 
-def discover_admin_settings(admin, dpu, count):
-    """Allow HBN's admin VRF to converge before configuring host routes."""
-    attempts = 3
+def discover_admin_settings(admin, dpu, count, attempts=60):
+    """Read a complete set of Ready HBN configurations during a rolling update."""
+    if attempts < 1:
+        raise ValueError('HBN admin VRF discovery attempts must be positive')
     for attempt in range(1, attempts + 1):
-        print(f'HBN admin VRF discovery: attempt {attempt}/{attempts}', flush=True)
         pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
-        names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
-        configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
-        try:
-            return admin.combine(configs, count)
-        except ValueError as error:
-            if str(error) != 'expected one HBN admin VRF exporting route-target :50400':
-                raise
-            print(f'HBN admin VRF discovery: {error}', flush=True)
-            if attempt == attempts:
-                raise
-            print('Retrying HBN admin VRF discovery in 10s', flush=True)
+        ready = []
+        for pod in pods:
+            if pod['metadata'].get('deletionTimestamp'):
+                continue
+            statuses = pod.get('status', {}).get('containerStatuses', [])
+            if any(c['name'] == 'doca-hbn' and c['ready'] for c in statuses):
+                ready.append(pod)
+        nodes = {pod['spec']['nodeName'] for pod in ready}
+        reason = f'{len(ready)} Ready HBN pods on {len(nodes)} nodes, expected {count}'
+        if len(ready) == len(nodes) == count:
+            configs = []
+            for pod in ready:
+                name = pod['metadata']['name']
+                try:
+                    configs.append(run(*dpu, 'exec', name, '-c', 'doca-hbn', '--',
+                                       'vtysh', '-c', 'show running-config'))
+                except subprocess.CalledProcessError as error:
+                    stderr = (error.stderr or '').strip()
+                    reason = f'{name}: {stderr or error}'
+                    transient = (f'pods "{name}" not found', 'container not found',
+                                 'container is not running', 'podinitializing',
+                                 'failed to connect to any daemons')
+                    if not any(message in stderr.lower() for message in transient):
+                        raise RuntimeError(reason) from error
+                    break
+            else:
+                try:
+                    return admin.combine(configs, count)
+                except ValueError as error:
+                    if str(error) not in ('expected one HBN admin VRF exporting route-target :50400',
+                                          'HBN has not installed admin host routes'):
+                        raise
+                    reason = str(error)
+        print(f'HBN admin VRF discovery {attempt}/{attempts}: {reason}', flush=True)
+        if attempt < attempts:
             time.sleep(10)
+    raise RuntimeError(f'HBN admin VRF discovery exhausted: {reason}')
 
 
 def widen_metallb_asn_format(kube):
@@ -139,6 +176,8 @@ def main(phase):
         run('sudo', '-n', 'ip', 'address', 'replace', control + '/30', 'dev', 'nico-vm-fabric')
         tenant = str(ipaddress.IPv4Network(os.environ.get('NICO_LOCAL_TENANT_IP_PREFIX', '10.123.0.0') + '/' + os.environ.get('NICO_LOCAL_VPC_PREFIX_LENGTH', '29')))
         route(tenant, tor)
+        run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', 'sh', '-ec',
+            'printf "%s\\n" "$1" > /etc/nico-local-tenant-prefix', 'sh', tenant)
         run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', 'sh', '-ec', uplink.guest_script(*configurations['tor']))
         run(vm, 'shell', 'nico-local-dpf-tor', '--', 'sudo', '-n', '/usr/local/libexec/nico-local-service-bgp', control, json.dumps(pools))
         run(*kube, 'apply', '-f', '-', input=payload)
@@ -147,9 +186,9 @@ def main(phase):
         admin = load(example, 'configure-admin-gateway')
         dpu = [str(example/'guest-dpu-kubectl.sh'), '--request-timeout=30s', '-n', os.environ.get('NICO_LOCAL_DPF_NAMESPACE', 'dpf-operator-system')]
         settings = discover_admin_settings(admin, dpu, int(os.environ['NICO_LOCAL_HOST_COUNT']))
-        reconcile_gateway(vm)
         for prefix in settings['prefixes']:
             route(prefix, tor)
+        reconcile_gateway(vm)
     else:
         raise ValueError('expected setup or admin phase')
 

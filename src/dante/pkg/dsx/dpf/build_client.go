@@ -14,6 +14,15 @@ import (
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
+func sourceCheckoutValidation(revision string) string {
+	return fmt.Sprintf(`[ "$(git -C "$root" rev-parse HEAD)" = %s ] || { echo 'DPF source revision mismatch' >&2; exit 1; }
+source_path="$root"
+checkout_status="$(git -C "$source_path" status --porcelain --untracked-files=normal)"
+%s
+[ -z "$checkout_status" ] || { echo 'DPF build requires a clean source checkout' >&2; exit 1; }
+`, shellQuote(revision), buildhost.FilterNativeBuildOutputs)
+}
+
 func buildScript(conf types.BuildConfig) (string, types.BuildResult, error) {
 	result := types.BuildResult{}
 	if !path.IsAbs(conf.SourcePath) || path.Clean(conf.SourcePath) == "/" {
@@ -50,8 +59,7 @@ export PATH="${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}"
 root=%s
 builder_name=%s
 registry_endpoint=%s
-[ "$(git -C "$root" rev-parse HEAD)" = %s ] || { echo 'DPF source revision mismatch' >&2; exit 1; }
-[ -z "$(git -C "$root" status --porcelain --untracked-files=normal)" ] || { echo 'DPF build requires a clean source checkout' >&2; exit 1; }
+%s
 %s
 architecture=$(uname -m)
 case "$architecture" in aarch64|arm64) architecture=arm64 ;; x86_64|amd64) architecture=amd64 ;; *) echo 'unsupported DPF build host architecture' >&2; exit 1 ;; esac
@@ -65,7 +73,7 @@ trap 'rm -f -- "$builder_config" "$preflight_log"' EXIT
 cd "$root"
 export root builder_name builder_config preflight_log
 %s
-`, shellQuote(req.SourcePath), shellQuote(req.BuilderName), shellQuote(endpoint), shellQuote(req.SourceRevision), BuildPreflight(), insecure, buildhost.ConfigureDNS, buildhost.BuilderSetup(conf.ReuseBuilder != nil && *conf.ReuseBuilder), buildhost.ValidateDNS, buildhost.PublicNVCRAuth)
+`, shellQuote(req.SourcePath), shellQuote(req.BuilderName), shellQuote(endpoint), sourceCheckoutValidation(req.SourceRevision), BuildPreflight(), insecure, buildhost.ConfigureDNS, buildhost.BuilderSetup(conf.ReuseBuilder != nil && *conf.ReuseBuilder), buildhost.ValidateDNS, buildhost.PublicNVCRAuth)
 	// The compiler container is native to the builder; service outputs are ARM64.
 	for _, arch := range []string{"arm64", "amd64"} {
 		commands := "set -euo pipefail\n" + BuildCommands(req, arch)

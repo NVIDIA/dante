@@ -1,7 +1,7 @@
 # NICo with StratumSIM only
 
 Use this mode when the user requests a NICo control plane with StratumSIM hosts
-and no vmctl, Machine-a-Tron, or mock AI Factory population. It is a separate
+and no vmctl or mock AI Factory population. It is a separate
 workflow family, not another mutation of the legacy reduced graph.
 
 The implementation and its tests are isolated in `scripts/stratumsim/`.
@@ -45,9 +45,8 @@ site, inspect ownership and use only explicitly authorized StratumSIM tasks.
 The full destroy file removes NICo infrastructure and must not run against a
 site used by another implementation.
 
-The graph must contain no VM lifecycle, Machine-a-Tron, or mock-population task
-definitions or invocations. Disable the Machine-a-Tron image build and exclude
-its registry assertion and namespace. StratumSIM hardware comes through Redfish;
+The graph must contain no VM lifecycle or mock-population task
+definitions or invocations. StratumSIM hardware comes through Redfish;
 logical objects are created through NICo APIs, never direct database writes.
 Keep recovery deletion disabled. Native DHCP/PXE and DANTE's explicitly
 simulated Scout adapter are opt-in in the integration task; they do not prove

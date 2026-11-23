@@ -15,9 +15,9 @@ from generate_workspace import (
 
 WORKFLOW_FILES = ("dante-deploy-nico-stratumsim.yaml", "dante-destroy-nico-stratumsim.yaml")
 FORBIDDEN = ("install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow",
-             "deregister-nico-machines", "destroy-nico-vms", "uninstall-nico-vm-prereqs", "nico-add-machine-a-tron-instance",
-             "destroy-nico-machine-a-tron", "populate-mock-aifactory-data",
-             "destroy-mock-aifactory-data", "nico/machine-a-tron", "nico-mat")
+             "deregister-nico-machines", "destroy-nico-vms", "uninstall-nico-vm-prereqs",
+             "populate-mock-aifactory-data",
+             "destroy-mock-aifactory-data")
 
 
 def validate(text, deploy):
@@ -26,7 +26,7 @@ def validate(text, deploy):
             raise ValueError("StratumSIM-only template contains excluded component: " + task)
     required = ["  block_on_exit: always", "  visualizer:\n    enabled: true", "    host: 0.0.0.0"]
     if deploy:
-        required += ["    include_machine_a_tron: false", "    expected_machine_count: 1",
+        required += ["    expected_machine_count: 1",
                      "    simulate_host_lifecycle: true", "    recreate_linked_machine: false",
                      "    - deploy-nico-stratum-sim", "    - integrate-nico-stratum-sim"]
     else:

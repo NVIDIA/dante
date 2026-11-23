@@ -4,7 +4,6 @@
 package nico
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
@@ -35,6 +34,42 @@ func TestConfigureResolvesConventionalPaths(t *testing.T) {
 func TestConfigureRejectsNonNicoCheckout(t *testing.T) {
 	_, err := NewClient("").Configure(ConfigureRequest{SourcePath: t.TempDir()})
 	assert.ErrorContains(t, err, "helm/Chart.yaml")
+}
+
+func TestConfigureStandaloneFlowRetainsRequiredFileChecks(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"helm/Chart.yaml", "helm-prereqs/values.yaml", "helm-prereqs/values/nico-core.yaml", "helm-prereqs/values/nico-rest.yaml", "helm/nico-flow/values.yaml", "helm-prereqs/values/nico-site-agent.yaml", "helm-prereqs/values/metallb-config.yaml"} {
+		file := filepath.Join(root, name)
+		assert.NilError(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		assert.NilError(t, os.WriteFile(file, []byte("test: true\n"), 0o644))
+	}
+	// The public source's standalone chart must work with all checks enabled.
+	for _, flow := range []string{"helm/nico-flow/values.yaml", filepath.Join(root, "helm/nico-flow/values.yaml")} {
+		result, err := NewClient("").Configure(ConfigureRequest{SourcePath: root, FlowValuesPath: flow, RequireAll: true})
+		assert.NilError(t, err)
+		assert.Equal(t, result.Paths.Flow, filepath.Join(root, "helm/nico-flow/values.yaml"))
+	}
+	assert.NilError(t, os.Remove(filepath.Join(root, "helm/nico-flow/values.yaml")))
+	legacy := filepath.Join(root, "helm/charts/nico-flow/values.yaml")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(legacy), 0o755))
+	assert.NilError(t, os.WriteFile(legacy, []byte("test: true\n"), 0o644))
+	_, err := NewClient("").Configure(ConfigureRequest{SourcePath: root, FlowValuesPath: "helm/nico-flow/values.yaml", RequireAll: true})
+	assert.ErrorContains(t, err, "flow configuration not found")
+	result, err := NewClient("").Configure(ConfigureRequest{SourcePath: root, RequireAll: true})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Paths.Flow, legacy)
+}
+
+func TestConfigureRemoteChecksSelectedStandaloneFlow(t *testing.T) {
+	client, capture := newCaptureSSHClient(t)
+	result, err := NewRemoteClient(client, "").Configure(ConfigureRequest{SourcePath: "/srv/nico", FlowValuesPath: "helm/nico-flow/values.yaml", RequireAll: true})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Paths.Flow, "/srv/nico/helm/nico-flow/values.yaml")
+	execution := <-capture
+	assert.NilError(t, execution.err)
+	// The remote check must validate the selected path, never the absent legacy path.
+	assert.Assert(t, strings.Contains(string(execution.stdin), "[ -f '/srv/nico/helm/nico-flow/values.yaml' ]"))
+	assert.Assert(t, !strings.Contains(string(execution.stdin), "helm/charts/nico-flow"))
 }
 
 func TestBootstrapRESTDryRunUsesUnifiedAssets(t *testing.T) {
@@ -189,171 +224,13 @@ func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
 	assert.Assert(t, result.NamespaceRemoved)
 }
 
-func TestDestroyMachineATronRequiresConfirmation(t *testing.T) {
-	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{
-		SourcePath: "/srv/nico",
-	})
-	assert.ErrorContains(t, err, "confirm: true")
-	assert.ErrorContains(t, err, "simulation-only")
-}
-
-func TestDestroyMachineATronRequiresSourcePath(t *testing.T) {
-	originalMode := exec.DefaultExecMode
-	exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { exec.DefaultExecMode = originalMode })
-	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{Confirm: true})
-	assert.ErrorContains(t, err, "source_path")
-}
-
-func TestDestroyMachineATronDryRunSupportsFullCleanup(t *testing.T) {
-	originalMode := exec.DefaultExecMode
-	exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { exec.DefaultExecMode = originalMode })
-	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyMachineATron(DestroyMachineATronRequest{
-		SourcePath:      "/srv/nico",
-		Namespace:       "nico-mat-test",
-		DeleteNamespace: true,
-		Confirm:         true,
-	})
-	assert.NilError(t, err)
-	assert.Equal(t, result.Release, "nico-machine-a-tron")
-	assert.Equal(t, result.Namespace, "nico-mat-test")
-	assert.Assert(t, result.Removed)
-	assert.Assert(t, result.NamespaceRemoved)
-}
-
-func TestDestroyMachineATronRejectsNamespaceDeletionWithKeptState(t *testing.T) {
-	originalMode := exec.DefaultExecMode
-	exec.DefaultExecMode = "dry-run"
-	t.Cleanup(func() { exec.DefaultExecMode = originalMode })
-
-	for _, test := range []struct {
-		name string
-		keep func(*DestroyMachineATronRequest)
-	}{
-		{name: "database", keep: func(req *DestroyMachineATronRequest) { req.KeepDatabase = true }},
-		{name: "NICo Core config", keep: func(req *DestroyMachineATronRequest) { req.KeepNicoCoreConfig = true }},
-		{name: "Vault credential", keep: func(req *DestroyMachineATronRequest) { req.KeepVaultCredential = true }},
-		{name: "DPF custom resources", keep: func(req *DestroyMachineATronRequest) { req.KeepDPFCustomResources = true }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			request := DestroyMachineATronRequest{
-				SourcePath:      "/srv/nico",
-				DeleteNamespace: true,
-				Confirm:         true,
-			}
-			test.keep(&request)
-
-			_, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyMachineATron(request)
-			assert.ErrorContains(t, err, "cannot delete")
-			assert.ErrorContains(t, err, "retaining")
-		})
-	}
-}
-
-func TestDestroyMachineATronPublicClientPassesExactCleanupEnvironment(t *testing.T) {
-	client, capture := newMachineATronCaptureSSHClient(t)
-	type callResult struct {
-		result DestroyPhaseResult
-		err    error
-	}
-	completed := make(chan callResult, 1)
-	go func() {
-		result, err := NewRemoteClient(client, "/tmp/mat-kubeconfig").DestroyMachineATron(DestroyMachineATronRequest{
-			SourcePath: "/srv/nico",
-			Namespace:  "mat-custom",
-			Confirm:    true,
-		})
-		completed <- callResult{result: result, err: err}
-	}()
-
-	var call callResult
-	select {
-	case call = <-completed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out running the Machine-a-Tron public client")
-	}
-	assert.NilError(t, call.err)
-	assert.Assert(t, call.result.Removed)
-
-	var execution machineATronSSHExecution
-	select {
-	case execution = <-capture:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the Machine-a-Tron SSH execution")
-	}
-	assert.NilError(t, execution.err)
-
-	names := []string{"DPF_NAMESPACE", "MAT_NAMESPACE", "NICO_SYSTEM_NS", "POSTGRES_NS", "VAULT_NS"}
-	assert.Equal(t, bytes.Count(execution.stdin, []byte{0}), len(names),
-		"public client passed an unexpected number of cleanup environment values")
-	parts := bytes.SplitN(execution.stdin, []byte{0}, len(names)+1)
-	assert.Equal(t, len(parts), len(names)+1, "SSH environment input did not contain five NUL-delimited values")
-	environment := make(map[string]string, len(names))
-	for index, name := range names {
-		environment[name] = string(parts[index])
-		assert.Assert(t, strings.Contains(execution.command, name),
-			"SSH bootstrap command does not import %s: %s", name, execution.command)
-	}
-	assert.DeepEqual(t, environment, map[string]string{
-		"DPF_NAMESPACE":  "dpf-operator-system",
-		"MAT_NAMESPACE":  "mat-custom",
-		"NICO_SYSTEM_NS": "nico-system",
-		"POSTGRES_NS":    "postgres",
-		"VAULT_NS":       "vault",
-	})
-	script := string(parts[len(names)])
-	assert.Assert(t, strings.Contains(script, "export KUBECONFIG='/tmp/mat-kubeconfig'"),
-		"public client did not apply its remote kubeconfig: %s", script)
-}
-
-func TestBuildDestroyMachineATronScriptIncludesCleanupContract(t *testing.T) {
-	script := buildDestroyMachineATronScript(DestroyMachineATronRequest{
-		DeleteNamespace:        true,
-		WaitTimeoutSeconds:     421,
-		KeepDatabase:           true,
-		KeepNicoCoreConfig:     true,
-		KeepVaultCredential:    true,
-		KeepDPFCustomResources: true,
-	}, "/srv/nico/helm-prereqs/cleanup-machine-a-tron.sh", "nico-mat-test")
-	for _, expected := range []string{
-		"--yes", "--keep-db", "--keep-nico-core-config", "--keep-vault-cred", "--keep-dpf-crs",
-		"helm list --all --all-namespaces --filter '^nico-machine-a-tron$' --no-headers",
-		"nico-machine-a-tron exists outside configured namespace",
-		"dante\\.nvidia\\.com/machine-a-tron-cleanup", "--selector='dante.nvidia.com/machine-a-tron-cleanup=true'",
-		"kubectl wait --for=delete \"namespace/${_mat_namespace}\"", "'421s'",
-	} {
-		assert.Assert(t, strings.Contains(script, expected), "cleanup script does not contain %q", expected)
-	}
-	assert.Assert(t, !strings.Contains(script, "--delete-namespace"),
-		"upstream must not delete the namespace before DANTE verifies postconditions")
-
-	verificationScript := buildDestroyMachineATronScript(DestroyMachineATronRequest{},
-		"/srv/nico/helm-prereqs/cleanup-machine-a-tron.sh", "nico-mat-test")
-	for _, expected := range []string{
-		"_mat_force_cleanup_without_release=false",
-		"0/0/0/0/0/1", "nico-machine-a-tron-certificate", "bmc_proxy|override_target_",
-		`go-template='{{range .data}}{{.}}{{"\n"}}{{end}}'`,
-		"dpudevices.provisioning.dpu.nvidia.com", "dpunodes.provisioning.dpu.nvidia.com",
-		"dpus.provisioning.dpu.nvidia.com", "dpunodemaintenances.provisioning.dpu.nvidia.com",
-		"vault token lookup", "_mat_vault_normalized_output", "command terminated with exit code [0-9][0-9]*",
-		`[ "${_mat_vault_normalized_output}" = '{}' ]`, "per-MAC Machine-a-Tron credentials remain",
-		"Machine-a-Tron cleanup postconditions verified",
-	} {
-		assert.Assert(t, strings.Contains(verificationScript, expected),
-			"cleanup verification script does not contain %q", expected)
-	}
-	assert.Assert(t, !strings.Contains(verificationScript, "range .data[*]"),
-		"cleanup verification must not range over ConfigMap data as an array")
-}
-
-type machineATronSSHExecution struct {
+type capturedSSHExecution struct {
 	command string
 	stdin   []byte
 	err     error
 }
 
-func newMachineATronCaptureSSHClient(t *testing.T, exitStatuses ...uint32) (*cryptossh.Client, <-chan machineATronSSHExecution) {
+func newCaptureSSHClient(t *testing.T, exitStatuses ...uint32) (*cryptossh.Client, <-chan capturedSSHExecution) {
 	t.Helper()
 	var exitStatus uint32
 	if len(exitStatuses) > 1 {
@@ -372,11 +249,11 @@ func newMachineATronCaptureSSHClient(t *testing.T, exitStatuses ...uint32) (*cry
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
-	capture := make(chan machineATronSSHExecution, 1)
-	go serveMachineATronSSHExecution(listener, serverConfig, capture, exitStatus)
+	capture := make(chan capturedSSHExecution, 1)
+	go serveCapturedSSHExecution(listener, serverConfig, capture, exitStatus)
 
 	client, err := cryptossh.Dial("tcp", listener.Addr().String(), &cryptossh.ClientConfig{
-		User:            "machine-a-tron-test",
+		User:            "nico-client-test",
 		HostKeyCallback: cryptossh.InsecureIgnoreHostKey(),
 		Timeout:         5 * time.Second,
 	})
@@ -388,21 +265,21 @@ func newMachineATronCaptureSSHClient(t *testing.T, exitStatuses ...uint32) (*cry
 	return client, capture
 }
 
-func serveMachineATronSSHExecution(
+func serveCapturedSSHExecution(
 	listener net.Listener,
 	config *cryptossh.ServerConfig,
-	capture chan<- machineATronSSHExecution,
+	capture chan<- capturedSSHExecution,
 	exitStatus uint32,
 ) {
 	connection, err := listener.Accept()
 	if err != nil {
-		capture <- machineATronSSHExecution{err: fmt.Errorf("accept SSH connection: %w", err)}
+		capture <- capturedSSHExecution{err: fmt.Errorf("accept SSH connection: %w", err)}
 		return
 	}
 	defer connection.Close()
 	server, channels, requests, err := cryptossh.NewServerConn(connection, config)
 	if err != nil {
-		capture <- machineATronSSHExecution{err: fmt.Errorf("negotiate SSH connection: %w", err)}
+		capture <- capturedSSHExecution{err: fmt.Errorf("negotiate SSH connection: %w", err)}
 		return
 	}
 	defer server.Close()
@@ -410,17 +287,17 @@ func serveMachineATronSSHExecution(
 
 	newChannel, ok := <-channels
 	if !ok {
-		capture <- machineATronSSHExecution{err: fmt.Errorf("SSH client did not open a session channel")}
+		capture <- capturedSSHExecution{err: fmt.Errorf("SSH client did not open a session channel")}
 		return
 	}
 	if newChannel.ChannelType() != "session" {
 		_ = newChannel.Reject(cryptossh.UnknownChannelType, "expected session channel")
-		capture <- machineATronSSHExecution{err: fmt.Errorf("unexpected SSH channel %q", newChannel.ChannelType())}
+		capture <- capturedSSHExecution{err: fmt.Errorf("unexpected SSH channel %q", newChannel.ChannelType())}
 		return
 	}
 	channel, channelRequests, err := newChannel.Accept()
 	if err != nil {
-		capture <- machineATronSSHExecution{err: fmt.Errorf("accept SSH session channel: %w", err)}
+		capture <- capturedSSHExecution{err: fmt.Errorf("accept SSH session channel: %w", err)}
 		return
 	}
 	defer channel.Close()
@@ -433,19 +310,19 @@ func serveMachineATronSSHExecution(
 		var payload struct{ Command string }
 		if err := cryptossh.Unmarshal(request.Payload, &payload); err != nil {
 			_ = request.Reply(false, nil)
-			capture <- machineATronSSHExecution{err: fmt.Errorf("decode SSH exec request: %w", err)}
+			capture <- capturedSSHExecution{err: fmt.Errorf("decode SSH exec request: %w", err)}
 			return
 		}
 		if err := request.Reply(true, nil); err != nil {
-			capture <- machineATronSSHExecution{err: fmt.Errorf("accept SSH exec request: %w", err)}
+			capture <- capturedSSHExecution{err: fmt.Errorf("accept SSH exec request: %w", err)}
 			return
 		}
 		stdin, err := io.ReadAll(channel)
-		capture <- machineATronSSHExecution{command: payload.Command, stdin: stdin, err: err}
+		capture <- capturedSSHExecution{command: payload.Command, stdin: stdin, err: err}
 		_, _ = channel.SendRequest("exit-status", false, cryptossh.Marshal(struct{ Status uint32 }{Status: exitStatus}))
 		return
 	}
-	capture <- machineATronSSHExecution{err: fmt.Errorf("SSH session closed without an exec request")}
+	capture <- capturedSSHExecution{err: fmt.Errorf("SSH session closed without an exec request")}
 }
 
 func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {

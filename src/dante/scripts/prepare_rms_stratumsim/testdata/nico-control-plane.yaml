@@ -143,7 +143,6 @@ tasks:
       bfb_kernel_version: ""
       builder_name: dante-nico-nico-host-1
       registry_insecure: true
-      include_machine_a_tron: false
       timeout_seconds: 28800
 
     deploy-nico-microk8s:

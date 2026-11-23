@@ -22,7 +22,7 @@ type stage struct {
 }
 
 // Run executes the build-nico-images stage: Builds and publishes unified NICo
-// images, including machine-a-tron by default. It records its result on
+// images. It records its result on
 // prior.BuildNicoImages so later stages can consume it, and also returns it.
 func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*types.Result, error) {
 	err := stage{conf: conf, workflowConf: w}.run(prior)
@@ -49,13 +49,12 @@ func (t stage) run(prior *stages.Results) error {
 		ChartRegistry:  t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),
 		SourcePath:     t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName, PackagingBuilderName: t.conf.PackagingBuilderName,
-		BFBKernelVersion:    t.conf.BFBKernelVersion,
-		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
-		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
-		DPFEnabled:          t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
-		DPFChartVersion:     t.conf.DPF.ChartVersion,
-		DPFBuildVersion:     t.conf.DPF.BuildVersion,
-		Timeout:             t.conf.TimeoutSeconds,
+		BFBKernelVersion: t.conf.BFBKernelVersion,
+		RegistryInsecure: t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
+		DPFEnabled:       t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
+		DPFChartVersion:  t.conf.DPF.ChartVersion,
+		DPFBuildVersion:  t.conf.DPF.BuildVersion,
+		Timeout:          t.conf.TimeoutSeconds,
 	})
 	if err != nil {
 		return err

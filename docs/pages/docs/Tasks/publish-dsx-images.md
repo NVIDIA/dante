@@ -60,7 +60,6 @@ builds are performed separately with the procedure below.
 | `packaging_builder_name` | unset | Optional existing Buildx builder used only for machine-validation runner/config and boot-artifact packaging. The example selects `default` to keep large artifacts on the local Docker daemon. Empty uses `builder_name` for all builds. |
 | `bfb_kernel_version` | unset | Explicit NVIDIA 64K kernel ABI for the physical BFB ARM Scout and loader profiles; requires `nico_target: images-all` and `include_dpf: false`. Empty preserves upstream kernel selection. |
 | `include_dpf` | `true` | Include NICo DPF images. |
-| `include_machine_a_tron` | `true` | Include the Machine-a-Tron simulator image. |
 | `include_pxe` | `false` | Include generated PXE containers when the required artifact inputs are provided. |
 | `include_dpf_pxe` | `false` | Include generated modeled-DPF static and firmware images. The DPF PXE builder itself is included with DPF support. |
 | `dpu_image_path` | unset | Existing DPU qcow2 used to build PXE artifacts. |
@@ -86,7 +85,7 @@ options. The source-built application families include:
 | Exchange | `auth-callout` |
 | NICo services | `nico`, `nico-rest-api`, `nico-rest-workflow`, `nico-rest-site-manager`, `nico-rest-site-agent`, `nico-rest-db`, `nico-rest-cert-manager`, `nico-flow`, `nico-psm`, `nico-nsm`, `nico-mcp` |
 | NICo base images | `nico-buildcontainer-arm64`, `nico-buildcontainer-amd64`, `nico-runtime-container-arm64`, `nico-runtime-container-amd64` (both architectures with `images-all`; native architecture with `images`) |
-| NICo boot/simulation | `machine-a-tron`, `machine-validation`, `machine-validation-runner`, `boot-artifacts-x86_64`, `nico-pxe-builder`, `nico-fleet-network`; the physical BFB profile (`include_dpf: false`) also selects `boot-artifacts-aarch64`, `nico-bfb-builder`, and `nico-bfb-arm64-builder` |
+| NICo boot/simulation | `machine-validation`, `machine-validation-runner`, `boot-artifacts-x86_64`, `nico-pxe-builder`, `nico-fleet-network`; the physical BFB profile (`include_dpf: false`) also selects `boot-artifacts-aarch64`, `nico-bfb-builder`, and `nico-bfb-arm64-builder` |
 | NICo DPF | `nico-dpf-forge-dpu-agent`, `nico-dpf-forge-dhcp-server`, `nico-dpf-carbide-fmds`, `nico-dpf-otelcol-contrib`, `nico-dpf-transceiver-exporter`, `nico-dpf-build-artifacts`, `nico-dpf-arm64-builder` |
 | Simulators/RMS | `stratumsim`, `stratumsim-rust-builder`, `rms` |
 | RMS tests | `rms-test-service`, `rms-test-device-environment`, `rms-test-runner` |
@@ -175,7 +174,7 @@ The all-source workflows cover these concrete consumer selections:
 | Publication profile | Consumer and versions |
 | --- | --- |
 | Base catalog | Full-stack example: NICo `b2a72e643609a8c188d06fb31ee2781c638d6bf8`, RMS `5db9c6b3c3805a8549920111c097358d67b4c2c4`, plus the other pinned sources below. |
-| CI NICo | Real NICo Actions: `https://github.com/dsx-ai-factory/infra-controller.git` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled and Machine-a-Tron disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
+| CI NICo | Real NICo Actions: `https://github.com/dsx-ai-factory/infra-controller.git` at `956544eb66ab86b60df9452d9ec649a711f82304`, with `images-all`, DPF disabled. Its source-specific VM compiler/binary/runtime images use `956544eb66ab`. This covers the canonical VM profile and native service-only CI. |
 | RMS release | Standalone MicroK8s RMS example: `dsx-ai-factory/nv-rms` at `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb`. Other simulator references are reused. |
 
 The CI NICo pin predates the ARM-only Make targets. Its generated canonical

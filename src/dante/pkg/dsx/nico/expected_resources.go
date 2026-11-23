@@ -91,35 +91,37 @@ func (s *MachineFlowSession) ReconcileExpectedResource(
 		}
 		resource["id"] = id
 
-		return ExpectedResourceResult{
-				Kind:     spec.Kind,
-				ID:       id,
-				SiteID:   spec.SiteID,
-				Action:   ExpectedResourceCreated,
-				Resource: resource,
-			}, []LifecycleOperationResult{
-				dryRunMachineFlowOperation(
-					"list-"+string(spec.Kind)+"s",
-					http.MethodGet,
-					expectedResourceCollectionEvidencePath(definition),
-					string(spec.Kind),
-					"",
-				),
-				dryRunMachineFlowOperation(
-					"create-"+string(spec.Kind),
-					http.MethodPost,
-					expectedResourceCollectionEvidencePath(definition),
-					string(spec.Kind),
-					id,
-				),
-				dryRunMachineFlowOperation(
-					"observe-"+string(spec.Kind),
-					http.MethodGet,
-					expectedResourceDetailEvidencePath(definition),
-					string(spec.Kind),
-					id,
-				),
-			}, nil
+		result := ExpectedResourceResult{
+			Kind:     spec.Kind,
+			ID:       id,
+			SiteID:   spec.SiteID,
+			Action:   ExpectedResourceCreated,
+			Resource: resource,
+		}
+		operations := []LifecycleOperationResult{
+			dryRunMachineFlowOperation(
+				"list-"+string(spec.Kind)+"s",
+				http.MethodGet,
+				expectedResourceCollectionEvidencePath(definition),
+				string(spec.Kind),
+				"",
+			),
+			dryRunMachineFlowOperation(
+				"create-"+string(spec.Kind),
+				http.MethodPost,
+				expectedResourceCollectionEvidencePath(definition),
+				string(spec.Kind),
+				id,
+			),
+			dryRunMachineFlowOperation(
+				"observe-"+string(spec.Kind),
+				http.MethodGet,
+				expectedResourceDetailEvidencePath(definition),
+				string(spec.Kind),
+				id,
+			),
+		}
+		return result, operations, nil
 	}
 
 	contractOp, err := validateExpectedResourceOpenAPIContract(s.req, definition)

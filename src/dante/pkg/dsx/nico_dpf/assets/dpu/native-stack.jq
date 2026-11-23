@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 # Runtime native NIC slots are assigned by vmctl; match their device binding.
+# Standalone labs retain 16 ToR uplink pairs; DANTE explicitly selects 15.
 def uplink($network; $port):
   . as $machine |
   [.nics[]? | select(.network_name == $network)] as $matches |
@@ -20,6 +21,6 @@ if ($nodes | length) == 0 then $allow_empty else
       uplink("nico-local-dpf-uplink-" + ($n|tostring) + "b"; "dpu-b"))) and
   any($nodes[]; .name == "nico-local-dpf-tor" and
     ([.nics[].network_name] | sort) ==
-      ([range(1;17) | tostring as $n | "", "b" |
+      ([range(1;(($ARGS.named.tor_uplink_pairs // 16) + 1)) | tostring as $n | "", "b" |
         "nico-local-dpf-uplink-" + $n + .] + ["nico-local-dpf-fabric"] | sort))
 end

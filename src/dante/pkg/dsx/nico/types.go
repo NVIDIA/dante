@@ -144,6 +144,7 @@ type ConfigPaths struct {
 type ConfigureRequest struct {
 	SourcePath      string
 	ConfigDirectory string
+	FlowValuesPath  string
 	RequireAll      bool
 }
 
@@ -151,27 +152,6 @@ type ConfigureRequest struct {
 type ConfigureResult struct {
 	SourcePath string      `yaml:"source_path"`
 	Paths      ConfigPaths `yaml:"paths"`
-}
-
-// MachineATronRequest describes one idempotent simulated-host deployment.
-type MachineATronRequest struct {
-	SourcePath           string
-	Instances            int
-	ImageRegistry        string
-	ImageTag             string
-	Namespace            string
-	RegistryPullUsername string
-	RegistryPullSecret   string
-}
-
-// MachineATronResult records the requested machine-a-tron fleet.
-type MachineATronResult struct {
-	SourcePath    string
-	Instances     int
-	ImageRegistry string
-	ImageTag      string
-	Release       string
-	Namespace     string
 }
 
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
@@ -323,20 +303,6 @@ type DestroyReleaseRequest struct {
 	Confirm            bool
 }
 
-// DestroyMachineATronRequest runs the upstream simulation-only cleanup contract.
-type DestroyMachineATronRequest struct {
-	SourcePath                 string
-	Namespace                  string
-	ForceCleanupWithoutRelease bool
-	DeleteNamespace            bool
-	WaitTimeoutSeconds         int
-	KeepDatabase               bool
-	KeepNicoCoreConfig         bool
-	KeepVaultCredential        bool
-	KeepDPFCustomResources     bool
-	Confirm                    bool
-}
-
 // DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.
 type DestroyRESTRequest struct {
 	SourcePath         string
@@ -441,8 +407,7 @@ type LifecycleOperationResult struct {
 	Message          string   `yaml:"message,omitempty" json:"message,omitempty"`
 }
 
-// LifecycleSkip records an operation that the selected environment does not
-// support. A skip is evidence and must always carry a reason.
+// LifecycleSkip records an unsupported or inapplicable operation. A skip is evidence and must always carry a reason.
 type LifecycleSkip struct {
 	Operation string `yaml:"operation" json:"operation"`
 	Reason    string `yaml:"reason" json:"reason"`

@@ -33,14 +33,24 @@ separate from the VM deployment.
 
 ## NICo source revision
 
-Use the repository's default pinned NICo commit unless the user explicitly
-requests another version. Read the default from
+For a selected existing workspace, retain its verified source commit when the
+user asks to repeat or resume that deployment. For a new deployment without
+selected inputs, use the repository's default pinned NICo commit unless the
+user requests another version. Read the default from
 `tasks.build-dpf.source_revision` in `docs/examples/dsx/images/bundle.yaml`;
 keep checkout revisions, `--git-sha`/`nico_revision`, and derived image tags
 aligned with that commit. A request to deploy, rebuild, or use the latest
 DANTE does not authorize changing the NICo pin or selecting `main`.
 For an explicitly requested NGC bundle, use its manifest's compatible NICo
 commit as required by `use-ngc-bundle`.
+
+Verify source access for the exact selected revision before replacing a stack.
+For full DSX profiles, use the generated `configuration.md` and the canonical
+[configuration contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md).
+Keep Flow values and chart paths aligned. Relative path-tagged task YAML,
+including `flow_values_path`, resolves against the workflow workspace; remote
+profiles must supply absolute target paths. Client-level source-relative path
+support is not the task YAML path rule.
 
 ## Prepare the host
 

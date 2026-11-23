@@ -210,7 +210,7 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 			Name: "verify-instance-detail", Method: "GET", Path: "/v2/org/{org}/nico/instance/{id}", StatusCode: 200,
 			ResourceID: "instance-1", ExpectedTerminal: []string{"Matching resource ID"}, ActualTerminal: "Resource ID matched", Passed: true,
 		}},
-		Skipped: []validate_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Machine-a-Tron is a simulator"}},
+		Skipped: []validate_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Modeled VMs do not provide physical certification"}},
 	}
 	summary.Readiness.Deployment = &validate_types.DeploymentIdentity{
 		SourceRevision: "acbfdb7f", OpenAPIRevision: "acbfdb7f", SourceRevisionMatches: &revisionsMatch,
@@ -226,7 +226,7 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 		"v1.32.9", "acbfdb7f", "nico-1.2.3", "registry/nico:acbfdb7f", "sha256:1234",
 		"/srv/nico/values.yaml", "abcdef", "NICo PostgreSQL", "nico-pg-cluster",
 		"ready replicas 2/3; observed generation 5/5", "database unavailable",
-		"read-only-api", "verify-instance-detail", "instance-1", "Matching resource ID", "Machine-a-Tron is a simulator",
+		"read-only-api", "verify-instance-detail", "instance-1", "Matching resource ID", "Modeled VMs do not provide physical certification",
 		"Full lifecycle certified", "not_exercised", "JSON artifact is authoritative",
 	} {
 		assert.Assert(t, strings.Contains(page, expected), "analysis HTML missing %q", expected)
@@ -354,6 +354,17 @@ func TestBuildLifecycleEvidenceDoesNotPassPartialReadCoverage(t *testing.T) {
 	assert.Assert(t, strings.Contains(evidence.ResourceLifecycle.Allocations.Reason, "verify-allocation-detail"))
 	assert.Equal(t, evidence.DiscoveryAndInventory.Status, "incomplete")
 	assert.Assert(t, strings.Contains(evidence.DiscoveryAndInventory.Reason, "verify-machine-detail"))
+}
+
+func TestBuildLifecycleEvidenceReportsEmptyCollectionWithoutDetailCoverage(t *testing.T) {
+	evidence := buildLifecycleEvidence(runSummary{Readiness: &validate_types.Result{
+		Lifecycle: &validate_types.LifecycleResult{Operations: []validate_types.LifecycleOperationResult{
+			{Name: "verify-allocations", Method: "GET", StatusCode: 200, ActualTerminal: "count=0", Passed: true},
+		}},
+	}})
+	assert.Equal(t, evidence.ResourceLifecycle.Allocations.Status, "empty_collection_verified")
+	assert.Assert(t, strings.Contains(evidence.ResourceLifecycle.Allocations.Reason, "detail was not exercised"))
+	assert.Assert(t, !evidence.Certification.FullLifecycleCertified)
 }
 
 func TestBuildLifecycleEvidenceRecordsCleanupWithoutClaimingPreservation(t *testing.T) {

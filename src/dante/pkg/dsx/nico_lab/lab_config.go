@@ -25,6 +25,38 @@ func nicoLabVPCVNIRangesPython() string {
 	return strings.Join(lines, `\n`)
 }
 
+const vaultCertificateReloadCompatibilityPython = `# The sidecar shares the Vault server's process namespace. pidof also finds
+# short-lived CLI processes (including operator init); signalling those can
+# discard the only copy of the initialization keys after Vault commits them.
+vault_values = root / 'helm-prereqs/operators/values/vault.yaml'
+content = vault_values.read_text()
+old_signal_block = '''              if [ ! -z "$(pidof vault)" ]; then
+                kill -s HUP $(pidof vault)
+                echo "SIGHUP sent to Vault — reloading TLS certificates."
+                last_ca_updated=$ca_updated
+              fi'''
+safe_signal_block = r'''              vault_server_pid=""
+              for vault_pid in $(pidof vault); do
+                # Only the server accepts certificate reloads, never CLI commands.
+                if [ "$(tr '\000' '\n' < "/proc/${vault_pid}/cmdline" | sed -n '2p')" = server ]; then
+                  vault_server_pid=$vault_pid
+                  break
+                fi
+              done
+              if [ -n "$vault_server_pid" ]; then
+                kill -s HUP "$vault_server_pid"
+                echo "SIGHUP sent to Vault server — reloading TLS certificates."
+                last_ca_updated=$ca_updated
+              fi'''
+if content.count(old_signal_block) == 1 and safe_signal_block not in content:
+    content = content.replace(old_signal_block, safe_signal_block, 1)
+elif content.count(safe_signal_block) != 1 or old_signal_block in content:
+    raise RuntimeError(f'Vault certificate reload signal targeting was not recognized in {vault_values}')
+if 'kill -s HUP $(pidof vault)' in content:
+    raise RuntimeError(f'unsafe Vault certificate reload signal remains in {vault_values}')
+vault_values.write_text(content)
+`
+
 const nicoCoreDatacenterASNCompatibilityPython = `# Some NICo revisions place the root datacenter_asn assignment after the
 # [machine_state_controller] header. TOML keeps that table active until the next
 # header, so Core discards the assignment as an unknown machine-controller key
@@ -115,7 +147,7 @@ if asn_table is not None:
     core_values.write_text(''.join(core_lines))
 `
 
-const nicoCoreInsecureDiscoveryCompatibilityPython = "discovery_value = 'true'\n" + nicoCoreDiscoveryConfigurationPython
+const nicoCoreSecureDiscoveryConfigurationPython = "discovery_value = 'false'\n" + nicoCoreDiscoveryConfigurationPython
 
 const nicoCoreDPFConfigurationPython = "discovery_value = 'false'\n" + nicoCoreDiscoveryConfigurationPython + `
 # Enable only the upstream DPF marker lines inside the Core site TOML.
@@ -140,11 +172,7 @@ core_lines[site_marker + 1:site_end] = site_lines
 core_values.write_text(''.join(core_lines))
 `
 
-const nicoCoreDiscoveryConfigurationPython = `# In the single-pod machine-a-tron lab, every simulated machine reaches
-# Core from the same Kubernetes pod IP while supplying its own DHCP-selected
-# interface ID. Secure discovery intentionally rejects that topology. Make the
-# sanctioned test-only escape hatch declarative in the generated site config so
-# Core starts with it enabled, before machine-a-tron begins discovery.
+const nicoCoreDiscoveryConfigurationPython = `# Keep source-IP discovery validation enabled in generated lab values.
 core_values = root / 'helm-prereqs/values/nico-core.yaml'
 core_lines = core_values.read_text().splitlines(keepends=True)
 site_markers = [
@@ -207,7 +235,7 @@ if insecure_assignments:
             f'{insecure_value!r} in {core_values}'
         )
     if insecure_value != discovery_value:
-        requirement = 'shared-IP machine-a-tron lab' if discovery_value == 'true' else 'DPF secure discovery'
+        requirement = 'secure discovery'
         raise RuntimeError(
             f'NICo Core root allow_insecure_discovery = {insecure_value} conflicts with the '
             f'{requirement} requirement in {core_values}; refusing '
@@ -234,8 +262,7 @@ else:
     indent_width = len(core_lines[first_table]) - len(core_lines[first_table].lstrip())
     indent = core_lines[first_table][:indent_width]
     newline = '\r\n' if core_lines[first_table].endswith('\r\n') else '\n'
-    discovery_comment = ('Shared-IP machine-a-tron compatibility; test environments only.'
-                         if discovery_value == 'true' else 'DPF uses normal source-IP discovery validation.')
+    discovery_comment = 'Normal source-IP discovery validation.'
     inserted_lines = [
         f'{indent}# {discovery_comment}{newline}',
         f'{indent}allow_insecure_discovery = {discovery_value}{newline}',
@@ -326,11 +353,18 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 }
 
 func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
+	if err := validateRMSConnection(req.RMSAPIURL, req.RMSEnforceTLS); err != nil {
+		return "", err
+	}
+	healthChecks := HardwareHealthCheckCompatibility(req.DPFEnabled)
+	if strings.HasPrefix(strings.ToLower(req.RMSAPIURL), "http://") {
+		healthChecks += plaintextRMSHealthCompatibility(req.RMSAPIURL)
+	}
 	serviceConfig, err := renderDPFServicesPython(req)
 	if err != nil {
 		return "", err
 	}
-	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
+	coreProvisioningConfig := nicoCoreSecureDiscoveryConfigurationPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
 		if req.ChartRegistry.IsEnabled() {
@@ -809,7 +843,8 @@ cleanup=false
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
-			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
+			coreProvisioningConfig+"\n"+serviceConfig+"\n"+healthChecks+"\n"+
 			strings.Join(req.AdditionalPatches, "\n")+"\n"+
-			metalLBReleaseParserCompatibilityPython), nil
+			metalLBReleaseParserCompatibilityPython+"\n"+
+			vaultCertificateReloadCompatibilityPython), nil
 }

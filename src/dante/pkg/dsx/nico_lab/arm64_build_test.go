@@ -31,11 +31,10 @@ func TestARMOnlyBuildDryRunPublishesOnlyARMArtifacts(t *testing.T) {
 	t.Cleanup(func() { dante_exec.DefaultExecMode = original })
 	result, err := NewClient().BuildImages(BuildImagesRequest{
 		SourcePath: "/srv/nico", Registry: "registry.example/nico", Tag: "test",
-		Target: "images-arm64", BuilderName: "dante-test", IncludeMachineATron: true,
-	})
+		Target: "images-arm64", BuilderName: "dante-test"})
 	assert.NilError(t, err)
 	assert.Equal(t, result.Architecture, "arm64")
-	for _, image := range []string{"nico", "boot-artifacts-aarch64", "machine-validation", "machine-a-tron"} {
+	for _, image := range []string{"nico", "boot-artifacts-aarch64", "machine-validation"} {
 		assert.Assert(t, slices.Contains(result.Images, image))
 	}
 	for _, image := range []string{"boot-artifacts-x86_64"} {
@@ -60,12 +59,10 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "commands")
 			makefile := tc.makefile + "images:\n\t@true\n"
 			assert.NilError(t, os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o600))
-			assert.NilError(t, os.MkdirAll(filepath.Join(root, "crates/machine-a-tron"), 0o700))
-			assert.NilError(t, os.WriteFile(filepath.Join(root, "crates/machine-a-tron/Dockerfile"), []byte("FROM scratch\n"), 0o600))
 			for _, tool := range []string{"docker", "make"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nprintf '%s %s\\n' \"${0##*/}\" \"$*\" >>\"$BUILD_TEST_LOG\"\n"), 0o700))
 			}
-			req := BuildImagesRequest{Target: "images-arm64", Registry: "registry.example/nico", Tag: "test", IncludeMachineATron: true}
+			req := BuildImagesRequest{Target: "images-arm64", Registry: "registry.example/nico", Tag: "test"}
 			script := renderBuildImagesCommands(req, root, "dante-test", "registry.example", "arm64", buildImagesMakeArgs(req, "arm64"))
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "BUILD_TEST_LOG="+log)
@@ -80,7 +77,7 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 			assert.NilError(t, err, string(output))
 			commands, err := os.ReadFile(log)
 			assert.NilError(t, err)
-			for _, required := range []string{"make images images-machine-validation-arm images-bfb-arm", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64", "--platform linux/arm64"} {
+			for _, required := range []string{"make images images-machine-validation-arm images-bfb-arm", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64"} {
 				assert.Assert(t, strings.Contains(string(commands), required), string(commands))
 			}
 			for _, forbidden := range []string{"images-all", "images-machine-validation ", "images-bfb ", "images-boot-artifacts", "linux/amd64", "boot-artifacts-x86_64"} {

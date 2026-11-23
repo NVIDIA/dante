@@ -24,6 +24,9 @@ bash "$adapter/wait.sh" </dev/null
 # snapshots can be reconciled before host discovery proceeds.
 python3 "$adapter/pxe_artifacts.py" </dev/null
 python3 "$adapter/dns.py" </dev/null
+# NICo can already be booting hosts. Install their return paths before the
+# longer service verification, rather than making PXE wait for those checks.
+python3 "$adapter/routed-services.py" admin </dev/null
 service_tag=$(python3 - "$runtime" <<'PY'
 import json,sys
 from pathlib import Path
@@ -62,5 +65,4 @@ for attempt in 1 2; do
   echo 'Agent metrics endpoint changed during verification; waiting for readiness and rediscovering once'
   bash "$adapter/wait.sh" </dev/null
 done
-python3 "$adapter/routed-services.py" admin </dev/null
 touch "$runtime/provisioned"

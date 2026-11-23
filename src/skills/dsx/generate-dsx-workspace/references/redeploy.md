@@ -18,6 +18,12 @@ the same source inputs. Use that identity for both phases, which allows warm
 retention to benefit the subsequent full build. A new local output directory
 provides separate fresh report directories without inventing new remote paths.
 
+Read the selected deployment's `inputs-manifest.json` and equipment dataset to
+populate the new plan. Retain those verified immutable revisions for a repeat;
+the default for a new deployment does not override them. Verify source access
+before launching teardown. Both combined plans and deploy-only workspaces
+include `configuration.md` describing their rendered deploy settings.
+
 ```bash
 python3 src/skills/dsx/generate-dsx-workspace/scripts/generate_workspace.py \
   --workspace-name dsx-lab --target-host remote-host.example \

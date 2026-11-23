@@ -133,7 +133,7 @@ func TestStratumSIMHostLifecycleValidationAndControllerConcurrency(t *testing.T)
 }
 
 func TestStratumSIMHealthCheckCompatibility(t *testing.T) {
-	assert.Equal(t, stratumSIMHealthCheckCompatibility(false), "")
+	assert.Equal(t, nico_lab.HardwareHealthCheckCompatibility(false), "")
 	legacy, err := nico_lab.BuildPrepareLabConfigScript(nico_lab.LabConfigRequest{}, "/source", "/lab", "test-site")
 	assert.NilError(t, err)
 	assert.Assert(t, !strings.Contains(legacy, "http://localhost:9009/livez"))
@@ -151,7 +151,7 @@ func TestStratumSIMHealthCheckCompatibility(t *testing.T) {
 			path := filepath.Join(root, "helm-prereqs", "health-check.sh")
 			assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0700))
 			assert.NilError(t, os.WriteFile(path, []byte(tc.input), 0700))
-			script := "import pathlib, sys\nroot = pathlib.Path(sys.argv[1])\n" + stratumSIMHealthCheckCompatibility(true)
+			script := "import pathlib, sys\nroot = pathlib.Path(sys.argv[1])\n" + nico_lab.HardwareHealthCheckCompatibility(true)
 			output, err := exec.Command("python3", "-c", script, root).CombinedOutput()
 			actual, readErr := os.ReadFile(path)
 			assert.NilError(t, readErr)
