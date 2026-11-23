@@ -125,6 +125,14 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual(admin.combine.call_args_list, [mock.call(['config-' + name], 1) for name in reads])
                 self.assertEqual(sleep.call_args_list, [mock.call(10)] * (expected_calls - 1))
 
+    def test_admin_discovery_rejects_nonpositive_retry_budget(self):
+        routing = module('routed-services')
+        with mock.patch.object(routing, 'run') as run:
+            for attempts in (0, -1):
+                with self.subTest(attempts=attempts), self.assertRaisesRegex(ValueError, 'must be positive'):
+                    routing.discover_admin_settings(mock.Mock(), ['kube'], 1, attempts=attempts)
+            run.assert_not_called()
+
     def test_admin_discovery_discards_partial_reads_after_pod_replacement(self):
         routing = module('routed-services')
         def pod(name, node, ready=True):

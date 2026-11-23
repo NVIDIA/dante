@@ -44,8 +44,10 @@ machine enrollment gate. Do not weaken them to obtain a successful workflow.
 | `--full-deploy-inputs` | Required path to private JSON with the exact inputs below. No credentials. |
 | `--full-deploy-dataset` | Required nonempty equipment YAML, copied to `datasets/equipment.yaml`. |
 | `--workspace-name` | New deployment identity; target root is `/home/<remote-user>/nico/<workspace-name>`. |
-| `--machines` | Must remain `3`, matching the fixed modeled DPF topology. |
 | Standard target, SSH, output and port arguments | Same meaning as the main skill. |
+
+The full profile sets `deploy-nico.deploy-nico-vms.machines: 3` and the matching
+`validate-nico.expected_machine_count: 3` for its fixed modeled DPF topology.
 
 | JSON field | Meaning |
 | --- | --- |
@@ -82,7 +84,21 @@ python3 src/skills/dsx/generate-dsx-workspace/scripts/generate_workspace.py \
 
 The generator renders the canonical graph, copies the dataset and seven DPF
 input files, and writes `inputs-manifest.json`, `stage-inputs.sh` and README.
-It validates all required inputs before writing. Repeating generation with the
+It also renders `configuration.md`, the target-specific copy of the
+[configuration contract](../../../../../docs/examples/dsx/full-deploy-inputs/configuration.md).
+That document identifies the settings established by the successful modeled
+deployment and which behaviors come from the DANTE runtime. Preserve explicit
+`configure-nico.require_all: true`, matching absolute standalone Flow paths,
+RMS transport settings, separate DPF/RMS ownership, `rebuild: true` for VM
+images, and `artifact_cache: false` for both VM build tasks. Bootstrap and final
+validation remain separate; final enrollment and readiness gates stay enabled.
+
+`flow_values_path` in task YAML is a path-tagged field: relative values resolve
+against the workspace containing the YAML. Remote profiles therefore render an
+absolute target path below the selected deployment root. Only a direct Go
+client call interprets a relative Flow override beneath `SourcePath`.
+
+The generator validates all required inputs before writing. Repeating generation with the
 same inputs is deterministic. Never place passwords or registry tokens in the
 input JSON. Preserve protected `.env` contents independently of regeneration.
 

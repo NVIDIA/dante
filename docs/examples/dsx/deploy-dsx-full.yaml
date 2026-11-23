@@ -178,6 +178,7 @@ tasks:
       source_path: "@FULL_ROOT@/infra-controller-dante-lab"
       # The pinned public revision deploys Flow as a standalone chart.
       flow_values_path: "@FULL_ROOT@/infra-controller-dante-lab/helm/nico-flow/values.yaml"
+      require_all: true
     install-nico-vm-prereqs:
       working_directory: "@FULL_ROOT@/vm"
       runtime_user_id: 0

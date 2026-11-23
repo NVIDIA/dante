@@ -503,18 +503,40 @@ for the prerequisites, Core, REST, Flow, site-agent, and MetalLB. Later stages
 use these paths and the source path when their own fields are empty.
 
 By default, Flow values are discovered at `helm/nico-flow/values.yaml`, with a
-fallback to the legacy `helm/charts/nico-flow/values.yaml` layout. An explicit
-`flow_values_path` is required to exist and does not use that fallback. The full
+fallback to the legacy `helm/charts/nico-flow/values.yaml` layout. With the default
+`require_all: true`, an explicit `flow_values_path` must exist and does not use that fallback. The full
 DSX profile selects the standalone values and chart paths explicitly and
 retains `require_all: true`.
+
+Relative paths supplied in task YAML resolve against the workspace containing
+the workflow YAML, before the NICo client receives them. For example, with
+`/workspace/deploy-dsx-full.yaml`, `flow_values_path: values/flow.yaml` becomes
+`/workspace/values/flow.yaml`. It is not appended to `source_path`. For remote
+execution, the resulting path must exist on the SSH target. Use an absolute
+target path, as the full DSX generator does, to keep the controller workspace
+and remote checkout separate. An empty value still discovers Flow beneath
+`source_path`.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo configuration discovery |
-| `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
-| `config_directory` | string | — | Optional directory containing site-specific NICo values; defaults to helm-prereqs/values under source_path |
-| `flow_values_path` | string | Auto-discovered | Flow values file, absolute or relative to `source_path`; empty selects the current layout with legacy fallback. |
+| `source_path` | string | — | Unified NICo checkout; relative YAML paths resolve from the workspace. Use an absolute target path for remote workflows. |
+| `config_directory` | string | — | Site-specific NICo values directory; relative YAML paths resolve from the workspace. Empty selects `helm-prereqs/values` under `source_path`. |
+| `flow_values_path` | string | Auto-discovered | Flow values file; relative YAML paths resolve from the workspace. Use an absolute target path for remote workflows. Empty selects the current layout under `source_path` with legacy fallback. |
 | `require_all` | boolean | `true` | Require values files for prerequisites, Core, REST, Flow, site-agent, and MetalLB |
+
+For a remote standalone Flow chart, keep discovery and installation aligned:
+
+```yaml
+tasks:
+  deploy-nico:
+    configure-nico:
+      source_path: /home/operator/nico/dsx-lab/infra-controller-dante-lab
+      flow_values_path: /home/operator/nico/dsx-lab/infra-controller-dante-lab/helm/nico-flow/values.yaml
+      require_all: true
+    deploy-nico-flow:
+      chart_path: /home/operator/nico/dsx-lab/infra-controller-dante-lab/helm/nico-flow
+```
 
 ### DPF and Prerequisite Stages
 

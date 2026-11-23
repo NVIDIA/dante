@@ -42,6 +42,21 @@ The private inputs JSON records exact source revisions and verified target
 settings; the equipment YAML supplies the simulator dataset. Keep credentials
 outside those files.
 
+The generator includes a `configuration.md` guide in each full-deploy workspace.
+Its [canonical configuration contract](full-deploy-inputs/configuration.md)
+covers the standalone Flow layout, strict values discovery, separate component
+ownership, DPF operator inputs, VM cache controls, enrollment gates, time
+services and checkpoint recovery used by the validated deployment. Generated
+Flow paths are absolute paths on the target. Relative path-tagged task YAML
+values resolve against the workflow workspace, including `flow_values_path`.
+
+For repeat/redeploy operations, reuse the selected workspace's verified
+`inputs-manifest.json` source pins, dataset and deployment identity. For a new
+deployment without selected inputs, use the repository's documented default
+NICo pin. Verify that every exact commit is available from its configured
+repository before starting teardown. Keep explicit source selections and bundle
+manifest inputs intact.
+
 Run from the DANTE checkout with the actual target identity and existing SSH key:
 
 ```bash

@@ -109,7 +109,12 @@ class FullDeployWorkspaceTests(unittest.TestCase):
             flow_chart = nico["deploy-nico-flow"]["chart_path"]
             self.assertTrue(flow_chart.endswith("/helm/nico-flow"))
             self.assertEqual(nico["configure-nico"]["flow_values_path"], flow_chart + "/values.yaml")
+            self.assertTrue(Path(flow_chart).is_absolute())
+            self.assertTrue(nico["configure-nico"]["require_all"])
             self.assertEqual(nico["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
+            self.assertEqual(nico["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_RMS"], "true")
+            self.assertFalse(nico["prepare-nico-lab-config"]["rms"]["enforce_tls"])
+            self.assertTrue(nico["prepare-nico-lab-config"]["rms"]["api_url"].startswith("http://"))
             self.assertFalse(nico["build-nico-images"]["dpf"]["enabled"])
             self.assertTrue(nico["validate-nico"]["fail_on_error"])
             self.assertEqual(nico["validate-nico"]["api_validation_mode"], "lifecycle")
@@ -117,6 +122,10 @@ class FullDeployWorkspaceTests(unittest.TestCase):
             tasks = config["tasks"]
             self.assertTrue(tasks["build-nico-vm-images"]["rebuild"])
             self.assertFalse(tasks["build-nico-vm-images"]["artifact_cache"])
+            self.assertFalse(tasks["build-nico-vm-runtime"]["artifact_cache"])
+            self.assertEqual(nico["validate-nico"]["expected_machine_count"],
+                             nico["deploy-nico-vms"]["machines"])
+            self.assertEqual(nico["deploy-nico-vms"]["machines"], 3)
             self.assertTrue(tasks["build-nico-vm-images"]["build_support_images"])
             self.assertFalse(tasks["build-nico-vm-images"]["local"])
             self.assertEqual(tasks["deploy-rms"]["image_tag"], "c" * 12)

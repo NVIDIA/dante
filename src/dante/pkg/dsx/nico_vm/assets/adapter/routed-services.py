@@ -74,6 +74,8 @@ def reconcile_gateway(vm):
 
 def discover_admin_settings(admin, dpu, count, attempts=60):
     """Read a complete set of Ready HBN configurations during a rolling update."""
+    if attempts < 1:
+        raise ValueError('HBN admin VRF discovery attempts must be positive')
     for attempt in range(1, attempts + 1):
         pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
         ready = []
@@ -110,9 +112,9 @@ def discover_admin_settings(admin, dpu, count, attempts=60):
                         raise
                     reason = str(error)
         print(f'HBN admin VRF discovery {attempt}/{attempts}: {reason}', flush=True)
-        if attempt == attempts:
-            raise RuntimeError(f'HBN admin VRF discovery exhausted: {reason}')
-        time.sleep(10)
+        if attempt < attempts:
+            time.sleep(10)
+    raise RuntimeError(f'HBN admin VRF discovery exhausted: {reason}')
 
 
 def widen_metallb_asn_format(kube):

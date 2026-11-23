@@ -148,6 +148,14 @@ The NICo client uses existing workflow configuration rather than adding a new to
 | Kubeconfig | `k8s.kubeconfig_path` or earlier stage result | Kubernetes cluster targeted by deploy and validation operations |
 | NICo checkout | `deploy-nico.configure-nico.source_path` or a stage block's `source_path` | Unified NVIDIA `infra-controller` checkout containing `helm/` and `helm-prereqs/` |
 | Values | Stage block `values_path` or `configure-nico` stage result | Site-specific Helm values kept outside DANTE source |
+| Flow values | `deploy-nico.configure-nico.flow_values_path` | Explicit standalone Flow values file; relative task YAML paths resolve against the workflow workspace. Use an absolute target path for remote execution. Empty discovers the current layout with legacy fallback. |
+
+When calling the Go client directly, `ConfigureRequest.FlowValuesPath` and
+`ConfigDirectory` accept paths relative to `SourcePath`. Task YAML goes through
+the workflow loader first: its path-tagged fields have already been made
+absolute relative to the workspace. With `RequireAll: true`, both client
+transports require every selected values file to exist. Fallback applies only
+when the Flow override is empty, even when `RequireAll` is false.
 
 REST database credentials are read from the operator-generated `nico-rest-pg-creds` Secret and written only to a mode-0600 temporary Helm values file. They are not placed in command arguments or task results.
 
