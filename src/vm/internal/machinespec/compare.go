@@ -69,6 +69,9 @@ func MachineDifferences(spec ResolvedMachineSpec, machine domain.Machine) []Fiel
 	if spec.NICModel != machine.NICModel {
 		differences = append(differences, FieldNICModel)
 	}
+	if spec.NetworkBoot != machine.NetworkBoot {
+		differences = append(differences, FieldNetworkBoot)
+	}
 	if spec.Firmware != machine.Firmware || spec.FirmwareImage != machine.FirmwareImage || spec.FirmwareDigest != machine.FirmwareDigest {
 		differences = append(differences, FieldFirmware)
 	}

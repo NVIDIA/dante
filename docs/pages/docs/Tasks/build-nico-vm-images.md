@@ -9,6 +9,10 @@ Build the five ARM64 VM disks used by DPF: host target, host OS, DPU target, fab
 
 The runner needs Packer, Go, QEMU, ARM firmware, Docker, Skopeo, Python/PyYAML, and the selected image inputs. `accelerator: auto` probes KVM and can use TCG for disk builds. Live deployment requires ARM64 KVM.
 
+The iPXE source archive and option ROM objects are kept in `dpf/cache/ipxe-rom` under the working directory. They outlive the DPF runtime directory, so a later build in the same working directory neither downloads nor compiles iPXE again.
+
+The host OS disk is exported once per image. A build that finds the same host OS image keeps the previous export in the runtime directory, with a record of the image it came from beside it.
+
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `dpu_memory_mib` | `12288` | Memory per stock-BFB DPU in MiB; must be positive |

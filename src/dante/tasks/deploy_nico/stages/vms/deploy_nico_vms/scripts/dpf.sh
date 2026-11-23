@@ -57,9 +57,24 @@ fi
 reconcile_api
 python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/pxe_artifacts.py" </dev/null
 python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/dns.py" </dev/null
-if [[ ${DANTE_DPF_DISCOVERY_RETRY_SECONDS:-0} != 0 ]]; then
-  python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/discovery_retry.py" "$runtime" "$DANTE_DPF_DISCOVERY_RETRY_SECONDS" </dev/null
+timers=("${DANTE_DPF_DISCOVERY_RETRY_SECONDS:-0}" "${DANTE_DPF_POWER_DOWN_WAIT_SECONDS:-0}" "${DANTE_DPF_STATE_ITERATION_SECONDS:-0}"
+  "${DANTE_DPF_SITE_EXPLORER_INTERVAL_SECONDS:-0}" "${DANTE_DPF_PREINGESTION_INTERVAL_SECONDS:-0}" "${DANTE_DPF_MACHINE_VALIDATION:-true}")
+timer_update=
+upgrade_stops=()
+trap 'kill $timer_update "${upgrade_stops[@]}" 2>/dev/null || true' EXIT
+if [[ ${timers[*]} != '0 0 0 0 0 true' ]]; then
+  # Changed timers restart the NICo API. Let that run while the guests start;
+  # it is awaited before anything below needs the API.
+  python3 "$DANTE_DPF_ASSET_DIRECTORY/dante/discovery_retry.py" "$runtime" "${timers[@]}" </dev/null &
+  timer_update=$!
 fi
+# Fail on a timer update that failed, once, at the point the API is needed.
+await_timer_update() {
+  [[ -n $timer_update ]] || return 0
+  local update=$timer_update
+  timer_update=
+  wait "$update"
+}
 # Reconcile the topology count for existing transient units as well as fresh
 # deployments. systemd-run does not inherit the caller's exported environment.
 unit=$DANTE_DPF_UNIT_PREFIX-compatibility.service
@@ -82,8 +97,40 @@ if [[ $(jq '.items | length' <<<"$enrolled") -gt 0 ]]; then
     echo 'refusing to resume a stack with unrelated enrolled DPUs' >&2; exit 1;
   }
   echo 'Enrolled DPUs detected; preserving controller-owned guest disks, boot state, and power'
+  await_timer_update
 else
-  "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
+  # Starting a guest can fail transiently while its network devices are
+  # attached. Bringing the stack up again starts only the missing guests.
+  for attempt in 1 2 3; do
+    if "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null; then
+      break
+    fi
+    [[ $attempt != 3 ]] || { echo 'VM stack did not start after 3 attempts' >&2; exit 1; }
+    echo "VM stack start failed (attempt $attempt/3); retrying" >&2
+    sleep 5
+  done
+  # Ubuntu's daily package upgrade starts within an hour of boot on a guest
+  # whose image is more than a day old, and restarts services while it runs.
+  # On a BMC that aborts a DPU installation in progress. Images built before
+  # this was masked in their recipe still carry the timers. Each guest is
+  # handled in the background while the rest of the stack is prepared.
+  stop_daily_upgrade() {
+    # A started guest accepts a shell a little after its console is up.
+    for attempt in $(seq 1 36); do
+      if "$VM_BIN" --state-dir "$VM_STATE_DIR" shell "nico-local-dpf-$1" -- sudo -n systemctl mask --now \
+        apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service </dev/null 2>/dev/null; then
+        return 0
+      fi
+      sleep 5
+    done
+    echo "could not stop the daily package upgrade on nico-local-dpf-$1" >&2
+    return 1
+  }
+  for guest in tor $(printf 'host-bmc-%s dpu-bmc-%s ' 1 1 2 2 3 3); do
+    stop_daily_upgrade "$guest" &
+    upgrade_stops+=("$!")
+  done
+  await_timer_update
   "$example/start-power-controller.sh" </dev/null
   # Remove the initial cloud-init drives before the official BFB boots, so
   # their user-data cannot override DPF's configuration.
@@ -94,7 +141,29 @@ else
   # Use current lifecycle validation with the recorded image/configuration inputs.
   bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh" </dev/null
   "$example/verify.sh" </dev/null
+  # DPU installations start in the next stage, after every guest is handled.
+  for upgrade_stop in "${upgrade_stops[@]}"; do
+    wait "$upgrade_stop"
+  done
+  # They have ended, so the exit trap must not signal their process IDs.
+  upgrade_stops=()
 fi
+# A changed timer restarts the NICo API, and a restarted API accepts gRPC a
+# little after its pod reports ready. The next stage creates machines through
+# it at once, so leave only once it has kept accepting connections.
+api_address=$("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get service nico-api -n nico-system \
+  -o jsonpath='{.spec.clusterIP}:{.spec.ports[0].port}' </dev/null)
+accepted=0
+for attempt in $(seq 1 "${DANTE_DPF_API_ACCEPT_ATTEMPTS:-90}"); do
+  if timeout 2 bash -c 'exec 3<>"/dev/tcp/${1%:*}/${1##*:}"' probe "$api_address" 2>/dev/null; then
+    accepted=$((accepted + 1))
+    [[ $accepted -lt 3 ]] || break
+  else
+    accepted=0
+  fi
+  sleep "${DANTE_DPF_API_ACCEPT_INTERVAL_SECONDS:-2}"
+done
+[[ $accepted -ge 3 ]] || { echo "NICo API at $api_address does not accept connections" >&2; exit 1; }
 # Once enrolled, NICo/DPF may intentionally power down hosts and their links.
 # exercise-nico-machine-flow verifies the complete stack after provisioning.
 touch "$runtime/deployed"

@@ -44,13 +44,17 @@ func TestEnsureBMCCredentialsPreservesRotatedCredentialsAndFailsClosed(t *testin
 		{name: "concurrent readable credential is preserved", statuses: []bool{false, true}, wantVerifications: 1},
 		{name: "unavailable credential backend cannot trigger authentication", statusErrorAt: 1, wantError: true},
 		{name: "backend error after verification cannot trigger write", statuses: []bool{false}, statusErrorAt: 2, wantVerifications: 1, wantError: true},
-		{name: "invalid configured password never overwrites", statuses: []bool{false}, verifyError: true, wantVerifications: 1, wantError: true},
+		{name: "invalid configured password never overwrites", statuses: []bool{false, false}, verifyError: true, wantVerifications: 1, wantError: true},
+		{name: "credential rotated by Site Explorer during verification is preserved", statuses: []bool{false, true}, verifyError: true, wantVerifications: 1},
+		{name: "backend error after failed verification is reported", statuses: []bool{false}, statusErrorAt: 2, verifyError: true, wantVerifications: 1, wantError: true},
 		{name: "absent interface fails", interfaceJSON: `{"interfaces":[]}`, wantError: true},
 		{name: "ambiguous interface fails", interfaceJSON: `{"interfaces":[{"mac_address":"02:00:00:01:00:01","address":["192.168.50.201"]},{"mac_address":"02:00:00:01:00:01","address":["192.168.50.202"]}]}`, wantError: true},
 		{name: "multiple addresses fail", interfaceJSON: `{"interfaces":[{"mac_address":"02:00:00:01:00:01","address":["192.168.50.201","192.168.50.202"]}]}`, wantError: true},
 		{name: "non-BMC loopback address fails", interfaceJSON: `{"interfaces":[{"mac_address":"02:00:00:01:00:01","address":["127.0.0.1"]}]}`, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			defer func(wait time.Duration) { bmcCredentialRotationWait = wait }(bmcCredentialRotationWait)
+			bmcCredentialRotationWait = 0
 			service := bmcCredentialService(t)
 			connection := &bmcCredentialConnection{t: t, statuses: tc.statuses, statusErrorAt: tc.statusErrorAt, interfaceJSON: tc.interfaceJSON}
 			verifications := 0

@@ -92,6 +92,8 @@ These top-level keys are what most operators change. All are optional.
 | `simulator_site_lifecycle.enabled` | boolean | `false` | Run `build-nico-simulator-images` after `build-nico-images`, and `register-nico-simulator-site` plus `import-nico-expected-inventory` after the NICo releases. |
 | `vm_lifecycle` | boolean | `true` | Run `install-nico-vm-prereqs`, `deploy-nico-vms`, and `exercise-nico-machine-flow`. Set `false` when the host cannot provide `/dev/kvm` and `/dev/vhost-vsock`; the managed-host VM fleet is then not validated. |
 | `hardware_validation` | boolean | `false` | Run `validate-nico-hardware` after the VM lifecycle stages. |
+| `parallel_releases` | boolean | `false` | Run `deploy-nico-core` and `deploy-nico-rest` at the same time instead of one after the other. Neither stage reads the other's result. |
+| `parallel_lab_build` | boolean | `false` | With `dpf_lifecycle.enabled`, run `install-nico-vm-prereqs`, the VM builds and `prepare-nico-dpf` at the same time as `deploy-nico-prerequisites` instead of ahead of it. The prerequisites then take the DPU interface and cluster address from the fixed lab values, and the API server restart that `prepare-nico-dpf` needs runs after both have finished. |
 | `build-nico-vm-images.enabled` | boolean | `false` | Build native VM disks after VM prerequisites; requires DPF and VM lifecycles. |
 | `build-nico-vm-runtime.enabled` | boolean | `false` | Build VM runtime artifacts after VM disks and before DPF preparation. |
 | `deploy-rms.enabled` | boolean | `false` | Deploy RMS after cluster prerequisites and before NICo releases. |
@@ -138,11 +140,14 @@ always-run stages then execute and the task returns every error.
     `install-nico-vm-prereqs` (only when `vm_lifecycle` is also enabled),
     optionally `build-nico-vm-images` then `build-nico-vm-runtime`, and finally
     `prepare-nico-dpf`
-11. `deploy-nico-prerequisites`
+11. `deploy-nico-prerequisites`. With `parallel_lab_build` it runs at the
+    same time as step 10 and step 12 starts once both have finished.
 12. Optional services: `deploy-rms`, then `deploy-stratum-sim`, each selected
     with its own `enabled: true`
 13. NICo releases: `deploy-nico-core`, `deploy-nico-rest`,
-    `deploy-nico-openapi`, `deploy-nico-flow`, `deploy-nico-site-agent`
+    `deploy-nico-openapi`, `deploy-nico-flow`, `deploy-nico-site-agent`.
+    With `parallel_releases`, `deploy-nico-core` and `deploy-nico-rest` run
+    at the same time and the later stages start once both have finished.
 14. Simulator site — only with `simulator_site_lifecycle.enabled`:
     `register-nico-simulator-site`, then `import-nico-expected-inventory`
 15. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
@@ -288,7 +293,7 @@ and `prepare-nico-dpf` use the DPF artifacts by default.
 | `builder_name` | string | `dante-nico` | Dedicated Docker Buildx builder whose cache is owned by this NICo deployment |
 | `packaging_builder_name` | string | unset | Optional existing Buildx builder for machine-validation runner/config and boot-artifact packaging only. Empty uses `builder_name`; `default` keeps these large payloads on the build host's local Docker daemon. |
 | `bfb_kernel_version` | string | unset | Explicit NVIDIA 64K kernel ABI, such as `6.8.0-1064-nvidia-64k`, for the physical BFB ARM Scout and loader profiles. Requires `target: images-all` and `dpf.enabled: false`; empty preserves upstream kernel selection. |
-| `registry_insecure` | boolean | `true` | Configure the dedicated builder to push to the registry over insecure HTTP |
+| `registry_insecure` | boolean | `true` | Configure the dedicated builder to push to the registry over insecure HTTP. Image cache lookups on that registry host then use HTTP as well, so cached images are found instead of rebuilt |
 | `include_machine_a_tron` | boolean | `true` | Build and publish the machine-a-tron simulator image for the detected target architecture |
 | `dpf` | object | — | DPF configuration; enabled by default |
 | `dpf.enabled` | boolean | `true` | Build and publish ARM64 DPF lab service images and OCI Helm charts |
@@ -452,6 +457,11 @@ and `oob` underlay networks from explicit CIDRs. Each lab network uses its
 first host as the gateway and reserves the first five addresses; IPv6,
 undersized, and overlapping ranges are rejected. These ranges are for
 functional lab validation, not production network planning.
+
+The worktree's submodules borrow the Git objects that the checkout at
+`source_path` already holds, so only objects the checkout lacks are downloaded.
+A checkout without populated submodules still works; its worktree downloads
+them in full.
 
 By default the generated Core site TOML sets `allow_insecure_discovery = true`
 so machine-a-tron's shared source IP can be discovered. This weakens discovery
@@ -647,9 +657,12 @@ With `dpf.enabled`, the DPF operator prerequisites are installed before
 DPF-enabled Core and `NICO_SKIP_DPF` is set consistently. Set `manage: false`
 when DSX already owns these services.
 
-Helmfile chart downloads that return HTTP 429, 500, 502, 503, or 504 are retried
-through a temporary Helm wrapper (`chart_download_attempts`,
-`chart_download_retry_delay`); other errors fail immediately. On ARM64 hosts the
+Helmfile chart downloads that return HTTP 429, 500, 502, 503, or 504, or whose
+host name does not resolve, are retried through a temporary Helm wrapper
+(`chart_download_attempts`, `chart_download_retry_delay`); other errors fail
+immediately. The wrapper adds
+each Helm repository once per run, although Helmfile requests it again for
+every release. On ARM64 hosts the
 wrapper defaults to the native `ghcr.io/zalando/postgres-operator` image. Explicit
 release values files take precedence over that fallback. Supply
 secrets through the process environment or pre-created Kubernetes Secrets, not
@@ -715,6 +728,7 @@ starts Core, the stage waits for the Patroni primary to be routed by the
 After Helm completes, DANTE records a checksum of each release-owned Deployment's
 mounted ConfigMaps on its pod template and waits for rollout readiness. Changed
 configuration restarts the affected pods; unchanged checksums preserve them.
+Deployments that changed roll out together.
 For a separate Core namespace, set `postgresql_cluster` and
 `postgresql_database` explicitly.
 
@@ -825,6 +839,11 @@ reachable. It reuses the prior site UUID or generates one, seeds the REST site
 record, pre-applies the client certificate, and creates the per-site Temporal
 namespace. For an additional site, set `prepare_dependencies: false`,
 `site_uuid`, and `core_address`.
+
+REST learns a machine's state from the agent's inventory, which the chart
+collects every three minutes. A lab that waits for REST to report machines
+Ready can shorten that with, for example,
+`values: {envConfig.TEMPORAL_INVENTORY_SCHEDULE: "@every 30s"}`.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -950,6 +969,60 @@ six BMCs, and one ToR. DPF installs the official BFB through RShim and owns
 DPU provisioning and services. Reruns preserve enrolled disks and controller-owned
 power state; final verification runs after provisioning.
 
+Activation starts one pull-through image cache per public registry
+(`ghcr.io`, `nvcr.io`, `quay.io`, `registry.k8s.io`) on the deployment host,
+on ports 5101 to 5104 of `192.168.50.250`, its address on the OOB network. Their Docker volumes outlive
+the deployment, so a later deployment on the host reuses the DPF service
+images already fetched and downloads only images it has not seen. The DPUs fall back to the registry itself when a cache does not
+answer.
+
+After a fresh stack starts, the stage masks Ubuntu's daily package upgrade
+timers on the ToR and BMC guests. That upgrade otherwise starts within an hour
+of boot on a guest whose image is more than a day old, restarts services, and
+aborts a DPU installation in progress. Newly built BMC images mask the timers
+in their recipe.
+
+The BMC image recipe also masks the guest's wait for a configured network. The
+BMC service configures the links itself, so that wait only held every BMC boot
+for its two-minute timeout. The DPU install hook likewise masks the login
+prompts of two BlueField consoles the virtual DPU does not have, each of which
+delayed every DPU boot by 90 seconds. It also installs a boot step that starts
+the `br-hbn` OVS bridge empty, as NICo's own OVS script does on a real DPU, and
+drops every other port the DPF CNI added. A restarted DPU otherwise keeps the
+previous boot's pod ports, and removing them one at a time delayed the HBN pod
+by one to four minutes. The hook also makes a
+netplan apply by the running DPF agent wait until the DPU's management link
+has its address again; the address is gone for a moment during the apply,
+which failed the agent's next API call and cost its 30-second retry. Last, it
+lets the DPU's kubelet pull images together and without its limit on pulls per
+second. By default it pulls one at a time, which held the network and HBN
+images of a newly installed DPU behind about twenty others for minutes.
+
+While DPF provisions the DPUs, the stage also:
+
+- routes each host's admin address through the ToR as soon as that host's DPU
+  reports its admin VRF, so that the host restart NICo issues next reaches PXE
+  without waiting for the other DPUs;
+- makes DPF retry a failed boot image download at once instead of after its
+  ten-minute interval;
+- recreates a DPU service pod whose service chain interface is still missing
+  from OVS after 45 seconds;
+- runs a DPU cluster DNS pod on every DPU, in a `dante-node-dns` daemon set
+  built from the CoreDNS deployment's pod template, and sets the DNS service
+  to prefer a pod on the client's own DPU. The cluster otherwise has two DNS
+  pods, and a DPU without one loses DNS while NICo restarts the DPUs that
+  have them;
+- starts a DPU that powered off after its host had already come back. DPF
+  reboots an installed DPU by shutting it down while NICo power cycles the
+  host, and a DPU whose shutdown outlasts the host's time off would otherwise
+  stay off;
+- starts each newly installed DPU pulling the images of the DPU cluster's
+  services as soon as its system is up, on each of its boots. The DPU
+  otherwise configures itself for about two minutes before its kubelet starts
+  and begins those pulls. The kubelet still pulls anything that is missing;
+- repeats the final verification once when a DPU agent is replaced or a DPU
+  restarts while it is inspected.
+
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `skip` | `false` | Skip DPF VM deployment |
@@ -960,6 +1033,11 @@ power state; final verification runs after provisioning.
 | --- | --- | --- |
 | `dpf.control_plane_only` | `false` | Reconcile the API endpoint and certificate without operating on VMs. |
 | `dpf.discovery_retry_seconds` | `0` | Preserve the retry interval, or set at least 300 seconds. |
+| `dpf.power_down_wait_seconds` | `0` | Preserve the wait between host power-off and power-on, or set it in seconds. |
+| `dpf.state_iteration_seconds` | `0` | Preserve the machine state controller iteration interval, or set it in seconds. |
+| `dpf.site_explorer_interval_seconds` | `0` | Preserve the Site Explorer run interval, or set it in seconds. |
+| `dpf.preingestion_interval_seconds` | `0` | Preserve the preingestion run interval, or set it in seconds. |
+| `dpf.machine_validation` | `true` | Keep machine validation as deployed. `false` turns it off: a host becomes Ready without its validation and post-validation restarts, and the run no longer exercises validation. |
 | `dpf.host_memory_mib` | `0` | Preserve host RAM, or set at least 4096 MiB. |
 | `dpf.widen_metallb_asn` | `false` | Declare the installed MetalLB BGPPeer ASN fields as int64 before creating the lab peer. Needed when Kubernetes 1.35 or later rejects the int32 bounds of MetalLB 0.15 and earlier. |
 
@@ -968,6 +1046,11 @@ power state; final verification runs after provisioning.
 Register the DPF Expected Machines, wait for their Core links, and observe
 DPF-controlled provisioning followed by host readiness. `register_only` stops
 after registration and Core linkage.
+
+BMC credentials already readable by Forge are preserved. Site Explorer can
+rotate a DPU BMC's root password before the stage stores the factory credential.
+The stage then waits up to one minute for Forge to report the rotated credential and continues
+with it.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
@@ -1014,6 +1097,10 @@ into the report. Its structured inventory records the infra-controller
 revision, Kubernetes version, Helm releases, image IDs, and SHA-256 hashes of
 selected configuration files. Secret contents, Helm values, and credentials are
 never printed.
+
+The configured namespaces are read at the same time and printed in the
+configured order, each with its standard error inline. Docker's disk usage
+report starts with the stage and is printed after the namespaces.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |

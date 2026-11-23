@@ -282,3 +282,99 @@ func TestDiagnosticsIncludeOperationAndAttachment(t *testing.T) {
 		t.Fatalf("diagnostic = %v", err)
 	}
 }
+
+// The host daemon reads the TMFIFO status and then that many words. A DPU that
+// disconnects or resets in between must not fault the device: the daemon keeps
+// the same RShim attachment across DPU reboots.
+func TestHostReadsZeroForWordsADisconnectOrResetDiscarded(t *testing.T) {
+	for _, discard := range []string{"disconnect", "reset"} {
+		t.Run(discard, func(t *testing.T) {
+			b := New("board/host")
+			b.EnableReset()
+			if n, err := b.SendDPU(b.Session(), []uint64{7, 8, 9}); n != 3 || err != nil {
+				t.Fatalf("send = %d, %v", n, err)
+			}
+			if got := read(t, b, TileToHostStatus); got != 3 {
+				t.Fatalf("status = %d", got)
+			}
+			if got := read(t, b, TileToHostData); got != 7 {
+				t.Fatalf("word = %d", got)
+			}
+			if discard == "disconnect" {
+				b.Disconnect()
+			} else if err := b.Write(ResetControl, ResetKey, 8); err != nil {
+				t.Fatal(err)
+			}
+			// The two words the status still promised read as zero.
+			for range 2 {
+				if got := read(t, b, TileToHostData); got != 0 {
+					t.Fatalf("discarded word = %d", got)
+				}
+			}
+			// A read the status never promised is still a protocol fault.
+			if _, err := b.Read(TileToHostData, 8); !errors.Is(err, ErrEmpty) {
+				t.Fatalf("unpromised read: %v", err)
+			}
+		})
+	}
+}
+
+func TestDiscardedWordsAreReadBeforeWordsSentAfterTheDisconnect(t *testing.T) {
+	b := New("board/host")
+	if n, err := b.SendDPU(b.Session(), []uint64{7, 8}); n != 2 || err != nil {
+		t.Fatalf("send = %d, %v", n, err)
+	}
+	if got := read(t, b, TileToHostStatus); got != 2 {
+		t.Fatalf("status = %d", got)
+	}
+	b.Disconnect()
+	if n, err := b.SendDPU(b.Session(), []uint64{5}); n != 1 || err != nil {
+		t.Fatalf("send after disconnect = %d, %v", n, err)
+	}
+	// The two promised words read as zero; the new word is not among them.
+	for range 2 {
+		if got := read(t, b, TileToHostData); got != 0 {
+			t.Fatalf("discarded word = %d", got)
+		}
+	}
+	if got := read(t, b, TileToHostStatus); got != 1 {
+		t.Fatalf("status after the discarded words = %d", got)
+	}
+	if got := read(t, b, TileToHostData); got != 5 {
+		t.Fatalf("new word = %d", got)
+	}
+}
+
+func TestTheHighDwordOfAStatusReadKeepsDiscardedWords(t *testing.T) {
+	b := New("board/host")
+	if n, err := b.SendDPU(b.Session(), []uint64{7}); n != 1 || err != nil {
+		t.Fatalf("send = %d, %v", n, err)
+	}
+	if got, err := b.Read(TileToHostStatus, 4); got != 1 || err != nil {
+		t.Fatalf("status low dword = %d, %v", got, err)
+	}
+	b.Disconnect()
+	if got, err := b.Read(TileToHostStatus+4, 4); got != 0 || err != nil {
+		t.Fatalf("status high dword = %d, %v", got, err)
+	}
+	if got := read(t, b, TileToHostData); got != 0 {
+		t.Fatalf("discarded word = %d", got)
+	}
+}
+
+func TestAStatusReadForgetsDiscardedWords(t *testing.T) {
+	b := New("board/host")
+	if n, err := b.SendDPU(b.Session(), []uint64{7, 8}); n != 2 || err != nil {
+		t.Fatalf("send = %d, %v", n, err)
+	}
+	if got := read(t, b, TileToHostStatus); got != 2 {
+		t.Fatalf("status = %d", got)
+	}
+	b.Disconnect()
+	if got := read(t, b, TileToHostStatus); got != 0 {
+		t.Fatalf("status after disconnect = %d", got)
+	}
+	if _, err := b.Read(TileToHostData, 8); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("read after an empty status: %v", err)
+	}
+}

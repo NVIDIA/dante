@@ -33,6 +33,14 @@ dante_dpf_push_image() {
   fi
 }
 
+# Tag an image that the staging registry already holds without exporting it
+# from the Docker daemon. Returns 3 when either reference is another registry.
+dante_dpf_copy_registry_image() {
+  dante_dpf_is_staging_image "$1" && dante_dpf_is_staging_image "$2" || return 3
+  skopeo copy --src-no-creds --src-tls-verify=false --dest-no-creds --dest-tls-verify=false \
+    "docker://$1" "docker://$2" || return 1
+}
+
 dante_dpf_prepare_pxe_builder() {
   local builder_image=$1 builder_base_image=$2 status platform
   [[ ${DANTE_DPF_PREPARED_PXE_BUILDER:-} != "$builder_image" ]] || return 0
@@ -71,7 +79,13 @@ dante_dpf_restore_static() {
   digest=$(dante_dpf_input_digest static "$base_id" "$source_dir" "$assets" "${DANTE_DPF_SCOUT:?}") || return 1
   DANTE_DPF_STATIC_CACHE_REFERENCE=${DANTE_DPF_PXE_STATIC_CACHE_IMAGE}-inputs${digest}
   if dante_pull_cached_image "$DANTE_DPF_STATIC_CACHE_REFERENCE" "linux/$arch" "$target"; then
-    dante_dpf_push_image "$target" || return 1
+    dante_dpf_copy_registry_image "$DANTE_DPF_STATIC_CACHE_REFERENCE" "$target"
+    status=$?
+    if [[ $status == 3 ]]; then
+      dante_dpf_push_image "$target" || return 1
+    elif [[ $status != 0 ]]; then
+      return 1
+    fi
     printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-static %s\n' "$DANTE_DPF_STATIC_CACHE_REFERENCE"
     return 0
   else
@@ -88,6 +102,40 @@ dante_dpf_publish_static() {
   printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-static %s\n' "$DANTE_DPF_STATIC_CACHE_REFERENCE"
 }
 
+
+# The final image adds the stock BFB and the host image to the static image.
+# Its selection metadata is written beside the runtime, so a restore needs the
+# metadata saved by the build that published the same inputs.
+dante_dpf_final_metadata() {
+  printf '%s/pxe-final/%s\n' "${DANTE_DPF_CACHE:?}" "${DANTE_DPF_FINAL_CACHE_REFERENCE##*-inputs}"
+}
+
+dante_dpf_restore_final() {
+  local target=$1 metadata=$2 saved
+  [[ -n ${DANTE_DPF_FINAL_CACHE_REFERENCE:-} ]] || return 3
+  saved=$(dante_dpf_final_metadata) || return 1
+  [[ -f $saved/.complete ]] || return 3
+  dante_registry_image_exists "$DANTE_DPF_FINAL_CACHE_REFERENCE" || return $?
+  dante_dpf_copy_registry_image "$DANTE_DPF_FINAL_CACHE_REFERENCE" "$target" || return $?
+  mkdir -p "$metadata" || return 1
+  cp -a "$saved/install-images/." "$metadata/" || return 1
+  printf '%s\n' "$target"
+  printf 'DANTE_DPF_PXE_IMAGE=nico-dpf-pxe-artifacts %s\n' "$DANTE_DPF_FINAL_CACHE_REFERENCE"
+}
+
+dante_dpf_save_final_metadata() {
+  local metadata=$1 saved kind
+  [[ -n ${DANTE_DPF_FINAL_CACHE_REFERENCE:-} ]] || return 0
+  saved=$(dante_dpf_final_metadata) || return 1
+  # An entry counts only once every file is in place: drop the marker of an
+  # earlier save first, so a save that fails part way is not restored.
+  rm -f "$saved/.complete" || return 1
+  for kind in dpu host; do
+    mkdir -p "$saved/install-images/$kind" || return 1
+    cp "$metadata/$kind/top-hash" "$metadata/$kind/layer-sha256" "$saved/install-images/$kind/" || return 1
+  done
+  touch "$saved/.complete"
+}
 
 dante_dpf_publish_final() {
   [[ -n ${DANTE_DPF_FINAL_CACHE_REFERENCE:-} ]] || return 0

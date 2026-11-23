@@ -174,6 +174,9 @@ func TestPrerequisiteChartDownloadRetryBoundary(t *testing.T) {
 		{"503 recovery", archiveError + "503 Service Unavailable", 1, 3, 1, 2, true},
 		{"500 recovery", archiveError + "500 Internal Server Error", 1, 3, 1, 2, true},
 		{"429 recovery", archiveError + "429 Too Many Requests", 1, 3, 1, 2, true},
+		{"name resolution recovery", `Error: Get "https://charts.example.test/releases/download/chart-0.18.3/chart-0.18.3.tgz": dial tcp: lookup charts.example.test on 127.0.0.53:53: server misbehaving`, 1, 3, 1, 2, true},
+		{"name server timeout recovery", `Error: Get "https://charts.example.test/chart-0.18.3.tgz": dial tcp: lookup charts.example.test on 127.0.0.53:53: read udp 127.0.0.1:41234->127.0.0.53:53: i/o timeout`, 1, 3, 1, 2, true},
+		{"refused connection", `Error: Get "https://charts.example.test/chart-0.18.3.tgz": dial tcp 192.0.2.1:443: connect: connection refused`, 2, 3, 1, 1, false},
 		{"retry exhaustion", archiveError + "504 Gateway Timeout", 5, 3, 1, 3, false},
 		{"retries disabled", archiveError + "504 Gateway Timeout", 2, 1, 1, 1, false},
 		{"unauthorized", archiveError + "401 Unauthorized", 2, 3, 1, 1, false},
@@ -322,4 +325,32 @@ func TestPrerequisiteValuesPreflightRunsBeforeInstaller(t *testing.T) {
 	assert.Assert(t, strings.Contains(string(output), "values file missing or unreadable"))
 	_, err = os.Stat(filepath.Join(root, "called"))
 	assert.Assert(t, os.IsNotExist(err))
+}
+
+// Helmfile adds each repository once per release sync; only the first add in
+// a setup run reaches Helm, and a failed add is attempted again.
+func TestPrerequisiteRepositoryIsAddedOncePerSetupRun(t *testing.T) {
+	root := t.TempDir()
+	log := filepath.Join(root, "helm.log")
+	for name, body := range map[string]string{
+		"helm":    "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + log + "'\n[ \"$3\" != broken ]\n",
+		"wrapper": prerequisiteHelmDownloadRetry,
+	} {
+		assert.NilError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0700))
+	}
+	run := func(expectSuccess bool, args ...string) {
+		t.Helper()
+		command := exec.Command("bash", append([]string{filepath.Join(root, "wrapper")}, args...)...)
+		command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "DANTE_NICO_HELM_BINARY="+filepath.Join(root, "helm"), "DANTE_NICO_HELM_RETRY_DIR="+root, "DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS=1", "DANTE_NICO_HELM_DOWNLOAD_DELAY=0")
+		output, err := command.CombinedOutput()
+		assert.Equal(t, err == nil, expectSuccess, string(output))
+	}
+	run(true, "repo", "add", "jetstack", "https://charts.jetstack.io")
+	run(true, "repo", "add", "jetstack", "https://charts.jetstack.io")
+	run(true, "repo", "add", "argo", "https://argoproj.github.io/argo-helm")
+	run(false, "repo", "add", "broken", "https://charts.example.invalid")
+	run(false, "repo", "add", "broken", "https://charts.example.invalid")
+	calls, err := os.ReadFile(log)
+	assert.NilError(t, err)
+	assert.Equal(t, string(calls), "repo add jetstack https://charts.jetstack.io\nrepo add argo https://argoproj.github.io/argo-helm\nrepo add broken https://charts.example.invalid\nrepo add broken https://charts.example.invalid\n")
 }

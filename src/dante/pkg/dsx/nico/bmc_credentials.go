@@ -70,6 +70,16 @@ func ensureBMCRootCredentials(ctx context.Context, connection grpc.ClientConnInt
 			continue
 		}
 		if err := verify(ctx, addresses[i], credential); err != nil {
+			// Site Explorer rotates the root password of a BMC it has no
+			// credential for, and then stores the new one. The configured
+			// credential stops authenticating from that moment on.
+			rotated, statusErr := waitForRotatedBMCCredential(ctx, connection, service, values)
+			if statusErr != nil {
+				return statusErr
+			}
+			if rotated {
+				continue
+			}
 			return fmt.Errorf("BMC credential for %s was not changed: configured credential could not be verified; check BMC access and Forge credential storage", credential.MACAddress)
 		}
 		have, err = haveBMCCredential(ctx, connection, service, values)
@@ -87,6 +97,35 @@ func ensureBMCRootCredentials(ctx context.Context, connection grpc.ClientConnInt
 		}
 	}
 	return nil
+}
+
+// bmcCredentialRotationWait bounds the wait for Forge to store a credential
+// that Site Explorer rotated while the configured one was being verified.
+var bmcCredentialRotationWait = time.Minute
+
+// bmcCredentialStatusTimeout bounds one status request during that wait, so a
+// request Forge does not answer cannot outlast it by more than this.
+var bmcCredentialStatusTimeout = 10 * time.Second
+
+func waitForRotatedBMCCredential(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, values map[protoreflect.Name]any) (bool, error) {
+	deadline := time.Now().Add(bmcCredentialRotationWait)
+	for {
+		request, cancel := context.WithTimeout(ctx, bmcCredentialStatusTimeout)
+		have, err := haveBMCCredential(request, connection, service, values)
+		unanswered := err != nil && request.Err() != nil && ctx.Err() == nil
+		cancel()
+		if have || (err != nil && !unanswered) {
+			return have, err
+		}
+		if !time.Now().Before(deadline) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 var errBMCInventoryPending = errors.New("BMC interface inventory is not ready")

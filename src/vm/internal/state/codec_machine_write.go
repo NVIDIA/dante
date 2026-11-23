@@ -79,6 +79,14 @@ func syncMachineChildren(ctx context.Context, r sqlRunner, machine domain.Machin
 			return fmt.Errorf("save machine firmware pin: %w", err)
 		}
 	}
+	if _, err := r.ExecContext(ctx, "DELETE FROM machine_network_boot WHERE machine_id = ?", machine.ID); err != nil {
+		return fmt.Errorf("remove machine network boot mode: %w", err)
+	}
+	if machine.NetworkBoot != "" {
+		if _, err := r.ExecContext(ctx, "INSERT INTO machine_network_boot (machine_id,mode) VALUES (?,?)", machine.ID, machine.NetworkBoot); err != nil {
+			return fmt.Errorf("save machine network boot mode: %w", err)
+		}
+	}
 
 	if err := syncMachineDevices(ctx, r, machine); err != nil {
 		return err

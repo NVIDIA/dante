@@ -203,6 +203,26 @@ func requiredImagePlatforms(req BuildImagesRequest, spec ImageSpec) []string {
 	return []string{"linux/" + req.Architecture}
 }
 
+// imageCacheShellHelpers lets the cache lookup reach a registry the build
+// already uses over HTTP. Without it every cached image reads as missing and
+// is rebuilt. Other registry hosts keep normal TLS behavior.
+func imageCacheShellHelpers(req BuildImagesRequest) string {
+	host := insecureRegistryHost(req.Registry, req.RegistryInsecure)
+	if host == "" {
+		return imagecache.ShellHelpers()
+	}
+	return imagecache.ShellHelpersForInsecureRegistry(host)
+}
+
+// insecureRegistryHost returns the host of a registry the build uses over
+// HTTP, or nothing when the registry uses TLS.
+func insecureRegistryHost(registry string, insecure bool) string {
+	if !insecure || registry == "" {
+		return ""
+	}
+	return strings.SplitN(registry, "/", 2)[0]
+}
+
 // renderCachedBuild preserves cached selections even when an upstream Make
 // target groups several outputs. Only missing registry references are published.
 func renderCachedBuild(req BuildImagesRequest, architecture, build string) (string, error) {
@@ -224,8 +244,8 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 		fmt.Fprintf(&s, "[ \"$(git -C %s rev-parse HEAD)\" = %s ] || { echo 'NICo checkout does not match the DPF service source identity' >&2; exit 1; }\n", shellQuote(cleanRemotePath(req.SourcePath)), shellQuote(revision))
 		fmt.Fprintf(&s, "(\nsource_path=%s\ncreated=false\n%s\n)\n", shellQuote(cleanRemotePath(req.SourcePath)), validateSourceCheckoutScript)
 	}
-	s.WriteString(imagecache.ShellHelpers())
-	s.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure))
+	s.WriteString(imageCacheShellHelpers(req))
+	s.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure, insecureRegistryHost(req.Registry, req.RegistryInsecure)))
 	s.WriteString("\ndante_nico_missing=''\ndante_nico_cached=''\n")
 	artifactReference := ""
 	if req.DPFEnabled {
@@ -334,17 +354,22 @@ func renderStagingImagePush(req BuildImagesRequest, image string) string {
 	return "docker push " + shellQuote(image) + "\n"
 }
 
-func renderRegistryCopyHelpers(insecure bool) string {
-	sourceTLS, destTLS := "", ""
+// renderRegistryCopyHelpers returns the helpers that inspect and copy cached
+// images. The platform check skips TLS only for an image on insecureHost.
+func renderRegistryCopyHelpers(insecure bool, insecureHost string) string {
+	inspectTLS, sourceTLS, destTLS := "", "", ""
 	if insecure {
 		sourceTLS = " --src-tls-verify=false"
 		destTLS = " --dest-tls-verify=false"
 	}
+	if insecureHost != "" {
+		inspectTLS = "\n case \"$image\" in " + shellQuote(insecureHost) + "/*) tls=--tls-verify=false ;; esac"
+	}
 	return fmt.Sprintf(`
 command -v skopeo >/dev/null || { echo 'NICo image cache requires skopeo to preserve every image platform' >&2; exit 1; }
 dante_nico_require_platform() {
- local image="$1" expected="$2" actual
- actual=$(skopeo inspect --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
+ local image="$1" expected="$2" actual tls=%[3]s
+ actual=$(skopeo inspect ${tls:+"$tls"} --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
    --override-os "${expected%%/*}" --override-arch "${expected#*/}" \
    --format '{{.Os}}/{{.Architecture}}' "docker://$image") || return 1
  if [ "$actual" != "$expected" ]; then
@@ -353,7 +378,7 @@ dante_nico_require_platform() {
  fi
 }
 dante_nico_copy_from_cache() {
- skopeo copy --all --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json"%s "docker://$1" "docker://$2"
+ skopeo copy --all --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json"%[1]s "docker://$1" "docker://$2"
 }
 dante_nico_publish_cache() {
  local status
@@ -363,9 +388,9 @@ dante_nico_publish_cache() {
    status=$?
    [ "$status" -eq 3 ] || return "$status"
  fi
- skopeo copy --all --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json"%s "docker://$1" "docker://$2"
+ skopeo copy --all --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json"%[2]s "docker://$1" "docker://$2"
 }
-`, destTLS, sourceTLS)
+`, destTLS, sourceTLS, inspectTLS)
 }
 
 func isAdaptedDPFService(name string) bool { return dpf.IsAdaptedService(name) }

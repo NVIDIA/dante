@@ -20,9 +20,11 @@ for number in 1 2 3; do
   dpu=${dpu_names[$number]}
   echo "waiting for DPF to provision $dpu and enroll it in $cluster"
   wait_for_dpu_node "$dpu"
-  dpu_kube wait --for=condition=Ready "node/$dpu" --timeout=10m >/dev/null
+  # A DPU is ready once it has pulled its service images. Allow for a first
+  # deployment that still has to download them through the host caches.
+  dpu_kube wait --for=condition=Ready "node/$dpu" --timeout=30m >/dev/null
   host_kube wait --for=jsonpath='{.status.phase}'=Ready \
-    "dpu/$dpu" -n "$namespace" --timeout=10m >/dev/null
+    "dpu/$dpu" -n "$namespace" --timeout=30m >/dev/null
 done
 configure_virtual_network_attachments
 wait_for_virtual_hardware_consumers

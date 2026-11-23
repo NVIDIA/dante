@@ -25,8 +25,25 @@ validate_image() {
 }
 validate_image
 # The existing control plane can try the image before PXE attachment is ready.
-# DPF retries transient BFB download errors every ten minutes. Do not consume
-# the shorter device-plugin readiness window during that backoff.
+# DPF retries a transient download error only ten minutes after recording it.
+# PXE serves the image by now, so age the recorded error; DPF's next reconcile
+# then retries at once instead of holding provisioning for that interval.
+retry_failed_download() {
+  local index patch
+  index=$(kube get "bfb/$bfb" -n "$namespace" -o json | jq -r '
+    select(.status.phase == "Error") | (.status.conditions // []) |
+    map(.type == "Downloaded" and .reason == "Error") | index(true) // empty')
+  [[ -n $index ]] || return 0
+  patch=$(jq -nc --arg path "/status/conditions/$index" '
+    [{op: "test", path: ($path + "/type"), value: "Downloaded"},
+     # Refused if DPF has retried and succeeded since the error was read.
+     {op: "test", path: ($path + "/reason"), value: "Error"},
+     {op: "test", path: "/status/phase", value: "Error"},
+     {op: "replace", path: ($path + "/lastTransitionTime"), value: (now - 660 | todate)}]')
+  kube patch "bfb/$bfb" -n "$namespace" --subresource=status --type=json -p "$patch" >/dev/null ||
+    echo 'could not hasten the DPF boot image retry; waiting for its ten-minute interval' >&2
+}
+retry_failed_download
 echo "Waiting for selected DPF boot image $bfb to be Ready"
 kube wait --for=jsonpath='{.status.phase}'=Ready "bfb/$bfb" -n "$namespace" --timeout=20m
 [[ $(selected_bfb) == "$bfb" ]] || { echo 'selected DPF BFB changed while waiting' >&2; exit 1; }

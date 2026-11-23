@@ -12,6 +12,85 @@ DANTE's root `LICENSE` supplies the Apache-2.0 terms; separately licensed
 files retain their upstream notices and are listed in `THIRD_PARTY_NOTICE`.
 The reference manifest and snapshot digest below reflect this packaging change.
 
+## Network namespace of a starting machine (2026-11-23)
+
+DANTE-local change to `internal/reconcile/anchor.go`, with a test in
+`anchor_test.go`. A machine start accepts its boot, prepares a namespace, bridge
+and TAP for each NIC, and only then saves a runtime. The daemon's background
+reconciliation stops every network namespace that no saved runtime, pair or
+export uses, and a foreground command holds it off for only 25 ms. A
+reconciliation that ran while a start was preparing its NICs therefore stopped
+a namespace the start had just prepared. The machine came up with a TAP whose
+namespace was gone, and the next machine on that network got a new, empty
+bridge, so the two never reached each other (seen once in about 40 lab
+deployments: a DPU uplink with no link to the fabric switch VM, so its BGP
+session stayed idle and NICo held the host out of allocation).
+
+Reconciliation now counts the networks of a machine with an accepted boot as
+in use. `source-manifest.sha256` keeps the raw upstream hash. Remove this
+section when DANTE refreshes from a vmctl revision that contains the change.
+
+## Stack option `network_boot` for HTTP-only firmware network boot (2026-11-21)
+
+DANTE-local change, not from vmctl. A stack VM may set `network_boot: http`;
+`vm` then starts QEMU with
+`-fw_cfg name=opt/org.tianocore/IPv4PXESupport,string=n` and
+`-fw_cfg name=opt/org.tianocore/IPv6PXESupport,string=n`, so edk2 firmware
+offers only UEFI HTTP boot on network devices. Without them the firmware tries
+PXE over IPv4 and then IPv6 on a network boot and reaches HTTP boot only after
+both time out, which costs lab hosts more than a minute per boot. An absent or
+empty value leaves the QEMU command unchanged; any other value is rejected.
+Changing the value on an existing guest requires recreation, like
+`machine_type`.
+
+The option follows `nic_model` and `machine_type` through
+`internal/stack` (`config.go`, `config_decode.go`, `config_validate.go`,
+`change_policy.go`, `service.go`), `internal/machinespec` (`types.go`,
+`resolver.go`, `compare.go`), `internal/domain/machine.go`, `internal/app`
+(`stack.go`, `machine.go`), `internal/backend/qemu/qemu.go` and
+`internal/clients/qemu` (`api.go`, `command.go`), with tests in the stack,
+machinespec, app, state and QEMU client packages.
+
+The machine registration stores it so a BMC power cycle keeps it. That adds
+state migration `internal/state/migrations/00052_machine_network_boot.sql`
+(table `machine_network_boot`) and raises the state schema from 51 to 52 in
+`internal/state/migrations.go`, with the codec change in
+`internal/state/codec_machine_read.go` and `codec_machine_write.go`. An
+existing schema-51 database migrates on first open, after the usual
+pre-migration backup, and its machines load with the option unset; a `vm`
+built before this change refuses a schema-52 database. The schema-number
+assertions in `internal/state/media_schema_test.go` and
+`internal/media/database_test.go` moved to 52. Schema 52 is DANTE-local: a
+vmctl refresh that brings its own migration 52 must renumber this one and
+account for databases already migrated here.
+
+`source-manifest.sha256` keeps the raw upstream hashes. Remove this section,
+the option and the migration when vmctl provides an equivalent and DANTE
+refreshes from that revision.
+
+## RShim TMFIFO read after a DPU disconnect (2026-11-22)
+
+DANTE-local change to `devices/rshim/model/board.go`, with tests in
+`board_test.go`. A host RShim daemon reads the TMFIFO status and then that
+many data words. A DPU disconnect or reset clears the TMFIFO; when it landed
+between the two, the next data read found the FIFO empty and returned
+`ErrEmpty`, which the frontend latches as a terminal fault. The BMC's RShim
+attachment then returned all-ones until its VM was recreated, and the DPU
+console was unreachable for the rest of the deployment (seen once in about 30
+lab deployments, on a DPU reboot during provisioning).
+
+The board now remembers how many words the last status read reported and the
+host has not read yet. Words among those that a disconnect or reset discards
+read as zero. A data read with none of those left and an empty FIFO is still
+`ErrEmpty`, and the next status read forgets the discarded words.
+
+The embedded DPF reference copy
+(`src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/model/board.go.txt`)
+has the same change with the reference's import path, and the reference
+manifest records its new hash. `source-manifest.sha256` keeps the raw upstream
+hash. Remove this section when DANTE refreshes RShim from a revision that
+contains the change.
+
 ## RShim boot input during a pending DPU reset (2026-11-13)
 
 DANTE-local change to `devices/rshim/model/board.go`,

@@ -562,3 +562,76 @@ func TestDPFServiceCacheValidatesUntrackedSourceBeforeRegistryLookup(t *testing.
 		})
 	}
 }
+
+// The cache lookup must use HTTP for the registry the build pushes to over
+// HTTP; otherwise every cached image reads as missing and is rebuilt.
+func TestImageCacheLookupReachesInsecureBuildRegistry(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "docker.log")
+	writeTestFile(t, filepath.Join(dir, "docker"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >>"+shellQuote(log)+"\n", 0755)
+	for _, tc := range []struct {
+		name     string
+		insecure bool
+		expected string
+	}{
+		{name: "insecure build registry", insecure: true, expected: "manifest inspect --insecure registry.test:5000/cache/nico:tag\nmanifest inspect nvcr.io/org/nico:tag\n"},
+		{name: "secure build registry", expected: "manifest inspect registry.test:5000/cache/nico:tag\nmanifest inspect nvcr.io/org/nico:tag\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(log, nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			req := BuildImagesRequest{Registry: "registry.test:5000/nico", RegistryInsecure: tc.insecure}
+			script := imageCacheShellHelpers(req) + "\ndante_registry_image_exists registry.test:5000/cache/nico:tag\ndante_registry_image_exists nvcr.io/org/nico:tag\n"
+			cmd := exec.Command("bash", "-c", script)
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("lookup failed: %v %s", err, output)
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(calls) != tc.expected {
+				t.Fatalf("registry lookups:\n%s\nexpected:\n%s", calls, tc.expected)
+			}
+		})
+	}
+}
+
+// The platform check skips TLS for an image on the registry the build uses
+// over HTTP and keeps it for an image on any other host.
+func TestRequirePlatformSkipsTLSOnlyForTheInsecureRegistryHost(t *testing.T) {
+	root := t.TempDir()
+	stub := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$CALLS\"\necho linux/arm64\n"
+	if err := os.WriteFile(filepath.Join(root, "skopeo"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inspect := func(helpers, image string) string {
+		t.Helper()
+		calls := filepath.Join(root, "calls")
+		if err := os.WriteFile(calls, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command("bash", "-c", "set -euo pipefail\n"+helpers+"\ndante_nico_require_platform \"$1\" linux/arm64", "check", image)
+		command.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "CALLS="+calls)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("platform check of %s failed: %v %s", image, err, output)
+		}
+		recorded, err := os.ReadFile(calls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(recorded)
+	}
+	insecure := renderRegistryCopyHelpers(true, "192.0.2.10:5000")
+	if call := inspect(insecure, "192.0.2.10:5000/nico/api:tag"); !strings.HasPrefix(call, "inspect --tls-verify=false --authfile ") {
+		t.Fatalf("image on the HTTP registry was inspected with %q", call)
+	}
+	if call := inspect(insecure, "nvcr.io/org/team/api:tag"); strings.Contains(call, "tls-verify") || !strings.HasPrefix(call, "inspect --authfile ") {
+		t.Fatalf("image on another host was inspected with %q", call)
+	}
+	if call := inspect(renderRegistryCopyHelpers(false, ""), "192.0.2.10:5000/nico/api:tag"); strings.Contains(call, "tls-verify") {
+		t.Fatalf("image on a TLS registry was inspected with %q", call)
+	}
+}

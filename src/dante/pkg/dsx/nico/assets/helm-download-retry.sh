@@ -35,6 +35,13 @@ case $(uname -m) in
     ;;
 esac
 
+# Helmfile adds every repository again for each release it syncs. One added
+# earlier in this setup run already has a current index.
+repo_marker=
+if [[ ${1:-} == repo && ${2:-} == add ]]; then
+  repo_marker=$DANTE_NICO_HELM_RETRY_DIR/repo-$(printf '%s\0' "$@" | sha256sum | cut -d ' ' -f 1)
+  [[ ! -e $repo_marker ]] || exit 0
+fi
 errors=$(mktemp "$DANTE_NICO_HELM_RETRY_DIR/stderr.XXXXXXXX")
 trap 'rm -f -- "$errors"; if [[ -n $fallback_values ]]; then rm -f -- "$fallback_values"; fi' EXIT
 # Select the Helm release operand, never the chart basename or a flag value.
@@ -72,12 +79,14 @@ fi
 for ((attempt=1; attempt<=DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS; attempt++)); do
   if "$DANTE_NICO_HELM_BINARY" "$@" 2>"$errors"; then
     cat "$errors" >&2
+    [[ -z $repo_marker ]] || : >"$repo_marker"
     exit 0
   else
     status=$?
   fi
   cat "$errors" >&2
-  # Match only Helm's bare HTTP chart-archive download error. In particular,
+  # Match only Helm's bare chart-archive download errors: an HTTP status or a
+  # host name that did not resolve. In particular,
   # INSTALLATION/UPGRADE FAILED, hooks, API failures, 4xx authorization/not-found,
   # TLS validation, cancellation, and readiness timeouts must not replay a release.
   retryable=false
@@ -86,6 +95,9 @@ for ((attempt=1; attempt<=DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS; attempt++)); do
       retryable=true
     fi
   elif grep -Eq '^Error: failed to fetch https?://[^[:space:]]+[.]tgz([?][^[:space:]]*)? : (429|500|502|503|504)( [^[:cntrl:]]*)?$' "$errors"; then
+    retryable=true
+  elif grep -Eq '^Error: Get "https?://[^[:space:]"]+[.]tgz([?][^[:space:]"]*)?": dial tcp: lookup [^[:space:]]+( on [^[:space:]]+)?: (read udp [^[:space:]]+: )?(server misbehaving|i/o timeout|[Tt]emporary failure in name resolution)$' "$errors"; then
+    # The chart archive's host name did not resolve; nothing was applied.
     retryable=true
   fi
   if [[ $status != 1 ]] ||

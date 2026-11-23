@@ -31,6 +31,7 @@ const (
 	FieldHugetlbBacked      Field = "hugetlb-backed"
 	FieldMaxNICSlots        Field = "max-nic-slots"
 	FieldNICModel           Field = "nic-model"
+	FieldNetworkBoot        Field = "network-boot"
 	FieldFirmware           Field = "firmware"
 	FieldNICs               Field = "nics"
 	FieldAllowEgress        Field = "allow-egress"
@@ -50,6 +51,7 @@ type Overrides struct {
 	SMBIOSProduct      string
 	SMBIOSSerial       string
 	NICModel           string
+	NetworkBoot        string
 	Firmware           string
 	CPUs               int
 	HugetlbBacked      bool
@@ -109,6 +111,7 @@ type ResolvedMachineSpec struct {
 	MemoryMiB          int
 	MaxNICSlots        int
 	NICModel           string
+	NetworkBoot        string
 	Firmware           string
 	FirmwareImage      string
 	FirmwareDigest     string

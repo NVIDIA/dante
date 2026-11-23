@@ -86,3 +86,28 @@ func TestCommandForHostKVMHonorsSystemEmulatorOverride(t *testing.T) {
 		t.Errorf("x86_64 executable = %q, want qemu-system-x86_64", executable)
 	}
 }
+
+func TestCommandForHostKVMNetworkBootHTTPDisablesFirmwarePXE(t *testing.T) {
+	stubEnvironment(t, nil)
+	pxeOff := []string{
+		"-fw_cfg", "name=opt/org.tianocore/IPv4PXESupport,string=n",
+		"-fw_cfg", "name=opt/org.tianocore/IPv6PXESupport,string=n",
+	}
+	request := StartRequest{Name: "host-1", Architecture: "aarch64", Firmware: "/firmware/QEMU_EFI.fd", NetworkBoot: "http", CPUs: 1, MemoryMiB: 512, DiskPath: "/tmp/disk.qcow2"}
+	_, arguments, err := commandForHostKVM(request, Runtime{}, "arm64", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.Index(arguments, "-fw_cfg")
+	if index < 0 || !slices.Equal(arguments[index:min(index+len(pxeOff), len(arguments))], pxeOff) {
+		t.Errorf("network_boot http arguments = %v, want %v", arguments, pxeOff)
+	}
+	request.NetworkBoot = ""
+	_, arguments, err = commandForHostKVM(request, Runtime{}, "arm64", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(arguments, "-fw_cfg") {
+		t.Errorf("unset network_boot added -fw_cfg: %v", arguments)
+	}
+}

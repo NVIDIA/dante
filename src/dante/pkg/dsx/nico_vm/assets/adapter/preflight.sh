@@ -60,7 +60,11 @@ if ! jq -e '.items[0].metadata.labels | has("node-role.kubernetes.io/control-pla
 fi
 printf '%s\n' "$node_ip" >"$DANTE_DPF_RUNTIME/kubernetes-api-address"
 sudo -n python3 "$DANTE_DPF_SOURCE/dante/certificate_lock.py" "$DANTE_DPF_RUNTIME" prepare "$node_ip"
-sudo -n python3 "$DANTE_DPF_SOURCE/dante/bootstrap_auth.py" "$DANTE_DPF_RUNTIME" prepare
+# Enabling the authenticator restarts the API server. deploy-nico defers that
+# restart while the cluster prerequisites install beside this preparation.
+bootstrap_auth=prepare
+[[ ${DANTE_DPF_DEFER_API_RESTART:-} != 1 ]] || bootstrap_auth=prepare-deferred
+sudo -n python3 "$DANTE_DPF_SOURCE/dante/bootstrap_auth.py" "$DANTE_DPF_RUNTIME" "$bootstrap_auth"
 curl --fail --silent --show-error --noproxy '*' "http://$DANTE_DPF_REGISTRY/v2/" >/dev/null
 if ! "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1; then
   sudo -n /snap/bin/microk8s enable multus

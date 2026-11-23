@@ -10,10 +10,15 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	DiscoveryRetrySeconds int   `yaml:"discovery_retry_seconds" default:"0" helptext:"NICo lab controller reboot retry interval; zero preserves the existing setting, otherwise at least 300 seconds"`
-	HostMemoryMiB         int   `yaml:"host_memory_mib" default:"0" helptext:"Managed host RAM in MiB; zero preserves the prepared stack, otherwise at least 4096; DPU memory is unchanged"`
-	ControlPlaneOnly      *bool `yaml:"control_plane_only" default:"false" helptext:"Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning"`
-	WidenMetalLBASN       *bool `yaml:"widen_metallb_asn" default:"false" helptext:"Declare the installed MetalLB BGPPeer ASN fields as int64 before creating the lab peer; needed when Kubernetes 1.35 or later rejects the int32 bounds of MetalLB 0.15 and earlier"`
+	DiscoveryRetrySeconds       int   `yaml:"discovery_retry_seconds" default:"0" helptext:"NICo lab controller reboot retry interval; zero preserves the existing setting, otherwise at least 300 seconds"`
+	PowerDownWaitSeconds        int   `yaml:"power_down_wait_seconds" default:"0" helptext:"NICo lab controller wait between host power-off and power-on; zero preserves the existing setting"`
+	StateIterationSeconds       int   `yaml:"state_iteration_seconds" default:"0" helptext:"NICo lab machine state controller periodic iteration interval; zero preserves the existing setting"`
+	SiteExplorerIntervalSeconds int   `yaml:"site_explorer_interval_seconds" default:"0" helptext:"NICo lab Site Explorer run interval; zero preserves the existing setting"`
+	PreingestionIntervalSeconds int   `yaml:"preingestion_interval_seconds" default:"0" helptext:"NICo lab preingestion run interval; zero preserves the existing setting"`
+	MachineValidation           *bool `yaml:"machine_validation" default:"true" helptext:"Keep NICo machine validation as deployed; false turns it off, so a host becomes Ready without its validation and post-validation restarts"`
+	HostMemoryMiB               int   `yaml:"host_memory_mib" default:"0" helptext:"Managed host RAM in MiB; zero preserves the prepared stack, otherwise at least 4096; DPU memory is unchanged"`
+	ControlPlaneOnly            *bool `yaml:"control_plane_only" default:"false" helptext:"Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning"`
+	WidenMetalLBASN             *bool `yaml:"widen_metallb_asn" default:"false" helptext:"Declare the installed MetalLB BGPPeer ASN fields as int64 before creating the lab peer; needed when Kubernetes 1.35 or later rejects the int32 bounds of MetalLB 0.15 and earlier"`
 }
 
 type Result struct {

@@ -62,6 +62,8 @@ type Config struct {
 	SimulatorSiteLifecycle SimulatorSiteLifecycleConfig `yaml:"simulator_site_lifecycle" helptext:"Selects build-nico-simulator-images (after build-nico-images) and register-nico-simulator-site plus import-nico-expected-inventory (after the NICo releases)"`
 	VMLifecycle            *bool                        `yaml:"vm_lifecycle" default:"true" helptext:"Run install-nico-vm-prereqs, deploy-nico-vms, and exercise-nico-machine-flow"`
 	HardwareValidation     *bool                        `yaml:"hardware_validation" default:"false" helptext:"Run validate-nico-hardware after the VM lifecycle stages"`
+	ParallelReleases       *bool                        `yaml:"parallel_releases" default:"false" helptext:"Run deploy-nico-core and deploy-nico-rest at the same time instead of one after the other; neither stage reads the other's result"`
+	ParallelLabBuild       *bool                        `yaml:"parallel_lab_build" default:"false" helptext:"With dpf_lifecycle, run install-nico-vm-prereqs, the VM builds and prepare-nico-dpf at the same time as deploy-nico-prerequisites instead of ahead of it"`
 
 	CheckoutNicoSource          checkout_nico_source.Config           `yaml:"checkout-nico-source" helptext:"Configuration for the checkout-nico-source stage. Clones or updates a pinned unified NICo source checkout"`
 	ValidateNicoBuildHost       validate_nico_build_host.Config       `yaml:"validate-nico-build-host" helptext:"Configuration for the validate-nico-build-host stage. Validates the Linux host, NICo checkout, tools, architecture, and free disk space before building images"`

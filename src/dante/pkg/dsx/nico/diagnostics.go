@@ -103,6 +103,13 @@ func (c Client) CollectDiagnostics(req DiagnosticsRequest) (DiagnosticsResult, e
 	fmt.Fprintf(&script, `
 registry_name=%s
 source_path=%s
+# Docker's disk usage report reads every image layer and takes tens of seconds
+# on a build host. Start it now and print it after the other sections.
+`+diagnosticsCleanup+`docker_usage=$(mktemp) || docker_usage=
+if [ -n "${docker_usage}" ]; then
+  docker system df >"${docker_usage}" 2>&1 &
+  docker_usage_pid=$!
+fi
 echo '=== NICo diagnostic collection metadata ==='
 date --iso-8601=seconds || true
 printf 'host='; hostname || true
@@ -137,7 +144,6 @@ docker ps -a --no-trunc || true
 docker images --digests || true
 docker network ls || true
 docker volume ls || true
-docker system df || true
 echo '=== Docker service status and recent logs ==='
 systemctl status docker --no-pager -l || true
 (sudo -n journalctl -u docker --since '-30 minutes' --no-pager -n 300 2>/dev/null || journalctl -u docker --since '-30 minutes' --no-pager -n 300 2>/dev/null || true)
@@ -371,26 +377,18 @@ if [ -f "${config_path}" ]; then
 fi
 `, shellQuote(configPath), index)
 	}
-	for _, namespace := range req.Namespaces {
-		namespace = strings.TrimSpace(namespace)
-		if namespace == "" {
-			continue
-		}
-		fmt.Fprintf(&script, `
-namespace=%s
-echo "=== Namespace ${namespace}: resources ==="
-kubectl get all -n "${namespace}" -o wide || true
-while IFS= read -r pod; do
-  [ -n "${pod}" ] || continue
-  echo "=== Namespace ${namespace}: describe pod ${pod} ==="
-  kubectl describe pod -n "${namespace}" "${pod}" || true
-  echo "=== Namespace ${namespace}: logs for pod ${pod} ==="
-  kubectl logs -n "${namespace}" "${pod}" --all-containers=true --prefix=true --tail=%d || true
-  echo "=== Namespace ${namespace}: previous logs for pod ${pod} ==="
-  kubectl logs -n "${namespace}" "${pod}" --all-containers=true --prefix=true --previous --tail=%d || true
-done < <(kubectl get pods -n "${namespace}" -o name 2>/dev/null | sed 's#^pod/##')
-`, shellQuote(namespace), tailLines, tailLines)
-	}
+	script.WriteString(diagnosticsNamespaceScript(req.Namespaces, tailLines))
+	script.WriteString(`
+echo '=== Docker disk usage ==='
+if [ -n "${docker_usage}" ]; then
+  wait "${docker_usage_pid}" || true
+  cat "${docker_usage}" || true
+  rm -f "${docker_usage}"
+else
+  # No temporary file could be created; read the report now.
+  docker system df || true
+fi
+`)
 	if followSeconds > 0 {
 		followNamespaces := make([]string, 0, len(req.Namespaces))
 		for _, namespace := range req.Namespaces {
@@ -424,6 +422,69 @@ echo '=== NICo live container stdout/stderr follow complete ==='
 		return DiagnosticsResult{}, fmt.Errorf("collect remote NICo Kubernetes diagnostics: %w", err)
 	}
 	return parseDiagnosticsResult(output, len(req.ConfigPaths)), nil
+}
+
+// diagnosticsCleanup removes the report files when collection ends, also when
+// it stops early. It runs under errexit, so stopping readers that have
+// already finished must not fail.
+const diagnosticsCleanup = `namespace_outputs=()
+trap 'kill $(jobs -p) 2>/dev/null || :; rm -f ${docker_usage:+"${docker_usage}"} ${namespace_outputs[@]+"${namespace_outputs[@]}"}' EXIT
+`
+
+// diagnosticsNamespaceScript returns the shell that prints each namespace's
+// resources, pod descriptions, and container logs. Each namespace is read in
+// the background into its own file, and the files are printed in the
+// configured order once all are complete. A namespace whose file cannot be
+// created is read and printed after the namespaces ahead of it instead.
+func diagnosticsNamespaceScript(namespaces []string, tailLines int) string {
+	var script strings.Builder
+	fmt.Fprintf(&script, `
+namespace_report() {
+  local namespace=$1 pod
+  echo "=== Namespace ${namespace}: resources ==="
+  kubectl get all -n "${namespace}" -o wide || true
+  while IFS= read -r pod; do
+    [ -n "${pod}" ] || continue
+    echo "=== Namespace ${namespace}: describe pod ${pod} ==="
+    kubectl describe pod -n "${namespace}" "${pod}" || true
+    echo "=== Namespace ${namespace}: logs for pod ${pod} ==="
+    kubectl logs -n "${namespace}" "${pod}" --all-containers=true --prefix=true --tail=%d || true
+    echo "=== Namespace ${namespace}: previous logs for pod ${pod} ==="
+    kubectl logs -n "${namespace}" "${pod}" --all-containers=true --prefix=true --previous --tail=%d || true
+  done < <(kubectl get pods -n "${namespace}" -o name 2>/dev/null | sed 's#^pod/##')
+}
+# Prints the namespaces read so far, in the order they were started.
+namespace_print() {
+  local index
+  for index in "${!namespace_outputs[@]}"; do
+    wait "${namespace_pids[${index}]}" || true
+    cat "${namespace_outputs[${index}]}" || true
+    rm -f "${namespace_outputs[${index}]}"
+  done
+  namespace_outputs=()
+  namespace_pids=()
+}
+namespace_outputs=()
+namespace_pids=()
+`, tailLines, tailLines)
+	for _, namespace := range namespaces {
+		namespace = strings.TrimSpace(namespace)
+		if namespace == "" {
+			continue
+		}
+		fmt.Fprintf(&script, `
+if namespace_output=$(mktemp); then
+  namespace_report %[1]s >"${namespace_output}" 2>&1 &
+  namespace_pids+=("$!")
+  namespace_outputs+=("${namespace_output}")
+else
+  namespace_print
+  namespace_report %[1]s 2>&1 || true
+fi
+`, shellQuote(namespace))
+	}
+	script.WriteString("\nnamespace_print\n")
+	return script.String()
 }
 
 func parseDiagnosticsResult(output string, configPathCount int) DiagnosticsResult {

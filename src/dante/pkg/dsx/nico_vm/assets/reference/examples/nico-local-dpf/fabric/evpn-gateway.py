@@ -164,9 +164,6 @@ def config(contexts, removed=(), running=''):
     for vni in sorted(contexts, key=int):
         lines.append(f'  import vrf {names(vni)[0]}')
     lines += [' exit-address-family', ' address-family l2vpn evpn', '  advertise-all-vni', ' exit-address-family', 'exit']
-    for vni in sorted(removed, key=int):
-        vrf = names(vni)[0]
-        lines += [f'no router bgp {ASN} vrf {vrf}', f'no vrf {vrf}']
     for vni, entry in sorted(contexts.items(), key=lambda pair: int(pair[0])):
         vrf = names(vni)[0]
         lines += [f'vrf {vrf}', f' vni {vni}', 'exit-vrf',
@@ -201,10 +198,20 @@ def reconcile():
             for vni in contexts:
                 ensure_links(vni, links)
             run('vtysh', '-f', candidate.name)
-        for vni in removed:
+        for vni in sorted(removed, key=int):
             for name in reversed(names(vni)):
                 if name in links:
                     run('ip', 'link', 'delete', name)
+            # Teardown is separate from the bulk update: first withdraw the
+            # imports, then remove Linux links, then remove FRR objects. Check
+            # current configuration so a retry can finish a partial removal.
+            vrf = names(vni)[0]
+            current = run('vtysh', '-c', 'show running-config')
+            if re.search(r'^router bgp ' + str(ASN) + r' vrf ' + re.escape(vrf) + r'$', current, re.M):
+                run('vtysh', '-c', 'configure terminal', '-c', f'no router bgp {ASN} vrf {vrf}')
+            current = run('vtysh', '-c', 'show running-config')
+            if re.search(r'^vrf ' + re.escape(vrf) + r'$', current, re.M):
+                run('vtysh', '-c', 'configure terminal', '-c', f'no vrf {vrf}')
         tmp = STATE.with_suffix('.tmp')
         tmp.write_text(json.dumps(contexts, sort_keys=True) + '\n')
         tmp.replace(STATE)

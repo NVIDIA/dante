@@ -222,6 +222,11 @@ def bind_artifact_cache(runtime, snapshot, config):
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
                  "dante/install-udev-capture.sh", "dante/install-sysroot-requeue.sh",
+                 "dante/install-agent-stop-timeout.sh", "dante/install-image-mirrors.sh",
+                 "dante/install-absent-consoles.sh",
+                 "dante/install-stale-ovs-ports.sh",
+                 "dante/install-oob-address.sh",
+                 "dante/install-parallel-image-pulls.sh",
                  "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
     for shared in sorted((snapshot / "examples/nico-local").rglob("*")):
@@ -366,6 +371,8 @@ def prepare(runtime, snapshot, config):
         host.pop("machine_type", None)
         host["cpu_model"] = "host"
         host["firmware"] = str(example / "host/output/host-firmware.fd")
+        # NICo serves these hosts over UEFI HTTP boot; the firmware's PXE attempts only time out.
+        host["network_boot"] = "http"
     bmc_tag = "nico-local"
     _, repository = config["registry"].split("/", 1)
     control_plane = stack["vms"].pop("nico-local-dpf-nico")
@@ -426,6 +433,9 @@ def prepare(runtime, snapshot, config):
         "NICO_BMC_SOURCE_REVISION":bmc.get("revision", ""),
         "DANTE_DPF_RUNTIME":str(runtime), "DANTE_DPF_SOURCE":str(source),
         "DANTE_DPF_CACHE":str(cache), "DANTE_DPF_ARTIFACTS":str(artifacts),
+        # The option ROM sources and objects outlive the runtime directory, so
+        # a later bringup does not download and compile iPXE again.
+        "IPXE_BUILD_DIR":str(cache/"ipxe-rom"),
         "DANTE_DPF_REGISTRY":registry, "DANTE_DPF_REPOSITORY":repository,
         "DANTE_DPF_IMAGE_TAG":config["image_tag"], "DANTE_DPF_POD_CIDR":config["pod_cidr"],
         "DANTE_DPF_UNIT_PREFIX":"dante-nico-dpf-"+hashlib.sha256(str(runtime).encode()).hexdigest()[:10],

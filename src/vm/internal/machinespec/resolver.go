@@ -60,7 +60,7 @@ func Resolve(input Input) (ResolvedMachineSpec, error) {
 				FieldImage: SourcePlatform,
 				FieldArch:  SourcePlatform, FieldMachineType: SourcePlatform,
 				FieldCPUModel: SourcePlatform, FieldSMBIOSManufacturer: SourcePlatform, FieldSMBIOSProduct: SourcePlatform, FieldSMBIOSSerial: SourcePlatform, FieldCPUs: SourcePlatform,
-				FieldHugetlbBacked: SourcePlatform, FieldMemory: SourcePlatform, FieldMaxNICSlots: SourcePlatform, FieldNICModel: SourcePlatform,
+				FieldHugetlbBacked: SourcePlatform, FieldMemory: SourcePlatform, FieldMaxNICSlots: SourcePlatform, FieldNICModel: SourcePlatform, FieldNetworkBoot: SourcePlatform,
 				FieldFirmware: SourcePlatform, FieldNICs: intentSource,
 				FieldAllowEgress: SourcePlatform, FieldPublications: intentSource,
 				FieldEnvironment: SourcePlatform, FieldBootOnceNetwork: SourcePlatform,
@@ -167,6 +167,17 @@ func Resolve(input Input) (ResolvedMachineSpec, error) {
 	if input.Overrides.NICModel != "" {
 		resolved.NICModel = input.Overrides.NICModel
 		resolved.Provenance.Fields[FieldNICModel] = overrideSource
+	}
+	if input.Overrides.NetworkBoot != "" {
+		if input.Overrides.NetworkBoot != domain.NetworkBootHTTP {
+			return ResolvedMachineSpec{}, &diagnostic.Error{
+				Code: diagnostic.CodeInvalidInput, Summary: "network boot mode is invalid",
+				Fields: []diagnostic.Field{{Label: "machine", Value: input.Name}, {Label: "received network boot", Value: input.Overrides.NetworkBoot}, {Label: "supported network boot", Value: domain.NetworkBootHTTP}},
+				Hint:   "use http or omit the option",
+			}
+		}
+		resolved.NetworkBoot = input.Overrides.NetworkBoot
+		resolved.Provenance.Fields[FieldNetworkBoot] = overrideSource
 	}
 	if input.Overrides.CPUs != 0 {
 		resolved.CPUs = input.Overrides.CPUs

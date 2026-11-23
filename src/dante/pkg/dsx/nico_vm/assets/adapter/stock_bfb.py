@@ -16,6 +16,21 @@ sys.dont_write_bytecode = True
 SYSROOT_REQUEUE_FAILURE = ('DANTE_SYSROOT_REQUEUE_INSTALL_FAILED: continuing the BFB install '
                            'without the initramfs root-mount recovery unit')
 
+IMAGE_MIRRORS_FAILURE = ('DANTE_IMAGE_MIRRORS_INSTALL_FAILED: continuing the BFB install '
+                         'without the host image caches')
+
+ABSENT_CONSOLES_FAILURE = ('DANTE_ABSENT_CONSOLES_INSTALL_FAILED: continuing the BFB install; '
+                           'each DPU boot waits 90 seconds for consoles it does not have')
+
+OOB_ADDRESS_FAILURE = ('DANTE_OOB_ADDRESS_INSTALL_FAILED: continuing the BFB install; '
+                       'the DPF agent may wait 30 seconds for its first API call')
+
+PARALLEL_IMAGE_PULLS_FAILURE = ('DANTE_PARALLEL_IMAGE_PULLS_INSTALL_FAILED: continuing the BFB install; '
+                                'a new DPU pulls its images one at a time')
+
+STALE_OVS_PORTS_FAILURE = ('DANTE_STALE_OVS_PORTS_INSTALL_FAILED: continuing the BFB install; '
+                           'the HBN pod starts slowly after a DPU restart')
+
 
 def load(path):
     spec = importlib.util.spec_from_file_location(path.stem.replace('-', '_'), path)
@@ -76,6 +91,35 @@ def prepare_flavor(stock, diagnostics=False):
     # failure to install it is logged and the BFB install continues.
     run_before_boot_configuration(flavor, installed_os_command(
         'install-sysroot-requeue.sh', on_failure=SYSROOT_REQUEUE_FAILURE))
+    # The DPF agent delays the DPU's power-off by 90 seconds, longer than a
+    # short NICo power-down wait; install-agent-stop-timeout.sh bounds it.
+    run_before_boot_configuration(flavor, installed_os_command('install-agent-stop-timeout.sh'))
+    # Each new DPU disk would pull the public service images from the internet;
+    # install-image-mirrors.sh points containerd at the host's caches. The
+    # DPU pulls from the registries directly without it, so continue on failure.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-image-mirrors.sh', on_failure=IMAGE_MIRRORS_FAILURE))
+    # The BFB waits 90 seconds on every boot for two consoles the virtual DPU
+    # lacks; install-absent-consoles.sh masks their login prompts. The DPU
+    # boots without it, only more slowly, so continue on failure.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-absent-consoles.sh', on_failure=ABSENT_CONSOLES_FAILURE))
+    # A restarted DPU keeps the previous boot's pod ports in OVS, and removing
+    # them delays the HBN pod by minutes; install-stale-ovs-ports.sh clears
+    # them at boot. The pod still starts without it, so continue on failure.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-stale-ovs-ports.sh', on_failure=STALE_OVS_PORTS_FAILURE))
+    # Applying netplan removes the management address for a moment, just as
+    # the DPF agent dials the API; install-oob-address.sh makes the apply wait
+    # for the address. The agent retries without it, so continue on failure.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-oob-address.sh', on_failure=OOB_ADDRESS_FAILURE))
+    # The kubelet pulls a new DPU's images one at a time, which holds the
+    # network and HBN images behind the rest for minutes;
+    # install-parallel-image-pulls.sh lets it pull them together. The DPU
+    # still comes up without it, so continue on failure.
+    run_before_boot_configuration(flavor, installed_os_command(
+        'install-parallel-image-pulls.sh', on_failure=PARALLEL_IMAGE_PULLS_FAILURE))
     if not diagnostics:
         return flavor
     parameters = flavor['grub']['kernelParameters']

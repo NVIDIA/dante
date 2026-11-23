@@ -23,17 +23,23 @@ def load(example, name):
     return module
 
 
-def route(prefix, gateway):
+def routed(prefix, gateway):
+    """Report whether the owned route exists; refuse a conflicting one."""
     # All routes are tied to the owned fabric bridge and disappear with it.
     # Refuse an independently configured route instead of replacing it.
+    current = json.loads(run('ip', '-j', 'route', 'show', 'exact', prefix))
+    if not current:
+        return False
+    if len(current) != 1 or current[0].get('dev') != 'nico-vm-fabric' or current[0].get('gateway') != gateway:
+        raise ValueError('existing route conflicts with DPF provisioning: ' + prefix)
+    return True
+
+
+def route(prefix, gateway):
     prefix = str(ipaddress.IPv4Network(prefix))
     gateway = str(ipaddress.IPv4Address(gateway))
-    current = json.loads(run('ip', '-j', 'route', 'show', 'exact', prefix))
-    if current:
-        if len(current) != 1 or current[0].get('dev') != 'nico-vm-fabric' or current[0].get('gateway') != gateway:
-            raise ValueError('existing route conflicts with DPF provisioning: ' + prefix)
-        return
-    run('sudo', '-n', 'ip', 'route', 'add', prefix, 'via', gateway, 'dev', 'nico-vm-fabric')
+    if not routed(prefix, gateway):
+        run('sudo', '-n', 'ip', 'route', 'add', prefix, 'via', gateway, 'dev', 'nico-vm-fabric')
 
 
 def reconcile_gateway(vm):
@@ -55,19 +61,61 @@ def reconcile_gateway(vm):
     try:
         guest('systemctl', 'stop', unit)
         guest('systemctl', 'restart', 'frr.service')
-        guest('systemctl', 'start', unit)
+        # FRR accepts configuration a few seconds after its unit starts.
+        for attempt in range(1, 7):
+            try:
+                guest('systemctl', 'start', unit)
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 6:
+                    raise
+                time.sleep(5)
     finally:
         guest('systemctl', 'start', timer)
 
 
-def discover_admin_settings(admin, dpu, count):
+def converged_prefixes(admin, configs):
+    """Admin host routes of the DPUs whose HBN already carries the admin VRF."""
+    prefixes = set()
+    for config in configs:
+        try:
+            prefixes.update(prefix for prefix, _ in admin.discover(config)['hosts'])
+        except ValueError:
+            continue
+    return sorted(prefixes, key=ipaddress.IPv4Network)
+
+
+def connect_converged(vm, gateway, prefixes):
+    """Route the hosts of converged DPUs without waiting for the others.
+
+    NICo restarts each host when its own DPU is ready. A host whose admin
+    address is not routed yet cannot reach PXE and is only restarted again
+    after NICo's discovery retry interval.
+    """
+    if all(routed(prefix, gateway) for prefix in prefixes):
+        return
+    reconcile_gateway(vm)
+    for prefix in prefixes:
+        route(prefix, gateway)
+    print('Routed admin hosts of converged DPUs: ' + ' '.join(prefixes), flush=True)
+
+
+def discover_admin_settings(admin, dpu, count, connect=None):
     """Allow HBN's admin VRF to converge before configuring host routes."""
     attempts = 3
     for attempt in range(1, attempts + 1):
         print(f'HBN admin VRF discovery: attempt {attempt}/{attempts}', flush=True)
         pods = json.loads(run(*dpu, 'get', 'pods', '-o', 'json'))['items']
         names = [p['metadata']['name'] for p in pods if not p['metadata'].get('deletionTimestamp') and any(c['name'] == 'doca-hbn' for c in p['spec']['containers'])]
-        configs = [run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config') for name in names]
+        configs = []
+        for name in names:
+            try:
+                configs.append(run(*dpu, 'exec', name, '-c', 'doca-hbn', '--', 'vtysh', '-c', 'show running-config'))
+            except subprocess.CalledProcessError:
+                # The pod is not running yet; the count check below reports it.
+                print(f'HBN admin VRF discovery: {name} does not answer yet', flush=True)
+        if connect:
+            connect(converged_prefixes(admin, configs))
         try:
             return admin.combine(configs, count)
         except ValueError as error:
@@ -146,7 +194,8 @@ def main(phase):
     elif phase == 'admin':
         admin = load(example, 'configure-admin-gateway')
         dpu = [str(example/'guest-dpu-kubectl.sh'), '--request-timeout=30s', '-n', os.environ.get('NICO_LOCAL_DPF_NAMESPACE', 'dpf-operator-system')]
-        settings = discover_admin_settings(admin, dpu, int(os.environ['NICO_LOCAL_HOST_COUNT']))
+        settings = discover_admin_settings(admin, dpu, int(os.environ['NICO_LOCAL_HOST_COUNT']),
+                                           lambda prefixes: connect_converged(vm, tor, prefixes))
         reconcile_gateway(vm)
         for prefix in settings['prefixes']:
             route(prefix, tor)

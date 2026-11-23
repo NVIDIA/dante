@@ -14,6 +14,8 @@ def refresh(namespace, release, run=subprocess.check_output):
         return run(["kubectl", "-n", namespace, *args], text=True)
 
     deployments = json.loads(kubectl("get", "deployments", "-o", "json"))
+    owned = []
+    # Start every changed rollout before waiting, so that they run together.
     for deployment in deployments["items"]:
         metadata = deployment["metadata"]
         if metadata.get("annotations", {}).get("meta.helm.sh/release-name") != release:
@@ -35,15 +37,17 @@ def refresh(namespace, release, run=subprocess.check_output):
         digest = hashlib.sha256(json.dumps(configs, sort_keys=True).encode()).hexdigest()
         annotations = template.get("metadata", {}).get("annotations", {})
         target = "deployment/" + metadata["name"]
-        if annotations.get(ANNOTATION) != digest:
-            patch = {"spec": {"template": {"metadata": {"annotations": {ANNOTATION: digest}}}}}
-            kubectl("patch", target, "--type=merge", "-p", json.dumps(patch))
-        # A prior run may have applied the patch but stopped before readiness.
-        kubectl("rollout", "status", target, "--timeout=300s")
         labels = deployment["spec"]["selector"]["matchLabels"]
         selector = ",".join(key + "=" + value for key, value in sorted(labels.items()))
         if not selector:
             raise ValueError("configuration reload requires a deployment pod selector")
+        if annotations.get(ANNOTATION) != digest:
+            patch = {"spec": {"template": {"metadata": {"annotations": {ANNOTATION: digest}}}}}
+            kubectl("patch", target, "--type=merge", "-p", json.dumps(patch))
+        owned.append((target, selector))
+    for target, selector in owned:
+        # A prior run may have applied the patch but stopped before readiness.
+        kubectl("rollout", "status", target, "--timeout=300s")
         pods = json.loads(kubectl("get", "pods", "-l", selector, "-o", "json"))
         for pod in pods["items"]:
             if pod["metadata"].get("deletionTimestamp"):

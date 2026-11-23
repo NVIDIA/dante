@@ -18,7 +18,7 @@ def restart():
 def configure(runtime, phase, snap_data=Path("/var/snap/microk8s/current")):
     args = snap_data/"args/kube-apiserver"
     record = runtime/"bootstrap-auth-owned.json"
-    if phase not in ["prepare", "destroy"]:
+    if phase not in ["prepare", "prepare-deferred", "restart", "destroy"]:
         raise ValueError("unsupported bootstrap authentication phase")
     if args.is_symlink() or record.is_symlink():
         raise ValueError("refusing a symlink in bootstrap authentication ownership")
@@ -34,7 +34,15 @@ def configure(runtime, phase, snap_data=Path("/var/snap/microk8s/current")):
         record.write_text(json.dumps({"runtime": str(runtime), "state": status}) + "\n")
         record.chmod(0o600)
 
-    if phase == "prepare":
+    if phase == "restart":
+        # Finish a preparation that left the restart to its caller.
+        if state is None or state["state"] != "enabling":
+            return
+        if settings != [FLAG]:
+            raise ValueError("owned bootstrap authentication setting was removed")
+        restart()
+        save("enabled")
+    elif phase in ["prepare", "prepare-deferred"]:
         if state and state["state"] == "disabling":
             raise ValueError("finish bootstrap authentication cleanup before preparing again")
         if settings and settings != [FLAG]:
@@ -46,6 +54,10 @@ def configure(runtime, phase, snap_data=Path("/var/snap/microk8s/current")):
         save("enabling")
         if not settings:
             args.write_text(text + ("" if not text or text.endswith("\n") else "\n") + FLAG + "\n")
+        # The restart interrupts every client of the API server. A caller
+        # that prepares beside other cluster work restarts once that is done.
+        if phase == "prepare-deferred":
+            return
         restart()
         save("enabled")
     else:
