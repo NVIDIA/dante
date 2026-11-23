@@ -69,10 +69,12 @@ import (
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf/types"
 	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site/types"
+	deploy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_local_identity/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site/types"
+	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
@@ -217,10 +219,12 @@ type TasksConfig struct {
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        deploy_dpf.Config                          `yaml:"deploy-dpf"`
 	DeployDsxSite                    deploy_dsx_site.Config                     `yaml:"deploy-dsx-site"`
+	DeployLocalIdentity              deploy_local_identity.Config               `yaml:"deploy-local-identity"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
 	DestroyDsxSite                   destroy_dsx_site.Config                    `yaml:"destroy-dsx-site"`
+	DestroyLocalIdentity             destroy_local_identity.Config              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
@@ -374,10 +378,12 @@ type WorkflowResults struct {
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
 	DeployDpf                        *deploy_dpf.Result                          `yaml:"deploy-dpf"`
 	DeployDsxSite                    *deploy_dsx_site.Result                     `yaml:"deploy-dsx-site"`
+	DeployLocalIdentity              *deploy_local_identity.Result               `yaml:"deploy-local-identity"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
 	DestroyDsxSite                   *destroy_dsx_site.Result                    `yaml:"destroy-dsx-site"`
+	DestroyLocalIdentity             *destroy_local_identity.Result              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`

@@ -70,10 +70,12 @@ import (
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf"
 	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site"
+	deploy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_local_identity"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site"
+	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
@@ -275,6 +277,8 @@ var (
 		"deploy-dpf": deploy_dpf.InitTask,
 		// deploy_dsx_site.InitTask located at tasks/dsx/deploy_dsx_site/lib.go:26:1,
 		"deploy-dsx-site": deploy_dsx_site.InitTask,
+		// deploy_local_identity.InitTask located at tasks/dsx/deploy_local_identity/lib.go:31:1,
+		"deploy-local-identity": deploy_local_identity.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:28:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
@@ -283,6 +287,8 @@ var (
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
 		// destroy_dsx_site.InitTask located at tasks/dsx/destroy_dsx_site/lib.go:26:1,
 		"destroy-dsx-site": destroy_dsx_site.InitTask,
+		// destroy_local_identity.InitTask located at tasks/dsx/destroy_local_identity/lib.go:29:1,
+		"destroy-local-identity": destroy_local_identity.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
