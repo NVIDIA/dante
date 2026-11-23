@@ -234,7 +234,8 @@ func TestHermesProxyRegisteredOnVisualizerServer(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -267,7 +268,8 @@ func TestHermesRelativeAssetRequestFromDashboardRefererRoutesToDashboardTarget(t
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -315,7 +317,8 @@ func TestHermesRelativeAPIRequestDoesNotFallThroughToOpenClawAPIProxy(t *testing
 			LocalHost: hermesHost,
 			LocalPort: hermesPort,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -352,6 +355,7 @@ func TestHermesRefererDoesNotProxyVisualizerOwnedAPI(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
 		RunTasksCallback: func(tasks []string) {
 			retried <- tasks
 		},
@@ -436,7 +440,8 @@ func TestOpenClawAbsoluteAliasesRouteToProxyTarget(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -473,7 +478,8 @@ func TestOpenClawAbsoluteRoutesRedirectUnderProxyPath(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -501,7 +507,8 @@ func TestOpenClawRouteWebSocketUpgradeProxiesWithoutRedirect(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -526,7 +533,8 @@ func TestOpenClawRefererWebSocketFallbackProxiesUnknownPath(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
-		RunTasksCallback: func([]string) {},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
+		RunTasksCallback:  func([]string) {},
 	})
 	assert.NilError(t, err)
 	testServer := httptest.NewServer(s.server.Handler)
@@ -560,6 +568,7 @@ func TestOpenClawAPIAliasDoesNotOverrideVisualizerRetryAPI(t *testing.T) {
 			LocalHost: host,
 			LocalPort: port,
 		},
+		AllowedRetryTasks: []string{"deploy-nemohermes", "deploy-nemoclaw"},
 		RunTasksCallback: func(tasks []string) {
 			retried <- tasks
 		},

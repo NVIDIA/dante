@@ -15,10 +15,9 @@ import (
 	"os"
 	"path/filepath"
 
-	simvisualizer "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/visualizer"
-
 	"github.com/nvidia/dante/src/dante/pkg/dantai"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm"
+	simvisualizer "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/visualizer"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
@@ -104,7 +103,8 @@ type Config struct {
 
 	UseLiveReport bool `helptext:"Use live report data from running DANTE instance"`
 
-	RunTasksCallback func([]string) `helptext:"Callback function to retry tasks"`
+	AllowedRetryTasks []string       `helptext:"Trusted configured task names allowed for browser reruns; empty disables reruns"`
+	RunTasksCallback  func([]string) `helptext:"Callback function to retry tasks"`
 
 	// DantAI configuration for MCP/AI integration
 	DantAI DantAIConfig `helptext:"DantAI configuration for MCP integration"`
@@ -235,7 +235,7 @@ func NewServer(conf Config) (Server, error) {
 	docsHandler := &staticHandler{rootDir: "docs"}
 	m.Handle("/docs/", http.StripPrefix("/docs", docsHandler))
 
-	m.Handle("/api/tasks/retry", &taskRetrier{callback: conf.RunTasksCallback})
+	m.Handle("/api/tasks/retry", new(http.CrossOriginProtection).Handler(&taskRetrier{callback: conf.RunTasksCallback, allowed: conf.AllowedRetryTasks}))
 	m.Handle("/api/engine/status", &engineStatusHandler{})
 	m.Handle("/api/workspace-reports", &workspaceReportsHandler{
 		workspaceDir:    conf.WorkspaceDir,

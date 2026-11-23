@@ -58,3 +58,13 @@ targets the second NICo invocation; it reruns that task from its beginning.
 Keep the ordered task list compatible and reconcile uncertain enrollment state
 before retrying. A successful disk build or running cursor is not deployment
 success; require terminal task results and direct readiness evidence.
+
+## Visualizer development authentication
+
+Provide `NICO_DEV_CLIENT_SECRET` in the protected runner environment or generated
+owner-only `.env` file before validation and execution. Full deployment also
+requires `NICO_DEV_ADMIN_PASSWORD` for development role bootstrap. Both must
+match the selected NICo deployment; the generator supplies no credential values.
+Pass the protected file to Docker with `--env-file` and never commit it or include
+it in an evidence bundle. The token endpoint must use a numeric loopback address;
+redirects are rejected.

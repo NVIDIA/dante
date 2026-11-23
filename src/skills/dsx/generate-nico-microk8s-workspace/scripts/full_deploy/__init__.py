@@ -113,6 +113,6 @@ def generate_if_selected(args):
     (output / "stage-inputs.sh").chmod(0o700)
     env = output / ".env"
     if not env.exists():
-        env.write_text("SSH_USER=\nSSH_PASSWORD=\n")
+        env.write_text("SSH_USER=\nSSH_PASSWORD=\nNICO_DEV_CLIENT_SECRET=\nNICO_DEV_ADMIN_PASSWORD=\n")
         env.chmod(0o600)
     return True

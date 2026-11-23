@@ -57,17 +57,11 @@ func NormalizeNICoUIConfig(conf tasks.VisualizerNICoUIConfig) tasks.VisualizerNI
 	if strings.TrimSpace(conf.DevelopmentAuth.ClientID) == "" {
 		conf.DevelopmentAuth.ClientID = "ncx-service"
 	}
-	if strings.TrimSpace(conf.DevelopmentAuth.ClientSecret) == "" {
-		conf.DevelopmentAuth.ClientSecret = "nico-local-secret"
-	}
 	if strings.TrimSpace(conf.DevelopmentAuth.TokenPath) == "" {
 		conf.DevelopmentAuth.TokenPath = "/realms/nico/protocol/openid-connect/token"
 	}
 	if strings.TrimSpace(conf.DevelopmentAuth.AdminUser) == "" {
 		conf.DevelopmentAuth.AdminUser = "admin"
-	}
-	if strings.TrimSpace(conf.DevelopmentAuth.AdminPassword) == "" {
-		conf.DevelopmentAuth.AdminPassword = "admin"
 	}
 	return conf
 }

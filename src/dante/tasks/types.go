@@ -300,10 +300,10 @@ type VisualizerInstanceTerminalConfig struct {
 type VisualizerNICoDevelopmentAuthConfig struct {
 	Enabled       *bool  `yaml:"enabled" default:"false" helptext:"If true, inject a DANTE-managed development bearer token into NICo REST proxy requests"`
 	ClientID      string `yaml:"client_id" default:"ncx-service" helptext:"Development Keycloak service-account client ID"`
-	ClientSecret  string `yaml:"client_secret" default:"nico-local-secret" helptext:"Development Keycloak service-account client secret; never exposed to the browser"`
+	ClientSecret  string `yaml:"client_secret" envalias:"NICO_DEV_CLIENT_SECRET" secret:"true" helptext:"Development Keycloak service-account client secret; never exposed to the browser"`
 	TokenPath     string `yaml:"token_path" default:"/realms/nico/protocol/openid-connect/token" helptext:"Keycloak token endpoint path used by the Visualizer"`
 	AdminUser     string `yaml:"admin_user" default:"admin" helptext:"Bundled development Keycloak administrator used to configure organization roles"`
-	AdminPassword string `yaml:"admin_password" default:"admin" helptext:"Bundled development Keycloak administrator password; never exposed to the browser"`
+	AdminPassword string `yaml:"admin_password" envalias:"NICO_DEV_ADMIN_PASSWORD" secret:"true" helptext:"Bundled development Keycloak administrator password; never exposed to the browser"`
 }
 
 type StreamerConfig struct {

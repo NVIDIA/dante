@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
@@ -485,43 +485,8 @@ func sanitizeClientConfig(config *tasks.ClientConfig) (string, error) {
 
 // sanitizeValue recursively sanitizes a reflect.Value by replacing secret fields
 func sanitizeValue(v reflect.Value) reflect.Value {
-	// Handle pointer types
-	if v.Kind() == reflect.Ptr {
-		if v.IsNil() {
-			return v
-		}
-		elem := sanitizeValue(v.Elem())
-		ptr := reflect.New(elem.Type())
-		ptr.Elem().Set(elem)
-		return ptr
+	if !v.IsValid() {
+		return v
 	}
-
-	// Handle struct types
-	if v.Kind() == reflect.Struct {
-		// Create a new struct of the same type
-		newStruct := reflect.New(v.Type()).Elem()
-
-		// Copy and sanitize each field
-		for i := 0; i < v.NumField(); i++ {
-			field := v.Field(i)
-			fieldType := v.Type().Field(i)
-
-			// Check if field has secret:"true" tag
-			if secretTag := fieldType.Tag.Get("secret"); secretTag == "true" {
-				// Replace with asterisks if not empty
-				if field.Kind() == reflect.String && field.String() != "" {
-					newStruct.Field(i).SetString("****************")
-				} else {
-					newStruct.Field(i).Set(field)
-				}
-			} else {
-				// Recursively sanitize nested structs
-				newStruct.Field(i).Set(sanitizeValue(field))
-			}
-		}
-		return newStruct
-	}
-
-	// For all other types, return as-is
-	return v
+	return reflect.ValueOf(secrets.Copy(v.Interface()))
 }

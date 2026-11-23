@@ -98,7 +98,13 @@ matching DANTE runner; generating YAML does not update an older binary.
 Keep `global.block_on_exit: always`, Visualizer enabled and bound to `0.0.0.0`
 inside workflow containers, and publish its YAML port on host `127.0.0.1`.
 Mount the external SSH key read-only; protect credential environment files and
-never put tokens/passwords in input manifests. Do not override block-on-exit
+never put tokens/passwords in input manifests.
+The generated Visualizer development-auth settings have no bundled credentials.
+Set `NICO_DEV_CLIENT_SECRET` explicitly in the protected runner environment;
+full deployment also requires `NICO_DEV_ADMIN_PASSWORD` for development role
+bootstrap.
+Use the matching credentials configured in the selected NICo deployment.
+Generated `.env` files contain empty slots only and preserve existing contents. Do not override block-on-exit
 through the environment when YAML defines it.
 
 Validate a separate copy with `global.exec_mode: dry-run`, the same Visualizer

@@ -602,7 +602,8 @@ global:
       development_auth:
         enabled: true
         client_id: ncx-service
-        client_secret: nico-local-secret
+        client_secret: "" # Set NICO_DEV_CLIENT_SECRET in the protected runner environment.
+        admin_password: "" # Set NICO_DEV_ADMIN_PASSWORD when administrator access is needed.
       kubernetes_status: true
       kubernetes_api_base_path: "/proxy/nico-k8s/"
     nico_kubernetes_proxy:
@@ -701,6 +702,26 @@ dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-
 dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-nemoclaw.yaml --workflow deploy-nemoclaw-with-ollama --resume-report <run-id> --resume-from deploy-nemoclaw
 ```
 
+New engine reports, logs, metrics, cursors and checkpoints are written with
+owner-only file permissions (`0600`) and private output directories (`0700`).
+Existing files being replaced receive the restrictive mode as well. Historical
+reports that are not rewritten are not automatically scrubbed or migrated.
+
+Credential fields and registered secret values are redacted from diagnostic
+exports. Label secret fields with `secret:"true"` and register newly acquired
+runtime credentials before logging them; unlabelled, unknown values are not
+covered by a universal secret-detection guarantee.
+
+Checkpoints retain opaque references for sensitive recovery values. Their local
+recovery store lives in `reports/.dante-private/`, outside individual report
+bundles, with owner-only permissions. Checkpoints keep credential references
+in a versioned envelope separate from task data; moving the reports directory
+together with its sibling store preserves those references. Do not share or archive that private
+store. Resume requires the original local store; missing references produce an
+explicit error rather than replacing execution credentials with redaction text.
+Moving a workspace requires retaining its recovery store and re-establishing
+its original absolute report paths, or starting a fresh workflow.
+
 By default, workflow runs create a new report directory. `--resume` selects the
 latest failed or incomplete report for the same named workflow and continues at
 the task recorded in `workflow-cursor.json`. Use `--resume-report <run-id>` to
@@ -733,6 +754,11 @@ Resuming a completed report without `--resume-from` runs no tasks; enabled NICo
 Visualizer connections are still restored for browsing the existing deployment. Automatic
 selection excludes completed reports, so select one explicitly with
 `--resume-report <run-id>` when reopening an existing completed run.
+
+Browser task reruns require a same-origin POST and a non-empty selection from
+the trusted configured task allowlist. Static Visualizer instances without a
+rerun callback or allowlist reject rerun requests. Loopback binding alone does
+not authorize requests from unrelated browser origins.
 
 The standalone `dante visualize` command serves existing reports without
 creating another run directory. Its workspace report selector orders canonical
@@ -827,3 +853,24 @@ for the runtime under test. Cleanup uses the matching
 DANTE_GLOBAL_BLOCKONEXIT=never \
 dante execute --workspace "$HOME/nemoclaw_workspace_spark1" --config dante-ollama-nemoclaw.yaml --workflow deploy-nemo-deep-code-with-ollama
 ```
+
+### Explicit NICo development credentials
+
+DANTE does not supply a default development client secret or administrator
+password. Set `global.visualizer.nico_ui.development_auth.client_secret` and,
+when bootstrapping development roles, `admin_password` explicitly in a private
+workspace or through `NICO_DEV_CLIENT_SECRET` and `NICO_DEV_ADMIN_PASSWORD`.
+Example profiles and generated `.env` files contain empty credential slots.
+Supply values matching the selected NICo deployment before enabling the
+Visualizer's development authentication.
+
+| Setting | Environment variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `global.visualizer.nico_ui.development_auth.client_secret` | `NICO_DEV_CLIENT_SECRET` | Empty | Service-account credential required when development authentication is enabled. |
+| `global.visualizer.nico_ui.development_auth.admin_password` | `NICO_DEV_ADMIN_PASSWORD` | Empty | Administrator credential required for development role bootstrap and administrator-backed actions. |
+
+Development token requests require a numeric loopback Keycloak target and do
+not follow redirects. An SSH-forwarded loopback endpoint may still terminate
+on a remote machine; the operator must ensure that target belongs to the
+intended isolated development environment. Credentials and acquired bearer
+tokens remain server-side and are registered for diagnostic redaction.

@@ -47,7 +47,7 @@ func TestNICoUIDevelopmentAuthRequiresKeycloakProxy(t *testing.T) {
 	_, err := NewServer(Config{
 		NICoUI: tasks.VisualizerNICoUIConfig{
 			Enabled: boolPointer(true), DataMode: "live", KubernetesStatus: boolPointer(false),
-			DevelopmentAuth: tasks.VisualizerNICoDevelopmentAuthConfig{Enabled: boolPointer(true)},
+			DevelopmentAuth: tasks.VisualizerNICoDevelopmentAuthConfig{Enabled: boolPointer(true), ClientSecret: "synthetic-explicit-test-secret"},
 		},
 		NICoRESTProxy: tasks.VisualizerHTTPProxyConfig{Enabled: boolPointer(true)},
 	})
