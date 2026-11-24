@@ -20,6 +20,7 @@ readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
 readonly UBUNTU_ARCHIVE_URL=${DSX_SITE_UBUNTU_ARCHIVE_URL:-http://archive.ubuntu.com/ubuntu}
 readonly UBUNTU_PORTS_URL=${DSX_SITE_UBUNTU_PORTS_URL:-http://ports.ubuntu.com/ubuntu-ports}
 readonly DEBIAN_URL=${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}
+readonly DEBIAN_SNAPSHOT_URL=${DSX_SITE_DEBIAN_SNAPSHOT_URL:-https://snapshot.debian.org/archive/debian}
 readonly CLOUD_IMAGE_URL=${DSX_SITE_CLOUD_IMAGE_URL:-https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img}
 readonly CLOUD_IMAGE_SHA256=${DSX_SITE_CLOUD_IMAGE_SHA256:-e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed}
 readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-https://github.com/dsx-ai-factory/infra-controller/archive}
@@ -100,6 +101,7 @@ as_operator() {
     DSX_SITE_UBUNTU_PORTS_URL="$UBUNTU_PORTS_URL" \
     DSX_SITE_UBUNTU_SNAPSHOT_URL="$UBUNTU_SNAPSHOT_URL" \
     DSX_SITE_DEBIAN_URL="$DEBIAN_URL" \
+    DSX_SITE_DEBIAN_SNAPSHOT_URL="$DEBIAN_SNAPSHOT_URL" \
     DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL="$INFRA_CONTROLLER_ARCHIVE_URL" \
     DSX_SITE_CLOUD_IMAGE_URL="$CLOUD_IMAGE_URL" \
     DSX_SITE_CLOUD_IMAGE_SHA256="$CLOUD_IMAGE_SHA256" \
