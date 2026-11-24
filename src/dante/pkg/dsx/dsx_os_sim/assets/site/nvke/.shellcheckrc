@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# build-nvke.sh is an input of the NVKE artifacts' catalog recipe digest: any byte change re-keys the published
+# node image and forces a rebuild. Its NVKE_ARTIFACT_TAG is read by dsx-site.sh, which sources the file (SC2034).
+disable=SC2034

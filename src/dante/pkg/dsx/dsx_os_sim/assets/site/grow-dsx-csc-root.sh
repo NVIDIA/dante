@@ -48,5 +48,18 @@ if ((size < target)); then
   size=$(root_size)
   [[ $size =~ ^[0-9]+$ ]] && ((size >= target)) || { echo "$guest's root disk did not grow" >&2; exit 1; }
 fi
-"$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
+# The site's node image has its root on /dev/vda1; the NVKE node image on LVM (ubuntu-vg/ubuntu-lv on /dev/vda3).
+"$vm" shell "$guest" -- sudo sh -c '
+  udevadm settle
+  root=$(findmnt -n -o SOURCE /)
+  if lvs "$root" >/dev/null 2>&1; then
+    pv=$(pvs --noheadings -o pv_name -S vg_name="$(lvs --noheadings -o vg_name "$root" | tr -d " ")" | tr -d " " | head -n 1)
+    growpart "/dev/$(lsblk -no PKNAME "$pv")" "$(cat "/sys/class/block/$(basename "$pv")/partition")" >/dev/null || true
+    pvresize "$pv" >/dev/null
+    lvextend -l +100%FREE "$root" >/dev/null 2>&1 || true
+    resize2fs "$root" >/dev/null
+  else
+    growpart /dev/vda 1 >/dev/null || true
+    resize2fs /dev/vda1 >/dev/null
+  fi' </dev/null
 echo "$guest root: $("$vm" shell "$guest" -- df -h --output=size / </dev/null | tail -1 | tr -d ' ')"

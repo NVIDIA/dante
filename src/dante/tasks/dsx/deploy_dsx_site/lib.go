@@ -52,10 +52,29 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		stages = []string{"all"}
 	}
 	r.DeployDsxSite = &types.Result{AssetsSHA256: digest, Stages: stages}
+	if t.conf.ContainerEnabled() && t.conf.CSCHostImageOrDefault() == "nvke" && needsNVKE(stages) {
+		// NVKE's package build needs podman 4 and GNU awk, which the Ubuntu 22.04 host container lacks: the NVKE
+		// catalog artifacts are got on the host, in the catalog the container shares (work_dir).
+		log.Info("getting the NVKE catalog artifacts on the host", "assets_sha256", digest)
+		if _, err := client.RunOnHost(digest, "nvke-host-catalog.sh", nil); err != nil {
+			return r, fmt.Errorf("%s: NVKE catalog artifacts on the host: %w", TaskName, err)
+		}
+	}
 	log.Info("deploying dsx-site", "stages", stages, "assets_sha256", digest, "host_container", t.conf.ContainerEnabled())
 	if _, err := client.Run(digest, "dsx-site.sh", nil, stages...); err != nil {
 		return r, fmt.Errorf("%s stages %v: %w", TaskName, stages, err)
 	}
 	log.Info("dsx-site deployed", "stages", stages, "assets_sha256", digest)
 	return r, nil
+}
+
+// needsNVKE reports whether the stages include one that uses the NVKE catalog artifacts.
+func needsNVKE(stages []string) bool {
+	for _, stage := range stages {
+		switch stage {
+		case "all", "dante_topology_images", "nvke_artifacts":
+			return true
+		}
+	}
+	return false
 }

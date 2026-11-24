@@ -7,6 +7,7 @@ package types
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
@@ -37,6 +38,28 @@ type Site struct {
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
+	CSCHostImage              string        `yaml:"csc_host_image" default:"generic" helptext:"Image csc-host boots: generic, the site's node image; nvke, the NVKE node image built from the NVKE source (see nvke), for a CSC that the NVKE bootstrap brings up. nvke also stages nvkectl and the NVKE bootstrap images"`
+	NVKE                      NVKE          `yaml:"nvke" helptext:"NVKE source for csc_host_image nvke: the node image, nvkectl and the bootstrap images, each from the catalog or built from source"`
+}
+
+// NVKE selects the NVKE source the nvke catalog entries build from. Each ref is a tag, a branch or a full commit; an
+// empty ref builds the commit in the dsx-site NVKE lock (site/nvke/nvke-arm64.lock.json).
+type NVKE struct {
+	Repository         string `yaml:"repository" default:"https://github.com/dsx-ai-factory/nvke.git" helptext:"NVKE source repository (HTTPS)"`
+	NodeRef            string `yaml:"node_ref" helptext:"Source of the NVKE node image (os-image/); empty: the lock's commit (v0.22.0)"`
+	NvkectlRef         string `yaml:"nvkectl_ref" helptext:"Source of nvkectl (cli/); empty: the lock's commit (cli/v0.3.0-rc.2)"`
+	ControllerRef      string `yaml:"controller_ref" helptext:"Source of the NVKE controller image (controller/); empty: the lock's commit (v0.2.0-23-g229df843)"`
+	CAPIProvisionedRef string `yaml:"capi_provisioned_ref" helptext:"Source of the provisioned-provider image (cluster-api-provider-provisioned/); empty: the lock's commit (cluster-api-provider-provisioned/v0.3.0)"`
+}
+
+// Refs returns the component refs by the environment variable dsx-site.sh reads them from.
+func (n NVKE) Refs() map[string]string {
+	return map[string]string{
+		"DSX_SITE_NVKE_NODE_REF":             n.NodeRef,
+		"DSX_SITE_NVKE_NVKECTL_REF":          n.NvkectlRef,
+		"DSX_SITE_NVKE_CONTROLLER_REF":       n.ControllerRef,
+		"DSX_SITE_NVKE_CAPI_PROVISIONED_REF": n.CAPIProvisionedRef,
+	}
 }
 
 // HostContainer runs dsx-site's Ubuntu 22.04 userland in a privileged systemd container on the SSH target host.
@@ -56,6 +79,17 @@ func (s Site) ContainerEnabled() bool {
 
 var operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 
+// nvkeRef is a git tag, branch or full commit, as build-nvke.sh accepts it.
+var nvkeRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+
+// CSCHostImageOrDefault returns csc_host_image, generic when unset.
+func (s Site) CSCHostImageOrDefault() string {
+	if s.CSCHostImage == "" {
+		return "generic"
+	}
+	return s.CSCHostImage
+}
+
 // Validate rejects settings the simulator cannot honor. The host container image creates one user, ubuntu, so the
 // operator cannot be another user there.
 func (s Site) Validate() error {
@@ -68,6 +102,19 @@ func (s Site) Validate() error {
 	}
 	if s.ContainerEnabled() && operator != "ubuntu" {
 		return fmt.Errorf("operator %q is not supported with host_container.enabled: the host container provides only the user ubuntu", s.Operator)
+	}
+	switch s.CSCHostImageOrDefault() {
+	case "generic", "nvke":
+	default:
+		return fmt.Errorf("csc_host_image %q is not generic or nvke", s.CSCHostImage)
+	}
+	if r := s.NVKE.Repository; r != "" && !strings.HasPrefix(r, "https://") {
+		return fmt.Errorf("nvke.repository %q is not an HTTPS URL", r)
+	}
+	for name, ref := range s.NVKE.Refs() {
+		if ref != "" && !nvkeRef.MatchString(ref) {
+			return fmt.Errorf("NVKE ref %q (%s) is not a tag, branch or commit", ref, name)
+		}
 	}
 	return nil
 }

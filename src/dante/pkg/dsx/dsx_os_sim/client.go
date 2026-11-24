@@ -314,6 +314,11 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_GIT_TOKEN_FILE":               path.Join(c.inputsDir(), "git-token"),
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
+		"DSX_SITE_CSC_HOST_IMAGE":               c.site.CSCHostImageOrDefault(),
+		"DSX_SITE_NVKE_REPOSITORY":              c.site.NVKE.Repository,
+	}
+	for name, ref := range c.site.NVKE.Refs() {
+		env[name] = ref
 	}
 	return env
 }

@@ -63,11 +63,12 @@ argument, runs these stages:
 7. `native_el2`
 8. `images`
 9. `dante_topology_images`
-10. `tpm_ca`
-11. `topology`
-12. `rack`
-13. `ds9`
-14. `acceptance`
+10. `nvke_artifacts` (does nothing unless `csc_host_image` is `nvke`)
+11. `tpm_ca`
+12. `topology`
+13. `rack`
+14. `ds9`
+15. `acceptance`
 
 Some stages write a marker keyed by the asset digest. These stages skip their
 work on a later run with the same digest. `acceptance` writes the `bringup-complete`
@@ -103,6 +104,9 @@ paths to the input files.
 | `DSX_SITE_REGISTRY` | `registry` without a trailing `/` |
 | `DSX_SITE_REGISTRY_AUTH` | `<inputs>/registry-auth.json` |
 | `DSX_SITE_REGISTRY_TLS_VERIFY` | `registry_tls_verify` (`true` or `false`) |
+| `DSX_SITE_CSC_HOST_IMAGE` | `csc_host_image` (`generic` or `nvke`) |
+| `DSX_SITE_NVKE_REPOSITORY` | `nvke.repository` |
+| `DSX_SITE_NVKE_NODE_REF`, `DSX_SITE_NVKE_NVKECTL_REF`, `DSX_SITE_NVKE_CONTROLLER_REF`, `DSX_SITE_NVKE_CAPI_PROVISIONED_REF` | `nvke.node_ref`, `nvke.nvkectl_ref`, `nvke.controller_ref`, `nvke.capi_provisioned_ref` |
 | `DSX_SITE_ARTIFACT_PUBLISH` | `artifact_publish` (`true` or `false`) |
 | `DSX_SITE_GIT_TOKEN_FILE` | `<inputs>/git-token` |
 | `DSX_SITE_STRATUM_REPOSITORY` | `stratum_repository` |
@@ -155,6 +159,35 @@ Every artifact has a build recipe. The InfraSim (formerly
 StratumSim) recipe reads a source that is not public yet and has no default
 (`stratum_repository`). `site/UPSTREAM.md` lists the credentials that it
 needs.
+
+## NVKE CSC host (`csc_host_image`)
+
+`csc_host_image: generic` (the default) boots csc-host from the site's node
+image. `csc_host_image: nvke` boots it from the NVKE node image and stages the
+NVKE bootstrap's artifacts, for a CSC that `nvkectl bootstrap site` brings up.
+`site/nvke/build-nvke.sh` builds every NVKE artifact from the public source
+(`nvke.repository`, default github.com/dsx-ai-factory/nvke). Each component is
+built from its commit in `site/nvke/nvke-arm64.lock.json`, or from
+`nvke.<component>_ref` when that setting is not empty.
+
+| Catalog name | Source | Artifact |
+|---|---|---|
+| `vmctl-image-nvke-node` | `os-image/` at `v0.22.0` | Packer build, then `adapt-nvke-node-image.py`; imported as `nvke/node-arm64` |
+| `nvke-nvkectl` | `cli/` at `cli/v0.3.0-rc.2` | nvkectl for linux/arm64 |
+| `nvke-controller` | `controller/` at `229df843` (v0.2.0-23-g229df843) | gzip'd docker archive of `localhost/nvke/nvke-controller:<tag>` |
+| `nvke-capi-provisioned` | `cluster-api-provider-provisioned/` at `cluster-api-provider-provisioned/v0.3.0` | gzip'd docker archive of `localhost/nvke/cluster-api-provider-provisioned:<tag>` |
+
+A tag is `<first 12 hex digits of the commit>-<first 16 hex digits of the
+recipe digest>`. The node image keeps vmctl's guest contract (the `vm` user,
+`/etc/vm/environment`, vsock SSH and the readiness marker) and sets no site
+values. The stage `nvke_artifacts` copies nvkectl and the two images to
+`outputs/nvke` with `nvke.json`.
+
+With the host container, `deploy-dsx-site` first runs `nvke-host-catalog.sh`
+on the host: it pulls or builds the four NVKE artifacts into `catalog/` under
+`work_dir` (the same path in the container), so that the container stages
+find them. NVKE's package build needs podman 4 and GNU awk, and the container
+(Ubuntu 22.04) has podman 3 and mawk.
 
 ## Dry-run
 
