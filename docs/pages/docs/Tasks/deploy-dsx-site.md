@@ -16,7 +16,13 @@ The task does these steps:
 1. Stage the embedded dsx-site assets and the inputs under `work_dir`.
 2. If `host_container.enabled` is `true`, build the host container image when
    it is missing and start the container.
-3. Run `dsx-site.sh` as root with the selected `stages`.
+3. If `host_container.enabled` is `true` and `csc_host_image` is `nvke`, get
+   the NVKE catalog artifacts on the host itself (`nvke-host-catalog.sh`),
+   when the stages include `all`, `dante_topology_images` or `nvke_artifacts`.
+   NVKE's package build needs podman 4 and GNU awk, which the Ubuntu 22.04
+   container lacks. The task installs them from the host's apt sources when
+   they are missing.
+4. Run `dsx-site.sh` as root with the selected `stages`.
 
 Some stages write a marker keyed by the asset SHA-256. A later run with the
 same assets skips the work of these stages. The `acceptance` stage marks the

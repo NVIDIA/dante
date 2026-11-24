@@ -172,3 +172,49 @@ func TestDryRunExplicitStagesInHostContainer(t *testing.T) {
 	requireContains(t, lines[1], `"name":"dsx-site-host"`)
 	requireContains(t, lines[2], `"args":["vms","bmcs"]`, `"host_container":true`)
 }
+
+// With the host container and csc_host_image nvke, the NVKE catalog artifacts are got on the host (podman 4, GNU awk)
+// before the container stages; the Ubuntu 22.04 container's podman 3 and mawk cannot build them.
+func TestDryRunNVKEArtifactsOnHostWithContainer(t *testing.T) {
+	config := defaultConfig(t)
+	*config.HostContainer.Enabled = true
+	config.CSCHostImage = "nvke"
+	_, lines := runDryRun(t, config)
+	requireActions(t, lines, "stage dsx-site assets", "start dsx-site host container", "run dsx-site script",
+		"run dsx-site script")
+	requireContains(t, lines[2], `"script":"nvke-host-catalog.sh"`, `"host_container":false`)
+	requireContains(t, lines[3], `"script":"dsx-site.sh"`, `"args":["all"]`, `"host_container":true`)
+}
+
+func TestDryRunNVKEArtifactsOnHostOnlyWhenNeeded(t *testing.T) {
+	for name, config := range map[string]func(*types.Config){
+		"generic image": func(c *types.Config) { *c.HostContainer.Enabled = true },
+		"no container":  func(c *types.Config) { c.CSCHostImage = "nvke" },
+		"other stages": func(c *types.Config) {
+			*c.HostContainer.Enabled = true
+			c.CSCHostImage = "nvke"
+			c.Stages = []string{"vms", "bmcs"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := defaultConfig(t)
+			config(&c)
+			_, lines := runDryRun(t, c)
+			for _, line := range lines {
+				if strings.Contains(line, "nvke-host-catalog.sh") {
+					t.Fatalf("unexpected host NVKE step: %v", lines)
+				}
+			}
+		})
+	}
+	for _, stage := range []string{"dante_topology_images", "nvke_artifacts"} {
+		c := defaultConfig(t)
+		*c.HostContainer.Enabled = true
+		c.CSCHostImage = "nvke"
+		c.Stages = []string{stage}
+		_, lines := runDryRun(t, c)
+		if len(lines) != 4 || !strings.Contains(lines[2], "nvke-host-catalog.sh") {
+			t.Fatalf("stage %s: want the host NVKE step, got %v", stage, lines)
+		}
+	}
+}

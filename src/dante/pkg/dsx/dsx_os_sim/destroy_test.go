@@ -36,13 +36,13 @@ func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
 	h := &destroyHarness{t: t, root: dir, state: filepath.Join(dir, "work/dsx-site/state"), stubs: filepath.Join(dir, "stubs"),
 		settle: "1"}
 	for _, d := range []string{h.stubs, h.state, filepath.Join(dir, "work/dsx-site/markers"), filepath.Join(dir, "work/dsx-site/bin"),
-		filepath.Join(dir, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site-roles"), filepath.Join(dir, "assets/site"),
+		filepath.Join(dir, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site-roles"), filepath.Join(dir, "assets/site/nvke"),
 		filepath.Join(dir, "inputs"), filepath.Join(dir, "home"), filepath.Join(dir, "other")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"dsx-site.sh", "catalog.sh"} {
+	for _, name := range []string{"dsx-site.sh", "catalog.sh", "site/nvke/build-nvke.sh"} {
 		content, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			t.Fatal(err)
