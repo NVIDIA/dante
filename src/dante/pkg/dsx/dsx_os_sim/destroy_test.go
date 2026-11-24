@@ -23,6 +23,8 @@ type destroyHarness struct {
 	t                  *testing.T
 	root, state, stubs string
 	pids               []string
+	// settle is DSX_SITE_DESTROY_SETTLE_SECONDS.
+	settle string
 }
 
 func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
@@ -31,7 +33,8 @@ func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
 		t.Skip("bash is unavailable")
 	}
 	dir := t.TempDir()
-	h := &destroyHarness{t: t, root: dir, state: filepath.Join(dir, "work/dsx-site/state"), stubs: filepath.Join(dir, "stubs")}
+	h := &destroyHarness{t: t, root: dir, state: filepath.Join(dir, "work/dsx-site/state"), stubs: filepath.Join(dir, "stubs"),
+		settle: "1"}
 	for _, d := range []string{h.stubs, h.state, filepath.Join(dir, "work/dsx-site/markers"), filepath.Join(dir, "work/dsx-site/bin"),
 		filepath.Join(dir, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site-roles"), filepath.Join(dir, "assets/site"),
 		filepath.Join(dir, "inputs"), filepath.Join(dir, "home"), filepath.Join(dir, "other")} {
@@ -101,7 +104,7 @@ func (h *destroyHarness) destroy(purge bool) (string, error) {
 		"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
 		"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
 		"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
-		"DSX_SITE_OPERATOR=operator", fmt.Sprintf("DSX_SITE_PURGE=%t", purge),
+		"DSX_SITE_OPERATOR=operator", fmt.Sprintf("DSX_SITE_PURGE=%t", purge), "DSX_SITE_DESTROY_SETTLE_SECONDS=" + h.settle,
 	}
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
@@ -195,5 +198,85 @@ esac
 	}
 	if !strings.Contains(output, "runs other guests") {
 		t.Errorf("unexpected output:\n%s", output)
+	}
+}
+
+// The DPU BMC proxy's power follower starts and resets DPF units' guests, and its follow timer restarts the proxy:
+// teardown stops and disables them before it stops the stacks.
+func TestDestroyStopsTheDPUBMCProxyFirst(t *testing.T) {
+	h := newDestroyHarness(t, "")
+	calls := filepath.Join(h.root, "calls")
+	h.write(filepath.Join(h.stubs, "systemctl"), fmt.Sprintf(`#!/bin/bash
+echo "systemctl $*" >>%s
+case "$*" in
+  *"show --property LoadState"*dsx-dpu-bmc-proxy*) echo loaded;;
+  *"show --property LoadState"*) echo not-found;;
+  *is-active*) exit 3;;
+esac
+exit 0
+`, calls))
+	h.write(filepath.Join(h.root, "work/dsx-site/bin/vm"), fmt.Sprintf("#!/bin/sh\necho \"vm $*\" >>%s\n", calls))
+	output, err := h.destroy(false)
+	if err != nil {
+		t.Fatalf("destroy failed: %v\n%s", err, output)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := []string{"systemctl disable --now dsx-dpu-bmc-proxy-follow.timer",
+		"systemctl disable --now dsx-dpu-bmc-proxy-follow.service", "systemctl disable --now dsx-dpu-bmc-proxy.service", "vm stack down"}
+	at := -1
+	for _, call := range order {
+		i := strings.Index(string(log), call)
+		if i <= at {
+			t.Fatalf("%q missing or out of order in:\n%s", call, log)
+		}
+		at = i
+	}
+}
+
+// The VM daemon can start a guest again just after the stop (a pending BMC power operation): teardown stops it again
+// and succeeds only when no guest comes back for the settle period.
+func TestDestroyStopsGuestsTheDaemonStartsAgain(t *testing.T) {
+	h := newDestroyHarness(t, systemctlAbsentUnits)
+	h.settle = "4"
+	tail, err := exec.LookPath("tail")
+	if err != nil {
+		t.Skip("tail is unavailable")
+	}
+	content, err := os.ReadFile(tail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(filepath.Join(h.root, "qemu-system-aarch64"), string(content))
+	h.write(filepath.Join(h.state, "late.qcow2"), "")
+	pids := filepath.Join(h.root, "pids")
+	// The first stack stop "succeeds", and the daemon starts a guest of the stack again two seconds later.
+	h.write(filepath.Join(h.root, "work/dsx-site/bin/vm"), fmt.Sprintf(`#!/bin/bash
+[[ -e %[1]s/restarted ]] && exit 0
+touch %[1]s/restarted
+( sleep 2; exec %[1]s/qemu-system-aarch64 -f %[2]s/late.qcow2 ) >/dev/null 2>&1 &
+echo $! >>%[3]s
+exit 0
+`, h.root, h.state, pids))
+	t.Cleanup(func() {
+		content, _ := os.ReadFile(pids)
+		for _, pid := range strings.Fields(string(content)) {
+			_ = exec.Command("kill", "-9", pid).Run()
+		}
+	})
+	output, err := h.destroy(false)
+	if err != nil {
+		t.Fatalf("destroy failed: %v\n%s", err, output)
+	}
+	if !strings.Contains(output, "started guests of this simulator again") {
+		t.Errorf("the restarted guest was not reported:\n%s", output)
+	}
+	content, _ = os.ReadFile(pids)
+	for _, pid := range strings.Fields(string(content)) {
+		if exec.Command("kill", "-0", pid).Run() == nil {
+			t.Errorf("guest %s still runs after the teardown:\n%s", pid, output)
+		}
 	}
 }

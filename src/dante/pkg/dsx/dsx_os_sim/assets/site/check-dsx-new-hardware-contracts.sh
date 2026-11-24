@@ -98,18 +98,24 @@ for role in "${roles[@]}"; do
     --header 'Content-Type: application/json' \
     --data '{"ResetToDefaultsType":"ResetAll"}')
   test "$code" = 200 || test "$code" = 204
-  # A factory reset brings back the factory account (a DHS or DH DPU BMC is then as NICo's ingest expects it).
-  if [[ $role != csc ]]; then
-    restored=0
-    for attempt in {1..60}; do
-      if factory_state "$role-dpu-bmc" "$dip"; then
-        restored=1
-        break
-      fi
-      sleep 2
-    done
-    [[ $restored == 1 ]]
-  fi
+  # A factory reset brings back the factory account (a DHS or DH DPU BMC is then as NICo's ingest expects it). The
+  # reset lands after the action returns: wait for it on every DPU BMC. A CSC DPU BMC is reset too (the site credential
+  # stops working); configure-dsx-bmc-auth.sh, which runs after this check, then rotates it to the site credential
+  # again. Without the wait, the rotation could run first and the pending reset undo it minutes later.
+  restored=0
+  for attempt in {1..60}; do
+    if [[ $role != csc ]] && factory_state "$role-dpu-bmc" "$dip"; then
+      restored=1
+      break
+    fi
+    if [[ $role == csc && $("$redfish_curl" "$role-dpu-bmc" "$dip" /redfish/v1/Systems/Bluefield --silent --output /dev/null \
+      --write-out '%{http_code}') == 401 ]]; then
+      restored=1
+      break
+    fi
+    sleep 2
+  done
+  [[ $restored == 1 ]] || { echo "FAIL $role-dpu-bmc: the factory reset did not take effect" >&2; exit 1; }
   printf 'PASS %s DPU-BMC ResetToDefaults\n' "$role"
 done
 

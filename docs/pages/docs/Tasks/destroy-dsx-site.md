@@ -11,17 +11,24 @@ SPDX-License-Identifier: Apache-2.0
 task stages the assets and runs `dsx-site.sh destroy`. The `destroy` stage does
 these steps:
 
-1. Stop and disable the `dsx-site-ds9` and `dsx-site-rack` services.
+1. Stop and disable the DPU BMC proxy (`dsx-dpu-bmc-proxy` and its follow
+   timer), whose power follower starts and resets guests, and the
+   `dsx-site-ds9` and `dsx-site-rack` services. The next deploy enables the
+   proxy again.
 2. Stop each VM stack of the simulator.
 3. Stop QEMU processes of `operator` that still run from the simulator's state
    directory. Other guests of `operator` are not touched.
-4. Check that the services and the guests have stopped.
-5. Remove the topology, rack and DS9 markers and the bring-up completion
+4. Watch for 30 seconds. The VM daemon can start a guest again just after the
+   stop, when a power operation that a BMC requested earlier is still pending.
+   If a guest of the simulator starts, repeat steps 2 and 3, at most three
+   times.
+5. Check that the services and the guests have stopped.
+6. Remove the topology, rack and DS9 markers and the bring-up completion
    marker.
-6. With `purge: true`, stop the VM daemon of `operator` and delete
+7. With `purge: true`, stop the VM daemon of `operator` and delete
    `<work_dir>/dsx-site`.
 
-The task fails when a service or a guest is still running after steps 1 to 3.
+The task fails when a service or a guest is still running after steps 1 to 4.
 The markers and the state then stay on the host, and the task can run again.
 
 The VM daemon of `operator` is shared with every other VM workload of that

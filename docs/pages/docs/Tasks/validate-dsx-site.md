@@ -13,8 +13,10 @@ The task stages the assets and runs `dsx-site.sh health`. With
 
 The `health` stage runs these checks:
 
-- The site health check (`dsx-site-health-check.sh`).
-- The new hardware contracts (`check-dsx-new-hardware-contracts.sh`).
+- The site health check (`dsx-site-health-check.sh`). After NICo's machine
+  ingest, a DHS or DH BMC answers only NICo's credential: the check then
+  confirms that its Redfish service answers and leaves identity and power to
+  NICo.
 - The host SSH authentication (`check-dsx-host-ssh-auth.sh`).
 - The data hall rack, when the `rack` stage ran on the host: the
   `dsx-site-rack` service is running and the rack inventory is complete.
@@ -25,8 +27,13 @@ The `health` stage runs these checks:
 The log names each of the two rack stages that did not run on the host. The
 task does not validate a stage that did not run.
 
+The new hardware contracts (`check-dsx-new-hardware-contracts.sh`) run once,
+in `deploy-dsx-site`'s acceptance: they reset every DPU BMC to its factory
+defaults, which a health check must not do.
+
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
-host. A scheduler can run the task again at any time.
+host. It does not change the site, so a scheduler can run it again at any
+time.
 
 ## Parameters
 
