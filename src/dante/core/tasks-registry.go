@@ -92,6 +92,7 @@ import (
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
 	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images"
 	pull_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/pull_dsx_images"
+	render_ncpdk_site "github.com/nvidia/dante/src/dante/tasks/dsx/render_ncpdk_site"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
@@ -325,6 +326,8 @@ var (
 		"publish-nico-vm-images": publish_nico_vm_images.InitTask,
 		// pull_dsx_images.InitTask located at tasks/dsx/pull_dsx_images/lib.go:16:1,
 		"pull-dsx-images": pull_dsx_images.InitTask,
+		// render_ncpdk_site.InitTask located at tasks/dsx/render_ncpdk_site/lib.go:36:1,
+		"render-ncpdk-site": render_ncpdk_site.InitTask,
 		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,
 		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
 		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,
