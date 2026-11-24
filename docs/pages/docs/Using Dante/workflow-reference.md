@@ -571,6 +571,7 @@ Dante can be run in a container locally without relying on the host network if y
 
 ```yaml
 global:
+  block_on_exit: always
   visualizer:
     enabled: true
     port: 8888
@@ -598,11 +599,14 @@ global:
       organization: test-org
       nico_api_base_path: "/proxy/nico-rest/"
       # Optional trusted-lab draft, automatically fills Add expected machine:
-      # prepared_machine_file: /absolute/path/to/expected-machine.json
+      # Defaults to the workspace; set an approved root for external drafts:
+      # prepared_files_root: /absolute/path/to/trusted-drafts
+      # prepared_machine_file: /absolute/path/to/trusted-drafts/expected-machine.json
       development_auth:
         enabled: true
         client_id: ncx-service
-        client_secret: nico-local-secret
+        client_secret: "" # Set NICO_DEV_CLIENT_SECRET in the protected runner environment.
+        admin_password: "" # Set NICO_DEV_ADMIN_PASSWORD when administrator access is needed.
       kubernetes_status: true
       kubernetes_api_base_path: "/proxy/nico-k8s/"
     nico_kubernetes_proxy:
@@ -638,23 +642,60 @@ the workspace containing `dante.yaml`:
 WORKSPACE="$PWD"
 
 docker run --rm -it \
-  -p 8888:8888 \
-  -p 8080:8080 \
+  -p 127.0.0.1:8888:8888 \
+  -p 127.0.0.1:8080:8080 \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace --config dante.yaml
 ```
 
+### MCP discovery
+
+MCP is disabled by default. Enable its six read-only discovery, example, template,
+and sanitized configuration tools explicitly when connecting an MCP client:
+
+```yaml
+global:
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+    mcp:
+      enabled: true
+```
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `global.visualizer.mcp.enabled` | `false` | Register `/api/mcp` for read-only MCP discovery. Disabled endpoints return 404. MCP does not execute workflows. |
+
+MCP uses SDK schema validation and a 4 MiB HTTP request limit. Document lookup
+names are limited to 128 UTF-8 bytes, without path separators or control
+characters. Embedded documents must be valid UTF-8 and at most 1 MiB each;
+serialized tool responses are limited to 4 MiB. These bounds preserve valid
+YAML, URLs, and documentation content.
+
+For Docker, bind the Visualizer to `0.0.0.0` inside the container and publish its
+port on host loopback, for example `-p 127.0.0.1:8888:8888`.
+
 ### Prepared Expected Machine draft
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `global.visualizer.nico_ui.prepared_machine_file` | Empty (disabled) | Absolute server-local path to one Expected Machine create-request JSON object, at most 64 KiB. Requires `data_mode: live` and `development_auth.enabled: true`. |
-| `global.visualizer.nico_ui.prepared_os_file` | Empty (disabled) | Absolute server-local path to a prepared Operating System JSON draft, at most 64 KiB. Served only in live development-auth mode when preparing an onboarding CLI command. |
+| `global.visualizer.nico_ui.prepared_files_root` | Workspace directory | Absolute approved directory for both prepared JSON drafts. File paths must stay within it, including symlink resolution. Set an explicit root when trusted drafts live outside the workspace. |
+| `global.visualizer.nico_ui.prepared_machine_file` | Empty (disabled) | Absolute server-local path inside `prepared_files_root` to one Expected Machine create-request JSON object, at most 64 KiB. Requires `data_mode: live` and `development_auth.enabled: true`. |
+| `global.visualizer.nico_ui.prepared_os_file` | Empty (disabled) | Absolute server-local path inside `prepared_files_root` to a prepared Operating System JSON draft, at most 64 KiB. Served only in live development-auth mode when preparing an onboarding CLI command. |
 | `global.visualizer.nico_ui.cli_download_directory` | Empty (disabled) | Directory containing platform-specific nicocli binaries for terminal setup. Serves only the four supported filenames and their SHA-256 manifest; does not execute commands. |
 | `global.visualizer.nico_ui.instance_ssh_user` | `rocky` | Default guest username in the final onboarding connection command. |
 | `global.visualizer.nico_ui.instance_ssh_jump_host` | Empty (direct SSH) | SSH alias on the user's computer for an isolated lab connection helper. |
 | `global.visualizer.nico_ui.instance_ssh_helper` | Empty | Absolute path on that host to a helper accepting `--address` and `--user`. Commands are only prepared for the user's terminal. |
+
+Prepared draft endpoints accept GET only and reject cross-origin/cross-site
+browser requests and untrusted Host headers. They permit loopback names and the
+configured Visualizer hostname; wildcard listeners do not trust arbitrary
+hostnames. Forwarded headers do not grant trust. Both draft types require live
+mode and explicit development authentication. URLs are advertised only when
+the corresponding draft is enabled and configured.
 
 When configured, opening **Add expected machine** automatically fills an editable
 draft. The operator must review and submit it to create a resource. Include
@@ -701,6 +742,26 @@ dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-
 dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-nemoclaw.yaml --workflow deploy-nemoclaw-with-ollama --resume-report <run-id> --resume-from deploy-nemoclaw
 ```
 
+New engine reports, logs, metrics, cursors and checkpoints are written with
+owner-only file permissions (`0600`) and private output directories (`0700`).
+Existing files being replaced receive the restrictive mode as well. Historical
+reports that are not rewritten are not automatically scrubbed or migrated.
+
+Credential fields and registered secret values are redacted from diagnostic
+exports. Label secret fields with `secret:"true"` and register newly acquired
+runtime credentials before logging them; unlabelled, unknown values are not
+covered by a universal secret-detection guarantee.
+
+Checkpoints retain opaque references for sensitive recovery values. Their local
+recovery store lives in `reports/.dante-private/`, outside individual report
+bundles, with owner-only permissions. Checkpoints keep credential references
+in a versioned envelope separate from task data; moving the reports directory
+together with its sibling store preserves those references. Do not share or archive that private
+store. Resume requires the original local store; missing references produce an
+explicit error rather than replacing execution credentials with redaction text.
+Moving a workspace requires retaining its recovery store and re-establishing
+its original absolute report paths, or starting a fresh workflow.
+
 By default, workflow runs create a new report directory. `--resume` selects the
 latest failed or incomplete report for the same named workflow and continues at
 the task recorded in `workflow-cursor.json`. Use `--resume-report <run-id>` to
@@ -733,6 +794,11 @@ Resuming a completed report without `--resume-from` runs no tasks; enabled NICo
 Visualizer connections are still restored for browsing the existing deployment. Automatic
 selection excludes completed reports, so select one explicitly with
 `--resume-report <run-id>` when reopening an existing completed run.
+
+Browser task reruns require a same-origin POST and a non-empty selection from
+the trusted configured task allowlist. Static Visualizer instances without a
+rerun callback or allowlist reject rerun requests. Loopback binding alone does
+not authorize requests from unrelated browser origins.
 
 The standalone `dante visualize` command serves existing reports without
 creating another run directory. Its workspace report selector orders canonical
@@ -827,3 +893,58 @@ for the runtime under test. Cleanup uses the matching
 DANTE_GLOBAL_BLOCKONEXIT=never \
 dante execute --workspace "$HOME/nemoclaw_workspace_spark1" --config dante-ollama-nemoclaw.yaml --workflow deploy-nemo-deep-code-with-ollama
 ```
+
+### Explicit NICo development credentials
+
+The Visualizer does not supply a default development client secret or
+administrator password. Set `global.visualizer.nico_ui.development_auth.client_secret` and,
+when bootstrapping development roles, `admin_password` explicitly in a private
+workspace or through `NICO_DEV_CLIENT_SECRET` and `NICO_DEV_ADMIN_PASSWORD`.
+Example YAML profiles retain empty credential slots. The DSX full-deploy and
+NICo component generators populate the protected `.env` with the upstream public
+lab defaults (`nico-local-secret` and `admin`) for missing or empty slots.
+Existing nonempty workspace values win, then nonempty generator environment
+values, then lab defaults. Customized deployments must supply their current
+matching values; generation does not authenticate against Keycloak.
+
+| Setting | Environment variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `global.visualizer.nico_ui.development_auth.client_secret` | `NICO_DEV_CLIENT_SECRET` | Empty | Service-account credential required when development authentication is enabled. |
+| `global.visualizer.nico_ui.development_auth.admin_password` | `NICO_DEV_ADMIN_PASSWORD` | Empty | Administrator credential required for development role bootstrap and administrator-backed actions. |
+
+These settings are **consumer credentials**, not Keycloak provisioning inputs.
+`deploy-nico-rest` runs the selected NICo checkout's
+`helm-prereqs/keycloak/setup.sh`, whose `realm-configmap.yaml` seeds the realm on
+initial import. In the validated NICo revision
+`d7f1b5b675cbad7c7630389ea555d3e214b1ee1e`, the `ncx-service` realm client and
+`helm/rest/nico-rest/charts/nico-rest-common/values.yaml` still declare the legacy
+lab secret `nico-local-secret`. Existing Keycloak state is authoritative after
+initialization. DANTE's `ConfigureDevelopmentAuth` grants organization roles to
+the existing service account; it does not set or rotate its secret or the
+administrator password.
+
+Removing the Visualizer's fallback does not remove that upstream account or
+change its secret. Supply the account's actual current value explicitly. An
+empty value prevents development-auth startup; a nonmatching value causes token
+requests to fail. Setting an arbitrary new value in `NICO_DEV_CLIENT_SECRET`
+does not rotate Keycloak. Obtain credentials from the selected deployment or
+its configured secret provider and pass them in the protected runner environment.
+For generated Docker workspaces, populate the owner-only `.env` and use the
+generated `--env-file` command. Generation retains nonempty credentials and
+unrelated settings, fills missing/empty lab slots, and writes the file atomically
+with mode `0600`. Automatic lab initialization is a workspace-generation feature;
+the Visualizer runtime has no credential fallback.
+
+Legacy imported NICo VM token/host-OS helpers and LaunchLayer credential seeding
+still contain the upstream lab literal. This change does not remove all static
+credentials throughout NICo or DANTE. Before rotating that lab account, reconcile
+Keycloak, the REST common Secret, the Visualizer/validation clients, and any
+LaunchLayer or imported helper consumers in the selected workflow. The full DSX
+profile covers NICo, DPF, RMS, StratumSIM and modeled VMs; its successful test does
+not establish compatibility for a separately deployed LaunchLayer after rotation.
+
+Development token requests require a numeric loopback Keycloak target and do
+not follow redirects. An SSH-forwarded loopback endpoint may still terminate
+on a remote machine; the operator must ensure that target belongs to the
+intended isolated development environment. Credentials and acquired bearer
+tokens remain server-side and are registered for diagnostic redaction.

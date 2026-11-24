@@ -84,6 +84,28 @@ Keep `global.block_on_exit: always`, enable the Visualizer, and publish its
 configured port on host loopback. Verify terminal task reports and resource
 readiness before reporting completion.
 
+## Development credentials and optional Visualizer features
+
+Full-deploy generation automatically fills missing or empty owner-only `.env`
+slots with NICo's public lab defaults: `NICO_DEV_CLIENT_SECRET=nico-local-secret`
+and `NICO_DEV_ADMIN_PASSWORD=admin`. Existing nonempty workspace values win,
+then nonempty generator environment values, then lab defaults. Supply matching
+custom credentials for a modified account; generation does not verify Keycloak.
+Pass the file through Docker's `--env-file` option. These values
+configure DANTE's consumers; they do not create or rotate Keycloak credentials.
+The upstream realm import and REST common Secret still supply the legacy lab
+account defaults. Removing the Visualizer fallback requires explicit matching
+credentials, not removal of the upstream account.
+
+MCP discovery is opt-in through `global.visualizer.mcp.enabled: true`. Optional
+prepared JSON drafts default to the workspace root; set
+`global.visualizer.nico_ui.prepared_files_root` for an external approved directory.
+Preserve the generated task graph when setting these runtime options.
+
+See the [configuration contract](full-deploy-inputs/configuration.md#development-credentials-and-optional-endpoints)
+for credential ownership, legacy helper/LaunchLayer compatibility, endpoint
+limits and private checkpoint recovery.
+
 ## Existing component workspaces
 
 The [NICo component guide](NICO_MICROK8S_WORKSPACE.md) and

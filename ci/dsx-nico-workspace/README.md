@@ -19,6 +19,20 @@ these NICo graphs with the simulator/RMS tasks, stages private inputs and
 configures NICo's RMS endpoint. Complete snapshots cover both dedicated-host and
 self-target variants. Select one of its three workflows in the same Actions UI.
 
+## Development authentication credentials
+
+Standard runs require repository secrets matching the selected NICo deployment:
+
+| Repository secret / environment variable | Purpose |
+| --- | --- |
+| `NICO_DEV_CLIENT_SECRET` | Explicit Keycloak service-account credential used by the Visualizer and NICo validation. |
+| `NICO_DEV_ADMIN_PASSWORD` | Explicit administrator credential used for development role bootstrap. |
+
+The dispatch workflow passes these secrets through the environment and checks
+that they are present before standard execution. Generated YAML contains empty
+credential slots. Offline `--exec-mode dry-run` runs use the guarded synthetic
+CI fixture; standard runs never receive that fixture's values.
+
 ## Why it exists
 
 NICo tasks depend on side effects of earlier tasks. `deploy-nico-vms` needs the

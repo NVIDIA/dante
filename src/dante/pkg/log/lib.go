@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
@@ -111,8 +112,47 @@ func prepArgs(args []any) []any {
 	return args
 }
 
+// sanitizeArgs recognizes slog credential keys before rendering either the
+// message or its values. Runtime errors and Stringers must be redacted after
+// formatting because their private fields are not visible to reflection.
+func sanitizeArgs(args []any) []any {
+	values := make(map[string]any)
+	for i := 0; i < len(args); i++ {
+		if attr, ok := args[i].(slog.Attr); ok {
+			values[attr.Key] = attr.Value.Resolve().Any()
+			continue
+		}
+		if key, ok := args[i].(string); ok && i+1 < len(args) {
+			values[key] = args[i+1]
+			i++
+		}
+	}
+	secrets.Collect(values)
+	out := make([]any, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if attr, ok := args[i].(slog.Attr); ok {
+			out = append(out, slog.Any(attr.Key, secrets.Copy(map[string]any{attr.Key: attr.Value.Resolve().Any()}).(map[string]any)[attr.Key]))
+			continue
+		}
+		if key, ok := args[i].(string); ok && i+1 < len(args) {
+			value := args[i+1]
+			switch value.(type) {
+			case error, fmt.Stringer:
+				value = fmt.Sprint(value)
+			}
+			value = secrets.Copy(map[string]any{key: value}).(map[string]any)[key]
+			out = append(out, key, value)
+			i++
+		} else {
+			out = append(out, secrets.Copy(args[i]))
+		}
+	}
+	return out
+}
+
 func Fatal(err error, args ...any) {
-	Logger.Error(err.Error(), prepArgs(args)...)
+	args = sanitizeArgs(args)
+	Logger.Error(secrets.Text(err.Error()), prepArgs(args)...)
 	os.Exit(1)
 }
 
@@ -148,30 +188,40 @@ func GetReport() string {
 }
 
 func Error(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	args = prepArgs(args)
 	Logger.Error(stmt, args...)
 	recordAction(getCallerInfo(), "ERROR", formatActionMessage(stmt, args))
 }
 
 func Info(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	recordAction(getCallerInfo(), "INFO", formatActionMessage(stmt, args))
 	args = prepArgs(args)
 	Logger.Info(stmt, args...)
 }
 
 func Notice(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	recordAction(getCallerInfo(), "NOTICE", formatActionMessage(stmt, args))
 	args = prepArgs(args)
 	Logger.Log(context.Background(), LevelNotice, stmt, args...)
 }
 
 func Warn(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	recordAction(getCallerInfo(), "WARN", formatActionMessage(stmt, args))
 	args = prepArgs(args)
 	Logger.Warn(stmt, args...)
 }
 
 func Debug(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	recordAction(getCallerInfo(), "DEBUG", formatActionMessage(stmt, args))
 	args = prepArgs(args)
 	Logger.Debug(stmt, args...)
@@ -182,6 +232,8 @@ func Debug(stmt string, args ...any) {
 // report.json/log.json action-log copy so terminal output and caller-owned
 // output buffers are not truncated.
 func DebugStream(stmt string, args ...any) {
+	args = sanitizeArgs(args)
+	stmt = secrets.Text(stmt)
 	recordStreamAction(getCallerInfo(), "DEBUG", formatActionMessage(stmt, args))
 	args = prepArgs(args)
 	Logger.Debug(stmt, args...)

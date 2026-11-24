@@ -24,6 +24,7 @@ import (
 
 type taskRetrier struct {
 	callback func([]string)
+	allowed  []string
 }
 
 type RetryTasksRequest struct {
@@ -31,15 +32,43 @@ type RetryTasksRequest struct {
 }
 
 func (s *taskRetrier) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	request := RetryTasksRequest{}
-	d := json.NewDecoder(req.Body)
-	err := d.Decode(&request)
-	if err != nil {
-		log.Error(err.Error())
-		NotAcceptable(w, req)
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
 	}
-	log.Info(fmt.Sprintf("Received request to rerun tasks: %+v\n", request.Tasks))
+	if s.callback == nil || len(s.allowed) == 0 {
+		http.Error(w, "task reruns disabled", http.StatusServiceUnavailable)
+		return
+	}
+	request := RetryTasksRequest{}
+	d := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64<<10))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&request); err != nil {
+		http.Error(w, "invalid task request", http.StatusBadRequest)
+		return
+	}
+	var trailing any
+	if err := d.Decode(&trailing); err != io.EOF {
+		http.Error(w, "invalid trailing request data", http.StatusBadRequest)
+		return
+	}
+	if len(request.Tasks) == 0 || len(request.Tasks) > len(s.allowed) {
+		http.Error(w, "invalid task selection", http.StatusBadRequest)
+		return
+	}
+	allowed := map[string]bool{}
+	for _, name := range s.allowed {
+		allowed[name] = true
+	}
+	seen := map[string]bool{}
+	for _, name := range request.Tasks {
+		if !allowed[name] || seen[name] {
+			http.Error(w, "task is not allowed", http.StatusBadRequest)
+			return
+		}
+		seen[name] = true
+	}
 
 	s.callback(request.Tasks)
 
@@ -453,7 +482,7 @@ func isSafeReportID(reportID string) bool {
 	if reportID == "" {
 		return false
 	}
-	if reportID == "." || reportID == ".." {
+	if reportID == "." || reportID == ".." || reportID == ".dante-private" {
 		return false
 	}
 	if filepath.Clean(reportID) != reportID {

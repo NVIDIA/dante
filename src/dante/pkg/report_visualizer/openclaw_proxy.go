@@ -516,10 +516,10 @@ func sameRequestHost(req *http.Request, host string) bool {
 
 func isVisualizerOwnedPath(path string) bool {
 	switch path {
-	case "/", "/task-report.json", "/stats.json", "/visualizer-config.json", "/api/tasks/retry", "/api/engine/status", "/api/workspace-reports":
+	case "/", "/task-report.json", "/stats.json", "/visualizer-config.json", "/api/tasks/retry", "/api/engine/status", "/api/workspace-reports", "/api/mcp":
 		return true
 	}
-	return strings.HasPrefix(path, "/api/workspace-reports/") || strings.HasPrefix(path, "/docs/") || strings.HasPrefix(path, "/proxy/")
+	return strings.HasPrefix(path, "/api/mcp/") || strings.HasPrefix(path, "/api/workspace-reports/") || strings.HasPrefix(path, "/docs/") || strings.HasPrefix(path, "/proxy/")
 }
 
 func isWebSocketUpgrade(req *http.Request) bool {

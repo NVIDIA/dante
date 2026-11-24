@@ -27,6 +27,8 @@ import (
 // destroy-nico chain them. It reads the stage configuration from the
 // deploy-nico and destroy-nico blocks of the DPF example workspace.
 func TestDPFLifecycleDryRun(t *testing.T) {
+	t.Setenv("NICO_DEV_CLIENT_SECRET", "synthetic-dpf-client-credential")
+	t.Setenv("NICO_DEV_ADMIN_PASSWORD", "synthetic-dpf-admin-credential")
 	previous := dante_exec.DefaultExecMode
 	dante_exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { dante_exec.DefaultExecMode = previous })

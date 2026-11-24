@@ -28,6 +28,59 @@ The bootstrap NICo invocation prepares infrastructure. The final NICo invocation
 deploys services, enrolls machines and validates them. Preserve this split and
 the standalone RMS, StratumSIM, DPF, VM-image and VM-runtime tasks.
 
+## Development credentials and optional endpoints
+
+The generated development-auth configuration consumes an existing NICo Keycloak
+identity. The full-deploy generator automatically populates missing or empty
+`.env` slots with the upstream public lab defaults, `nico-local-secret` for
+`NICO_DEV_CLIENT_SECRET` and `admin` for `NICO_DEV_ADMIN_PASSWORD`. Nonempty existing
+workspace values take precedence, then nonempty generator environment variables,
+then lab defaults. Regeneration fills old empty slots while retaining unrelated
+settings. The file is written atomically with mode `0600`; pass it to Docker with
+`--env-file`. No credentials are written to generated YAML or input manifests.
+For customized accounts, supply the matching credentials before generation.
+Generation does not verify a running Keycloak, generate new passwords, or rotate
+accounts. The Visualizer itself retains empty credential defaults.
+
+| Setting | Runtime default / input | Behavior |
+| --- | --- | --- |
+| `global.visualizer.nico_ui.development_auth.client_id` | `ncx-service` | Existing service-account client in the selected Keycloak `nico` realm. |
+| `global.visualizer.nico_ui.development_auth.client_secret` | Empty; `NICO_DEV_CLIENT_SECRET` | Must match the current Keycloak client secret. Required when development auth is enabled. |
+| `global.visualizer.nico_ui.development_auth.admin_password` | Empty; `NICO_DEV_ADMIN_PASSWORD` | Must match the current administrator password used for role bootstrap and administrator-backed actions. |
+| `global.visualizer.mcp.enabled` | `false` | Explicitly set `true` only when MCP discovery is wanted. The workflow task graph does not depend on MCP. |
+| `global.visualizer.nico_ui.prepared_files_root` | Workspace directory | Approved absolute root for optional prepared JSON drafts; symlinks cannot escape it. Set an explicit root for drafts outside the workspace. |
+
+NICo's upstream `helm-prereqs/keycloak/realm-configmap.yaml` supplies initial
+realm data; its REST common chart separately supplies the application Secret.
+NICo revision `d7f1b5b675cbad7c7630389ea555d3e214b1ee1e` declares the
+legacy lab secret in those sources; inspect the selected revision for other
+versions. DANTE's development-auth bootstrap grants roles to that existing
+account. Supplying an environment variable configures the consumer; it does not
+change the account. Use credentials from the selected deployment or its secret
+provider. Empty or mismatched credentials are not a working replacement.
+
+The old lab literal remains in imported NICo helpers and LaunchLayer seeding.
+Changing the actual account secret requires coordinating those consumers and
+the REST Secret as well. Keep this compatibility work distinct from removing a
+silent Visualizer fallback. Do not infer credential-rotation coverage from a
+successful full DSX run.
+
+For optional MCP, edit the runtime settings in the selected workspace YAML while
+preserving the generated task graph. Discovery names are limited to 128 UTF-8
+bytes without control characters or path separators, embedded documents to
+1 MiB, and serialized tool responses to 4 MiB. Current built-in documents and
+the workflow template pass those bounds. Prepared draft endpoints accept GET only, enforce trusted Host/browser-origin
+checks, and advertise a URL only when the corresponding file is
+configured in live development-auth mode.
+
+New report directory suffixes use cryptographic randomness with the same
+16-character lowercase-letter/digit format; explicit CI suffixes remain valid.
+Report, cursor and checkpoint files are private (`0600`, directories `0700`).
+Diagnostic exports redact tagged credentials and registered secret values.
+Sensitive checkpoint recovery values live in the private sibling
+`reports/.dante-private/` store. Retain that store for resume; exclude it from
+shared report bundles.
+
 ## Path resolution
 
 Relative path-tagged task YAML values, including `flow_values_path`, resolve

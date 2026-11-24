@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,4 +104,56 @@ func TestEmbeddedDocumentLookupsRejectInvalidNames(t *testing.T) {
 			require.ErrorContains(t, exampleErr, "invalid embedded document name")
 		})
 	}
+}
+
+func TestDiscoveryDocumentsAreBounded(t *testing.T) {
+	_, err := readDiscoveryDocument(strings.NewReader(strings.Repeat("x", maxDiscoveryDocumentBytes+1)))
+	require.ErrorContains(t, err, "at most")
+	_, err = readDiscoveryDocument(strings.NewReader(string([]byte{0xff})))
+	require.ErrorContains(t, err, "UTF-8")
+	body, err := readDiscoveryDocument(strings.NewReader("valid YAML: https://localhost/path?x=1&y=2\n"))
+	require.NoError(t, err)
+	require.NotEmpty(t, body)
+	for _, name := range []string{strings.Repeat("x", 129), "name\x00", "name\n", string([]byte{0xff})} {
+		require.Error(t, validateEmbeddedDocumentName(name))
+	}
+}
+
+func TestDiscoveryResponseLimit(t *testing.T) {
+	next := func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("x", maxDiscoveryResponseBytes)}}}, nil
+	}
+	result, err := discoveryLimits(next)(context.Background(), "tools/call", nil)
+	require.ErrorContains(t, err, "exceeds")
+	require.Nil(t, result)
+}
+
+func TestMCPToolInputValidation(t *testing.T) {
+	ctx := context.Background()
+	server := CreateMCPServer(MCPHandlersRequest{})
+	a, b := mcp.NewInMemoryTransports()
+	ss, err := server.Connect(ctx, a, nil)
+	require.NoError(t, err)
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, b, nil)
+	require.NoError(t, err)
+	defer cs.Close()
+	for _, args := range []map[string]any{
+		{"task_name": strings.Repeat("x", 129)},
+		{"task_name": "../sleep"},
+		{"task_name": 42},
+		{},
+	} {
+		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_task_definition", Arguments: args})
+		require.True(t, err != nil || result.IsError, "invalid input accepted: %v", args)
+	}
+	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_task_definition", Arguments: map[string]any{"task_name": "sleep", "include_docs": false}})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	templateResult, templateErr := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_workflow_template"})
+	require.NoError(t, templateErr)
+	require.False(t, templateResult.IsError)
+	result, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_tasks", Arguments: map[string]any{"name_filter": strings.Repeat("x", 129)}})
+	require.True(t, err != nil || result.IsError)
 }

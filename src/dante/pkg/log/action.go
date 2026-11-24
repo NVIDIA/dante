@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
@@ -168,6 +169,7 @@ func appendStreamCaptureLimitLocked(key, task, funcName, level string, limit int
 }
 
 func appendActionLogLocked(taskName, funcName, level, msg string) {
+	msg = secrets.Text(msg)
 	task := taskMap[taskName]
 	if task.ActionLog == nil {
 		// Most callers create the bucket through SetTaskContext/RegisterTask.
@@ -203,7 +205,7 @@ func getActionLogs() string {
 	actionMu.RLock()
 	defer actionMu.RUnlock()
 
-	jsonBytes, err := json.MarshalIndent(taskMap, "", "  ")
+	jsonBytes, err := json.MarshalIndent(secrets.Copy(taskMap), "", "  ")
 	if err != nil {
 		return fmt.Sprintf("Error generating action logs: %v", err)
 	}

@@ -86,9 +86,13 @@
 # this machine, and accepts DANTE_SSH_SSHKEYPATH in place of SSH_PASSWORD so a
 # throwaway keypair can be used for the loopback connection.
 #
-# Optional pass-through credentials, all of which DANTE defaults sensibly when
-# absent: NICO_SUDO_PASSWORD, NICO_VM_SUDO_PASSWORD (both default to
-# ssh.password), NICO_LIFECYCLE_CLIENT_SECRET, REGISTRY_PULL_USERNAME,
+# Standard runs with NICo development authentication require explicit
+# NICO_DEV_CLIENT_SECRET and NICO_DEV_ADMIN_PASSWORD values. Offline dry-runs
+# use the guarded synthetic CI fixture instead.
+#
+# Optional pass-through credentials: NICO_SUDO_PASSWORD and
+# NICO_VM_SUDO_PASSWORD (both default to ssh.password),
+# NICO_LIFECYCLE_CLIENT_SECRET, REGISTRY_PULL_USERNAME,
 # REGISTRY_PULL_SECRET.
 #
 # Set DANTE_BIN to reuse a prebuilt binary and skip the build step.
@@ -260,6 +264,10 @@ run_dante() {
     # silently promote a dry run into a real one.
     if [[ "${exec_mode}" == "dry-run" ]]; then
         export DANTE_GLOBAL_EXECUTIONMODE=dry-run
+        # No default credentials are embedded in generated workspaces. Reuse
+        # the offline fixture, whose mode guard rejects standard execution.
+        # shellcheck source=ci/workspaces/dsx/credentials.sh
+        source "${ROOT}/ci/workspaces/dsx/credentials.sh"
     fi
 
     "${binary}" execute \

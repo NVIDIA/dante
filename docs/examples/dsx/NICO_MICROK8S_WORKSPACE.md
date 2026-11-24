@@ -229,6 +229,19 @@ Use `--git-sha` with a complete 40-character commit to avoid resolving a branch
 or tag during generation. A full commit passed as `--revision` also avoids
 remote resolution. Use the matching revision and image tag for a deployment.
 The generated `.env` is mode `0600`; set `SSH_USER` to the remote login name.
+The generator automatically fills missing or empty development-auth slots with
+NICo's public lab defaults: `NICO_DEV_CLIENT_SECRET=nico-local-secret` and
+`NICO_DEV_ADMIN_PASSWORD=admin`. Nonempty existing `.env` values take precedence,
+then nonempty generator environment variables, then lab defaults. Docker receives
+the file through `--env-file`; credentials stay out of generated YAML and manifests.
+For a customized deployment, provide its matching values before generation.
+These defaults consume the upstream lab account; they do not create or rotate it.
+The generator does not verify credentials against a running Keycloak.
+
+MCP is disabled by default; set `global.visualizer.mcp.enabled: true` only when
+needed. Prepared JSON drafts must stay beneath the workspace or an explicitly
+configured absolute `global.visualizer.nico_ui.prepared_files_root`, including
+symlink resolution. Set these runtime options without changing the task graph.
 For key authentication, pass `--ssh-key-path` and leave `SSH_PASSWORD` empty.
 The key stays on the workstation and is mounted read-only into DANTE.
 

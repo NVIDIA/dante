@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
@@ -45,15 +47,21 @@ func newKeycloakDevelopmentTokenProvider(
 	if tokenPath == "" {
 		tokenPath = "/realms/nico/protocol/openid-connect/token"
 	}
-	if !strings.HasPrefix(tokenPath, "/") || strings.Contains(tokenPath, "?") {
+	if !strings.HasPrefix(tokenPath, "/") || strings.ContainsAny(tokenPath, "?#\\\r\n") || strings.HasPrefix(tokenPath, "//") || strings.Contains(tokenPath, "..") {
 		return nil, fmt.Errorf("NICo UI development auth token path must be an absolute path without a query")
 	}
 	keycloak = NormalizeKeycloakProxyConfig(keycloak)
 	if keycloak.Enabled == nil || !*keycloak.Enabled {
 		return nil, fmt.Errorf("NICo UI development auth requires the NICo Keycloak proxy")
 	}
+	host := strings.TrimSpace(keycloak.LocalHost)
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("NICo development auth requires a numeric loopback Keycloak host")
+	}
+	secrets.Add(auth.ClientSecret, auth.AdminPassword)
 	return &keycloakDevelopmentTokenProvider{
-		client:       &http.Client{Timeout: 10 * time.Second},
+		client:       &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 		tokenURL:     fmt.Sprintf("http://%s%s", netHostPort(keycloak.LocalHost, keycloak.LocalPort), tokenPath),
 		clientID:     auth.ClientID,
 		clientSecret: auth.ClientSecret,
@@ -97,6 +105,7 @@ func (p *keycloakDevelopmentTokenProvider) Token(ctx context.Context) (string, e
 	if payload.ExpiresIn <= 0 {
 		payload.ExpiresIn = 300
 	}
+	secrets.Add(payload.AccessToken)
 	p.token = payload.AccessToken
 	p.expiresAt = time.Now().Add(time.Duration(payload.ExpiresIn) * time.Second)
 	return p.token, nil

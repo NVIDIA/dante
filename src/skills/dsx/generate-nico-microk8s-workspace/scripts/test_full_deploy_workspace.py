@@ -17,6 +17,27 @@ SCRIPT = REPO / "src/skills/dsx/generate-dsx-workspace/scripts/generate_workspac
 
 
 class FullDeployWorkspaceTests(unittest.TestCase):
+    def test_full_deploy_initializes_private_credentials_and_preserves_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs, dataset = self.inputs(root)
+            output = root / "workspace"
+            result = self.generate(output, inputs, dataset)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            env = output / ".env"
+            self.assertIn("NICO_DEV_CLIENT_SECRET=", env.read_text())
+            self.assertTrue(dict(line.split("=", 1) for line in env.read_text().splitlines())["NICO_DEV_CLIENT_SECRET"])
+            self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+            custom = "SSH_USER=operator\nNICO_DEV_CLIENT_SECRET=custom-value\nNICO_DEV_ADMIN_PASSWORD=custom-password\n"
+            env.write_text(custom)
+            result = self.generate(output, inputs, dataset, "--force")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(env.read_text(), custom)
+            for path in output.rglob("*"):
+                if path.is_file() and path != env:
+                    self.assertNotIn("custom-value", path.read_text())
+            self.assertNotIn("custom-value", result.stdout + result.stderr)
+
     def inputs(self, directory):
         values = {"nico_repository": "https://example.com/nico.git", "nico_revision": "a" * 40,
                   "stratum_repository": "https://example.com/stratum.git", "stratum_revision": "b" * 40,

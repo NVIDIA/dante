@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 )
 
 var (
@@ -250,14 +251,15 @@ func Export(ctx context.Context) (string, error) {
 	restored := append([]metricOutput(nil), restoredMetrics...)
 	restoredMetricsMu.RUnlock()
 	if len(restored) == 0 {
-		return current, nil
+		raw, err := secrets.JSON([]byte(current))
+		return string(raw), err
 	}
 	var live []metricOutput
 	if err := json.Unmarshal([]byte(current), &live); err != nil {
 		return "", fmt.Errorf("failed to parse live metric snapshot: %w", err)
 	}
 	merged := mergeMetricOutputs(restored, live)
-	raw, err := json.MarshalIndent(merged, "", "  ")
+	raw, err := json.MarshalIndent(secrets.Copy(merged), "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal merged metric snapshot: %w", err)
 	}

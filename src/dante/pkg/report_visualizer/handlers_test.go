@@ -23,7 +23,9 @@ import (
 
 func TestRerunTaskCall(t *testing.T) {
 	res := make(chan []string, 1)
+	allowed := []string{uuid.NewString(), uuid.NewString()}
 	s, err := NewServer(Config{
+		AllowedRetryTasks: allowed,
 		RunTasksCallback: func(ss []string) {
 			res <- ss
 		},
@@ -41,7 +43,7 @@ func TestRerunTaskCall(t *testing.T) {
 	defer s.server.Close()
 
 	req := RetryTasksRequest{
-		Tasks: []string{uuid.NewString(), uuid.NewString()},
+		Tasks: allowed,
 	}
 	body, err := json.Marshal(req)
 	assert.NilError(t, err)

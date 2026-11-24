@@ -15,13 +15,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jedib0t/go-pretty/table"
-
 	"github.com/nvidia/dante/src/dante/pkg/clock"
 	"github.com/nvidia/dante/src/dante/pkg/errors"
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/report_generator"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	"github.com/nvidia/dante/src/dante/pkg/streamer"
 	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
@@ -40,6 +40,7 @@ type runnableTask struct {
 }
 
 func Execute(workflow string, conf tasks.WorkflowConfig) error {
+	secrets.Collect(conf)
 	if workflow == "" {
 		conf, workflow = injectWorkflow(conf, conf.Workflow)
 	}
@@ -131,6 +132,7 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			KeycloakProxy:   c.Global.Visualizer.KeycloakProxy,
 			StratumSIMProxy: c.Global.Visualizer.StratumSIMProxy,
 
+			AllowedRetryTasks: configuredRetryTasks(c),
 			RunTasksCallback: func(ss []string) {
 				pipes.commandsIn <- WorkflowEngineCommand{
 					Tag:   CommandTagReRunWithTasks,
@@ -139,7 +141,7 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			},
 
 			DantAI: report_visualizer.DantAIConfig{
-				Enabled:      true,
+				Enabled:      c.Global.Visualizer.MCP.Enabled != nil && *c.Global.Visualizer.MCP.Enabled,
 				ClientConfig: clientConfigPtr(c.Clients()),
 			},
 		})
@@ -215,7 +217,7 @@ func runWorkflow(workflow string, c tasks.WorkflowConfig, reportPathsResolved fu
 		log.Error(reportError.Error())
 	}
 
-	return results, tasksError
+	return results, stderrors.Join(tasksError, reportError)
 }
 
 func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResults, err error) {
@@ -233,6 +235,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		initFuncs = append(initFuncs, taskCommand{invocation: t, initFunc: f})
 	}
 
+	secrets.Collect(c)
 	log.InitLogging(c.Global.Logging)
 	log.BeginWorkflow()
 	registerWorkflowGlobalLinks(c)
@@ -752,4 +755,17 @@ func injectWorkflow(w tasks.WorkflowConfig, taskNames []string) (tasks.WorkflowC
 // clientConfigPtr converts ClientConfig value to pointer
 func clientConfigPtr(config tasks.ClientConfig) *tasks.ClientConfig {
 	return &config
+}
+
+// configuredRetryTasks limits browser reruns to tasks present in trusted workflow configuration.
+func configuredRetryTasks(c tasks.WorkflowConfig) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, task := range c.Workflows[c.WorkflowName] {
+		if !seen[task.Name] {
+			seen[task.Name] = true
+			out = append(out, task.Name)
+		}
+	}
+	return out
 }

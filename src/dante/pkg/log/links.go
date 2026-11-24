@@ -3,6 +3,8 @@
 
 package log
 
+import "github.com/nvidia/dante/src/dante/pkg/secrets"
+
 type Link struct {
 	Name        string `json:"name"`
 	URL         string `json:"url"`
@@ -40,6 +42,7 @@ func LogGlobalLink(link Link) {
 }
 
 func logLinkForTaskLocked(taskName string, link Link) {
+	link = secrets.Copy(link).(Link)
 	if taskName == "" {
 		taskName = globalLinksTask
 	}

@@ -32,3 +32,6 @@ __pycache__/
 dante.yaml
 !docs/examples/dsx/nico-simulator-factory/dante.yaml
 !docs/examples/dsx/images/dante.yaml
+
+# Local checkpoint recovery credentials must never be published.
+.dante-private/

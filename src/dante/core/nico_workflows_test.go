@@ -73,6 +73,8 @@ func TestNicoCIExampleDryRun(t *testing.T) {
 
 func runNicoExampleDryRun(t *testing.T, filename, workflow string) tasks.WorkflowResults {
 	t.Helper()
+	t.Setenv("NICO_DEV_CLIENT_SECRET", "synthetic-ci-client-credential")
+	t.Setenv("NICO_DEV_ADMIN_PASSWORD", "synthetic-ci-admin-credential")
 	workspace := t.TempDir()
 	source, err := os.ReadFile(filepath.Join("../../..", filename))
 	if err != nil {

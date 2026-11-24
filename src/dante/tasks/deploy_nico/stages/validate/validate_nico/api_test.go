@@ -7,14 +7,13 @@ import (
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
-	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
-	dntypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
-
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
+	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/diagnose_nico/types"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/validate_nico/types"
+	dntypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -46,7 +45,7 @@ func TestLifecycleDryRunRunsAfterReadinessInValidateNico(t *testing.T) {
 	t.Cleanup(func() { dante_exec.DefaultExecMode = "" })
 	task := stage{
 		conf: types.Config{
-			APIValidationMode: "lifecycle", EnvironmentType: "simulator", ExpectedMachineCount: 10,
+			APIValidationMode: "lifecycle", EnvironmentType: "simulator", ExpectedMachineCount: 10, APIClientSecret: "synthetic-validation-secret",
 		},
 		workflowConf: tasks.WorkflowConfig{},
 	}
@@ -94,7 +93,7 @@ func TestLifecycleRejectsContradictoryReadinessEvidence(t *testing.T) {
 func TestLifecycleStopsBeforeAPIWhenDeploymentRevisionDoesNotMatch(t *testing.T) {
 	dante_exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { dante_exec.DefaultExecMode = "" })
-	task := stage{conf: types.Config{APIValidationMode: "lifecycle", EnvironmentType: "simulator"}}
+	task := stage{conf: types.Config{APIValidationMode: "lifecycle", EnvironmentType: "simulator", APIClientSecret: "synthetic-validation-secret"}}
 	result := &stages.Results{Result: dntypes.Result{
 		DiagnoseNico: &diagnose_types.Result{SourceRevision: "different", ContainerImages: []diagnose_types.ContainerImageInventory{{Image: "nico", ImageID: "sha256:1"}}},
 	}}
