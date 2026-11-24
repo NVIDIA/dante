@@ -78,6 +78,7 @@ import (
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
 	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools"
+	destroy_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nvke_csc"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
@@ -86,6 +87,7 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	provision_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/provision_nvke_csc"
 	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
 	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images"
@@ -295,6 +297,8 @@ var (
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
 		// destroy_ncpdk_tools.InitTask located at tasks/dsx/destroy_ncpdk_tools/lib.go:28:1,
 		"destroy-ncpdk-tools": destroy_ncpdk_tools.InitTask,
+		// destroy_nvke_csc.InitTask located at tasks/dsx/destroy_nvke_csc/lib.go:28:1,
+		"destroy-nvke-csc": destroy_nvke_csc.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,
@@ -311,6 +315,8 @@ var (
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
+		// provision_nvke_csc.InitTask located at tasks/dsx/provision_nvke_csc/lib.go:30:1,
+		"provision-nvke-csc": provision_nvke_csc.InitTask,
 		// publish_dsx_charts.InitTask located at tasks/dsx/publish_dsx_charts/lib.go:18:1,
 		"publish-dsx-charts": publish_dsx_charts.InitTask,
 		// publish_dsx_images.InitTask located at tasks/dsx/publish_dsx_images/lib.go:18:1,

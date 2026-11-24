@@ -77,6 +77,7 @@ import (
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
 	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools/types"
+	destroy_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nvke_csc/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
@@ -85,6 +86,7 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
+	provision_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/provision_nvke_csc/types"
 	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts/types"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images/types"
 	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images/types"
@@ -229,6 +231,7 @@ type TasksConfig struct {
 	DestroyLocalIdentity             destroy_local_identity.Config              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
 	DestroyNcpdkTools                destroy_ncpdk_tools.Config                 `yaml:"destroy-ncpdk-tools"`
+	DestroyNvkeCsc                   destroy_nvke_csc.Config                    `yaml:"destroy-nvke-csc"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
@@ -237,6 +240,7 @@ type TasksConfig struct {
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
+	ProvisionNvkeCsc                 provision_nvke_csc.Config                  `yaml:"provision-nvke-csc"`
 	PublishDsxCharts                 publish_dsx_charts.Config                  `yaml:"publish-dsx-charts"`
 	PublishDsxImages                 publish_dsx_images.Config                  `yaml:"publish-dsx-images"`
 	PublishNicoVmImages              publish_nico_vm_images.Config              `yaml:"publish-nico-vm-images"`
@@ -390,6 +394,7 @@ type WorkflowResults struct {
 	DestroyLocalIdentity             *destroy_local_identity.Result              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
 	DestroyNcpdkTools                *destroy_ncpdk_tools.Result                 `yaml:"destroy-ncpdk-tools"`
+	DestroyNvkeCsc                   *destroy_nvke_csc.Result                    `yaml:"destroy-nvke-csc"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
@@ -398,6 +403,7 @@ type WorkflowResults struct {
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
+	ProvisionNvkeCsc                 *provision_nvke_csc.Result                  `yaml:"provision-nvke-csc"`
 	PublishDsxCharts                 *publish_dsx_charts.Result                  `yaml:"publish-dsx-charts"`
 	PublishDsxImages                 *publish_dsx_images.Result                  `yaml:"publish-dsx-images"`
 	PublishNicoVmImages              *publish_nico_vm_images.Result              `yaml:"publish-nico-vm-images"`
