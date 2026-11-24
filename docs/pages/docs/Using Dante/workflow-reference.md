@@ -900,9 +900,12 @@ The Visualizer does not supply a default development client secret or
 administrator password. Set `global.visualizer.nico_ui.development_auth.client_secret` and,
 when bootstrapping development roles, `admin_password` explicitly in a private
 workspace or through `NICO_DEV_CLIENT_SECRET` and `NICO_DEV_ADMIN_PASSWORD`.
-Example profiles and generated `.env` files contain empty credential slots.
-Supply values matching the selected NICo deployment before enabling the
-Visualizer's development authentication.
+Example YAML profiles retain empty credential slots. The DSX full-deploy and
+NICo component generators populate the protected `.env` with the upstream public
+lab defaults (`nico-local-secret` and `admin`) for missing or empty slots.
+Existing nonempty workspace values win, then nonempty generator environment
+values, then lab defaults. Customized deployments must supply their current
+matching values; generation does not authenticate against Keycloak.
 
 | Setting | Environment variable | Default | Purpose |
 | --- | --- | --- | --- |
@@ -927,8 +930,10 @@ requests to fail. Setting an arbitrary new value in `NICO_DEV_CLIENT_SECRET`
 does not rotate Keycloak. Obtain credentials from the selected deployment or
 its configured secret provider and pass them in the protected runner environment.
 For generated Docker workspaces, populate the owner-only `.env` and use the
-generated `--env-file` command. New files have empty slots; generation preserves
-an existing `.env`.
+generated `--env-file` command. Generation retains nonempty credentials and
+unrelated settings, fills missing/empty lab slots, and writes the file atomically
+with mode `0600`. Automatic lab initialization is a workspace-generation feature;
+the Visualizer runtime has no credential fallback.
 
 Legacy imported NICo VM token/host-OS helpers and LaunchLayer credential seeding
 still contain the upstream lab literal. This change does not remove all static

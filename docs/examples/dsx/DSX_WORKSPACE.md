@@ -86,9 +86,12 @@ readiness before reporting completion.
 
 ## Development credentials and optional Visualizer features
 
-Before a live run, populate the generated owner-only `.env` with matching
-`NICO_DEV_CLIENT_SECRET` and, for role bootstrap, `NICO_DEV_ADMIN_PASSWORD`.
-Pass it through the generated Docker `--env-file` command. These values
+Full-deploy generation automatically fills missing or empty owner-only `.env`
+slots with NICo's public lab defaults: `NICO_DEV_CLIENT_SECRET=nico-local-secret`
+and `NICO_DEV_ADMIN_PASSWORD=admin`. Existing nonempty workspace values win,
+then nonempty generator environment values, then lab defaults. Supply matching
+custom credentials for a modified account; generation does not verify Keycloak.
+Pass the file through Docker's `--env-file` option. These values
 configure DANTE's consumers; they do not create or rotate Keycloak credentials.
 The upstream realm import and REST common Secret still supply the legacy lab
 account defaults. Removing the Visualizer fallback requires explicit matching

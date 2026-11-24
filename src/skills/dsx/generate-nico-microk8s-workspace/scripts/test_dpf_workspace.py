@@ -116,10 +116,11 @@ class DPFWorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/"workspace"
             self.generate(output)
-            (output/".env").write_text("SSH_USER=chosen\n")
+            custom_env = "SSH_USER=chosen\nNICO_DEV_CLIENT_SECRET=custom-client\nNICO_DEV_ADMIN_PASSWORD=custom-admin\n"
+            (output/".env").write_text(custom_env)
             (output/"operator-note.txt").write_text("keep")
             with self.assertRaises(FileExistsError): self.generate(output)
             self.generate(output,force=True)
-            self.assertEqual((output/".env").read_text(),"SSH_USER=chosen\n")
+            self.assertEqual((output/".env").read_text(),custom_env)
             self.assertEqual((output/"operator-note.txt").read_text(),"keep")
 if __name__=="__main__": unittest.main()

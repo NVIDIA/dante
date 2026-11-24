@@ -101,11 +101,16 @@ The default emits exactly these VM workflow YAMLs and a README:
 `--full-stack` selects the existing combined DSX application template instead.
 Use `--force` only to refresh the selected workspace files. Preserve its `.env`
 and unrelated files. Store credentials in the protected `.env`, outside YAML.
-For development-auth profiles, populate `NICO_DEV_CLIENT_SECRET` and
-`NICO_DEV_ADMIN_PASSWORD` with the selected Keycloak account's current matching
-values. The generator leaves new slots empty; these inputs consume existing
-credentials and do not rotate Keycloak. Preserve explicit operator choices and
-coordinate legacy helper/LaunchLayer consumers before rotation. See the
+For component development-auth profiles, generation automatically fills missing
+or empty `.env` slots with the public upstream lab values:
+`NICO_DEV_CLIENT_SECRET=nico-local-secret` and `NICO_DEV_ADMIN_PASSWORD=admin`.
+Nonempty existing workspace values win, then nonempty generator environment
+values, then lab defaults. Verify the selected revision's realm/chart/bootstrap
+matches this lab profile. For an existing customized realm, retrieve its current
+matching credentials from the selected deployment/secret provider and supply them
+before generation. The generator does not authenticate against Keycloak or rotate
+accounts. Pass the protected `.env` through Docker's `--env-file`; preserve explicit
+operator choices and coordinate legacy helper/LaunchLayer consumers before rotation. See the
 [credential and endpoint contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md#development-credentials-and-optional-endpoints).
 
 MCP defaults to disabled; enable `global.visualizer.mcp.enabled` only when

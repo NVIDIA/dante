@@ -111,8 +111,6 @@ def generate_if_selected(args):
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
     (output / "stage-inputs.sh").chmod(0o700)
-    env = output / ".env"
-    if not env.exists():
-        env.write_text("SSH_USER=\nSSH_PASSWORD=\nNICO_DEV_CLIENT_SECRET=\nNICO_DEV_ADMIN_PASSWORD=\n")
-        env.chmod(0o600)
+    from generate_workspace import write_workspace_env
+    write_workspace_env(output)
     return True

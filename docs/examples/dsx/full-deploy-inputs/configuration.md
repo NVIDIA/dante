@@ -31,10 +31,16 @@ the standalone RMS, StratumSIM, DPF, VM-image and VM-runtime tasks.
 ## Development credentials and optional endpoints
 
 The generated development-auth configuration consumes an existing NICo Keycloak
-identity. Populate the protected workspace `.env` before a live run and pass it
-to Docker with the generated `--env-file` command. Generation creates empty
-credential slots and preserves an existing file; it does not generate passwords,
-create a new client secret, or rotate Keycloak credentials.
+identity. The full-deploy generator automatically populates missing or empty
+`.env` slots with the upstream public lab defaults, `nico-local-secret` for
+`NICO_DEV_CLIENT_SECRET` and `admin` for `NICO_DEV_ADMIN_PASSWORD`. Nonempty existing
+workspace values take precedence, then nonempty generator environment variables,
+then lab defaults. Regeneration fills old empty slots while retaining unrelated
+settings. The file is written atomically with mode `0600`; pass it to Docker with
+`--env-file`. No credentials are written to generated YAML or input manifests.
+For customized accounts, supply the matching credentials before generation.
+Generation does not verify a running Keycloak, generate new passwords, or rotate
+accounts. The Visualizer itself retains empty credential defaults.
 
 | Setting | Runtime default / input | Behavior |
 | --- | --- | --- |

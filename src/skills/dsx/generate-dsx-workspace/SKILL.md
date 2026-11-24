@@ -101,19 +101,26 @@ Keep `global.block_on_exit: always`, Visualizer enabled and bound to `0.0.0.0`
 inside workflow containers, and publish its YAML port on host `127.0.0.1`.
 Mount the external SSH key read-only; protect credential environment files and
 never put tokens/passwords in input manifests.
-The generated Visualizer development-auth settings have no bundled credentials.
-Set `NICO_DEV_CLIENT_SECRET` explicitly in the protected runner environment;
-full deployment also requires `NICO_DEV_ADMIN_PASSWORD` for development role
-bootstrap.
+The full-deploy generator automatically fills missing/empty protected `.env`
+slots with NICo's public development-lab values: `NICO_DEV_CLIENT_SECRET=nico-local-secret`
+and `NICO_DEV_ADMIN_PASSWORD=admin`. Keep the Visualizer runtime's credential
+defaults empty. Nonempty existing workspace values win, then nonempty generator
+environment values, then lab defaults. Pass `.env` to Docker with `--env-file`.
+For a standard fresh lab, no manual secret edit is needed.
 These are consumer inputs, not Keycloak provisioning/rotation inputs. The selected
 NICo source owns its realm import and REST common chart bootstrap defaults;
-`ConfigureDevelopmentAuth` only grants roles. Obtain the current matching values
-from the selected deployment or configured secret provider before teardown. Do
-not invent replacements, print credentials, or restore a silent static fallback.
+`ConfigureDevelopmentAuth` only grants roles. Before execution, inspect the selected
+NICo revision's realm import, REST Secret defaults and administrator bootstrap to
+confirm they match the generated lab profile. For an existing/customized realm,
+obtain current credentials from that deployment or its secret provider before
+teardown and supply them through the protected environment. Generation does not
+validate a live Keycloak. Do not invent replacements, print private credentials,
+or reintroduce a Visualizer runtime fallback.
 Coordinate the REST Secret and legacy helper/LaunchLayer consumers before an
 account rotation; a full DSX test does not cover a separate LaunchLayer workflow.
-Generated `.env` files contain empty slots only and preserve existing contents. Do not override block-on-exit
-through the environment when YAML defines it.
+Regeneration preserves nonempty credentials and unrelated `.env` settings while
+filling empty/missing slots; files are atomically written with mode `0600`.
+Do not override block-on-exit through the environment when YAML defines it.
 
 MCP defaults to disabled; set `global.visualizer.mcp.enabled: true` only for a
 requested MCP integration and use its documented bounded discovery endpoints.

@@ -61,10 +61,13 @@ success; require terminal task results and direct readiness evidence.
 
 ## Visualizer development authentication
 
-Provide `NICO_DEV_CLIENT_SECRET` in the protected runner environment or generated
-owner-only `.env` file before validation and execution. Full deployment also
-requires `NICO_DEV_ADMIN_PASSWORD` for development role bootstrap. Both must
-match the selected NICo deployment; the generator supplies no credential values.
+The generator fills missing or empty owner-only `.env` slots with NICo's public
+lab credentials: `NICO_DEV_CLIENT_SECRET=nico-local-secret` and
+`NICO_DEV_ADMIN_PASSWORD=admin`. No manual credential edit is needed for the
+unchanged lab account. Existing nonempty `.env` values win over generator
+environment variables, which win over the lab defaults. Customized deployments
+must supply their current matching credentials; generation does not authenticate
+against Keycloak or rotate its account.
 Pass the protected file to Docker with `--env-file` and never commit it or include
 it in an evidence bundle. The token endpoint must use a numeric loopback address;
 redirects are rejected.
