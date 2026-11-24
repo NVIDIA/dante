@@ -70,12 +70,14 @@ import (
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf/types"
 	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site/types"
 	deploy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_local_identity/types"
+	deploy_ncpdk "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_ncpdk/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site/types"
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
+	destroy_ncpdk_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_site/types"
 	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools/types"
 	destroy_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nvke_csc/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
@@ -225,12 +227,14 @@ type TasksConfig struct {
 	DeployDpf                        deploy_dpf.Config                          `yaml:"deploy-dpf"`
 	DeployDsxSite                    deploy_dsx_site.Config                     `yaml:"deploy-dsx-site"`
 	DeployLocalIdentity              deploy_local_identity.Config               `yaml:"deploy-local-identity"`
+	DeployNcpdk                      deploy_ncpdk.Config                        `yaml:"deploy-ncpdk"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
 	DestroyDsxSite                   destroy_dsx_site.Config                    `yaml:"destroy-dsx-site"`
 	DestroyLocalIdentity             destroy_local_identity.Config              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
+	DestroyNcpdkSite                 destroy_ncpdk_site.Config                  `yaml:"destroy-ncpdk-site"`
 	DestroyNcpdkTools                destroy_ncpdk_tools.Config                 `yaml:"destroy-ncpdk-tools"`
 	DestroyNvkeCsc                   destroy_nvke_csc.Config                    `yaml:"destroy-nvke-csc"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
@@ -389,12 +393,14 @@ type WorkflowResults struct {
 	DeployDpf                        *deploy_dpf.Result                          `yaml:"deploy-dpf"`
 	DeployDsxSite                    *deploy_dsx_site.Result                     `yaml:"deploy-dsx-site"`
 	DeployLocalIdentity              *deploy_local_identity.Result               `yaml:"deploy-local-identity"`
+	DeployNcpdk                      *deploy_ncpdk.Result                        `yaml:"deploy-ncpdk"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
 	DestroyDsxSite                   *destroy_dsx_site.Result                    `yaml:"destroy-dsx-site"`
 	DestroyLocalIdentity             *destroy_local_identity.Result              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
+	DestroyNcpdkSite                 *destroy_ncpdk_site.Result                  `yaml:"destroy-ncpdk-site"`
 	DestroyNcpdkTools                *destroy_ncpdk_tools.Result                 `yaml:"destroy-ncpdk-tools"`
 	DestroyNvkeCsc                   *destroy_nvke_csc.Result                    `yaml:"destroy-nvke-csc"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
