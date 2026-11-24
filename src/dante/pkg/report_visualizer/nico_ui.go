@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -67,8 +70,16 @@ func NormalizeNICoUIConfig(conf tasks.VisualizerNICoUIConfig) tasks.VisualizerNI
 }
 
 func validateNICoUIConfig(conf tasks.VisualizerNICoUIConfig) error {
-	if conf.PreparedMachineFile != "" && (conf.DataMode != "live" || conf.DevelopmentAuth.Enabled == nil || !*conf.DevelopmentAuth.Enabled) {
-		return fmt.Errorf("prepared machine requires live mode and development auth")
+	if (conf.PreparedMachineFile != "" || conf.PreparedOSFile != "") && (conf.DataMode != "live" || conf.DevelopmentAuth.Enabled == nil || !*conf.DevelopmentAuth.Enabled) {
+		return fmt.Errorf("prepared file requires live mode and development auth")
+	}
+	for _, path := range []string{conf.PreparedMachineFile, conf.PreparedOSFile} {
+		if path == "" {
+			continue
+		}
+		if _, err := preparedRelativePath(conf.PreparedFilesRoot, path); err != nil {
+			return err
+		}
 	}
 	if conf.DataMode != "live" && conf.DataMode != "mock" {
 		return fmt.Errorf("NICo UI data mode must be live or mock")
@@ -92,7 +103,7 @@ func NICoUIURL(conf tasks.WorkflowConfig) string {
 	return strings.TrimRight(base, "/") + nicoUI.Path
 }
 
-func registerNICoUIHandlers(m *http.ServeMux, conf tasks.VisualizerNICoUIConfig) {
+func registerNICoUIHandlers(m *http.ServeMux, conf tasks.VisualizerNICoUIConfig, host string) {
 	assets, err := fs.Sub(nicoUIAssets, "nico_ui_dist")
 	if err != nil {
 		panic(fmt.Sprintf("resolve embedded NICo UI assets: %v", err))
@@ -101,10 +112,10 @@ func registerNICoUIHandlers(m *http.ServeMux, conf tasks.VisualizerNICoUIConfig)
 	m.Handle(pathWithoutSlash, http.RedirectHandler(conf.Path, http.StatusTemporaryRedirect))
 	m.Handle(conf.Path+"config.js", nicoUIConfigHandler(conf))
 	if conf.PreparedMachineFile != "" && conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled && conf.DataMode == "live" {
-		m.Handle(conf.Path+"prepared-machine.json", nicoUIPreparedMachineHandler(conf.PreparedMachineFile))
+		m.Handle(conf.Path+"prepared-machine.json", nicoUIPreparedMachineHandler(conf.PreparedMachineFile, conf.PreparedFilesRoot, host))
 	}
 	if conf.PreparedOSFile != "" && conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled && conf.DataMode == "live" {
-		m.Handle(conf.Path+"prepared-os.json", nicoUIPreparedMachineHandler(conf.PreparedOSFile))
+		m.Handle(conf.Path+"prepared-os.json", nicoUIPreparedMachineHandler(conf.PreparedOSFile, conf.PreparedFilesRoot, host))
 	}
 	if conf.CLIDownloadDirectory != "" {
 		registerOnboardingCLIDownloads(m, conf)
@@ -124,6 +135,10 @@ func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 	kubernetesStatus := conf.KubernetesStatus != nil && *conf.KubernetesStatus
 	developmentAuth := conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled
 	preparedMachineURL := ""
+	preparedOSURL := ""
+	if conf.PreparedOSFile != "" && developmentAuth && conf.DataMode == "live" {
+		preparedOSURL = conf.Path + "prepared-os.json"
+	}
 	if conf.PreparedMachineFile != "" && developmentAuth && conf.DataMode == "live" {
 		preparedMachineURL = conf.Path + "prepared-machine.json"
 	}
@@ -132,7 +147,7 @@ func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 		"instanceSSHUser":         conf.InstanceSSHUser,
 		"onboardingCLIURL":        conf.Path + "cli/",
 		"onboardingCLIDownloads":  conf.CLIDownloadDirectory != "",
-		"preparedOSURL":           conf.Path + "prepared-os.json",
+		"preparedOSURL":           preparedOSURL,
 		"preparedMachineURL":      preparedMachineURL,
 		"dataMode":                conf.DataMode,
 		"organization":            conf.Organization,
@@ -157,25 +172,74 @@ func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 // Prepared drafts are an opt-in part of the trusted development UI. They may
 // include disposable BMC credentials, so keep them out of static assets/config.js
 // and read the private file only when a create dialog requests it.
-func nicoUIPreparedMachineHandler(path string) http.Handler {
+// preparedRelativePath checks lexical containment; os.Root enforces containment
+// again while opening the file, including symlinks and concurrent path changes.
+func preparedRelativePath(root, path string) (string, error) {
+	if root == "" || !filepath.IsAbs(root) || !filepath.IsAbs(path) {
+		return "", fmt.Errorf("prepared files require an absolute approved root and absolute file paths")
+	}
+	relative, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return "", fmt.Errorf("prepared file must be inside the approved root")
+	}
+	return relative, nil
+}
+
+func preparedRequestAllowed(r *http.Request, host string) bool {
+	// Do not trust forwarded Host/Origin headers: the browser must reach the
+	// configured hostname or loopback. Wildcard listeners never trust arbitrary DNS.
+	u, err := url.Parse("http://" + r.Host)
+	if err != nil || u.Host != r.Host || u.User != nil || u.Path != "" {
+		return false
+	}
+	name := u.Hostname()
+	ip := net.ParseIP(name)
+	configured := host != "" && host != "0.0.0.0" && host != "::" && strings.EqualFold(name, host)
+	if !strings.EqualFold(name, "localhost") && !(ip != nil && ip.IsLoopback()) && !configured {
+		return false
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	return r.Header.Get("Origin") == "" || terminalOrigin(r)
+}
+
+func nicoUIPreparedMachineHandler(path, root, host string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		if !preparedRequestAllowed(r, host) {
 			http.Error(w, "Cross-site request denied", http.StatusForbidden)
 			return
 		}
-		file, err := os.Open(path)
+		relative, err := preparedRelativePath(root, path)
+		if err != nil {
+			http.Error(w, "Prepared machine is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		directory, err := os.OpenRoot(root)
+		if err != nil {
+			http.Error(w, "Prepared machine is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		defer directory.Close()
+		file, err := directory.Open(relative)
 		if err != nil {
 			http.Error(w, "Prepared machine is unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			http.Error(w, "Prepared machine is invalid", http.StatusServiceUnavailable)
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(file, 65537))
 		var object map[string]json.RawMessage
 		if err != nil || len(body) > 65536 || json.Unmarshal(body, &object) != nil || object == nil {

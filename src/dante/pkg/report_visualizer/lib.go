@@ -183,6 +183,9 @@ func NewServer(conf Config) (Server, error) {
 		return Server{}, err
 	}
 	nicoUI := NormalizeNICoUIConfig(conf.NICoUI)
+	if nicoUI.PreparedFilesRoot == "" {
+		nicoUI.PreparedFilesRoot = conf.WorkspaceDir
+	}
 	nicoK8sProxy := NormalizeNICoKubernetesProxyConfig(conf.NICoK8sProxy)
 	nicoRESTProxy := NormalizeNICoRESTProxyConfig(conf.NICoRESTProxy)
 	keycloakProxy := NormalizeKeycloakProxyConfig(conf.KeycloakProxy)
@@ -200,7 +203,7 @@ func NewServer(conf Config) (Server, error) {
 		if nicoUI.KubernetesStatus != nil && *nicoUI.KubernetesStatus && (nicoK8sProxy.Enabled == nil || !*nicoK8sProxy.Enabled) {
 			return Server{}, fmt.Errorf("embedded NICo UI Kubernetes status requires the NICo Kubernetes proxy")
 		}
-		registerNICoUIHandlers(m, nicoUI)
+		registerNICoUIHandlers(m, nicoUI, conf.Host)
 	}
 	if nicoUI.InstanceTerminal.Enabled != nil && *nicoUI.InstanceTerminal.Enabled && (nicoRESTProxy.Enabled == nil || !*nicoRESTProxy.Enabled) {
 		return Server{}, fmt.Errorf("DANTE instance SSH requires the NICo REST proxy")
@@ -251,6 +254,9 @@ func NewServer(conf Config) (Server, error) {
 			DocsContent:  content,
 		}
 		dantai.RegisterHandlers(m, dantaiConfig)
+	} else {
+		m.HandleFunc("/api/mcp", http.NotFound)
+		m.HandleFunc("/api/mcp/", http.NotFound)
 	}
 
 	handler := http.Handler(m)

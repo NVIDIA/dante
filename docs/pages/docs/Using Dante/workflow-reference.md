@@ -598,7 +598,9 @@ global:
       organization: test-org
       nico_api_base_path: "/proxy/nico-rest/"
       # Optional trusted-lab draft, automatically fills Add expected machine:
-      # prepared_machine_file: /absolute/path/to/expected-machine.json
+      # Defaults to the workspace; set an approved root for external drafts:
+      # prepared_files_root: /absolute/path/to/trusted-drafts
+      # prepared_machine_file: /absolute/path/to/trusted-drafts/expected-machine.json
       development_auth:
         enabled: true
         client_id: ncx-service
@@ -646,16 +648,53 @@ docker run --rm -it \
   execute --workspace /workspace --config dante.yaml
 ```
 
+### MCP discovery
+
+MCP is disabled by default. Enable its six read-only discovery, example, template,
+and sanitized configuration tools explicitly when connecting an MCP client:
+
+```yaml
+global:
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+    mcp:
+      enabled: true
+```
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `global.visualizer.mcp.enabled` | `false` | Register `/api/mcp` for read-only MCP discovery. Disabled endpoints return 404. MCP does not execute workflows. |
+
+MCP uses SDK schema validation and a 4 MiB HTTP request limit. Document lookup
+names are limited to 128 UTF-8 bytes, without path separators or control
+characters. Embedded documents must be valid UTF-8 and at most 1 MiB each;
+serialized tool responses are limited to 4 MiB. These bounds preserve valid
+YAML, URLs, and documentation content.
+
+For Docker, bind the Visualizer to `0.0.0.0` inside the container and publish its
+port on host loopback, for example `-p 127.0.0.1:8888:8888`.
+
 ### Prepared Expected Machine draft
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `global.visualizer.nico_ui.prepared_machine_file` | Empty (disabled) | Absolute server-local path to one Expected Machine create-request JSON object, at most 64 KiB. Requires `data_mode: live` and `development_auth.enabled: true`. |
-| `global.visualizer.nico_ui.prepared_os_file` | Empty (disabled) | Absolute server-local path to a prepared Operating System JSON draft, at most 64 KiB. Served only in live development-auth mode when preparing an onboarding CLI command. |
+| `global.visualizer.nico_ui.prepared_files_root` | Workspace directory | Absolute approved directory for both prepared JSON drafts. File paths must stay within it, including symlink resolution. Set an explicit root when trusted drafts live outside the workspace. |
+| `global.visualizer.nico_ui.prepared_machine_file` | Empty (disabled) | Absolute server-local path inside `prepared_files_root` to one Expected Machine create-request JSON object, at most 64 KiB. Requires `data_mode: live` and `development_auth.enabled: true`. |
+| `global.visualizer.nico_ui.prepared_os_file` | Empty (disabled) | Absolute server-local path inside `prepared_files_root` to a prepared Operating System JSON draft, at most 64 KiB. Served only in live development-auth mode when preparing an onboarding CLI command. |
 | `global.visualizer.nico_ui.cli_download_directory` | Empty (disabled) | Directory containing platform-specific nicocli binaries for terminal setup. Serves only the four supported filenames and their SHA-256 manifest; does not execute commands. |
 | `global.visualizer.nico_ui.instance_ssh_user` | `rocky` | Default guest username in the final onboarding connection command. |
 | `global.visualizer.nico_ui.instance_ssh_jump_host` | Empty (direct SSH) | SSH alias on the user's computer for an isolated lab connection helper. |
 | `global.visualizer.nico_ui.instance_ssh_helper` | Empty | Absolute path on that host to a helper accepting `--address` and `--user`. Commands are only prepared for the user's terminal. |
+
+Prepared draft endpoints accept GET only and reject cross-origin/cross-site
+browser requests and untrusted Host headers. They permit loopback names and the
+configured Visualizer hostname; wildcard listeners do not trust arbitrary
+hostnames. Forwarded headers do not grant trust. Both draft types require live
+mode and explicit development authentication. URLs are advertised only when
+the corresponding draft is enabled and configured.
 
 When configured, opening **Add expected machine** automatically fills an editable
 draft. The operator must review and submit it to create a resource. Include

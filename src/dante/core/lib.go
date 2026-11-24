@@ -141,7 +141,7 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			},
 
 			DantAI: report_visualizer.DantAIConfig{
-				Enabled:      true,
+				Enabled:      c.Global.Visualizer.MCP.Enabled != nil && *c.Global.Visualizer.MCP.Enabled,
 				ClientConfig: clientConfigPtr(c.Clients()),
 			},
 		})

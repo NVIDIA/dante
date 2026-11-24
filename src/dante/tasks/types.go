@@ -6,12 +6,13 @@
 package tasks
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	chartcache "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	imagecache "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	managed_vm "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
-	"math/rand"
+	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -216,7 +217,12 @@ type ClientConfig struct {
 	K8s  kubectl.Config
 }
 
+type VisualizerMCPConfig struct {
+	Enabled *bool `yaml:"enabled" default:"false" helptext:"Explicitly enable read-only MCP discovery at /api/mcp; disabled by default"`
+}
+
 type VisualizerConfig struct {
+	MCP             VisualizerMCPConfig           `yaml:"mcp" helptext:"Opt-in read-only MCP discovery endpoint"`
 	ManagedVMs      managed_vm.Config             `yaml:"managed_vms" helptext:"Optional local NICo development VM launcher"`
 	Enabled         *bool                         `yaml:"enabled" default:"true"`
 	Host            string                        `yaml:"host" default:"127.0.0.1"`
@@ -269,6 +275,7 @@ type VisualizerNICoUIConfig struct {
 	KubernetesStatus      *bool                               `yaml:"kubernetes_status" default:"true" helptext:"Enable the separate read-only Kubernetes workload status view"`
 	KubernetesAPIBasePath string                              `yaml:"kubernetes_api_base_path" default:"/proxy/nico-k8s/" helptext:"Same-origin Visualizer route used for read-only Kubernetes status requests"`
 	PreparedMachineFile   string                              `yaml:"prepared_machine_file" helptext:"Optional server-local Expected Machine JSON draft for trusted development-auth environments; loaded only when opening the create dialog"`
+	PreparedFilesRoot     string                              `yaml:"prepared_files_root" helptext:"Approved directory for prepared JSON drafts; defaults to the workspace; symlinks cannot escape this root"`
 	PreparedOSFile        string                              `yaml:"prepared_os_file" helptext:"Optional server-local Operating System JSON draft for onboarding"`
 	CLIDownloadDirectory  string                              `yaml:"cli_download_directory" helptext:"Directory containing nicocli-darwin-arm64, nicocli-darwin-amd64, nicocli-linux-arm64 and nicocli-linux-amd64"`
 	InstanceSSHUser       string                              `yaml:"instance_ssh_user" default:"rocky" helptext:"Default guest username for the final onboarding SSH command"`
@@ -508,16 +515,18 @@ func (c WorkflowConfig) GetStringsToMask() []string {
 	return values
 }
 
-// generateRandomSuffix generates a random 8-character ASCII string
-func generateRandomSuffix() string {
+// generateRandomSuffix returns 16 cryptographically random lowercase ASCII letters/digits.
+func generateRandomSuffix() (string, error) {
 	const charset = "abcdefghijklmnopqrstuvwxyz0123456789"
-	const length = 16
-
-	b := make([]byte, length)
+	b := make([]byte, 16)
 	for i := range b {
-		b[i] = charset[rand.Intn(len(charset))]
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		if err != nil {
+			return "", fmt.Errorf("generate report suffix: %w", err)
+		}
+		b[i] = charset[n.Int64()]
 	}
-	return string(b)
+	return string(b), nil
 }
 
 func validReportSuffix(suffix string) bool {
@@ -555,7 +564,11 @@ func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig,
 		timestampStr := timestamp.Format(ReportDirTimeFormat)
 		suffix := strings.TrimSpace(c.Global.Reporter.Suffix)
 		if suffix == "" {
-			suffix = generateRandomSuffix()
+			var err error
+			suffix, err = generateRandomSuffix()
+			if err != nil {
+				return c, err
+			}
 		} else if !validReportSuffix(suffix) {
 			return c, fmt.Errorf("report suffix must be exactly 16 lowercase ASCII letters or digits")
 		}
