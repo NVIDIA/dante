@@ -77,9 +77,11 @@ import (
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site"
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
+	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
+	install_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/install_ncpdk_tools"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
@@ -291,12 +293,16 @@ var (
 		"destroy-local-identity": destroy_local_identity.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
+		// destroy_ncpdk_tools.InitTask located at tasks/dsx/destroy_ncpdk_tools/lib.go:28:1,
+		"destroy-ncpdk-tools": destroy_ncpdk_tools.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
+		// install_ncpdk_tools.InitTask located at tasks/dsx/install_ncpdk_tools/lib.go:28:1,
+		"install-ncpdk-tools": install_ncpdk_tools.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,

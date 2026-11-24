@@ -420,3 +420,14 @@ func (c Client) RemoveHostContainer(digest string) error {
 func quote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
+
+// CatalogScript returns the artifact catalog's shell functions (catalog_get
+// and its helpers), for other tasks' remote scripts that build or pull an
+// artifact the same way. The script that uses them defines log and fail.
+func CatalogScript() string {
+	content, err := assets.ReadFile("assets/catalog.sh")
+	if err != nil {
+		panic("the embedded assets have no catalog.sh: " + err.Error())
+	}
+	return string(content)
+}
