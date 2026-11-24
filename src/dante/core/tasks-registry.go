@@ -71,12 +71,14 @@ import (
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf"
 	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site"
 	deploy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_local_identity"
+	deploy_ncpdk "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_ncpdk"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site"
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
+	destroy_ncpdk_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_site"
 	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools"
 	destroy_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nvke_csc"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
@@ -284,6 +286,8 @@ var (
 		"deploy-dsx-site": deploy_dsx_site.InitTask,
 		// deploy_local_identity.InitTask located at tasks/dsx/deploy_local_identity/lib.go:31:1,
 		"deploy-local-identity": deploy_local_identity.InitTask,
+		// deploy_ncpdk.InitTask located at tasks/dsx/deploy_ncpdk/lib.go:34:1,
+		"deploy-ncpdk": deploy_ncpdk.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:28:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
@@ -296,6 +300,8 @@ var (
 		"destroy-local-identity": destroy_local_identity.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
+		// destroy_ncpdk_site.InitTask located at tasks/dsx/destroy_ncpdk_site/lib.go:28:1,
+		"destroy-ncpdk-site": destroy_ncpdk_site.InitTask,
 		// destroy_ncpdk_tools.InitTask located at tasks/dsx/destroy_ncpdk_tools/lib.go:28:1,
 		"destroy-ncpdk-tools": destroy_ncpdk_tools.InitTask,
 		// destroy_nvke_csc.InitTask located at tasks/dsx/destroy_nvke_csc/lib.go:28:1,
