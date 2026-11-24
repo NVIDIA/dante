@@ -13,6 +13,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	types "github.com/nvidia/dante/src/dante/pkg/report_generator/types"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -45,7 +46,8 @@ func outputFileMode(conf tasks.WorkflowConfig, r tasks.WorkflowResults) (tasks.W
 
 func outputResultsFile(conf tasks.WorkflowConfig, r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	outFile := filepath.Join(conf.Global.Reporter.File.Directory, "report.json")
-	out, err := json.Marshal(r)
+	secrets.Collect(r)
+	out, err := json.Marshal(secrets.Copy(r))
 	if err != nil {
 		return r, fmt.Errorf("failed to marshal report into json binary data: %w", err)
 	}
@@ -67,15 +69,9 @@ func outputLogFile(conf tasks.WorkflowConfig, r tasks.WorkflowResults) (tasks.Wo
 }
 
 func outputFile(path string, content []byte) error {
-	err := utils.MkdirAllWorldReadable(filepath.Dir(path))
+	sanitized, err := secrets.JSON(content)
 	if err != nil {
-		return fmt.Errorf("failed to create directory: %w", err)
+		return fmt.Errorf("failed to sanitize report: %w", err)
 	}
-
-	err = utils.WriteFileWorldReadable(path, content)
-	if err != nil {
-		return fmt.Errorf("failed to write file: %w", err)
-	}
-
-	return nil
+	return utils.WritePrivateFile(path, sanitized)
 }

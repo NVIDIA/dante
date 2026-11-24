@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
+	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
@@ -312,21 +314,21 @@ func (s *workflowCursorState) writeCheckpoint(nextTaskIndex int, results tasks.W
 		GlobalAttributes: stats.SnapshotGlobalAttributes(),
 		CreatedAt:        nowCursorTime(),
 	}
+	secrets.Collect(results)
 	raw, err := json.MarshalIndent(checkpoint, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal workflow checkpoint %d: %w", nextTaskIndex, err)
 	}
-	directory := filepath.Join(s.cursor.ReportDir, workflowCheckpointsDirectory)
-	if err := os.MkdirAll(directory, 0755); err != nil {
-		return fmt.Errorf("failed to create workflow checkpoints directory: %w", err)
+	raw, err = transformCheckpoint(raw, s.cursor.ReportDir, false, secrets.JSONSecretPaths(checkpoint))
+	if err != nil {
+		return fmt.Errorf("failed to protect checkpoint credentials: %w", err)
+	}
+	if err := utils.PrivateDir(s.cursor.ReportDir); err != nil {
+		return err
 	}
 	path := workflowCheckpointPath(s.cursor.ReportDir, nextTaskIndex)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0644); err != nil {
-		return fmt.Errorf("failed to write workflow checkpoint temp file: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("failed to replace workflow checkpoint file: %w", err)
+	if err := utils.WritePrivateFile(path, append(raw, '\n')); err != nil {
+		return fmt.Errorf("failed to write private checkpoint: %w", err)
 	}
 	return nil
 }
@@ -340,10 +342,15 @@ func readWorkflowCheckpoint(reportDir string, nextTaskIndex int) (workflowCheckp
 		}
 		return workflowCheckpoint{}, fmt.Errorf("failed to read resume checkpoint %s: %w", path, err)
 	}
+	raw, err = transformCheckpoint(raw, reportDir, true)
+	if err != nil {
+		return workflowCheckpoint{}, fmt.Errorf("failed to parse resume checkpoint %s: %w", path, err)
+	}
 	var checkpoint workflowCheckpoint
 	if err := json.Unmarshal(raw, &checkpoint); err != nil {
 		return workflowCheckpoint{}, fmt.Errorf("failed to parse resume checkpoint %s: %w", path, err)
 	}
+	secrets.Collect(checkpoint.Results)
 	return checkpoint, nil
 }
 
@@ -448,15 +455,12 @@ func (s *workflowCursorState) write() error {
 	if err != nil {
 		return fmt.Errorf("failed to marshal workflow cursor: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
-		return fmt.Errorf("failed to create workflow cursor directory: %w", err)
+	raw, err = secrets.JSON(raw)
+	if err != nil {
+		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0644); err != nil {
-		return fmt.Errorf("failed to write workflow cursor temp file: %w", err)
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("failed to replace workflow cursor file: %w", err)
+	if err := utils.WritePrivateFile(s.path, append(raw, '\n')); err != nil {
+		return fmt.Errorf("failed to write private workflow cursor: %w", err)
 	}
 	return nil
 }

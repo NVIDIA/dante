@@ -6,22 +6,25 @@ package dantai
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"reflect"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/secrets"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
 func validateEmbeddedDocumentName(name string) error {
-	if name == "" || !fs.ValidPath(name) || strings.ContainsAny(name, `/\`) {
+	if name == "" || len(name) > 128 || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || !fs.ValidPath(name) || strings.ContainsAny(name, `/\`) {
 		return fmt.Errorf("invalid embedded document name %q", name)
 	}
 	return nil
@@ -39,6 +42,8 @@ func CreateMCPServer(req MCPHandlersRequest) *mcp.Server {
 		nil,
 	)
 
+	// Bound discovery responses before the SDK serializes them for downstream agents.
+	server.AddReceivingMiddleware(discoveryLimits)
 	// Register MCP tools (callable by AI agents)
 	registerMCPTools(server, req)
 
@@ -56,6 +61,9 @@ func registerMCPTools(server *mcp.Server, req MCPHandlersRequest) {
 			Description: "List all available DANTE tasks with their names and descriptions. Use get_task_definition to get full configuration schemas.",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input ListTasksInput) (*mcp.CallToolResult, ListTasksOutput, error) {
+			if len(input.NameFilter) > 128 || len(input.Tag) > 128 || !utf8.ValidString(input.NameFilter+input.Tag) || strings.IndexFunc(input.NameFilter+input.Tag, unicode.IsControl) >= 0 {
+				return nil, ListTasksOutput{}, fmt.Errorf("task filters must be valid UTF-8, contain no control characters and be at most 128 bytes each")
+			}
 			taskList := listTasks()
 			return nil, ListTasksOutput{Tasks: taskList, Count: len(taskList)}, nil
 		},
@@ -152,6 +160,37 @@ func registerMCPTools(server *mcp.Server, req MCPHandlersRequest) {
 			}, nil
 		},
 	)
+}
+
+const maxDiscoveryResponseBytes = 4 << 20
+const maxDiscoveryDocumentBytes = 1 << 20
+
+func discoveryLimits(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		result, err := next(ctx, method, req)
+		if err != nil || method != "tools/call" {
+			return result, err
+		}
+		body, err := json.Marshal(result)
+		if err != nil {
+			return nil, fmt.Errorf("cannot encode discovery response")
+		}
+		if len(body) > maxDiscoveryResponseBytes {
+			return nil, fmt.Errorf("discovery response exceeds %d bytes", maxDiscoveryResponseBytes)
+		}
+		return result, nil
+	}
+}
+
+func readDiscoveryDocument(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxDiscoveryDocumentBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxDiscoveryDocumentBytes || !utf8.Valid(body) {
+		return nil, fmt.Errorf("discovery document must be valid UTF-8 and at most %d bytes", maxDiscoveryDocumentBytes)
+	}
+	return body, nil
 }
 
 // RegisterMCPHandlers registers MCP protocol handlers on the HTTP mux
@@ -297,15 +336,18 @@ func getTaskDefinition(name string, docsContent embed.FS, includeDocs bool) (*Ta
 
 	// Load documentation HTML from embedded filesystem
 	// Path format: build/docs/Tasks/{taskname}/index.html
+	if !includeDocs {
+		return &metadata, nil
+	}
 	docsPath := fmt.Sprintf("build/docs/Tasks/%s/index.html", name)
 	docsFile, err := docsContent.Open(docsPath)
 	if err == nil {
 		defer docsFile.Close()
-		docsBytes, readErr := io.ReadAll(docsFile)
+		docsBytes, readErr := readDiscoveryDocument(docsFile)
 		if readErr == nil {
 			metadata.DocsHTML = string(docsBytes)
 		} else {
-			log.Warn(fmt.Sprintf("Failed to read docs HTML for task %s: %v", name, readErr))
+			return nil, fmt.Errorf("cannot read task documentation: %w", readErr)
 		}
 	} else {
 		log.Warn(fmt.Sprintf("No documentation HTML found for task %s at %s", name, docsPath))
@@ -432,7 +474,7 @@ func getExample(name string, docsContent embed.FS) (*ExampleDetail, error) {
 	}
 	defer docsFile.Close()
 
-	docsBytes, err := io.ReadAll(docsFile)
+	docsBytes, err := readDiscoveryDocument(docsFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read example docs: %w", err)
 	}
@@ -485,43 +527,8 @@ func sanitizeClientConfig(config *tasks.ClientConfig) (string, error) {
 
 // sanitizeValue recursively sanitizes a reflect.Value by replacing secret fields
 func sanitizeValue(v reflect.Value) reflect.Value {
-	// Handle pointer types
-	if v.Kind() == reflect.Ptr {
-		if v.IsNil() {
-			return v
-		}
-		elem := sanitizeValue(v.Elem())
-		ptr := reflect.New(elem.Type())
-		ptr.Elem().Set(elem)
-		return ptr
+	if !v.IsValid() {
+		return v
 	}
-
-	// Handle struct types
-	if v.Kind() == reflect.Struct {
-		// Create a new struct of the same type
-		newStruct := reflect.New(v.Type()).Elem()
-
-		// Copy and sanitize each field
-		for i := 0; i < v.NumField(); i++ {
-			field := v.Field(i)
-			fieldType := v.Type().Field(i)
-
-			// Check if field has secret:"true" tag
-			if secretTag := fieldType.Tag.Get("secret"); secretTag == "true" {
-				// Replace with asterisks if not empty
-				if field.Kind() == reflect.String && field.String() != "" {
-					newStruct.Field(i).SetString("****************")
-				} else {
-					newStruct.Field(i).Set(field)
-				}
-			} else {
-				// Recursively sanitize nested structs
-				newStruct.Field(i).Set(sanitizeValue(field))
-			}
-		}
-		return newStruct
-	}
-
-	// For all other types, return as-is
-	return v
+	return reflect.ValueOf(secrets.Copy(v.Interface()))
 }

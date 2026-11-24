@@ -21,7 +21,7 @@
 # earlier tasks, so the ordering is the thing under test and a change to it has
 # to arrive as a diff. See ci/dsx-nico-workspace/README.md.
 #
-# Before the first run, three things have to be true, and none of them can be
+# Before the first run, these prerequisites must be satisfied; they cannot be
 # checked from here:
 #
 #   1. The runner must reach the Spark over SSH. DANTE runs on the runner and
@@ -35,6 +35,8 @@
 #      templates leave ssh.user and ssh.password empty in YAML and take them
 #      from the environment; without SSH_USER, DANTE falls back to the ssh.user
 #      default "horde". ci/run-dsx-nico.sh refuses to start if either is empty.
+#      Standard runs also require NICO_DEV_CLIENT_SECRET and
+#      NICO_DEV_ADMIN_PASSWORD matching the selected NICo development realm.
 #   3. The Spark must be dedicated to one Dante-owned MicroK8s cluster, have
 #      >=150 GB free, and reach GitHub, Docker Hub, and nvcr.io outbound.
 #
@@ -166,6 +168,9 @@ jobs:
       # Consumed through DANTE's env aliases for ssh.user and ssh.password.
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      # Explicit development-auth credentials for standard runs.
+      NICO_DEV_CLIENT_SECRET: ${{ secrets.NICO_DEV_CLIENT_SECRET }}
+      NICO_DEV_ADMIN_PASSWORD: ${{ secrets.NICO_DEV_ADMIN_PASSWORD }}
       # All optional. The sudo passwords default to ssh.password inside DANTE,
       # and the rest have their own documented fallbacks, so an unconfigured
       # secret expands to an empty string and changes nothing.
@@ -249,6 +254,10 @@ jobs:
           fi
 
           if [[ "${DSX_EXEC_MODE}" == "standard" ]]; then
+            if [[ -z "${NICO_DEV_CLIENT_SECRET}" || -z "${NICO_DEV_ADMIN_PASSWORD}" ]]; then
+              echo "::error::NICO_DEV_CLIENT_SECRET and NICO_DEV_ADMIN_PASSWORD repository secrets are required for standard runs." >&2
+              exit 1
+            fi
             printf '\nThis run mutates %s for real.\n' "${DSX_TARGET_HOST}"
           fi
 

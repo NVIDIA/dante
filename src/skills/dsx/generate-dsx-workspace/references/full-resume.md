@@ -42,9 +42,15 @@ instruction to launch a workflow.
    workflow with a hand-built list of remaining tasks.
 4. If a previous runner only serves a terminal report, archive its logs before
    stopping it to release the Visualizer port. Preserve other target workflows.
-5. Execute the existing workspace/config with the resume flags below. Retain
+5. Preserve the private sibling `reports/.dante-private/` recovery store when
+   retaining or moving reports. Sensitive checkpoint values are opaque references;
+   a report bundle without its original private store is not a complete recovery
+   workspace. Retain the engine's recorded absolute report paths as well; the
+   private store alone does not make a relocated workspace resumable. Keep the
+   store owner-only and out of shared evidence bundles.
+6. Execute the existing workspace/config with the resume flags below. Retain
    YAML runtime defaults, external key mounts and loopback Visualizer publication.
-6. Monitor through terminal state and verify the requested lifecycle evidence.
+7. Monitor through terminal state and verify the requested lifecycle evidence.
    If the task fails again, preserve its new error and investigate before a
    bounded retry. A repeat enrollment failure must not trigger automatic replay.
 

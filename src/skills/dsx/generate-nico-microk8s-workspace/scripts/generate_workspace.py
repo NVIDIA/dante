@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 
 WORKFLOW_FILES = (
@@ -58,6 +60,53 @@ NICO_SOURCE_VM_IMAGE_KEYS = (
     "nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-forge-dpu-agent",
     "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib",
 )
+
+
+# Public bootstrap credentials from NICo's development realm/chart. These do
+# not provision or rotate Keycloak. Custom deployments must override them.
+LAB_CREDENTIALS = {
+    "NICO_DEV_CLIENT_SECRET": "nico-local-secret",
+    "NICO_DEV_ADMIN_PASSWORD": "admin",
+}
+
+
+def write_workspace_env(output: Path) -> None:
+    """Fill missing/empty slots, preserving nonempty values and unrelated lines.
+
+    Precedence is existing workspace, process environment, development lab
+    defaults. Docker env files are literal data, never shell-evaluated.
+    """
+    destination = output / ".env"
+    if destination.is_symlink():
+        raise ValueError("refusing to update a symlinked workspace .env")
+    original = destination.read_text() if destination.exists() else "SSH_USER=\nSSH_PASSWORD=\n"
+    lines = original.splitlines(keepends=True)
+    for name, default in LAB_CREDENTIALS.items():
+        matches = [i for i, line in enumerate(lines) if line.startswith(name + "=")]
+        if len(matches) > 1:
+            raise ValueError("duplicate credential setting in workspace .env: " + name)
+        if matches and lines[matches[0]].split("=", 1)[1].strip():
+            continue
+        value = os.environ.get(name) or default
+        if any(character in value for character in "\r\n\0"):
+            raise ValueError("credential must be a single-line Docker env value: " + name)
+        replacement = name + "=" + value + "\n"
+        if matches:
+            lines[matches[0]] = replacement
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines.append(replacement)
+    # Create with private permissions from the first byte, then replace
+    # atomically. Never expose a briefly world-readable credential file.
+    with tempfile.NamedTemporaryFile(mode="w", dir=output, prefix=".env-", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write("".join(lines))
+            stream.flush()
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 # --- Path-addressed editing of the canonical templates -----------------------
@@ -541,10 +590,7 @@ def generate_workspace(*, repo_root: Path, output: Path, workspace_name: str,
     (output/"reports").mkdir(exist_ok=True)
     for name,text in rendered.items(): (output/name).write_text(text)
     (output/"README.md").write_text(readme)
-    env = output/".env"
-    if not env.exists():
-        env.write_text("SSH_USER=\nSSH_PASSWORD=\n")
-        env.chmod(0o600)
+    write_workspace_env(output)
 
 
 def workspace_plugins(names=None):

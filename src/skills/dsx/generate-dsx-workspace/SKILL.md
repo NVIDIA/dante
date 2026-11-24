@@ -7,7 +7,9 @@ description: Generate and operate host-neutral DSX full deploy, full or warm des
 
 Use this skill for full DSX lifecycle requests. The component scope is NICo,
 RMS, StratumSIM, DPF and the modeled vmctl stack. Use the canonical generator
-and profiles; do not reconstruct task graphs or manually patch generated YAML.
+and profiles; do not reconstruct task graphs or manually patch generated task
+wiring. User-requested Visualizer runtime options may be set in workspace YAML
+while preserving the generated task graph.
 
 ## NICo source revision
 
@@ -98,8 +100,36 @@ matching DANTE runner; generating YAML does not update an older binary.
 Keep `global.block_on_exit: always`, Visualizer enabled and bound to `0.0.0.0`
 inside workflow containers, and publish its YAML port on host `127.0.0.1`.
 Mount the external SSH key read-only; protect credential environment files and
-never put tokens/passwords in input manifests. Do not override block-on-exit
-through the environment when YAML defines it.
+never put tokens/passwords in input manifests.
+The full-deploy generator automatically fills missing/empty protected `.env`
+slots with NICo's public development-lab values: `NICO_DEV_CLIENT_SECRET=nico-local-secret`
+and `NICO_DEV_ADMIN_PASSWORD=admin`. Keep the Visualizer runtime's credential
+defaults empty. Nonempty existing workspace values win, then nonempty generator
+environment values, then lab defaults. Pass `.env` to Docker with `--env-file`.
+For a standard fresh lab, no manual secret edit is needed.
+These are consumer inputs, not Keycloak provisioning/rotation inputs. The selected
+NICo source owns its realm import and REST common chart bootstrap defaults;
+`ConfigureDevelopmentAuth` only grants roles. Before execution, inspect the selected
+NICo revision's realm import, REST Secret defaults and administrator bootstrap to
+confirm they match the generated lab profile. For an existing/customized realm,
+obtain current credentials from that deployment or its secret provider before
+teardown and supply them through the protected environment. Generation does not
+validate a live Keycloak. Do not invent replacements, print private credentials,
+or reintroduce a Visualizer runtime fallback.
+Coordinate the REST Secret and legacy helper/LaunchLayer consumers before an
+account rotation; a full DSX test does not cover a separate LaunchLayer workflow.
+Regeneration preserves nonempty credentials and unrelated `.env` settings while
+filling empty/missing slots; files are atomically written with mode `0600`.
+Do not override block-on-exit through the environment when YAML defines it.
+
+MCP defaults to disabled; set `global.visualizer.mcp.enabled: true` only for a
+requested MCP integration and use its documented bounded discovery endpoints.
+Prepared JSON drafts default to the workspace root. Set an approved absolute
+`global.visualizer.nico_ui.prepared_files_root` for external drafts; do not weaken
+Host/origin or symlink containment checks to make an external path work. Follow
+the [credential and endpoint contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md#development-credentials-and-optional-endpoints).
+For checkpoint resume, retain `reports/.dante-private/` with the matching reports;
+exclude that recovery store from shared evidence bundles.
 
 Validate a separate copy with `global.exec_mode: dry-run`, the same Visualizer
 and block settings, and an absolute `tofu.iac_directory` for the selected

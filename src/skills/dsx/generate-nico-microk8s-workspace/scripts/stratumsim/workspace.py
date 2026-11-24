@@ -168,5 +168,5 @@ def generate_stratumsim_workspace(args):
         (output / name).write_text(text)
     env = output / ".env"
     if not env.exists():
-        env.write_text("SSH_USER=\nSSH_PASSWORD=\n")
+        env.write_text("SSH_USER=\nSSH_PASSWORD=\nNICO_DEV_CLIENT_SECRET=\nNICO_DEV_ADMIN_PASSWORD=\n")
         env.chmod(0o600)
