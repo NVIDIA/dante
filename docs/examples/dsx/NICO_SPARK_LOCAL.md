@@ -67,6 +67,9 @@ it does not mean rebuild from a moving branch on every run.
 Set `SSH_USER=devtech2` and leave `SSH_PASSWORD` empty in the generated protected
 `.env` for this key-only example. Use the resolved absolute key path from YAML
 in the mount below if the supplied path was a symlink. Keep secrets out of YAML.
+Also populate `NICO_DEV_CLIENT_SECRET` and `NICO_DEV_ADMIN_PASSWORD` when the
+selected profile enables development authentication. They must match the current
+Keycloak account; setting them does not rotate it.
 
 ```bash
 docker run --rm -it --name dante-local-run-nico-spark-local \

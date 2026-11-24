@@ -68,3 +68,15 @@ match the selected NICo deployment; the generator supplies no credential values.
 Pass the protected file to Docker with `--env-file` and never commit it or include
 it in an evidence bundle. The token endpoint must use a numeric loopback address;
 redirects are rejected.
+
+
+The values configure DANTE's Keycloak consumers; they do not provision or rotate
+Keycloak credentials. The pinned upstream realm import and REST common chart
+still carry the legacy lab default. Use the current deployment's matching values,
+including for an existing realm, and coordinate other consumers before rotation.
+MCP discovery remains disabled unless `global.visualizer.mcp.enabled: true` is
+set. Optional prepared drafts are confined to the workspace unless an approved
+`global.visualizer.nico_ui.prepared_files_root` is configured. Keep the generated
+task graph intact when changing runtime options. See
+[configuration.md](configuration.md#development-credentials-and-optional-endpoints)
+for the credential and endpoint contract.

@@ -229,6 +229,17 @@ Use `--git-sha` with a complete 40-character commit to avoid resolving a branch
 or tag during generation. A full commit passed as `--revision` also avoids
 remote resolution. Use the matching revision and image tag for a deployment.
 The generated `.env` is mode `0600`; set `SSH_USER` to the remote login name.
+When development authentication is enabled, also populate `NICO_DEV_CLIENT_SECRET`
+and `NICO_DEV_ADMIN_PASSWORD` with the selected Keycloak deployment's matching
+credentials. New files contain empty slots; existing files are preserved. Docker
+receives them through `--env-file`. These inputs do not create or rotate the
+Keycloak account; removing the Visualizer fallback requires supplying its current
+credentials explicitly.
+
+MCP is disabled by default; set `global.visualizer.mcp.enabled: true` only when
+needed. Prepared JSON drafts must stay beneath the workspace or an explicitly
+configured absolute `global.visualizer.nico_ui.prepared_files_root`, including
+symlink resolution. Set these runtime options without changing the task graph.
 For key authentication, pass `--ssh-key-path` and leave `SSH_PASSWORD` empty.
 The key stays on the workstation and is mounted read-only into DANTE.
 

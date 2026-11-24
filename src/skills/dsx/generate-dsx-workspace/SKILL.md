@@ -7,7 +7,9 @@ description: Generate and operate host-neutral DSX full deploy, full or warm des
 
 Use this skill for full DSX lifecycle requests. The component scope is NICo,
 RMS, StratumSIM, DPF and the modeled vmctl stack. Use the canonical generator
-and profiles; do not reconstruct task graphs or manually patch generated YAML.
+and profiles; do not reconstruct task graphs or manually patch generated task
+wiring. User-requested Visualizer runtime options may be set in workspace YAML
+while preserving the generated task graph.
 
 ## NICo source revision
 
@@ -103,9 +105,24 @@ The generated Visualizer development-auth settings have no bundled credentials.
 Set `NICO_DEV_CLIENT_SECRET` explicitly in the protected runner environment;
 full deployment also requires `NICO_DEV_ADMIN_PASSWORD` for development role
 bootstrap.
-Use the matching credentials configured in the selected NICo deployment.
+These are consumer inputs, not Keycloak provisioning/rotation inputs. The selected
+NICo source owns its realm import and REST common chart bootstrap defaults;
+`ConfigureDevelopmentAuth` only grants roles. Obtain the current matching values
+from the selected deployment or configured secret provider before teardown. Do
+not invent replacements, print credentials, or restore a silent static fallback.
+Coordinate the REST Secret and legacy helper/LaunchLayer consumers before an
+account rotation; a full DSX test does not cover a separate LaunchLayer workflow.
 Generated `.env` files contain empty slots only and preserve existing contents. Do not override block-on-exit
 through the environment when YAML defines it.
+
+MCP defaults to disabled; set `global.visualizer.mcp.enabled: true` only for a
+requested MCP integration and use its documented bounded discovery endpoints.
+Prepared JSON drafts default to the workspace root. Set an approved absolute
+`global.visualizer.nico_ui.prepared_files_root` for external drafts; do not weaken
+Host/origin or symlink containment checks to make an external path work. Follow
+the [credential and endpoint contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md#development-credentials-and-optional-endpoints).
+For checkpoint resume, retain `reports/.dante-private/` with the matching reports;
+exclude that recovery store from shared evidence bundles.
 
 Validate a separate copy with `global.exec_mode: dry-run`, the same Visualizer
 and block settings, and an absolute `tofu.iac_directory` for the selected

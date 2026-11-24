@@ -101,6 +101,18 @@ The default emits exactly these VM workflow YAMLs and a README:
 `--full-stack` selects the existing combined DSX application template instead.
 Use `--force` only to refresh the selected workspace files. Preserve its `.env`
 and unrelated files. Store credentials in the protected `.env`, outside YAML.
+For development-auth profiles, populate `NICO_DEV_CLIENT_SECRET` and
+`NICO_DEV_ADMIN_PASSWORD` with the selected Keycloak account's current matching
+values. The generator leaves new slots empty; these inputs consume existing
+credentials and do not rotate Keycloak. Preserve explicit operator choices and
+coordinate legacy helper/LaunchLayer consumers before rotation. See the
+[credential and endpoint contract](../../../../docs/examples/dsx/full-deploy-inputs/configuration.md#development-credentials-and-optional-endpoints).
+
+MCP defaults to disabled; enable `global.visualizer.mcp.enabled` only when
+requested. Prepared JSON files must be within the workspace or an explicit
+approved `global.visualizer.nico_ui.prepared_files_root`. Preserve the generated
+task graph when configuring these runtime settings. Retain the private sibling
+`reports/.dante-private/` store for resume; keep it out of shared report bundles.
 
 ## Runtime and validation
 

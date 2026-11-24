@@ -571,6 +571,7 @@ Dante can be run in a container locally without relying on the host network if y
 
 ```yaml
 global:
+  block_on_exit: always
   visualizer:
     enabled: true
     port: 8888
@@ -641,8 +642,8 @@ the workspace containing `dante.yaml`:
 WORKSPACE="$PWD"
 
 docker run --rm -it \
-  -p 8888:8888 \
-  -p 8080:8080 \
+  -p 127.0.0.1:8888:8888 \
+  -p 127.0.0.1:8080:8080 \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace --config dante.yaml
@@ -895,8 +896,8 @@ dante execute --workspace "$HOME/nemoclaw_workspace_spark1" --config dante-ollam
 
 ### Explicit NICo development credentials
 
-DANTE does not supply a default development client secret or administrator
-password. Set `global.visualizer.nico_ui.development_auth.client_secret` and,
+The Visualizer does not supply a default development client secret or
+administrator password. Set `global.visualizer.nico_ui.development_auth.client_secret` and,
 when bootstrapping development roles, `admin_password` explicitly in a private
 workspace or through `NICO_DEV_CLIENT_SECRET` and `NICO_DEV_ADMIN_PASSWORD`.
 Example profiles and generated `.env` files contain empty credential slots.
@@ -907,6 +908,35 @@ Visualizer's development authentication.
 | --- | --- | --- | --- |
 | `global.visualizer.nico_ui.development_auth.client_secret` | `NICO_DEV_CLIENT_SECRET` | Empty | Service-account credential required when development authentication is enabled. |
 | `global.visualizer.nico_ui.development_auth.admin_password` | `NICO_DEV_ADMIN_PASSWORD` | Empty | Administrator credential required for development role bootstrap and administrator-backed actions. |
+
+These settings are **consumer credentials**, not Keycloak provisioning inputs.
+`deploy-nico-rest` runs the selected NICo checkout's
+`helm-prereqs/keycloak/setup.sh`, whose `realm-configmap.yaml` seeds the realm on
+initial import. In the validated NICo revision
+`d7f1b5b675cbad7c7630389ea555d3e214b1ee1e`, the `ncx-service` realm client and
+`helm/rest/nico-rest/charts/nico-rest-common/values.yaml` still declare the legacy
+lab secret `nico-local-secret`. Existing Keycloak state is authoritative after
+initialization. DANTE's `ConfigureDevelopmentAuth` grants organization roles to
+the existing service account; it does not set or rotate its secret or the
+administrator password.
+
+Removing the Visualizer's fallback does not remove that upstream account or
+change its secret. Supply the account's actual current value explicitly. An
+empty value prevents development-auth startup; a nonmatching value causes token
+requests to fail. Setting an arbitrary new value in `NICO_DEV_CLIENT_SECRET`
+does not rotate Keycloak. Obtain credentials from the selected deployment or
+its configured secret provider and pass them in the protected runner environment.
+For generated Docker workspaces, populate the owner-only `.env` and use the
+generated `--env-file` command. New files have empty slots; generation preserves
+an existing `.env`.
+
+Legacy imported NICo VM token/host-OS helpers and LaunchLayer credential seeding
+still contain the upstream lab literal. This change does not remove all static
+credentials throughout NICo or DANTE. Before rotating that lab account, reconcile
+Keycloak, the REST common Secret, the Visualizer/validation clients, and any
+LaunchLayer or imported helper consumers in the selected workflow. The full DSX
+profile covers NICo, DPF, RMS, StratumSIM and modeled VMs; its successful test does
+not establish compatibility for a separately deployed LaunchLayer after rotation.
 
 Development token requests require a numeric loopback Keycloak target and do
 not follow redirects. An SSH-forwarded loopback endpoint may still terminate
