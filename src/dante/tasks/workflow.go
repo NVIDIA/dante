@@ -76,9 +76,11 @@ import (
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site/types"
 	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
+	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
+	install_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/install_ncpdk_tools/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
@@ -226,9 +228,11 @@ type TasksConfig struct {
 	DestroyDsxSite                   destroy_dsx_site.Config                    `yaml:"destroy-dsx-site"`
 	DestroyLocalIdentity             destroy_local_identity.Config              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
+	DestroyNcpdkTools                destroy_ncpdk_tools.Config                 `yaml:"destroy-ncpdk-tools"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
+	InstallNcpdkTools                install_ncpdk_tools.Config                 `yaml:"install-ncpdk-tools"`
 	PopulateMockAifactoryData        populate_mock_aifactory_data.Config        `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
@@ -385,9 +389,11 @@ type WorkflowResults struct {
 	DestroyDsxSite                   *destroy_dsx_site.Result                    `yaml:"destroy-dsx-site"`
 	DestroyLocalIdentity             *destroy_local_identity.Result              `yaml:"destroy-local-identity"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
+	DestroyNcpdkTools                *destroy_ncpdk_tools.Result                 `yaml:"destroy-ncpdk-tools"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
+	InstallNcpdkTools                *install_ncpdk_tools.Result                 `yaml:"install-ncpdk-tools"`
 	PopulateMockAifactoryData        *populate_mock_aifactory_data.Result        `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
