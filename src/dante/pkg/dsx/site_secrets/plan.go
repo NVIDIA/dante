@@ -60,7 +60,9 @@ type appSource struct {
 	Chart   string `yaml:"chart"`
 	Path    string `yaml:"path"`
 	Ref     string `yaml:"ref"`
-	Helm    *struct {
+	// TargetRevision is a remote chart's version.
+	TargetRevision string `yaml:"targetRevision"`
+	Helm           *struct {
 		ReleaseName  string         `yaml:"releaseName"`
 		ValueFiles   []string       `yaml:"valueFiles"`
 		Values       string         `yaml:"values"`
@@ -99,6 +101,8 @@ type sitePlan struct {
 type planner struct {
 	host host
 	helm helmRunner
+	// onChart, when set, receives each chart that an Application fetches at sync time.
+	onChart func(app application, source appSource)
 	// repoDir is the site repository; clusterDir is its rendered folder for one cluster.
 	repoDir    string
 	clusterDir string
@@ -196,6 +200,9 @@ func (p planner) walkSource(ctx context.Context, app application, all []appSourc
 	}
 	if source.Chart != "" {
 		skip(source.RepoURL+" chart "+source.Chart, reasonRemoteChart)
+		if p.onChart != nil {
+			p.onChart(app, source)
+		}
 		return
 	}
 	if source.Path == "" {
