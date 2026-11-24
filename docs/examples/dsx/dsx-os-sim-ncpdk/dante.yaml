@@ -1,0 +1,422 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# DSX OS common services through NCPDK on an NVKE common-services cluster (CSC), on one arm64 host over SSH:
+# the DSX OS simulator site, an NVKE CSC on its csc-host, a lab secret store and identity provider, and NCPDK's
+# OSS common-services bring-up, with matching teardown. Replace every REPLACE_WITH_* value, the registries and the
+# digests. Secrets come from the environment (see README.md), never from this file.
+global:
+  environment: noop
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+ssh:
+  ip_address: REPLACE_WITH_DSX_SITE_HOST
+  user: REPLACE_WITH_REMOTE_USER
+  ssh_key_path: /absolute/local/path/to/ssh-key
+
+tasks:
+  # --- The simulated site (see ../dsx-os-sim). csc-host boots the NVKE node image.
+  validate-dsx-site: &dsx-site
+    work_dir: /var/lib/dsx-site
+    operator: ubuntu
+    registry: registry.example.com/REPLACE_WITH_TEAM/dsx-site
+    artifact_publish: false
+    host_container:
+      enabled: true
+    csc_host_image: nvke
+    # The InfraSim source, for a registry that does not have the InfraSim image (token: DSX_SITE_STRATUM_GIT_TOKEN).
+    # stratum_repository: https://git.example.com/REPLACE_WITH_GROUP/stratum.git
+  validate-dsx-site-host:
+    <<: *dsx-site
+    fix: true
+  deploy-dsx-site:
+    <<: *dsx-site
+    stages: []
+  destroy-dsx-site:
+    <<: *dsx-site
+    purge: false
+    remove_container: false
+
+  # --- The NVKE CSC on csc-host. Clients and bootstrap images come from deploy-dsx-site's outputs/nvke.
+  provision-nvke-csc: &csc
+    host_container: dsx-site-host
+    operator: ubuntu
+    guest: csc-host
+    cluster_name: dsx-sim-csc
+    node_ip: 10.44.0.13
+    k8s_version: 1.36.3
+    cni_name: ovn-kubernetes
+    cni_version: 2.4.2
+    trust_domain: dsx-sim-csc.nvke.local
+    pod_cidr: 10.244.0.0/16
+    service_cidr: 10.96.0.0/16
+    max_pods: 220
+    data_volume: true
+    artifacts_dir: /var/lib/dsx-site/dsx-site/outputs/nvke
+    tools:
+      - {name: kind, url: "https://github.com/kubernetes-sigs/kind/releases/download/v0.32.0/kind-linux-arm64", sha256: b92cd615e97585de8ddade28ed5cd7feb4248d717c233eea5b03c37298900f5d}
+      - {name: clusterctl, url: "https://github.com/kubernetes-sigs/cluster-api/releases/download/v1.13.6/clusterctl-linux-arm64", sha256: c3fe61fd44fa63d2efcee2a93432619527909b210a84cda7ee86eea1425de8c2}
+      - {name: helm, archive: tar, member: linux-arm64/helm, url: "https://get.helm.sh/helm-v4.2.4-linux-arm64.tar.gz", sha256: 564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1}
+      - {name: nerdctl-full, archive: nerdctl-full, url: "https://github.com/containerd/nerdctl/releases/download/v2.3.5/nerdctl-full-2.3.5-linux-arm64.tar.gz", sha256: 6e4b687f1d138e750a3c8372abc0f81d3d7490b6359c48c0562fc7dfe98859b2}
+    timeout_minutes: 45
+    # The site networks live in the host container; host-side kubectl reaches the CSC API through it.
+    host_routes: [10.44.0.0/15]
+  destroy-nvke-csc:
+    host_container: dsx-site-host
+    operator: ubuntu
+    guest: csc-host
+    cluster_name: dsx-sim-csc
+    confirm_cluster: dsx-sim-csc
+
+  # --- Lab secret store and identity provider, with store trust for the CSC.
+  deploy-local-identity:
+    # The host's Docker bridge address: guests reach it through the site's host container (see the task page).
+    address: 172.17.0.1
+    openbao_image: quay.io/openbao/openbao:2.4.1@sha256:REPLACE_WITH_DIGEST
+    keycloak_image: quay.io/keycloak/keycloak:26.4.2@sha256:REPLACE_WITH_DIGEST
+    namespace: dgxc-dsx
+    realm: dsx-sim
+    http_issuer: true
+    audience: dsx-sim
+    client_scopes: [carbide, mqtt, nats]
+    transit_keys:
+      - {name: dsx-identity-keys, type: rsa-2048, exportable: true}
+    # One policy per service, each naming only the paths that service reads or signs at (see cluster_trust).
+    policies:
+      dsx-sim-token: |
+        path "auth/token/renew-self" { capabilities = ["update"] }
+        path "auth/token/lookup-self" { capabilities = ["read"] }
+      dsx-sim-secrets-read: |
+        path "kv/+/data/*" { capabilities = ["read"] }
+        path "services/dsx/clients/+/*" { capabilities = ["read"] }
+        path "transit/export/*" { capabilities = ["read"] }
+      dsx-sim-identity-keys: |
+        path "transit/export/signing-key/dsx-identity-keys" { capabilities = ["read"] }
+        path "transit/export/signing-key/dsx-identity-keys/*" { capabilities = ["read"] }
+        path "kv/components/data/dsx-identity-keys/*" { capabilities = ["read"] }
+        path "services/dsx/clients/dsx-identity-keys/issue/creds" { capabilities = ["read"] }
+      dsx-sim-identity-server: |
+        path "pki_int/staging-dsx-nvidia-com/root/sign-intermediate" { capabilities = ["create", "update"] }
+        path "pki_int/staging-dsx-nvidia-com/sign-intermediate" { capabilities = ["create", "update"] }
+      dsx-sim-cert-manager: |
+        path "pki/dev-dsx-nvidia-com/sign/dsx-dev-pki-backend-role" { capabilities = ["create", "update"] }
+      # The event-bus Issuer signs at the chart's vaultPkiPath.
+      dsx-sim-event-bus: |
+        path "pki/dev-dsx-nvidia-com/sign/dsx-dev-pki-backend-role" { capabilities = ["create", "update"] }
+    # The seed plan comes from the render: the second deploy-local-identity step of the deploy workflow sets
+    # seed_cluster, after render-ncpdk-site.
+    pki_mounts:
+      - path: pki_int/staging-dsx-nvidia-com
+        ca: generate
+        common_name: dsx-sim-local-pki
+        max_ttl: 87600h
+        roles:
+          staging-dsx-workload: {allow_any_name: true, allow_ip_sans: true, allow_uri_sans: true, require_cn: false, max_ttl: 720h}
+      - path: pki/dev-dsx-nvidia-com
+        ca: lab
+        max_ttl: 8760h
+        roles:
+          dsx-dev-pki-backend-role: {allowed_domains: dev.dsx.nvidia.com, allow_subdomains: true, allow_bare_domains: false, server_flag: true, client_flag: true, key_type: any, require_cn: true, ttl: 72h, max_ttl: 8640h}
+          dsx-sim-gateway: {allowed_domains: dev.dsx.nvidia.com, allow_subdomains: true, allow_bare_domains: true, allow_wildcard_certificates: true, server_flag: true, key_type: rsa, key_bits: 2048, max_ttl: 720h}
+    # The shared gateway's TLS secret.
+    certificates:
+      - {pki_mount: pki/dev-dsx-nvidia-com, role: dsx-sim-gateway, common_name: "*.dev.dsx.nvidia.com", alt_names: [dev.dsx.nvidia.com], ttl: 720h, kv_mount: kv/ssl-certificate, kv_path: dev-dsx-nvidia-com}
+    # Runs after provision-nvke-csc, so the CSC's service-account keys exist.
+    cluster_trust:
+      kubeconfig_path: /var/lib/dante/nvke/dsx-sim-csc.kubeconfig
+      cluster_name: dsx-sim-csc
+      roles: [vault-secrets-reader, dsx-identity-keys, dsx-identity-server, cert-manager-pki, event-bus-mtls-issuer]
+      policies: [dsx-sim-token]
+      audiences: ["https://kubernetes.default.svc.cluster.local"]
+      # Each role: the service accounts that may log in with it (as the SBOM's charts name them), and its own policy.
+      # The secrets operator logs in from every application namespace, so its binding fixes the account name only.
+      role_bindings:
+        vault-secrets-reader:
+          bound_claims: {sub: "system:serviceaccount:*:vault-secrets-reader"}
+          policies: [dsx-sim-secrets-read]
+        dsx-identity-keys:
+          bound_subject: system:serviceaccount:dsx-identity:dsx-identity-keys-vault
+          policies: [dsx-sim-identity-keys]
+        # The SPIRE server signs intermediates: only the dsx-identity namespace's accounts.
+        dsx-identity-server:
+          bound_claims: {sub: "system:serviceaccount:dsx-identity:*"}
+          policies: [dsx-sim-identity-server]
+        cert-manager-pki:
+          bound_subject: system:serviceaccount:cert-manager:cert-manager
+          policies: [dsx-sim-cert-manager]
+        event-bus-mtls-issuer:
+          bound_subject: system:serviceaccount:event-bus:event-bus-mtls-issuer
+          policies: [dsx-sim-event-bus]
+  destroy-local-identity:
+    purge: false
+
+  # --- NCPDK
+  install-ncpdk-tools:
+    ncpdk_repository: https://git.example.com/REPLACE_WITH_GROUP/ncpdk.git
+    ncpdk_ref: REPLACE_WITH_40_CHARACTER_NCPDK_COMMIT
+    deployctl_repository: https://github.com/NVIDIA/deployctl.git
+    deployctl_version: f6d04fcb3734159d456b9f7fab258f9ef69e9870  # v1.11.2
+    # deployctl and the SBOM materializer image (built from the checkout's dsx-sbom Dockerfile) are catalog
+    # artifacts: pulled from this registry when it has them, built on the host otherwise.
+    registry: registry.example.com/REPLACE_WITH_TEAM/dsx-site
+    # Commands the host lacks (arm64 pins); a command already in /usr/local/bin is kept.
+    host_tools:
+      - {name: go, url: "https://go.dev/dl/go1.26.10.linux-arm64.tar.gz", sha256: 3f4227ce7b206a513e794f1393adb473a07b46e94d18bd15d1c684bbb7319797, archive: tree, member: go/bin/go}
+      - {name: uv, url: "https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-unknown-linux-gnu.tar.gz", sha256: 0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d, archive: tar, member: uv-aarch64-unknown-linux-gnu/uv}
+      - {name: kubectl, url: "https://dl.k8s.io/release/v1.36.0/bin/linux/arm64/kubectl", sha256: 9f9d9c44a7b5264515ac9da5991584e2395bd50662e651132337e7b4d0c56f8f}
+      - {name: helm, url: "https://get.helm.sh/helm-v3.19.0-linux-arm64.tar.gz", sha256: 440cf7add0aee27ebc93fada965523c1dc2e0ab340d4348da2215737fc0d76ad, archive: tar, member: linux-arm64/helm}
+
+  render-ncpdk-site:
+    site_repo_dir: /var/lib/dante/ncpdk/site
+    cluster_name: dsx-sim-csc
+    cluster_role: common-services-minimal
+    # NICo's site files, written under clusters/dsx-sim-csc/files before the render.
+    site_files_dir: site-files
+    # Argo CD on the CSC reads the render from the host.
+    git_server:
+      enabled: true
+    dsx_repo: git://172.17.0.1/site
+    # The SBOM's own NGC repositories. The applications pull from them as rendered, with the NGC API key.
+    image_repo: nvcr.io/REPLACE_WITH_NGC_ORG/REPLACE_WITH_NGC_TEAM
+    helm_repo: https://helm.ngc.nvidia.com/REPLACE_WITH_NGC_ORG/REPLACE_WITH_NGC_TEAM/
+    oci_repo: oci://nvcr.io/REPLACE_WITH_NGC_ORG/REPLACE_WITH_NGC_TEAM
+    spec:
+      vaultAuthClusterName: dsx-sim-csc
+    apps:
+      dpf: {enabled: false}
+      maintenanceOperator: {enabled: false}
+      kamaji: {enabled: false}
+      nke: {enabled: false}
+      capiCore: {enabled: false}
+      capiProviderNico: {enabled: false}
+      rackManagementService: {enabled: false}
+      nicoRestSiteAgent: {enabled: false}
+      metallb: {enabled: true, namespace: metallb-system}
+      metallbConfig: {enabled: true, namespace: metallb-system}
+      frrouting: {enabled: false}
+      externalDns: {enabled: false}
+      dnsRecords: {enabled: false}
+      unbound: {enabled: false}
+      teleport: {enabled: false}
+      socksProxy: {enabled: false}
+      socksProxyCe: {enabled: false}
+      vaultAgentInjector: {enabled: false}
+      vault: {enabled: true, namespace: vault, replicas: 1}
+      trustManager: {namespace: cert-manager}
+      nicoRest: {routing: {enabled: false}, observability: {enabled: false}}
+      dsxSbomLegacy: {enabled: false}
+      dsxDrift: {enabled: false}
+      nicoCore: {siteFiles: {enabled: true}}
+    overrides:
+      commonResources:
+        vaultAuthClusterName: dsx-sim-csc
+        vaultNamespace: dgxc-dsx
+      certManager:
+        extraObjects:
+          - |
+            apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: vault-secrets-reader
+              namespace: cert-manager
+            automountServiceAccountToken: false
+          # The site issuer's approval policy cannot go here: its CRD arrives with the approver-policy
+          # application, after cert-manager. deploy-ncpdk applies it (prerequisite_manifests, after_crd).
+          - |
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRole
+            metadata:
+              name: cnpg-operator-endpointslice-reader
+            rules:
+            - apiGroups: [discovery.k8s.io]
+              resources: [endpointslices]
+              verbs: [get, list, watch]
+          - |
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRoleBinding
+            metadata:
+              name: cnpg-operator-endpointslice-reader
+            roleRef:
+              apiGroup: rbac.authorization.k8s.io
+              kind: ClusterRole
+              name: cnpg-operator-endpointslice-reader
+            subjects:
+            - kind: ServiceAccount
+              name: cnpg-operator-cloudnative-pg
+              namespace: cnpg-system
+      trustManager:
+        crds: {enabled: true}
+        secretTargets:
+          enabled: true
+          authorizedSecrets: [forge-roots, nico-roots, nico-rest-internal-ca]
+      cnpgOperator:
+        image:
+          tag: 1.28.4@sha256:c83a866a7f2c8b2def04bf7a8e6a7f0e9a5c2736a1c710e24e29edf12e03fcd9
+      cnpgSharedCluster:
+        cluster:
+          storage: {size: 8Gi, storageClass: local-path-persistent}
+      dsxIdentityResources:
+        clusterName: dsx-sim-csc
+        vaultAuth: {mount: jwt/k8s/dsx-sim-csc}
+      dsxIdentity:
+        global:
+          dsx: {jwtIssuer: "https://dsx-sim-csc.dsx.nvid.id", region: dsx-sim-csc}
+          spire: {clusterName: dsx-sim-csc, trustDomain: dsx.nvidia.com}
+        # Off for this lab: the token fetcher's injection policies are MutatingAdmissionPolicy objects
+        # (admissionregistration.k8s.io/v1); the identity services themselves still run.
+        podTokenFetcher: {enabled: false}
+        kataSupport: {enabled: false}
+        spire:
+          spire-server:
+            persistence: {storageClass: local-path-persistent}
+            # The chart's default checksum is for the amd64 plugin; this is the arm64 one.
+            nodeAttestor:
+              tpmDirect:
+                checksum: b69d0153c8241383f24da138bc85429a620d9f962a2f10abb314aa0e39046d16
+      eventBusResources:
+        vaultAuthClusterName: dsx-sim-csc
+        dnsName: event-bus-dsx-sim-csc.dev.dsx.nvidia.com
+        envoyProxy: {replicas: 1}
+        # The job's kubectl is killed at the chart's 128Mi limit on a large host.
+        issuerTokenJob:
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 512Mi}
+      eventBus:
+        global:
+          eventBus:
+            clusterType: csc
+            cpcIds: ["1"]
+            # The SBOM's permissions name a production token service's subjects. Tokens from the lab Keycloak
+            # are matched by their authorized party (the client ID) instead.
+            auth:
+              permissions:
+                oauth2:
+                  # subject: null removes the SBOM's value; an entry with a subject is matched by it alone.
+                  carbide-event-bus: {azp: carbide-event-bus, subject: null}
+                  dsx-identity-keys: {azp: dsx-identity-keys, subject: null}
+      # Layer 2 on the site's admin network, outside its DHCP range (10.44.0.100-199) and fixed addresses.
+      metallbConfig:
+        ipAddressPools:
+          - name: site-admin-vips
+            addresses: [10.44.0.200-10.44.0.230]
+        l2Advertisements:
+          - name: site-admin-l2
+            ipAddressPools: [site-admin-vips]
+      nicoCoreResources:
+        clusterName: dsx-sim-csc
+      nicoCore:
+        nico-api:
+          hostname: nico-api.forge-system.svc.cluster.local
+          certificate: {extraDnsNames: [carbide-api.forge]}
+          auth: {adminRootCafilePath: /var/run/secrets/nico-roots/ca.crt}
+          componentManager: {enabled: false}
+          rms: {enabled: false}
+        nico-ntp: {enabled: false}
+        nico-hardware-health: {enabled: false}
+      sharedGateway:
+        clusterName: dsx-sim-csc
+        # No external-dns on this site: the gateway creates no DNS records.
+        dns: {enabled: false}
+      temporalShared:
+        schema: {createDatabase: {enabled: false}}
+        server:
+          config: {namespaces: {create: false}}
+      vault:
+        server:
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 2Gi}
+    commit: true
+
+  deploy-ncpdk:
+    action: validate        # each workflow step below sets its own action
+    site: dsx-sim-csc
+    dsx_env: dsx-sim
+    argocd_url: https://argocd.dsx-sim-csc.invalid
+    vault_password_file: /var/lib/dante/ncpdk/site-config/.vault-password
+    # Explicit, so the check and destroy workflows need not rerun install-ncpdk-tools.
+    collections_dir: /var/lib/dante/ncpdk/ncpdk/dsx-ansible-collections
+    deployctl: /var/lib/dante/ncpdk/deployctl/bin/deployctl
+    connectivity:
+      mode: direct
+      identity_path: /var/lib/dante/ncpdk/site-config/identities/dsx-sim-csc.json
+    # The inventory, generated on every run; the NGC key (ngc.api_key) is sealed into it.
+    inventory:
+      generate: true
+      values:
+        argocd_apps_repo_url: git://172.17.0.1/site
+    prerequisite_manifests: &prerequisites
+      # The DNSEndpoint kind for the event-bus and dsx-identity objects (external-dns is off).
+      - {path: manifests/dnsendpoint-stub-crd.yaml}
+      # The site issuer's approval policy; its CRD arrives with approver-policy during apply.
+      - {path: manifests/site-issuer-policy.yaml, after_crd: certificaterequestpolicies.policy.cert-manager.io}
+    components:
+      bootstrapSecrets:
+        parameters: {teleportTokenEnabled: false}
+      argocd:
+        parameters:
+          forceInstallation: true
+          redisHAEnabled: false
+      siteHealth: {enabled: false}
+      machineIngest: {enabled: false}
+  destroy-ncpdk-tools:
+    dir: /var/lib/dante/ncpdk
+  destroy-ncpdk-site:
+    site: dsx-sim-csc
+    prerequisite_manifests: *prerequisites
+    purge: false
+
+workflows:
+  # From a bare host to Synced and Healthy common services.
+  deploy-dsx-os-sim-ncpdk:
+    - name: validate-dsx-site-host
+    - name: deploy-dsx-site
+    - name: validate-dsx-site
+    # NCPDK's tools first: host_tools gives the host kubectl and helm, which deploy-local-identity's cluster trust
+    # needs too.
+    - name: install-ncpdk-tools
+    - name: provision-nvke-csc
+    # The identity services first: the render points the site at them.
+    - name: deploy-local-identity
+    - name: render-ncpdk-site
+    # Then the store entries that the render's secrets-operator objects read.
+    - name: deploy-local-identity
+      config: {seed_cluster: dsx-sim-csc}
+    - name: deploy-ncpdk
+      config: {action: validate}
+    - name: deploy-ncpdk
+      config: {action: enroll}
+    - name: deploy-ncpdk
+      config: {action: apply}
+    - name: deploy-ncpdk
+      config: {action: check}
+  # Re-checks the common services.
+  check-dsx-os-sim-ncpdk:
+    - name: validate-dsx-site
+    - name: provision-nvke-csc
+    - name: deploy-ncpdk
+      config: {action: check}
+  # Removes everything, consumers first.
+  # provision-nvke-csc only reports the cluster from its record here (report_only): deploy-ncpdk and
+  # destroy-ncpdk-site take the kubeconfig from it, and skip the cluster once it is gone, so a second run is a no-op.
+  destroy-dsx-os-sim-ncpdk:
+    - name: provision-nvke-csc
+      config: {report_only: true}
+    # forceUninstall: the role deletes every Application, without waiting on each one's cascade (the CSC goes next).
+    # deploy-ncpdk then checks that no Application is left before argocd, whose controller finalizes them, goes.
+    - name: deploy-ncpdk
+      config: {action: delete, selector: argocdApps, confirm_site: dsx-sim-csc, components: {argocdApps: {parameters: {forceUninstall: true}}}}
+    - name: deploy-ncpdk
+      config: {action: delete, selector: argocd, confirm_site: dsx-sim-csc}
+    - name: deploy-ncpdk
+      config: {action: delete, selector: bootstrapSecrets, confirm_site: dsx-sim-csc}
+    - name: destroy-ncpdk-site
+    - name: destroy-ncpdk-tools
+    - name: destroy-local-identity
+    - name: destroy-nvke-csc
+    - name: destroy-dsx-site
