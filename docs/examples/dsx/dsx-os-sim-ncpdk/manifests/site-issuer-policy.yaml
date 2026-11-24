@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# cert-manager approver-policy rule for the site-issuer ClusterIssuer, which
+# approves the certificate requests of the secret store and the telemetry
+# services. Its CRD arrives with the approver-policy application during
+# apply: deploy-ncpdk applies it with
+# after_crd: certificaterequestpolicies.policy.cert-manager.io.
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: site-issuer-policy
+  labels:
+    app.kubernetes.io/managed-by: dante
+spec:
+  allowed:
+    subject:
+      organizationalUnits:
+        required: false
+        values: ["*"]
+    commonName:
+      required: false
+      value: "*"
+    dnsNames:
+      required: false
+      values: ["*"]
+    ipAddresses:
+      required: false
+      values: ["127.0.0.1"]
+    isCA: false
+  selector:
+    namespace:
+      matchNames: [cert-manager, vault, vault-backup, otel]
+    issuerRef:
+      name: site-issuer
+      kind: ClusterIssuer
+      group: cert-manager.io
