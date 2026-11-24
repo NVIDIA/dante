@@ -1102,7 +1102,8 @@ stage_native_el2() {
 stage_health() {
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
-  as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
+  # Not check-dsx-new-hardware-contracts.sh: it resets every DPU BMC to its factory defaults (acceptance only). A
+  # health check must not change the site; on a site NICo has ingested it would undo NICo's BMC credentials.
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
   if [[ -f "$MARKERS/rack-deployed" ]]; then
     check_rack
@@ -1148,26 +1149,15 @@ stop_site_qemus() {
   [[ -z $(operator_qemu_pids site) ]]
 }
 
-# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
-# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
-# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
-# the markers and the state, so that the teardown can be repeated.
-stage_destroy() {
-  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
-  for unit in dsx-site-ds9.service dsx-site-rack.service; do
-    # A unit that this simulator never installed on the host has nothing to stop.
-    [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
-    systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
-    if systemctl is-active --quiet "$unit"; then
-      log "ERROR: $unit is still running"
-      failed=1
-    fi
-  done
+# Stop this simulator's stacks (the manifests it wrote), then any of its QEMU processes the VM daemon did not stop.
+# With --force, skip the graceful stop.
+stop_site_stacks() {
+  local manifest force=${1:-}
   if [[ -x "$ROOT/bin/vm" ]]; then
     for manifest in "$DANTE_HARDWARE"/nico-local/dsx-site-roles/stack-*.yaml; do
       [[ -f $manifest ]] || continue
       # A host on a blank disk has no OS to answer the shutdown request; force the stop after the graceful timeout.
-      as_operator "$ROOT/bin/vm" stack down -f "$manifest" ||
+      { [[ $force == --force ]] || as_operator "$ROOT/bin/vm" stack down -f "$manifest"; } ||
         as_operator "$ROOT/bin/vm" stack down --force -f "$manifest" ||
         log "could not stop the stack in $manifest; checking its guests"
     done
@@ -1177,6 +1167,45 @@ stage_destroy() {
     log "stopping this simulator's QEMU processes that the VM daemon did not stop"
     stop_site_qemus TERM 30 || stop_site_qemus KILL 10 || true
   fi
+}
+
+# True when no QEMU process of this simulator runs at any time during the next $1 seconds.
+site_guests_stay_down() {
+  local seconds=$1
+  for ((; seconds > 0; seconds--)); do
+    [[ -z $(operator_qemu_pids site) ]] || return 1
+    sleep 1
+  done
+  [[ -z $(operator_qemu_pids site) ]]
+}
+
+# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
+# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
+# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
+# the markers and the state, so that the teardown can be repeated.
+stage_destroy() {
+  local manifest unit round failed=0 purge=${DSX_SITE_PURGE:-false}
+  # The DPU BMC proxy first: its power follower starts and resets DPF units' guests, and its follow timer restarts it.
+  # The next deploy configures, enables and starts them again.
+  for unit in dsx-dpu-bmc-proxy-follow.timer dsx-dpu-bmc-proxy-follow.service dsx-dpu-bmc-proxy.service \
+    dsx-site-ds9.service dsx-site-rack.service; do
+    # A unit that this simulator never installed on the host has nothing to stop.
+    [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
+    systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
+    if systemctl is-active --quiet "$unit"; then
+      log "ERROR: $unit is still running"
+      failed=1
+    fi
+  done
+  stop_site_stacks
+  # The VM daemon can start a guest again just after the stop: a power operation that a BMC requested earlier (for
+  # example NICo's reboot of a host) is still pending, and the daemon completes its restart. Stop the site again until
+  # no guest comes back for a whole settle period.
+  for round in 1 2 3; do
+    site_guests_stay_down "${DSX_SITE_DESTROY_SETTLE_SECONDS:-30}" && break
+    log "the VM daemon started guests of this simulator again (round $round): $(operator_qemu_pids site | tr '\n' ' ')"
+    stop_site_stacks --force
+  done
   if [[ -n $(operator_qemu_pids site) ]]; then
     log "ERROR: QEMU processes of this simulator are still running: $(operator_qemu_pids site | tr '\n' ' ')"
     failed=1
