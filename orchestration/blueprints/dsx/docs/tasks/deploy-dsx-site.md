@@ -69,7 +69,11 @@ deploy does not compare a build from another commit with them.
 When the vmctl or vmctl-library commit differs from the previous run on the
 host, the stages that build from the VM source run again. If guests of the
 simulator run on the host, the deploy stops before its first stage. Run
-`destroy-dsx-site` first. The `source` stage applies the dsx-site patches to the
+`destroy-dsx-site` first. This also applies without the settings: the first
+run records the commits in `markers/vm-source`. After a DANTE update that
+changes a vmctl or vmctl-library pin, a deploy on a host with running guests
+stops and asks for `destroy-dsx-site`. Earlier DANTE versions continued in
+this case. The `source` stage applies the dsx-site patches to the
 VM source. It applies the backport of vmctl #330 only to a vmctl commit that
 does not have #330. The stage stops when a patch does not apply or when the
 source lacks a vmctl feature that the site uses.
