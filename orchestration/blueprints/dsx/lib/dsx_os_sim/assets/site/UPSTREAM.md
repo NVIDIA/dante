@@ -50,6 +50,9 @@ repository root gives the license notice for these files.
 | Base cloud image | Ubuntu 22.04 | `release-20261020` | `build-vmctl-images.sh` (`cloud_image_url`, `cloud_image_sha256`); the BMC and DPU images upgrade to Ubuntu 24.04 from snapshot `20261022T000000Z` |
 | Host container base image | `docker.io/library/ubuntu:22.04` | `sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | `host-container/Containerfile` (`host_container.base_image`) |
 
+The `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit` settings
+replace the vmctl, vmctl-library and InfraSim revisions for a run.
+
 ## Carried patches
 
 | Patch | Applies to | Applied by |
