@@ -461,9 +461,17 @@ report_vm_start_logs() {
 stage_source() {
   # The local copy is named by its catalog tag, so a pin change never reuses another revision's archive.
   local tag="vmctl-$VMCTL_TAG-library-$VMCTL_LIBRARY_TAG"
-  local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz"
+  local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz" vm_source="pinned VM source"
+  # The pins are "pinned"; a build from the revision settings is named by them.
+  if [[ $VMCTL_REVISION != "$VMCTL_PIN" && $VMCTL_LIBRARY_REVISION != "$VMCTL_LIBRARY_PIN" ]]; then
+    vm_source="VM source of vmctl_revision and vmctl_library_revision"
+  elif [[ $VMCTL_REVISION != "$VMCTL_PIN" ]]; then
+    vm_source="VM source of vmctl_revision"
+  elif [[ $VMCTL_LIBRARY_REVISION != "$VMCTL_LIBRARY_PIN" ]]; then
+    vm_source="VM source of vmctl_library_revision"
+  fi
   if [[ -f "$MARKERS/source-$PAYLOAD_SHA256" && -f "$SOURCE/go.mod" ]]; then
-    log "using existing pinned VM source"
+    log "using existing $vm_source"
   else
     catalog_get vm-source "$tag" "$vm_source_archive" build_vm_source
     if ! printf '%s  %s\n' "$VM_SOURCE_SHA256" "$vm_source_archive" | sha256sum --check --status; then
@@ -473,23 +481,23 @@ stage_source() {
     mkdir -p "$SOURCE"
     tar -xzf "$vm_source_archive" -C "$SOURCE" --no-same-owner
     grep -q 'module github.com/NVIDIA/vmctl' "$SOURCE/go.mod" || \
-      fail "pinned VM source is invalid"
+      fail "$vm_source is invalid"
     # The DPF DPUs get the stock BFB from their BMCs over vmctl-library's BlueField-3 RShim device.
-    [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "pinned VM source has no RShim device"
+    [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "$vm_source has no RShim device"
     # vmctl #330 (merged after this core pin): the BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends.
     git -C "$SOURCE" apply --check "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
     git -C "$SOURCE" apply "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
-      fail "pinned VM source predates vmctl #308"
+      fail "$vm_source predates vmctl #308"
     # DPUs set netboot.protocols [http] (vmctl #309): UEFI HTTP boot only, as BlueField firmware does; hosts keep PXE.
     grep -q 'NetbootProtocolHTTP' "$SOURCE/internal/domain/machine.go" || \
-      fail "pinned VM source predates vmctl #309"
+      fail "$vm_source predates vmctl #309"
     # The hosts set tpm: {} (vmctl #310): a persistent swtpm TPM 2.0 signed by the CA in $STATE/tpm-ca.
     grep -q 'func manufactureTPM' "$SOURCE/internal/clients/qemu/tpm.go" 2>/dev/null || \
-      fail "pinned VM source predates vmctl #310"
+      fail "$vm_source predates vmctl #310"
     touch "$MARKERS/source-$PAYLOAD_SHA256"
-    log "staged the pinned VM source ($(sed -n 's/^- vmctl `\([0-9a-f]\{12\}\).*/vmctl \1/p' "$SOURCE/VM-SOURCE.md"))"
+    log "staged the $vm_source ($(sed -n 's/^- vmctl `\([0-9a-f]\{12\}\).*/vmctl \1/p' "$SOURCE/VM-SOURCE.md"))"
   fi
 
   if [[ -f "$MARKERS/dante-hardware-$PAYLOAD_SHA256" && -x "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ]]; then
@@ -961,8 +969,10 @@ build_stratumsim() {
 # build; a build from the same commit can differ in its ID, so a different ID is reported, not refused.
 # An infrasim_commit setting other than the lock's commit replaces it in the tag, the build and the image name (the full
 # commit). That build has no reference archive or image ID to compare with.
+# The catalog tag names the commit, not the image name: an archive of the same commit can name its image by the lock's
+# short tag. The load gives the image that the archive provides the expected name.
 load_stratumsim() {
-  local lock=$1 label=$2 want image image_id tag temporary
+  local lock=$1 label=$2 want image image_id tag temporary loaded
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$lock")
   image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$lock")
   image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$lock")
@@ -977,8 +987,11 @@ load_stratumsim() {
     cp -f -- "$CATALOG/stratumsim-$tag.tar.gz" "$temporary/image.tar.gz"
     [[ -z $want ]] || printf '%s  %s\n' "$want" "$temporary/image.tar.gz" | sha256sum --check --status ||
       log "$label archive differs from the dsx-site reference ($want); checking its image ID"
-    podman load --quiet --input "$temporary/image.tar.gz" >/dev/null
+    loaded=$(podman load --quiet --input "$temporary/image.tar.gz" | sed -n 's/^Loaded image[^:]*: *//p' | tr ',' '\n')
     rm -rf -- "$temporary"
+    if [[ -n $loaded ]] && ! grep -qxF -- "$image" <<<"$loaded"; then
+      podman tag "$(head -n 1 <<<"$loaded")" "$image"
+    fi
     podman image exists "$image" || fail "$label archive does not provide $image"
     [[ -z $image_id || $(podman image inspect --format '{{.Id}}' "$image") == "$image_id" ]] ||
       log "$label image ID differs from the dsx-site reference build ($image_id); using the build of the same commit"
