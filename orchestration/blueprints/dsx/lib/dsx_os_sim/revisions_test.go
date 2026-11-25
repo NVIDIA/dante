@@ -478,8 +478,40 @@ stage_source`, "VM_SOURCE_TREE="+tree, "DSX_SITE_VMCTL_REVISION="+otherVmctl)
 			if skipped := strings.Contains(out, "has vmctl #330"); skipped == test.applied {
 				t.Errorf("skip logged = %t, want %t:\n%s", skipped, !test.applied, out)
 			}
+			if strings.Contains(out, "digest differs from the dsx-site reference") {
+				t.Errorf("the VM source of vmctl_revision was compared with the pins' reference:\n%s", out)
+			}
 			if !strings.Contains(out, "staged the VM source of vmctl_revision (vmctl "+otherVmctl[:12]+")") {
 				t.Errorf("the stage did not name vmctl_revision:\n%s", out)
+			}
+		})
+	}
+}
+
+// The native-device reference digests are the ones of the pins' builds. A build from another vmctl or vmctl-library
+// commit is not compared with them; a build of the pins still is.
+func TestNativeInputsSkipTheReferenceForOtherCommits(t *testing.T) {
+	library := "DSX_SITE_VMCTL_LIBRARY_REVISION="
+	for name, test := range map[string]struct {
+		env      []string
+		compared map[string]bool
+	}{
+		"pins":                   {nil, map[string]bool{"nativeQemu": true, "mlx5OptionRom": true, "rshimLoader": true}},
+		"pins as settings":       {[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, library + pinnedLibrary}, map[string]bool{"nativeQemu": true, "mlx5OptionRom": true, "rshimLoader": true}},
+		"vmctl_revision":         {[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl}, map[string]bool{"nativeQemu": false, "mlx5OptionRom": true, "rshimLoader": true}},
+		"vmctl_library_revision": {[]string{library + otherLibrary}, map[string]bool{"nativeQemu": true, "mlx5OptionRom": false, "rshimLoader": false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, functions := revisionHarness(t)
+			for key, compared := range test.compared {
+				out, err := runFunctions(t, h, functions, `catalog_get() { printf 'build\n' >"$3"; }
+fetch_native_input `+key+` "$CATALOG/input" `+pinnedQemuBuildID, test.env...)
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", key, err, out)
+				}
+				if logged := strings.Contains(out, key+" digest differs from the dsx-site reference"); logged != compared {
+					t.Errorf("%s compared = %t, want %t:\n%s", key, logged, compared, out)
+				}
 			}
 		})
 	}
