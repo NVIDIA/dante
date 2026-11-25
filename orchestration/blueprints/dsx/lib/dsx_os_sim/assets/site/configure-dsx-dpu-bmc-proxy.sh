@@ -48,18 +48,14 @@ if ! printf '%s  %s\n' "$stock_bfb_sha256" "$stock_bfb" | sha256sum --check --st
   mv -f -- "$stock_bfb.pending" "$stock_bfb"
 fi
 # Each vmctl stack has its own guest SSH key (vmctl #329). The installed DPU OS authorizes the key of every stack with
-# a DPF DPU, so vm shell and the proxy reach each DPU with its own stack's key (vm stack identity, vmctl #334).
+# a DPF DPU, so vm shell and the proxy reach each DPU with its own stack's key.
 stack_keys="$root/state/dpu-stack-keys.pub"
-: >"$stack_keys.pending"
+dpus=()
 for entry in "${bmcs[@]}"; do
-  dpu=${entry%%-bmc *}
-  "$vm" inspect "$dpu" >"$stack_keys.machine" || fail "cannot inspect $dpu"
-  dpu_stack=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("stack", ""))' "$stack_keys.machine")
-  [[ -n $dpu_stack ]] || fail "$dpu is not in a vmctl stack"
-  "$vm" stack identity "$dpu_stack" --public >>"$stack_keys.pending" || fail "no SSH identity for stack $dpu_stack"
+  dpus+=("${entry%%-bmc *}")
 done
-sort -u -o "$stack_keys" "$stack_keys.pending"
-rm -f -- "$stack_keys.pending" "$stack_keys.machine"
+bash "$assets/dpu-stack-keys.sh" "$vm" "${dpus[@]}" >"$stack_keys.pending" || fail "could not read the DPU stacks' SSH keys"
+mv -f -- "$stack_keys.pending" "$stack_keys"
 [[ -s $stack_keys ]] || fail "could not read the DPU stacks' SSH public keys"
 python3 "$assets/dpf-bfcfg/make-bfcfg-suffix.py" "$root/source/dante-nico-vm/nico-local/dsx-site.yaml" \
   "$stack_keys" "$suffix"
