@@ -3,7 +3,7 @@
   "architecture": "arm64",
   "nativeQemu": {
     "buildId": "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390",
-    "sha256": "b7157d82b1c89a3893f73126fb6896fbffacc196e239d093fc8d6e9ccac6dac5"
+    "sha256": "aa097ee366f95ea708fd2e7decb524cef1b8646ecac770faef6c57e571b24a32"
   },
   "mlx5OptionRom": {
     "device": "15b3:a2dc",
