@@ -884,7 +884,10 @@ build_stratumsim() {
     log "InfraSim build: no stratum_git_token; the clone works only if the repository is public"
   fi
   log "InfraSim build: cloning $repository at $commit"
+  # The tree that root writes here must be readable by the build user and in the builder image, whatever umask the
+  # caller has. The subshells keep umask 022 out of the rest of the script.
   (
+    umask 022
     cd "$source"
     git init -q . && git remote add origin "$repository"
     if [[ -s $work/credentials/token ]]; then
@@ -903,8 +906,11 @@ build_stratumsim() {
     log "InfraSim build: building $builder"
     # The builder seeds its Bazel repository cache from a checkout archive, made as the Dockerfile's header and
     # Stratum's own publisher make it.
-    mkdir -p "$source/rust-builder-publish"
-    tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
+    (
+      umask 022
+      mkdir -p "$source/rust-builder-publish"
+      tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
+    )
     # Podman 3.4 on Ubuntu 22.04 has a seccomp profile older than fchmodat2 (Linux 6.6), so the builder's newer tar and
     # glibc get EPERM from chmod. The build and the Bazel run use no seccomp filter for this reason.
     podman build --quiet --security-opt seccomp=unconfined --platform linux/arm64 \
