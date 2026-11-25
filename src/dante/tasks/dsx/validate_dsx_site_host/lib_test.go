@@ -158,3 +158,12 @@ func TestDryRunChecksTheHostOutsideTheContainer(t *testing.T) {
 	requireContains(t, lines[1], `"script":"validate-host.sh"`, `"host_container":false`, `"DSX_SITE_FIX":"true"`,
 		`"DSX_SITE_CONTAINER":"true"`, `"DSX_SITE_MIN_CPUS":"72"`)
 }
+
+// An invalid site setting fails at initialization, before any task of the workflow runs.
+func TestInitTaskRejectsAnInvalidSite(t *testing.T) {
+	config := defaultConfig(t)
+	config.VmctlRevision = "main"
+	if _, err := InitTask(workflow(config)); err == nil || !strings.Contains(err.Error(), "vmctl_revision") {
+		t.Fatalf("InitTask() = %v, want the vmctl_revision error", err)
+	}
+}
