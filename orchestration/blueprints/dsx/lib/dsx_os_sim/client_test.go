@@ -41,7 +41,7 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 		"site/dpf-bfcfg/make-bfcfg-suffix.py",
 		"dante/nico-local/bmc/run-bmc.sh", "dante/nico-local/bmc-mock/Containerfile",
 		"dante/nico-local/bmc-mock/source.env", "site/dpu-bmc-proxy/go.mod", "site/dpu-bmc-proxy/main.go",
-		"site/dpu-bmc-proxy/power.go"} {
+		"site/dpu-bmc-proxy/power.go", "site/dpu-bmc-proxy/native.go"} {
 		if _, ok := modes[name]; !ok {
 			t.Errorf("archive lacks %s", name)
 		}

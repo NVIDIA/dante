@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// NICo's native (non-DPF) BFB install. NICo returns a DPU to its vanilla OS, when it decommissions a managed host,
+// with one SimpleUpdate to the DPU's BMC (machine-controller, handler/decommissioning.rs):
+//
+//	{"ImageURI": "carbide-pxe.forge//public/blobs/internal/aarch64/preingestion.bfb",
+//	 "TransferProtocol": "HTTP", "Targets": ["redfish/v1/UpdateService/FirmwareInventory/DPU_OS"]}
+//
+// with the BMC's basic credentials. The ImageURI has no scheme, names NICo's boot artifact server by a DNS name the
+// BMC resolves, and has a doubled slash before its path. NICo then polls the task it was answered with until
+// TaskState is Completed (New, Starting and Running wait; any other state fails the host), and after that the
+// BlueField system until BootProgress.LastState is OSRunning.
+//
+// A BlueField BMC streams that BFB to the DPU over RShim with no bf.cfg. Here the BMC is a proxy on the outer host
+// and the DPU a virtual board, so the proxy:
+//
+//   - fetches the BFB NICo named, to learn what NICo asked for, and refuses it unless its SHA-256 is the pinned stock
+//     BFB's: this path has no DPF registry and no CA to vouch for the image, so its content does;
+//   - has the DPU's BMC install the site's pinned copy of that BFB, never the downloaded bytes, with the
+//     virtual-board suffix alone as bf.cfg (installStock);
+//   - reports the task with the message fields NICo's Redfish client decodes, and OSRunning once the installed OS
+//     reported ready over RShim: bmc-mock saw no install, so it never reports that boot itself.
+//
+// NICo's managed image (forge.bfb, from the same server) is not the stock BFB and is refused by name.
+//
+// Threat model. The requester holds the BMC's credentials, so it is NICo or an operator; the URL is still theirs to
+// choose, and the proxy runs on the outer host, which reaches more than a BMC does. The request therefore cannot make
+// the proxy fetch anything but one fixed path, by plain HTTP GET, from an address in the site's networks (private
+// IPv4 by default): no credentials, query or fragment in the URL, no redirects, no environment proxy, and the
+// connection goes to the address that passed the check, so a name that resolves differently a moment later is not
+// followed. The download is bounded by the pinned BFB's size and its bytes are only hashed and scanned for the
+// firmware inventory; nothing fetched is installed, stored or run.
+const (
+	// nativeBFBPath is the path of NICo's vanilla BFB on its boot artifact server, and managedBFBPath that of its
+	// managed image there.
+	nativeBFBName  = "preingestion.bfb"
+	nativeBFBPath  = "/public/blobs/internal/aarch64/" + nativeBFBName
+	managedBFBPath = "/public/blobs/internal/aarch64/forge.bfb"
+	// nativeBFCfg precedes the suffix in a native install's bf.cfg: there is no DPF bf.cfg, and the suffix skips its
+	// DPF-only step (make-bfcfg-suffix.py).
+	nativeBFCfg = "DSX_SITE_NATIVE_INSTALL=yes\n"
+)
+
+var (
+	repeatedSlashes = regexp.MustCompile(`/+`)
+	dnsName         = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
+)
+
+// parseNativeUpdate accepts NICo's native ImageURI: [http://]<DNS name or IPv4 address>[:port], then nativeBFBPath
+// with any slash repeated, and nothing else.
+func parseNativeUpdate(imageURI string) (selection, error) {
+	if !strings.Contains(imageURI, "://") {
+		imageURI = "http://" + imageURI
+	}
+	parsed, err := url.Parse(imageURI)
+	if err != nil || parsed.Scheme != "http" || parsed.Opaque != "" {
+		return selection{}, fmt.Errorf("ImageURI is not a plain HTTP URL: %s", acceptedShapes)
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawPath != "" {
+		return selection{}, fmt.Errorf("ImageURI must have no credentials, query, fragment or escaped path: %s", acceptedShapes)
+	}
+	name := parsed.Hostname()
+	if ip := net.ParseIP(name); ip != nil && ip.To4() == nil || ip == nil && (len(name) > 253 || !dnsName.MatchString(name)) {
+		return selection{}, fmt.Errorf("ImageURI must name its server by a DNS name or an IPv4 address: %s", acceptedShapes)
+	}
+	if port := parsed.Port(); port != "" {
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+			return selection{}, fmt.Errorf("ImageURI has an invalid port: %s", acceptedShapes)
+		}
+	} else if strings.HasSuffix(parsed.Host, ":") {
+		return selection{}, fmt.Errorf("ImageURI has an invalid port: %s", acceptedShapes)
+	}
+	switch repeatedSlashes.ReplaceAllString(parsed.Path, "/") {
+	case nativeBFBPath:
+		return selection{host: parsed.Host, bfb: nativeBFBName, native: true}, nil
+	case managedBFBPath:
+		return selection{}, errors.New("ImageURI names NICo's managed image forge.bfb, which is not the stock BFB this " +
+			"site's virtual DPUs install: " + acceptedShapes)
+	}
+	return selection{}, fmt.Errorf("ImageURI path is not %s: %s", nativeBFBPath, acceptedShapes)
+}
+
+// nativeURL is where the proxy fetches NICo's BFB: the path without the repeated slash, which a server that merges
+// slashes and one that does not both serve.
+func (sel selection) nativeURL() string {
+	return "http://" + sel.host + nativeBFBPath
+}
+
+// nativeInstall restricts where a native install fetches NICo's BFB from.
+type nativeInstall struct {
+	// Resolvers are the DNS servers (IP:port) asked, in order, for the name in NICo's ImageURI. A BlueField BMC
+	// resolves that name with the DNS servers of its own network, which the proxy, on the outer host, does not use:
+	// each BMC's entry names them (bmcConfig.Resolvers), since each area's NICo publishes its own boot artifact
+	// server under the same name. Empty: the outer host's own resolver.
+	Resolvers []string `json:"resolvers"`
+	// Networks are the CIDRs the server's address must be in. Empty: any private IPv4 address.
+	Networks []string `json:"networks"`
+}
+
+// forBMC is the native install configuration of one BMC: its own resolvers, when it names any.
+func (n *nativeInstall) forBMC(entry bmcConfig) *nativeInstall {
+	if len(entry.Resolvers) == 0 {
+		return n
+	}
+	own := nativeInstall{Resolvers: entry.Resolvers}
+	if n != nil {
+		own.Networks = n.Networks
+	}
+	return &own
+}
+
+func (n *nativeInstall) validate() error {
+	if n == nil {
+		return nil
+	}
+	for _, resolver := range n.Resolvers {
+		host, port, err := net.SplitHostPort(resolver)
+		if number, portErr := strconv.Atoi(port); err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
+			return fmt.Errorf("nativeInstall resolver %q is not IP:port", resolver)
+		}
+	}
+	for _, cidr := range n.Networks {
+		if _, network, err := net.ParseCIDR(cidr); err != nil || network.IP.To4() == nil {
+			return fmt.Errorf("nativeInstall network %q is not an IPv4 CIDR", cidr)
+		}
+	}
+	return nil
+}
+
+// allowed reports whether a native install may fetch from ip: an IPv4 address in the configured networks, or without
+// any a private one (which excludes loopback, link-local and public addresses).
+func (n *nativeInstall) allowed(ip net.IP) bool {
+	if ip.To4() == nil {
+		return false
+	}
+	if n == nil || len(n.Networks) == 0 {
+		return ip.IsPrivate()
+	}
+	return slices.ContainsFunc(n.Networks, func(cidr string) bool {
+		_, network, err := net.ParseCIDR(cidr)
+		return err == nil && network.Contains(ip)
+	})
+}
+
+// lookup resolves host to its IPv4 addresses with the configured resolvers, the first that answers.
+func (n *nativeInstall) lookup(ctx context.Context, host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	if n == nil || len(n.Resolvers) == 0 {
+		return net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	}
+	var failures []error
+	for _, server := range n.Resolvers {
+		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, server)
+		}}
+		addresses, err := resolver.LookupIP(ctx, "ip4", host)
+		if err == nil {
+			return addresses, nil
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", server, err))
+	}
+	return nil, errors.Join(failures...)
+}
+
+// address is the one address a native install connects to for host: its first allowed one.
+func (n *nativeInstall) address(ctx context.Context, host string) (net.IP, error) {
+	addresses, err := n.lookup(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", host, err)
+	}
+	for _, ip := range addresses {
+		if n.allowed(ip) {
+			return ip, nil
+		}
+	}
+	return nil, fmt.Errorf("%s resolves to %v, none of them an address in the site's networks", host, addresses)
+}
+
+// client fetches NICo's BFB: it connects only to an allowed address of the named host, follows no redirect, uses no
+// environment proxy and reads at most limit bytes of a response.
+func (n *nativeInstall) client(limit int64) *http.Client {
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			ip, err := n.address(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
+		},
+		ResponseHeaderTimeout: time.Minute,
+		DisableKeepAlives:     true,
+	}
+	return &http.Client{
+		Timeout:   30 * time.Minute,
+		Transport: boundedTransport{transport: transport, limit: limit},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("the BFB server answered with a redirect, which is not followed")
+		},
+	}
+}
+
+// boundedTransport fails a response body that is longer than limit bytes.
+type boundedTransport struct {
+	transport http.RoundTripper
+	limit     int64
+}
+
+func (t boundedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.transport.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	if response.ContentLength > t.limit {
+		response.Body.Close()
+		return nil, fmt.Errorf("%s is %d bytes, larger than the pinned stock BFB's %d", request.URL, response.ContentLength, t.limit)
+	}
+	response.Body = &boundedBody{body: response.Body, left: t.limit}
+	return response, nil
+}
+
+type boundedBody struct {
+	body io.ReadCloser
+	left int64
+}
+
+func (b *boundedBody) Read(buffer []byte) (int, error) {
+	count, err := b.body.Read(buffer)
+	if b.left -= int64(count); b.left < 0 {
+		return count, errors.New("the BFB is larger than the pinned stock BFB")
+	}
+	return count, err
+}
+
+func (b *boundedBody) Close() error { return b.body.Close() }
+
+// nativeUpdate answers NICo's native install with a task and installs in the background, as simpleUpdate does for DPF.
+func (b *bmc) nativeUpdate(sel selection, header http.Header) (int, any) {
+	if b.stock == nil {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", "no stock BFB install is configured")
+	}
+	id := b.state.addTask("dsx-native-install", installTask{State: "Running", Message: "installing " + sel.bfb, Native: true})
+	go func() {
+		b.installMu.Lock()
+		defer b.installMu.Unlock()
+		// The DPU is about to be reinstalled: the last install's boot record no longer describes it.
+		b.state.setNativeBoot("")
+		if err := b.installNative(sel); err != nil {
+			log.Printf("%s: native install %s: %v", b.config.Name, sel.bfb, err)
+			b.state.setTask(id, installTask{State: "Exception", Message: err.Error(), Native: true})
+			return
+		}
+		log.Printf("%s: installed %s (native)", b.config.Name, sel.bfb)
+		b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: "installed " + sel.bfb, Native: true})
+	}()
+	header.Set("Location", "/redfish/v1/TaskService/Tasks/"+id)
+	_, value := b.state.task(id)
+	return http.StatusAccepted, value
+}
+
+// installNative checks that the BFB NICo named is the pinned stock BFB, by content, and installs the site's pinned
+// copy with the virtual-board suffix alone.
+func (b *bmc) installNative(sel selection) error {
+	stock := b.stock
+	if stock == nil {
+		return errors.New("no stock BFB install is configured")
+	}
+	pinned, err := os.Stat(stock.BFB)
+	if err != nil {
+		return fmt.Errorf("the pinned stock BFB: %w", err)
+	}
+	versions, digest, err := inspectBFB(b.native.client(pinned.Size()), sel.nativeURL())
+	if err != nil {
+		return fmt.Errorf("fetch the BFB NICo named: %w", err)
+	}
+	if !strings.EqualFold(digest, stock.BFBSHA256) {
+		return fmt.Errorf("NICo named %s with SHA-256 %s, but this site installs only the pinned stock BFB %s "+
+			"(SHA-256 %s): publish that BFB as NICo's %s", sel.nativeURL(), digest, filepath.Base(stock.BFB),
+			stock.BFBSHA256, nativeBFBName)
+	}
+	nonce, err := installNonce()
+	if err != nil {
+		return err
+	}
+	if err := b.installStock([]byte(nativeBFCfg), nonce); err != nil {
+		return err
+	}
+	// installStock returned once the installed OS reported "DPU is ready" over RShim.
+	ready := time.Now().UTC().Format(time.RFC3339)
+	if err := b.trustInstalledHostKey(nonce); err != nil {
+		// The DPU is installed and NICo can proceed; only vm shell to it stays refused.
+		log.Printf("%s: warning: %v", b.config.Name, err)
+	}
+	if err := b.state.setInstalled(versions); err != nil {
+		return err
+	}
+	b.state.setNativeBoot(ready)
+	return nil
+}
+
+// nativeMessageID is the registry message of a native install's task state. NICo's Redfish client (libredfish) fails
+// to decode a task whose messages lack a MessageId; DPF's does not read it, and its tasks stay as they were.
+func nativeMessageID(state string) string {
+	switch state {
+	case "Completed":
+		return "TaskEvent.1.0.TaskCompletedOK"
+	case "Exception":
+		return "TaskEvent.1.0.TaskAborted"
+	}
+	return "TaskEvent.1.0.TaskStarted"
+}
+
+// setNativeBoot records when the DPU reported ready after a native install, or clears the record ("").
+func (s *bmcState) setNativeBoot(ready string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.NativeBoot == ready {
+		return
+	}
+	s.data.NativeBoot = ready
+	s.persist()
+}
+
+// mergeNativeBoot reports OSRunning in the BlueField system's BootProgress after a native install, which is how NICo
+// decides the installed DPU finished booting (did_dpu_finish_booting). bmc-mock reports OSRunning only for an image
+// it installed itself, and the proxy installed this one; the installed OS reported ready over RShim. A system that
+// is not powered on is left as the BMC reports it. The record ends with the next install; a later restart of the same
+// installed OS still reads OSRunning while it boots.
+func (s *bmcState) mergeNativeBoot(reply []byte) []byte {
+	s.mu.Lock()
+	ready := s.data.NativeBoot
+	s.mu.Unlock()
+	if ready == "" {
+		return reply
+	}
+	return mergeJSON(reply, func(document map[string]any) {
+		if power, reported := document["PowerState"]; reported && power != "On" {
+			return
+		}
+		document["BootProgress"] = map[string]any{"LastState": "OSRunning", "LastStateTime": ready}
+	})
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Write the virtual-board suffix the DPU BMC proxy appends to DPF's bf.cfg before bfb-install. It follows DANTE's
-stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
+"""Write the virtual-board suffix the DPU BMC proxy appends to DPF's bf.cfg before bfb-install, and uses alone as the
+bf.cfg of NICo's native install. It follows DANTE's stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
 
 - the install target is the virtio disk, and no firmware is updated;
 - an install hook writes the platform files the prebuilt DPF DPU image used to carry (port names by MAC, the board
@@ -19,6 +19,11 @@ stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
   install continues with the original initramfs.
 
 No password is set. The ports are named by the MACs of every blank DPF DPU in the stack, so one suffix serves all.
+
+The suffix is valid without DPF's bf.cfg: it chains a prior bfb_custom_action1 only when one is defined. For a native
+install the proxy sets DSX_SITE_NATIVE_INSTALL before the suffix, and the hook then skips its one step that needs DPF's
+bf.cfg, the normalization of DPF's cloud-init seed. The other DPF pieces (kubelet's node IP, HBN AppArmor, the nl2doca
+heal timer, the OVS bounds) are installed either way: they are inert until DPF provisions the DPU again.
 
 usage: make-bfcfg-suffix.py STACK_YAML VM_PUBLIC_KEY OUTPUT
 """
@@ -216,13 +221,15 @@ dsx_site_platform() (
 if declare -F bfb_custom_action1 >/dev/null; then
   eval "$(declare -f bfb_custom_action1 | sed '1s/bfb_custom_action1/dsx_site_prior_action1/')"
 fi
-# Runs after DPF's bfb_modify_os, which wrote its cloud-init seed.
+# Runs after DPF's bfb_modify_os, which wrote its cloud-init seed; a native install (DSX_SITE_NATIVE_INSTALL) has none.
 bfb_custom_action1() {{
   if declare -F dsx_site_prior_action1 >/dev/null; then dsx_site_prior_action1 || return; fi
   chroot /mnt id vm >/dev/null 2>&1 || chroot /mnt useradd -m -s /bin/bash vm || return
   dsx_site_platform /mnt || return
   chroot /mnt chown -R vm:vm /home/vm/.ssh || return
-  chroot /mnt python3 /usr/local/libexec/rshim-cloud-config || return
+  if [ -z "${{DSX_SITE_NATIVE_INSTALL:-}}" ]; then
+    chroot /mnt python3 /usr/local/libexec/rshim-cloud-config || return
+  fi
   chroot /mnt /usr/local/libexec/nico-local-configure-hbn-apparmor || return
   # A fresh host key per install: the BFB's image keys are shared by every DPU. Its public half goes to the DPU's
   # console with the proxy's install nonce, where the proxy reads it into vm's managed known_hosts.

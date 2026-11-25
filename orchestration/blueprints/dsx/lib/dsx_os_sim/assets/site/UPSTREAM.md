@@ -34,6 +34,29 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   virtual-board suffix `dpf-bfcfg/make-bfcfg-suffix.py` writes. It serves the
   BFB at `/bfb/SHA256/NAME` on both OOB gateways' media port; a site config's
   NICo `[dpf.deployments.bf3] bfb_url` names that URL.
+- `dpu-bmc-proxy` accepts a `DPU_OS` `SimpleUpdate` in two shapes and refuses
+  anything else, naming both:
+
+  | Shape | `TransferProtocol` | `ImageURI` | BFB check | `bf.cfg` |
+  | --- | --- | --- | --- | --- |
+  | DPF | `HTTPS` | `<private IPv4>[:port]/bfb/??<bfb>,bfcfg/<name>?/bfb-to-install` | Fetched from DPF's registry, verified with DPF's CA in the BMC truststore; SHA-256 is the pinned stock BFB's | DPF's, then the virtual-board suffix |
+  | NICo native | `HTTP` | `<DNS name or IPv4>[:port]//public/blobs/internal/aarch64/preingestion.bfb` | Fetched over plain HTTP; SHA-256 is the pinned stock BFB's | The virtual-board suffix alone |
+
+  The native shape is the request NICo sends to return a DPU to its vanilla
+  OS when it decommissions a managed host. The proxy resolves the server's
+  name with the DNS of the BMC's own OOB gateway (the area's relay DNS,
+  `handoff-dsx-dhcp.sh`), fetches only that path, from an address in the
+  site's networks, without following redirects, and installs the site's
+  pinned copy, never the downloaded bytes. NICo's vanilla BFB must therefore
+  be the pinned stock BFB: a NICo whose boot artifacts carry another
+  `preingestion.bfb` gets a failed task that names both digests. NICo's
+  managed image (`forge.bfb`) is refused. The native task's messages carry
+  the `MessageId` NICo's Redfish client requires, and after a native install
+  the BlueField system reports `BootProgress.LastState` `OSRunning`, which
+  NICo waits for; DPF's replies are unchanged. The suffix skips its one
+  DPF-only install step for a native install, the normalization of DPF's
+  cloud-init seed; the DPF pieces it writes (kubelet node IP, HBN AppArmor,
+  the nl2doca heal timer) stay inert until DPF provisions the DPU again.
 - The lock files have no URLs or registry names. Catalog tags come from build
   inputs. `import-vmctl-images.sh` imports from the artifact catalog.
 - Package and source mirrors are `DSX_SITE_*` settings with public defaults.
