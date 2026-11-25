@@ -449,6 +449,7 @@ func TestSourceStageRequiresVmctl330(t *testing.T) {
 				"library/bmc/shims/virsh/internal/client.go": test.client,
 				"internal/domain/machine.go":                 "NetbootProtocolHTTP\n",
 				"internal/clients/qemu/tpm.go":               "func manufactureTPM() {}\n",
+				"internal/cli/stack.go":                      "func (c *CLI) stackIdentity() {}\n",
 				"VM-SOURCE.md":                               "- vmctl `" + otherVmctl + "` (vmctl_revision)\n",
 			} {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, name)), 0o755); err != nil {

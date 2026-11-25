@@ -502,6 +502,9 @@ stage_source() {
     # The BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends (vmctl #330): live dumpxml, update-device.
     grep -q '"update-device"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #330"
+    # Each stack has its own guest SSH key (vmctl #329); the DPF DPUs authorize their stacks' keys (vm stack identity).
+    grep -q 'func (c \*CLI) stackIdentity' "$SOURCE/internal/cli/stack.go" || \
+      fail "$vm_source predates vmctl #334"
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #308"

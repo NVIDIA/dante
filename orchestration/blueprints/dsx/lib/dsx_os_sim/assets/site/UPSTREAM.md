@@ -58,8 +58,9 @@ replace the vmctl, vmctl-library and InfraSim revisions for a run.
 
 None. The VM source is vmctl and vmctl-library at their pins, unpatched.
 `stage_source` checks that the vmctl pin has the BMC shim forms that DANTE's
-`vm-bmc-mock` adapter sends (vmctl #330), the one-shot network boot (#308),
-UEFI HTTP boot (#309) and the persistent TPM (#310).
+`vm-bmc-mock` adapter sends (vmctl #330), `vm stack identity` (#334), the
+one-shot network boot (#308), UEFI HTTP boot (#309) and the persistent TPM
+(#310).
 
 The DPUs set `netboot: {protocols: [http]}` in `stack-arm64.yaml` (vmctl #309), so
 the DPU firmware network-boots over UEFI HTTP only. The hosts set `tpm: {}` (vmctl #310): each
