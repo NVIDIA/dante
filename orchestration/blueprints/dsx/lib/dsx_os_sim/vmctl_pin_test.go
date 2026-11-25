@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -80,11 +79,13 @@ func TestStackUsesNoRemovedVMFields(t *testing.T) {
 	}
 }
 
-// The host BMCs force a GracefulRestart that their host ignores (a host at its UEFI shell), before the vm daemon's
-// 5-minute graceful shutdown times out. The DPU BMCs leave GracefulRestart unchanged.
+// The five host BMCs force a GracefulRestart that their host ignores (a host at its UEFI shell) after 4 minutes, below
+// the vm daemon's 5-minute graceful shutdown timeout, so the restart is forced while it still runs. No other guest
+// sets it, so the DPU BMCs leave GracefulRestart unchanged.
 func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
-	const daemonGracefulShutdown = 5 * time.Minute
-	hosts := 0
+	hosts := map[string]bool{"csc-host-bmc": true, "dhs-host-bmc": true, "dh-host-bmc": true, "dh2-host-bmc": true,
+		"dh3-host-bmc": true}
+	found := 0
 	for name, vm := range readStack(t) {
 		var spec struct {
 			Env map[string]struct {
@@ -99,21 +100,17 @@ func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		force, set := spec.Env["VM_BMC_GRACEFUL_RESTART_FORCE_AFTER"]
-		switch spec.Env["BMC_MACHINE_ROLE"].Value {
-		case "host":
-			hosts++
-			delay, err := time.ParseDuration(force.Value)
-			if !set || err != nil || delay <= 0 || delay >= daemonGracefulShutdown {
-				t.Errorf("%s: VM_BMC_GRACEFUL_RESTART_FORCE_AFTER = %q, want a delay below %v", name, force.Value,
-					daemonGracefulShutdown)
+		switch {
+		case hosts[name]:
+			found++
+			if spec.Env["BMC_MACHINE_ROLE"].Value != "host" || force.Value != "4m" {
+				t.Errorf("%s: VM_BMC_GRACEFUL_RESTART_FORCE_AFTER = %q, want 4m on a host BMC", name, force.Value)
 			}
-		default:
-			if set {
-				t.Errorf("%s is not a host BMC but sets VM_BMC_GRACEFUL_RESTART_FORCE_AFTER", name)
-			}
+		case set:
+			t.Errorf("%s is not a host BMC but sets VM_BMC_GRACEFUL_RESTART_FORCE_AFTER", name)
 		}
 	}
-	if hosts != 5 {
-		t.Errorf("found %d host BMCs, want 5 (csc, dhs, dh, dh2, dh3)", hosts)
+	if found != len(hosts) {
+		t.Errorf("found %d of the %d host BMCs", found, len(hosts))
 	}
 }
