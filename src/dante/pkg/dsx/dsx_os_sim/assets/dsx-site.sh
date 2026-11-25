@@ -26,7 +26,8 @@ readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-h
 # The VM layer: vmctl main with vmctl-library's device models (build-vm-source.sh).
 readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA/vmctl.git}
 readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA/vmctl-library.git}
-# vmctl-library #56 (the device models, with the BlueField-3 RShim) and its own vmctl core pin.
+# vmctl-library #56 (the device models on the NVIDIA module path, with the BlueField-3 RShim and its reset-pending fix
+# #55) and its own vmctl core pin (deps/vmctl), so the devices build against the core they were tested with.
 readonly VMCTL_REVISION=4d651c3d6e66f8f596befdf6837bf22471283117
 readonly VMCTL_LIBRARY_REVISION=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
 readonly VM_SOURCE_SHA256=2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e
@@ -107,9 +108,8 @@ build_vm_source() {
   work=$(mktemp -d)
   catalog_git clone --quiet "$VMCTL_REPOSITORY" "$work/vmctl" || { rm -rf -- "$work"; return 1; }
   catalog_git clone --quiet "$VMCTL_LIBRARY_REPOSITORY" "$work/vmctl-library" || { rm -rf -- "$work"; return 1; }
-  git -C "$work/vmctl" checkout --quiet "$VMCTL_REVISION" &&
-    git -C "$work/vmctl-library" checkout --quiet "$VMCTL_LIBRARY_REVISION" &&
-    bash "$ASSETS/build-vm-source.sh" "$work/vmctl" "$work/vmctl-library" "$output.pending" >&2 || { rm -rf -- "$work"; return 1; }
+  bash "$ASSETS/build-vm-source.sh" "$work/vmctl" "$VMCTL_REVISION" "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" \
+    "$output.pending" >&2 || { rm -rf -- "$work"; return 1; }
   mv -f -- "$output.pending" "$output"
   rm -rf -- "$work"
 }

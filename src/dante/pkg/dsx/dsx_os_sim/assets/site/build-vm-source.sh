@@ -2,31 +2,30 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Build vm-source.tar.gz, the VM source of the dsx-site catalog (dsx-site.sh build_vm_source): vmctl's main at
-# VMCTL_REVISION, with the emulated devices the site runs (mlx5, power_reset_controller, rshim) taken from
-# vmctl-library at LIBRARY_REVISION, where the device models now live. Nothing is patched here; bring-up applies the DSX site patches.
+# Build vm-source.tar.gz, the VM source of the dsx-site catalog (dsx-site.sh build_vm_source): vmctl at the vmctl
+# commit, with the emulated devices the site runs (mlx5, power_reset_controller, rshim) taken from vmctl-library at
+# the vmctl-library commit, where the device models now live. dsx-site.sh owns both pins and passes them here.
+# Nothing is patched here; bring-up applies the DSX site patches.
 #
-#   build-vm-source.sh <vmctl checkout> <vmctl-library checkout> <output.tar.gz>
+#   build-vm-source.sh <vmctl clone> <vmctl commit> <vmctl-library clone> <vmctl-library commit> <output.tar.gz>
 #
 # The archive is deterministic: sorted entries, root ownership, normalized modes and the vmctl commit time, so the
 # same revisions always give the same SHA-256.
 set -Eeuo pipefail
 
-# vmctl-library #56: the device models on the NVIDIA module path, including the BlueField-3 RShim device and its
-# reset-pending fix (#55). VMCTL_REVISION is that revision's own core pin (deps/vmctl), so the devices build against
-# the core they were tested with.
-readonly VMCTL_REVISION=4d651c3d6e66f8f596befdf6837bf22471283117
-readonly LIBRARY_REVISION=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
 # Core directories bring-up neither builds nor reads.
 readonly EXCLUDED=(.codex .github docs examples integration)
 readonly LIBRARY_DEVICES=(mlx5 power_reset_controller rshim)
 
 fail() { echo "build-vm-source: $*" >&2; exit 1; }
 
-(($# == 3)) || fail "usage: build-vm-source.sh <vmctl checkout> <vmctl-library checkout> <output.tar.gz>"
-vmctl=$1 library=$2 output=$3
-git -C "$vmctl" cat-file -e "$VMCTL_REVISION^{commit}" 2>/dev/null || fail "vmctl checkout lacks $VMCTL_REVISION"
-git -C "$library" cat-file -e "$LIBRARY_REVISION^{commit}" 2>/dev/null || fail "vmctl-library checkout lacks $LIBRARY_REVISION"
+(($# == 5)) ||
+  fail "usage: build-vm-source.sh <vmctl clone> <vmctl commit> <vmctl-library clone> <vmctl-library commit> <output.tar.gz>"
+vmctl=$1 VMCTL_REVISION=$2 library=$3 LIBRARY_REVISION=$4 output=$5
+[[ $VMCTL_REVISION =~ ^[0-9a-f]{40}$ && $LIBRARY_REVISION =~ ^[0-9a-f]{40}$ ]] || fail "the commits must be full 40-character SHA-1s"
+[[ $(git -C "$vmctl" cat-file -t "$VMCTL_REVISION" 2>/dev/null) == commit ]] || fail "vmctl clone lacks commit $VMCTL_REVISION"
+[[ $(git -C "$library" cat-file -t "$LIBRARY_REVISION" 2>/dev/null) == commit ]] ||
+  fail "vmctl-library clone lacks commit $LIBRARY_REVISION"
 [[ $(git -C "$vmctl" show "$VMCTL_REVISION:go.mod" | head -1) == 'module github.com/NVIDIA/vmctl' ]] ||
   fail "$VMCTL_REVISION is not vmctl"
 
@@ -66,11 +65,12 @@ EOF
 done
 
 commit_time=$(git -C "$vmctl" log -1 --format=%ct "$VMCTL_REVISION")
+# Where each commit comes from, for VM-SOURCE.md: main (the dsx-site pins) unless the caller names another source.
 cat >"$tree/VM-SOURCE.md" <<EOF
 # DSX site VM source
 
-- vmctl \`$VMCTL_REVISION\` (main), without ${EXCLUDED[*]}
-- \`devices/\`: ${LIBRARY_DEVICES[*]} from vmctl-library \`$LIBRARY_REVISION\` (main), with
+- vmctl \`$VMCTL_REVISION\` (${VM_SOURCE_VMCTL_FROM:-main}), without ${EXCLUDED[*]}
+- \`devices/\`: ${LIBRARY_DEVICES[*]} from vmctl-library \`$LIBRARY_REVISION\` (${VM_SOURCE_LIBRARY_FROM:-main}), with
   their \`replace\` pointing at this tree instead of vmctl-library's \`deps/vmctl\` submodule
 
 Built by DANTE's dsx-site \`build-vm-source.sh\`. Bring-up applies the DSX site patches.
