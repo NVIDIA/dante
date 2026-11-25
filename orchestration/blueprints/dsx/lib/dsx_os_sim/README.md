@@ -74,7 +74,8 @@ work on a later run with the same digest. `markers/vm-source` records the vmctl
 and vmctl-library commits (no record means the pins). Before a stage other than
 `health` and `destroy`, a run with other commits removes these markers, of
 every digest, and `bringup-complete`. It stops instead while guests of the simulator
-run. `acceptance` writes the `bringup-complete`
+run. This includes a DANTE update that changes a pin after a run recorded the
+previous pins. `acceptance` writes the `bringup-complete`
 marker.
 
 Two stages are not part of `all`:
