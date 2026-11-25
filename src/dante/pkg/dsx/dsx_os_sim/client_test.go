@@ -234,3 +234,47 @@ func TestAccessPublisherHonorsOperator(t *testing.T) {
 		t.Error("publish-dsx-site-access.sh does not assign the endpoint inventory to the configured operator")
 	}
 }
+
+// A source revision setting is empty or a full lowercase commit SHA; Stage rejects anything else before it stages.
+func TestSiteValidateRevisions(t *testing.T) {
+	commit := strings.Repeat("0123456789", 4)
+	for name, test := range map[string]struct {
+		site  types.Site
+		valid bool
+	}{
+		"empty":                    {types.Site{}, true},
+		"full commits":             {types.Site{VmctlRevision: commit, VmctlLibraryRevision: commit, InfraSimCommit: commit}, true},
+		"vmctl branch":             {types.Site{VmctlRevision: "main"}, false},
+		"vmctl abbreviated":        {types.Site{VmctlRevision: commit[:12]}, false},
+		"vmctl-library upper case": {types.Site{VmctlLibraryRevision: strings.ToUpper("abcdef") + commit[6:]}, false},
+		"vmctl-library too long":   {types.Site{VmctlLibraryRevision: commit + "0"}, false},
+		"infrasim whitespace":      {types.Site{InfraSimCommit: commit + "\n"}, false},
+		"infrasim shell":           {types.Site{InfraSimCommit: commit[:39] + ";"}, false},
+	} {
+		if err := test.site.Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
+		}
+	}
+	if _, err := NewClient(nil, types.Site{InfraSimCommit: "main"}).Stage(); err == nil || !strings.Contains(err.Error(), "infrasim_commit") {
+		t.Errorf("Stage() = %v, want the infrasim_commit error", err)
+	}
+}
+
+// The scripts get a source revision variable only when its setting is set; otherwise dsx-site.sh keeps its pins.
+func TestEnvPassesSourceRevisionsOnlyWhenSet(t *testing.T) {
+	names := []string{"DSX_SITE_VMCTL_REVISION", "DSX_SITE_VMCTL_LIBRARY_REVISION", "DSX_SITE_INFRASIM_COMMIT"}
+	env := NewClient(nil, types.Site{}).env("digest")
+	for _, name := range names {
+		if value, ok := env[name]; ok {
+			t.Errorf("env has %s=%q without its setting", name, value)
+		}
+	}
+	site := types.Site{VmctlRevision: strings.Repeat("a", 40), VmctlLibraryRevision: strings.Repeat("b", 40),
+		InfraSimCommit: strings.Repeat("c", 40)}
+	env = NewClient(nil, site).env("digest")
+	for index, name := range names {
+		if want := strings.Repeat(string(rune('a'+index)), 40); env[name] != want {
+			t.Errorf("env %s = %q, want %q", name, env[name], want)
+		}
+	}
+}
