@@ -62,7 +62,9 @@ in full in the catalog tags of these artifacts:
 - The InfraSim image. The image name also contains the full commit. The load
   does not compare this image with the archive digest and image ID of the lock.
 
-The native QEMU tag is the build ID that the selected vmctl reports.
+The native QEMU tag is the build ID that the selected vmctl reports. The
+reference digests in the dsx-site locks apply to the builds of the pins. The
+deploy does not compare a build from another commit with them.
 
 When the vmctl or vmctl-library commit differs from the previous run on the
 host, the stages that build from the VM source run again. If guests of the

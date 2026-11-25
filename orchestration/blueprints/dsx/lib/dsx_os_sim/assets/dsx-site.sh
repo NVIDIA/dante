@@ -483,7 +483,9 @@ stage_source() {
     log "using existing $vm_source"
   else
     catalog_get vm-source "$tag" "$vm_source_archive" build_vm_source
-    if ! printf '%s  %s\n' "$VM_SOURCE_SHA256" "$vm_source_archive" | sha256sum --check --status; then
+    # The reference digest is the one of the pins' VM source.
+    if [[ $vm_source == "pinned VM source" ]] &&
+      ! printf '%s  %s\n' "$VM_SOURCE_SHA256" "$vm_source_archive" | sha256sum --check --status; then
       log "VM source archive digest differs from the dsx-site reference ($VM_SOURCE_SHA256); continuing"
     fi
     rm -rf -- "$SOURCE"
@@ -617,28 +619,32 @@ EOF
 # lock's reference digest is checked, and a differing build is logged.
 # fetch_native_input KEY OUTPUT [BUILD_ID]
 fetch_native_input() {
-  local key=$1 output=$2 want builder tag
+  local key=$1 output=$2 want builder tag pinned
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["sha256"])' "$NATIVE_DEVICES_LOCK" "$key")
   [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "invalid $key SHA-256"
   case $key in
     nativeQemu)
       builder=build_native_qemu
-      tag=$3
+      tag=$3 pinned=$VMCTL_PIN
+      [[ $VMCTL_REVISION == "$VMCTL_PIN" ]] || pinned=""
       ;;
     mlx5OptionRom)
       builder=build_mlx5_rom
-      tag="vmctl-library-$VMCTL_LIBRARY_TAG"
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$VMCTL_LIBRARY_PIN
+      [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || pinned=""
       ;;
     rshimLoader)
       builder=build_rshim_loader
-      tag="vmctl-library-$VMCTL_LIBRARY_TAG"
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$VMCTL_LIBRARY_PIN
+      [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || pinned=""
       ;;
     *) fail "unknown native-device input: $key" ;;
   esac
   [[ $tag =~ ^[A-Za-z0-9_.-]+$ ]] || fail "invalid $key catalog tag"
   catalog_get "native-$key" "$tag" "$CATALOG/native-$key-$tag" "$builder"
   cp -f -- "$CATALOG/native-$key-$tag" "$output"
-  printf '%s  %s\n' "$want" "$output" | sha256sum --check --status ||
+  # The reference digests are the ones of the pins' builds: a build from another commit has none to compare with.
+  [[ -z $pinned ]] || printf '%s  %s\n' "$want" "$output" | sha256sum --check --status ||
     log "$key digest differs from the dsx-site reference ($want); continuing"
 }
 
