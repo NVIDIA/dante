@@ -125,6 +125,59 @@ func TestBuildVMSourceUsesTheCallersCommits(t *testing.T) {
 	}
 }
 
+// build_vm_source fetches a vmctl or vmctl-library commit that no branch or tag reaches, such as a pull request head,
+// by its SHA.
+func TestBuildVMSourceFetchesUnreachableCommits(t *testing.T) {
+	h, library := revisionHarness(t)
+	if _, err := exec.LookPath("shasum"); err != nil {
+		t.Skip("shasum is unavailable")
+	}
+	script, err := assets.ReadFile("assets/site/build-vm-source.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(filepath.Join(h.root, "assets/site/build-vm-source.sh"), string(script))
+	replace := "// Use the Core revision pinned by the deps/vmctl submodule for checkout builds.\n" +
+		"// Device package builds through vm use its embedded SDK.\nreplace github.com/NVIDIA/vmctl => ../../deps/vmctl\n"
+	devices := map[string]string{}
+	for _, device := range []string{"mlx5", "power_reset_controller", "rshim"} {
+		devices["devices/"+device+"/go.mod"] = "module github.com/NVIDIA/vmctl-library/devices/" + device + "\n\n" + replace
+	}
+	dir := t.TempDir()
+	heads := map[string]string{}
+	for repository, files := range map[string]map[string]string{
+		"vmctl":         {"go.mod": "module github.com/NVIDIA/vmctl\n", "marker": "main"},
+		"vmctl-library": devices,
+	} {
+		path := filepath.Join(dir, repository)
+		gitRepository(t, path, files)
+		// A pull request head: a commit that only refs/pull/1/head reaches. A clone does not fetch that ref.
+		gitRun(t, path, "checkout", "-q", "-b", "pull")
+		gitRun(t, path, "commit", "-q", "--allow-empty", "-m", "pull request")
+		heads[repository] = gitRun(t, path, "rev-parse", "HEAD")
+		gitRun(t, path, "update-ref", "refs/pull/1/head", "HEAD")
+		gitRun(t, path, "checkout", "-q", "-")
+		gitRun(t, path, "branch", "-q", "-D", "pull")
+		gitRun(t, path, "config", "uploadpack.allowReachableSHA1InWant", "true")
+	}
+	// file:// clones over the transport, as from a server: a local path would copy the unreachable commit too.
+	out, err := runFunctions(t, h, library, `build_vm_source "$OUTPUT"`, "OUTPUT="+filepath.Join(dir, "vm-source.tar.gz"),
+		"HOME="+dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"DSX_SITE_VMCTL_REPOSITORY=file://"+filepath.Join(dir, "vmctl"), "DSX_SITE_VMCTL_REVISION="+heads["vmctl"],
+		"DSX_SITE_VMCTL_LIBRARY_REPOSITORY=file://"+filepath.Join(dir, "vmctl-library"),
+		"DSX_SITE_VMCTL_LIBRARY_REVISION="+heads["vmctl-library"])
+	if err != nil {
+		t.Fatalf("build_vm_source: %v\n%s", err, out)
+	}
+	manifest := tarFiles(t, filepath.Join(dir, "vm-source.tar.gz"))["VM-SOURCE.md"]
+	for _, want := range []string{"vmctl `" + heads["vmctl"] + "` (vmctl_revision)",
+		"vmctl-library `" + heads["vmctl-library"] + "` (vmctl_library_revision)"} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("VM-SOURCE.md lacks %q:\n%s", want, manifest)
+		}
+	}
+}
+
 // tarFiles returns the files of a tar.gz archive on disk by name, with archiveFiles.
 func tarFiles(t *testing.T, name string) map[string]string {
 	t.Helper()

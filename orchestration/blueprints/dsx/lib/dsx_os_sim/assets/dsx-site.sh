@@ -110,6 +110,13 @@ as_operator() {
 
 # Build recipes for catalog artifacts (catalog.sh). Each writes the artifact to $1.
 
+# A clone has the commits that its branches and tags reach. Fetch another commit, for example a pull request head, by
+# its SHA.
+fetch_commit() {
+  local clone=$1 commit=$2
+  [[ $(git -C "$clone" cat-file -t "$commit" 2>/dev/null) == commit ]] || catalog_git -C "$clone" fetch --quiet origin "$commit"
+}
+
 # The VM source: vmctl and vmctl-library at their pins, combined by build-vm-source.sh.
 build_vm_source() {
   local output=$1 work vmctl_from=main library_from=main
@@ -119,6 +126,8 @@ build_vm_source() {
   work=$(mktemp -d)
   catalog_git clone --quiet "$VMCTL_REPOSITORY" "$work/vmctl" || { rm -rf -- "$work"; return 1; }
   catalog_git clone --quiet "$VMCTL_LIBRARY_REPOSITORY" "$work/vmctl-library" || { rm -rf -- "$work"; return 1; }
+  fetch_commit "$work/vmctl" "$VMCTL_REVISION" && fetch_commit "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" ||
+    { rm -rf -- "$work"; return 1; }
   VM_SOURCE_VMCTL_FROM=$vmctl_from VM_SOURCE_LIBRARY_FROM=$library_from bash "$ASSETS/build-vm-source.sh" \
     "$work/vmctl" "$VMCTL_REVISION" "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" "$output.pending" >&2 ||
     { rm -rf -- "$work"; return 1; }

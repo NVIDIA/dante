@@ -50,8 +50,9 @@ credentials.
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
 40-character lowercase commit SHA. The task rejects other values before any
-task of the workflow runs. The vmctl and vmctl-library commits must be
-reachable from a branch or a tag of their repository.
+task of the workflow runs. When the clone of vmctl or vmctl-library does not
+have the commit, for example a pull request head, the task fetches the commit
+by its SHA. The repository must allow this, as GitHub does.
 
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
