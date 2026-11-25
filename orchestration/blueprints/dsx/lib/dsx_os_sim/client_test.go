@@ -53,6 +53,10 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 		}
 	}
 	for name := range files {
+		// vmctl #330 merged the BMC shim forms; the VM source carries no vmctl patch.
+		if strings.HasPrefix(name, "site/") && strings.HasSuffix(name, ".patch") {
+			t.Errorf("archive carries a vmctl patch: %s", name)
+		}
 		if strings.HasPrefix(name, "site/") && strings.HasSuffix(name, ".txt") && strings.Contains(name, ".go") {
 			t.Errorf("archive keeps the stored name of a dsx-site Go source: %s", name)
 		}

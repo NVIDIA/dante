@@ -101,9 +101,9 @@ func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
 		}
 		force, set := spec.Env["VM_BMC_GRACEFUL_RESTART_FORCE_AFTER"]
 		switch {
-		case hosts[name]:
+		case hosts[name] || spec.Env["BMC_MACHINE_ROLE"].Value == "host":
 			found++
-			if spec.Env["BMC_MACHINE_ROLE"].Value != "host" || force.Value != "4m" {
+			if !hosts[name] || spec.Env["BMC_MACHINE_ROLE"].Value != "host" || force.Value != "4m" {
 				t.Errorf("%s: VM_BMC_GRACEFUL_RESTART_FORCE_AFTER = %q, want 4m on a host BMC", name, force.Value)
 			}
 		case set:
@@ -111,6 +111,6 @@ func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
 		}
 	}
 	if found != len(hosts) {
-		t.Errorf("found %d of the %d host BMCs", found, len(hosts))
+		t.Errorf("found %d host BMCs, want the %d named ones", found, len(hosts))
 	}
 }
