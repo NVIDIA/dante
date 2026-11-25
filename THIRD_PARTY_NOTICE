@@ -475,7 +475,7 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 `site/UPSTREAM.md` records the pinned sources and the carried patches.
 
 Each file has an `Apache-2.0` SPDX header or a `.license` sidecar for formats
-without comments (JSON, patches, package lists). The `dpu-bmc-proxy` Go
+without comments (JSON, package lists). The `dpu-bmc-proxy` Go
 source and module files are stored with a `.txt` suffix. DSX OS Sim restores their
 names when it stages the assets.
 

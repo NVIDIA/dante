@@ -332,7 +332,7 @@ vms:
     image: nico-local/blank-host
     arch: aarch64
     # DPF + VMaaS: the VMaaS tenant worker (nested KVM at EL2) behind its DPF DPU. Its NIC is a native device (the
-    # DPU's host PF), so vmctl starts it on its native QEMU 10.2.4, not through the EL2 wrapper's QEMU 11.0.0: VHE EL2
+    # DPU's host PF), so vmctl starts it on its native QEMU 11.1.0, not through the EL2 wrapper's QEMU 11.0.0: VHE EL2
     # needs QEMU >= 10.1 (checked at bring-up) and edk2 2025.11 (stage_baremetal_el2). SVE stays off for EL2.
     firmware: /opt/dsx-vmaas-edk2/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     machine_type: "virt,virtualization=on,gic-version=3"
