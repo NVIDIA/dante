@@ -485,8 +485,14 @@ stage_source() {
     # The DPF DPUs get the stock BFB from their BMCs over vmctl-library's BlueField-3 RShim device.
     [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "$vm_source has no RShim device"
     # vmctl #330 (merged after this core pin): the BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends.
-    git -C "$SOURCE" apply --check "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
-    git -C "$SOURCE" apply "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
+    # A vmctl commit before #330 gets this backport. Upstream merged another version, so a commit with #330 (its
+    # update-device form) does not.
+    if grep -q '"update-device"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" 2>/dev/null; then
+      log "$vm_source has vmctl #330: the BMC shim backport is not applied"
+    else
+      git -C "$SOURCE" apply --check "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
+      git -C "$SOURCE" apply "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
+    fi
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #308"

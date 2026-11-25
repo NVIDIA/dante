@@ -429,6 +429,62 @@ load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`, "DSX_SI
 	}
 }
 
+// The source stage applies the vmctl #330 backport only to a VM source without #330. Upstream merged another version,
+// so the backport does not apply to a vmctl commit with #330, and the stage continues without it.
+func TestSourceStageSkipsTheBMCShimBackportFromVmctl330(t *testing.T) {
+	for name, test := range map[string]struct {
+		client  string
+		applied bool
+	}{
+		"with #330":   {"\"boot-once-network\"\nif remaining[0] == \"update-device\" {}\n", false},
+		"before #330": {"\"boot-once-network\"\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			patch, err := assets.ReadFile("assets/site/vm-bmc-shim-bmc-mock-forms.patch")
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.write(filepath.Join(h.root, "assets/site/vm-bmc-shim-bmc-mock-forms.patch"), string(patch))
+			// A VM source with every feature that the stage checks; git records the patch commands.
+			tree := filepath.Join(h.root, "vm-source")
+			for name, content := range map[string]string{
+				"go.mod":               "module github.com/NVIDIA/vmctl\n",
+				"devices/rshim/go.mod": "module github.com/NVIDIA/vmctl-library/devices/rshim\n",
+				"library/bmc/shims/virsh/internal/client.go": test.client,
+				"internal/domain/machine.go":                 "NetbootProtocolHTTP\n",
+				"internal/clients/qemu/tpm.go":               "func manufactureTPM() {}\n",
+				"VM-SOURCE.md":                               "- vmctl `" + otherVmctl + "` (vmctl_revision)\n",
+			} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, name)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				h.write(filepath.Join(tree, name), content)
+			}
+			calls := filepath.Join(h.root, "git-calls")
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\n")
+			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\n")
+			out, err := runFunctions(t, h, library, `catalog_get() { tar -czf "$3" -C "$VM_SOURCE_TREE" .; }
+mkdir -p "$DANTE_HARDWARE/nico-local/bmc" && install -m 0755 /dev/null "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh"
+touch "$MARKERS/dante-hardware-$PAYLOAD_SHA256"
+stage_source`, "VM_SOURCE_TREE="+tree, "DSX_SITE_VMCTL_REVISION="+otherVmctl)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			recorded, _ := os.ReadFile(calls)
+			if applied := strings.Contains(string(recorded), "apply "); applied != test.applied {
+				t.Errorf("backport applied = %t, want %t:\n%s\n%s", applied, test.applied, recorded, out)
+			}
+			if skipped := strings.Contains(out, "has vmctl #330"); skipped == test.applied {
+				t.Errorf("skip logged = %t, want %t:\n%s", skipped, !test.applied, out)
+			}
+			if !strings.Contains(out, "staged the VM source of vmctl_revision (vmctl "+otherVmctl[:12]+")") {
+				t.Errorf("the stage did not name vmctl_revision:\n%s", out)
+			}
+		})
+	}
+}
+
 // dsx-site.sh refuses a revision setting that is not a full commit SHA before it does anything.
 func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	h := newDestroyHarness(t, "exit 0\n")
