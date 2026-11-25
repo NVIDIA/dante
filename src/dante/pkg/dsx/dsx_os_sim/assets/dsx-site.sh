@@ -28,8 +28,16 @@ readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA
 readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA/vmctl-library.git}
 # vmctl-library #56 (the device models on the NVIDIA module path, with the BlueField-3 RShim and its reset-pending fix
 # #55) and its own vmctl core pin (deps/vmctl), so the devices build against the core they were tested with.
-readonly VMCTL_REVISION=4d651c3d6e66f8f596befdf6837bf22471283117
-readonly VMCTL_LIBRARY_REVISION=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
+# The vmctl_revision and vmctl_library_revision settings replace these pins.
+readonly VMCTL_PIN=4d651c3d6e66f8f596befdf6837bf22471283117
+readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
+readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
+readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
+# Catalog tags name a pin by its first 12 characters, and another commit in full.
+VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
+[[ $VMCTL_TAG != "$VMCTL_PIN" ]] || VMCTL_TAG=${VMCTL_PIN:0:12}
+[[ $VMCTL_LIBRARY_TAG != "$VMCTL_LIBRARY_PIN" ]] || VMCTL_LIBRARY_TAG=${VMCTL_LIBRARY_PIN:0:12}
+readonly VMCTL_TAG VMCTL_LIBRARY_TAG
 readonly VM_SOURCE_SHA256=2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
@@ -104,12 +112,16 @@ as_operator() {
 
 # The VM source: vmctl and vmctl-library at their pins, combined by build-vm-source.sh.
 build_vm_source() {
-  local output=$1 work
+  local output=$1 work vmctl_from=main library_from=main
+  # VM-SOURCE.md names a commit other than the pin by its setting.
+  [[ $VMCTL_REVISION == "$VMCTL_PIN" ]] || vmctl_from=vmctl_revision
+  [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || library_from=vmctl_library_revision
   work=$(mktemp -d)
   catalog_git clone --quiet "$VMCTL_REPOSITORY" "$work/vmctl" || { rm -rf -- "$work"; return 1; }
   catalog_git clone --quiet "$VMCTL_LIBRARY_REPOSITORY" "$work/vmctl-library" || { rm -rf -- "$work"; return 1; }
-  bash "$ASSETS/build-vm-source.sh" "$work/vmctl" "$VMCTL_REVISION" "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" \
-    "$output.pending" >&2 || { rm -rf -- "$work"; return 1; }
+  VM_SOURCE_VMCTL_FROM=$vmctl_from VM_SOURCE_LIBRARY_FROM=$library_from bash "$ASSETS/build-vm-source.sh" \
+    "$work/vmctl" "$VMCTL_REVISION" "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" "$output.pending" >&2 ||
+    { rm -rf -- "$work"; return 1; }
   mv -f -- "$output.pending" "$output"
   rm -rf -- "$work"
 }
@@ -448,7 +460,7 @@ report_vm_start_logs() {
 
 stage_source() {
   # The local copy is named by its catalog tag, so a pin change never reuses another revision's archive.
-  local tag="vmctl-${VMCTL_REVISION:0:12}-library-${VMCTL_LIBRARY_REVISION:0:12}"
+  local tag="vmctl-$VMCTL_TAG-library-$VMCTL_LIBRARY_TAG"
   local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz"
   if [[ -f "$MARKERS/source-$PAYLOAD_SHA256" && -f "$SOURCE/go.mod" ]]; then
     log "using existing pinned VM source"
@@ -578,8 +590,9 @@ EOF
 }
 
 # One native-device input (dsx-site-native-devices/v2 lock) from the catalog, tagged by its inputs: the native QEMU by
-# vmctl's build ID, the mlx5 option ROM by the vmctl-library revision whose mlx5 device embeds it. The lock's
-# reference digest is checked, and a differing build is logged.
+# vmctl's build ID (BUILD_ID), the mlx5 option ROM by the vmctl-library revision whose mlx5 device embeds it. The
+# lock's reference digest is checked, and a differing build is logged.
+# fetch_native_input KEY OUTPUT [BUILD_ID]
 fetch_native_input() {
   local key=$1 output=$2 want builder tag
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["sha256"])' "$NATIVE_DEVICES_LOCK" "$key")
@@ -587,15 +600,15 @@ fetch_native_input() {
   case $key in
     nativeQemu)
       builder=build_native_qemu
-      tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["nativeQemu"]["buildId"])' "$NATIVE_DEVICES_LOCK")
+      tag=$3
       ;;
     mlx5OptionRom)
       builder=build_mlx5_rom
-      tag="vmctl-library-${VMCTL_LIBRARY_REVISION:0:12}"
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG"
       ;;
     rshimLoader)
       builder=build_rshim_loader
-      tag="vmctl-library-${VMCTL_LIBRARY_REVISION:0:12}"
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG"
       ;;
     *) fail "unknown native-device input: $key" ;;
   esac
@@ -614,11 +627,13 @@ stage_native_devices() {
   want_build=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["nativeQemu"]["buildId"])' "$NATIVE_DEVICES_LOCK")
   build_id=$(as_operator sudo -n "$SOURCE/build/bin/vm" host setup --native-devices --skip-deps --user-id "$OPERATOR_UID" |
     sed -n 's/^Native QEMU: .* (build \([0-9a-f]\{64\}\))$/\1/p')
-  [[ -n $build_id && $build_id == "$want_build" ]] ||
+  # vmctl derives the build ID from its QEMU source and names the installed QEMU by it, so the ID is the catalog tag.
+  # The lock's build ID applies to the pinned vmctl only; another vmctl commit brings its own build.
+  [[ -n $build_id && ( $VMCTL_REVISION != "$VMCTL_PIN" || $build_id == "$want_build" ) ]] ||
     fail "the pinned native QEMU ($want_build) does not match this vmctl's build (${build_id:-unknown})"
   if [[ ! -d $VM_NATIVE_QEMU_ROOT/$build_id ]]; then
     temporary=$(mktemp -d)
-    fetch_native_input nativeQemu "$temporary/native-qemu.tar.gz"
+    fetch_native_input nativeQemu "$temporary/native-qemu.tar.gz" "$build_id"
     install -d -m 0755 "$VM_NATIVE_QEMU_ROOT"
     rm -rf -- "$VM_NATIVE_QEMU_ROOT/.dsx-site-$build_id"
     mkdir -m 0755 "$VM_NATIVE_QEMU_ROOT/.dsx-site-$build_id"
@@ -894,7 +909,9 @@ build_stratumsim() {
   ) || { rm -rf -- "$work"; fail "InfraSim build: could not fetch $commit from $repository"; }
   [[ $(git -C "$source" rev-parse HEAD) == "$commit" ]] || { rm -rf -- "$work"; fail "InfraSim build: checkout is not $commit"; }
   chown -R "$uid:$gid" "$source"
+  # The lock's build names its builder by 12 characters, as its image by 8; an infrasim_commit build names both in full.
   builder="localhost/stratumsim-rust-builder:${commit:0:12}"
+  [[ ${image##*:} != "$commit" ]] || builder="localhost/stratumsim-rust-builder:$commit"
   if ! podman image exists "$builder"; then
     log "InfraSim build: building $builder"
     # The builder seeds its Bazel repository cache from a checkout archive, made as the Dockerfile's header and
@@ -942,6 +959,8 @@ build_stratumsim() {
 # Load the InfraSim image a lock names (rack-sim or ds9). Both locks pin the same build, so they share one catalog
 # artifact, "stratumsim", tagged with InfraSim's source commit. The image ID in the lock is the dsx-site reference
 # build; a build from the same commit can differ in its ID, so a different ID is reported, not refused.
+# An infrasim_commit setting other than the lock's commit replaces it in the tag, the build and the image name (the full
+# commit). That build has no reference archive or image ID to compare with.
 load_stratumsim() {
   local lock=$1 label=$2 want image image_id tag temporary
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$lock")
@@ -949,18 +968,21 @@ load_stratumsim() {
   image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$lock")
   tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$lock")
   [[ $want =~ ^[0-9a-f]{64}$ && $image_id =~ ^[0-9a-f]{64}$ && $tag =~ ^[0-9a-f]{40}$ ]] || fail "invalid $label lock"
-  if [[ ! -f "$MARKERS/stratumsim-$tag-$image_id" ]] || ! podman image exists "$image"; then
+  if [[ -n ${DSX_SITE_INFRASIM_COMMIT:-} && $DSX_SITE_INFRASIM_COMMIT != "$tag" ]]; then
+    tag=$DSX_SITE_INFRASIM_COMMIT image="${image%:*}:$DSX_SITE_INFRASIM_COMMIT" want="" image_id=""
+  fi
+  if [[ ! -f "$MARKERS/stratumsim-$tag${image_id:+-$image_id}" ]] || ! podman image exists "$image"; then
     temporary=$(mktemp -d -p "$STATE" .stratumsim.XXXXXX)
     catalog_get stratumsim "$tag" "$CATALOG/stratumsim-$tag.tar.gz" build_stratumsim "$tag" "$image"
     cp -f -- "$CATALOG/stratumsim-$tag.tar.gz" "$temporary/image.tar.gz"
-    printf '%s  %s\n' "$want" "$temporary/image.tar.gz" | sha256sum --check --status ||
+    [[ -z $want ]] || printf '%s  %s\n' "$want" "$temporary/image.tar.gz" | sha256sum --check --status ||
       log "$label archive differs from the dsx-site reference ($want); checking its image ID"
     podman load --quiet --input "$temporary/image.tar.gz" >/dev/null
     rm -rf -- "$temporary"
     podman image exists "$image" || fail "$label archive does not provide $image"
-    [[ $(podman image inspect --format '{{.Id}}' "$image") == "$image_id" ]] ||
+    [[ -z $image_id || $(podman image inspect --format '{{.Id}}' "$image") == "$image_id" ]] ||
       log "$label image ID differs from the dsx-site reference build ($image_id); using the build of the same commit"
-    touch "$MARKERS/stratumsim-$tag-$image_id"
+    touch "$MARKERS/stratumsim-$tag${image_id:+-$image_id}"
   fi
   printf '%s\n' "$image"
 }
@@ -1203,6 +1225,22 @@ stage_destroy() {
 readonly ALL_STAGES=(baremetal_host host_prerequisites credentials source tools_and_runtime baremetal_el2 native_el2
   images dante_topology_images tpm_ca topology rack ds9 acceptance)
 
+# The stages that write digest-keyed markers build from one VM source. A run with other vmctl and vmctl-library commits
+# than the previous run (the pins, when there is no record) removes those markers, of every digest, and the bring-up
+# completion, so the stages run again, also when a run returns to an earlier VM source or asset digest. The guests of
+# the previous VM source must be stopped first (destroy).
+select_vm_source() {
+  local selected="vmctl=$VMCTL_REVISION vmctl-library=$VMCTL_LIBRARY_REVISION"
+  local previous="vmctl=$VMCTL_PIN vmctl-library=$VMCTL_LIBRARY_PIN"
+  [[ -f $MARKERS/vm-source ]] && previous=$(<"$MARKERS/vm-source")
+  if [[ $previous != "$selected" ]]; then
+    [[ -z $(operator_qemu_pids site) ]] ||
+      fail "the simulator's guests run another VM source ($previous); run destroy-dsx-site before this deploy"
+    rm -f -- "$MARKERS"/{source,dante-hardware,runtime,bmc-image,dante-topology-images,topology}-* "$MARKERS/bringup-complete"
+  fi
+  printf '%s\n' "$selected" >"$MARKERS/vm-source"
+}
+
 stage_topology_finish() {
   remove_tpm_ca_key
   as_operator bash "$ASSETS/grow-dsx-csc-root.sh"
@@ -1211,6 +1249,9 @@ stage_topology_finish() {
 main() {
   local stage
   [[ $(id -u) -eq 0 ]] || fail "dsx-site.sh must run as root"
+  [[ $VMCTL_REVISION =~ ^[0-9a-f]{40}$ && $VMCTL_LIBRARY_REVISION =~ ^[0-9a-f]{40}$ &&
+    ${DSX_SITE_INFRASIM_COMMIT:-} =~ ^([0-9a-f]{40})?$ ]] ||
+    fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
   [[ -d "$INPUTS_DIR" && ! -L "$INPUTS_DIR" ]] || fail "invalid DSX_SITE_INPUTS_DIR"
   mkdir -p "$WORK_DIR" "$ROOT" "$MARKERS" "$CATALOG" "$OUTPUTS"
@@ -1222,6 +1263,8 @@ main() {
   [[ $1 == all ]] && set -- "${ALL_STAGES[@]}"
   for stage in "$@"; do
     declare -F "stage_$stage" >/dev/null || fail "unknown stage: $stage"
+    # health and destroy act on what is deployed; the other stages build from the selected VM source.
+    [[ $stage == health || $stage == destroy ]] || select_vm_source
     log "stage $stage: start"
     "stage_$stage"
     [[ $stage == topology ]] && stage_topology_finish

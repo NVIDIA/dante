@@ -1,0 +1,416 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux
+
+package dsx_os_sim
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	pinnedVmctl       = "4d651c3d6e66f8f596befdf6837bf22471283117"
+	pinnedLibrary     = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
+	pinnedInfraSim    = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
+	pinnedQemuBuildID = "dbf0eae9a7a35460ca736ef54e738359af5a8f710310b5ef8a56e588521e63a8"
+	otherVmctl        = "238470b4dae2e52416ffab948fcaef27b1196938"
+	otherLibrary      = "87b00865735ab000a77629afb03ece0ce37744ed"
+	otherInfraSim     = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
+	otherQemuBuildID  = "abababababababababababababababababababababababababababababababab"
+)
+
+// revisionHarness runs functions of the embedded dsx-site.sh (the script without its final `main "$@"`) against
+// stubbed host commands. vm reports the native QEMU build ID in VM_BUILD_ID, as `vm host setup` prints it. vmctl's
+// native QEMU and Go roots are directories of the test, so the host's installed builds do not matter.
+func revisionHarness(t *testing.T) (*destroyHarness, string) {
+	t.Helper()
+	for _, tool := range []string{"python3", "sha256sum"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is unavailable", tool)
+		}
+	}
+	h := newDestroyHarness(t, "exit 0\n")
+	for _, name := range []string{"site/native-devices-arm64.lock.json", "site/rack-sim/stratumsim-arm64.lock.json"} {
+		content, err := assets.ReadFile("assets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(h.root, "assets", name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h.write(filepath.Join(h.root, "assets", name), string(content))
+	}
+	for _, dir := range []string{"work/dsx-site/catalog", "work/dsx-site/source/dante-vm/build/bin"} {
+		if err := os.MkdirAll(filepath.Join(h.root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// sudo runs its command as the test user: after "as_operator" for as_operator, and after -n otherwise.
+	h.write(filepath.Join(h.stubs, "sudo"), "#!/bin/bash\nif [[ \" $* \" == *' as_operator '* ]]; then\n"+
+		"  while [[ $1 != as_operator ]]; do shift; done\n  shift\nfi\n[[ $1 == -n ]] && shift\nexec \"$@\"\n")
+	h.write(filepath.Join(h.root, "work/dsx-site/source/dante-vm/build/bin/vm"),
+		"#!/bin/sh\necho \"Native QEMU: /usr/local/lib/vm/qemu (build $VM_BUILD_ID)\"\n")
+	script, err := os.ReadFile(filepath.Join(h.root, "assets/dsx-site.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.TrimSuffix(strings.TrimRight(string(script), "\n"), `main "$@"`)
+	if body == strings.TrimRight(string(script), "\n") {
+		t.Fatal(`dsx-site.sh no longer ends with main "$@"`)
+	}
+	for name, dir := range map[string]string{"VM_NATIVE_QEMU_ROOT=/usr/local/lib/vm/qemu": "qemu", "VM_GO_ROOT=/usr/local/lib/vm/go": "go"} {
+		if !strings.Contains(body, "readonly "+name+"\n") {
+			t.Fatalf("dsx-site.sh no longer sets %s", name)
+		}
+		body = strings.Replace(body, "readonly "+name+"\n", "readonly "+strings.SplitN(name, "=", 2)[0]+"="+filepath.Join(h.root, dir)+"\n", 1)
+	}
+	library := filepath.Join(h.root, "assets/dsx-site-functions.sh")
+	h.write(library, body)
+	return h, library
+}
+
+// runFunctions sources the dsx-site.sh functions and runs snippet with the harness environment and env.
+func runFunctions(t *testing.T, h *destroyHarness, library, snippet string, env ...string) (string, error) {
+	t.Helper()
+	command := exec.Command("bash", "-c", "set -euo pipefail; source \"$1\"\n"+snippet, "test", library)
+	command.Env = append([]string{
+		"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
+		"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
+		"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
+		"DSX_SITE_OPERATOR=operator",
+	}, env...)
+	var output bytes.Buffer
+	command.Stdout, command.Stderr = &output, &output
+	err := command.Run()
+	return output.String(), err
+}
+
+// The revision settings select what each source stage fetches: the commits the VM source is built from, and the
+// catalog tags of the VM source, the native-device inputs and the InfraSim image. A pin keeps its tag, also when a
+// setting names it; another commit is named in full, so commits with the same prefix never share a tag.
+func TestSourceRevisionsSelectCommitsAndCatalogTags(t *testing.T) {
+	// Each catalog lookup prints its name, tag and build arguments, then ends its subshell.
+	const snippet = `catalog_get() { printf 'catalog %s %s %s\n' "$1" "$2" "${*:4}"; exit 0; }
+( stage_source )
+( stage_native_devices )
+( fetch_native_input mlx5OptionRom "$STATE/rom" )
+( fetch_native_input rshimLoader "$STATE/loader" )
+( load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim )
+# build_vm_source hands its commits to build-vm-source.sh.
+build_vm_source "$STATE/vm-source.tar.gz"
+cat "$STATE/vm-source-arguments"
+`
+	samePrefix := otherVmctl[:12] + strings.Repeat("0", 28)
+	for _, test := range []struct {
+		name                       string
+		env                        []string
+		vmctl, library             string // the commits given to build-vm-source.sh
+		vmctlTag, libraryTag, qemu string
+		infraSim, infraSimImage    string
+	}{
+		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "4d651c3d6e66", "37c96f48f6b4", pinnedQemuBuildID,
+			pinnedInfraSim, "localhost/stratumsim:610b810f"},
+		{"settings that name the pins keep the pins' tags",
+			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
+				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
+			pinnedVmctl, pinnedLibrary, "4d651c3d6e66", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
+			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
+			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
+			pinnedVmctl, otherLibrary, "4d651c3d6e66", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+		{"all settings",
+			[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary,
+				"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim},
+			otherVmctl, otherLibrary, otherVmctl, otherLibrary, otherQemuBuildID, otherInfraSim, "localhost/stratumsim:" + otherInfraSim},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			// git clone makes the clone directory and names its origin in it; build-vm-source.sh records the origins of
+			// the clones it gets and the commits.
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\n[[ $1 == clone ]] && mkdir -p \"$4\" && echo \"$3\" >\"$4/origin\"\nexit 0\n")
+			h.write(filepath.Join(h.root, "assets/site/build-vm-source.sh"),
+				"printf 'build-vm-source %s %s %s %s %s %s\\n' \"$(<\"$1/origin\")\" \"$2\" \"$(<\"$3/origin\")\" \"$4\" "+
+					"\"$VM_SOURCE_VMCTL_FROM\" \"$VM_SOURCE_LIBRARY_FROM\" >\"$(dirname \"$5\")/vm-source-arguments\"\ntouch \"$5\"\n")
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/sh\nexit 1\n")
+			// The vm of another vmctl commit reports another native QEMU build.
+			out, err := runFunctions(t, h, library, snippet, append([]string{"VM_BUILD_ID=" + test.qemu}, test.env...)...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			for _, want := range []string{
+				"catalog vm-source vmctl-" + test.vmctlTag + "-library-" + test.libraryTag + " build_vm_source",
+				"catalog native-nativeQemu " + test.qemu + " build_native_qemu",
+				"catalog native-mlx5OptionRom vmctl-library-" + test.libraryTag + " build_mlx5_rom",
+				"catalog native-rshimLoader vmctl-library-" + test.libraryTag + " build_rshim_loader",
+				"catalog stratumsim " + test.infraSim + " build_stratumsim " + test.infraSim + " " + test.infraSimImage,
+				"build-vm-source https://github.com/NVIDIA/vmctl.git " + test.vmctl + " https://github.com/NVIDIA/vmctl-library.git " +
+					test.library + " " + from(test.vmctl, pinnedVmctl, "vmctl_revision") + " " +
+					from(test.library, pinnedLibrary, "vmctl_library_revision"),
+			} {
+				if !strings.Contains(out, want+"\n") {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+// from is the source that VM-SOURCE.md names for a commit: main for the pin, the setting otherwise.
+func from(commit, pin, setting string) string {
+	if commit == pin {
+		return "main"
+	}
+	return setting
+}
+
+// build_stratumsim fetches the commit it builds and names the builder image after it: by 12 characters for the
+// lock's build, as before, and in full for an infrasim_commit build.
+func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
+	for _, test := range []struct {
+		name, commit, builder string
+		env                   []string
+	}{
+		{"lock", pinnedInfraSim, pinnedInfraSim[:12], nil},
+		{"infrasim_commit", otherInfraSim, otherInfraSim, []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			calls := filepath.Join(h.root, "calls")
+			// git and podman record their calls. git keeps the fetched commit and reports it as HEAD after the checkout
+			// of FETCH_HEAD; the builder build fails.
+			state := filepath.Join(h.root, "git-")
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\ncase $* in\n"+
+				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head ;;\n"+
+				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\nexit 1\n")
+			// The test user cannot hand files to another user.
+			install, err := exec.LookPath("install")
+			if err != nil {
+				t.Skip("install is unavailable")
+			}
+			h.write(filepath.Join(h.stubs, "install"), "#!/bin/bash\nargs=()\nwhile (($#)); do\n"+
+				"  case $1 in -o|-g) shift 2 ;; *) args+=(\"$1\"); shift ;; esac\ndone\nexec "+install+" \"${args[@]}\"\n")
+			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
+			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
+				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git"}, test.env...)...)
+			if err == nil || !strings.Contains(out, "the builder image did not build") {
+				t.Fatalf("load_stratumsim did not reach the builder build: %v\n%s", err, out)
+			}
+			recorded, err := os.ReadFile(calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"fetch -q --depth 1 origin " + test.commit + "\n",
+				"-t localhost/stratumsim-rust-builder:" + test.builder + " "} {
+				if !strings.Contains(string(recorded), want) {
+					t.Errorf("no call with %q:\n%s", want, recorded)
+				}
+			}
+		})
+	}
+}
+
+// The digest-keyed stage markers belong to one VM source. Before a stage other than health and destroy, a run with
+// other vmctl or vmctl-library commits than the previous run (the pins, without a record) removes them, for every
+// digest, and the bring-up completion, also on a return to an earlier commit. InfraSim markers name their commit and
+// stay.
+func TestVMSourceChangeRunsTheStagesAgain(t *testing.T) {
+	h, library := revisionHarness(t)
+	// Every digest-keyed marker family, for this digest (abc) and another one (def) that a later run would reuse.
+	staged := []string{"bringup-complete"}
+	for _, family := range []string{"source", "dante-hardware", "runtime", "bmc-image", "dante-topology-images", "topology"} {
+		staged = append(staged, family+"-abc", family+"-def")
+	}
+	infraSim := "stratumsim-" + pinnedInfraSim + "-" + strings.Repeat("1", 64)
+	vmctl := "DSX_SITE_VMCTL_REVISION="
+	for step, test := range []struct {
+		stage string
+		env   []string
+		keep  bool
+	}{
+		{"source", nil, true}, // a host that ran the pins before the record existed
+		{"source", nil, true},
+		{"source", []string{vmctl + otherVmctl}, false},
+		{"source", []string{vmctl + otherVmctl}, true},
+		{"health", nil, true}, // health and destroy act on what is deployed
+		{"destroy", nil, true},
+		{"source", []string{vmctl + strings.Repeat("1", 40)}, false},
+		{"source", []string{vmctl + strings.Repeat("1", 40), "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary}, false},
+		{"source", nil, false}, // back to the pins
+		{"source", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, true},
+	} {
+		for _, marker := range append(staged, infraSim) {
+			h.write(filepath.Join(h.root, "work/dsx-site/markers", marker), "")
+		}
+		// main runs the stage after the VM source check; the stages themselves do nothing here.
+		snippet := "stage_source() { :; }; stage_health() { :; }; stage_destroy() { :; }; main " + test.stage
+		if out, err := runFunctions(t, h, library, snippet, test.env...); err != nil {
+			t.Fatalf("step %d: %v\n%s", step, err, out)
+		}
+		for _, marker := range staged {
+			if h.exists("markers/"+marker) != test.keep {
+				t.Errorf("step %d %s %v: marker %s kept = %t, want %t", step, test.stage, test.env, marker, !test.keep, test.keep)
+			}
+		}
+		if !h.exists("markers/" + infraSim) {
+			t.Errorf("step %d %s %v: removed the InfraSim marker", step, test.stage, test.env)
+		}
+	}
+	// While guests of the previous VM source run, a run with other commits stops before any stage and keeps the markers.
+	h.qemu(h.state)
+	out, err := runFunctions(t, h, library, "stage_source() { echo source ran; }; main source", vmctl+otherVmctl)
+	if err == nil || !strings.Contains(out, "run destroy-dsx-site before this deploy") || strings.Contains(out, "source ran") {
+		t.Errorf("a VM source change with running guests did not stop: %v\n%s", err, out)
+	}
+	if !h.exists("markers/source-abc") {
+		t.Error("a refused VM source change removed the markers")
+	}
+}
+
+// The BMC image embeds the vmctl BMC shim, so its catalog tag changes with each vmctl and vmctl-library commit.
+func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
+	h, library := revisionHarness(t)
+	for _, name := range []string{"assets/site/build-vmctl-images.sh", "assets/site/create-vmctl-image-artifact.py",
+		"assets/site/vm-nico-node-bootstrap.service", "assets/site/ubuntu-bmc.packages", "assets/site/build-dante-bmc-image.sh",
+		"assets/site/build-bmc-image-guest.sh", "assets/site/vm-bmc-shim-bmc-mock-forms.patch",
+		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/run-bmc.sh", "work/dsx-site/source/dante-nico-vm/nico-local/bmc/first-boot.sh",
+		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/vm-nico-bmc.service", "work/dsx-site/source/dante-nico-vm/nico-local/bmc-mock/adapter"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(h.root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h.write(filepath.Join(h.root, name), name)
+	}
+	tags := map[string]string{}
+	for _, env := range [][]string{
+		nil,
+		{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
+		{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
+		{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
+		// Commits that share the 12-character prefix of another commit.
+		{"DSX_SITE_VMCTL_REVISION=" + otherVmctl[:12] + strings.Repeat("0", 28)},
+		{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary[:12] + strings.Repeat("0", 28)},
+	} {
+		out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", env, err, out)
+		}
+		tag := strings.TrimSpace(out)
+		if previous, ok := tags[tag]; ok {
+			t.Errorf("%v and %s give the same BMC image tag %s", env, previous, tag)
+		}
+		tags[tag] = strings.Join(env, " ")
+	}
+	// The default tag of these inputs is the one that main computes; settings that name the pins give it too.
+	const defaultTag = "2913439d5ecacda2c27cafb1f1e271a2"
+	for _, env := range [][]string{nil, {"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary}} {
+		if out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...); err != nil || strings.TrimSpace(out) != defaultTag {
+			t.Errorf("%v: BMC image tag %q, want %s: %v", env, strings.TrimSpace(out), defaultTag, err)
+		}
+	}
+}
+
+// The lock's native QEMU build belongs to the pinned vmctl: another build of the pinned vmctl is refused, and a
+// vmctl_revision setting fetches the build that its vmctl reports.
+func TestNativeQemuBuildFollowsVmctlRevision(t *testing.T) {
+	h, library := revisionHarness(t)
+	build := otherQemuBuildID
+	out, err := runFunctions(t, h, library, "stage_native_devices", "VM_BUILD_ID="+build)
+	if err == nil || !strings.Contains(out, "does not match this vmctl's build") {
+		t.Errorf("stage_native_devices accepted another build of the pinned vmctl: %v\n%s", err, out)
+	}
+	out, err = runFunctions(t, h, library, `catalog_get() { printf 'catalog %s %s\n' "$1" "$2"; exit 0; }
+stage_native_devices`, "VM_BUILD_ID="+build, "DSX_SITE_VMCTL_REVISION="+otherVmctl)
+	if err != nil || !strings.Contains(out, "catalog native-nativeQemu "+build+"\n") {
+		t.Errorf("stage_native_devices did not fetch the build of vmctl_revision: %v\n%s", err, out)
+	}
+	// An installed build is used as it is: the stage goes on to the mlx5 option ROM without fetching a native QEMU.
+	if err := os.MkdirAll(filepath.Join(h.root, "qemu", build), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runFunctions(t, h, library, `catalog_get() { printf 'catalog %s %s\n' "$1" "$2"; exit 0; }
+mkdir -p "$VM_GO_ROOT/$GO_VERSION"
+stage_native_devices`, "VM_BUILD_ID="+build, "DSX_SITE_VMCTL_REVISION="+otherVmctl)
+	if err != nil || strings.Contains(out, "catalog native-nativeQemu") || !strings.Contains(out, "catalog native-mlx5OptionRom ") {
+		t.Errorf("stage_native_devices did not use the installed build %s: %v\n%s", build, err, out)
+	}
+}
+
+// An InfraSim build from infrasim_commit has no reference archive or image ID; its load reports no difference from
+// the lock. The lock's own build still reports one.
+func TestInfraSimCommitSkipsTheReferenceComparison(t *testing.T) {
+	for name, test := range map[string]struct {
+		env           []string
+		image, marker string
+		logs          bool
+	}{
+		"lock": {nil, "localhost/stratumsim:610b810f",
+			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+		"infrasim_commit": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "localhost/stratumsim:" + otherInfraSim,
+			"stratumsim-" + otherInfraSim, false},
+		// The lock's commit as a setting is the lock's build: the same image name and the same checks.
+		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:610b810f",
+			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			// The archive provides only the expected image; its ID is not the reference ID.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\nflag="+filepath.Join(h.root, "loaded")+"\n"+
+				"case $1 in\n  load) touch \"$flag\" ;;\n"+
+				"  image) if [[ $2 == exists ]]; then [[ -f $flag && $3 == "+test.image+" ]]; exit; fi; echo "+
+				strings.Repeat("f", 64)+" ;;\nesac\n")
+			out, err := runFunctions(t, h, library, `catalog_get() { printf 'archive\n' >"$3"; }
+load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`, test.env...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if lines := strings.Split(strings.TrimSpace(out), "\n"); lines[len(lines)-1] != test.image {
+				t.Errorf("load_stratumsim did not return %s:\n%s", test.image, out)
+			}
+			for _, message := range []string{"archive differs from the dsx-site reference", "image ID differs from the dsx-site reference"} {
+				if logged := strings.Contains(out, message); logged != test.logs {
+					t.Errorf("%q logged = %t, want %t:\n%s", message, logged, test.logs, out)
+				}
+			}
+			if !h.exists("markers/" + test.marker) {
+				t.Errorf("no marker %s", test.marker)
+			}
+		})
+	}
+}
+
+// dsx-site.sh refuses a revision setting that is not a full commit SHA before it does anything.
+func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
+	h := newDestroyHarness(t, "exit 0\n")
+	for name, env := range map[string]string{
+		"branch":              "DSX_SITE_VMCTL_REVISION=main",
+		"abbreviated":         "DSX_SITE_VMCTL_LIBRARY_REVISION=37c96f48",
+		"upper case":          "DSX_SITE_INFRASIM_COMMIT=" + strings.ToUpper(otherInfraSim),
+		"shell metacharacter": "DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim[:39] + ";",
+		"41 characters":       "DSX_SITE_VMCTL_REVISION=" + otherVmctl + "0",
+		"trailing newline":    "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary + "\n",
+	} {
+		command := exec.Command("bash", filepath.Join(h.root, "assets/dsx-site.sh"), "source")
+		command.Env = []string{
+			"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
+			"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
+			"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
+			"DSX_SITE_OPERATOR=operator", env,
+		}
+		out, err := command.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "must be empty or a full 40-character commit SHA") {
+			t.Errorf("%s: dsx-site.sh accepted %s: %v\n%s", name, env, err, out)
+		}
+		if strings.Contains(string(out), "stage source: start") || h.exists("markers/vm-source") {
+			t.Errorf("%s: dsx-site.sh started before it rejected %s:\n%s", name, env, out)
+		}
+	}
+}
