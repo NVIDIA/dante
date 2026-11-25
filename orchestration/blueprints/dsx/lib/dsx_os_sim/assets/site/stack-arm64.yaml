@@ -692,8 +692,6 @@ vms:
     cpus: 2
     memory_mib: 2048
     smbios: {manufacturer: DSX, product: Fabric Router, serial: DSX-FABRIC-0001}
-    # Nine NICs: vm defaults to eight managed NIC slots.
-    max_nic_slots: 16
     nics:
       - {network: site-fabric, mac: "52:54:00:20:00:01"}
       - {network: site-admin, mac: "52:54:00:20:00:02"}

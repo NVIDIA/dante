@@ -41,8 +41,9 @@ repository root gives the license notice for these files.
 
 | Input | Repository | Revision | Use |
 | --- | --- | --- | --- |
-| VM layer | `vmctl` | `4d651c3d6e66f8f596befdf6837bf22471283117` | `dsx-site.sh`; vmctl-library's core pin; reference archive SHA-256 `2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e` |
-| Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh` |
+| VM layer | `vmctl` | `875e656b22c99690d3af74df815bdec0f24e05fd` (main, #350) | `dsx-site.sh`; reference archive SHA-256 `bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0` |
+| Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh`; built against the vmctl pin above |
+| Native QEMU | `vmctl`'s own recipe | QEMU 11.1.0, build ID `c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390` (arm64) | `native-devices-arm64.lock.json`; `dsx-site.sh` `build_native_qemu` |
 | bmc-mock | `dsx-ai-factory/infra-controller` | `25655bd505236315190b5019dae3f826048e2042` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `a5e816cffff9af103302c942695ab3bfcbea95eb6b00c9651684b13e0a2ce9df` |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
@@ -55,9 +56,10 @@ replace the vmctl, vmctl-library and InfraSim revisions for a run.
 
 ## Carried patches
 
-| Patch | Applies to | Applied by |
-| --- | --- | --- |
-| `vm-bmc-shim-bmc-mock-forms.patch` (MIT, as vmctl) | The VM source's BMC shim (`library/bmc/shims/virsh`): the virsh forms DANTE's `vm-bmc-mock` adapter sends, from a later vmctl main revision than the pinned core | `dsx-site.sh` `stage_source` |
+None. The VM source is vmctl and vmctl-library at their pins, unpatched.
+`stage_source` checks that the vmctl pin has the BMC shim forms that DANTE's
+`vm-bmc-mock` adapter sends (vmctl #330), the one-shot network boot (#308),
+UEFI HTTP boot (#309) and the persistent TPM (#310).
 
 The DPUs set `netboot: {protocols: [http]}` in `stack-arm64.yaml` (vmctl #309), so
 the DPU firmware network-boots over UEFI HTTP only. The hosts set `tpm: {}` (vmctl #310): each

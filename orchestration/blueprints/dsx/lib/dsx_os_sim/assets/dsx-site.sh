@@ -26,10 +26,11 @@ readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-h
 # The VM layer: vmctl main with vmctl-library's device models (build-vm-source.sh).
 readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA/vmctl.git}
 readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA/vmctl-library.git}
-# vmctl-library #56 (the device models on the NVIDIA module path, with the BlueField-3 RShim and its reset-pending fix
-# #55) and its own vmctl core pin (deps/vmctl), so the devices build against the core they were tested with.
+# vmctl main (#350), which DANTE tracks, and vmctl-library #56: the device models on the NVIDIA module path, including
+# the BlueField-3 RShim device and its reset-pending fix (#55). vmctl-library's own core pin (deps/vmctl) is older
+# (#325); the three devices build against the vmctl pin unchanged.
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
-readonly VMCTL_PIN=4d651c3d6e66f8f596befdf6837bf22471283117
+readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
 readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
 readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
@@ -38,7 +39,7 @@ VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
 [[ $VMCTL_TAG != "$VMCTL_PIN" ]] || VMCTL_TAG=${VMCTL_PIN:0:12}
 [[ $VMCTL_LIBRARY_TAG != "$VMCTL_LIBRARY_PIN" ]] || VMCTL_LIBRARY_TAG=${VMCTL_LIBRARY_PIN:0:12}
 readonly VMCTL_TAG VMCTL_LIBRARY_TAG
-readonly VM_SOURCE_SHA256=2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e
+readonly VM_SOURCE_SHA256=bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
 # vmctl's own QEMU build and device Go, which the emulated BlueFields (native mlx5 device) run on.
@@ -214,8 +215,7 @@ vmctl_image_tag() {
     node) files+=("$ASSETS/node-first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
     bmc)
       files+=("$DANTE_HARDWARE"/nico-local/bmc/{run-bmc.sh,first-boot.sh,vm-nico-bmc.service}
-        "$ASSETS/ubuntu-bmc.packages" "$ASSETS/build-dante-bmc-image.sh" "$ASSETS/build-bmc-image-guest.sh"
-        "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch")
+        "$ASSETS/ubuntu-bmc.packages" "$ASSETS/build-dante-bmc-image.sh" "$ASSETS/build-bmc-image-guest.sh")
       mapfile -t -O "${#files[@]}" files < <(find "$DANTE_HARDWARE/nico-local/bmc-mock" -type f | LC_ALL=C sort)
       values+=("vmctl=$VMCTL_REVISION" "vmctl-library=$VMCTL_LIBRARY_REVISION")
       ;;
@@ -499,15 +499,9 @@ stage_source() {
       fail "$vm_source is invalid"
     # The DPF DPUs get the stock BFB from their BMCs over vmctl-library's BlueField-3 RShim device.
     [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "$vm_source has no RShim device"
-    # vmctl #330 (merged after this core pin): the BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends.
-    # A vmctl commit before #330 gets this backport. Upstream merged another version, so a commit with #330 (its
-    # update-device form) does not.
-    if grep -q '"update-device"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" 2>/dev/null; then
-      log "$vm_source has vmctl #330: the BMC shim backport is not applied"
-    else
-      git -C "$SOURCE" apply --check "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
-      git -C "$SOURCE" apply "$ASSETS/vm-bmc-shim-bmc-mock-forms.patch"
-    fi
+    # The BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends (vmctl #330): live dumpxml, update-device.
+    grep -q '"update-device"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
+      fail "$vm_source predates vmctl #330"
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #308"

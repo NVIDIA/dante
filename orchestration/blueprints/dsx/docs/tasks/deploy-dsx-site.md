@@ -73,10 +73,9 @@ simulator run on the host, the deploy stops before its first stage. Run
 run records the commits in `markers/vm-source`. After a DANTE update that
 changes a vmctl or vmctl-library pin, a deploy on a host with running guests
 stops and asks for `destroy-dsx-site`. Earlier DANTE versions continued in
-this case. The `source` stage applies the dsx-site patches to the
-VM source. It applies the backport of vmctl #330 only to a vmctl commit that
-does not have #330. The stage stops when a patch does not apply or when the
-source lacks a vmctl feature that the site uses.
+this case. The `source` stage does not patch the VM source. It stops when
+the source lacks a vmctl feature that the site uses, for example the BMC shim
+forms of vmctl #330.
 
 ## Parameters
 

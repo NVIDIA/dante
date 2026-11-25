@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	pinnedVmctl       = "4d651c3d6e66f8f596befdf6837bf22471283117"
+	pinnedVmctl       = "875e656b22c99690d3af74df815bdec0f24e05fd"
 	pinnedLibrary     = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
 	pinnedInfraSim    = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
-	pinnedQemuBuildID = "dbf0eae9a7a35460ca736ef54e738359af5a8f710310b5ef8a56e588521e63a8"
+	pinnedQemuBuildID = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
 	otherVmctl        = "238470b4dae2e52416ffab948fcaef27b1196938"
 	otherLibrary      = "87b00865735ab000a77629afb03ece0ce37744ed"
 	otherInfraSim     = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
@@ -114,18 +114,18 @@ cat "$STATE/vm-source-arguments"
 		vmctlTag, libraryTag, qemu string
 		infraSim, infraSimImage    string
 	}{
-		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "4d651c3d6e66", "37c96f48f6b4", pinnedQemuBuildID,
+		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID,
 			pinnedInfraSim, "localhost/stratumsim:610b810f"},
 		{"settings that name the pins keep the pins' tags",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
-			pinnedVmctl, pinnedLibrary, "4d651c3d6e66", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
 		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
 			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
 		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
 			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
 		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
-			pinnedVmctl, otherLibrary, "4d651c3d6e66", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, otherLibrary, "875e656b22c9", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
 		{"all settings",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim},
@@ -281,7 +281,7 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 	h, library := revisionHarness(t)
 	for _, name := range []string{"assets/site/build-vmctl-images.sh", "assets/site/create-vmctl-image-artifact.py",
 		"assets/site/vm-nico-node-bootstrap.service", "assets/site/ubuntu-bmc.packages", "assets/site/build-dante-bmc-image.sh",
-		"assets/site/build-bmc-image-guest.sh", "assets/site/vm-bmc-shim-bmc-mock-forms.patch",
+		"assets/site/build-bmc-image-guest.sh",
 		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/run-bmc.sh", "work/dsx-site/source/dante-nico-vm/nico-local/bmc/first-boot.sh",
 		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/vm-nico-bmc.service", "work/dsx-site/source/dante-nico-vm/nico-local/bmc-mock/adapter"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(h.root, name)), 0o755); err != nil {
@@ -310,7 +310,7 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 		tags[tag] = strings.Join(env, " ")
 	}
 	// The default tag of these inputs is the one that main computes; settings that name the pins give it too.
-	const defaultTag = "2913439d5ecacda2c27cafb1f1e271a2"
+	const defaultTag = "5cf7be94eeb1d4831cdafad881b7b784"
 	for _, env := range [][]string{nil, {"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary}} {
 		if out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...); err != nil || strings.TrimSpace(out) != defaultTag {
 			t.Errorf("%v: BMC image tag %q, want %s: %v", env, strings.TrimSpace(out), defaultTag, err)
@@ -429,23 +429,18 @@ load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`, "DSX_SI
 	}
 }
 
-// The source stage applies the vmctl #330 backport only to a VM source without #330. Upstream merged another version,
-// so the backport does not apply to a vmctl commit with #330, and the stage continues without it.
-func TestSourceStageSkipsTheBMCShimBackportFromVmctl330(t *testing.T) {
+// The VM source is not patched: the source stage accepts a vmctl commit with the BMC shim forms of vmctl #330 and
+// stops on a vmctl commit without them.
+func TestSourceStageRequiresVmctl330(t *testing.T) {
 	for name, test := range map[string]struct {
-		client  string
-		applied bool
+		client   string
+		accepted bool
 	}{
-		"with #330":   {"\"boot-once-network\"\nif remaining[0] == \"update-device\" {}\n", false},
-		"before #330": {"\"boot-once-network\"\n", true},
+		"with #330":   {"\"boot-once-network\"\nif remaining[0] == \"update-device\" {}\n", true},
+		"before #330": {"\"boot-once-network\"\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, library := revisionHarness(t)
-			patch, err := assets.ReadFile("assets/site/vm-bmc-shim-bmc-mock-forms.patch")
-			if err != nil {
-				t.Fatal(err)
-			}
-			h.write(filepath.Join(h.root, "assets/site/vm-bmc-shim-bmc-mock-forms.patch"), string(patch))
 			// A VM source with every feature that the stage checks; git records the patch commands.
 			tree := filepath.Join(h.root, "vm-source")
 			for name, content := range map[string]string{
@@ -468,15 +463,17 @@ func TestSourceStageSkipsTheBMCShimBackportFromVmctl330(t *testing.T) {
 mkdir -p "$DANTE_HARDWARE/nico-local/bmc" && install -m 0755 /dev/null "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh"
 touch "$MARKERS/dante-hardware-$PAYLOAD_SHA256"
 stage_source`, "VM_SOURCE_TREE="+tree, "DSX_SITE_VMCTL_REVISION="+otherVmctl)
+			if !test.accepted {
+				if err == nil || !strings.Contains(out, "VM source of vmctl_revision predates vmctl #330") {
+					t.Errorf("the stage accepted a vmctl commit without #330: %v\n%s", err, out)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			recorded, _ := os.ReadFile(calls)
-			if applied := strings.Contains(string(recorded), "apply "); applied != test.applied {
-				t.Errorf("backport applied = %t, want %t:\n%s\n%s", applied, test.applied, recorded, out)
-			}
-			if skipped := strings.Contains(out, "has vmctl #330"); skipped == test.applied {
-				t.Errorf("skip logged = %t, want %t:\n%s", skipped, !test.applied, out)
+			if recorded, _ := os.ReadFile(calls); strings.Contains(string(recorded), "apply ") {
+				t.Errorf("the stage patched the VM source:\n%s\n%s", recorded, out)
 			}
 			if strings.Contains(out, "digest differs from the dsx-site reference") {
 				t.Errorf("the VM source of vmctl_revision was compared with the pins' reference:\n%s", out)

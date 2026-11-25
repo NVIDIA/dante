@@ -38,7 +38,7 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 	for _, name := range []string{"dsx-site.sh", "catalog.sh", "validate-host.sh", "host-container/Containerfile",
 		"host-container/host-container.sh", "site/build-vm-source.sh", "site/stack-arm64.yaml",
 		"site/start-dsx-site-stacks.sh", "site/node-first-boot.sh", "site/build-bmc-image-guest.sh",
-		"site/vm-bmc-shim-bmc-mock-forms.patch", "site/dpf-bfcfg/make-bfcfg-suffix.py",
+		"site/dpf-bfcfg/make-bfcfg-suffix.py",
 		"dante/nico-local/bmc/run-bmc.sh", "dante/nico-local/bmc-mock/Containerfile",
 		"dante/nico-local/bmc-mock/source.env", "site/dpu-bmc-proxy/go.mod", "site/dpu-bmc-proxy/main.go",
 		"site/dpu-bmc-proxy/power.go"} {
@@ -110,9 +110,7 @@ func TestArchiveEmbedsNoCertificate(t *testing.T) {
 }
 
 // Every dsx-site asset carries the SPDX header in its own comment syntax, or a .license sidecar when its format has no
-// comments (JSON, patches, package lists). A carried diff of vmctl's own code keeps vmctl's MIT license.
-var mitAssets = map[string]bool{"assets/site/vm-bmc-shim-bmc-mock-forms.patch": true}
-
+// comments (JSON, package lists).
 func TestAssetsCarryLicenses(t *testing.T) {
 	err := fs.WalkDir(assets, "assets", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || strings.HasSuffix(name, ".license") {
@@ -125,12 +123,8 @@ func TestAssetsCarryLicenses(t *testing.T) {
 		if strings.Contains(string(content), "SPDX-License-Identifier: Apache-2.0") {
 			return nil
 		}
-		license := "SPDX-License-Identifier: Apache-2.0"
-		if mitAssets[name] {
-			license = "SPDX-License-Identifier: MIT"
-		}
 		sidecar, err := assets.ReadFile(name + ".license")
-		if err != nil || !strings.Contains(string(sidecar), license) {
+		if err != nil || !strings.Contains(string(sidecar), "SPDX-License-Identifier: Apache-2.0") {
 			t.Errorf("%s has no SPDX header and no .license sidecar", name)
 		}
 		return nil

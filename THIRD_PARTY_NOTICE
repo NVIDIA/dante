@@ -492,11 +492,6 @@ own license terms:
   Containerfile, and the Go toolchain.
 - The `docker.io/library/ubuntu:22.04` base image of the host container.
 
-The carried `*.patch` file changes the pinned vmctl source at build time on the
-host. It is a diff of vmctl's own code and keeps vmctl's MIT license
-(`vm-bmc-shim-bmc-mock-forms.patch.license`). The patched sources are not relicensed under
-DSX OS Sim's Apache-2.0 license.
-
 ## Copied NVIDIA source under the MIT License
 
 The following copied Repoman files are separately licensed under MIT:
