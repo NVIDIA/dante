@@ -41,8 +41,8 @@ repository root gives the license notice for these files.
 
 | Input | Repository | Revision | Use |
 | --- | --- | --- | --- |
-| VM layer | `vmctl` | `4d651c3d6e66f8f596befdf6837bf22471283117` | `build-vm-source.sh`; vmctl-library's core pin; reference archive SHA-256 `2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e` |
-| Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `build-vm-source.sh` |
+| VM layer | `vmctl` | `4d651c3d6e66f8f596befdf6837bf22471283117` | `dsx-site.sh`; vmctl-library's core pin; reference archive SHA-256 `2e8d203afcaa7c6c4ab8f5725d759946fad147d3adcfe4d2577b4dcc8b20c45e` |
+| Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh` |
 | bmc-mock | `dsx-ai-factory/infra-controller` | `25655bd505236315190b5019dae3f826048e2042` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `a5e816cffff9af103302c942695ab3bfcbea95eb6b00c9651684b13e0a2ce9df` |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
