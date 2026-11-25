@@ -70,6 +70,15 @@ was replaced by the adapter's opt-in `--hpe-ilo5-legacy-graceful-restart`,
 which `nico-local/bmc/run-bmc.sh` enables only when
 `BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART=true`.
 
+On 2026-11-17 `nico-local/bmc/run-bmc.sh` started running every BMC as a
+standalone BMC: the adapter's `--redfish-auth` with the durable factory
+accounts, and a persistent per-BMC self-signed certificate (`--cert-path`)
+named by `BMC_TLS_SERVER_NAME`. The `BMC_REDFISH_AUTH` and
+`BMC_TLS_CERTIFICATE` settings were removed, so no BMC serves unauthenticated
+Redfish or the certificate built into the image. NICo already authenticates
+with the factory credentials it is given and accepts self-signed BMC
+certificates.
+
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
