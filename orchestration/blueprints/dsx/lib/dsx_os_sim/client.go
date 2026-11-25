@@ -315,6 +315,16 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
 	}
+	// The source revisions reach the scripts only when set; without them, dsx-site.sh uses its pins.
+	for name, value := range map[string]string{
+		"DSX_SITE_VMCTL_REVISION":         c.site.VmctlRevision,
+		"DSX_SITE_VMCTL_LIBRARY_REVISION": c.site.VmctlLibraryRevision,
+		"DSX_SITE_INFRASIM_COMMIT":        c.site.InfraSimCommit,
+	} {
+		if value != "" {
+			env[name] = value
+		}
+	}
 	return env
 }
 

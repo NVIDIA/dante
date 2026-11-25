@@ -21,7 +21,7 @@ type Site struct {
 	RegistryTLSVerify         *bool         `yaml:"registry_tls_verify" default:"true" helptext:"Verify the registry's TLS certificate; false for a plain-HTTP local registry"`
 	ArtifactPublish           *bool         `yaml:"artifact_publish" default:"false" helptext:"Push artifacts this run builds to the registry"`
 	GitToken                  string        `yaml:"git_token" envalias:"DSX_SITE_GIT_TOKEN" secret:"true" helptext:"HTTPS token for private source repositories that a build needs"`
-	StratumRepository         string        `yaml:"stratum_repository" helptext:"InfraSim (formerly StratumSim) source repository (HTTPS) for the rack and DS9 image build; required when the registry does not have the InfraSim image; the commit comes from the dsx-site InfraSim lock"`
+	StratumRepository         string        `yaml:"stratum_repository" helptext:"InfraSim (formerly StratumSim) source repository (HTTPS) for the rack and DS9 image build; required when the registry does not have the InfraSim image; the commit is infrasim_commit, or the one in the dsx-site InfraSim lock"`
 	StratumGitToken           string        `yaml:"stratum_git_token" envalias:"DSX_SITE_STRATUM_GIT_TOKEN" secret:"true" helptext:"HTTPS token that can read the InfraSim repository and its private Cargo dependencies; needed only when the registry does not have the InfraSim image"`
 	UbuntuSnapshotURL         string        `yaml:"ubuntu_snapshot_url" default:"https://snapshot.ubuntu.com/ubuntu" helptext:"Ubuntu snapshot service base URL (apt mirror for the host)"`
 	UbuntuArchiveURL          string        `yaml:"ubuntu_archive_url" default:"http://archive.ubuntu.com/ubuntu" helptext:"Ubuntu archive base URL (apt mirror for amd64 guest images)"`
@@ -33,6 +33,9 @@ type Site struct {
 	CloudImageSHA256          string        `yaml:"cloud_image_sha256" default:"e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed" helptext:"SHA-256 of cloud_image_url"`
 	VmctlRepository           string        `yaml:"vmctl_repository" default:"https://github.com/NVIDIA/vmctl.git" helptext:"vmctl source repository"`
 	LibraryRepository         string        `yaml:"vmctl_library_repository" default:"https://github.com/NVIDIA/vmctl-library.git" helptext:"vmctl-library source repository"`
+	VmctlRevision             string        `yaml:"vmctl_revision" helptext:"Full 40-character lowercase commit SHA of vmctl_repository for the VM source; empty uses the dsx-site pin"`
+	VmctlLibraryRevision      string        `yaml:"vmctl_library_revision" helptext:"Full 40-character lowercase commit SHA of vmctl_library_repository for the device models; empty uses the dsx-site pin"`
+	InfraSimCommit            string        `yaml:"infrasim_commit" helptext:"Full 40-character lowercase commit SHA of stratum_repository for the InfraSim image; empty uses the commit in the dsx-site InfraSim lock"`
 	RedfishPassword           string        `yaml:"redfish_password" envalias:"DSX_SITE_REDFISH_PASSWORD" secret:"true" helptext:"64 hexadecimal characters for the site BMCs; empty generates one per simulator"`
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
@@ -54,11 +57,23 @@ func (s Site) ContainerEnabled() bool {
 	return s.HostContainer.Enabled != nil && *s.HostContainer.Enabled
 }
 
-var operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+var (
+	operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+	commitSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 // Validate rejects settings the simulator cannot honor. The host container image creates one user, ubuntu, so the
-// operator cannot be another user there.
+// operator cannot be another user there. A source revision is a pin: empty, or a full commit SHA.
 func (s Site) Validate() error {
+	for _, revision := range []struct{ name, value string }{
+		{"vmctl_revision", s.VmctlRevision},
+		{"vmctl_library_revision", s.VmctlLibraryRevision},
+		{"infrasim_commit", s.InfraSimCommit},
+	} {
+		if revision.value != "" && !commitSHA.MatchString(revision.value) {
+			return fmt.Errorf("%s %q is not a full 40-character lowercase commit SHA", revision.name, revision.value)
+		}
+	}
 	operator := s.Operator
 	if operator == "" {
 		operator = "ubuntu"
