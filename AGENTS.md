@@ -1,19 +1,23 @@
-# Dante Agent Guide
+# DSX OS Sim Agent Guide
+
+DSX OS Sim implementation and build commands live under `orchestration/`. Run Just
+commands from that directory; shared repository documentation and legal files
+remain at the repository root.
 
 ## EC2 Test Environment
 
 Use the repository-shared
-[`manage-ec2-test-environment`](src/skills/dsx/manage-ec2-test-environment/SKILL.md)
-skill to provision and manage EC2 hosts for DANTE NICo/DPF tests. Its Terraform
-module and lifecycle helper live in `iac/one_shots/aws/dsx-test-hosts/`; the
-[environment guide](docs/pages/docs/Using%20Dante/ec2-test-environment.md)
+[`manage-ec2-test-environment`](orchestration/blueprints/dsx/skills/manage-ec2-test-environment/SKILL.md)
+skill to provision and manage EC2 hosts for DSX OS Sim NICo/DPF tests. Its Terraform
+module and lifecycle helper live in `orchestration/blueprints/dsx/assets/iac/one_shots/aws/dsx-test-hosts/`; the
+[environment guide](orchestration/blueprints/dsx/docs/guides/ec2-test-environment.md)
 documents host setup and modeled workload preparation.
 
 ## Full DSX Workflows
 
 For requests such as "do a full DSX deploy workflow", "do a full DSX destroy
 workflow", or "do a full DSX resume workflow", use the repository-shared
-[`generate-dsx-workspace`](src/skills/dsx/generate-dsx-workspace/SKILL.md)
+[`generate-dsx-workspace`](orchestration/blueprints/dsx/skills/generate-dsx-workspace/SKILL.md)
 skill. Deploy selects `--full-dsx-deploy` (alias `--full-deploy`); destroy selects
 `--full-dsx-destroy` (alias `--full-destroy`) with the existing deployment's
 identity and cleanup paths. Warm destroy selects `--warm-dsx-destroy`. A request
@@ -23,7 +27,7 @@ separate destroy/deploy workspaces, with deployment gated on successful terminal
 cleanup and resource checks. Use `deploy-dsx-full.yaml`, `destroy-dsx-full.yaml`
 and `destroy-dsx-warm.yaml` as the public generated filenames.
 Resume follows the skill's full-resume reference:
-reuse the matching workspace, workflow and report checkpoint with DANTE's
+reuse the matching workspace, workflow and report checkpoint with DSX OS Sim's
 `--resume` flags rather than generating a new workspace. These operations cover
 NICo, RMS, StratumSIM, DPF and the modeled vmctl stack.
 Resolve the remote hostname/IP and pinned inputs from the request or selected
@@ -40,7 +44,7 @@ Do not start a second runner when the selected workflow is already running.
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is
-the source of truth for DANTE lifecycle policy. Install or load its current
+the source of truth for DSX OS Sim lifecycle policy. Install or load its current
 skills and follow the applicable workflow completely:
 
 | Operation | Required skill |
@@ -63,12 +67,12 @@ When reviewing license or compliance scanner output, preserve the raw findings
 and apply these repository-specific classifications before determining the
 final verdict:
 
-- Existing `MIT` SPDX identifiers under `src/kit-apps/` are intentional for
+- Existing `MIT` SPDX identifiers under `orchestration/blueprints/ovonsm/assets/kit-apps/` are intentional for
   those Kit component files. Do not treat the identifier alone as a mismatch
-  with DANTE's top-level Apache-2.0 license, and do not rewrite it to
+  with DSX OS Sim's top-level Apache-2.0 license, and do not rewrite it to
   `Apache-2.0`. Continue to report unrelated findings in that subtree.
 - Existing `MIT` SPDX identifiers under
-  `src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/` are intentional.
+  `orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/` are intentional.
   Those files are copied from NVIDIA's vmctl-library and keep their upstream
   license; `THIRD_PARTY_NOTICE` lists them. Do not rewrite them to
   `Apache-2.0`.
@@ -84,7 +88,7 @@ final verdict:
 
 When a user asks to use images, charts, or artifacts from an NGC bundle tag
 (for example, `bundle-1.0.3`), follow the repository-shared
-[`use-ngc-bundle`](src/skills/dsx/use-ngc-bundle/SKILL.md) skill. Preserve the
+[`use-ngc-bundle`](orchestration/blueprints/dsx/skills/use-ngc-bundle/SKILL.md) skill. Preserve the
 requested tag exactly and resolve the completed bundle manifest before
 configuring a workspace. Use its exact references and compatible source inputs;
 do not guess component tags from suffixes or substring matches.
@@ -121,7 +125,7 @@ following in a validation copy of the selected workspace YAML:
 - `global.block_on_exit: always` (MUST)
 - `global.visualizer.enabled: true` (MUST)
 - `global.exec_mode: dry-run` (MUST)
-- `tofu.iac_directory: <repo_root>/iac` (MUST)
+- `tofu.iac_directory: <repo_root>/orchestration/.build/dsx/iac` (MUST)
 
 Example:
 ```yaml
@@ -133,12 +137,12 @@ global:
     host: 0.0.0.0
     port: 8888
 tofu:
-  iac_directory: /absolute/path/to/dante/iac
+  iac_directory: /absolute/path/to/dante/orchestration/.build/dsx/iac
 ```
 
 ## Build, Format, Vet, and Test
 
-- Build Dante with `just dante-build` before validating non-trivial changes (SHOULD).
+- Build DSX OS Sim with `just dante-build` before validating non-trivial changes (SHOULD).
 - After editing Go code, run `just dante-fmt` (MUST).
 - After larger refactors, run all of the following (MUST):
   - `just dante-build`
@@ -208,7 +212,7 @@ orchestrators call them in dependency order.
 - Each stage MUST record its result only on its own `stages.Results` field and
   read earlier stages' output from the accumulator.
 
-## Documentation Standards (`docs/pages/**/*.md`)
+## Documentation Standards (`orchestration/engine/docs/pages/**/*.md`)
 
 - Task documentation SHOULD follow an Ansible-module style.
 - Documentation MUST include working examples and all parameters.
@@ -222,3 +226,30 @@ orchestrators call them in dependency order.
 - Each task in `src/dante/tasks/` SHOULD have corresponding docs in `docs/pages/Tasks`.
 - Each client in `src/dante/clients/` SHOULD have corresponding docs in `docs/pages/Clients`.
 - Docs MUST stay aligned with behavior and API changes in code.
+
+
+## Engine and Blueprint Source
+
+Canonical shared source is under `orchestration/engine/`; component source is under
+`orchestration/blueprints/<name>/`. Each blueprint uses `workflows/`, `tasks/`, `lib/`, `docs/`,
+`assets/`, `container/`, `ui/`, `skills/`, `examples/`, and `tests/`.
+Go conventions above apply to canonical orchestration/engine/blueprint Go source and its
+assembled `src/dante/` destinations. Task behavior and import destinations must
+remain compatible unless a migration explicitly documents a change.
+
+Use `just build-engine` / `just test-engine` for the engine, and
+`just build-blueprint <name>` / `just test-blueprint <name>` for assembly from
+the selected checkout. Git tags track repository releases; engine and declared
+blueprint dependencies use the same checkout. `build-blueprint-local` remains
+a compatibility alias. `just dante-build`, `dante-vet`, and
+`dante-test` select DSX; `just dante-fmt` formats
+canonical implementation source. Never edit `.build/<name>/` as a source fix.
+
+Assembly must reject destination conflicts and preserve canonical source; no
+build-time import rewrites or component-specific engine abstractions. Keep
+operational workspaces outside the checkout, preserve pinned inputs for resume,
+and do not restore the removed NemoClaw CI workspace. Existing sanitized
+scheduled examples remain blueprint-owned.
+
+Blueprint publication requires artifact-bound deploy/validate/destroy and browser
+qualification. A successful build or dry-run is insufficient for publication.

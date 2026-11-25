@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "dante-blueprint-assembly",
+  "generator": "tools/generate_extensions.py",
+  "configuration": ".dante/configuration.json",
+  "reserved_outputs": [
+    "src/dante/core/tasks-registry.go",
+    "src/dante/tasks/workflow.go",
+    "src/dante/tasks/configuration_generated.go",
+    "src/dante/core/blueprint_hooks_generated.go",
+    "src/dante/pkg/report_visualizer/configuration_generated.go",
+    "src/dante/pkg/report_visualizer/blueprint_hooks_generated.go",
+    "src/report-visualizer/src/extensions.generated.ts",
+    "src/dante/tasks/blueprint_clients_generated.go"
+  ]
+}

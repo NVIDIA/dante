@@ -1,0 +1,524 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Deploy and destroy a NICo MicroK8s lab, optionally with RMS and StratumSIM.
+# The complete RMS/StratumSIM profile composes the canonical NICo lifecycle in
+# Go. It provisions the cluster and supports self_target for an ephemeral lab.
+# See ci/dsx-nico-workspace/rms-stratumsim/README.md.
+#
+# This is the only workflow in the repository that mutates real hardware.
+# "Dante Validate Workspaces" dry-runs the fixtures under ci/workspaces, and
+# "Dante Run" executes one of those fixtures as declared. Neither can perform a
+# real NICo deploy, because every committed fixture pins exec_mode: dry-run and
+# targets nico-host.invalid. So this workflow generates its workspace from the
+# canonical templates in docs/examples/dsx instead, where exec_mode is standard
+# and the task list includes the 12-VM lifecycle the fixtures omit.
+#
+# Generating it does not make the task graph unreviewable. That graph is
+# committed under ci/dsx-nico-workspace, a pull request check requires the
+# generator to still reproduce it, and every run here compares what it generated
+# against it before executing anything. NICo tasks depend on side effects of
+# earlier tasks, so the ordering is the thing under test and a change to it has
+# to arrive as a diff. See ci/dsx-nico-workspace/README.md.
+#
+# Before the first run, these prerequisites must be satisfied; they cannot be
+# checked from here:
+#
+#   1. The runner must reach the Spark over SSH. DANTE runs on the runner and
+#      drives the target host remotely, so this is the binding constraint. A
+#      GitHub-hosted runner is on the public internet and the shared
+#      linux-amd64-cpu4 fleet is in NVIDIA's AWS account; neither can reach a
+#      lab host without network plumbing. Expect to need a self-hosted runner on
+#      the lab network. `runner` is a required input rather than a default
+#      because guessing here produces a job that queues forever.
+#   2. Repository secrets SSH_USER and SSH_PASSWORD must exist. The canonical
+#      templates leave ssh.user and ssh.password empty in YAML and take them
+#      from the environment; without SSH_USER, DANTE falls back to the ssh.user
+#      default "horde". ci/run-dsx-nico.sh refuses to start if either is empty.
+#      Standard runs also require NICO_DEV_CLIENT_SECRET and
+#      NICO_DEV_ADMIN_PASSWORD matching the selected NICo development realm.
+#   3. The Spark must be dedicated to one Dante-owned MicroK8s cluster, have
+#      >=150 GB free, and reach GitHub, Docker Hub, and nvcr.io outbound.
+#
+# No GPU is involved anywhere. No DSX task references CUDA or nvidia-smi, and
+# validate-nico-build-host checks only Linux, git/make/docker, and free disk:
+# The managed-host VM fleet uses QEMU. The shared
+# GPU runner groups therefore buy nothing over nv-cpu-general for this, and the
+# runner only needs to be a Go toolchain plus an SSH client.
+#
+# self_target is the interim option while no Spark exists. It makes the runner
+# its own target over loopback SSH, minus the VM lifecycle, which needs /dev/kvm
+# and vhost_vsock that non-metal EC2 does not expose. It exercises the real
+# deploy and destroy against real Docker, snap, and MicroK8s. NICo service
+# images use the runner's native architecture (amd64 or arm64); VM boot and
+# machine-validation images are omitted. See ci/workspaces/README.md.
+#
+# On timeouts: build-nico-images alone allows up to 8 hours
+# (timeout_seconds: 28800), and a GitHub-hosted runner terminates any job at 6
+# hours. That is a second, independent reason a real run needs a self-hosted
+# runner. The default below is 600 minutes.
+#
+# Nothing here runs on push or pull_request, and it never will. A real deploy
+# costs hours of Spark time and mutates a shared host, so it stays a deliberate
+# manual action.
+
+name: Dante DSX NICo
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label. Must have SSH reachability to the target host."
+        type: string
+        required: true
+      target_host:
+        description: "Spark hostname or IP that DANTE will SSH to. Leave empty with self_target."
+        type: string
+        default: ""
+      remote_user:
+        description: "Login name on the target host, used in remote paths like /home/<user>/nico. Normally the same as the SSH_USER secret. Leave empty with self_target."
+        type: string
+        default: ""
+      self_target:
+        description: "Experiment: make this runner its own target over loopback SSH, without the VM lifecycle. Does not prove a Spark works."
+        type: boolean
+        default: false
+      disk_floor_gb:
+        description: "Free-disk floor for self_target, replacing the canonical 150. Shared runners have a 150 GB disk in total."
+        type: string
+        default: "50"
+      workflow:
+        description: "Lifecycle to run."
+        type: choice
+        required: true
+        default: deploy-and-destroy-nico-microk8s
+        options:
+          - deploy-and-destroy-nico-microk8s
+          - deploy-nico-microk8s
+          - destroy-nico-microk8s
+          - deploy-nico-rms-stratumsim
+          - destroy-nico-rms-stratumsim
+          - deploy-and-destroy-nico-rms-stratumsim
+      exec_mode:
+        description: "standard really deploys. dry-run rehearses the whole path without touching the target."
+        type: choice
+        required: true
+        default: standard
+        options:
+          - standard
+          - dry-run
+      # Pinned to a commit, not a branch, and deliberately not to a moving main.
+      #
+      # prepare-nico-lab-config rewrites NICo's shipped values files by matching
+      # literal strings and aborts when a match fails, so the deploy is coupled
+      # to the exact tree it runs against. Tracking main made that unworkable:
+      # three commits landed there in the three hours spanning two runs, each
+      # run tested a different tree, and a fix for one was already stale against
+      # the next. The Vault address moved out from under the rewrite table twice
+      # in one afternoon, the second time by being deleted outright.
+      #
+      # The commit below satisfies every one of those string contracts, which is
+      # not true of either fork main or upstream main today. Moving this pin
+      # means re-checking them rather than assuming, because a miss costs an
+      # hour of build time before it surfaces.
+      repository:
+        description: "infra-controller repository to build on the target host."
+        type: string
+        default: "https://github.com/ahunnargikar-nvidia/infra-controller.git"
+      revision:
+        description: "infra-controller commit to build. Pinned; see the comment above before changing."
+        type: string
+        default: "956544eb66ab86b60df9452d9ec649a711f82304"
+      git_sha:
+        description: "Optional exact 40-character infra-controller commit for image tags. Resolved from revision when empty."
+        type: string
+        default: ""
+      image_repository:
+        description: "Shared image repository checked before building missing DSX/NICo images."
+        type: string
+        default: "nvcr.io/0494871591892252/devtech-core"
+      destroy_on_failure:
+        description: "Run the selected profile's destroy workflow if deployment fails or is cancelled."
+        type: boolean
+        default: true
+      timeout_minutes:
+        description: "Job timeout. build-nico-images alone allows 8 hours."
+        type: string
+        default: "600"
+
+# One NICo lab per target host: the canonical runbook is explicit that two
+# workspaces must not target the same Spark concurrently. Queueing rather than
+# cancelling matters here, because cancelling a half-finished deploy would leave
+# the lab standing with no job left to tear it down. A self-target run owns its
+# own ephemeral runner and contends with nothing, so it is keyed to the run.
+concurrency:
+  group: dante-dsx-nico-${{ inputs.self_target && github.run_id || inputs.target_host }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: orchestration/.build/dsx
+
+jobs:
+  nico:
+    name: ${{ inputs.workflow }} on ${{ inputs.target_host }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+
+    env:
+      DANTE_BIN: ${{ github.workspace }}/orchestration/.build/dsx/bin/dante
+      # Consumed through DANTE's env aliases for ssh.user and ssh.password.
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      # Explicit development-auth credentials for standard runs.
+      NICO_DEV_CLIENT_SECRET: ${{ secrets.NICO_DEV_CLIENT_SECRET }}
+      NICO_DEV_ADMIN_PASSWORD: ${{ secrets.NICO_DEV_ADMIN_PASSWORD }}
+      # All optional. The sudo passwords default to ssh.password inside DANTE,
+      # and the rest have their own documented fallbacks, so an unconfigured
+      # secret expands to an empty string and changes nothing.
+      NICO_SUDO_PASSWORD: ${{ secrets.NICO_SUDO_PASSWORD }}
+      NICO_VM_SUDO_PASSWORD: ${{ secrets.NICO_VM_SUDO_PASSWORD }}
+      NICO_LIFECYCLE_CLIENT_SECRET: ${{ secrets.NICO_LIFECYCLE_CLIENT_SECRET }}
+      REGISTRY_PULL_USERNAME: ${{ secrets.REGISTRY_PULL_USERNAME }}
+      REGISTRY_PULL_SECRET: ${{ secrets.REGISTRY_PULL_SECRET }}
+      DSX_IMAGE_REPOSITORY: ${{ inputs.image_repository }}
+      # Dispatch inputs reach the run steps through the environment rather than
+      # by expression interpolation, so a value containing shell syntax stays
+      # data instead of becoming part of the command.
+      DSX_WORKFLOW: ${{ inputs.workflow }}
+      DSX_EXEC_MODE: ${{ inputs.exec_mode }}
+      DSX_TARGET_HOST: ${{ inputs.target_host }}
+      DSX_REMOTE_USER: ${{ inputs.remote_user }}
+      DSX_REPOSITORY: ${{ inputs.repository }}
+      DSX_REVISION: ${{ inputs.revision }}
+      DSX_GIT_SHA: ${{ inputs.git_sha }}
+      DSX_SELF_TARGET: ${{ inputs.self_target }}
+      DSX_DISK_FLOOR_GB: ${{ inputs.disk_floor_gb }}
+      # Full NICo/RMS/StratumSIM profile. Its Go preparer stages private inputs
+      # in the workspace; the assets task transfers the chart to the new lab.
+      DSX_STRATUMSIM_IMAGE: ${{ vars.DSX_STRATUMSIM_IMAGE }}
+      DSX_STRATUM_REPOSITORY: ${{ vars.DSX_STRATUM_REPOSITORY }}
+      DSX_STRATUM_REVISION: ${{ vars.DSX_STRATUM_REVISION }}
+      DSX_STRATUMSIM_DATASET_FILE: ${{ vars.DSX_STRATUMSIM_DATASET_FILE }}
+      DSX_STRATUMSIM_RACKS: ${{ vars.DSX_STRATUMSIM_RACKS }}
+      DSX_STRATUMSIM_DATASET_YAML: ${{ secrets.DSX_STRATUMSIM_DATASET_YAML }}
+      DSX_SIM_REGISTRY_CONFIG_JSON: ${{ secrets.DSX_SIM_REGISTRY_CONFIG_JSON }}
+      DSX_RMS_REPOSITORY: ${{ vars.DSX_RMS_REPOSITORY }}
+      DSX_RMS_REVISION: ${{ vars.DSX_RMS_REVISION }}
+      DSX_RMS_IMAGE_REPOSITORY: ${{ vars.DSX_RMS_IMAGE_REPOSITORY }}
+      DSX_RMS_IMAGE_TAG: ${{ vars.DSX_RMS_IMAGE_TAG }}
+      DSX_KUBECONFIG_PATH: ${{ vars.DSX_KUBECONFIG_PATH }}
+      HELM_VERSION: "3.21.4"
+      KUBECTL_VERSION: "1.32.13"
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Published to the job environment so the run, the teardown, and the
+      # artifact upload cannot disagree about where the workspace is. It gets its
+      # own step early in the job because the upload runs even on failure and
+      # still needs the path. The runner context is unavailable in job-level env,
+      # which is why this is not simply an entry above.
+      - name: Resolve the workspace directory
+        working-directory: .
+        run: echo "DSX_WORKSPACE_DIR=${RUNNER_TEMP}/dante-dsx-nico-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >>"${GITHUB_ENV}"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache-dependency-path: orchestration/engine/src/dante/go.sum
+
+      # The workspace generator is standard-library only, but a self-hosted
+      # runner is not guaranteed to have a usable python3 at all.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build DSX lifecycle distribution
+        working-directory: .
+        run: |
+          python3 -m pip install -r orchestration/build/requirements.txt
+          python3 orchestration/build/driver.py build dsx
+
+      - name: Report what this run will do
+        run: |
+          set -euo pipefail
+
+          printf 'workflow:    %s\n' "${DSX_WORKFLOW}"
+          printf 'exec mode:   %s\n' "${DSX_EXEC_MODE}"
+          printf 'target host: %s\n' "${DSX_TARGET_HOST}"
+          printf 'revision:    %s\n' "${DSX_REVISION}"
+
+          if [[ "${DSX_WORKFLOW}" == *-rms-stratumsim ]]; then
+            printf 'scope:       Full MicroK8s, NICo, RMS and StratumSIM lifecycle\n'
+            if [[ "${DSX_WORKFLOW}" != "destroy-nico-rms-stratumsim" ]]; then
+              if [[ -z "${DSX_RMS_REPOSITORY}" || ! "${DSX_RMS_REVISION}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                echo "::error::Set DSX_RMS_REPOSITORY (owner/repo) and DSX_RMS_REVISION (full commit SHA)." >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          if [[ "${DSX_EXEC_MODE}" == "standard" ]]; then
+            if [[ -z "${NICO_DEV_CLIENT_SECRET}" || -z "${NICO_DEV_ADMIN_PASSWORD}" ]]; then
+              echo "::error::NICO_DEV_CLIENT_SECRET and NICO_DEV_ADMIN_PASSWORD repository secrets are required for standard runs." >&2
+              exit 1
+            fi
+            printf '\nThis run mutates %s for real.\n' "${DSX_TARGET_HOST}"
+          fi
+
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            printf '\nSelf-target: this runner is the target, without the VM\n'
+            printf 'lifecycle and with the disk floor at %s GB. A pass does not\n' "${DSX_DISK_FLOOR_GB}"
+            printf 'show that a Spark works.\n'
+            exit 0
+          fi
+
+          if [[ -z "${DSX_TARGET_HOST}" || -z "${DSX_REMOTE_USER}" ]]; then
+            echo "::error::target_host and remote_user are required unless self_target is set." >&2
+            exit 1
+          fi
+
+          # Checked here as well as in the script so the failure is attributable
+          # to missing repository secrets rather than to the deploy itself.
+          if [[ -z "${SSH_USER}" || -z "${SSH_PASSWORD}" ]]; then
+            echo "::error::SSH_USER and SSH_PASSWORD repository secrets are required." >&2
+            exit 1
+          fi
+
+      # Everything here mutates the runner, which is only reasonable because it
+      # is ephemeral. Dante drives its target over SSH with no special case for
+      # loopback, so the runner has to look like an ordinary target: sshd
+      # listening, and a key it will accept.
+      - name: Make this runner its own target
+        if: ${{ inputs.self_target }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${DSX_EXEC_MODE}" == "dry-run" ]]; then
+            echo "SSH_PASSWORD=dante-dry-run" >>"${GITHUB_ENV}"
+            exit 0
+          fi
+
+          if ! command -v sshd >/dev/null && ! test -x /usr/sbin/sshd; then
+            sudo apt-get update
+            sudo apt-get install -y openssh-server
+          fi
+          sudo systemctl enable --now ssh
+
+          key="${RUNNER_TEMP}/dsx-self-target-key"
+          ssh-keygen -t ed25519 -N '' -f "${key}" -C dante-self-target
+          install -d -m 700 "${HOME}/.ssh"
+          cat "${key}.pub" >>"${HOME}/.ssh/authorized_keys"
+          chmod 600 "${HOME}/.ssh/authorized_keys"
+
+          # Proven with the ssh client before Dante needs it, so a broken sshd
+          # fails here instead of inside the first NICo task.
+          ssh -o StrictHostKeyChecking=no -o BatchMode=yes -i "${key}" \
+            "$(id -un)@localhost" 'echo loopback ssh ok'
+
+          # sudo -n is what the NICo remote scripts fall back to when no sudo
+          # password is configured, so confirm it is available.
+          sudo -n true
+
+          df -h /
+
+          echo "DANTE_SSH_SSHKEYPATH=${key}" >>"${GITHUB_ENV}"
+
+      # Buildx runs through loopback SSH as this same runner user, so it reads
+      # the Docker config written here from the same home directory. Keep this
+      # scoped to self-target: logging into the Actions runner would not pass
+      # credentials to a separate remote Spark host.
+      - name: Log in to Docker Hub
+        if: ${{ inputs.self_target && inputs.exec_mode == 'standard' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_LOGIN }}
+          password: ${{ secrets.DOCKER_PAT }}
+
+      - name: Authenticate the shared image repository
+        if: ${{ inputs.exec_mode == 'standard' && !startsWith(inputs.workflow, 'destroy-') }}
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+        run: |
+          set -euo pipefail
+          args=(--registry "${DSX_IMAGE_REPOSITORY%%/*}")
+          if [[ "${DSX_SELF_TARGET}" != "true" ]]; then
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${SSH_USER}")
+          fi
+          (cd src/dante && go run ./scripts/login_dsx_registry "${args[@]}")
+
+      # validate-nico-build-host requires helmfile, and NICo's helm-prereqs
+      # setup.sh documents helm, kubectl, and jq alongside it. A real NICo build
+      # host has these from the runbook; an ephemeral runner standing in as its
+      # own target does not, so they are installed up front instead of being
+      # discovered missing an hour into a deploy.
+      #
+      # Pinned rather than resolved to latest, for three reasons: setup.sh's own
+      # helmfile fallback resolves "latest" through the unauthenticated GitHub
+      # API and is rate limited on shared runners, kubectl has to stay within one
+      # minor of the MicroK8s channel the workspace pins, and helm 4 is not what
+      # the NICo charts were written against.
+      - name: Install the NICo build-host toolchain
+        if: ${{ inputs.self_target && inputs.exec_mode == 'standard' }}
+        env:
+          HELMFILE_VERSION: "1.7.4"
+        run: |
+          set -euo pipefail
+
+          arch="$(dpkg --print-architecture)"
+
+          if ! command -v jq >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
+
+          if ! command -v helm >/dev/null; then
+            curl -fsSL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin --strip-components=1 "linux-${arch}/helm"
+          fi
+
+          if ! command -v helmfile >/dev/null; then
+            curl -fsSL "https://github.com/helmfile/helmfile/releases/download/v${HELMFILE_VERSION}/helmfile_${HELMFILE_VERSION}_linux_${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin helmfile
+          fi
+
+          if ! command -v kubectl >/dev/null; then
+            sudo curl -fsSLo /usr/local/bin/kubectl \
+              "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+            sudo chmod +x /usr/local/bin/kubectl
+          fi
+
+          helm version --short
+          helmfile --version
+          kubectl version --client=true 2>&1 | head -2
+          jq --version
+
+      # A fresh lab needs its chart too. Fetch the reviewed RMS revision on the
+      # runner; the Go task stages the package on the target after NICo's lab
+      # directory and cluster have been created. No RMS checkout is assumed there.
+      - name: Check out the pinned RMS chart source
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DSX_RMS_REPOSITORY }}
+          ref: ${{ vars.DSX_RMS_REVISION }}
+          token: ${{ secrets.DSX_RMS_SOURCE_TOKEN || github.token }}
+          path: .ci-rms-source
+          persist-credentials: false
+
+      # Render the exact pinned chart before any remote deployment. This checks
+      # Helm values and resource compatibility; it does not prove live RMS RPCs.
+      - name: Validate the pinned RMS Helm chart
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        env:
+          RMS_TEST_CHART_PATH: ${{ github.workspace }}/.ci-rms-source/helm
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+          if ! command -v helm >/dev/null || [[ "$(helm version --template '{{.Version}}')" != "v${HELM_VERSION}" ]]; then
+            if ! command -v just >/dev/null; then
+              "$GITHUB_WORKSPACE/orchestration/install_just.sh"
+            fi
+            just --justfile "$GITHUB_WORKSPACE/orchestration/Justfile" --set HELM_VERSION "v${HELM_VERSION}" install-helm
+          fi
+          if ! command -v kubectl >/dev/null; then
+            arch="$(dpkg --print-architecture)"
+            mkdir -p "${HOME}/.local/bin"
+            curl -fsSLo "${HOME}/.local/bin/kubectl" \
+              "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+            chmod +x "${HOME}/.local/bin/kubectl"
+          fi
+          kubectl kustomize --help >/dev/null
+          test -f "${RMS_TEST_CHART_PATH}/Chart.yaml"
+          (cd src/dante && go test ./pkg/dsx/rms_deploy ./pkg/dsx/kube -count=1 -run '^Test(AuthoritativeChartRendering|InlineValuesRenderWithAuthoritativeChart|HelmPostRenderer.*)$')
+
+      - name: Package the RMS chart for the new lab
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        run: |
+          set -euo pipefail
+          test -f .ci-rms-source/helm/Chart.yaml
+          archive="${RUNNER_TEMP}/dante-rms-chart-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tgz"
+          COPYFILE_DISABLE=1 tar -czf "${archive}" -C .ci-rms-source helm
+          chmod 600 "${archive}"
+          echo "DSX_RMS_CHART_ARCHIVE=${archive}" >>"${GITHUB_ENV}"
+
+      # An empty --git-sha is passed through rather than omitted: the script
+      # treats it as "resolve the revision", so the flag needs no conditional
+      # here.
+      - name: ${{ inputs.workflow }}
+        id: run
+        run: |
+          set -euo pipefail
+
+          args=(
+            --workflow "${DSX_WORKFLOW}"
+            --exec-mode "${DSX_EXEC_MODE}"
+            --repository "${DSX_REPOSITORY}"
+            --revision "${DSX_REVISION}"
+            --git-sha "${DSX_GIT_SHA}"
+            --workspace-dir "${DSX_WORKSPACE_DIR}"
+          )
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            # The script derives the host and the account from this machine.
+            args+=(--self-target --disk-floor-gb "${DSX_DISK_FLOOR_GB}")
+          else
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${DSX_REMOTE_USER}")
+          fi
+
+          ci/run-dsx-nico.sh "${args[@]}"
+
+      # Reuses the complete deployment configuration. The full profile removes
+      # NICo applications, then RMS and StratumSIM, then cluster prerequisites.
+      # Any failed destructive step stops the remaining teardown; a failed RMS
+      # uninstall must never be followed by a MicroK8s reset.
+      #
+      # The outcome check keeps this from firing when the failure happened
+      # before the deploy ever started, such as a missing secret or a Go setup
+      # failure. There is nothing standing on the target in that case, and
+      # tearing down anyway would SSH to the Spark for no reason.
+      - name: Tear down after failure
+        if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure && inputs.workflow != 'destroy-nico-microk8s' && inputs.workflow != 'destroy-nico-rms-stratumsim' && (steps.run.outcome == 'failure' || steps.run.outcome == 'cancelled') }}
+        run: |
+          set -euo pipefail
+
+          args=(
+            --workflow "${DSX_WORKFLOW}"
+            --exec-mode "${DSX_EXEC_MODE}"
+            --repository "${DSX_REPOSITORY}"
+            --revision "${DSX_REVISION}"
+            --git-sha "${DSX_GIT_SHA}"
+            --workspace-dir "${DSX_WORKSPACE_DIR}"
+            --teardown
+          )
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            args+=(--self-target --disk-floor-gb "${DSX_DISK_FLOOR_GB}")
+          else
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${DSX_REMOTE_USER}")
+          fi
+
+          ci/run-dsx-nico.sh "${args[@]}"
+
+      # export-nico-kubeconfig writes MicroK8s admin credentials under
+      # reports/<run-id>/kubeconfig/, so that subtree is excluded rather than
+      # published to anyone who can read the artifact.
+      - name: Upload run reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-nico-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.DSX_WORKSPACE_DIR }}/reports
+            !${{ env.DSX_WORKSPACE_DIR }}/reports/**/kubeconfig/**
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,5 @@
+site_name: DANTE ovonsm
+docs_dir: .
+use_directory_urls: true
+theme:
+  name: readthedocs

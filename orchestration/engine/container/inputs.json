@@ -1,0 +1,7 @@
+{
+  "file": "container/Dockerfile.engine",
+  "images": {
+    "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
+    "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb"
+  }
+}

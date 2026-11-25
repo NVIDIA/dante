@@ -1,6 +1,6 @@
 # Support
 
-DANTE is maintained as an open-source project with best-effort support.
+DSX OS Sim is maintained as an open-source project with best-effort support.
 
 ## Getting Help
 

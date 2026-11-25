@@ -1,0 +1,540 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante DSX bundle publication
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Bundle tag: 1-128 letters, digits, periods, underscores or hyphens; start with a letter, digit or underscore."
+        required: true
+        type: string
+      source_ref:
+        description: "Publisher source; resolved once to an immutable commit for every job."
+        type: string
+        default: main
+      launch_layer:
+        description: "Rebuild Launch Layer (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      vmaas:
+        description: "Rebuild VMaaS (includes shared Launch Layer services)."
+        type: boolean
+        default: true
+      exchange:
+        description: "Rebuild Exchange (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      nico:
+        description: "Rebuild NICo, including VM images and runtime."
+        type: boolean
+        default: true
+      rms:
+        description: "Rebuild RMS (uncheck to inherit from base)."
+        type: boolean
+        default: true
+      vmctl:
+        description: "Rebuild vmctl for both architectures."
+        type: boolean
+        default: true
+      base_bundle:
+        description: "For selected components: completed bundle tag to inherit, or latest."
+        type: string
+        default: latest
+      repository:
+        description: "NGC organization/team parent for images, charts, vmctl artifacts and bundle."
+        type: string
+        default: nvcr.io/0494871591892252/devtech-core
+      arm64_runner:
+        description: "Native ARM64 build runner (Ubuntu 24.04 with passwordless sudo)."
+        type: string
+        default: linux-arm64-cpu32
+      amd64_runner:
+        description: "Native amd64 image build runner."
+        type: string
+        default: linux-amd64-cpu32
+      chart_runner:
+        description: "Runner with access to the upstream chart sources."
+        type: string
+        default: linux-amd64-cpu4
+      timeout_minutes:
+        description: "Per-build-job timeout; 1–1440 minutes. Each job gets its own limit."
+        type: string
+        default: "1440"
+
+permissions:
+  contents: read
+  actions: read
+
+# A suffix is reserved for one source/tooling revision before any component push.
+concurrency:
+  group: dante-dsx-bundle-publication
+  cancel-in-progress: false
+
+env:
+  DSX_BUNDLE_TAG: ${{ inputs.tag }}
+  DSX_REPOSITORY: ${{ inputs.repository }}
+  DSX_TIMEOUT: ${{ inputs.timeout_minutes }}
+  DSX_BASE_BUNDLE: ${{ inputs.base_bundle }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+      components: ${{ steps.selection.outputs.components }}
+      build_rms: ${{ steps.source.outputs.build_rms }}
+      build_images: ${{ steps.source.outputs.build_images }}
+      build_charts: ${{ steps.source.outputs.build_charts }}
+      build_native: ${{ steps.source.outputs.build_native }}
+      build_vm_images: ${{ steps.source.outputs.build_vm_images }}
+      build_vmctl: ${{ steps.source.outputs.build_vmctl }}
+      image_groups: ${{ steps.source.outputs.image_groups }}
+      chart_groups: ${{ steps.source.outputs.chart_groups }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Resolve component checkboxes
+        id: selection
+        env:
+          DSX_COMPONENT_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/select-bundle-components.py
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
+          fetch-depth: ${{ steps.selection.outputs.fetch_depth }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Validate source and reserve bundle tag
+        id: source
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_TIMEOUT: ${{ inputs.timeout_minutes }}
+          DSX_COMPONENTS: ${{ steps.selection.outputs.components }}
+          DSX_BASE_BUNDLE: ${{ inputs.base_bundle }}
+        shell: bash
+        run: |
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage reserve -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-bundle.sh reserve "$PUBLISHER_ROOT"
+          printf 'sha=%s\n' "$(git -C publisher rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Upload pinned publication plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-bundle-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+  native-amd64:
+    name: nico-prerequisites-amd64
+    needs: prepare
+    if: ${{ needs.prepare.outputs.build_native == 'true' }}
+    runs-on: ${{ inputs.amd64_runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out pinned publisher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: |
+            ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+      - name: Install publication prerequisites
+        run: |
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage native-prerequisites -- bash -euo pipefail -c '
+            bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh images
+            python3 -m pip install PyYAML==6.0.3
+          '
+      - name: Publish NICo AMD64 prerequisites
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_WORKFLOW: images-publish-all
+          DSX_IMAGE_GROUPS: ${{ needs.prepare.outputs.image_groups }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage native -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-publication.sh native "$PUBLISHER_ROOT"
+      - name: Upload native-amd64 reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-native-amd64-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+  images:
+    name: images-${{ matrix.architecture }}
+    needs: [prepare, native-amd64]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.build_images == 'true' && (needs.native-amd64.result == 'success' || needs.native-amd64.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [arm64, amd64]
+    runs-on: ${{ matrix.architecture == 'arm64' && inputs.arm64_runner || inputs.amd64_runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out pinned publisher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: |
+            ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Install publication prerequisites
+        env:
+          DSX_BUILD_VM_IMAGES: 'false'
+        run: |
+          # The stage runner passes the job environment to its child shell.
+          # shellcheck disable=SC2016
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage image-prerequisites -- bash -euo pipefail -c '
+            if [[ $DSX_BUILD_VM_IMAGES == true ]]; then
+              bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh vm-images
+              python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
+            else
+              bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh images
+              python3 -m pip install PyYAML==6.0.3
+            fi
+          '
+      - name: Retrieve native image digests
+        if: ${{ needs.native-amd64.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: dsx-bundle-native-amd64-${{ github.run_id }}
+          path: ${{ runner.temp }}/dsx-native-images
+      - name: Publish ${{ matrix.architecture }} images
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_WORKFLOW: images-publish-all
+          DSX_IMAGE_GROUPS: ${{ needs.prepare.outputs.image_groups }}
+          DSX_BUILD_VM_IMAGES: 'false'
+          DSX_BUILD_NATIVE: ${{ needs.prepare.outputs.build_native }}
+          DSX_MULTIARCH: 'true'
+          DSX_IMAGE_PLATFORM: linux/${{ matrix.architecture }}
+          DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
+        run: python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage images-${{ matrix.architecture }} -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-publication.sh images "$PUBLISHER_ROOT"
+      - name: Upload images reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-images-${{ matrix.architecture }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}-images-${{ matrix.architecture }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+  vm-images-arm64:
+    name: vm-images-arm64
+    needs: [prepare, images]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.build_vm_images == 'true' && needs.images.result == 'success' }}
+    runs-on: ${{ inputs.arm64_runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: |
+            ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Install VM publication prerequisites
+        run: |
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage vm-prerequisites-arm64 -- bash -euo pipefail -c '
+            bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh vm-images
+            python3 -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
+          '
+      - name: Retrieve native container inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: dsx-bundle-images-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/dsx-vm-images
+      - name: Publish arm64 VM host profile
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_WORKFLOW: images-publish-all
+          DSX_IMAGE_GROUPS: nico,vm-support
+          DSX_IMAGE_PLATFORM: linux/arm64
+          DSX_VM_ARCH: arm64
+          DSX_BUILD_NATIVE: 'false'
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+          DSX_IMAGES_REPORT: ${{ runner.temp }}/dsx-vm-images/bundle-images.json
+        run: python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage vm-images-arm64 -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-publication.sh vm-images "$PUBLISHER_ROOT"
+      - name: Upload VM host profile reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-vm-images-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}-vm-images-arm64/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+  charts:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.build_charts == 'true' }}
+    runs-on: ${{ inputs.chart_runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out pinned publisher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: |
+            ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Install publication prerequisites
+        run: |
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage chart-prerequisites -- bash -euo pipefail -c '
+            bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh charts
+            python3 -m pip install PyYAML==6.0.3
+          '
+      - name: Publish charts
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_WORKFLOW: charts-inventory
+          DSX_CHART_GROUPS: ${{ needs.prepare.outputs.chart_groups }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+          DSX_REPOSITORY: oci://${{ inputs.repository }}
+          NGC_LAUNCHLAYER_API_KEY: ${{ secrets.NGC_LAUNCHLAYER_API_KEY }}
+          NGC_EXCHANGE_API_KEY: ${{ secrets.NGC_EXCHANGE_API_KEY }}
+        run: python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage charts -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-publication.sh charts "$PUBLISHER_ROOT"
+      - name: Upload charts reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-charts-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+  vmctl:
+    name: vmctl-${{ matrix.architecture }}
+    needs: prepare
+    if: ${{ needs.prepare.outputs.build_vmctl == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ${{ inputs.amd64_runner }}
+          - architecture: arm64
+            runner: ${{ inputs.arm64_runner }}
+    env:
+      DSX_VMCTL_ARCH: ${{ matrix.architecture }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out pinned publisher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: |
+            ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Install publication prerequisites
+        run: |
+          python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage vmctl-prerequisites -- bash -euo pipefail -c '
+            bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh vmctl
+            python3 -m pip install PyYAML==6.0.3
+          '
+      - name: Publish vmctl
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+        run: python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage vmctl -- bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-vmctl-publication.sh "$PUBLISHER_ROOT"
+      - name: Upload vmctl reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-vmctl-${{ matrix.architecture }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-vmctl-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+  bundle:
+    needs: [prepare, native-amd64, images, vm-images-arm64, charts, vmctl]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.4
+      - name: Install manifest assembly dependencies
+        run: python3 -m pip install PyYAML==6.0.3
+      - name: Retrieve component reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dsx-bundle-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/dsx-bundle-reports
+      - name: Verify and publish completed bundle
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          DSX_COMPONENTS: ${{ needs.prepare.outputs.components }}
+        shell: bash
+        run: python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/run-stage.py --stage finalize -- bash workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/run-bundle.sh finalize "$RUNNER_TEMP/dsx-bundle-reports"
+      - name: Upload bundle manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-bundle-manifest-${{ github.run_id }}
+          path: ${{ runner.temp }}/dante-bundle-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true

@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+set shell := ["bash", "-c"]
+
+export KIT_APP_ROOT_DIR := `pwd`+"/blueprints/ovonsm/assets/kit-apps"
+export NGC_CLI_VERSION := "3.56.0"
+export KUBECTL_VERSION := "v1.32.0"
+export HELM_VERSION := "v3.18.5"
+export AZ_CLI_VERSION := "2.82.0"
+
+export GO_VERSION := "1.25.0"
+export GOSEC_VERSION := "2.22.0"
+export STATICCHECK_VERSION := "2026.1"
+
+export NVM_VERSION := "v0.40.1"
+
+export PROTOC_VERSION := "31.1"
+export BUF_VERSION := "1.55.1"
+
+export REGSYNC_VERSION := "v0.7.2"
+
+export WEBSOCAT_VERSION := "1.14.1"
+export TINYGO_VERSION := "0.40.1"
+export ENVOY_VERSION := "1.33.0"
+export TELEPORT_VERSION := "18.7.4"
+
+import 'build/just/installers.just'
+
+_default:
+    just --list
+
+# The engine builds and tests without selecting any blueprint.
+build-engine:
+    python3 build/driver.py build engine
+
+test-engine:
+    python3 build/driver.py test engine
+
+# Builds use engine and blueprint sources from the selected Git checkout.
+build-blueprint name="dsx":
+    python3 build/driver.py build "{{name}}"
+
+test-blueprint name="dsx":
+    python3 build/driver.py test "{{name}}"
+
+docs-blueprint name="dsx":
+    python3 build/driver.py docs "{{name}}"
+
+assemble-blueprint name="dsx":
+    python3 build/assemble.py "{{name}}"
+
+# Compatibility aliases for checkout-based builds and tests.
+build-blueprint-local name="dsx":
+    python3 build/driver.py build "{{name}}"
+
+test-blueprint-local name="dsx":
+    python3 build/driver.py test "{{name}}"
+
+# Existing local development commands retain DSX as their selected distribution.
+dante-build:
+    python3 build/driver.py build dsx
+
+dante-fmt:
+    python3 build/driver.py fmt
+
+dante-vet:
+    python3 build/driver.py vet dsx
+
+dante-test:
+    python3 build/driver.py test dsx
+
+# Assembly contract and release validation do not require deployment access.
+test-assembly:
+    python3 -m unittest discover -s build/tests -v
+
+# Export an OCI image from only the selected staged distribution.
+container-blueprint name="dsx" platform="native":
+    python3 build/driver.py container "{{name}}" --platform "{{platform}}"
+
+container-engine platform="native":
+    python3 build/driver.py container engine --platform "{{platform}}"
+
+docs-catalog:
+    python3 build/docs_catalog.py
+
+# Verify and load the exported OCI archive under dante-<name>:local.
+load-blueprint name="dsx":
+    python3 build/load_image.py "{{name}}"

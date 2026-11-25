@@ -1,359 +1,48 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
-# Validate every Dante workspace under ci/workspaces by loading each dante*.yaml
-# it contains and executing every declared workflow in dry-run mode.
-#
-# Dry-run keeps this cheap and hermetic: no SSH connection is dialed, no external
-# system is mutated, and no real credentials are required. See
-# ci/validate-workspaces.sh for the details.
-#
-# Pull requests enter through Dante Build, which calls this workflow only after
-# its quality checks and runtime image build pass. Keep push and manual entry
-# points here for independent workspace validation.
-#
-# This runs alongside the `just dante-check-snapshots` suite that already owns
-# ci/workspaces. The snapshot suite executes one workflow per workspace and diffs
-# the resulting dante-actions.jsonl to catch changes in planned actions; this
-# checks that every workflow still resolves and completes. The script disables the
-# dry-run action log precisely so it cannot rewrite those committed snapshots.
-#
-# Runner selection is split by event, and not by preference.
-#
-# push and workflow_dispatch use linux-amd64-cpu4, an m7i.xlarge in the
-# nv-cpu-general group of NVIDIA's shared fleet. cpu4 is the smallest CPU runner
-# and is ample here: a Go build plus dry-runs, no GPU, no special hardware.
-#
-# pull_request has to use a GitHub-hosted runner. A job-started hook on the
-# shared fleet rejects PR-triggered jobs outright with "Workflows triggered by
-# pull_request events are not allowed to run on self-hosted runners", so pointing
-# that event at a self-hosted label fails every pull request during runner setup,
-# before a single step executes. See
-# https://docs.gha-runners.nvidia.com/pull-request-testing/.
-#
-# The documented way to get shared-fleet coverage of PR code is copy-pr-bot,
-# which mirrors approved pull requests to pull-request/<number> branches that
-# arrive as ordinary push events. NVIDIA/NemoClaw onboards it via
-# .github/copy-pr-bot.yaml; this repository has no such config, so PR validation
-# stays GitHub-hosted until it does.
-#
-# Also note there is no bare linux-amd64 label. Every label in the fleet carries
-# a size suffix (linux-amd64-cpu4/8/16/32 and the -gpu-* variants), and asking
-# for a label that does not exist leaves the job queued indefinitely rather than
-# failing it, which is a slow way to discover a typo. The authoritative list is
-# docs/runner-groups.md in nv-gha-runners/enterprise-runner-configuration.
-#
-# Note that the pull_request trigger builds and then runs PR-authored code on
-# those shared runners. The sibling NVIDIA/NemoClaw repository avoids that by
-# keeping lightweight checks on GitHub-hosted runners and gating self-hosted jobs
-# behind copy-pr-bot pushes to pull-request/<number> branches. Adopt that split
-# here if this repository ever accepts pull requests from untrusted forks.
-
 name: Dante Validate Workspaces
-
 on:
   push:
-    branches:
-      - main
-      - dev
-    paths:
-      - "ci/**"
-      - ".github/workflows/dante-validate-workspaces.yml"
-      - ".github/workflows/dante-dsx-nico.yml"
-      - "docs/examples/dsx/**"
-      - "src/dante/**"
-      - "src/skills/dsx/generate-nico-microk8s-workspace/**"
-      - "iac/**"
+    branches: [main, dev]
+    paths: ['orchestration/engine/**', 'orchestration/blueprints/**', 'orchestration/build/**', '.github/workflows/dante-validate-workspaces.yml']
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
-        required: false
+        description: Runner label
         type: string
-        default: linux-amd64-cpu4
-      workspace:
-        description: "Validate only this workspace directory name, for example dsx. Empty validates all."
-        required: false
-        type: string
-        default: ""
+        default: ubuntu-24.04
   workflow_call:
     inputs:
       runner:
-        description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
-        required: false
         type: string
-        default: linux-amd64-cpu4
-      workspace:
-        description: "Validate only this workspace directory name. Empty validates all."
-        required: false
-        type: string
-        default: ""
-
+        default: ubuntu-24.04
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # Turn ci/workspaces into a matrix so each workspace reports its own status
-  # check. Contributors adding a directory get a check automatically.
-  discover:
-    # `inputs` is empty for push and pull_request, so those events fall through to
-    # the event check: GitHub-hosted for pull_request, shared fleet otherwise.
-    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
-    timeout-minutes: 10
-    outputs:
-      workspaces: ${{ steps.discover.outputs.workspaces }}
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-
-      - name: Discover workspaces
-        id: discover
-        env:
-          WORKSPACE_FILTER: ${{ inputs.workspace }}
-        run: |
-          set -euo pipefail
-
-          names=()
-          for dir in ci/workspaces/*/; do
-            # Any dante*.yaml makes a directory a workspace, matching the
-            # discovery in ci/validate-workspaces.sh.
-            compgen -G "${dir}dante*.yaml" >/dev/null || continue
-            name="$(basename "${dir}")"
-            if [[ -n "${WORKSPACE_FILTER}" && "${name}" != "${WORKSPACE_FILTER}" ]]; then
-              continue
-            fi
-            names+=("${name}")
-          done
-
-          if [[ "${#names[@]}" -eq 0 ]]; then
-            echo "No workspace with a dante*.yaml matched under ci/workspaces" >&2
-            exit 1
-          fi
-
-          # Assembled without jq so the job does not depend on the runner image
-          # providing it.
-          json="["
-          separator=""
-          for name in "${names[@]}"; do
-            json+="${separator}\"${name}\""
-            separator=","
-          done
-          json+="]"
-
-          echo "Discovered workspaces: ${names[*]}"
-          echo "workspaces=${json}" >>"${GITHUB_OUTPUT}"
-
-      # Dante Run offers the workspace as a workflow_dispatch choice, which the
-      # Actions UI can only populate from a static list. This turns the resulting
-      # drift from a confusing "why can't I select my workspace" into a failed
-      # check with the exact fix. Skipped when a filter narrowed the discovery,
-      # since the comparison would be meaningless.
-      - name: Check the Dante Run workspace dropdown is current
-        if: ${{ !inputs.workspace }}
-        run: |
-          set -euo pipefail
-
-          # Parsed without yq so the job does not depend on the runner image
-          # providing it. `options:` appears once in the file.
-          declared="$(awk '
-            /^ *options:/ { in_options = 1; next }
-            in_options && /^ *- / { sub(/^ *- /, ""); print; next }
-            in_options { exit }
-          ' .github/workflows/dante-run.yml | sort)"
-
-          actual="$(for dir in ci/workspaces/*/; do
-            compgen -G "${dir}dante*.yaml" >/dev/null || continue
-            basename "${dir}"
-          done | sort)"
-
-          if [[ "${declared}" != "${actual}" ]]; then
-            echo "The workspace dropdown in .github/workflows/dante-run.yml is out of date." >&2
-            echo "Update its 'options:' list to match ci/workspaces. Difference:" >&2
-            diff <(printf '%s\n' "${declared}") <(printf '%s\n' "${actual}") >&2 || true
-            exit 1
-          fi
-
-          echo "Dante Run dropdown matches ci/workspaces"
-
   validate:
-    needs: discover
-    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
-    # A passing run takes seconds. This is a backstop for the block_on_exit
-    # hazard: if the DANTE_GLOBAL_BLOCKONEXIT override ever regresses, core.Run
-    # parks on `select {}` and the job would otherwise burn the 6 hour default.
-    timeout-minutes: 20
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        workspace: ${{ fromJSON(needs.discover.outputs.workspaces) }}
+        blueprint: [dsx, nemoclaw, infrastructure, ovonsm]
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
-
-      - name: Validate ${{ matrix.workspace }}
-        run: ./ci/validate-workspaces.sh "ci/workspaces/${{ matrix.workspace }}"
-
-      - name: Confirm the workspace left no tracked changes
-        run: |
-          set -euo pipefail
-          # A dry-run writes reports/ and .dante/ into the workspace. Those are
-          # excluded by ci/workspaces/.gitignore, so a dirty tree here means the
-          # ignore whitelist drifted, a task wrote somewhere it should not have,
-          # or a committed dante-actions.jsonl snapshot was overwritten.
-          if [[ -n "$(git status --porcelain)" ]]; then
-            echo "Validation left uncommitted changes in the working tree:" >&2
-            git status --porcelain >&2
-            exit 1
-          fi
-
-  # The task graph a real NICo deploy runs is committed under
-  # ci/dsx-nico-workspace, and this is the check that keeps it honest.
-  #
-  # `Dante DSX NICo` generates its workspace at dispatch time, which would
-  # otherwise leave the deployed ordering invisible to review. That matters here
-  # more than elsewhere in ci/, because NICo tasks depend on side effects of
-  # earlier tasks: the ordering is the thing under test, so it has to be
-  # reviewable. This job fails when the generator or the canonical templates stop
-  # reproducing the committed snapshot, which turns any change to that ordering
-  # into a diff someone has to look at.
-  #
-  # Python only, and no Go build, so it stays fast enough to be its own check.
-  dsx-nico-snapshot:
-    name: dsx-nico (snapshot)
-    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
-    timeout-minutes: 10
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-
-      - name: Check the committed workspace snapshot is current
-        run: ./ci/check-dsx-nico-snapshot.sh
-
-  # `Dante DSX NICo` generates its workspace at dispatch time from
-  # docs/examples/dsx instead of reading ci/workspaces, so the matrix above
-  # cannot cover it and neither can the snapshot suite. Without this job, a
-  # change to the generator or to the canonical templates would first be noticed
-  # at the start of a real multi-hour deploy.
-  #
-  # dsx-nico-snapshot above proves the generated files are the reviewed ones.
-  # This proves they still execute.
-  dsx-nico-generated:
-    name: dsx-nico (generated)
-    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
-    timeout-minutes: 20
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - uses: actions/setup-python@v5
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-
-      - name: Dry-run every generated NICo workflow
-        env:
-          # Required by the script and consumed by the ssh.user and ssh.password
-          # env aliases. Synthetic: dry-run never opens a connection, and the
-          # host below is a reserved RFC 2606 name that cannot resolve.
-          SSH_USER: dante-ci
-          SSH_PASSWORD: dante-ci
-        run: |
-          set -euo pipefail
-
-          # All three share one workspace directory on purpose. The first call
-          # generates it and the other two take the reuse path, which is the same
-          # sequence a real deploy followed by a teardown takes.
-          workspace="${RUNNER_TEMP}/dsx-nico-validate"
-
-          for workflow in \
-            deploy-nico-microk8s \
-            destroy-nico-microk8s \
-            deploy-and-destroy-nico-microk8s
-          do
-            echo "::group::${workflow}"
-            # An explicit --git-sha keeps this hermetic. Resolving the revision
-            # instead would make the result depend on git ls-remote and on
-            # whatever infra-controller main points at today.
-            ci/run-dsx-nico.sh \
-              --workflow "${workflow}" \
-              --exec-mode dry-run \
-              --target-host nico-host.invalid \
-              --remote-user dante-ci \
-              --repository https://github.com/NVIDIA/infra-controller.git \
-              --revision main \
-              --git-sha 0000000000000000000000000000000000000000 \
-              --workspace-dir "${workspace}"
-            echo "::endgroup::"
-          done
-
-      # --self-target emits a different graph, with the four VM lifecycle tasks
-      # removed, and that graph is committed and reviewed like the canonical one.
-      # So it gets dry-run coverage too: removing tasks is exactly the change most
-      # likely to strand a task that depended on a removed one's side effects, and
-      # this is where that surfaces cheaply rather than mid-deploy.
-      #
-      # No sshd is provisioned here. Dry-run never dials a connection, so this
-      # exercises the generated graph rather than the loopback SSH path that a
-      # real self-target run in `Dante DSX NICo` sets up.
-      - name: Dry-run the self-target NICo workflows
-        env:
-          SSH_PASSWORD: dante-ci
-        run: |
-          set -euo pipefail
-
-          workspace="${RUNNER_TEMP}/dsx-nico-self-target"
-
-          for workflow in \
-            deploy-nico-microk8s \
-            destroy-nico-microk8s \
-            deploy-and-destroy-nico-microk8s
-          do
-            echo "::group::self-target ${workflow}"
-            ci/run-dsx-nico.sh \
-              --self-target \
-              --workflow "${workflow}" \
-              --exec-mode dry-run \
-              --repository https://github.com/NVIDIA/infra-controller.git \
-              --revision main \
-              --git-sha 0000000000000000000000000000000000000000 \
-              --workspace-dir "${workspace}"
-            echo "::endgroup::"
-          done
-
-      - name: Validate the RMS and StratumSIM runner profile
-        run: |
-          set -euo pipefail
-          (cd src/dante && go test ./scripts/prepare_rms_stratumsim ./pkg/dsx/rms_deploy ./tasks/dsx/deploy_rms ./tasks/dsx/destroy_rms)
-          ci/check-rms-stratumsim-workspace.sh
-
-      - name: Confirm the generated workspace left no tracked changes
-        run: |
-          set -euo pipefail
-          # The workspace is generated under RUNNER_TEMP, so anything appearing
-          # in the checkout means a task wrote outside the workspace.
-          if [[ -n "$(git status --porcelain)" ]]; then
-            echo "The generated NICo run left uncommitted changes in the working tree:" >&2
-            git status --porcelain >&2
-            exit 1
-          fi
+          node-version: '22'
+      - run: python3 -m pip install -r orchestration/build/requirements.txt
+      - name: Build selected distribution
+        run: python3 orchestration/build/driver.py build '${{ matrix.blueprint }}'
+      - name: Validate dry-run fixtures and task graph snapshots
+        run: python3 orchestration/build/check_distribution.py '${{ matrix.blueprint }}' --workspaces
+      - run: git diff --exit-code

@@ -1,7 +1,7 @@
 # Security
 
 NVIDIA is dedicated to the security and trust of its software products and
-services, including DANTE.
+services, including DSX OS Sim.
 
 Do not report security vulnerabilities through public GitHub issues,
 discussions, or pull requests. If a potential security issue is inadvertently
@@ -16,7 +16,7 @@ Response Team (PSIRT) using the
 
 Include:
 
-- The affected DANTE version, branch, or commit.
+- The affected DSX OS Sim version, branch, or commit.
 - The vulnerability type and potential impact.
 - Reproduction instructions.
 - Proof-of-concept or exploit code, when available.
