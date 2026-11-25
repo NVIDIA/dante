@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -76,5 +77,43 @@ func TestStackUsesNoRemovedVMFields(t *testing.T) {
 		if _, ok := vm["max_nic_slots"]; ok {
 			t.Errorf("%s sets max_nic_slots, which vmctl removed", name)
 		}
+	}
+}
+
+// The host BMCs force a GracefulRestart that their host ignores (a host at its UEFI shell), before the vm daemon's
+// 5-minute graceful shutdown times out. The DPU BMCs leave GracefulRestart unchanged.
+func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
+	const daemonGracefulShutdown = 5 * time.Minute
+	hosts := 0
+	for name, vm := range readStack(t) {
+		var spec struct {
+			Env map[string]struct {
+				Value string `yaml:"value"`
+			} `yaml:"env"`
+		}
+		encoded, err := yaml.Marshal(vm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(encoded, &spec); err != nil {
+			t.Fatal(err)
+		}
+		force, set := spec.Env["VM_BMC_GRACEFUL_RESTART_FORCE_AFTER"]
+		switch spec.Env["BMC_MACHINE_ROLE"].Value {
+		case "host":
+			hosts++
+			delay, err := time.ParseDuration(force.Value)
+			if !set || err != nil || delay <= 0 || delay >= daemonGracefulShutdown {
+				t.Errorf("%s: VM_BMC_GRACEFUL_RESTART_FORCE_AFTER = %q, want a delay below %v", name, force.Value,
+					daemonGracefulShutdown)
+			}
+		default:
+			if set {
+				t.Errorf("%s is not a host BMC but sets VM_BMC_GRACEFUL_RESTART_FORCE_AFTER", name)
+			}
+		}
+	}
+	if hosts != 5 {
+		t.Errorf("found %d host BMCs, want 5 (csc, dhs, dh, dh2, dh3)", hosts)
 	}
 }

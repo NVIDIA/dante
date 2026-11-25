@@ -18,6 +18,10 @@ The task does these steps:
    it is missing and start the container.
 3. Run `dsx-site.sh` as root with the selected `stages`.
 
+The host BMCs force a Redfish `GracefulRestart` that their host does not
+complete in 4 minutes, for example when the host waits at its UEFI shell
+after a failed network boot. The DPU BMCs do not.
+
 Some stages write a marker keyed by the asset SHA-256. A later run with the
 same assets skips the work of these stages. The `acceptance` stage marks the
 bring-up as complete.

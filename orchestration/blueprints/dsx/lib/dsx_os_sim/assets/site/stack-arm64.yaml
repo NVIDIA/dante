@@ -151,6 +151,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "1"}
       BMC_CHASSIS_SERIAL: {value: DSX-CSC-0001}
@@ -271,6 +274,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "2"}
       BMC_CHASSIS_SERIAL: {value: DSX-DHS-0001}
@@ -400,6 +406,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "3"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0001}
@@ -517,6 +526,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "4"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0002}
@@ -633,6 +645,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "5"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0003}

@@ -18,6 +18,13 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   `BMC_TLS_CERTIFICATE=self-signed`. Every BMC starts on its factory
   credentials; `configure-dsx-bmc-auth.sh` gives the CSC BMCs the site
   credential and NICo's ingest rotates the others.
+- The host BMCs set `VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: 4m` (vmctl #336),
+  which `run-bmc.sh` passes to the BMC container. A host at its UEFI shell
+  ignores the ACPI shutdown of a Redfish `GracefulRestart`, for example
+  after its DPU came back too late for its network boot. The BMC's vmctl shim
+  then forces the restart after 4 minutes. The value stays below the vm
+  daemon's 5-minute graceful shutdown timeout, so the shim forces the restart
+  while the graceful one still runs. The DPU BMCs do not set it.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
@@ -59,8 +66,8 @@ replace the vmctl, vmctl-library and InfraSim revisions for a run.
 None. The VM source is vmctl and vmctl-library at their pins, unpatched.
 `stage_source` checks that the vmctl pin has the BMC shim forms that DANTE's
 `vm-bmc-mock` adapter sends (vmctl #330), `vm stack identity` (#334), the
-one-shot network boot (#308), UEFI HTTP boot (#309) and the persistent TPM
-(#310).
+BMC GracefulRestart escalation (#336), the one-shot network boot (#308),
+UEFI HTTP boot (#309) and the persistent TPM (#310).
 
 The DPUs set `netboot: {protocols: [http]}` in `stack-arm64.yaml` (vmctl #309), so
 the DPU firmware network-boots over UEFI HTTP only. The hosts set `tpm: {}` (vmctl #310): each

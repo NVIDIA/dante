@@ -446,11 +446,12 @@ func TestSourceStageRequiresVmctl330(t *testing.T) {
 			for name, content := range map[string]string{
 				"go.mod":               "module github.com/NVIDIA/vmctl\n",
 				"devices/rshim/go.mod": "module github.com/NVIDIA/vmctl-library/devices/rshim\n",
-				"library/bmc/shims/virsh/internal/client.go": test.client,
-				"internal/domain/machine.go":                 "NetbootProtocolHTTP\n",
-				"internal/clients/qemu/tpm.go":               "func manufactureTPM() {}\n",
-				"internal/cli/stack.go":                      "func (c *CLI) stackIdentity() {}\n",
-				"VM-SOURCE.md":                               "- vmctl `" + otherVmctl + "` (vmctl_revision)\n",
+				"library/bmc/shims/virsh/internal/client.go":  test.client,
+				"internal/domain/machine.go":                  "NetbootProtocolHTTP\n",
+				"internal/clients/qemu/tpm.go":                "func manufactureTPM() {}\n",
+				"internal/cli/stack.go":                       "func (c *CLI) stackIdentity() {}\n",
+				"library/bmc/shims/virsh/internal/restart.go": "VM_BMC_GRACEFUL_RESTART_FORCE_AFTER\n",
+				"VM-SOURCE.md":                                "- vmctl `" + otherVmctl + "` (vmctl_revision)\n",
 			} {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(tree, name)), 0o755); err != nil {
 					t.Fatal(err)

@@ -505,6 +505,9 @@ stage_source() {
     # Each stack has its own guest SSH key (vmctl #329); the DPF DPUs authorize their stacks' keys (vm stack identity).
     grep -q 'func (c \*CLI) stackIdentity' "$SOURCE/internal/cli/stack.go" || \
       fail "$vm_source predates vmctl #334"
+    # The host BMCs force a GracefulRestart that their host ignores (vmctl #336, VM_BMC_GRACEFUL_RESTART_FORCE_AFTER).
+    grep -q 'VM_BMC_GRACEFUL_RESTART_FORCE_AFTER' "$SOURCE/library/bmc/shims/virsh/internal/restart.go" 2>/dev/null || \
+      fail "$vm_source predates vmctl #336"
     # The BMC shim arms a one-shot network boot (vmctl #308), which DPU and host reprovisioning need.
     grep -q 'boot-once-network' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #308"
