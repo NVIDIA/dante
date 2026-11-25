@@ -671,6 +671,9 @@ stage_native_devices() {
     mv -- "$VM_NATIVE_QEMU_ROOT/.dsx-site-$build_id" "$VM_NATIVE_QEMU_ROOT/$build_id"
     rm -rf -- "$temporary"
   fi
+  # The operator's vm daemon reads the runtime's manifest (vmctl-runtime.json) and runs its QEMU. Root built or
+  # extracted it under the caller's umask, which can be restrictive.
+  chmod -R u=rwX,go=rX -- "$VM_NATIVE_QEMU_ROOT/$build_id"
   # The same Go release dsx-site installs from the Go proxy; vmctl verifies its version.
   if [[ ! -d $VM_GO_ROOT/$GO_VERSION ]]; then
     # A staging copy an interrupted run left would make cp nest go/go.
