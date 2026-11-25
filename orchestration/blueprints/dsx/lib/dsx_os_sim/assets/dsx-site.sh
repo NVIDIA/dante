@@ -565,7 +565,10 @@ stage_tools_and_runtime() {
   # vm shell, vm cp and the daemon's SSH readiness probes verify guest host keys against the state directory's
   # ssh/identity.known_hosts, which setup-dante-hardware-network.sh and rotate-dsx-guest-host-keys.sh maintain.
   # vmctl turns this on only through .vm.cfg (found from --state-dir).
-  printf 'ssh:\n  strict-host-key-checking: true\n' |
+  # The DPU BMC guests can keep the vm daemon's state lock busy for longer than the 5 s default wait of a vm command,
+  # which then fails with "state database is busy". The daemon reads the wait when it starts, so it is written here,
+  # before vm setup starts the daemon and this stage restarts it.
+  printf 'ssh:\n  strict-host-key-checking: true\ntimeouts:\n  database-lock: 120s\n' |
     install -m 0644 -o "$OPERATOR" -g "$OPERATOR" /dev/stdin "$STATE/.vm.cfg"
   ln -sfn "$SOURCE" "$OPERATOR_HOME/src/dante-vm"
   ln -sfn "$DANTE_HARDWARE" "$OPERATOR_HOME/src/dante-nico-vm"
