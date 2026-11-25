@@ -24,6 +24,9 @@ type Task struct {
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
+	if err := c.Tasks.DeployDsxSite.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", TaskName, err)
+	}
 	return &Task{conf: c.Tasks.DeployDsxSite, workflowConf: c}, nil
 }
 

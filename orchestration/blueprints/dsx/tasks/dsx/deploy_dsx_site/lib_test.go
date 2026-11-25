@@ -172,3 +172,12 @@ func TestDryRunExplicitStagesInHostContainer(t *testing.T) {
 	requireContains(t, lines[1], `"name":"dsx-site-host"`)
 	requireContains(t, lines[2], `"args":["vms","bmcs"]`, `"host_container":true`)
 }
+
+// An invalid site setting fails at initialization, before any task of the workflow runs.
+func TestInitTaskRejectsAnInvalidSite(t *testing.T) {
+	config := defaultConfig(t)
+	config.VmctlRevision = "main"
+	if _, err := InitTask(workflow(config)); err == nil || !strings.Contains(err.Error(), "vmctl_revision") {
+		t.Fatalf("InitTask() = %v, want the vmctl_revision error", err)
+	}
+}
