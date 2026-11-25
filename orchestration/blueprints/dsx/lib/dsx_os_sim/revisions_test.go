@@ -387,6 +387,48 @@ load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`, test.en
 	}
 }
 
+// The catalog tag of an InfraSim archive names the commit, not the image name. An archive of infrasim_commit that names
+// its image by the short tag, as main publishes it for a lock of that commit, loads under the full-commit name.
+func TestInfraSimLoadTagsTheLoadedImage(t *testing.T) {
+	expected := "localhost/stratumsim:" + otherInfraSim
+	for name, test := range map[string]struct {
+		loaded string
+		tagged bool
+	}{
+		"short name":    {"localhost/stratumsim:" + otherInfraSim[:8], true},
+		"expected name": {expected, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			names, calls := filepath.Join(h.root, "names"), filepath.Join(h.root, "podman-calls")
+			// podman load reports the image the archive provides; podman tag adds a name.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
+				"case $1 in\n  load) echo 'Loaded image: "+test.loaded+"'; echo "+test.loaded+" >>"+names+" ;;\n"+
+				"  tag) echo \"$3\" >>"+names+" ;;\n"+
+				"  image) if [[ $2 == exists ]]; then grep -qxF -- \"$3\" "+names+" 2>/dev/null; exit; fi; echo "+
+				strings.Repeat("f", 64)+" ;;\nesac\n")
+			out, err := runFunctions(t, h, library, `catalog_get() { printf 'archive\n' >"$3"; }
+load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`, "DSX_SITE_INFRASIM_COMMIT="+otherInfraSim)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if lines := strings.Split(strings.TrimSpace(out), "\n"); lines[len(lines)-1] != expected {
+				t.Errorf("load_stratumsim did not return %s:\n%s", expected, out)
+			}
+			recorded, err := os.ReadFile(calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tagged := strings.Contains(string(recorded), "podman tag "+test.loaded+" "+expected+"\n"); tagged != test.tagged {
+				t.Errorf("podman tag %s %s = %t, want %t:\n%s", test.loaded, expected, tagged, test.tagged, recorded)
+			}
+			if !h.exists("markers/stratumsim-" + otherInfraSim) {
+				t.Errorf("no marker stratumsim-%s", otherInfraSim)
+			}
+		})
+	}
+}
+
 // dsx-site.sh refuses a revision setting that is not a full commit SHA before it does anything.
 func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	h := newDestroyHarness(t, "exit 0\n")
