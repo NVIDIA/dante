@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package report_visualizer provides a web-based interface for visualizing Dante execution reports.
+// It serves an embedded web application for interactive report analysis.
+package report_visualizer
+
+import (
+	"embed"
+	"errors"
+	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dantai"
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/tasks"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+//go:embed build/*
+var content embed.FS
+
+type staticHandler struct {
+	rootDir string
+}
+
+func (s *staticHandler) resolvePath(reqPath string) string {
+	p := reqPath
+
+	// Serve directory-style URLs like /docs/Tasks/deploy-k8s/ as index.html,
+	// matching how MkDocs emits files.
+	if p == "/" || p == "" || filepath.Ext(p) == "" {
+		p = filepath.Join(p, "index.html")
+	}
+
+	return filepath.Clean(filepath.Join("build", s.rootDir, p))
+}
+
+func (s *staticHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	p := s.resolvePath(req.URL.Path)
+
+	f, err := content.Open(p)
+	if errors.Is(err, os.ErrNotExist) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Warn(fmt.Sprintf("failed to read embedded file: %s", err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+
+	ext := filepath.Ext(p)
+	ct := "text/plain"
+	switch ext {
+	case ".js":
+		ct = "text/javascript"
+	case ".html":
+		ct = "text/html"
+	case ".css":
+		ct = "text/css"
+	case ".ttf":
+		ct = "font/ttf"
+	}
+	w.Header().Add("Content-Type", ct)
+
+	w.WriteHeader(http.StatusOK)
+	_, err = io.Copy(w, f)
+	if err != nil {
+		log.Warn(fmt.Sprintf("failed to write file to user: %s", err))
+		return
+	}
+}
+
+// DantAIConfig controls DantAI MCP server integration
+type DantAIConfig struct {
+	Enabled      bool                `helptext:"Enable DantAI MCP server"`
+	ClientConfig *tasks.ClientConfig `helptext:"Client configuration to expose via MCP (optional)"`
+}
+
+type Server struct {
+	conf   Config
+	server *http.Server
+}
+
+func NewServer(conf Config) (Server, error) {
+	if conf.Host == "" {
+		conf.Host = "127.0.0.1"
+	}
+	if err := validateBlueprintEndpoints(conf); err != nil {
+		return Server{}, err
+	}
+
+	m := http.NewServeMux()
+	s := &staticHandler{}
+
+	reportContent, err := s.getReportContent(conf)
+	if err != nil {
+		return Server{}, err
+	}
+	statsContent, err := s.getStatsContent(conf)
+	if err != nil {
+		return Server{}, err
+	}
+	currentReportDirProvider := conf.CurrentReportDirProvider
+	if currentReportDirProvider == nil {
+		currentReportDir := conf.CurrentReportDir
+		currentReportDirProvider = func() string {
+			return currentReportDir
+		}
+	}
+	staticReportID := currentWorkspaceReportID(conf.WorkspaceDir, filepath.Dir(conf.ReportFile))
+	currentReportID := func() string {
+		if staticReportID != "" {
+			return staticReportID
+		}
+		return currentWorkspaceReportID(conf.WorkspaceDir, currentReportDirProvider())
+	}
+
+	m.Handle("/", s)
+	m.Handle("/task-report.json", &taskReporter{
+		reportContent:   reportContent,
+		workspaceDir:    conf.WorkspaceDir,
+		currentReportID: currentReportID,
+	})
+	m.Handle("/stats.json", &statsReporter{
+		statsContent:    statsContent,
+		workspaceDir:    conf.WorkspaceDir,
+		currentReportID: currentReportID,
+	})
+	if err := registerBlueprintHandlers(m, conf); err != nil {
+		return Server{}, err
+	}
+	m.Handle("/visualizer-config.json", &configReporter{
+		config: ClientConfig{
+			Theme: normalizeTheme(conf.Theme),
+		},
+	})
+
+	// Serve documentation at /docs
+	docsHandler := &staticHandler{rootDir: "docs"}
+	m.Handle("/docs/", http.StripPrefix("/docs", docsHandler))
+
+	m.Handle("/api/tasks/retry", new(http.CrossOriginProtection).Handler(&taskRetrier{callback: conf.RunTasksCallback, allowed: conf.AllowedRetryTasks}))
+	m.Handle("/api/engine/status", &engineStatusHandler{})
+	m.Handle("/api/workspace-reports", &workspaceReportsHandler{
+		workspaceDir:    conf.WorkspaceDir,
+		currentReportID: currentReportID,
+	})
+	m.Handle("/api/workspace-reports/artifact", &workspaceReportArtifactHandler{workspaceDir: conf.WorkspaceDir})
+
+	// Register DantAI MCP handlers if enabled
+	if conf.DantAI.Enabled {
+		dantaiConfig := dantai.Config{
+			Enabled:      true,
+			ClientConfig: conf.DantAI.ClientConfig,
+			DocsContent:  content,
+		}
+		dantai.RegisterHandlers(m, dantaiConfig)
+	} else {
+		m.HandleFunc("/api/mcp", http.NotFound)
+		m.HandleFunc("/api/mcp/", http.NotFound)
+	}
+
+	handler := http.Handler(m)
+	handler = wrapBlueprintHandler(handler, conf)
+
+	svr := &http.Server{
+		Handler: handler,
+	}
+	return Server{conf: conf, server: svr}, nil
+}
+
+func (s staticHandler) getReportContent(conf Config) (string, error) {
+	path := filepath.Join("build", s.rootDir, "task-report.json")
+	return getContent(conf.UseLiveReport, conf.ReportFile, path, "{}")
+}
+
+func (s staticHandler) getStatsContent(conf Config) (string, error) {
+	path := filepath.Join("build", s.rootDir, "stats.json")
+	return getContent(conf.UseLiveReport, conf.StatsFile, path, "[]")
+}
+
+func getContent(useLive bool, filepath, defaultPath, emptyContent string) (string, error) {
+	if useLive {
+		return "", nil
+	} else if filepath != "" {
+		content, err := os.ReadFile(filepath)
+		if err != nil {
+			return "", fmt.Errorf("could not read file: %w", err)
+		}
+		return string(content), nil
+	} else {
+		// Load the default report file if none passed
+		content, err := content.ReadFile(defaultPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return emptyContent, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("could not read default file: %w", err)
+		}
+		return string(content), nil
+	}
+}
+
+func (s Server) Listen() error {
+	log.Info(fmt.Sprintf("Serving dashboard on http://%s:%d...", s.conf.Host, s.conf.Port))
+	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", s.conf.Host, s.conf.Port))
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	return s.server.Serve(listener)
+}

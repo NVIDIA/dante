@@ -1,0 +1,5 @@
+site_name: DANTE engine
+docs_dir: pages/docs
+use_directory_urls: true
+theme:
+  name: readthedocs

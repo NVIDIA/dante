@@ -6,20 +6,24 @@ name: Dante DSX publication checks
 on:
   pull_request:
     paths:
-      - ci/dsx-publication/**
-      - src/dante/pkg/dsx/nico_vm/**
-      - src/dante/pkg/dsx/nico_dpf/assets/**
-      - src/vm/**
+      - orchestration/blueprints/dsx/assets/ci/dsx-publication/**
+      - orchestration/blueprints/dsx/tests/ci/dsx-publication/**
+      - orchestration/build/**
+      - orchestration/blueprints/dsx/lib/nico_vm/**
+      - orchestration/blueprints/dsx/lib/nico_dpf/assets/**
+      - orchestration/blueprints/dsx/assets/vm/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml
       - .github/workflows/dante-dsx-publication-checks.yml
   push:
     paths:
-      - ci/dsx-publication/**
-      - src/dante/pkg/dsx/nico_vm/**
-      - src/dante/pkg/dsx/nico_dpf/assets/**
-      - src/vm/**
+      - orchestration/blueprints/dsx/assets/ci/dsx-publication/**
+      - orchestration/blueprints/dsx/tests/ci/dsx-publication/**
+      - orchestration/build/**
+      - orchestration/blueprints/dsx/lib/nico_vm/**
+      - orchestration/blueprints/dsx/lib/nico_dpf/assets/**
+      - orchestration/blueprints/dsx/assets/vm/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml
@@ -40,17 +44,21 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: orchestration/.build/dsx
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: src/dante/go.mod
+          go-version-file: orchestration/engine/src/dante/go.mod
           cache: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Assemble DSX checks
+        working-directory: .
+        run: python3 orchestration/build/assemble.py dsx
       - name: Install check tools
         run: |
           sudo apt-get update
@@ -64,6 +72,7 @@ jobs:
             shellcheck --norc --external-sources "$script"
           done
       - name: Check publication workflows
+        working-directory: .
         run: |
           actionlint -color \
             .github/workflows/dante-dsx-images.yml \
@@ -78,29 +87,39 @@ jobs:
     name: Host scripts on Ubuntu 22.04 Python
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ubuntu:22.04
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install Ubuntu 22.04 Python packages
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-            ca-certificates git python3 python3-yaml python3-tomli
-          python3 --version
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test host scripts with Python 3.10
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        working-directory: src/dante/pkg/dsx/nico_vm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Assemble host-script test tree
+        run: python3 orchestration/build/assemble.py dsx
+      # setup-python uses the runner's ABI. Keep it on the runner and execute
+      # only the assembled host scripts with Ubuntu 22.04's packaged Python.
+      - name: Test host scripts and bundle consumer with Ubuntu 22.04 Python
         run: |
-          python3 dpf_test_assets/python310_compat_test.py -v
-          python3 dpf_test_assets/file_digest_fallback_test.py -v
-          python3 dpf_test_assets/preflight_test.py assets/adapter/preflight.sh -v
-      - name: Test the bundle consumer with Python 3.10
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m unittest discover -s ci/dsx-publication/tests -p test_configure_bundle.py -v
+          docker run --rm -i \
+            --volume "$PWD/orchestration/.build/dsx:/workspace:ro" \
+            --workdir /workspace \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            ubuntu:22.04 bash -euo pipefail <<'TEST'
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            ca-certificates git python3 python3-yaml python3-tomli
+          /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 10), sys.version'
+          cd src/dante/pkg/dsx/nico_vm
+          /usr/bin/python3 dpf_test_assets/python310_compat_test.py -v
+          /usr/bin/python3 dpf_test_assets/file_digest_fallback_test.py -v
+          /usr/bin/python3 dpf_test_assets/preflight_test.py assets/adapter/preflight.sh -v
+          cd /workspace
+          /usr/bin/python3 -m unittest discover -s ci/dsx-publication/tests -p test_configure_bundle.py -v
+          TEST

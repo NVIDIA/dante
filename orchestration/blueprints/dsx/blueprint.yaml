@@ -1,0 +1,434 @@
+{
+  "schema_version": 1,
+  "name": "dsx",
+  "mounts": [
+    {
+      "source": "assets/ci",
+      "destination": "ci"
+    },
+    {
+      "source": "tests/ci",
+      "destination": "ci"
+    },
+    {
+      "source": "examples",
+      "destination": "docs/examples/dsx"
+    },
+    {
+      "source": "workflows",
+      "destination": "docs/examples/dsx"
+    },
+    {
+      "source": "docs/clients",
+      "destination": "docs/pages/docs/Clients"
+    },
+    {
+      "source": "docs/tasks",
+      "destination": "docs/pages/docs/Tasks"
+    },
+    {
+      "source": "docs/guides",
+      "destination": "docs/pages/docs/Using Dante"
+    },
+    {
+      "source": "docs/assets",
+      "destination": "docs/pages/docs/assets"
+    },
+    {
+      "source": "assets/iac",
+      "destination": "iac"
+    },
+    {
+      "source": "lib/tooling",
+      "destination": "src/dante"
+    },
+    {
+      "source": "tests/compat",
+      "destination": "src/dante"
+    },
+    {
+      "source": "tests/core",
+      "destination": "src/dante/core"
+    },
+    {
+      "source": "lib/extensions/core/blueprint_links.go",
+      "destination": "src/dante/core/blueprint_dsx_links.go"
+    },
+    {
+      "source": "lib/README.md",
+      "destination": "src/dante/pkg/dsx/README.md"
+    },
+    {
+      "source": "lib/assets",
+      "destination": "src/dante/pkg/dsx/assets"
+    },
+    {
+      "source": "lib/buildhost",
+      "destination": "src/dante/pkg/dsx/buildhost"
+    },
+    {
+      "source": "lib/chartcatalog",
+      "destination": "src/dante/pkg/dsx/chartcatalog"
+    },
+    {
+      "source": "lib/dpf",
+      "destination": "src/dante/pkg/dsx/dpf"
+    },
+    {
+      "source": "lib/dsx_os_sim",
+      "destination": "src/dante/pkg/dsx/dsx_os_sim"
+    },
+    {
+      "source": "lib/eventbus",
+      "destination": "src/dante/pkg/dsx/eventbus"
+    },
+    {
+      "source": "lib/imagebuild",
+      "destination": "src/dante/pkg/dsx/imagebuild"
+    },
+    {
+      "source": "lib/imagecache",
+      "destination": "src/dante/pkg/dsx/imagecache"
+    },
+    {
+      "source": "lib/imagecatalog",
+      "destination": "src/dante/pkg/dsx/imagecatalog"
+    },
+    {
+      "source": "lib/keycloak",
+      "destination": "src/dante/pkg/dsx/keycloak"
+    },
+    {
+      "source": "lib/kube",
+      "destination": "src/dante/pkg/dsx/kube"
+    },
+    {
+      "source": "lib/launchlayer",
+      "destination": "src/dante/pkg/dsx/launchlayer"
+    },
+    {
+      "source": "lib/managed_vm",
+      "destination": "src/dante/pkg/dsx/managed_vm"
+    },
+    {
+      "source": "lib/nico",
+      "destination": "src/dante/pkg/dsx/nico"
+    },
+    {
+      "source": "lib/nico_dpf",
+      "destination": "src/dante/pkg/dsx/nico_dpf"
+    },
+    {
+      "source": "lib/nico_factory",
+      "destination": "src/dante/pkg/dsx/nico_factory"
+    },
+    {
+      "source": "lib/nico_lab",
+      "destination": "src/dante/pkg/dsx/nico_lab"
+    },
+    {
+      "source": "lib/nico_vm",
+      "destination": "src/dante/pkg/dsx/nico_vm"
+    },
+    {
+      "source": "lib/rms_deploy",
+      "destination": "src/dante/pkg/dsx/rms_deploy"
+    },
+    {
+      "source": "lib/rms_test",
+      "destination": "src/dante/pkg/dsx/rms_test"
+    },
+    {
+      "source": "lib/stratumsim",
+      "destination": "src/dante/pkg/dsx/stratumsim"
+    },
+    {
+      "source": "lib/vmaas",
+      "destination": "src/dante/pkg/dsx/vmaas"
+    },
+    {
+      "source": "ui/server/blueprint_handlers.go",
+      "destination": "src/dante/pkg/report_visualizer/blueprint_dsx_handlers.go"
+    },
+    {
+      "source": "ui/server/instance_ssh_setup.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_ssh_setup.go"
+    },
+    {
+      "source": "ui/server/instance_ssh_setup_test.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_ssh_setup_test.go"
+    },
+    {
+      "source": "ui/server/instance_terminal.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_terminal.go"
+    },
+    {
+      "source": "ui/server/instance_terminal_profiles.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_terminal_profiles.go"
+    },
+    {
+      "source": "ui/server/instance_terminal_profiles_test.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_terminal_profiles_test.go"
+    },
+    {
+      "source": "ui/server/instance_terminal_test.go",
+      "destination": "src/dante/pkg/report_visualizer/instance_terminal_test.go"
+    },
+    {
+      "source": "ui/server/managed_vm_power.go",
+      "destination": "src/dante/pkg/report_visualizer/managed_vm_power.go"
+    },
+    {
+      "source": "ui/server/managed_vm_power_test.go",
+      "destination": "src/dante/pkg/report_visualizer/managed_vm_power_test.go"
+    },
+    {
+      "source": "ui/server/managed_vms.go",
+      "destination": "src/dante/pkg/report_visualizer/managed_vms.go"
+    },
+    {
+      "source": "ui/server/managed_vms_test.go",
+      "destination": "src/dante/pkg/report_visualizer/managed_vms_test.go"
+    },
+    {
+      "source": "ui/server/nico_development_auth.go",
+      "destination": "src/dante/pkg/report_visualizer/nico_development_auth.go"
+    },
+    {
+      "source": "ui/server/nico_development_auth_test.go",
+      "destination": "src/dante/pkg/report_visualizer/nico_development_auth_test.go"
+    },
+    {
+      "source": "ui/server/nico_ui.go",
+      "destination": "src/dante/pkg/report_visualizer/nico_ui.go"
+    },
+    {
+      "source": "ui/server/nico_ui_dist",
+      "destination": "src/dante/pkg/report_visualizer/nico_ui_dist"
+    },
+    {
+      "source": "ui/server/nico_ui_test.go",
+      "destination": "src/dante/pkg/report_visualizer/nico_ui_test.go"
+    },
+    {
+      "source": "ui/server/onboarding_cli.go",
+      "destination": "src/dante/pkg/report_visualizer/onboarding_cli.go"
+    },
+    {
+      "source": "ui/server/onboarding_cli_test.go",
+      "destination": "src/dante/pkg/report_visualizer/onboarding_cli_test.go"
+    },
+    {
+      "source": "ui/server/openapi_proxy.go",
+      "destination": "src/dante/pkg/report_visualizer/openapi_proxy.go"
+    },
+    {
+      "source": "ui/server/openapi_proxy_test.go",
+      "destination": "src/dante/pkg/report_visualizer/openapi_proxy_test.go"
+    },
+    {
+      "source": "ui/server/stratumsim_proxy.go",
+      "destination": "src/dante/pkg/report_visualizer/stratumsim_proxy.go"
+    },
+    {
+      "source": "ui/server/stratumsim_proxy_test.go",
+      "destination": "src/dante/pkg/report_visualizer/stratumsim_proxy_test.go"
+    },
+    {
+      "source": "assets/scripts/import_nico_dpf.py",
+      "destination": "src/dante/scripts/import_nico_dpf.py"
+    },
+    {
+      "source": "tasks",
+      "destination": "src/dante/tasks"
+    },
+    {
+      "source": "lib/extensions/tasks/blueprint_dsx.go",
+      "destination": "src/dante/tasks/blueprint_dsx.go"
+    },
+    {
+      "source": "ui/.gitignore",
+      "destination": "src/dsx/.gitignore"
+    },
+    {
+      "source": "ui/dsx-codex-plugin",
+      "destination": "src/dsx/dsx-codex-plugin"
+    },
+    {
+      "source": "ui/make-dsx-demo-installer",
+      "destination": "src/dsx/make-dsx-demo-installer"
+    },
+    {
+      "source": "ui/nico-ui",
+      "destination": "src/dsx/nico-ui"
+    },
+    {
+      "source": "ui/scripts/package-demo.py",
+      "destination": "src/dsx/scripts/package-demo.py"
+    },
+    {
+      "source": "docs/INSTANCE_SSH.md",
+      "destination": "src/report-visualizer/INSTANCE_SSH.md"
+    },
+    {
+      "source": "docs/MANAGED_VMS.md",
+      "destination": "src/report-visualizer/MANAGED_VMS.md"
+    },
+    {
+      "source": "ui/assets/instance-ssh",
+      "destination": "src/report-visualizer/public/instance-ssh"
+    },
+    {
+      "source": "ui/scripts/prepare-terminal.mjs",
+      "destination": "src/report-visualizer/scripts/prepare-terminal.mjs"
+    },
+    {
+      "source": "ui/components",
+      "destination": "src/report-visualizer/src/extensions/dsx"
+    },
+    {
+      "source": "tests/browser",
+      "destination": "src/report-visualizer/tests"
+    },
+    {
+      "source": "skills",
+      "destination": "src/skills/dsx"
+    },
+    {
+      "source": "assets/vm",
+      "destination": "src/vm"
+    },
+    {
+      "source": "container/Dockerfile",
+      "destination": "container/Dockerfile.dsx"
+    },
+    {
+      "source": "docs",
+      "destination": "docs/blueprints/dsx"
+    },
+    {
+      "source": "container/install-tools.sh",
+      "destination": "container/install-tools-dsx.sh"
+    },
+    {
+      "source": "assets/ci/workflows",
+      "destination": ".github/workflows"
+    },
+    {
+      "source": "assets/scripts/generate-vr-nvl72-topology.sh",
+      "destination": "scripts/generate-vr-nvl72-topology.sh"
+    }
+  ],
+  "dependencies": [],
+  "ui": [
+    {
+      "key": "managed-vms",
+      "label": "Managed VMs",
+      "module": "./extensions/dsx/ManagedVMs",
+      "fullWidth": true,
+      "className": "managed-view"
+    }
+  ],
+  "configuration": {
+    "tasks": {
+      "types": {
+        "GlobalConfig": "\tImageRegistry imagecache.Config `yaml:\"image_registry\" helptext:\"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values\"`\n\tChartRegistry chartcache.Config `yaml:\"chart_registry\" helptext:\"Shared DSX/NICo Helm chart repository and per-chart defaults; task chart_registry settings override these values\"`\n",
+        "VisualizerConfig": "\tManagedVMs      managed_vm.Config             `yaml:\"managed_vms\" helptext:\"Optional local NICo development VM launcher\"`\n\tOpenAPIProxy    VisualizerHTTPProxyConfig     `yaml:\"openapi_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward\"`\n\tNICoUI          VisualizerNICoUIConfig        `yaml:\"nico_ui\" helptext:\"Optional embedded NICo UI served directly by the Visualizer\"`\n\tNICoK8sProxy    VisualizerHTTPProxyConfig     `yaml:\"nico_kubernetes_proxy\" helptext:\"Optional read-only reverse proxy from the Visualizer to the NICo cluster Kubernetes API forward\"`\n\tNICoRESTProxy   VisualizerHTTPProxyConfig     `yaml:\"nico_rest_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward\"`\n\tTemporalProxy   VisualizerHTTPProxyConfig     `yaml:\"temporal_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward\"`\n\tKeycloakProxy   VisualizerHTTPProxyConfig     `yaml:\"keycloak_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward\"`\n\tStratumSIMProxy VisualizerHTTPProxyConfig     `yaml:\"stratumsim_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local StratumSIM SSH forward\"`\n"
+      },
+      "imports": {
+        "managed_vm": "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types",
+        "imagecache": "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types",
+        "chartcache": "github.com/nvidia/dante/src/dante/pkg/chartcache/types"
+      }
+    },
+    "visualizer": {
+      "types": {
+        "Config": "\tManagedVMs managed_vm.Config\n\tOpenAPIProxy    tasks.VisualizerHTTPProxyConfig     `helptext:\"NICo OpenAPI Swagger UI reverse proxy configuration\"`\n\tNICoUI          tasks.VisualizerNICoUIConfig        `helptext:\"Embedded NICo UI configuration\"`\n\tNICoK8sProxy    tasks.VisualizerHTTPProxyConfig     `helptext:\"NICo Kubernetes status reverse proxy configuration\"`\n\tNICoRESTProxy   tasks.VisualizerHTTPProxyConfig     `helptext:\"NICo REST API reverse proxy configuration\"`\n\tTemporalProxy   tasks.VisualizerHTTPProxyConfig     `helptext:\"NICo Temporal UI reverse proxy configuration\"`\n\tKeycloakProxy   tasks.VisualizerHTTPProxyConfig     `helptext:\"NICo Keycloak reverse proxy configuration\"`\n\tStratumSIMProxy tasks.VisualizerHTTPProxyConfig     `helptext:\"StratumSIM API reverse proxy configuration\"`\n"
+      },
+      "imports": {
+        "tasks": "github.com/nvidia/dante/src/dante/tasks",
+        "managed_vm": "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
+      }
+    }
+  },
+  "visualizer_fields": [
+    "ManagedVMs",
+    "OpenAPIProxy",
+    "NICoUI",
+    "NICoK8sProxy",
+    "NICoRESTProxy",
+    "TemporalProxy",
+    "KeycloakProxy",
+    "StratumSIMProxy"
+  ],
+  "hooks": {
+    "visualizer_handlers": [
+      "registerDsxHandlers"
+    ],
+    "visualizer_validate": [
+      "validateDsxEndpoints"
+    ],
+    "core_links": [
+      "registerDsxLinks"
+    ],
+    "core_resume": [
+      "restoreResumedNICoUI"
+    ]
+  },
+  "ui_links": [
+    {
+      "label": "Instance SSH",
+      "href": "/instance-ssh/"
+    }
+  ],
+  "frontend_prepare": [
+    "scripts/prepare-terminal.mjs"
+  ],
+  "frontend_embed": [
+    "src/dsx/nico-ui/scripts/build.js"
+  ],
+  "go_require": {
+    "github.com/creack/pty": "v1.1.24",
+    "golang.org/x/mod": "v0.37.0",
+    "github.com/gorilla/websocket": "v1.5.3"
+  },
+  "go_sum": [
+    "github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=",
+    "github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=",
+    "golang.org/x/mod v0.6.0-dev.0.20220419223038-86c51ed26bb4/go.mod h1:jJ57K6gSWd91VN4djpZkiMVwK6gcyfeH4XE8wZrZaV4=",
+    "golang.org/x/mod v0.8.0/go.mod h1:iBbtSCu2XBx23ZKBPSOrRkjjQPZFPuis4dIYUhu/chs=",
+    "golang.org/x/mod v0.37.0 h1:vF1DjpVEshcIqoEaauuHebaLk1O1forxjxBaVn884JQ=",
+    "golang.org/x/mod v0.37.0/go.mod h1:m8S8VeM9r4dzDwjrKO0a1sZP3YjeMamRRlD+fmR2Q/0=",
+    "github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=",
+    "github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE="
+  ],
+  "frontend_dependencies": {
+    "@xterm/xterm": "6.0.0",
+    "@xterm/addon-fit": "0.11.0"
+  },
+  "frontend_packages": {
+    "node_modules/@xterm/xterm": {
+      "version": "6.0.0",
+      "resolved": "https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz",
+      "integrity": "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==",
+      "license": "MIT",
+      "workspaces": [
+        "addons/*"
+      ]
+    },
+    "node_modules/@xterm/addon-fit": {
+      "version": "0.11.0",
+      "resolved": "https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz",
+      "integrity": "sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==",
+      "license": "MIT"
+    }
+  },
+  "container": {
+    "file": "container/Dockerfile.dsx",
+    "images": {
+      "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
+      "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb",
+      "VM_BUILDER_IMAGE": "docker.io/library/golang:1.26.7@sha256:e30143be198ab04cf7ba25fba83ab3a692ca584c994aad0bf131fa0eb32dd8c1"
+    }
+  }
+}

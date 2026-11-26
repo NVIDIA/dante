@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DANTE blueprint assembly manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "name",
+    "mounts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "description": {},
+    "configuration": {},
+    "hooks": {},
+    "visualizer_fields": {},
+    "ui": {},
+    "ui_links": {},
+    "stats_panels": {},
+    "frontend_prepare": {},
+    "frontend_embed": {},
+    "frontend_dependencies": {},
+    "frontend_packages": {},
+    "go_require": {},
+    "go_sum": {},
+    "blueprint_dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        }
+      }
+    },
+    "container": {},
+    "source_inputs": {},
+    "schema_version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "mounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "destination"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "pattern": "^(?:workflows|tasks|lib|docs|assets|container|ui|skills|examples|tests)(?:/|$)"
+          },
+          "destination": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array"
+    },
+    "legacy_workflows": {
+      "type": "object"
+    },
+    "frontend_builds": {
+      "type": "array"
+    }
+  }
+}

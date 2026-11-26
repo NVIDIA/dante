@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="960" viewBox="0 0 1600 960" role="img" aria-labelledby="title desc">
+<title id="title">DSX OS Sim Lab: AI-assisted developer environment</title>
+<desc id="desc">DSX developers use AI agents or a remote IDE to edit component sources on a lab host. The Sim Lab runner executes a selected blueprint, builds component artifacts, and deploys a working environment of services, applications and simulated infrastructure. Developers exercise APIs and UIs, validate changes and review logs with AI, then edit and repeat.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#76b900"/></marker></defs>
+<rect x="0" y="0" width="1600" height="960" fill="white" stroke="white"/>
+<rect x="40" y="28" width="6" height="76" fill="#76b900" stroke="#76b900"/>
+<text x="62" y="58" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="700" fill="#222222">DSX OS Sim Lab | AI-assisted developer environment</text>
+<text x="62" y="94" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="400" fill="#606060">Develop DSX software with AI. Build, deploy and test it in a working lab.</text>
+<rect x="40" y="136" width="400" height="637" fill="#f7f7f7" stroke="#d0d0d0"/>
+<rect x="480" y="136" width="1080" height="637" fill="#f7f7f7" stroke="#d0d0d0"/>
+<text x="60" y="165" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#606060">DEVELOPER HOST / REMOTE IDE</text>
+<text x="500" y="165" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#606060">LAB HOST · DGX SPARK / STATION OR COMPATIBLE TARGET</text>
+<rect x="60" y="190" width="360" height="250" fill="white" stroke="#d0d0d0"/>
+<rect x="60" y="190" width="360" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="60" y="190" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="79" y="225" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">1</text>
+<text x="111" y="225" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Develop with AI</text>
+<text x="80" y="275" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#222222">Codex · Claude · IDE / AI agents</text>
+<text x="80" y="315" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Edit DSX component code</text>
+<text x="80" y="345" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Explore APIs and diagnose issues</text>
+<text x="80" y="375" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Use remote source checkouts</text>
+<text x="80" y="418" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#606060">Your services, applications and tests</text>
+<rect x="60" y="490" width="360" height="257" fill="white" stroke="#d0d0d0"/>
+<rect x="60" y="490" width="360" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="60" y="490" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="79" y="525" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">2</text>
+<text x="111" y="525" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Run the lab</text>
+<text x="80" y="575" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Use the Sim Lab runner</text>
+<text x="80" y="605" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Select a blueprint and target</text>
+<text x="80" y="635" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Provide workspace and credentials</text>
+<text x="80" y="665" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#222222">Run deploy / validate workflows</text>
+<text x="80" y="721" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="400" fill="#606060">DSX · NemoClaw · OVonSM · Infrastructure</text>
+<rect x="500" y="190" width="420" height="250" fill="white" stroke="#d0d0d0"/>
+<rect x="500" y="190" width="420" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="500" y="190" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="519" y="225" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">3</text>
+<text x="551" y="225" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Prepare component sources</text>
+<text x="520" y="275" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#222222">Source checkouts on the lab host</text>
+<text x="520" y="315" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Selected component repositories</text>
+<text x="520" y="345" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Developer edits and revision inputs</text>
+<text x="520" y="375" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Workspace · reports · build cache</text>
+<text x="520" y="418" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#606060">Code used to build the running lab</text>
+<rect x="500" y="490" width="420" height="257" fill="white" stroke="#d0d0d0"/>
+<rect x="500" y="490" width="420" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="500" y="490" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="519" y="525" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">4</text>
+<text x="551" y="525" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Build and publish artifacts</text>
+<text x="520" y="575" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Build selected component images</text>
+<text x="520" y="605" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Publish to the lab registry</text>
+<text x="520" y="635" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Use configured upstream artifacts</text>
+<text x="520" y="665" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Check architecture and image tags</text>
+<text x="520" y="721" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#606060">Artifacts consumed by deployment</text>
+<rect x="980" y="190" width="560" height="557" fill="white" stroke="#d0d0d0"/>
+<rect x="980" y="190" width="560" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="980" y="190" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="999" y="225" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">5</text>
+<text x="1031" y="225" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Deploy and use the environment</text>
+<rect x="1000" y="269" width="520" height="99" fill="#ffffff" stroke="#b9cda1"/>
+<rect x="1000" y="269" width="5" height="99" fill="#76b900" stroke="#76b900"/>
+<text x="1020" y="302" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#222222">Developer experiences</text>
+<text x="1020" y="334" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Blueprint applications · APIs · UIs</text>
+<rect x="1000" y="401" width="520" height="99" fill="#ffffff" stroke="#b9cda1"/>
+<rect x="1000" y="401" width="5" height="99" fill="#76b900" stroke="#76b900"/>
+<text x="1020" y="434" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#222222">Deployed services</text>
+<text x="1020" y="466" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Selected DSX services and dependencies</text>
+<rect x="1000" y="533" width="520" height="99" fill="#ffffff" stroke="#b9cda1"/>
+<rect x="1000" y="533" width="5" height="99" fill="#76b900" stroke="#76b900"/>
+<text x="1020" y="566" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#222222">Lab foundation</text>
+<text x="1020" y="598" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#222222">Kubernetes · registry · networking</text>
+<polyline points="1260,374 1260,394" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<polyline points="1260,506 1260,526" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="1000" y="670" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#606060">Physical or simulated resources, per blueprint</text>
+<text x="1000" y="704" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#222222">Exercise features and validate your code changes</text>
+<polyline points="240,444 240,484" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<polyline points="424,310 494,310" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="440" y="285" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#606060">Edit</text>
+<polyline points="424,614 494,614" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="440" y="590" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#606060">SSH</text>
+<polyline points="710,444 710,484" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<polyline points="924,614 974,614" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<polyline points="1260,778 1260,804" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="60" y="812" width="1480" height="92" fill="white" stroke="#d0d0d0"/>
+<rect x="60" y="812" width="1480" height="52" fill="#eeeeee" stroke="#eeeeee"/>
+<rect x="60" y="812" width="5" height="52" fill="#76b900" stroke="#76b900"/>
+<text x="79" y="847" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#659e00">6</text>
+<text x="111" y="847" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#222222">Inspect results with AI and iterate</text>
+<text x="80" y="886" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#222222">Logs · run reports · service state · readiness checks → AI-assisted diagnosis → developer-reviewed changes</text>
+<polyline points="54,858 22,858 22,315 54,315" fill="none" stroke="#76b900" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="385" y="943" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#659e00">EDIT COMPONENT CODE  →  BUILD  →  DEPLOY  →  EXERCISE  →  VALIDATE  →  REPEAT</text>
+</svg>

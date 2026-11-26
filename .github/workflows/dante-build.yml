@@ -1,210 +1,174 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
 name: Dante Build
-
 on:
+  push:
+    tags: ['*']
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
   workflow_call:
-
 permissions:
   contents: read
-
-# Keep on-demand checks independent of PR validation and reusable callers.
 concurrency:
   group: dante-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  workflow-lint:
-    name: Workflow lint
+  ownership:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    outputs:
+      distributions: ${{ steps.select.outputs.distributions }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: src/dante/go.mod
-          # Leave the module cache key to the Go checks job, which downloads
-          # Dante's dependencies as well as the check tools.
-          cache: false
-      - name: Lint GitHub Actions workflows and their shell commands
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint -color
-
-  frontend:
-    name: Frontend checks and assets
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install build tools
+      - name: Check assembly and source boundaries
         run: |
-          ./install_just.sh
-          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          "${HOME}/.local/bin/just" install-mkdocs
-      - name: Check and test the NICo UI
-        run: just nico-ui-check nico-ui-test
-      - name: Test the DSX Codex plugin
-        run: just dsx-codex-plugin-test
-      - name: Build the embedded frontends and documentation
-        run: just nico-ui-embed dante-enable-report-visualizer dante-enable-stream-client
-      - name: Lint the report visualizer
-        run: npm --prefix src/report-visualizer run lint
-      - name: Lint the stream client
-        run: npm --prefix src/web-client/web run lint
-      - name: Check frontend builds left tracked sources unchanged
-        run: git diff --exit-code
-      - name: Save assets for Go checks
-        uses: actions/upload-artifact@v4
-        with:
-          name: dante-check-assets-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            src/dante/pkg/report_visualizer/build
-            src/dante/pkg/report_visualizer/nico_ui_dist
-            src/dante/pkg/streamer/build
-          if-no-files-found: error
-          retention-days: 1
-
-  go-checks:
-    name: Go checks
-    needs: frontend
+          python3 -m unittest discover -s orchestration/build/tests -v
+          python3 orchestration/build/check_boundaries.py
+          python3 orchestration/build/sync_workflows.py
+      - id: select
+        name: Select affected distributions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            selected=$(python3 orchestration/build/affected.py --base "$BASE_SHA")
+          else
+            selected=$(python3 orchestration/build/affected.py)
+          fi
+          echo "distributions=$selected" >> "$GITHUB_OUTPUT"
+  workflow-lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint -color
+      - name: Check canonical Go formatting
+        run: |
+          python3 orchestration/build/driver.py fmt
+          git diff --exit-code
+  go-checks:
+    name: Go checks (${{ matrix.distribution }})
+    needs: ownership
+    if: ${{ needs.ownership.outputs.distributions != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: ${{ fromJSON(needs.ownership.outputs.distributions) }}
     env:
       GOFLAGS: -mod=readonly
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
-      # Frontend assets come from the tested frontend job. Some Go tests also
-      # execute the Python DPF adapters and VM recipes, which require tomllib,
-      # PyYAML, and python-hcl2.
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache-dependency-path: orchestration/engine/src/dante/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # Terraform and Helm tests skip themselves when their CLIs are absent.
-      - name: Set up Terraform for Go tests
-        uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@v4
+        if: ${{ matrix.distribution != 'engine' }}
         with:
           terraform_version: '1.14.3'
           terraform_wrapper: false
-      - name: Install check tools
+      - name: Install build and validation tools
         run: |
-          ./install_just.sh
-          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          export PATH="${HOME}/.local/bin:${PATH}"
-          just install-staticcheck install-helm
-          python -m pip install PyYAML==6.0.3 python-hcl2==7.3.1
-      - uses: actions/download-artifact@v4
+          python3 -m pip install -r orchestration/build/requirements.txt
+          ./orchestration/install_just.sh
+          if [ '${{ matrix.distribution }}' != engine ]; then "$HOME/.local/bin/just" --justfile orchestration/Justfile install-helm; fi
+          go install honnef.co/go/tools/cmd/staticcheck@2026.1
+      - name: Build selected checkout distribution
+        run: python3 orchestration/build/driver.py build '${{ matrix.distribution }}'
+      - name: Check Go, frontends and blueprint regressions
+        run: python3 orchestration/build/check_distribution.py '${{ matrix.distribution }}' --browser
+      - name: Staticcheck
+        working-directory: orchestration/.build/${{ matrix.distribution }}/src/dante
+        run: staticcheck ./...
+      - name: Validate selected workspace fixtures
+        run: python3 orchestration/build/check_distribution.py '${{ matrix.distribution }}' --workspaces
+      - name: Verify canonical sources were not modified
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
         with:
-          name: dante-check-assets-${{ github.run_id }}-${{ github.run_attempt }}
-          path: src/dante/pkg
-      # The build formats Go files, so formatting must be checked first.
-      - name: Check Go formatting
-        run: just dante-check-fmt
-      - name: Build Dante and check generated code
-        run: |
-          just dante-build-from-embedded-assets
-          git diff --exit-code
-      - name: Verify Go modules
-        working-directory: src/dante
-        run: go mod verify
-      - name: Vet Go code
-        run: just dante-vet
-      - name: Lint Go code with Staticcheck
-        run: just dante-check-deadcode
-      - name: Run Go tests
-        run: just dante-test
-      - name: Check workflow action snapshots
-        run: just dante-check-snapshots
-
+          name: provenance-${{ matrix.distribution }}
+          path: orchestration/.build/${{ matrix.distribution }}/build-manifest.json
+          if-no-files-found: warn
   image:
-    name: Dante image (${{ matrix.arch }})
-    needs: [workflow-lint, frontend, go-checks]
-    runs-on: ${{ matrix.runner }}
+    needs: [ownership, go-checks]
+    if: ${{ needs.ownership.outputs.distributions != '[]' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        distribution: ${{ fromJSON(needs.ownership.outputs.distributions) }}
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # This image includes browsers, cloud CLIs, frontend sources and Go
-      # toolchains. Reclaim unused hosted-runner SDK space before building it.
-      - name: Make room for the runtime image
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          df -h /
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: docker/setup-buildx-action@v3
+      - run: |
+          python3 -m pip install -r orchestration/build/requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+      - name: Export selected OCI image and resolved inputs
+        run: python3 orchestration/build/driver.py container '${{ matrix.distribution }}' --platform 'linux/${{ matrix.arch }}'
+      - name: Free builder cache before importing the exported image
+        run: docker buildx prune --all --force
+      - name: Smoke-test the exported image
+        run: |
+          skopeo copy 'oci-archive:orchestration/.build/${{ matrix.distribution }}/artifacts/image.oci.tar' 'docker-daemon:dante-ci:${{ matrix.distribution }}'
+          docker run --rm --network none 'dante-ci:${{ matrix.distribution }}' --help
+      - uses: actions/upload-artifact@v4
         with:
-          # Prefer the public cache for Docker Hub bases on shared runners.
-          # BuildKit falls back to Docker Hub if an image is not cached.
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io"]
-      - name: Build the complete runtime image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile.dante
-          platforms: linux/${{ matrix.arch }}
-          push: false
-          load: true
-          tags: dante-ci:${{ github.sha }}-${{ matrix.arch }}
-          # The separate main-branch cache workflow uploads reusable layers.
-          # Keep cache export out of the PR quality gate's critical path.
-          cache-from: type=gha,scope=dante-ci-${{ matrix.arch }}
-      - name: Smoke-test the image entrypoint
-        timeout-minutes: 2
-        env:
-          IMAGE: dante-ci:${{ github.sha }}-${{ matrix.arch }}
-        run: docker run --rm --network none "${IMAGE}" --help
-
-  workspaces:
-    name: Workspace validation
-    needs: image
-    uses: ./.github/workflows/dante-validate-workspaces.yml
-    with:
-      runner: ubuntu-24.04
-
+          name: container-provenance-${{ matrix.distribution }}-${{ matrix.arch }}
+          path: |
+            orchestration/.build/${{ matrix.distribution }}/build-manifest.json
+            orchestration/.build/${{ matrix.distribution }}/artifacts/container-metadata.json
+          if-no-files-found: error
   quality-gate:
     name: Dante quality gate
     if: ${{ always() }}
-    needs: [workflow-lint, frontend, go-checks, image, workspaces]
+    needs: [ownership, workflow-lint, go-checks, image]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
     steps:
-      - name: Require every check to pass
+      - name: Require selected checks to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "${RESULTS}" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "${RESULTS}" | jq -e 'all(.[]; .result == "success")'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")'
+          echo "$RESULTS" | jq -e '.ownership.result == "success" and .["workflow-lint"].result == "success"'

@@ -3,19 +3,19 @@
 
 # Preserve source formatting in bundled patches and charts. Unified diffs have
 # blank context lines, and the upstream chart values carry trailing whitespace.
-src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/boot-once-virtual-media.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/configurable-dpu-firmware.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/dpu-config-media.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/once-libvirt-boot-override.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/persistent-libvirt-boot-order.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_dpf/assets/reference/examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/values.yaml whitespace=-blank-at-eol
-docs/examples/dsx/launchlayer-spark/qa/testwave-workflow-annotations.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-docs/examples/dsx/launchlayer-spark/patches/cli-required-security-groups.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-docs/examples/dsx/nico-sim-acceptance/patches/qa-r14.patch.in whitespace=-blank-at-eol,-blank-at-eof
-docs/examples/dsx/nico-sim-acceptance/patches/qa-r15-prefix-readiness.patch whitespace=-blank-at-eol,-blank-at-eof
-src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch whitespace=-blank-at-eol,-blank-at-eof
-src/vm/devices/mlx5/cmd/mlx5-device-uefi/patches/0001-golan-preserve-probed-driver.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-src/dante/pkg/dsx/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
-src/vm/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
-src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
-src/dante/pkg/dsx/dsx_os_sim/assets/site/vm-bmc-shim-bmc-mock-forms.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/library/bmc/bmc-mock/boot-once-virtual-media.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/library/bmc/bmc-mock/configurable-dpu-firmware.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/library/bmc/bmc-mock/dpu-config-media.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/library/bmc/bmc-mock/once-libvirt-boot-override.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/library/bmc/bmc-mock/persistent-libvirt-boot-order.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_dpf/assets/reference/examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/values.yaml whitespace=-blank-at-eol
+orchestration/blueprints/dsx/examples/launchlayer-spark/qa/testwave-workflow-annotations.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+orchestration/blueprints/dsx/examples/launchlayer-spark/patches/cli-required-security-groups.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+orchestration/blueprints/dsx/examples/nico-sim-acceptance/patches/qa-r14.patch.in whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/examples/nico-sim-acceptance/patches/qa-r15-prefix-readiness.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/assets/vm/devices/mlx5/cmd/mlx5-device-uefi/patches/0001-golan-preserve-probed-driver.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+orchestration/blueprints/dsx/lib/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
+orchestration/blueprints/dsx/assets/vm/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
+orchestration/blueprints/dsx/lib/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
+orchestration/blueprints/dsx/lib/dsx_os_sim/assets/site/vm-bmc-shim-bmc-mock-forms.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

@@ -21,17 +21,31 @@ reports/
 .env
 .claude
 
-# Generated NICo VM tool binaries. Docker and local builds compile these from
-# the vendored sources under src/vm.
-/src/nico-vm-tools/
-/src/vm/devices/rshim/bootmedia/loader/build/
+# Generated native build output; canonical VM source belongs to DSX.
+/orchestration/blueprints/dsx/assets/vm/devices/rshim/bootmedia/loader/build/
 
 # Python bytecode caches
 __pycache__/
 *.pyc
 dante.yaml
-!docs/examples/dsx/nico-simulator-factory/dante.yaml
-!docs/examples/dsx/images/dante.yaml
+!orchestration/docs/examples/dsx/nico-simulator-factory/dante.yaml
+!orchestration/docs/examples/dsx/images/dante.yaml
 
 # Local checkpoint recovery credentials must never be published.
 .dante-private/
+
+# Build sources live under orchestration/build/ and blueprint container/ directories.
+/orchestration/.build/
+/dist/
+/outputs/
+/findings/
+
+# Sanitized source fixtures and examples moved with their blueprint owners.
+!orchestration/blueprints/**/workflows/**/dante.yaml
+!orchestration/blueprints/**/examples/**/dante.yaml
+!orchestration/blueprints/**/assets/ci/**/dante.yaml
+!orchestration/blueprints/**/tests/**/dante.yaml
+
+# Locked dependency inputs are source, including when a global ignore hides them.
+!orchestration/engine/**/package-lock.json
+!orchestration/blueprints/**/package-lock.json

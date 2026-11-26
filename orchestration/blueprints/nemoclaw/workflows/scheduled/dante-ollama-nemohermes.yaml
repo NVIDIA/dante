@@ -1,0 +1,389 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: "noop"
+  exec_mode: "dry-run"
+  block_on_exit: "always"
+  visualizer:
+    enabled: true
+    host: "0.0.0.0"
+    port: 8888
+    theme: "light"
+    openclaw_proxy:
+      enabled: true
+      path: "/proxy/openclaw/"
+      local_host: "127.0.0.1"
+      local_port: 18791
+    hermes_proxy:
+      enabled: true
+      path: "/proxy/nemohermes/"
+      local_host: "127.0.0.1"
+      local_port: 19121
+  streamer:
+    enabled: true
+    host: "127.0.0.1"
+    port: 8080
+    show_controls: true
+
+tofu:
+  binary_path: "terraform"
+  iac_directory: "/iac"
+  output_dir: "iac"
+  state_file: "terraform.tfstate"
+
+aws:
+  region: "us-west-2"
+  profile: "default"
+  sdk_load_config: true
+  shared_config_file: "/root/.aws/config"
+
+ssh:
+  ip_address: ""
+  user: "ubuntu"
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  # Provisions the AWS VM, networking, SSH/SSM access, and connection details for NemoClaw.
+  provision-nemoclaw-vm:
+    provider: "aws"
+    name: "nemoclaw-spark"
+    instance_type: "g5.4xlarge"
+    ssh_readiness_timeout_seconds: 600
+    ssh_connection_method: "aws-ssm"
+    ssm_local_host: "127.0.0.1"
+    ssm_local_port: 0
+    ssm_remote_port: 22
+    ssm_tunnel_timeout_seconds: 300
+    tfvars:
+      - key: "enable_ssm"
+        value: "true"
+      - key: "associate_public_ip_address"
+        value: "false"
+      - key: "create_ssm_vpc_endpoints"
+        value: "false"
+      - key: "create_nat_gateway"
+        value: "true"
+    tags:
+      - key: "managed-by"
+        value: "dante"
+      - key: "service"
+        value: "nemoclaw"
+
+  # Destroys the AWS VM and infrastructure created by provision-nemoclaw-vm.
+  deprovision-nemoclaw-vm:
+    provider: "aws"
+    name: "nemoclaw-spark"
+    instance_type: "g5.4xlarge"
+    tags:
+      - key: "managed-by"
+        value: "dante"
+      - key: "service"
+        value: "nemoclaw"
+
+  # Opens local SSH/SSM forwards to the NemoClaw host for dashboards and runtime APIs.
+  connect-nemoclaw-vm:
+    hostname: ""
+    user: ""
+    forwards:
+      - name: "agent-dashboard"
+        local: "127.0.0.1:18791"
+        remote: "127.0.0.1:18789"
+      - name: "nemohermes-dashboard"
+        local: "127.0.0.1:19121"
+        remote: "127.0.0.1:9119"
+      - name: "ollama-api"
+        local: "127.0.0.1:11136"
+        remote: "127.0.0.1:11434"
+      - name: "openai-runtime-api"
+        local: "127.0.0.1:18002"
+        remote: "127.0.0.1:8000"
+
+  # Installs and onboards NemoClaw/OpenClaw using the configured inference provider and model.
+  deploy-nemoclaw:
+    hostname: ""
+    user: ""
+    nemoclaw_credentials_file: ".nemoclaw_env"
+    nemoclaw_repo_ref: "v0.0.77"
+    install_dir: "/tmp/nemoclaw"
+    state_dir: "~/.dante/nemoclaw"
+    sandbox_name: "nemoclaw"
+    sandbox_gpu: false
+    policy_presets: "local-inference,npm,pypi,brew,github,huggingface,brave,slack,discord,telegram,wechat,whatsapp,jira,outlook,openclaw-pricing,openclaw-diagnostics-otel-local"
+    inference_provider: "ollama"
+    inference_model: "nemotron-3-nano:4b"
+    inference_endpoint_url: "http://host.openshell.internal:11434"
+    ollama_require_tools: false
+    openclaw_provider_timeout_seconds: 300
+    install_timeout_seconds: 3600
+    onboard_session_mode: "auto"
+    public_dashboard_forward: false
+
+  # Installs and onboards NemoHermes by running the NemoClaw installer with the Hermes agent.
+  deploy-nemohermes:
+    hostname: ""
+    user: ""
+    nemoclaw_credentials_file: ".nemoclaw_env"
+    nemoclaw_repo_ref: "v0.0.77"
+    install_dir: "/tmp/nemoclaw"
+    state_dir: "~/.dante/nemoclaw"
+    sandbox_name: "nemoclaw"
+    deployment_name: "nemohermes"
+    config_path: ""
+    deploy_command: ""
+    sandbox_gpu: false
+    policy_presets: "local-inference,npm,pypi,brew,github,huggingface,brave,slack,discord,telegram,wechat,whatsapp,jira,outlook,openclaw-pricing,openclaw-diagnostics-otel-local"
+    inference_provider: "ollama"
+    inference_model: "nemotron-3-nano:4b"
+    inference_endpoint_url: "http://host.openshell.internal:11434"
+    ollama_require_tools: false
+    install_timeout_seconds: 3600
+    onboard_session_mode: "auto"
+    hermes_dashboard_enabled: true
+    hermes_dashboard_port: 9119
+    hermes_dashboard_tui: false
+    public_dashboard_forward: false
+
+  # Checks the selected NemoClaw agent runtime, sandbox health, dashboard access, and configured credentials.
+  validate-nemoclaw:
+    max_retries: 3
+    min_successes: 1
+    retry_duration: 10s
+    hostname: ""
+    user: ""
+    sandbox_name: "nemoclaw"
+    agent_name: "auto"
+    state_dir: "~/.dante/nemoclaw"
+    dashboard_port: 18789
+    hermes_api_port: 8642
+    hermes_dashboard_port: 9119
+    public_dashboard_forward: false
+    validation_timeout_seconds: 300
+    keep_dashboard_forward: true
+    nemoclaw_credentials_file: ".nemoclaw_env"
+
+  # Uninstalls NemoClaw/OpenClaw and removes the configured sandbox and related artifacts.
+  destroy-nemoclaw:
+    hostname: ""
+    user: ""
+    install_dir: "/tmp/nemoclaw"
+    state_dir: "~/.dante/nemoclaw"
+    sandbox_name: "nemoclaw"
+    dashboard_port: 18789
+    remove_install_dir: true
+    remove_related_docker_artifacts: true
+    remove_docker_group_membership: false
+
+  # Cleans up NemoHermes by reusing the NemoClaw destroy flow.
+  destroy-nemohermes:
+    hostname: ""
+    user: ""
+    state_dir: "~/.dante/nemoclaw"
+    sandbox_name: "nemoclaw"
+    deployment_name: "nemohermes"
+    destroy_command: ""
+
+  # Starts the Ollama runtime container and preloads the configured models.
+  deploy-ollama:
+    hostname: ""
+    user: ""
+    image: "ollama/ollama:latest"
+    container_name: "ollama"
+    volume_name: "ollama"
+    listen_host: "0.0.0.0"
+    port: 11434
+    preload_models:
+      - "nemotron-3-nano:4b"
+    use_gpus: true
+    smoke_test_inference: false
+    smoke_test_prompt: "Reply with OK."
+
+  # Stops and removes the Ollama container and optionally its model volume.
+  destroy-ollama:
+    hostname: ""
+    user: ""
+    container_name: "ollama"
+    volume_name: "ollama"
+    remove_volume: false
+
+  # Starts the vLLM OpenAI-compatible runtime container with the configured model args.
+  deploy-vllm:
+    hostname: ""
+    user: ""
+    image: "vllm/vllm-openai:nightly"
+    container_name: "vllm"
+    cache_volume_name: "vllm-huggingface"
+    listen_host: "0.0.0.0"
+    port: 8000
+    vllm_args:
+      model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      served_model_name: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      tensor_parallel_size: 1
+      trust_remote_code: true
+      gpu_memory_utilization: 0.90
+      max_model_len: 8192
+      max_num_seqs: 8
+      max_num_batched_tokens: 4096
+      enable_chunked_prefill: true
+      enable_prefix_caching: true
+      mamba_ssm_cache_dtype: "float32"
+      enable_auto_tool_choice: true
+      tool_call_parser: "qwen3_coder"
+    use_gpus: true
+    use_host_ipc: true
+    startup_timeout_seconds: 1800
+    smoke_test_inference: true
+    smoke_test_prompt: "Reply with OK."
+
+  # Stops and removes the vLLM container and optionally its model cache volume.
+  destroy-vllm:
+    hostname: ""
+    user: ""
+    container_name: "vllm"
+    cache_volume_name: "vllm-huggingface"
+    remove_cache_volume: false
+
+  # Starts the NIM OpenAI-compatible runtime container with the configured image and model.
+  deploy-nim:
+    max_retries: 2
+    min_successes: 1
+    retry_duration: 30s
+    hostname: ""
+    user: ""
+    image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2:1.12.2"
+    container_name: "nim"
+    cache_volume_name: "nim-cache"
+    cache_path: "/opt/nim/.cache"
+    model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    listen_host: "0.0.0.0"
+    port: 8000
+    nim_args: {}
+    container_env:
+      NIM_MAX_MODEL_LEN: "131072"
+      NIM_MAX_NUM_SEQS: "4"
+    use_gpus: true
+    use_host_ipc: false
+    shm_size: "16g"
+    startup_timeout_seconds: 3600
+    pull_image: true
+    smoke_test_inference: true
+    smoke_test_prompt: "Reply with OK."
+
+  # Stops and removes the NIM container and optionally its model cache volume.
+  destroy-nim:
+    hostname: ""
+    user: ""
+    container_name: "nim"
+    cache_volume_name: "nim-cache"
+    remove_cache_volume: false
+
+  # Runs deterministic agent task-efficacy scenarios and publishes quality metrics.
+  agent-eval:
+    max_retries: 3
+    min_successes: 1
+    retry_duration: 10s
+    hostname: ""
+    user: ""
+    state_dir: "~/.dante/nemoclaw"
+    artifact_dir: "~/.dante/nemoclaw/agent-eval"
+    agent: "hermes"
+    base_url: "http://127.0.0.1:8642/v1"
+    model: "nemotron-3-nano:4b"
+    stream: true
+    timeout_seconds: 300
+    max_tokens: 256
+    temperature: 0
+    fail_on_eval_failure: false
+    scenarios:
+      - name: "provider-agent-summary"
+        description: "Verify the agent can follow a structured diagnostic task with supplied provider facts."
+        prompt: "Using only these facts, return exactly five short lines: provider=ollama; agent=hermes; model=nemotron-3-nano:4b; endpoint=http://127.0.0.1:8642/v1; purpose=DANTE agent efficacy evaluation."
+        required_facts:
+          - name: "provider"
+            pattern: "ollama"
+          - name: "agent"
+            pattern: "hermes"
+          - name: "model"
+            pattern: "nemotron-3-nano:4b"
+          - name: "endpoint"
+            pattern: "http://127.0.0.1:8642/v1"
+          - name: "purpose"
+            pattern: "DANTE agent efficacy"
+        forbidden_claims:
+          - name: "unsupported_external_validation"
+            pattern: "I checked external logs"
+          - name: "unsupported_internet_claim"
+            pattern: "I searched the internet"
+
+
+  # Runs AIPerf through the selected agent API and direct runtime API, then publishes metrics.
+  aiperf:
+    max_retries: 3
+    min_successes: 1
+    retry_duration: 10s
+    hostname: ""
+    user: ""
+    runner: "docker"
+    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf@sha256:ddb78491f2dce4bba56da5fc2dacf07fcf0ccafa6d988746effb6c9d9cd9c187"
+    pull_container_image: true
+    container_use_gpus: true
+    state_dir: "~/.dante/nemoclaw"
+    artifact_dir: "~/.dante/nemoclaw/aiperf/artifacts"
+    skip_unreachable_targets: false
+    targets:
+      ollama-direct:
+        group: "direct"
+        provider: "ollama"
+        base_url: "http://127.0.0.1:11434/v1"
+        models:
+          - "nemotron-3-nano:4b"
+        tokenizer: "gpt2"
+        require_models_available: true
+      hermes-agent:
+        group: "agent"
+        provider: "ollama"
+        agent: "hermes"
+        base_url: "http://127.0.0.1:8642/v1"
+        models:
+          - "nemotron-3-nano:4b"
+        tokenizer: "gpt2"
+        headers:
+          Authorization: "Bearer ${HERMES_API_SERVER_KEY}"
+    concurrency:
+      - 1
+      - 2
+      - 5
+    input_tokens:
+      - 200
+    output_tokens:
+      - 128
+    request_count: 20
+    warmup_requests: 1
+    timeout_seconds: 1800
+    endpoint_timeout_seconds: 900
+    header_proxy_timeout_seconds: 300
+    endpoint_type: "chat"
+
+    tokenizer: ""
+    tokenizers:
+      "nemotron-3-nano:4b": "gpt2"
+      "hermes": "gpt2"
+    ui: "none"
+    extra_args:
+      - "--no-server-metrics"
+    streaming: true
+    fail_on_benchmark_error: false
+
+  # Archives the current NemoClaw run bundle for later analysis and completeness checks.
+  archive-nemoclaw-run:
+    max_retries: 3
+    min_successes: 1
+    retry_duration: 10s
+    run_when: always
+
+workflows:
+  # OLLAMA nemohermes workflows
+  deploy-nemohermes-with-ollama: provision-nemoclaw-vm, deploy-ollama, connect-nemoclaw-vm, deploy-nemohermes, validate-nemoclaw, agent-eval, aiperf, archive-nemoclaw-run
+  destroy-nemohermes-with-ollama: provision-nemoclaw-vm, destroy-ollama, destroy-nemohermes, archive-nemoclaw-run, deprovision-nemoclaw-vm

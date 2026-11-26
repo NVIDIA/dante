@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "name": "infrastructure",
+  "mounts": [
+    {
+      "source": "assets",
+      "destination": "."
+    },
+    {
+      "source": "examples",
+      "destination": "docs/examples"
+    },
+    {
+      "source": "docs/examples",
+      "destination": "docs/pages/docs/Dante by Example"
+    },
+    {
+      "source": "docs/tasks",
+      "destination": "docs/pages/docs/Tasks"
+    },
+    {
+      "source": "tests/compat",
+      "destination": "src/dante"
+    },
+    {
+      "source": "lib/nvcf_sample",
+      "destination": "src/dante/pkg/nvcf_sample"
+    },
+    {
+      "source": "tasks",
+      "destination": "src/dante/tasks"
+    },
+    {
+      "source": "skills",
+      "destination": "src/skills"
+    },
+    {
+      "source": "container/Dockerfile",
+      "destination": "container/Dockerfile.infrastructure"
+    },
+    {
+      "source": "docs",
+      "destination": "docs/blueprints/infrastructure"
+    },
+    {
+      "source": "workflows/ci-workspaces",
+      "destination": "ci/workspaces"
+    },
+    {
+      "source": "examples/ci-workspaces",
+      "destination": "ci/workspaces"
+    },
+    {
+      "source": "container/install-tools.sh",
+      "destination": "container/install-tools-infrastructure.sh"
+    },
+    {
+      "source": "lib/nvcf",
+      "destination": "src/dante/pkg/nvcf"
+    },
+    {
+      "source": "lib/proxy",
+      "destination": "src/dante/pkg/proxy"
+    },
+    {
+      "source": "lib/extensions/tasks/blueprint_infrastructure.go",
+      "destination": "src/dante/tasks/blueprint_infrastructure.go"
+    }
+  ],
+  "dependencies": [],
+  "ui": [],
+  "go_require": {
+    "github.com/ghodss/yaml": "v1.0.0",
+    "golang.org/x/mod": "v0.37.0",
+    "gopkg.in/yaml.v2": "v2.4.0",
+    "github.com/gorilla/websocket": "v1.5.3"
+  },
+  "go_sum": [
+    "github.com/ghodss/yaml v1.0.0 h1:wQHKEahhL6wmXdzwWG11gIVCkOv05bNOh+Rxn0yngAk=",
+    "github.com/ghodss/yaml v1.0.0/go.mod h1:4dBDuWmgqj2HViK6kFavaiC9ZROes6MMH2rRYeMEF04=",
+    "golang.org/x/mod v0.6.0-dev.0.20220419223038-86c51ed26bb4/go.mod h1:jJ57K6gSWd91VN4djpZkiMVwK6gcyfeH4XE8wZrZaV4=",
+    "golang.org/x/mod v0.8.0/go.mod h1:iBbtSCu2XBx23ZKBPSOrRkjjQPZFPuis4dIYUhu/chs=",
+    "golang.org/x/mod v0.37.0 h1:vF1DjpVEshcIqoEaauuHebaLk1O1forxjxBaVn884JQ=",
+    "golang.org/x/mod v0.37.0/go.mod h1:m8S8VeM9r4dzDwjrKO0a1sZP3YjeMamRRlD+fmR2Q/0=",
+    "gopkg.in/yaml.v2 v2.4.0 h1:D8xgwECY7CYvx+Y2n4sBz93Jn9JRvxdiyyo8CTfuKaY=",
+    "gopkg.in/yaml.v2 v2.4.0/go.mod h1:RDklbk79AGWmwhnvt/jBztapEOGDOx6ZbXqjP6csGnQ=",
+    "github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=",
+    "github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE="
+  ],
+  "container": {
+    "file": "container/Dockerfile.infrastructure",
+    "images": {
+      "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
+      "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb"
+    }
+  },
+  "hooks": {
+    "kubeconfig": [
+      "infrastructureKubeConfig"
+    ]
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "name": "nemoclaw",
+  "mounts": [
+    {
+      "source": "assets",
+      "destination": "."
+    },
+    {
+      "source": "examples/scheduled",
+      "destination": "ci/workspaces/nemoclaw_scheduled"
+    },
+    {
+      "source": "workflows/scheduled",
+      "destination": "ci/workspaces/nemoclaw_scheduled"
+    },
+    {
+      "source": "docs/tasks",
+      "destination": "docs/pages/docs/Tasks"
+    },
+    {
+      "source": "docs/assets",
+      "destination": "docs/pages/docs/assets"
+    },
+    {
+      "source": "tests/compat",
+      "destination": "src/dante"
+    },
+    {
+      "source": "lib/nemoclaw_metrics",
+      "destination": "src/dante/pkg/nemoclaw_metrics"
+    },
+    {
+      "source": "ui/server/blueprint_handlers.go",
+      "destination": "src/dante/pkg/report_visualizer/blueprint_nemoclaw_handlers.go"
+    },
+    {
+      "source": "ui/server/openclaw_proxy.go",
+      "destination": "src/dante/pkg/report_visualizer/openclaw_proxy.go"
+    },
+    {
+      "source": "ui/server/openclaw_proxy_test.go",
+      "destination": "src/dante/pkg/report_visualizer/openclaw_proxy_test.go"
+    },
+    {
+      "source": "tasks",
+      "destination": "src/dante/tasks"
+    },
+    {
+      "source": "lib/extensions/tasks/blueprint_nemoclaw.go",
+      "destination": "src/dante/tasks/blueprint_nemoclaw.go"
+    },
+    {
+      "source": "ui/components",
+      "destination": "src/report-visualizer/src/extensions/nemoclaw"
+    },
+    {
+      "source": "skills",
+      "destination": "src/skills/nemoclaw"
+    },
+    {
+      "source": "skills",
+      "destination": "src/dante/tasks/nemoclaw/skills"
+    },
+    {
+      "source": "container/Dockerfile",
+      "destination": "container/Dockerfile.nemoclaw"
+    },
+    {
+      "source": "docs",
+      "destination": "docs/blueprints/nemoclaw"
+    },
+    {
+      "source": "container/install-tools.sh",
+      "destination": "container/install-tools-nemoclaw.sh"
+    }
+  ],
+  "dependencies": [],
+  "ui": [],
+  "configuration": {
+    "tasks": {
+      "types": {
+        "GlobalConfig": "",
+        "VisualizerConfig": "\tOpenClawProxy   VisualizerOpenClawProxyConfig `yaml:\"openclaw_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local OpenClaw dashboard SSH forward\"`\n\tHermesProxy     VisualizerHermesProxyConfig   `yaml:\"hermes_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NemoHermes dashboard SSH forward\"`\n"
+      },
+      "imports": {}
+    },
+    "visualizer": {
+      "types": {
+        "Config": "\tOpenClawProxy   tasks.VisualizerOpenClawProxyConfig `helptext:\"OpenClaw dashboard reverse proxy configuration\"`\n\tHermesProxy     tasks.VisualizerHermesProxyConfig   `helptext:\"NemoHermes dashboard reverse proxy configuration\"`\n"
+      },
+      "imports": {
+        "tasks": "github.com/nvidia/dante/src/dante/tasks"
+      }
+    }
+  },
+  "visualizer_fields": [
+    "OpenClawProxy",
+    "HermesProxy"
+  ],
+  "hooks": {
+    "visualizer_handlers": [
+      "registerNemoclawHandlers"
+    ],
+    "visualizer_wrap": [
+      "wrapNemoclawHandler"
+    ]
+  },
+  "stats_panels": [
+    {
+      "key": "nemoclaw-metrics",
+      "metricPrefix": "nemoclaw_",
+      "module": "./extensions/nemoclaw/NemoClawStatsBody"
+    }
+  ],
+  "container": {
+    "file": "container/Dockerfile.nemoclaw",
+    "images": {
+      "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
+      "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb"
+    }
+  },
+  "go_require": {
+    "github.com/gorilla/websocket": "v1.5.3"
+  },
+  "go_sum": [
+    "github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=",
+    "github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE="
+  ]
+}
