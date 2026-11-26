@@ -48,6 +48,18 @@ arch_matches() {
   esac
 }
 
+# nico_owned BMC IP: a DHS or DH BMC after NICo's machine ingest. NICo rotated it to a credential the simulator does
+# not hold, so its factory credential gets 401, while its Redfish service answers (the service root needs none).
+# Identity and power are then NICo's to check; the BMC itself is up.
+nico_owned() {
+  local empty code root
+  empty=$(mktemp)
+  code=$("$redfish_curl" "$1" "$2" /redfish/v1/AccountService/Accounts --silent --output /dev/null --write-out '%{http_code}')
+  root=$(DSX_REDFISH_CONFIG="$empty" "$redfish_curl" "$1" "$2" /redfish/v1 --silent --output /dev/null --write-out '%{http_code}')
+  rm -f -- "$empty"
+  [[ $code == 401 && $root == 200 ]]
+}
+
 ps_output=$("$vm" ps)
 for role in "${roles[@]}"; do
   echo "CHECK: $role"
@@ -99,9 +111,15 @@ for role in "${roles[@]}"; do
     exit 1
   }
 
-  host_system=$("$redfish_curl" "$role-host-bmc" "${host_bmc_ip[$role]}" \
-    /redfish/v1/Systems/1 --fail --silent --show-error)
-  [[ $host_system == *'"PowerState":"On"'* ]]
+  if host_system=$("$redfish_curl" "$role-host-bmc" "${host_bmc_ip[$role]}" \
+      /redfish/v1/Systems/1 --fail --silent 2>/dev/null); then
+    [[ $host_system == *'"PowerState":"On"'* ]] || { echo "FAIL: $role-host is not powered on" >&2; exit 1; }
+  elif [[ $role != csc ]] && nico_owned "$role-host-bmc" "${host_bmc_ip[$role]}"; then
+    echo "PASS: $role-host-bmc answers with NICo's credential (ingested); power not checked here"
+  else
+    echo "FAIL: $role-host-bmc Systems/1 does not answer" >&2
+    exit 1
+  fi
   # A DHS or DH DPU BMC on its factory password (before NICo's ingest rotates it) answers 403 outside AccountService,
   # as BlueField does, and serves AccountService; that is a healthy BMC awaiting ingest.
   dpu_system=$("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
@@ -110,6 +128,8 @@ for role in "${roles[@]}"; do
   if [[ $role != csc && $dpu_code == 403 ]] && [[ $("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
       /redfish/v1/AccountService/Accounts --silent --output /dev/null --write-out '%{http_code}') == 200 ]]; then
     echo "PASS: $role-dpu-bmc is on its factory password (NICo's ingest rotates it)"
+  elif [[ $role != csc && $dpu_code == 401 ]] && nico_owned "$role-dpu-bmc" "${dpu_bmc_ip[$role]}"; then
+    echo "PASS: $role-dpu-bmc answers with NICo's credential (ingested); power not checked here"
   else
     [[ $dpu_code == 200 && $dpu_system == *'"PowerState":"On"'* ]] || {
       printf 'FAIL: %s Systems/Bluefield answered HTTP %s\n' "$role-dpu-bmc" "$dpu_code" >&2

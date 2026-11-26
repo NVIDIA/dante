@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# NICo API site configuration for the simulated site, rendered into clusters/<cluster>/files/carbide-api.
+# The networks are the simulator's admin and out-of-band subnets; adjust them to your site.
+listen = "0.0.0.0:1079"
+metrics_endpoint = "0.0.0.0:1080"
+initial_domain_name = "dsx-sim.example.invalid"
+sitename = "dsx-sim"
+attestation_enabled = true
+tpm_required = false
+max_database_connections = 100
+
+[pools.lo-ip]
+type = "ipv4"
+ranges = [{ start = "10.255.248.1", end = "10.255.248.254" }]
+
+[pools.vlan-id]
+type = "integer"
+ranges = [{ start = "2000", end = "2099" }]
+
+[pools.vni]
+type = "integer"
+ranges = [{ start = "1024500", end = "1024599" }]
+
+# nico-api does not start without a vpc-vni pool, even when no VPC is ever made (with lo-ip, vlan-id and vni, one of
+# its mandatory pools).
+[pools.vpc-vni]
+type = "integer"
+ranges = [{ start = "61221", end = "61253" }]
+
+[networks.admin]
+type = "admin"
+prefix = "10.44.4.0/24"
+gateway = "10.44.4.1"
+mtu = 1500
+reserve_first = 40
+
+[networks.oob]
+type = "underlay"
+prefix = "10.44.1.0/24"
+gateway = "10.44.1.1"
+mtu = 1500
+reserve_first = 40
+
+[site_explorer]
+enabled = false
+
+[firmware_global]
+autoupdate = false
+
+[dpf]
+enabled = false
+
+[tracing]
+enabled = false

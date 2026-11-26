@@ -51,6 +51,18 @@ seed_ssh_host_keys() {
     [[ $key == ssh-ed25519\ * ]]
     printf 'vm-* %s\n' "$key" >>"$pending"
   fi
+  # The NVKE node image, when csc-host boots it (csc_host_image nvke).
+  local nvke_key_file="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub" nvke_key
+  if [[ -f $nvke_key_file && ! -L $nvke_key_file ]]; then
+    nvke_key=$(<"$nvke_key_file")
+    [[ $nvke_key == ssh-ed25519\ * ]]
+    printf 'vm-* %s\n' "$nvke_key" >>"$pending"
+  fi
+  # A rerun (the topology stage after an asset change) must keep the UUID-bound keys that the rotation gave the
+  # running guests: without them, their readiness checks fail host key verification and stack up waits forever.
+  if [[ -f $known_hosts && ! -L $known_hosts ]]; then
+    grep -v '^vm-\* ' "$known_hosts" >>"$pending" || true
+  fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
   trap - RETURN

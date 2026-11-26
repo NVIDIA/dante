@@ -70,22 +70,31 @@ import (
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
 	deploy_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dpf"
 	deploy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site"
+	deploy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_local_identity"
+	deploy_ncpdk "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_ncpdk"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
 	destroy_dsx_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_dsx_site"
+	destroy_local_identity "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_local_identity"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
+	destroy_ncpdk_site "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_site"
+	destroy_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_ncpdk_tools"
+	destroy_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nvke_csc"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
+	install_ncpdk_tools "github.com/nvidia/dante/src/dante/tasks/dsx/install_ncpdk_tools"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	provision_nvke_csc "github.com/nvidia/dante/src/dante/tasks/dsx/provision_nvke_csc"
 	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
 	publish_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_nico_vm_images"
 	pull_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/pull_dsx_images"
+	render_ncpdk_site "github.com/nvidia/dante/src/dante/tasks/dsx/render_ncpdk_site"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
@@ -275,6 +284,10 @@ var (
 		"deploy-dpf": deploy_dpf.InitTask,
 		// deploy_dsx_site.InitTask located at tasks/dsx/deploy_dsx_site/lib.go:26:1,
 		"deploy-dsx-site": deploy_dsx_site.InitTask,
+		// deploy_local_identity.InitTask located at tasks/dsx/deploy_local_identity/lib.go:31:1,
+		"deploy-local-identity": deploy_local_identity.InitTask,
+		// deploy_ncpdk.InitTask located at tasks/dsx/deploy_ncpdk/lib.go:34:1,
+		"deploy-ncpdk": deploy_ncpdk.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:28:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
@@ -283,14 +296,24 @@ var (
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
 		// destroy_dsx_site.InitTask located at tasks/dsx/destroy_dsx_site/lib.go:26:1,
 		"destroy-dsx-site": destroy_dsx_site.InitTask,
+		// destroy_local_identity.InitTask located at tasks/dsx/destroy_local_identity/lib.go:29:1,
+		"destroy-local-identity": destroy_local_identity.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
+		// destroy_ncpdk_site.InitTask located at tasks/dsx/destroy_ncpdk_site/lib.go:28:1,
+		"destroy-ncpdk-site": destroy_ncpdk_site.InitTask,
+		// destroy_ncpdk_tools.InitTask located at tasks/dsx/destroy_ncpdk_tools/lib.go:28:1,
+		"destroy-ncpdk-tools": destroy_ncpdk_tools.InitTask,
+		// destroy_nvke_csc.InitTask located at tasks/dsx/destroy_nvke_csc/lib.go:28:1,
+		"destroy-nvke-csc": destroy_nvke_csc.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
+		// install_ncpdk_tools.InitTask located at tasks/dsx/install_ncpdk_tools/lib.go:28:1,
+		"install-ncpdk-tools": install_ncpdk_tools.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,
@@ -299,6 +322,8 @@ var (
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
+		// provision_nvke_csc.InitTask located at tasks/dsx/provision_nvke_csc/lib.go:30:1,
+		"provision-nvke-csc": provision_nvke_csc.InitTask,
 		// publish_dsx_charts.InitTask located at tasks/dsx/publish_dsx_charts/lib.go:18:1,
 		"publish-dsx-charts": publish_dsx_charts.InitTask,
 		// publish_dsx_images.InitTask located at tasks/dsx/publish_dsx_images/lib.go:18:1,
@@ -307,6 +332,8 @@ var (
 		"publish-nico-vm-images": publish_nico_vm_images.InitTask,
 		// pull_dsx_images.InitTask located at tasks/dsx/pull_dsx_images/lib.go:16:1,
 		"pull-dsx-images": pull_dsx_images.InitTask,
+		// render_ncpdk_site.InitTask located at tasks/dsx/render_ncpdk_site/lib.go:36:1,
+		"render-ncpdk-site": render_ncpdk_site.InitTask,
 		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,
 		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
 		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,

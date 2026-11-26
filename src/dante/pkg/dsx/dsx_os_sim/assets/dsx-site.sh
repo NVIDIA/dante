@@ -67,12 +67,19 @@ readonly OPERATOR_UID=$(id -u "$OPERATOR")
 # container: the host is a privileged systemd container whose large data lives on a separate work disk (bind mounts).
 # host: an ordinary machine.
 readonly HOST_KIND=${DSX_SITE_HOST_KIND:-host}
+# csc-host's image: generic, the site's own node image (nico-local/node-arm64); nvke, the NVKE node image built from
+# the public NVKE source (site/nvke), for a CSC that the NVKE bootstrap (nvkectl) brings up.
+readonly CSC_HOST_IMAGE=${DSX_SITE_CSC_HOST_IMAGE:-generic}
+readonly NVKE_NODE_IMAGE_TAG=nvke/node-arm64
 
 log() { printf '[%s] %s\n' "$TYPE_NAME" "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
 
 # shellcheck source=catalog.sh
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
+# The NVKE catalog entries and their builders.
+# shellcheck source=site/nvke/build-nvke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site/nvke/build-nvke.sh"
 
 # Run a command as the operator. Its stdout and stderr go through pipes that the operator owns: vm reopens its output
 # through /proc/self/fd, which fails on a pipe that root owns (this script's own output, for example under DANTE).
@@ -663,10 +670,12 @@ stage_images() {
 # resolved list ($STATE/vmctl-images.json) is what import-vmctl-images.sh imports during the topology stage. The
 # blank host and DPU disks are created here.
 stage_dante_topology_images() {
-  local resolved="$STATE/vmctl-images.json" name tag vmctl_tag artifact entry entries=""
+  local resolved="$STATE/vmctl-images.json" name tag vmctl_tag artifact entry entries="" marker
   local -a lock_entries
   [[ -f $VMCTL_IMAGE_LOCK && ! -L $VMCTL_IMAGE_LOCK ]] || fail "vmctl image lock is missing"
-  if [[ -f "$MARKERS/dante-topology-images-$PAYLOAD_SHA256" && -s $resolved ]]; then
+  marker="$MARKERS/dante-topology-images-$PAYLOAD_SHA256"
+  [[ $CSC_HOST_IMAGE == generic ]] || marker="$MARKERS/dante-topology-images-$CSC_HOST_IMAGE-$PAYLOAD_SHA256"
+  if [[ -f $marker && -s $resolved ]]; then
     log "using existing DANTE-topology images"
     return
   fi
@@ -695,6 +704,12 @@ PY
     chmod 0644 "$artifact"
     entries+="$name"$'\t'"$vmctl_tag"$'\t'"$tag"$'\t'"$artifact"$'\n'
   done
+  # csc_host_image nvke: the NVKE node image as well (site/nvke/build-nvke.sh), imported as nvke/node-arm64.
+  if [[ $CSC_HOST_IMAGE == nvke ]]; then
+    nvke_get node "$CATALOG"
+    chmod 0644 "$NVKE_ARTIFACT"
+    entries+="nvke-node"$'\t'"$NVKE_NODE_IMAGE_TAG"$'\t'"$NVKE_ARTIFACT_TAG"$'\t'"$NVKE_ARTIFACT"$'\n'
+  fi
   printf '%s' "$entries" | python3 -c '
 import json, sys
 images = {}
@@ -710,8 +725,38 @@ print(json.dumps({"schema": "dsx-site-vmctl-images-resolved/v1", "architecture":
     DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
     DSX_SITE_IMAGE_KIND=blank \
     bash "$ASSETS/build-vmctl-images.sh"
-  touch "$MARKERS/dante-topology-images-$PAYLOAD_SHA256"
-  log "prepared the DANTE-topology images (node, bmc, dpu from the catalog; blank host and DPU)"
+  touch "$marker"
+  log "prepared the DANTE-topology images (node, bmc, dpu${NVKE_ARTIFACT:+, nvke-node} from the catalog; blank host and DPU)"
+}
+
+# csc_host_image nvke: the NVKE bootstrap's own artifacts, from the catalog like the node image: nvkectl, the NVKE
+# controller and the provisioned-provider images (gzip'd docker archives of localhost/nvke/...:<tag>). They are copied
+# to $OUTPUTS/nvke with nvke.json, which names each file, its catalog tag and source commit, for the CSC bootstrap.
+stage_nvke_artifacts() {
+  local component dir="$OUTPUTS/nvke" entries=""
+  if [[ $CSC_HOST_IMAGE != nvke ]]; then
+    log "csc_host_image is $CSC_HOST_IMAGE: no NVKE artifacts"
+    return 0
+  fi
+  install -d -m 0755 "$dir"
+  for component in nvkectl controller capiProvisioned; do
+    nvke_get "$component" "$CATALOG"
+    install -m 0644 "$NVKE_ARTIFACT" "$dir/$(basename "$NVKE_ARTIFACT")"
+    entries+="$component"$'\t'"$(nvke_commit "$component")"$'\t'"$NVKE_ARTIFACT_TAG"$'\t'"$(basename "$NVKE_ARTIFACT")"$'\n'
+  done
+  chmod 0755 "$dir"/nvke-nvkectl-*
+  printf '%s' "$entries" | python3 -c '
+import json, sys
+images = {"controller": "localhost/nvke/nvke-controller", "capiProvisioned": "localhost/nvke/cluster-api-provider-provisioned"}
+artifacts = {}
+for line in sys.stdin.read().splitlines():
+    component, commit, tag, file = line.split("\t")
+    artifacts[component] = {"commit": commit, "tag": tag, "file": file}
+    if component in images:
+        artifacts[component]["image"] = images[component] + ":" + tag
+print(json.dumps({"schema": "dsx-site-nvke-artifacts/v1", "repository": sys.argv[1], "artifacts": artifacts},
+                 indent=2, sort_keys=True))' "$(nvke_repository)" | install -m 0644 /dev/stdin "$dir/nvke.json"
+  log "staged the NVKE bootstrap artifacts in $dir"
 }
 
 # The TPM manufacturer: every simulator mints its own host TPMs (unique EKs and NICo machine IDs, as on real
@@ -806,6 +851,10 @@ stage_topology() {
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
     install -m 0644 -o "$OPERATOR" -g "$OPERATOR" \
       "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
+    if [[ $CSC_HOST_IMAGE == nvke ]]; then
+      as_operator python3 "$ASSETS/nvke/use-nvke-csc-host.py" "$DANTE_HARDWARE/nico-local/dsx-site.yaml" \
+        "$NVKE_NODE_IMAGE_TAG"
+    fi
     role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
@@ -881,6 +930,8 @@ build_stratumsim() {
   fi
   log "InfraSim build: cloning $repository at $commit"
   (
+    # The bring-up's umask 077 would make the tree owner-only; the builder's own user must read it.
+    umask 022
     cd "$source"
     git init -q . && git remote add origin "$repository"
     if [[ -s $work/credentials/token ]]; then
@@ -900,7 +951,9 @@ build_stratumsim() {
     # The builder seeds its Bazel repository cache from a checkout archive, made as the Dockerfile's header and
     # Stratum's own publisher make it.
     mkdir -p "$source/rust-builder-publish"
-    tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
+    # World-readable: the Dockerfile's ADD --chown does not reach an archive's contents under podman 3, and the
+    # builder user (not the operator) reads them.
+    tar -cf "$source/rust-builder-publish/source.tar" --mode=a+rX -C "$source" --exclude=.git --exclude=rust-builder-publish .
     # Podman 3.4 on Ubuntu 22.04 has a seccomp profile older than fchmodat2 (Linux 6.6), so the builder's newer tar and
     # glibc get EPERM from chmod. The build and the Bazel run use no seccomp filter for this reason.
     podman build --quiet --security-opt seccomp=unconfined --platform linux/arm64 \
@@ -1102,7 +1155,8 @@ stage_native_el2() {
 stage_health() {
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
-  as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
+  # Not check-dsx-new-hardware-contracts.sh: it resets every DPU BMC to its factory defaults (acceptance only). A
+  # health check must not change the site; on a site NICo has ingested it would undo NICo's BMC credentials.
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
   if [[ -f "$MARKERS/rack-deployed" ]]; then
     check_rack
@@ -1148,26 +1202,15 @@ stop_site_qemus() {
   [[ -z $(operator_qemu_pids site) ]]
 }
 
-# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
-# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
-# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
-# the markers and the state, so that the teardown can be repeated.
-stage_destroy() {
-  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
-  for unit in dsx-site-ds9.service dsx-site-rack.service; do
-    # A unit that this simulator never installed on the host has nothing to stop.
-    [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
-    systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
-    if systemctl is-active --quiet "$unit"; then
-      log "ERROR: $unit is still running"
-      failed=1
-    fi
-  done
+# Stop this simulator's stacks (the manifests it wrote), then any of its QEMU processes the VM daemon did not stop.
+# With --force, skip the graceful stop.
+stop_site_stacks() {
+  local manifest force=${1:-}
   if [[ -x "$ROOT/bin/vm" ]]; then
     for manifest in "$DANTE_HARDWARE"/nico-local/dsx-site-roles/stack-*.yaml; do
       [[ -f $manifest ]] || continue
       # A host on a blank disk has no OS to answer the shutdown request; force the stop after the graceful timeout.
-      as_operator "$ROOT/bin/vm" stack down -f "$manifest" ||
+      { [[ $force == --force ]] || as_operator "$ROOT/bin/vm" stack down -f "$manifest"; } ||
         as_operator "$ROOT/bin/vm" stack down --force -f "$manifest" ||
         log "could not stop the stack in $manifest; checking its guests"
     done
@@ -1177,6 +1220,45 @@ stage_destroy() {
     log "stopping this simulator's QEMU processes that the VM daemon did not stop"
     stop_site_qemus TERM 30 || stop_site_qemus KILL 10 || true
   fi
+}
+
+# True when no QEMU process of this simulator runs at any time during the next $1 seconds.
+site_guests_stay_down() {
+  local seconds=$1
+  for ((; seconds > 0; seconds--)); do
+    [[ -z $(operator_qemu_pids site) ]] || return 1
+    sleep 1
+  done
+  [[ -z $(operator_qemu_pids site) ]]
+}
+
+# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
+# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
+# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
+# the markers and the state, so that the teardown can be repeated.
+stage_destroy() {
+  local manifest unit round failed=0 purge=${DSX_SITE_PURGE:-false}
+  # The DPU BMC proxy first: its power follower starts and resets DPF units' guests, and its follow timer restarts it.
+  # The next deploy configures, enables and starts them again.
+  for unit in dsx-dpu-bmc-proxy-follow.timer dsx-dpu-bmc-proxy-follow.service dsx-dpu-bmc-proxy.service \
+    dsx-site-ds9.service dsx-site-rack.service; do
+    # A unit that this simulator never installed on the host has nothing to stop.
+    [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
+    systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
+    if systemctl is-active --quiet "$unit"; then
+      log "ERROR: $unit is still running"
+      failed=1
+    fi
+  done
+  stop_site_stacks
+  # The VM daemon can start a guest again just after the stop: a power operation that a BMC requested earlier (for
+  # example NICo's reboot of a host) is still pending, and the daemon completes its restart. Stop the site again until
+  # no guest comes back for a whole settle period.
+  for round in 1 2 3; do
+    site_guests_stay_down "${DSX_SITE_DESTROY_SETTLE_SECONDS:-30}" && break
+    log "the VM daemon started guests of this simulator again (round $round): $(operator_qemu_pids site | tr '\n' ' ')"
+    stop_site_stacks --force
+  done
   if [[ -n $(operator_qemu_pids site) ]]; then
     log "ERROR: QEMU processes of this simulator are still running: $(operator_qemu_pids site | tr '\n' ' ')"
     failed=1
@@ -1201,7 +1283,7 @@ stage_destroy() {
 }
 
 readonly ALL_STAGES=(baremetal_host host_prerequisites credentials source tools_and_runtime baremetal_el2 native_el2
-  images dante_topology_images tpm_ca topology rack ds9 acceptance)
+  images dante_topology_images nvke_artifacts tpm_ca topology rack ds9 acceptance)
 
 stage_topology_finish() {
   remove_tpm_ca_key
@@ -1213,6 +1295,8 @@ main() {
   [[ $(id -u) -eq 0 ]] || fail "dsx-site.sh must run as root"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
   [[ -d "$INPUTS_DIR" && ! -L "$INPUTS_DIR" ]] || fail "invalid DSX_SITE_INPUTS_DIR"
+  [[ $CSC_HOST_IMAGE == generic || $CSC_HOST_IMAGE == nvke ]] ||
+    fail "DSX_SITE_CSC_HOST_IMAGE must be generic or nvke, not $CSC_HOST_IMAGE"
   mkdir -p "$WORK_DIR" "$ROOT" "$MARKERS" "$CATALOG" "$OUTPUTS"
   # A stable path to this run's site scripts (the staged assets directory is named by its digest), for tools that
   # call them later, for example the DHCP handoff after machine ingest.

@@ -26,8 +26,11 @@ if data.get("schema") != "dsx-site-vmctl-images-resolved/v1" or data.get("archit
     raise SystemExit("resolved image list schema or architecture mismatch")
 expected_tags = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64"}
 images = data.get("images")
+# nvke-node (csc_host_image nvke) is the one optional image.
+if isinstance(images, dict) and "nvke-node" in images:
+    expected_tags["nvke-node"] = "nvke/node-arm64"
 if not isinstance(images, dict) or set(images) != set(expected_tags):
-    raise SystemExit("resolved image list must contain node, bmc and dpu")
+    raise SystemExit("resolved image list must contain node, bmc and dpu, and optionally nvke-node")
 for name, tag in expected_tags.items():
     image = images[name]
     if image.get("tag") != tag:
@@ -38,7 +41,7 @@ for name, tag in expected_tags.items():
     print(name, tag, artifact, sep="\t")
 PY
 )
-((${#images[@]} == 3)) || fail 'could not read the resolved image list'
+((${#images[@]} == 3 || ${#images[@]} == 4)) || fail 'could not read the resolved image list'
 
 for entry in "${images[@]}"; do
   IFS=$'\t' read -r name tag artifact <<<"$entry"
@@ -61,6 +64,7 @@ for entry in "${images[@]}"; do
   case "$name" in
     node) key_dir=node-arm64 ;;
     dpu) key_dir=dpu-arm64 ;;
+    nvke-node) key_dir=nvke-node-arm64 ;;
     *) key_dir=bmc ;;
   esac
   install -d -m 0755 "$hardware_dir/nico-local/$key_dir"
