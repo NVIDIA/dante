@@ -2,84 +2,84 @@ THIRD-PARTY SOFTWARE NOTICES AND LICENSES
 ========================================
 
 This notice identifies third-party components referenced by or included in the
-DANTE source tree and components fetched when users build a local DANTE
+DSX OS Sim source tree and components fetched when users build a local DSX OS Sim
 container. Each component remains subject to its own license terms; those terms
-are not replaced or modified by DANTE's Apache License 2.0. This file covers
+are not replaced or modified by DSX OS Sim's Apache License 2.0. This file covers
 runtime Go dependencies, JavaScript packages included in production web bundles,
-tools installed in locally built DANTE containers, and copied source files.
+tools installed in locally built DSX OS Sim containers, and copied source files.
 
 Development-only npm dependencies and Python build/test/documentation tools are
-not included in DANTE runtime artifacts. They are recorded separately for audit
+not included in DSX OS Sim runtime artifacts. They are recorded separately for audit
 traceability. Dependency versions are derived from the checked-in lock/module files.
 
 ## Go dependencies included in compiled binaries
 
 | Component | Version | License | Source/license reference | Included by |
 |---|---:|---|---|---|
-| dario.cat/mergo | v1.0.2 | BSD-3-Clause | dario.cat/mergo | DANTE |
-| github.com/Azure/azure-sdk-for-go/sdk/azcore | v1.21.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/azcore/v1.21.0/sdk/azcore/LICENSE.txt | DANTE |
-| github.com/Azure/azure-sdk-for-go/sdk/azidentity | v1.13.1 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/azidentity/v1.13.1/sdk/azidentity/LICENSE.txt | DANTE |
-| github.com/Azure/azure-sdk-for-go/sdk/internal | v1.11.2 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/internal/v1.11.2/sdk/internal/LICENSE.txt | DANTE |
-| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute | v1.0.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/resourcemanager/compute/armcompute/v1.0.0/sdk/resourcemanager/compute/armcompute/LICENSE.txt | DANTE |
-| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources | v1.2.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/resourcemanager/resources/armresources/v1.2.0/sdk/resourcemanager/resources/armresources/LICENSE.txt | DANTE |
-| github.com/AzureAD/microsoft-authentication-library-for-go | v1.6.0 | MIT | https://github.com/AzureAD/microsoft-authentication-library-for-go/blob/v1.6.0/LICENSE | DANTE |
+| dario.cat/mergo | v1.0.2 | BSD-3-Clause | dario.cat/mergo | DSX OS Sim |
+| github.com/Azure/azure-sdk-for-go/sdk/azcore | v1.21.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/azcore/v1.21.0/sdk/azcore/LICENSE.txt | DSX OS Sim |
+| github.com/Azure/azure-sdk-for-go/sdk/azidentity | v1.13.1 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/azidentity/v1.13.1/sdk/azidentity/LICENSE.txt | DSX OS Sim |
+| github.com/Azure/azure-sdk-for-go/sdk/internal | v1.11.2 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/internal/v1.11.2/sdk/internal/LICENSE.txt | DSX OS Sim |
+| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute | v1.0.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/resourcemanager/compute/armcompute/v1.0.0/sdk/resourcemanager/compute/armcompute/LICENSE.txt | DSX OS Sim |
+| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources | v1.2.0 | MIT | https://github.com/Azure/azure-sdk-for-go/blob/sdk/resourcemanager/resources/armresources/v1.2.0/sdk/resourcemanager/resources/armresources/LICENSE.txt | DSX OS Sim |
+| github.com/AzureAD/microsoft-authentication-library-for-go | v1.6.0 | MIT | https://github.com/AzureAD/microsoft-authentication-library-for-go/blob/v1.6.0/LICENSE | DSX OS Sim |
 | github.com/andybalholm/brotli | v1.1.1 | MIT | github.com/andybalholm/brotli | OVAS CLI (locked-module fallback) |
-| github.com/aws/aws-sdk-go-v2 | v1.41.1 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/v1.41.1/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2 | v1.41.1 | BSD-3-Clause | https://github.com/aws/aws-sdk-go-v2/blob/v1.41.1/internal/sync/singleflight/LICENSE | DANTE |
-| github.com/aws/aws-sdk-go-v2/config | v1.32.7 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/config/v1.32.7/config/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/credentials | v1.19.7 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/credentials/v1.19.7/credentials/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/feature/ec2/imds | v1.18.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/feature/ec2/imds/v1.18.17/feature/ec2/imds/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/internal/configsources | v1.4.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/configsources/v1.4.17/internal/configsources/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 | v2.7.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/endpoints/v2.7.17/internal/endpoints/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/internal/ini | v1.8.4 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/ini/v1.8.4/internal/ini/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/ec2 | v1.280.0 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/ec2/v1.280.0/service/ec2/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 | v1.54.6 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/elasticloadbalancingv2/v1.54.6/service/elasticloadbalancingv2/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding | v1.13.4 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/internal/accept-encoding/v1.13.4/service/internal/accept-encoding/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/internal/presigned-url | v1.13.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/internal/presigned-url/v1.13.17/service/internal/presigned-url/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/servicequotas | v1.34.1 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/servicequotas/v1.34.1/service/servicequotas/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/signin | v1.0.5 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/signin/v1.0.5/service/signin/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/sso | v1.30.9 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/sso/v1.30.9/service/sso/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/ssooidc | v1.35.13 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/ssooidc/v1.35.13/service/ssooidc/LICENSE.txt | DANTE |
-| github.com/aws/aws-sdk-go-v2/service/sts | v1.41.6 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/sts/v1.41.6/service/sts/LICENSE.txt | DANTE |
-| github.com/aws/smithy-go | v1.24.0 | Apache-2.0 | https://github.com/aws/smithy-go/blob/v1.24.0/LICENSE | DANTE |
-| github.com/aws/smithy-go | v1.24.0 | BSD-3-Clause | https://github.com/aws/smithy-go/blob/v1.24.0/internal/sync/singleflight/LICENSE | DANTE |
-| github.com/cenkalti/backoff/v5 | v5.0.3 | MIT | https://github.com/cenkalti/backoff/blob/v5.0.3/LICENSE | DANTE |
-| github.com/cespare/xxhash/v2 | v2.3.0 | MIT | https://github.com/cespare/xxhash/blob/v2.3.0/LICENSE.txt | DANTE |
-| github.com/clipperhouse/stringish | v0.1.1 | MIT | https://github.com/clipperhouse/stringish/blob/v0.1.1/LICENSE | DANTE |
-| github.com/clipperhouse/uax29/v2 | v2.3.1 | MIT | https://github.com/clipperhouse/uax29/blob/v2.3.1/LICENSE | DANTE |
-| github.com/creasty/defaults | v1.8.0 | MIT | https://github.com/creasty/defaults/blob/v1.8.0/LICENSE | DANTE, OVAS CLI (locked-module fallback) |
-| github.com/creack/pty | v1.1.24 | MIT | https://github.com/creack/pty/blob/v1.1.24/LICENSE | DANTE browser SSH terminal |
+| github.com/aws/aws-sdk-go-v2 | v1.41.1 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/v1.41.1/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2 | v1.41.1 | BSD-3-Clause | https://github.com/aws/aws-sdk-go-v2/blob/v1.41.1/internal/sync/singleflight/LICENSE | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/config | v1.32.7 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/config/v1.32.7/config/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/credentials | v1.19.7 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/credentials/v1.19.7/credentials/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/feature/ec2/imds | v1.18.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/feature/ec2/imds/v1.18.17/feature/ec2/imds/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/internal/configsources | v1.4.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/configsources/v1.4.17/internal/configsources/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 | v2.7.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/endpoints/v2.7.17/internal/endpoints/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/internal/ini | v1.8.4 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/internal/ini/v1.8.4/internal/ini/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/ec2 | v1.280.0 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/ec2/v1.280.0/service/ec2/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 | v1.54.6 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/elasticloadbalancingv2/v1.54.6/service/elasticloadbalancingv2/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding | v1.13.4 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/internal/accept-encoding/v1.13.4/service/internal/accept-encoding/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/internal/presigned-url | v1.13.17 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/internal/presigned-url/v1.13.17/service/internal/presigned-url/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/servicequotas | v1.34.1 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/servicequotas/v1.34.1/service/servicequotas/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/signin | v1.0.5 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/signin/v1.0.5/service/signin/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/sso | v1.30.9 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/sso/v1.30.9/service/sso/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/ssooidc | v1.35.13 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/ssooidc/v1.35.13/service/ssooidc/LICENSE.txt | DSX OS Sim |
+| github.com/aws/aws-sdk-go-v2/service/sts | v1.41.6 | Apache-2.0 | https://github.com/aws/aws-sdk-go-v2/blob/service/sts/v1.41.6/service/sts/LICENSE.txt | DSX OS Sim |
+| github.com/aws/smithy-go | v1.24.0 | Apache-2.0 | https://github.com/aws/smithy-go/blob/v1.24.0/LICENSE | DSX OS Sim |
+| github.com/aws/smithy-go | v1.24.0 | BSD-3-Clause | https://github.com/aws/smithy-go/blob/v1.24.0/internal/sync/singleflight/LICENSE | DSX OS Sim |
+| github.com/cenkalti/backoff/v5 | v5.0.3 | MIT | https://github.com/cenkalti/backoff/blob/v5.0.3/LICENSE | DSX OS Sim |
+| github.com/cespare/xxhash/v2 | v2.3.0 | MIT | https://github.com/cespare/xxhash/blob/v2.3.0/LICENSE.txt | DSX OS Sim |
+| github.com/clipperhouse/stringish | v0.1.1 | MIT | https://github.com/clipperhouse/stringish/blob/v0.1.1/LICENSE | DSX OS Sim |
+| github.com/clipperhouse/uax29/v2 | v2.3.1 | MIT | https://github.com/clipperhouse/uax29/blob/v2.3.1/LICENSE | DSX OS Sim |
+| github.com/creasty/defaults | v1.8.0 | MIT | https://github.com/creasty/defaults/blob/v1.8.0/LICENSE | DSX OS Sim, OVAS CLI (locked-module fallback) |
+| github.com/creack/pty | v1.1.24 | MIT | https://github.com/creack/pty/blob/v1.1.24/LICENSE | DSX OS Sim browser SSH terminal |
 | github.com/davecgh/go-spew | v1.1.1 | ISC | github.com/davecgh/go-spew | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
-| github.com/deckarep/golang-set/v2 | v2.8.0 | MIT | https://github.com/deckarep/golang-set/blob/v2.8.0/LICENSE | DANTE |
+| github.com/deckarep/golang-set/v2 | v2.8.0 | MIT | https://github.com/deckarep/golang-set/blob/v2.8.0/LICENSE | DSX OS Sim |
 | github.com/decred/dcrd/crypto/blake256 | v1.1.0 | ISC | github.com/decred/dcrd/crypto/blake256 | UDP Router (locked-module fallback) |
 | github.com/decred/dcrd/dcrec/secp256k1/v4 | v4.4.0 | ISC | github.com/decred/dcrd/dcrec/secp256k1/v4 | UDP Router (locked-module fallback) |
 | github.com/dlclark/regexp2 | v1.11.4 | MIT | github.com/dlclark/regexp2 | OVAS CLI (locked-module fallback) |
 | github.com/fatih/color | v1.18.0 | MIT | github.com/fatih/color | OVAS CLI (locked-module fallback) |
-| github.com/ghodss/yaml | v1.0.0 | MIT | https://github.com/ghodss/yaml/blob/v1.0.0/LICENSE | DANTE, OVAS CLI (locked-module fallback) |
+| github.com/ghodss/yaml | v1.0.0 | MIT | https://github.com/ghodss/yaml/blob/v1.0.0/LICENSE | DSX OS Sim, OVAS CLI (locked-module fallback) |
 | github.com/go-faster/errors | v0.7.1 | BSD-3-Clause | github.com/go-faster/errors | OVAS CLI (locked-module fallback) |
 | github.com/go-faster/jx | v1.1.0 | MIT | github.com/go-faster/jx | OVAS CLI (locked-module fallback) |
 | github.com/go-faster/yaml | v0.4.6 | Apache-2.0 | github.com/go-faster/yaml | OVAS CLI (locked-module fallback) |
 | github.com/go-logr/logr | v1.4.2 | Apache-2.0 | github.com/go-logr/logr | OVAS CLI (locked-module fallback) |
-| github.com/go-logr/logr | v1.4.3 | Apache-2.0 | https://github.com/go-logr/logr/blob/v1.4.3/LICENSE | DANTE |
-| github.com/go-logr/stdr | v1.2.2 | Apache-2.0 | https://github.com/go-logr/stdr/blob/v1.2.2/LICENSE | DANTE, OVAS CLI (locked-module fallback) |
-| github.com/go-openapi/errors | v0.22.6 | Apache-2.0 | https://github.com/go-openapi/errors/blob/v0.22.6/LICENSE | DANTE |
-| github.com/go-openapi/strfmt | v0.25.0 | Apache-2.0 | https://github.com/go-openapi/strfmt/blob/v0.25.0/LICENSE | DANTE |
-| github.com/go-stack/stack | v1.8.1 | MIT | https://github.com/go-stack/stack/blob/v1.8.1/LICENSE.md | DANTE |
-| github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT | https://github.com/go-viper/mapstructure/blob/v2.5.0/LICENSE | DANTE |
+| github.com/go-logr/logr | v1.4.3 | Apache-2.0 | https://github.com/go-logr/logr/blob/v1.4.3/LICENSE | DSX OS Sim |
+| github.com/go-logr/stdr | v1.2.2 | Apache-2.0 | https://github.com/go-logr/stdr/blob/v1.2.2/LICENSE | DSX OS Sim, OVAS CLI (locked-module fallback) |
+| github.com/go-openapi/errors | v0.22.6 | Apache-2.0 | https://github.com/go-openapi/errors/blob/v0.22.6/LICENSE | DSX OS Sim |
+| github.com/go-openapi/strfmt | v0.25.0 | Apache-2.0 | https://github.com/go-openapi/strfmt/blob/v0.25.0/LICENSE | DSX OS Sim |
+| github.com/go-stack/stack | v1.8.1 | MIT | https://github.com/go-stack/stack/blob/v1.8.1/LICENSE.md | DSX OS Sim |
+| github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT | https://github.com/go-viper/mapstructure/blob/v2.5.0/LICENSE | DSX OS Sim |
 | github.com/goccy/go-json | v0.10.5 | MIT | github.com/goccy/go-json | UDP Router (locked-module fallback) |
-| github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT | https://github.com/golang-jwt/jwt/blob/v5.3.1/LICENSE | DANTE, UDP Router (locked-module fallback) |
+| github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT | https://github.com/golang-jwt/jwt/blob/v5.3.1/LICENSE | DSX OS Sim, UDP Router (locked-module fallback) |
 | github.com/google/go-cmp | v0.6.0 | BSD | github.com/google/go-cmp | OVAS CLI (locked-module fallback) |
-| github.com/google/jsonschema-go | v0.4.3 | MIT | https://github.com/google/jsonschema-go/blob/v0.4.3/LICENSE | DANTE |
-| github.com/google/uuid | v1.6.0 | BSD-3-Clause | https://github.com/google/uuid/blob/v1.6.0/LICENSE | DANTE |
+| github.com/google/jsonschema-go | v0.4.3 | MIT | https://github.com/google/jsonschema-go/blob/v0.4.3/LICENSE | DSX OS Sim |
+| github.com/google/uuid | v1.6.0 | BSD-3-Clause | https://github.com/google/uuid/blob/v1.6.0/LICENSE | DSX OS Sim |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | github.com/google/uuid | OVAS CLI (locked-module fallback) |
-| github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause | https://github.com/gorilla/websocket/blob/v1.5.3/LICENSE | DANTE |
-| github.com/grpc-ecosystem/grpc-gateway/v2 | v2.29.0 | BSD-3-Clause | https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.29.0/LICENSE | DANTE |
-| github.com/jedib0t/go-pretty | v4.3.0+incompatible | MIT | https://github.com/jedib0t/go-pretty/blob/v4.3.0/LICENSE | DANTE |
-| github.com/kelseyhightower/envconfig | v1.4.0 | MIT | https://github.com/kelseyhightower/envconfig/blob/v1.4.0/LICENSE | DANTE, UDP Router (locked-module fallback) |
+| github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause | https://github.com/gorilla/websocket/blob/v1.5.3/LICENSE | DSX OS Sim |
+| github.com/grpc-ecosystem/grpc-gateway/v2 | v2.29.0 | BSD-3-Clause | https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.29.0/LICENSE | DSX OS Sim |
+| github.com/jedib0t/go-pretty | v4.3.0+incompatible | MIT | https://github.com/jedib0t/go-pretty/blob/v4.3.0/LICENSE | DSX OS Sim |
+| github.com/kelseyhightower/envconfig | v1.4.0 | MIT | https://github.com/kelseyhightower/envconfig/blob/v1.4.0/LICENSE | DSX OS Sim, UDP Router (locked-module fallback) |
 | github.com/klauspost/compress | v1.17.11 | Apache-2.0 | github.com/klauspost/compress | OVAS CLI (locked-module fallback) |
 | github.com/kr/pretty | v0.3.1 | MIT | github.com/kr/pretty | OVAS CLI (locked-module fallback) |
 | github.com/kr/text | v0.2.0 | MIT | github.com/kr/text | OVAS CLI (locked-module fallback) |
-| github.com/kylelemons/godebug | v1.1.0 | Apache-2.0 | https://github.com/kylelemons/godebug/blob/v1.1.0/LICENSE | DANTE |
+| github.com/kylelemons/godebug | v1.1.0 | Apache-2.0 | https://github.com/kylelemons/godebug/blob/v1.1.0/LICENSE | DSX OS Sim |
 | github.com/lestrrat-go/blackmagic | v1.0.3 | MIT | github.com/lestrrat-go/blackmagic | UDP Router (locked-module fallback) |
 | github.com/lestrrat-go/httpcc | v1.0.1 | MIT | github.com/lestrrat-go/httpcc | UDP Router (locked-module fallback) |
 | github.com/lestrrat-go/httprc | v1.0.6 | MIT | github.com/lestrrat-go/httprc | UDP Router (locked-module fallback) |
@@ -88,83 +88,83 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/lestrrat-go/option | v1.0.1 | MIT | github.com/lestrrat-go/option | UDP Router (locked-module fallback) |
 | github.com/mattn/go-colorable | v0.1.13 | MIT | github.com/mattn/go-colorable | OVAS CLI (locked-module fallback) |
 | github.com/mattn/go-isatty | v0.0.20 | MIT | github.com/mattn/go-isatty | OVAS CLI (locked-module fallback) |
-| github.com/mattn/go-runewidth | v0.0.19 | MIT | https://github.com/mattn/go-runewidth/blob/v0.0.19/LICENSE | DANTE |
-| github.com/modelcontextprotocol/go-sdk | v1.7.0 | MIT | https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/LICENSE | DANTE |
-| github.com/mxschmitt/playwright-go | v0.6201.1 | MIT | https://github.com/mxschmitt/playwright-go/blob/v0.6201.1/LICENSE | DANTE |
+| github.com/mattn/go-runewidth | v0.0.19 | MIT | https://github.com/mattn/go-runewidth/blob/v0.0.19/LICENSE | DSX OS Sim |
+| github.com/modelcontextprotocol/go-sdk | v1.7.0 | MIT | https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/LICENSE | DSX OS Sim |
+| github.com/mxschmitt/playwright-go | v0.6201.1 | MIT | https://github.com/mxschmitt/playwright-go/blob/v0.6201.1/LICENSE | DSX OS Sim |
 | github.com/ogen-go/ogen | v1.8.1 | Apache-2.0 | github.com/ogen-go/ogen | OVAS CLI (locked-module fallback) |
-| github.com/oklog/ulid | v1.3.1 | Apache-2.0 | https://github.com/oklog/ulid/blob/v1.3.1/LICENSE | DANTE |
+| github.com/oklog/ulid | v1.3.1 | Apache-2.0 | https://github.com/oklog/ulid/blob/v1.3.1/LICENSE | DSX OS Sim |
 | github.com/pion/dtls/v2 | v2.2.7 | MIT | github.com/pion/dtls/v2 | UDP Router (locked-module fallback) |
 | github.com/pion/logging | v0.2.2 | MIT | github.com/pion/logging | UDP Router (locked-module fallback) |
 | github.com/pion/stun/v2 | v2.0.0 | MIT | github.com/pion/stun/v2 | UDP Router (locked-module fallback) |
 | github.com/pion/transport/v2 | v2.2.1 | MIT | github.com/pion/transport/v2 | UDP Router (locked-module fallback) |
 | github.com/pion/transport/v3 | v3.0.1 | MIT | github.com/pion/transport/v3 | UDP Router (locked-module fallback) |
-| github.com/pkg/browser | v0.0.0-20240102092130-5ac0b6a4141c | BSD-2-Clause | https://github.com/pkg/browser/blob/5ac0b6a4141c/LICENSE | DANTE |
+| github.com/pkg/browser | v0.0.0-20240102092130-5ac0b6a4141c | BSD-2-Clause | https://github.com/pkg/browser/blob/5ac0b6a4141c/LICENSE | DSX OS Sim |
 | github.com/pmezard/go-difflib | v1.0.0 | BSD-2-Clause | github.com/pmezard/go-difflib | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
 | github.com/rogpeppe/go-internal | v1.10.0 | BSD | github.com/rogpeppe/go-internal | OVAS CLI (locked-module fallback) |
 | github.com/segmentio/asm | v1.2.0 | MIT | github.com/segmentio/asm | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
-| github.com/spf13/cobra | v1.10.2 | Apache-2.0 | https://github.com/spf13/cobra/blob/v1.10.2/LICENSE.txt | DANTE |
-| github.com/spf13/pflag | v1.0.10 | BSD-3-Clause | https://github.com/spf13/pflag/blob/v1.0.10/LICENSE | DANTE |
+| github.com/spf13/cobra | v1.10.2 | Apache-2.0 | https://github.com/spf13/cobra/blob/v1.10.2/LICENSE.txt | DSX OS Sim |
+| github.com/spf13/pflag | v1.0.10 | BSD-3-Clause | https://github.com/spf13/pflag/blob/v1.0.10/LICENSE | DSX OS Sim |
 | github.com/stretchr/objx | v0.5.0 | MIT | github.com/stretchr/objx | UDP Router (locked-module fallback) |
 | github.com/stretchr/testify | v1.10.0 | MIT | github.com/stretchr/testify | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
 | github.com/urfave/cli/v3 | v3.0.0-beta1 | MIT | github.com/urfave/cli/v3 | OVAS CLI (locked-module fallback) |
 | github.com/valyala/bytebufferpool | v1.0.0 | MIT | github.com/valyala/bytebufferpool | OVAS CLI (locked-module fallback) |
 | github.com/valyala/fasthttp | v1.57.0 | MIT | github.com/valyala/fasthttp | OVAS CLI (locked-module fallback) |
-| github.com/yosida95/uritemplate/v3 | v3.0.2 | BSD-3-Clause | https://github.com/yosida95/uritemplate/blob/v3.0.2/LICENSE | DANTE |
+| github.com/yosida95/uritemplate/v3 | v3.0.2 | BSD-3-Clause | https://github.com/yosida95/uritemplate/blob/v3.0.2/LICENSE | DSX OS Sim |
 | github.com/yuin/goldmark | v1.4.13 | MIT | github.com/yuin/goldmark | UDP Router (locked-module fallback) |
-| go.mongodb.org/mongo-driver | v1.17.7 | Apache-2.0 | go.mongodb.org/mongo-driver | DANTE |
-| go.opentelemetry.io/auto/sdk | v1.2.1 | Apache-2.0 | go.opentelemetry.io/auto/sdk | DANTE |
+| go.mongodb.org/mongo-driver | v1.17.7 | Apache-2.0 | go.mongodb.org/mongo-driver | DSX OS Sim |
+| go.opentelemetry.io/auto/sdk | v1.2.1 | Apache-2.0 | go.opentelemetry.io/auto/sdk | DSX OS Sim |
 | go.opentelemetry.io/otel | v1.32.0 | Apache-2.0 | go.opentelemetry.io/otel | OVAS CLI (locked-module fallback) |
-| go.opentelemetry.io/otel | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel | DANTE |
-| go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc | DANTE |
-| go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp | DANTE |
-| go.opentelemetry.io/otel/exporters/otlp/otlptrace | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace | DANTE |
-| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | DANTE |
-| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | DANTE |
+| go.opentelemetry.io/otel | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel | DSX OS Sim |
+| go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc | DSX OS Sim |
+| go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp | DSX OS Sim |
+| go.opentelemetry.io/otel/exporters/otlp/otlptrace | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace | DSX OS Sim |
+| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | DSX OS Sim |
+| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | DSX OS Sim |
 | go.opentelemetry.io/otel/metric | v1.32.0 | Apache-2.0 | go.opentelemetry.io/otel/metric | OVAS CLI (locked-module fallback) |
-| go.opentelemetry.io/otel/metric | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/metric | DANTE |
+| go.opentelemetry.io/otel/metric | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/metric | DSX OS Sim |
 | go.opentelemetry.io/otel/sdk | v1.32.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk | OVAS CLI (locked-module fallback) |
-| go.opentelemetry.io/otel/sdk | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk | DANTE |
+| go.opentelemetry.io/otel/sdk | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk | DSX OS Sim |
 | go.opentelemetry.io/otel/sdk/metric | v1.32.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk/metric | OVAS CLI (locked-module fallback) |
-| go.opentelemetry.io/otel/sdk/metric | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk/metric | DANTE |
+| go.opentelemetry.io/otel/sdk/metric | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/sdk/metric | DSX OS Sim |
 | go.opentelemetry.io/otel/trace | v1.32.0 | Apache-2.0 | go.opentelemetry.io/otel/trace | OVAS CLI (locked-module fallback) |
-| go.opentelemetry.io/otel/trace | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/trace | DANTE |
-| go.opentelemetry.io/proto/otlp | v1.10.0 | Apache-2.0 | go.opentelemetry.io/proto/otlp | DANTE |
+| go.opentelemetry.io/otel/trace | v1.44.0 | Apache-2.0 | go.opentelemetry.io/otel/trace | DSX OS Sim |
+| go.opentelemetry.io/proto/otlp | v1.10.0 | Apache-2.0 | go.opentelemetry.io/proto/otlp | DSX OS Sim |
 | go.uber.org/goleak | v1.3.0 | MIT | go.uber.org/goleak | OVAS CLI (locked-module fallback) |
 | go.uber.org/multierr | v1.11.0 | MIT | go.uber.org/multierr | OVAS CLI (locked-module fallback) |
 | go.uber.org/zap | v1.27.0 | MIT | go.uber.org/zap | OVAS CLI (locked-module fallback) |
 | golang.org/x/crypto | v0.29.0 | BSD | golang.org/x/crypto | OVAS CLI (locked-module fallback) |
-| golang.org/x/crypto | v0.54.1-0.20260712151947-c1a3b97d708a | BSD-3-Clause | golang.org/x/crypto | DANTE, UDP Router (locked-module fallback) |
+| golang.org/x/crypto | v0.54.1-0.20260712151947-c1a3b97d708a | BSD-3-Clause | golang.org/x/crypto | DSX OS Sim, UDP Router (locked-module fallback) |
 | golang.org/x/exp | v0.0.0-20230725093048-515e97ebf090 | BSD | golang.org/x/exp | OVAS CLI (locked-module fallback) |
 | golang.org/x/mod | v0.22.0 | BSD | golang.org/x/mod | OVAS CLI (locked-module fallback) |
-| golang.org/x/mod | v0.37.0 | BSD-3-Clause | golang.org/x/mod | DANTE |
+| golang.org/x/mod | v0.37.0 | BSD-3-Clause | golang.org/x/mod | DSX OS Sim |
 | golang.org/x/mod | v0.8.0 | BSD | golang.org/x/mod | UDP Router (locked-module fallback) |
 | golang.org/x/net | v0.31.0 | BSD | golang.org/x/net | OVAS CLI (locked-module fallback) |
-| golang.org/x/net | v0.57.0 | BSD-3-Clause | golang.org/x/net | DANTE, UDP Router (locked-module fallback) |
+| golang.org/x/net | v0.57.0 | BSD-3-Clause | golang.org/x/net | DSX OS Sim, UDP Router (locked-module fallback) |
 | golang.org/x/sync | v0.1.0 | BSD | golang.org/x/sync | UDP Router (locked-module fallback) |
 | golang.org/x/sync | v0.9.0 | BSD | golang.org/x/sync | OVAS CLI (locked-module fallback) |
 | golang.org/x/sys | v0.27.0 | BSD | golang.org/x/sys | OVAS CLI (locked-module fallback) |
-| golang.org/x/sys | v0.47.0 | BSD-3-Clause | golang.org/x/sys | DANTE, UDP Router (locked-module fallback) |
+| golang.org/x/sys | v0.47.0 | BSD-3-Clause | golang.org/x/sys | DSX OS Sim, UDP Router (locked-module fallback) |
 | golang.org/x/term | v0.26.0 | BSD | golang.org/x/term | OVAS CLI (locked-module fallback) |
 | golang.org/x/term | v0.38.0 | BSD | golang.org/x/term | UDP Router (locked-module fallback) |
 | golang.org/x/text | v0.20.0 | BSD | golang.org/x/text | OVAS CLI (locked-module fallback) |
 | golang.org/x/text | v0.32.0 | BSD | golang.org/x/text | UDP Router (locked-module fallback) |
-| golang.org/x/text | v0.40.0 | BSD-3-Clause | golang.org/x/text | DANTE |
+| golang.org/x/text | v0.40.0 | BSD-3-Clause | golang.org/x/text | DSX OS Sim |
 | golang.org/x/tools | v0.27.0 | BSD | golang.org/x/tools | OVAS CLI (locked-module fallback) |
 | golang.org/x/tools | v0.6.0 | BSD | golang.org/x/tools | UDP Router (locked-module fallback) |
 | golang.org/x/xerrors | v0.0.0-20190717185122-a985d3407aa7 | BSD-3-Clause | golang.org/x/xerrors | UDP Router (locked-module fallback) |
-| google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/api | DANTE |
-| google.golang.org/genproto/googleapis/rpc | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/rpc | DANTE |
-| google.golang.org/grpc | v1.84.0-dev.0.20260825144003-d5a41119e0e3 | Apache-2.0 | google.golang.org/grpc | DANTE |
-| google.golang.org/protobuf | v1.36.11 | BSD-3-Clause | google.golang.org/protobuf | DANTE |
+| google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/api | DSX OS Sim |
+| google.golang.org/genproto/googleapis/rpc | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/rpc | DSX OS Sim |
+| google.golang.org/grpc | v1.84.0-dev.0.20260825144003-d5a41119e0e3 | Apache-2.0 | google.golang.org/grpc | DSX OS Sim |
+| google.golang.org/protobuf | v1.36.11 | BSD-3-Clause | google.golang.org/protobuf | DSX OS Sim |
 | gopkg.in/check.v1 | v0.0.0-20161208181325-20d25e280405 | BSD-2-Clause | gopkg.in/check.v1 | UDP Router (locked-module fallback) |
 | gopkg.in/check.v1 | v1.0.0-20201130134442-10cb98267c6c | BSD-2-Clause | gopkg.in/check.v1 | OVAS CLI (locked-module fallback) |
-| gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 | gopkg.in/yaml.v2 | DANTE, OVAS CLI (locked-module fallback) |
-| gopkg.in/yaml.v3 | v3.0.1 | MIT | gopkg.in/yaml.v3 | DANTE |
+| gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 | gopkg.in/yaml.v2 | DSX OS Sim, OVAS CLI (locked-module fallback) |
+| gopkg.in/yaml.v3 | v3.0.1 | MIT | gopkg.in/yaml.v3 | DSX OS Sim |
 | gopkg.in/yaml.v3 | v3.0.1 | Apache-2.0 | gopkg.in/yaml.v3 | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
 | gotest.tools/v3 | v3.5.1 | Apache-2.0 | gotest.tools/v3 | OVAS CLI (locked-module fallback) |
 | charm.land/bubbletea/v2 | v2.0.6 | MIT | https://proxy.golang.org/charm.land/bubbletea/v2/@v/v2.0.6.zip (license texts below) | vmctl |
 | charm.land/lipgloss/v2 | v2.0.6 | MIT | https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.0.6.zip (license texts below) | vmctl |
-| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork | v1.1.0 | MIT | https://proxy.golang.org/github.com/!azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/@v/v1.1.0.zip (license texts below) | DANTE |
+| github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork | v1.1.0 | MIT | https://proxy.golang.org/github.com/!azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/@v/v1.1.0.zip (license texts below) | DSX OS Sim |
 | github.com/charmbracelet/colorprofile | v0.4.3 | MIT | https://proxy.golang.org/github.com/charmbracelet/colorprofile/@v/v0.4.3.zip (license texts below) | vmctl |
 | github.com/charmbracelet/ultraviolet | v0.0.0-20260811164956-006e29f97886 | MIT | https://proxy.golang.org/github.com/charmbracelet/ultraviolet/@v/v0.0.0-20260811164956-006e29f97886.zip (license texts below) | vmctl |
 | github.com/charmbracelet/x/ansi | v0.11.8 | MIT | https://proxy.golang.org/github.com/charmbracelet/x/ansi/@v/v0.11.8.zip (license texts below) | vmctl |
@@ -180,7 +180,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/dustin/go-humanize | v1.0.1 | MIT | https://proxy.golang.org/github.com/dustin/go-humanize/@v/v1.0.1.zip (license texts below) | vmctl |
 | github.com/elliotwutingfeng/asciiset | v0.0.0-20260129054604-cfde2086bc57 | BSD-3-Clause | https://proxy.golang.org/github.com/elliotwutingfeng/asciiset/@v/v0.0.0-20260129054604-cfde2086bc57.zip (license texts below) | vmctl |
 | github.com/google/go-containerregistry | v0.21.7 | Apache-2.0 | https://proxy.golang.org/github.com/google/go-containerregistry/@v/v0.21.7.zip (license texts below) | vmctl |
-| github.com/inconshreveable/mousetrap | v1.1.0 | Apache-2.0 | https://proxy.golang.org/github.com/inconshreveable/mousetrap/@v/v1.1.0.zip (license texts below) | DANTE |
+| github.com/inconshreveable/mousetrap | v1.1.0 | Apache-2.0 | https://proxy.golang.org/github.com/inconshreveable/mousetrap/@v/v1.1.0.zip (license texts below) | DSX OS Sim |
 | github.com/lucasb-eyer/go-colorful | v1.4.1 | MIT | https://proxy.golang.org/github.com/lucasb-eyer/go-colorful/@v/v1.4.1.zip (license texts below) | vmctl |
 | github.com/mfridman/interpolate | v0.0.2 | MIT | https://proxy.golang.org/github.com/mfridman/interpolate/@v/v0.0.2.zip (license texts below) | vmctl |
 | github.com/muesli/cancelreader | v0.2.2 | MIT | https://proxy.golang.org/github.com/muesli/cancelreader/@v/v0.2.2.zip (license texts below) | vmctl |
@@ -191,12 +191,12 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | github.com/pressly/goose/v3 | v3.26.0 | MIT | https://proxy.golang.org/github.com/pressly/goose/v3/@v/v3.26.0.zip (license texts below) | vmctl |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | https://proxy.golang.org/github.com/remyoudompheng/bigfft/@v/v0.0.0-20230129092748-24d4a6f8daec.zip (license texts below) | vmctl |
 | github.com/rivo/uniseg | v0.4.7 | MIT | https://proxy.golang.org/github.com/rivo/uniseg/@v/v0.4.7.zip (license texts below) | vmctl |
-| github.com/segmentio/encoding | v0.5.4 | MIT | https://proxy.golang.org/github.com/segmentio/encoding/@v/v0.5.4.zip (license texts below) | DANTE |
+| github.com/segmentio/encoding | v0.5.4 | MIT | https://proxy.golang.org/github.com/segmentio/encoding/@v/v0.5.4.zip (license texts below) | DSX OS Sim |
 | github.com/sethvargo/go-retry | v0.4.0 | Apache-2.0 | https://proxy.golang.org/github.com/sethvargo/go-retry/@v/v0.4.0.zip (license texts below) | vmctl |
 | github.com/sirupsen/logrus | v1.9.4 | MIT | https://proxy.golang.org/github.com/sirupsen/logrus/@v/v1.9.4.zip (license texts below) | vmctl |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT | https://proxy.golang.org/github.com/xo/terminfo/@v/v0.0.0-20220910002029-abceb7e1c41e.zip (license texts below) | vmctl |
-| golang.org/x/oauth2 | v0.36.0 | BSD-3-Clause | https://proxy.golang.org/golang.org/x/oauth2/@v/v0.36.0.zip (license texts below) | DANTE |
-| golang.org/x/time | v0.15.0 | BSD-3-Clause | https://proxy.golang.org/golang.org/x/time/@v/v0.15.0.zip (license texts below) | DANTE |
+| golang.org/x/oauth2 | v0.36.0 | BSD-3-Clause | https://proxy.golang.org/golang.org/x/oauth2/@v/v0.36.0.zip (license texts below) | DSX OS Sim |
+| golang.org/x/time | v0.15.0 | BSD-3-Clause | https://proxy.golang.org/golang.org/x/time/@v/v0.15.0.zip (license texts below) | DSX OS Sim |
 | modernc.org/libc | v1.74.4 | BSD-3-Clause | https://proxy.golang.org/modernc.org/libc/@v/v1.74.4.zip (license texts below) | vmctl |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause | https://proxy.golang.org/modernc.org/mathutil/@v/v1.7.1.zip (license texts below) | vmctl |
 | modernc.org/memory | v1.11.0 | BSD-3-Clause | https://proxy.golang.org/modernc.org/memory/@v/v1.11.0.zip (license texts below) | vmctl |
@@ -336,7 +336,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | scheduler | 0.28.0 | MIT | https://www.npmjs.com/package/scheduler/v/0.28.0 (pinned texts below) | src/report-visualizer/package-lock.json |
 | uuid | 11.1.1 | MIT | https://www.npmjs.com/package/uuid/v/11.1.1 (pinned texts below) | src/report-visualizer/package-lock.json |
 
-## Standalone tools fetched when building a local DANTE container
+## Standalone tools fetched when building a local DSX OS Sim container
 
 | Component | Version | License | Source |
 |---|---:|---|---|
@@ -349,7 +349,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | Azure CLI | 2.82.0 | MIT | https://github.com/Azure/azure-cli |
 | Playwright | 1.62.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 
-The DANTE source distribution does not include Terraform binaries or container
+The DSX OS Sim source distribution does not include Terraform binaries or container
 images. Dockerfile.dante downloads Terraform 1.14.3 when users build a local
 runtime image. Terraform is separately licensed under BUSL-1.1. Building, using,
 or distributing the resulting image is subject to Terraform's applicable license
@@ -361,7 +361,7 @@ terms. Its exact upstream license is reproduced below for reference.
 |---|---:|---|---|---|
 | Swagger UI | 5.32.12 | Apache-2.0 | https://github.com/swagger-api/swagger-ui/blob/v5.32.12/LICENSE | NICo OpenAPI workflow |
 
-The DANTE source distribution does not include the Swagger UI container image.
+The DSX OS Sim source distribution does not include the Swagger UI container image.
 The NICo OpenAPI workflow fetches the digest-pinned
 `swaggerapi/swagger-ui:v5.32.12` image when users run that workflow. The
 Apache-2.0 license terms are reproduced in the root `LICENSE` file. Swagger
@@ -374,7 +374,7 @@ attribution is:
 
 ## vmctl NICo DPF reference source
 
-DANTE includes a source snapshot of vmctl's `examples/nico-local-dpf` example
+DSX OS Sim includes a source snapshot of vmctl's `examples/nico-local-dpf` example
 and its required build and runtime sources under:
 
 `src/dante/pkg/dsx/nico_vm/assets/reference/`
@@ -382,7 +382,7 @@ and its required build and runtime sources under:
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 This source retains its upstream file-level licenses. Most files use
-Apache-2.0, covered by DANTE's root `LICENSE`; the GPL-2.0-only DMA driver
+Apache-2.0, covered by DSX OS Sim's root `LICENSE`; the GPL-2.0-only DMA driver
 files are listed below. The reference source archive omits the redundant
 Apache-2.0 license copy. The import manifest preserves source provenance
 for the remaining inputs.
@@ -401,8 +401,8 @@ Existing upstream headers are preserved, including source files that do not
 carry an SPDX header. Go source and module files are stored with a `.txt`
 suffix and restored to their original names when the snapshot is staged.
 
-DANTE's adapter code is maintained separately under
-`src/dante/pkg/dsx/nico_vm/assets/adapter/` and is covered by DANTE's root
+DSX OS Sim's adapter code is maintained separately under
+`src/dante/pkg/dsx/nico_vm/assets/adapter/` and is covered by DSX OS Sim's root
 Apache-2.0 license.
 
 ## vmctl mlx5 DMA driver
@@ -419,7 +419,7 @@ preserved without adding an ownership attribution.
 The GNU General Public License version 2 text is already distributed in
 `LICENSES/GPL-2.0-or-later.txt`. These reference files remain GPL-2.0-only;
 the existing license file's name does not permit a later version for them.
-They are not relicensed under DANTE's Apache-2.0 license.
+They are not relicensed under DSX OS Sim's Apache-2.0 license.
 
 ## vmctl RShim userspace DMA support
 
@@ -439,7 +439,7 @@ https://github.com/NVIDIA/rshim-user-space/blob/3635c268efac78e2d62e0e874fb8c9ef
 
 The daemon source is downloaded and checksum-verified at image build time.
 Its imported DMA patch and support files preserve their upstream notices;
-DANTE's Apache-2.0 license does not replace their file-level licenses.
+DSX OS Sim's Apache-2.0 license does not replace their file-level licenses.
 
 ## vmctl QEMU native support
 
@@ -461,12 +461,12 @@ from QEMU v10.2.4 `COPYING`:
 https://github.com/qemu/qemu/blob/v10.2.4/COPYING
 
 The native builder targets QEMU 10.2.4. These files are not relicensed under
-DANTE's Apache-2.0 license. The remaining vmctl import retains its existing
+DSX OS Sim's Apache-2.0 license. The remaining vmctl import retains its existing
 file-level notices and source manifest.
 
 ## DSX OS simulator assets
 
-DANTE includes the DSX OS simulator's dsx-site files under:
+DSX OS Sim includes the DSX OS simulator's dsx-site files under:
 
 `src/dante/pkg/dsx/dsx_os_sim/assets/`
 
@@ -476,10 +476,10 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 Each file has an `Apache-2.0` SPDX header or a `.license` sidecar for formats
 without comments (JSON, patches, package lists). The `dpu-bmc-proxy` Go
-source and module files are stored with a `.txt` suffix. DANTE restores their
+source and module files are stored with a `.txt` suffix. DSX OS Sim restores their
 names when it stages the assets.
 
-The DANTE source distribution does not include the sources and images that
+The DSX OS Sim source distribution does not include the sources and images that
 the simulator fetches or builds on the target host. These inputs keep their
 own license terms:
 
@@ -488,14 +488,14 @@ own license terms:
 - The BlueField stock BFB and the DOCA `rshim` package at the pinned digests.
 - The InfraSim (formerly StratumSim) image.
 - The Ubuntu 22.04 arm64 cloud image, the Ubuntu and Debian packages in the
-  package locks, the container base images of DANTE's `bmc-mock`
+  package locks, the container base images of DSX OS Sim's `bmc-mock`
   Containerfile, and the Go toolchain.
 - The `docker.io/library/ubuntu:22.04` base image of the host container.
 
 The carried `*.patch` file changes the pinned vmctl source at build time on the
 host. It is a diff of vmctl's own code and keeps vmctl's MIT license
 (`vm-bmc-shim-bmc-mock-forms.patch.license`). The patched sources are not relicensed under
-DANTE's Apache-2.0 license.
+DSX OS Sim's Apache-2.0 license.
 
 ## Copied NVIDIA source under the MIT License
 
@@ -510,7 +510,7 @@ The following copied Repoman files are separately licensed under MIT:
 
 The following files copied from NVIDIA's vmctl-library (`library/bmc/adapter`
 and `library/bmc/bmc-mock`) keep their upstream MIT license and copyright
-notices. DANTE's changes to them are under the same license.
+notices. DSX OS Sim's changes to them are under the same license.
 
 - src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/Containerfile
 - src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch
@@ -560,27 +560,27 @@ https://github.com/NVIDIA-Omniverse/kit-app-template
 - src/kit-apps/kit-debug-app/tools/packman/packman.cmd
 - src/kit-apps/kit-debug-app/tools/packman/python.bat
 
-DANTE preserves the upstream copyright and license notices present in these
+DSX OS Sim preserves the upstream copyright and license notices present in these
 files. Local modifications are distributed under the terms applicable to the
-DANTE project without removing or replacing the upstream attribution.
+DSX OS Sim project without removing or replacing the upstream attribution.
 
 ## Proprietary NVIDIA runtime component
 
 The Web Client production bundle depends on
 @nvidia/omniverse-webrtc-streaming-library 5.18.11. Its package declares
 `SEE LICENSE IN LICENSE.txt`; the exact accompanying notice is preserved in the
-npm license appendix below. This component is not covered by DANTE's Apache-2.0
+npm license appendix below. This component is not covered by DSX OS Sim's Apache-2.0
 license and requires separate authorization for distribution.
 
 ## Python build, test, and documentation requirements (not runtime-distributed)
 
 | Component | Version constraint | License | Manifest |
 |---|---:|---|---|
-| iniconfig | 2.0.0 | MIT | .build/kit-app-tester/requirements.txt |
-| packaging | 24.2 | Apache-2.0 OR BSD-2-Clause | .build/kit-app-tester/requirements.txt |
-| pluggy | 1.5.0 | MIT | .build/kit-app-tester/requirements.txt |
-| psutil | 6.1.1 | BSD-3-Clause | .build/kit-app-tester/requirements.txt |
-| pytest | 8.3.4 | MIT | .build/kit-app-tester/requirements.txt |
+| iniconfig | 2.0.0 | MIT | orchestration/blueprints/ovonsm/container/tester/requirements.txt |
+| packaging | 24.2 | Apache-2.0 OR BSD-2-Clause | orchestration/blueprints/ovonsm/container/tester/requirements.txt |
+| pluggy | 1.5.0 | MIT | orchestration/blueprints/ovonsm/container/tester/requirements.txt |
+| psutil | 6.1.1 | BSD-3-Clause | orchestration/blueprints/ovonsm/container/tester/requirements.txt |
+| pytest | 8.3.4 | MIT | orchestration/blueprints/ovonsm/container/tester/requirements.txt |
 | mkdocs | >=1.5.3 (unlocked) | BSD-2-Clause | docs/pages/requirements.txt |
 
 ## License scan status
@@ -17129,10 +17129,10 @@ The source, checksum, license declaration, and full Apache-2.0 license are in
 src/dsx/nico-ui/vendor/SOURCES.txt, kubernetes-logo-LICENSE, and kubernetes-LICENSE.
 The Kubernetes logo is a registered trademark of The Linux Foundation.
 https://www.linuxfoundation.org/trademark-usage/
-## DANTE browser SSH dependencies
+## DSX OS Sim browser SSH dependencies
 
 The terminal bundles @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0 from
-https://github.com/xtermjs/xterm.js under MIT terms. DANTE uses creack/pty
+https://github.com/xtermjs/xterm.js under MIT terms. DSX OS Sim uses creack/pty
 v1.1.24 for the server terminal. Original license texts follow.
 
 ### creack/pty v1.1.24
@@ -21010,7 +21010,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 The pinned entries added above cover every external Go module requirement in
 the checked-in Go manifests and every runtime package in the npm lockfiles.
 Go entries include indirect and test requirements for inventory completeness;
-a requirement does not imply that it ships in every DANTE binary. Local
+a requirement does not imply that it ships in every DSX OS Sim binary. Local
 `github.com/nvidia/dante/...` module replacements refer to this repository and
 are not additional third-party components.
 
@@ -24874,7 +24874,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Dependency inventory scope
 
-The checked-in [dependency inventory](docs/licenses/dependency-inventory.json)
+The checked-in [dependency inventory](https://github.com/NVIDIA/dante/blob/main/orchestration/docs/licenses/dependency-inventory.json)
 records the live and embedded Go requirements, resolved Go module graphs,
 Linux/amd64 default-tag package imports (including tests), and runtime npm
 lockfiles. Module graph selection alone does not mean a package is imported

@@ -158,6 +158,11 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+    working-directory: orchestration/.build/dsx
+
 jobs:
   nico:
     name: ${{ inputs.workflow }} on ${{ inputs.target_host }}
@@ -165,6 +170,7 @@ jobs:
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
 
     env:
+      DANTE_BIN: ${{ github.workspace }}/orchestration/.build/dsx/bin/dante
       # Consumed through DANTE's env aliases for ssh.user and ssh.password.
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
@@ -219,13 +225,14 @@ jobs:
       # still needs the path. The runner context is unavailable in job-level env,
       # which is why this is not simply an entry above.
       - name: Resolve the workspace directory
+        working-directory: .
         run: echo "DSX_WORKSPACE_DIR=${RUNNER_TEMP}/dante-dsx-nico-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >>"${GITHUB_ENV}"
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache-dependency-path: orchestration/engine/src/dante/go.sum
 
       # The workspace generator is standard-library only, but a self-hosted
       # runner is not guaranteed to have a usable python3 at all.
@@ -233,6 +240,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build DSX lifecycle distribution
+        working-directory: .
+        run: |
+          python3 -m pip install -r orchestration/build/requirements.txt
+          python3 orchestration/build/driver.py build dsx
 
       - name: Report what this run will do
         run: |
@@ -412,9 +428,9 @@ jobs:
           export PATH="${HOME}/.local/bin:${PATH}"
           if ! command -v helm >/dev/null || [[ "$(helm version --template '{{.Version}}')" != "v${HELM_VERSION}" ]]; then
             if ! command -v just >/dev/null; then
-              ./install_just.sh
+              "$GITHUB_WORKSPACE/orchestration/install_just.sh"
             fi
-            just --set HELM_VERSION "v${HELM_VERSION}" install-helm
+            just --justfile "$GITHUB_WORKSPACE/orchestration/Justfile" --set HELM_VERSION "v${HELM_VERSION}" install-helm
           fi
           if ! command -v kubectl >/dev/null; then
             arch="$(dpkg --print-architecture)"

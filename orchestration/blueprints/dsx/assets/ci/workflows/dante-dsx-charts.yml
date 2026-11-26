@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante DSX chart publication
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        description: "Inventory downloads packages; publish also uploads missing charts."
+        type: choice
+        default: charts-inventory
+        options: [charts-inventory, charts-publish]
+      source_ref:
+        description: "Dante publisher revision (independent of the workflow branch)."
+        type: string
+        default: 28fab190e66a9f0614bfe0c2443de660d5f1c465
+      runner:
+        description: "Ubuntu runner label; prerequisites are installed automatically."
+        type: string
+        default: linux-amd64-cpu4
+      chart_repository:
+        description: "OCI parent repository; charts retain their original names."
+        type: string
+        default: oci://nvcr.io/0494871591892252/devtech-core
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dante-dsx-chart-publication
+  cancel-in-progress: false
+
+jobs:
+  charts:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out publisher source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up assembly Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: workflow-tools/orchestration/engine/src/dante/go.mod
+          cache: false
+      - name: Resolve selected DSX publisher
+        run: |
+          python3 workflow-tools/orchestration/build/assemble.py dsx
+          python3 workflow-tools/orchestration/blueprints/dsx/assets/ci/dsx-publication/resolve-source-root.py publisher --github-env "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
+          cache-dependency-path: ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
+      - name: Install chart prerequisites
+        run: |
+          bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/install-prerequisites.sh charts
+          python3 -m pip install PyYAML==6.0.3
+      - name: Run chart workflow
+        env:
+          DSX_WORKFLOW: ${{ inputs.workflow }}
+          DSX_REPOSITORY: ${{ inputs.chart_repository }}
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          NGC_LAUNCHLAYER_API_KEY: ${{ secrets.NGC_LAUNCHLAYER_API_KEY }}
+          NGC_EXCHANGE_API_KEY: ${{ secrets.NGC_EXCHANGE_API_KEY }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: bash workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-publication.sh charts "$PUBLISHER_ROOT"
+      - name: Upload chart publication reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-charts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14

@@ -8,14 +8,14 @@ on:
     branches: [main, dev]
     paths:
       - ".github/workflows/dante-ec2-environment.yml"
-      - "iac/one_shots/aws/dsx-test-hosts/**"
-      - "src/skills/dsx/manage-ec2-test-environment/**"
+      - "orchestration/blueprints/dsx/assets/iac/one_shots/aws/dsx-test-hosts/**"
+      - "orchestration/blueprints/dsx/skills/manage-ec2-test-environment/**"
   push:
     branches: [main, dev]
     paths:
       - ".github/workflows/dante-ec2-environment.yml"
-      - "iac/one_shots/aws/dsx-test-hosts/**"
-      - "src/skills/dsx/manage-ec2-test-environment/**"
+      - "orchestration/blueprints/dsx/assets/iac/one_shots/aws/dsx-test-hosts/**"
+      - "orchestration/blueprints/dsx/skills/manage-ec2-test-environment/**"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: iac/one_shots/aws/dsx-test-hosts
+        working-directory: orchestration/blueprints/dsx/assets/iac/one_shots/aws/dsx-test-hosts
     steps:
       - uses: actions/checkout@v4
         with:

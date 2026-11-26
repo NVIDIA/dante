@@ -1,0 +1,9 @@
+# Root contexts are only for shared development-tool bootstrap images.
+# Runtime images use an explicitly assembled engine/blueprint context.
+*
+!Justfile
+!install_just.sh
+!build
+build/*
+!build/just
+!build/just/**

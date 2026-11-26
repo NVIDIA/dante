@@ -1,0 +1,11 @@
+theme:
+  name: readthedocs
+site_name: DANTE documentation catalog
+docs_dir: .
+exclude_docs: |
+  shared-mkdocs.yml
+  licenses/
+nav:
+  - Catalog: index.md
+  - Using the simulation lab: getting-started.md
+  - Project structure: migration/project-structure.md

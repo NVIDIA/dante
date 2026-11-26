@@ -1,0 +1,5 @@
+site_name: DANTE nemoclaw
+docs_dir: .
+use_directory_urls: true
+theme:
+  name: readthedocs

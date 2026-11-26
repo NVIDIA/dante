@@ -1,62 +1,43 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
 name: Dante Build Cache
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-# Finish the current upload before refreshing the same shared cache again.
 concurrency:
   group: dante-build-cache-main
   cancel-in-progress: false
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  image-cache:
-    name: Refresh Dante image cache (${{ matrix.arch }})
-    # Only caches created on main are shared with every PR targeting main.
+  cache:
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        blueprint: [dsx, nemoclaw, infrastructure, ovonsm]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Make room for the runtime image
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          df -h /
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: docker/setup-buildx-action@v3
-        with:
-          # Match the runtime-image check's Docker Hub cache preference.
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io"]
-      - name: Build and export reusable image layers
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile.dante
-          platforms: linux/${{ matrix.arch }}
-          push: false
-          load: false
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=dante-ci-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=dante-ci-${{ matrix.arch }},timeout=30m
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - run: python3 -m pip install -r orchestration/build/requirements.txt
+      - name: Refresh cache from the same selected assembly and resolved image inputs
+        env:
+          DANTE_CONTAINER_CACHE_WRITE: 'true'
+        run: python3 orchestration/build/driver.py container '${{ matrix.blueprint }}' --platform 'linux/${{ matrix.arch }}'

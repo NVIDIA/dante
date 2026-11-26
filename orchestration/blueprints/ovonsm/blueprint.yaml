@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "name": "ovonsm",
+  "mounts": [
+    {
+      "source": "docs/tasks",
+      "destination": "docs/pages/docs/Tasks"
+    },
+    {
+      "source": "docs/assets",
+      "destination": "docs/pages/docs/assets"
+    },
+    {
+      "source": "tests/compat",
+      "destination": "src/dante"
+    },
+    {
+      "source": "assets/scripts/download_from_nucleus.sh",
+      "destination": "src/dante/scripts/download_from_nucleus.sh"
+    },
+    {
+      "source": "tasks",
+      "destination": "src/dante/tasks"
+    },
+    {
+      "source": "assets/kit-apps",
+      "destination": "src/kit-apps"
+    },
+    {
+      "source": "container/Dockerfile",
+      "destination": "container/Dockerfile.ovonsm"
+    },
+    {
+      "source": "docs",
+      "destination": "docs/blueprints/ovonsm"
+    },
+    {
+      "source": "workflows/ci-workspaces",
+      "destination": "ci/workspaces"
+    },
+    {
+      "source": "examples/ci-workspaces",
+      "destination": "ci/workspaces"
+    },
+    {
+      "source": "assets/udprouter",
+      "destination": "src/udprouter"
+    },
+    {
+      "source": "lib/kitwebexerciser",
+      "destination": "src/dante/pkg/kitwebexerciser"
+    },
+    {
+      "source": "lib/qwen",
+      "destination": "src/dante/pkg/qwen"
+    },
+    {
+      "source": "lib/streamer",
+      "destination": "src/dante/pkg/streamer"
+    },
+    {
+      "source": "lib/webrtc_connectivity_test",
+      "destination": "src/dante/pkg/webrtc_connectivity_test"
+    },
+    {
+      "source": "lib/extensions/core/streamer.go",
+      "destination": "src/dante/core/blueprint_ovonsm_streamer.go"
+    },
+    {
+      "source": "ui/stream-client",
+      "destination": "src/web-client"
+    },
+    {
+      "source": "container/Dockerfile.webclient",
+      "destination": "Dockerfile_webclient"
+    },
+    {
+      "source": "docs/clients",
+      "destination": "docs/pages/docs/Clients"
+    },
+    {
+      "source": "docs/examples",
+      "destination": "docs/pages/docs/Dante by Example"
+    },
+    {
+      "source": "workflows/nvcf",
+      "destination": "docs/examples/nvcf"
+    },
+    {
+      "source": "lib/extensions/cmd/streamer.go",
+      "destination": "src/dante/cmd/blueprint_ovonsm_streamer.go"
+    },
+    {
+      "source": "tests/kit-network",
+      "destination": "tests"
+    }
+  ],
+  "dependencies": [],
+  "ui": [],
+  "blueprint_dependencies": [
+    {
+      "name": "infrastructure"
+    }
+  ],
+  "legacy_workflows": {
+    "deploy": [
+      "validate-artifact-repos",
+      "quota-check",
+      "deploy-k8s",
+      "validate-k8s",
+      "setup-infra",
+      "validate-application",
+      "test-streaming-network",
+      "get-kube-logs",
+      "validate-system"
+    ],
+    "destroy": [
+      "get-kube-config",
+      "remove-infra",
+      "destroy-k8s"
+    ]
+  },
+  "container": {
+    "file": "container/Dockerfile.ovonsm",
+    "images": {
+      "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
+      "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb"
+    }
+  },
+  "hooks": {
+    "core_start": [
+      "startKitStreamer"
+    ],
+    "core_finalize": [
+      "registerKitStreamerLink"
+    ],
+    "core_block": [
+      "kitStreamerEnabled"
+    ],
+    "commands": [
+      "runStreamer"
+    ]
+  },
+  "frontend_builds": [
+    {
+      "directory": "src/web-client/web",
+      "output": "dist",
+      "embed": "src/dante/pkg/streamer/build",
+      "artifact": "streamer"
+    }
+  ],
+  "go_require": {
+    "github.com/mxschmitt/playwright-go": "v0.6201.1",
+    "github.com/deckarep/golang-set/v2": "v2.8.0",
+    "github.com/go-stack/stack": "v1.8.1"
+  },
+  "go_sum": [
+    "github.com/deckarep/golang-set/v2 v2.8.0 h1:swm0rlPCmdWn9mESxKOjWk8hXSqoxOp+ZlfuyaAdFlQ=",
+    "github.com/deckarep/golang-set/v2 v2.8.0/go.mod h1:VAky9rY/yGXJOLEDv3OMci+7wtDpOF4IN+y82NBOac4=",
+    "github.com/go-stack/stack v1.8.1 h1:ntEHSVwIt7PNXNpgPmVfMrNhLtgjlmnZha2kOpuRiDw=",
+    "github.com/go-stack/stack v1.8.1/go.mod h1:dcoOX6HbPZSZptuspn9bctJ+N/CnF5gGygcUP3XYfe4=",
+    "github.com/mxschmitt/playwright-go v0.6201.1 h1:KBBDopE+IIdjAp2FIk6zhLcKCCSSx/T6rGjKZmfo/Bs=",
+    "github.com/mxschmitt/playwright-go v0.6201.1/go.mod h1:vLBP2yVO1gokUlb9ENA+YE3VQaVqf2A9BGxcb7aPjMI="
+  ]
+}

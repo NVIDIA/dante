@@ -1,146 +1,84 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
-# Execute one workflow of one Dante workspace under ci/workspaces.
-#
-# This is the acting counterpart to Dante Validate Workspaces. That workflow
-# proves every workspace still resolves, forcing dry-run and asserting nothing
-# about real infrastructure. This one runs a single workflow the operator picks
-# and lets it do whatever the workspace config says to do.
-#
-# The execution mode comes from the workspace YAML and is deliberately not
-# overridden here, so what you get depends on the workspace you pick:
-#
-#   dsx, nemoclaw_scheduled            pin global.exec_mode: dry-run, so a run
-#                                      here is still a rehearsal
-#   broker-proxy-validate, ec2-oneshot,
-#   isaac-sim-6-slim-kit               leave exec_mode unset, which takes the
-#                                      "standard" default and REALLY EXECUTES
-#
-# Be aware that every workspace committed under ci/workspaces is currently a CI
-# fixture rather than a deployable target: hosts are non-routable (.invalid) or
-# loopback, and SSH keys are REPLACE_WITH_SSH_PUBLIC_KEY placeholders. Keeping
-# those configs at dry-run with placeholder values is documented policy in
-# src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/SKILL.md, which
-# reserves real runs for host-local workspaces under $HOME. So the workflows that
-# do reach "standard" will attempt real work and then fail on those placeholders.
-# This workflow is the mechanism; a genuinely deployable workspace and the
-# secrets it needs are still to come.
-#
-# Dispatch only. There is no push or pull_request trigger on purpose: nothing
-# that can mutate external systems should fire from a code event, and the shared
-# runner fleet rejects pull_request jobs outright anyway.
-
 name: Dante Run
-
 on:
   workflow_dispatch:
     inputs:
-      workspace:
-        description: "Workspace under ci/workspaces to run."
+      blueprint:
+        description: Selected distribution
+        required: true
         type: choice
+        options: [dsx, nemoclaw, infrastructure, ovonsm]
+      workspace:
+        description: Workspace name under the selected distribution's ci/workspaces
         required: true
-        default: dsx
-        # A static list, so this needs one line added when a workspace is added.
-        # The tradeoff is deliberate: a dropdown is discoverable in the Actions
-        # UI, where a free-text field invites typos that only surface as a failed
-        # job. ci/run-workspace.sh validates the name regardless and prints the
-        # valid options, so a stale list here fails with a clear message.
-        options:
-          - broker-proxy-validate
-          - dsx
-          - ec2-oneshot
-          - isaac-sim-6-slim-kit
-          - nemoclaw_scheduled
+        type: string
       workflow:
-        description: "Workflow declared in the config, e.g. deploy-nico-microk8s."
+        description: Workflow name
         type: string
-        required: true
+        default: deploy
       config:
-        description: "Config filename inside the workspace."
+        description: Configuration filename
         type: string
-        required: false
         default: dante.yaml
-      runner:
-        description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
-        type: string
-        required: false
-        default: linux-amd64-cpu4
       destroy_on_failure:
-        description: "Run the matching destroy workflow if this run fails or is cancelled."
+        description: Tear down using the same workspace on failure
         type: boolean
-        required: false
         default: true
-      timeout_minutes:
-        description: "Job timeout. Real deploys can take a long time."
+      runner:
+        description: Runner label with required target access
         type: string
-        required: false
-        default: "120"
-
+        default: linux-amd64-cpu4
 permissions:
   contents: read
-
-# Serialised per workspace because a real run touches shared external state.
-# cancel-in-progress stays false on purpose: interrupting a deploy midway is
-# worse than waiting for it, and a cancelled run is exactly what leaks
-# infrastructure.
 concurrency:
-  group: dante-run-${{ inputs.workspace }}
+  group: dante-run-${{ inputs.blueprint }}-${{ inputs.workspace }}
   cancel-in-progress: false
-
 jobs:
   run:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    timeout-minutes: 180
     env:
-      # No repository secrets are configured yet, so these resolve to empty
-      # strings. That is preferable to omitting them: a workspace needing one
-      # fails loudly rather than degrading silently, because credentials.sh
-      # asserts NGC_API_KEY in standard mode. Populate them in repository
-      # settings when a deployable workspace lands.
+      DANTE_BIN: ${{ github.workspace }}/orchestration/.build/${{ inputs.blueprint }}/bin/dante
       NGC_API_KEY: ${{ secrets.NGC_API_KEY }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      WORKSPACE_NAME: ${{ inputs.workspace }}
+      WORKFLOW_NAME: ${{ inputs.workflow }}
+      CONFIG_NAME: ${{ inputs.config }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: orchestration/.build/${{ inputs.blueprint }}
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
-
-      - name: Run ${{ inputs.workspace }}/${{ inputs.workflow }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: orchestration/engine/src/dante/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble the selected distribution
+        working-directory: .
         run: |
-          ./ci/run-workspace.sh "${{ inputs.workspace }}" \
-            --config "${{ inputs.config }}" \
-            --workflow "${{ inputs.workflow }}"
-
-      # A step rather than a separate job, and that is load-bearing. Destroying
-      # cloud resources needs the OpenTofu state that the deploy just wrote into
-      # the workspace, and these runners are ephemeral: a dependent job would
-      # start on a fresh machine with no terraform.tfstate and tear down nothing.
-      #
-      # cancelled() is included because a cancelled deploy is the case most
-      # likely to leak infrastructure. GitHub still runs steps guarded this way
-      # after a cancellation, though a hard runner failure defeats any in-job
-      # cleanup, so treat this as best-effort rather than a guarantee.
+          python3 -m pip install -r orchestration/build/requirements.txt
+          python3 orchestration/build/driver.py build '${{ inputs.blueprint }}'
+      - name: Execute selected workspace
+        run: bash ci/run-workspace.sh "$WORKSPACE_NAME" --config "$CONFIG_NAME" --workflow "$WORKFLOW_NAME"
       - name: Tear down after failure
         if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure }}
-        run: |
-          ./ci/run-workspace.sh "${{ inputs.workspace }}" \
-            --config "${{ inputs.config }}" \
-            --workflow "${{ inputs.workflow }}" \
-            --teardown
-
-      - name: Upload run reports
-        if: always()
-        uses: actions/upload-artifact@v4
+        run: bash ci/run-workspace.sh "$WORKSPACE_NAME" --config "$CONFIG_NAME" --workflow "$WORKFLOW_NAME" --teardown
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
         with:
-          name: dante-run-${{ inputs.workspace }}-${{ github.run_id }}
-          path: ci/workspaces/${{ inputs.workspace }}/reports
+          name: dante-run-${{ inputs.blueprint }}-${{ github.run_id }}
+          path: orchestration/.build/${{ inputs.blueprint }}/ci/workspaces/${{ inputs.workspace }}/reports
           if-no-files-found: ignore
-          retention-days: 14
