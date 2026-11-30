@@ -70,7 +70,12 @@ argument, runs these stages:
 14. `acceptance`
 
 Some stages write a marker keyed by the asset digest. These stages skip their
-work on a later run with the same digest. `acceptance` writes the `bringup-complete`
+work on a later run with the same digest. `markers/vm-source` records the vmctl
+and vmctl-library commits (no record means the pins). Before a stage other than
+`health` and `destroy`, a run with other commits removes these markers, of
+every digest, and `bringup-complete`. It stops instead while guests of the simulator
+run. This includes a DANTE update that changes a pin after a run recorded the
+previous pins. `acceptance` writes the `bringup-complete`
 marker.
 
 Two stages are not part of `all`:
@@ -111,6 +116,7 @@ paths to the input files.
 | `DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL`, `DSX_SITE_GOPROXY` | Source mirrors |
 | `DSX_SITE_CLOUD_IMAGE_URL`, `DSX_SITE_CLOUD_IMAGE_SHA256` | Ubuntu 22.04 arm64 cloud image for the guest images |
 | `DSX_SITE_VMCTL_REPOSITORY`, `DSX_SITE_VMCTL_LIBRARY_REPOSITORY` | vmctl source repositories |
+| `DSX_SITE_VMCTL_REVISION`, `DSX_SITE_VMCTL_LIBRARY_REVISION`, `DSX_SITE_INFRASIM_COMMIT` | `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit`; set only when the setting is not empty |
 
 The tasks add these variables for single scripts:
 
