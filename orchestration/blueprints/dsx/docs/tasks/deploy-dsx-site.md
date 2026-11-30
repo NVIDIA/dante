@@ -47,6 +47,37 @@ not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
 
+To build from other source commits, set `vmctl_revision`,
+`vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
+40-character lowercase commit SHA. The task rejects other values before any
+task of the workflow runs. When the clone of vmctl or vmctl-library does not
+have the commit, for example a pull request head, the task fetches the commit
+by its SHA. The repository must allow this, as GitHub does.
+
+A pin keeps its catalog tag. A set commit that differs from the pin appears
+in full in the catalog tags of these artifacts:
+
+- The VM source. Its tag names the vmctl and the vmctl-library commit.
+- The mlx5 option ROM and the RShim loader.
+- The InfraSim image. The image name also contains the full commit. The load
+  does not compare this image with the archive digest and image ID of the lock.
+
+The native QEMU tag is the build ID that the selected vmctl reports. The
+reference digests in the dsx-site locks apply to the builds of the pins. The
+deploy does not compare a build from another commit with them.
+
+When the vmctl or vmctl-library commit differs from the previous run on the
+host, the stages that build from the VM source run again. If guests of the
+simulator run on the host, the deploy stops before its first stage. Run
+`destroy-dsx-site` first. This also applies without the settings: the first
+run records the commits in `markers/vm-source`. After a DANTE update that
+changes a vmctl or vmctl-library pin, a deploy on a host with running guests
+stops and asks for `destroy-dsx-site`. Earlier DANTE versions continued in
+this case. The `source` stage applies the dsx-site patches to the
+VM source. It applies the backport of vmctl #330 only to a vmctl commit that
+does not have #330. The stage stops when a patch does not apply or when the
+source lacks a vmctl feature that the site uses.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -62,7 +93,7 @@ credentials.
 | `registry_tls_verify` | boolean | `true` | No | Verify the TLS certificate of the registry. Set `false` for a local plain-HTTP registry |
 | `artifact_publish` | boolean | `false` | No | Push the artifacts that this run builds to `registry` |
 | `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
-| `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses the commit in the dsx-site InfraSim lock |
+| `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses `infrasim_commit`, or the commit in the dsx-site InfraSim lock |
 | `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the InfraSim repository and its private Cargo dependencies. Necessary only if the registry does not have the InfraSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
 | `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host) |
 | `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
@@ -74,6 +105,9 @@ credentials.
 | `cloud_image_sha256` | string | `e720ae083f93baae47ac9b76a096243fe1027f60998cf1127a47a74c880f64ed` | No | SHA-256 of `cloud_image_url` |
 | `vmctl_repository` | string | `https://github.com/NVIDIA/vmctl.git` | No | vmctl source repository |
 | `vmctl_library_repository` | string | `https://github.com/NVIDIA/vmctl-library.git` | No | vmctl-library source repository |
+| `vmctl_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_repository` for the VM source. Empty uses the dsx-site pin |
+| `vmctl_library_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_library_repository` for the device models. Empty uses the dsx-site pin |
+| `infrasim_commit` | string | `""` | No | Full 40-character lowercase commit SHA of `stratum_repository` for the InfraSim image. Empty uses the commit in the dsx-site InfraSim lock |
 | `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
