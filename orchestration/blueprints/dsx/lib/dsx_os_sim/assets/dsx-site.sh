@@ -412,8 +412,11 @@ EOF
 }
 
 stage_credentials() {
-  local password
+  local password previous_umask
   install -d -m 0700 -o "$OPERATOR" -g "$OPERATOR" "$RUNTIME_SECRETS"
+  # Only the credential files need the owner-only umask. Later stages (the InfraSim build) must make files the
+  # operator can read.
+  previous_umask=$(umask)
   umask 077
   # The Redfish password: supplied as an input, or generated for this simulator.
   if [[ -s "$INPUTS_DIR/redfish-password" ]]; then
@@ -430,6 +433,7 @@ stage_credentials() {
   chown "$OPERATOR:$OPERATOR" "$REDFISH_PASSWORD" "$REDFISH_CURL_CONFIG"
   chmod 0600 "$REDFISH_PASSWORD" "$REDFISH_CURL_CONFIG"
   unset password
+  umask "$previous_umask"
 }
 
 cleanup_runtime_credentials() {
@@ -635,7 +639,7 @@ stage_native_devices() {
     chown -R root:root "$VM_GO_ROOT/.dsx-site-$GO_VERSION"
     mv -- "$VM_GO_ROOT/.dsx-site-$GO_VERSION" "$VM_GO_ROOT/$GO_VERSION"
   fi
-  # Bring-up runs under umask 077; the operator builds devices with this Go.
+  # The caller's umask can be restrictive; the operator builds devices with this Go.
   chmod -R u=rwX,go=rX -- "$VM_GO_ROOT/$GO_VERSION"
   # The mlx5 device embeds the host function's iPXE UEFI driver at build time.
   fetch_native_input mlx5OptionRom "$ROOT/15b3a2dc.efirom"
@@ -880,7 +884,10 @@ build_stratumsim() {
     log "InfraSim build: no stratum_git_token; the clone works only if the repository is public"
   fi
   log "InfraSim build: cloning $repository at $commit"
+  # The tree that root writes here must be readable by the build user and in the builder image, whatever umask the
+  # caller has. The subshells keep umask 022 out of the rest of the script.
   (
+    umask 022
     cd "$source"
     git init -q . && git remote add origin "$repository"
     if [[ -s $work/credentials/token ]]; then
@@ -899,8 +906,11 @@ build_stratumsim() {
     log "InfraSim build: building $builder"
     # The builder seeds its Bazel repository cache from a checkout archive, made as the Dockerfile's header and
     # Stratum's own publisher make it.
-    mkdir -p "$source/rust-builder-publish"
-    tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
+    (
+      umask 022
+      mkdir -p "$source/rust-builder-publish"
+      tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
+    )
     # Podman 3.4 on Ubuntu 22.04 has a seccomp profile older than fchmodat2 (Linux 6.6), so the builder's newer tar and
     # glibc get EPERM from chmod. The build and the Bazel run use no seccomp filter for this reason.
     podman build --quiet --security-opt seccomp=unconfined --platform linux/arm64 \
