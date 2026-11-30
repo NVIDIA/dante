@@ -23,6 +23,10 @@ same assets skips the work of these stages. The `acceptance` stage runs the
 site checks and the new hardware contracts, and then marks the bring-up as
 complete.
 
+The hardware contracts reset every DPU BMC to its factory defaults. Do not run
+the `acceptance` stage again after NICo ingests the site: the reset removes the
+credentials that NICo set on the DHS and DH DPU BMCs.
+
 The default stage list `all` runs these stages in order:
 
 1. `baremetal_host`
