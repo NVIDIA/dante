@@ -7,14 +7,13 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`validate-dsx-site` runs the dsx-site acceptance checks on the SSH target host.
+`validate-dsx-site` runs the dsx-site health checks on the SSH target host.
 The task stages the assets and runs `dsx-site.sh health`. With
 `host_container.enabled: true`, the checks run in the host container.
 
 The `health` stage runs these checks:
 
 - The site health check (`dsx-site-health-check.sh`).
-- The new hardware contracts (`check-dsx-new-hardware-contracts.sh`).
 - The host SSH authentication (`check-dsx-host-ssh-auth.sh`).
 - The data hall rack, when the `rack` stage ran on the host: the
   `dsx-site-rack` service is running and the rack inventory is complete.
@@ -25,6 +24,11 @@ The `health` stage runs these checks:
 The log names each of the two rack stages that did not run on the host. The
 task does not validate a stage that did not run.
 
+The checks only read the guests and the BMCs. The task does not run the new
+hardware contracts (`check-dsx-new-hardware-contracts.sh`): they reset each
+DPU BMC to its factory defaults, so only the `acceptance` stage of
+`deploy-dsx-site` runs them.
+
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
 host. A scheduler can run the task again at any time.
 
@@ -32,7 +36,7 @@ host. A scheduler can run the task again at any time.
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `skip` | boolean | `false` | No | Skip the dsx-site acceptance checks |
+| `skip` | boolean | `false` | No | Skip the dsx-site health checks |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
 | `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
