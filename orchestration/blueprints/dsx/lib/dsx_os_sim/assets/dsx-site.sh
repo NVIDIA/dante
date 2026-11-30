@@ -1163,12 +1163,12 @@ stage_native_el2() {
 }
 
 # Not part of "all": the health checks a scheduler can repeat, and teardown.
-# Health covers every component that was deployed on this host: the VM topology, the hardware contracts, and the
-# rack and DS9 services when their stages ran. A stage that did not run here is reported, not passed silently.
+# Health covers every component that was deployed on this host: the VM topology, the BMCs, and the rack and DS9
+# services when their stages ran. A stage that did not run here is reported, not passed silently. Health only reads:
+# the hardware contracts reset every DPU BMC to its factory defaults, so only the acceptance stage runs them.
 stage_health() {
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
-  as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
   if [[ -f "$MARKERS/rack-deployed" ]]; then
     check_rack

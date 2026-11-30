@@ -7,7 +7,7 @@ import site "github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 
 type Config struct {
 	site.Site `yaml:",inline"`
-	Skip      *bool `yaml:"skip" default:"false" helptext:"Skip the dsx-site acceptance checks"`
+	Skip      *bool `yaml:"skip" default:"false" helptext:"Skip the dsx-site health checks"`
 }
 
 type Result struct {

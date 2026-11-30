@@ -19,8 +19,9 @@ The task does these steps:
 3. Run `dsx-site.sh` as root with the selected `stages`.
 
 Some stages write a marker keyed by the asset SHA-256. A later run with the
-same assets skips the work of these stages. The `acceptance` stage marks the
-bring-up as complete.
+same assets skips the work of these stages. The `acceptance` stage runs the
+site checks and the new hardware contracts, and then marks the bring-up as
+complete.
 
 The default stage list `all` runs these stages in order:
 
