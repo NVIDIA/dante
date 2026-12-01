@@ -129,9 +129,9 @@ The tasks add these variables for single scripts:
 ## Host container mode
 
 `dsx-site.sh` runs on the host itself on Ubuntu 22.04 (jammy) and 24.04
-(noble). The host's `VERSION_CODENAME` selects the package locks in `site/`
-and the dated Ubuntu snapshot. Set `host_container.enabled: true` when the host
-runs another release.
+(noble). The host's `ID` and `VERSION_CODENAME` select the package locks in
+`site/` and the dated Ubuntu snapshot. Set `host_container.enabled: true` when the host
+runs another Ubuntu release that is 22.04 or later, for example 25.04.
 
 `EnsureHostContainer` runs `host-container.sh start` on the host. The script
 loads the kernel modules, builds `host_container.image` from the embedded

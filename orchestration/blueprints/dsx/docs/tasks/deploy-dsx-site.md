@@ -12,8 +12,8 @@ simulator has a VM topology, BMCs, DPF DPUs and InfraSim racks. The host
 must be arm64. Run `validate-dsx-site-host` first.
 
 Without the host container, the host must run Ubuntu 22.04 (jammy) or 24.04
-(noble). The `host_prerequisites` stage reads `VERSION_CODENAME` from
-`/etc/os-release` and installs the package lock for that release from a dated
+(noble). The `host_prerequisites` stage reads `ID` and `VERSION_CODENAME`
+from `/etc/os-release` and installs the package lock for that release from a dated
 `ubuntu_snapshot_url` snapshot:
 
 | Release | Snapshot | Package locks |
@@ -23,7 +23,8 @@ Without the host container, the host must run Ubuntu 22.04 (jammy) or 24.04
 
 The two releases have locks for the same packages. On noble, `libcurl4` is
 `libcurl4t64`, and the lock adds `apparmor` for the AppArmor 4.0 policy ABI.
-The stage fails on other releases before it changes the apt sources.
+The stage fails on other releases, and on other distributions with an Ubuntu
+codename, before it changes the apt sources.
 
 The task does these steps:
 
