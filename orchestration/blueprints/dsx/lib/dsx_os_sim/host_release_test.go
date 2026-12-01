@@ -57,9 +57,9 @@ func TestOuterReleaseSelectsSnapshotAndLocks(t *testing.T) {
 	}
 }
 
-func readLock(t *testing.T, name string) map[string]string {
+func readLock(t *testing.T, file string) map[string]string {
 	t.Helper()
-	content, err := assets.ReadFile("assets/site/" + name)
+	content, err := assets.ReadFile("assets/site/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,12 +68,39 @@ func readLock(t *testing.T, name string) map[string]string {
 	lock := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSuffix(string(content), "\n"), "\n") {
 		if !entry.MatchString(line) {
-			t.Fatalf("%s: invalid entry %q", name, line)
+			t.Fatalf("%s: invalid entry %q", file, line)
 		}
 		name, version, _ := strings.Cut(line, "=")
+		if _, ok := lock[name]; ok {
+			t.Fatalf("%s: %s is pinned twice", file, name)
+		}
 		lock[name] = version
 	}
 	return lock
+}
+
+// Packages built from one source must be pinned at one version, or apt cannot install the lock.
+func TestOuterLocksPinOneVersionPerSource(t *testing.T) {
+	sources := [][]string{
+		{"openssh-client", "openssh-server", "openssh-sftp-server"},
+		{"qemu-system-arm", "qemu-system-x86", "qemu-user-binfmt", "qemu-utils"},
+		{"ovmf", "qemu-efi-aarch64"},
+		{"ipxe", "ipxe-qemu"},
+		{"swtpm", "swtpm-tools"},
+	}
+	for _, release := range []struct{ file, curl string }{{"ubuntu-outer.packages", "libcurl4"},
+		{"ubuntu-outer-noble.packages", "libcurl4t64"}} {
+		lock := readLock(t, release.file)
+		for _, names := range append(sources, []string{"curl", release.curl}) {
+			for _, name := range names {
+				if lock[name] == "" {
+					t.Errorf("%s lacks %s", release.file, name)
+				} else if lock[name] != lock[names[0]] {
+					t.Errorf("%s pins %s=%s but %s=%s", release.file, name, lock[name], names[0], lock[names[0]])
+				}
+			}
+		}
+	}
 }
 
 // The noble locks pin the jammy locks' packages under their noble names, plus apparmor (the AppArmor 4.0 policy ABI).
