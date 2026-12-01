@@ -47,11 +47,16 @@ if ! printf '%s  %s\n' "$stock_bfb_sha256" "$stock_bfb" | sha256sum --check --st
     fail "stock BFB SHA-256 mismatch"
   mv -f -- "$stock_bfb.pending" "$stock_bfb"
 fi
-# The installed DPU OS authorizes the guests' vmctl SSH key, so vm shell and the proxy reach each DPU.
+# Each vmctl stack has its own guest SSH key (vmctl #329). The installed DPU OS authorizes the key of every stack with
+# a DPF DPU, so vm shell and the proxy reach each DPU with its own stack's key.
 stack_keys="$root/state/dpu-stack-keys.pub"
-[[ -s $root/state/ssh/identity ]] || fail "vmctl's guest SSH key is missing"
-ssh-keygen -y -f "$root/state/ssh/identity" | awk '{ print $1, $2 }' >"$stack_keys"
-[[ -s $stack_keys ]] || fail "could not read vmctl's guest SSH public key"
+dpus=()
+for entry in "${bmcs[@]}"; do
+  dpus+=("${entry%%-bmc *}")
+done
+bash "$assets/dpu-stack-keys.sh" "$vm" "${dpus[@]}" >"$stack_keys.pending" || fail "could not read the DPU stacks' SSH keys"
+mv -f -- "$stack_keys.pending" "$stack_keys"
+[[ -s $stack_keys ]] || fail "could not read the DPU stacks' SSH public keys"
 python3 "$assets/dpf-bfcfg/make-bfcfg-suffix.py" "$root/source/dante-nico-vm/nico-local/dsx-site.yaml" \
   "$stack_keys" "$suffix"
 

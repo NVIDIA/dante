@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -106,5 +108,35 @@ func TestPowerFollowerRetriesAFailedStart(t *testing.T) {
 	}
 	if vm.state["dh-dpu"] != "running" {
 		t.Fatal("DPU not running after the retry")
+	}
+}
+
+// The vm CLI lists stopped machines only with --all. Without them the follower never sees its host stop.
+func TestVMCLIListsStoppedMachines(t *testing.T) {
+	vm := filepath.Join(t.TempDir(), "vm")
+	script := `#!/bin/sh
+[ "$1" = ps ] || exit 2
+all=false json=false previous=
+for argument; do
+  case $argument in --all | -a) all=true ;; json) [ "$previous" = --format ] && json=true ;; esac
+  previous=$argument
+done
+# vm ps prints a table unless asked for JSON.
+[ "$json" = true ] || { echo "NAME STATE"; exit 0; }
+if [ "$all" = true ]; then
+  echo '{"machines": [{"name": "dh-host", "state": "stopped"}, {"name": "dh-dpu", "state": "running"}]}'
+else
+  echo '{"machines": [{"name": "dh-dpu", "state": "running"}]}'
+fi
+`
+	if err := os.WriteFile(vm, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	states, err := vmCLI(vm).states(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"dh-host": "stopped", "dh-dpu": "running"}; !reflect.DeepEqual(states, want) {
+		t.Fatalf("states %v, want %v", states, want)
 	}
 }

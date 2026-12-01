@@ -151,6 +151,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "1"}
       BMC_CHASSIS_SERIAL: {value: DSX-CSC-0001}
@@ -271,6 +274,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "2"}
       BMC_CHASSIS_SERIAL: {value: DSX-DHS-0001}
@@ -326,7 +332,7 @@ vms:
     image: nico-local/blank-host
     arch: aarch64
     # DPF + VMaaS: the VMaaS tenant worker (nested KVM at EL2) behind its DPF DPU. Its NIC is a native device (the
-    # DPU's host PF), so vmctl starts it on its native QEMU 10.2.4, not through the EL2 wrapper's QEMU 11.0.0: VHE EL2
+    # DPU's host PF), so vmctl starts it on its native QEMU 11.1.0, not through the EL2 wrapper's QEMU 11.0.0: VHE EL2
     # needs QEMU >= 10.1 (checked at bring-up) and edk2 2025.11 (stage_baremetal_el2). SVE stays off for EL2.
     firmware: /opt/dsx-vmaas-edk2/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     machine_type: "virt,virtualization=on,gic-version=3"
@@ -400,6 +406,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "3"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0001}
@@ -517,6 +526,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "4"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0002}
@@ -633,6 +645,9 @@ vms:
       BMC_REDFISH_AUTH: {value: "true"}
       BMC_TLS_CERTIFICATE: {value: self-signed}
       BMC_TLS_SERVER_NAME: {value: library-bmc}
+      # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
+      # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
+      VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "5"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0003}
@@ -692,8 +707,6 @@ vms:
     cpus: 2
     memory_mib: 2048
     smbios: {manufacturer: DSX, product: Fabric Router, serial: DSX-FABRIC-0001}
-    # Nine NICs: vm defaults to eight managed NIC slots.
-    max_nic_slots: 16
     nics:
       - {network: site-fabric, mac: "52:54:00:20:00:01"}
       - {network: site-admin, mac: "52:54:00:20:00:02"}

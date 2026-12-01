@@ -5,7 +5,7 @@
 # Build vm-source.tar.gz, the VM source of the dsx-site catalog (dsx-site.sh build_vm_source): vmctl at the vmctl
 # commit, with the emulated devices the site runs (mlx5, power_reset_controller, rshim) taken from vmctl-library at
 # the vmctl-library commit, where the device models now live. dsx-site.sh owns both pins and passes them here.
-# Nothing is patched here; bring-up applies the DSX site patches.
+# Nothing is patched; only the devices' go.mod replace directives point at this tree.
 #
 #   build-vm-source.sh <vmctl clone> <vmctl commit> <vmctl-library clone> <vmctl-library commit> <output.tar.gz>
 #
