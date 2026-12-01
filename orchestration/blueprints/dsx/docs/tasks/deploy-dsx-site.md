@@ -11,6 +11,20 @@ SPDX-License-Identifier: Apache-2.0
 simulator has a VM topology, BMCs, DPF DPUs and InfraSim racks. The host
 must be arm64. Run `validate-dsx-site-host` first.
 
+Without the host container, the host must run Ubuntu 22.04 (jammy) or 24.04
+(noble). The `host_prerequisites` stage reads `VERSION_CODENAME` from
+`/etc/os-release` and installs the package lock for that release from a dated
+`ubuntu_snapshot_url` snapshot:
+
+| Release | Snapshot | Package locks |
+| --- | --- | --- |
+| jammy | `20261022T000000Z` | `ubuntu-outer.packages`, `ubuntu-outer-baremetal.packages` |
+| noble | `20261101T000000Z` | `ubuntu-outer-noble.packages`, `ubuntu-outer-baremetal-noble.packages` |
+
+The two releases have locks for the same packages. On noble, `libcurl4` is
+`libcurl4t64`, and the lock adds `apparmor` for the AppArmor 4.0 policy ABI.
+The stage fails on other releases before it changes the apt sources.
+
 The task does these steps:
 
 1. Stage the embedded dsx-site assets and the inputs under `work_dir`.
