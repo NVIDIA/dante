@@ -13,6 +13,7 @@ readonly MIN_CPUS=${DSX_SITE_MIN_CPUS:-72}
 readonly MIN_MEMORY_GIB=${DSX_SITE_MIN_MEMORY_GIB:-350}
 readonly MIN_DISK_GIB=${DSX_SITE_MIN_DISK_GIB:-1000}
 # true: dsx-site runs in a 22.04 host container (host-container.sh); this host only needs Docker and the kernel.
+# false: dsx-site runs on this host, which must be Ubuntu 22.04 or 24.04.
 readonly CONTAINER=${DSX_SITE_CONTAINER:-false}
 failed=0
 
@@ -34,7 +35,9 @@ if [[ $CONTAINER == true ]]; then
     bad docker "Docker is required on the host"
   fi
 else
-  [[ ${VERSION_ID:-} == 22.04 && ${ID:-} == ubuntu ]] && pass os "$PRETTY_NAME" || bad os "need Ubuntu 22.04, found ${PRETTY_NAME:-unknown} (or enable host_container)"
+  # dsx-site.sh has a package lock for each of these releases.
+  [[ ${ID:-} == ubuntu && ${VERSION_CODENAME:-} =~ ^(jammy|noble)$ ]] && pass os "$PRETTY_NAME" ||
+    bad os "need Ubuntu 22.04 or 24.04, found ${PRETTY_NAME:-unknown} (or enable host_container)"
 fi
 arch=$(dpkg --print-architecture)
 [[ $arch == arm64 ]] && pass architecture "$arch" || bad architecture "need arm64, found $arch"

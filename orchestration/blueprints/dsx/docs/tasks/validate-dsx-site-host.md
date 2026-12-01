@@ -14,8 +14,8 @@ the host itself, never in the host container. Each check prints one `PASS`,
 
 The script checks these items:
 
-- `os`: Ubuntu 22.04. With `host_container.enabled: true`, Ubuntu 22.04 or
-  later and a running Docker.
+- `os`: Ubuntu 22.04 (jammy) or 24.04 (noble). With
+  `host_container.enabled: true`, Ubuntu 22.04 or later and a running Docker.
 - `architecture`: arm64.
 - `cpus`, `memory`, `disk`: `min_cpus`, `min_memory_gib` and `min_disk_gib`.
   The disk check uses the free space under `work_dir`.
