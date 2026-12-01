@@ -44,7 +44,7 @@ type Site struct {
 }
 
 // HostContainer runs dsx-site's Ubuntu 22.04 userland in a privileged systemd container on the SSH target host.
-// Use it when the host runs an Ubuntu release other than 22.04 or 24.04, which dsx-site.sh runs on directly.
+// Use it on another Ubuntu release from 22.04 on; dsx-site.sh runs directly on 22.04 and 24.04.
 // work_dir is bind-mounted into the container at the same path, so staged assets and state live on the host disk.
 type HostContainer struct {
 	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"Run every dsx-site stage inside the host container"`

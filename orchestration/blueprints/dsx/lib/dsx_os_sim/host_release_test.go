@@ -16,8 +16,8 @@ import (
 	"testing"
 )
 
-// The host's Ubuntu codename selects the snapshot, the apt suites and the two package locks; other releases fail
-// before apt changes anything.
+// The host's Ubuntu codename selects the snapshot, the apt suites and the two package locks; other releases and
+// non-Ubuntu systems with an Ubuntu codename fail before apt changes anything.
 func TestOuterReleaseSelectsSnapshotAndLocks(t *testing.T) {
 	h, library := revisionHarness(t)
 	assetsDir := filepath.Join(h.root, "assets/site")
@@ -27,7 +27,7 @@ func TestOuterReleaseSelectsSnapshotAndLocks(t *testing.T) {
 		{"jammy", "20261022T000000Z", "ubuntu-outer.packages", "ubuntu-outer-baremetal.packages"},
 		{"noble", "20261201T000000Z", "ubuntu-outer-noble.packages", "ubuntu-outer-baremetal-noble.packages"},
 	} {
-		snippet := `select_outer_release "$1"; printf '%s\n' "$OUTER_SNAPSHOT" "$OUTER_PACKAGE_LOCK" "$OUTER_BAREMETAL_LOCK"; ` +
+		snippet := `select_outer_release ubuntu "$1"; printf '%s\n' "$OUTER_SNAPSHOT" "$OUTER_PACKAGE_LOCK" "$OUTER_BAREMETAL_LOCK"; ` +
 			`outer_apt_sources "$1"`
 		out, err := runFunctions(t, h, library, "set -- "+test.codename+"\n"+snippet)
 		if err != nil {
@@ -48,11 +48,12 @@ func TestOuterReleaseSelectsSnapshotAndLocks(t *testing.T) {
 			}
 		}
 	}
-	for _, codename := range []string{"focal", "plucky", "bookworm", ""} {
-		out, err := runFunctions(t, h, library, `select_outer_release "`+codename+`"; echo selected`)
+	for _, release := range [][2]string{{"ubuntu", "focal"}, {"ubuntu", "plucky"}, {"ubuntu", ""}, {"debian", "bookworm"},
+		{"pop", "noble"}, {"linuxmint", "jammy"}, {"", "noble"}} {
+		out, err := runFunctions(t, h, library, `select_outer_release "`+release[0]+`" "`+release[1]+`"; echo selected`)
 		if err == nil || strings.Contains(out, "selected") ||
 			!strings.Contains(out, "dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)") {
-			t.Errorf("%q: select_outer_release accepted the release: %v\n%s", codename, err, out)
+			t.Errorf("%q: select_outer_release accepted the release: %v\n%s", release, err, out)
 		}
 	}
 }

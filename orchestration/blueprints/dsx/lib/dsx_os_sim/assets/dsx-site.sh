@@ -385,12 +385,14 @@ outer_packages_installed() {
   done
 }
 
-# Selects the outer host's snapshot and package locks for an Ubuntu release codename: OUTER_SNAPSHOT,
-# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. Both locks name the same packages; on noble, libcurl4 is libcurl4t64,
-# and apparmor provides the AppArmor 4.0 policy ABI that vm host setup requires while unprivileged user namespaces
-# are restricted.
+# Selects the outer host's snapshot and package locks from its os-release ID and VERSION_CODENAME: OUTER_SNAPSHOT,
+# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. Only Ubuntu qualifies: a derivative can share Ubuntu's codename, but
+# not its apt sources. Both locks name the same packages; on noble, libcurl4 is libcurl4t64, and apparmor provides the
+# AppArmor 4.0 policy ABI that vm host setup requires while unprivileged user namespaces are restricted.
 select_outer_release() {
-  case $1 in
+  local id=$1 codename=$2
+  [[ $id == ubuntu ]] || codename=
+  case $codename in
     jammy)
       OUTER_SNAPSHOT=$UBUNTU_JAMMY_SNAPSHOT
       OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer.packages"
@@ -399,7 +401,7 @@ select_outer_release() {
       OUTER_SNAPSHOT=$UBUNTU_NOBLE_SNAPSHOT
       OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer-noble.packages"
       OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal-noble.packages" ;;
-    *) fail "the outer host runs Ubuntu '${1:-unknown}'; dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)" ;;
+    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)" ;;
   esac
 }
 
@@ -417,13 +419,15 @@ EOF
 }
 
 stage_host_prerequisites() {
-  local actual_arch codename package
+  local actual_arch codename id package
   local -a packages=()
   actual_arch=$(dpkg --print-architecture)
   [[ $actual_arch == "$OUTER_ARCH" ]] || fail "expected $OUTER_ARCH outer host, found $actual_arch"
   # shellcheck disable=SC1091 # the host's release file
+  id=$(. /etc/os-release && printf '%s' "${ID:-}")
+  # shellcheck disable=SC1091
   codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
-  select_outer_release "$codename"
+  select_outer_release "$id" "$codename"
   export DEBIAN_FRONTEND=noninteractive
   outer_apt_sources "$codename" >/etc/apt/sources.list.d/ubuntu.sources
   rm -f /etc/apt/sources.list
