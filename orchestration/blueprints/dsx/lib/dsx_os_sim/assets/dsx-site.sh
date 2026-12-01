@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # dsx-site: a simulated DSX site (Common Services, Data Hall Services and two data hall units with DPF-managed
-# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 host.
+# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 or 24.04 host.
 # DANTE's deploy-dsx-site task stages this directory on the host and runs it as root, one stage at a time:
 #   dsx-site.sh STAGE [STAGE...]      dsx-site.sh all
 # Inputs come from the environment (DSX_SITE_*); nothing here assumes how the host was provisioned.
@@ -11,9 +11,13 @@ set -Eeuo pipefail
 
 readonly TYPE_NAME=dsx-site
 readonly OUTER_ARCH=arm64
-# The outer host's 22.04 packages come from one Ubuntu snapshot, not the live archive: a security push can no longer
-# move an unpinned dependency out from under the exact pins in ubuntu-outer.packages.
+# The outer host's packages come from one Ubuntu snapshot per release, not the live archive: a security push can no
+# longer move an unpinned dependency out from under the exact pins in the release's package locks
+# (ubuntu-outer*.packages on 22.04, ubuntu-outer*-noble.packages on 24.04). apt installs a lock only when the host has
+# no package newer than the snapshot that a pinned package depends on exactly, so a snapshot must be newer than the
+# host's packages. To take newer packages, move a snapshot and update its locks to that snapshot's versions.
 readonly UBUNTU_JAMMY_SNAPSHOT=20261022T000000Z
+readonly UBUNTU_NOBLE_SNAPSHOT=20261201T000000Z
 readonly UBUNTU_SNAPSHOT_URL=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
 # Package and source mirrors; every one is a DSX_SITE_* setting with a public default.
@@ -381,21 +385,51 @@ outer_packages_installed() {
   done
 }
 
-stage_host_prerequisites() {
-  local actual_arch package package_lock
-  local -a packages=()
-  actual_arch=$(dpkg --print-architecture)
-  [[ $actual_arch == "$OUTER_ARCH" ]] || fail "expected $OUTER_ARCH outer host, found $actual_arch"
-  export DEBIAN_FRONTEND=noninteractive
-  # The snapshot service serves amd64 and arm64 (ports) alike under ubuntu/<timestamp>/.
-  # No jammy-backports: no pin comes from it, and apt never selects it unasked.
-  cat >/etc/apt/sources.list.d/ubuntu.sources <<EOF
+# Selects the outer host's snapshot and package locks from its os-release ID and VERSION_CODENAME: OUTER_SNAPSHOT,
+# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. Only Ubuntu qualifies: a derivative can share Ubuntu's codename, but
+# not its apt sources. Both locks name the same packages; on noble, libcurl4 is libcurl4t64, and apparmor provides the
+# AppArmor 4.0 policy ABI that vm host setup requires while unprivileged user namespaces are restricted.
+select_outer_release() {
+  local id=$1 codename=$2
+  [[ $id == ubuntu ]] || codename=
+  case $codename in
+    jammy)
+      OUTER_SNAPSHOT=$UBUNTU_JAMMY_SNAPSHOT
+      OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer.packages"
+      OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal.packages" ;;
+    noble)
+      OUTER_SNAPSHOT=$UBUNTU_NOBLE_SNAPSHOT
+      OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer-noble.packages"
+      OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal-noble.packages" ;;
+    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)" ;;
+  esac
+}
+
+# The apt source for the release's snapshot. The snapshot service serves amd64 and arm64 (ports) alike under
+# ubuntu/<timestamp>/. No backports suite: no pin comes from it, and apt never selects it unasked.
+outer_apt_sources() {
+  local codename=$1
+  cat <<EOF
 Types: deb
-URIs: $UBUNTU_SNAPSHOT_URL/$UBUNTU_JAMMY_SNAPSHOT/
-Suites: jammy jammy-updates jammy-security
+URIs: $UBUNTU_SNAPSHOT_URL/$OUTER_SNAPSHOT/
+Suites: $codename $codename-updates $codename-security
 Components: main universe restricted multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
+}
+
+stage_host_prerequisites() {
+  local actual_arch codename id package
+  local -a packages=()
+  actual_arch=$(dpkg --print-architecture)
+  [[ $actual_arch == "$OUTER_ARCH" ]] || fail "expected $OUTER_ARCH outer host, found $actual_arch"
+  # shellcheck disable=SC1091 # the host's release file
+  id=$(. /etc/os-release && printf '%s' "${ID:-}")
+  # shellcheck disable=SC1091
+  codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+  select_outer_release "$id" "$codename"
+  export DEBIAN_FRONTEND=noninteractive
+  outer_apt_sources "$codename" >/etc/apt/sources.list.d/ubuntu.sources
   rm -f /etc/apt/sources.list
   # Bound mirror fetches: a stalled transfer otherwise hangs apt until the bringup timeout.
   cat >/etc/apt/apt.conf.d/80-dsx-bounded-fetch <<'EOF'
@@ -406,17 +440,15 @@ Acquire::Languages "none";
 Acquire::IndexTargets::deb::CNF::DefaultEnabled "false";
 Acquire::IndexTargets::deb::DEP-11::DefaultEnabled "false";
 EOF
-  package_lock="$ASSETS/ubuntu-outer.packages"
-  [[ -f $package_lock && ! -L $package_lock ]] || fail "outer package lock is missing"
+  [[ -f $OUTER_PACKAGE_LOCK && ! -L $OUTER_PACKAGE_LOCK ]] || fail "outer package lock is missing"
   # What the BareMetal container image lacks of Ubuntu's cloud image: python3, ping, busybox, the D-Bus user session,
   # cpio, and the C toolchain the native devices build with.
-  local baremetal_lock="$ASSETS/ubuntu-outer-baremetal.packages"
-  [[ -f $baremetal_lock && ! -L $baremetal_lock ]] || fail "BareMetal package lock is missing"
+  [[ -f $OUTER_BAREMETAL_LOCK && ! -L $OUTER_BAREMETAL_LOCK ]] || fail "BareMetal package lock is missing"
   while IFS= read -r package; do
     [[ $package =~ ^[a-z0-9][a-z0-9+.-]*=[A-Za-z0-9][A-Za-z0-9.+:~_-]*$ ]] || \
       fail "invalid outer package lock entry: $package"
     packages+=("$package")
-  done < <(cat "$package_lock" "$baremetal_lock")
+  done < <(cat "$OUTER_PACKAGE_LOCK" "$OUTER_BAREMETAL_LOCK")
   ((${#packages[@]} > 0)) || fail "outer package lock is empty"
   # A host with the lock preinstalled skips apt; install only what a stock host lacks.
   if outer_packages_installed "${packages[@]}"; then
