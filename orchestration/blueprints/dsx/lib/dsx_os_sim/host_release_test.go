@@ -104,6 +104,19 @@ func TestOuterLocksPinOneVersionPerSource(t *testing.T) {
 	}
 }
 
+// stage_host_prerequisites installs a release's two locks together, so a package must be in only one of them.
+func TestOuterLocksDoNotOverlap(t *testing.T) {
+	for lockName, baremetalName := range map[string]string{"ubuntu-outer.packages": "ubuntu-outer-baremetal.packages",
+		"ubuntu-outer-noble.packages": "ubuntu-outer-baremetal-noble.packages"} {
+		lock := readLock(t, lockName)
+		for name := range readLock(t, baremetalName) {
+			if _, ok := lock[name]; ok {
+				t.Errorf("%s and %s both pin %s", lockName, baremetalName, name)
+			}
+		}
+	}
+}
+
 // The noble locks pin the jammy locks' packages under their noble names, plus apparmor (the AppArmor 4.0 policy ABI).
 func TestNobleLocksPinTheJammyPackages(t *testing.T) {
 	renamed := map[string]string{"libcurl4": "libcurl4t64"}
