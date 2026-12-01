@@ -197,6 +197,36 @@ func TestHostContainerBaseImageIsPinned(t *testing.T) {
 	}
 }
 
+// The router image's exact pins (debian-router.packages) resolve only in a dated Debian snapshot: the scripts fall
+// back to the same snapshot service as the task default, and the guest build reads the dated archive.
+func TestRouterImageUsesDatedDebianSnapshot(t *testing.T) {
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	env := NewClient(nil, site).env("abc")
+	if env["DSX_SITE_DEBIAN_SNAPSHOT_URL"] != site.DebianSnapshotURL {
+		t.Fatalf("DSX_SITE_DEBIAN_SNAPSHOT_URL = %q, want %q", env["DSX_SITE_DEBIAN_SNAPSHOT_URL"], site.DebianSnapshotURL)
+	}
+	fallback := regexp.QuoteMeta("DSX_SITE_DEBIAN_SNAPSHOT_URL:-" + site.DebianSnapshotURL + "}")
+	for name, patterns := range map[string][]string{
+		"assets/dsx-site.sh":                {fallback},
+		"assets/site/build-vmctl-images.sh": {fallback, `(?m)^readonly debian_trixie_snapshot=\d{8}T\d{6}Z$`},
+		"assets/site/build-dpu-image-guest.sh": {
+			regexp.QuoteMeta(`trixie "$work/rootfs.tar" "$DEBIAN_SNAPSHOT_URL/$DEBIAN_TRIXIE_SNAPSHOT/"`)},
+	} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pattern := range patterns {
+			if !regexp.MustCompile(pattern).Match(content) {
+				t.Errorf("%s lacks %s", name, pattern)
+			}
+		}
+	}
+}
+
 // The operator is honored on a host, and rejected in the host container, whose image has only the user ubuntu.
 func TestSiteValidateOperator(t *testing.T) {
 	enabled := true

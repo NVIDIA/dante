@@ -304,6 +304,7 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_UBUNTU_ARCHIVE_URL":           strings.TrimSuffix(c.site.UbuntuArchiveURL, "/"),
 		"DSX_SITE_UBUNTU_PORTS_URL":             strings.TrimSuffix(c.site.UbuntuPortsURL, "/"),
 		"DSX_SITE_DEBIAN_URL":                   strings.TrimSuffix(c.site.DebianURL, "/"),
+		"DSX_SITE_DEBIAN_SNAPSHOT_URL":          strings.TrimSuffix(c.site.DebianSnapshotURL, "/"),
 		"DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL": strings.TrimSuffix(c.site.InfraControllerArchiveURL, "/"),
 		"DSX_SITE_GOPROXY":                      strings.TrimSuffix(c.site.GoProxy, "/"),
 		"DSX_SITE_CLOUD_IMAGE_URL":              c.site.CloudImageURL,
