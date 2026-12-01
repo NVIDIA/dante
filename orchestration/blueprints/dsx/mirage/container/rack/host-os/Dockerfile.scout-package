@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+FROM rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS build
+ARG CARGO_BUILD_JOBS=4
+ARG NICO_REVISION
+RUN test "$(dpkg --print-architecture)" = arm64 && apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential ca-certificates clang cmake file git jq libboost-dev libclang-dev \
+    libgrpc-dev libopenipmi-dev libprotobuf-dev libssh-dev libssl-dev libtss2-dev \
+    libudev-dev pkg-config protobuf-compiler && rm -rf /var/lib/apt/lists/*
+RUN cargo install cargo-make --locked --version 0.37.24
+WORKDIR /source
+RUN git init && git remote add origin https://github.com/dsx-ai-factory/infra-controller.git && \
+    test "${#NICO_REVISION}" = 40 && git fetch --depth=1 origin "${NICO_REVISION}" && \
+    git checkout --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = "${NICO_REVISION}"
+RUN cargo make package-scout-aarch64-release-local && \
+    git diff --exit-code HEAD -- Cargo.lock && mkdir /out && \
+    cp target/debs/forge-scout_*_arm64.deb /out/forge-scout.deb && \
+    dpkg-query -W > /out/builder-packages.tsv && \
+    git rev-parse HEAD > /out/nico-revision && \
+    cd /out && sha256sum forge-scout.deb > SHA256SUMS
+FROM scratch
+COPY --from=build /out/ /

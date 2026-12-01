@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+address=$(python3 -c 'import ipaddress,os; print(ipaddress.IPv4Address(os.environ["MIRAGE_HBN_CONTROL_IP"]))')
+# NVUE 3.5 enumerates Linux bridges and their counters directly. A veth named
+# p0_if has no mlx5 parent device and the stock operational interface lookup
+# cannot determine its type. Use a Linux bridge with the real uplink as a port.
+for pair in p0_if:bgpwire0 p1_if:bgpwire1; do
+    bridge=${pair%:*}
+    port=${pair#*:}
+    test -d "/sys/class/net/$port"
+    if ! ip link show "$bridge" >/dev/null 2>&1; then
+        ip link add "$bridge" type bridge
+        ip link set "$bridge" alias "mirage-hbn/$bridge"
+    fi
+    test -d "/sys/class/net/$bridge/bridge"
+    test "$(cat "/sys/class/net/$bridge/ifalias")" = "mirage-hbn/$bridge"
+    ip link set "$port" master "$bridge"
+    ip link set "$bridge" up
+done
+# The agent assigns pf0hpf_if as an access port on br_default. A passthrough
+# MACVLAN can join the bridge and NVUE can read its operational attributes.
+# The separate metadata veth keeps its fixed FMDS address across that change.
+if ! ip link show pf0hpf_if >/dev/null 2>&1; then
+    ip link add link hostpfwire0 name pf0hpf_if type macvlan mode passthru
+    ip link set pf0hpf_if alias mirage-hbn/pf0hpf_if
+fi
+test "$(cat /sys/class/net/pf0hpf_if/ifalias)" = mirage-hbn/pf0hpf_if
+ip link set pf0hpf_if up
+ip address replace 169.254.169.253/30 dev fmdswire0
+
+# Use the same account as the pinned DPUServiceTemplate. Read the password
+# through the mounted secret so it stays out of arguments and image layers.
+if ! getent passwd carbide >/dev/null; then
+    useradd -m -s /bin/bash -G nvshow,nvset,nvapply carbide
+fi
+python3 - <<'PY'
+import subprocess
+from pathlib import Path
+password = Path('/run/secrets/hbn-password').read_bytes()
+if not password or any(c in password for c in (b'\x00', b'\n', b'\r')):
+    raise ValueError('invalid HBN account password')
+subprocess.run(['chpasswd'], input=b'carbide:' + password + b'\n', check=True)
+PY
+if ! test -s /etc/ssl/private/cumulus.key || ! test -s /etc/ssl/certs/cumulus.pem; then
+    umask 077
+    openssl req -new -x509 -newkey rsa:2048 -nodes -days 30 \
+        -subj "/CN=${HOSTNAME}" -addext "subjectAltName=DNS:${HOSTNAME},IP:${address}" \
+        -keyout /etc/ssl/private/cumulus.key -out /etc/ssl/certs/cumulus.pem
+    chmod 644 /etc/ssl/certs/cumulus.pem
+fi
+exec supervisord -n -c /etc/supervisor/supervisord.conf

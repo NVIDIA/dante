@@ -624,8 +624,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertIn(' neighbor dpu15b interface peer-group DPUS', config.read_text())
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
-
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
+        self.config['bfb_mode'] = 'auto'
         self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -665,6 +665,29 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual((staged/name).read_bytes(), (guest/name).read_bytes())
         installer = source/'examples/nico-local/bmc/rshim/install-bmc-rshim.sh'
         self.assertIn('bash /tmp/rshim-install/guest/build.sh', installer.read_text())
+        # The entrypoint actually compiled into the guest must join the same
+        # certificate boundary as its backend, including the RShim intercepts.
+        proxy = source/'stock/examples/nico-local/src/bmc-proxy'
+        proxy_main = (proxy/'main.go').read_text()
+        self.assertIn('newBMCTLSBridge(', proxy_main)
+        self.assertIn('handler.client.Transport = bridge.Transport()', proxy_main)
+        self.assertIn('Handler:           bridge.Handler(handler),', proxy_main)
+        self.assertIn('TLSConfig:         bridge.TLSConfig(),', proxy_main)
+        self.assertIn('redfishServer.ListenAndServeTLS("", "")', proxy_main)
+        for name in ('bmc_proxy_mtls.go', 'bmc_proxy_mtls_test.go'):
+            self.assertEqual((proxy/name).read_bytes(), (SNAPSHOT/'dante'/(name + '.txt')).read_bytes())
+        raw_proxy = SNAPSHOT/'stock/examples/nico-local/src/bmc-proxy'
+        self.assertIn('redfishServer.ListenAndServeTLS(args[2], args[3])',
+                      (raw_proxy/'main.go').read_text())
+        self.assertFalse((raw_proxy/'bmc_proxy_mtls.go').exists())
+        host_relay = source/'examples/nico-local-dpf/src/bmc-proxy'
+        relay_main = (host_relay/'main.go').read_text()
+        self.assertIn('return runBMCTLSTunnel(selected, neighborAddress)', relay_main)
+        self.assertNotIn('server.ListenAndServeTLS(args[1], args[2])', relay_main)
+        for name in ('bmc_proxy_tunnel.go', 'bmc_proxy_tunnel_test.go'):
+            self.assertEqual((host_relay/name).read_bytes(), (SNAPSHOT/'dante'/(name + '.txt')).read_bytes())
+        self.assertIn('server.ListenAndServeTLS(args[1], args[2])',
+                      (SNAPSHOT/'examples/nico-local-dpf/src/bmc-proxy/main.go').read_text())
         proxy_install = recipe.index('sudo install -m 0755 /tmp/dante-rshim-bmc-proxy')
         self.assertLess(recipe.index('sudo cloud-init status --wait'), proxy_install)
         self.assertLess(recipe.index('sudo install -d -m 0755 /usr/local/libexec'), proxy_install)
@@ -712,6 +735,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
 
     def test_stock_bfb_installed_os_access_requires_only_managed_public_key(self):
+        self.config['bfb_mode'] = 'stock-rshim'
         self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -929,6 +953,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.runtime = Path(self.temporary.name).resolve() / "runtime"
         self.runtime.mkdir()
         self.config = dict(working_directory=str(Path(self.temporary.name).resolve()/"vm"), source_path=str(Path(self.temporary.name).resolve()/"nico"),
+            bfb_mode="repository",
             kubeconfig_path="/home/test/.kube/config", kubectl_path="/snap/microk8s/current/kubectl",
             registry="192.0.2.1:5000/team/nico", image_tag="example-v1", chart_version="0.2.1-build.3",
             scout_binary_path="/home/test/source with spaces/forge-scout", cni_artifacts_directory="",
@@ -1803,12 +1828,15 @@ from pathlib import Path
 tool=Path(sys.argv[0]).name
 args=sys.argv[1:]
 root=Path(os.environ['DANTE_DPF_RUNTIME'])
-if tool=='sudo': os.execvp(args[1],args[1:])
+if tool=='sudo':
+    os.environ['TEST_SUDO_CONTEXT']='root'
+    os.execvp(args[1],args[1:])
 elif tool=='kubectl':
     if args[:1]==['--kubeconfig']: args=args[2:]
     if args[:2]==['get','pods']: print('{"items":[]}')
 elif tool=='iptables': sys.exit(1)
 elif tool=='vm':
+    assert 'TEST_SUDO_CONTEXT' not in os.environ, 'vm must use the owning user runtime'
     assert args==['--state-dir',str(root/'state'),'stack','down','--force','-f',str(root/'source/examples/nico-local-dpf/vm.yaml')], args
     if os.environ['TEST_STACK_FAIL']=='true': sys.exit(2)
     (root/'stack-removed').touch()

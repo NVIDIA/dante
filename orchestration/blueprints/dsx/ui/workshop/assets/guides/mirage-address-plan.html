@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mirage workshop address plan · DSX OS Sim Lab</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#172018;--line:#cbd5c5;--panel:#f2f6ef;--link:#386500}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:28px 24px 70px}h1{font-size:36px;line-height:1.2}h2{margin-top:36px}a{color:var(--link)}p,li,td{overflow-wrap:anywhere}nav{display:flex;gap:24px;flex-wrap:wrap}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:11px 9px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}.table-wrap{overflow:auto}th{background:var(--panel)}code,pre{font:14px/1.6 ui-monospace,monospace}pre{padding:16px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}.note{border-left:4px solid #76b900;padding:12px 18px;background:var(--panel)}@media(prefers-color-scheme:dark){:root{--bg:#141a17;--fg:#edf2ed;--line:#56624f;--panel:#202a23;--link:#bbef70}}@media(max-width:600px){main{padding:22px 14px}h1{font-size:29px}table{min-width:700px}}
+</style></head><body><main>
+<nav aria-label="Course navigation"><a href="../../#setup">Rack setup</a><a href="../../#rack">Rack inventory</a></nav>
+<h1>Mirage workshop address plan</h1>
+<p>DSX OS Sim Lab uses one workshop rack, three host/BlueField pairs and an Ethernet ToR. Each pair has four Incus roles: Host BMC, Host OS, DPU BMC and DPU OS. The Ethernet ToR, <code>workshop-nvlink-switch-1</code> and <code>workshop-power-shelf-1</code> bring the learner rack to 15 Incus containers in <code>dsx-os-sim</code>. The tray and shelf relay management traffic to StratumSIM.</p>
+<p class="note"><strong>ARM64 reference host, 1 December 2026.</strong> The observed values below come from NICo, Incus, the running Linux interfaces, FRR and Kubernetes. Course reservations are labeled separately. Recheck addresses after redeployment.</p>
+<h2>Find the BlueField endpoints in Incus</h2>
+<p>DSX OS Services use a standard Ethernet NIC on the shared rack ToR. The management host uses <code>tenant0</code> at <code>198.19.65.1/29</code>. Its single ToR port, <code>swp-m0</code>, belongs to <code>br-site</code> at <code>198.19.65.3/29</code>.</p>
+<p>In the learner rack, the DPU OS instance name matches its Kubernetes node name. Select a worker by chassis and role, for example <code>workshop-host-1</code> and <code>dpu-os</code>. List the DPU operating systems and BMCs in the learner rack:</p>
+<pre>sudo incus list --all-projects user.dsx.role=dpu-os -c en,user.dsx.chassis:CHASSIS,user.dsx.role:ROLE,4
+sudo incus list --all-projects user.dsx.role=dpu-bmc -c en,user.dsx.chassis:CHASSIS,user.dsx.role:ROLE,4</pre>
+<h2>1. Course network reservations</h2>
+<div class="table-wrap"><table><thead><tr><th>Network</th><th>Course reservation</th><th>Assignment and ownership</th><th>Evidence and adoption status</th></tr></thead><tbody>
+<tr><td>Incus management / lab OOB transport</td><td><code>10.58.121.0/24</code></td><td>Incus bridge and DHCP. BMCs and Host OS use <code>eth0</code>; DPU OS uses <code>oob_net0</code>. ToR management uses <code>eth0</code>.</td><td>The reference host’s bridge has <code>10.58.121.1/24</code>. The ToR uses it as its default gateway. Mirage requests an automatic bridge subnet, so a fresh fleet can receive another range.</td></tr>
+<tr><td>Host-to-host ConnectX representation</td><td><code>198.19.64.0/24</code></td><td>Equipment YAML assigns Host 1 <code>.11/24</code>, Host 2 <code>.12/24</code>, Host 3 <code>.13/24</code> on <code>connectx0</code>.</td><td>Source-configured course addresses. Shared software bridge, no DHCP, gateway or NAT. This benchmarking-range subnet is for the isolated lab, not a production addressing recommendation.</td></tr>
+<tr><td>Host boot/admin</td><td><code>192.168.49.0/24</code></td><td>NICo/DPF provisioning and DHCP, separate from tenant allocation. Never assign a host lease manually to make an instance appear ready.</td><td>Hosts 2 and 3 have <code>192.168.49.199/24</code> and <code>192.168.49.200/24</code> on <code>tenant0</code>. Check NICo for allocation and ownership.</td></tr>
+<tr><td>Tenant allocation and subnet</td><td>Provider <code>10.60.0.0/16</code><br>Tenant <code>10.60.0.0/26</code><br>Subnet <code>10.60.0.0/28</code></td><td>NICo grants a block to the tenant. The Ethernet Virtualizer subnet draws from that block. Lesson 10 uses the tenant block for its example security rules.</td><td>NICo reports gateway <code>10.60.0.1</code> and instance IP <code>10.60.0.2</code>. Host 1 has <code>10.60.0.2/28</code> on <code>tenant0</code>. Hosts 2 and 3 have provisioning addresses on that interface.</td></tr>
+<tr><td>DPU-cluster Pods</td><td><code>10.244.0.0/16</code></td><td>Kamaji configures the Pod CIDR. Flannel provides per-worker Pod networking.</td><td>Workers 1–3 use <code>10.244.0.*</code>, <code>10.244.1.*</code> and <code>10.244.2.*</code> respectively in this deployment.</td></tr>
+<tr><td>Fabric uplinks, loopbacks and transit</td><td>Lab ToR loopback <code>10.120.0.2/32</code></td><td>DPU <code>p0/p1</code>, ToR <code>swp1a–swp3b</code>, HBN routing, loopbacks and any service transit have distinct roles.</td><td>FRR uses the loopback as its BGP router ID. All six DPU links peer over IPv6 link-local addresses. The ToR reaches its default gateway through <code>eth0</code>.</td></tr>
+<tr><td>Kubernetes Services</td><td>MicroK8s <code>10.152.183.0/24</code><br>DPU cluster <code>10.96.0.0/16</code></td><td>Each cluster allocates its own Service IPs.</td><td>The Kamaji network profile assigns <code>10.96.0.10</code> to DPU-cluster DNS.</td></tr>
+</tbody></table></div>
+<h2>2. Exact supplied management endpoints</h2>
+<p>These are the addresses reported in the snapshot, not permanent reservations. Use chassis/role labels to find containers after a rebuild. BMC addresses may be retained by Mirage after allocation, but the instructor must verify the actual bridge reservations.</p>
+<div class="table-wrap"><table><thead><tr><th>Chassis</th><th>Host BMC / eth0</th><th>Host OS / eth0</th><th>DPU BMC / eth0</th><th>DPU OS / oob_net0</th></tr></thead><tbody>
+<tr><td><code>workshop-host-1</code></td><td>10.58.121.245</td><td>10.58.121.230</td><td>10.58.121.134</td><td>10.58.121.92</td></tr>
+<tr><td><code>workshop-host-2</code></td><td>10.58.121.52</td><td>10.58.121.16</td><td>10.58.121.143</td><td>10.58.121.36</td></tr>
+<tr><td><code>workshop-host-3</code></td><td>10.58.121.81</td><td>10.58.121.65</td><td>10.58.121.163</td><td>10.58.121.5</td></tr>
+<tr><td><code>mirage-workshop-tor</code></td><td colspan="4"><code>10.58.121.249</code> on <code>eth0</code></td></tr>
+</tbody></table></div>
+<p>NICo reaches the modeled DPU BMCs at <code>198.18.0.1–3</code>, host BMCs at <code>198.18.0.4–6</code>, switch BMC at <code>198.18.0.7</code> and power shelf BMC at <code>198.18.0.8</code>. Host-associated DPU records report fabric loopbacks <code>10.255.248.131</code>, <code>10.255.248.208</code> and <code>10.255.248.165</code> for Hosts 1–3.</p>
+<h2>3. Exact supplied host and Pod interfaces</h2>
+<div class="table-wrap"><table><thead><tr><th>Chassis</th><th>Host OS tenant0</th><th>Host OS connectx0</th><th>DPU OS cni0</th><th>DPU OS flannel.1</th></tr></thead><tbody>
+<tr><td>Host 1</td><td>10.60.0.2</td><td>198.19.64.11</td><td>10.244.0.1</td><td>10.244.0.0</td></tr>
+<tr><td>Host 2</td><td>192.168.49.199</td><td>198.19.64.12</td><td>10.244.1.1</td><td>10.244.1.0</td></tr>
+<tr><td>Host 3</td><td>192.168.49.200</td><td>198.19.64.13</td><td>10.244.2.1</td><td>10.244.2.0</td></tr>
+</tbody></table></div>
+<p><code>tenant0</code> names the Host OS interface attached to the DPU's <code>hostpf0</code> through the chassis bridge. The name alone does not establish tenant ownership: its DHCP lease can represent provisioning/admin or tenant state. Confirm NICo instance and network bindings. <code>cni0</code> is the worker-local Pod bridge; <code>flannel.1</code> is the overlay interface. The observed <code>.0</code> addresses are interface addresses, not additional containers.</p>
+<h2>4. Mapping to a physical AI-factory rack</h2>
+<div class="table-wrap"><table><thead><tr><th>Workshop interface</th><th>Physical counterpart</th><th>What the course should teach</th></tr></thead><tbody>
+<tr><td>Host BMC eth0</td><td>Server BMC OOB Ethernet management</td><td>Independent management IP/MAC and Redfish access while the Host OS is off. DHCP/reservations or static addressing follow site policy. A BMC is normally a hardware controller, not a Linux container.</td></tr>
+<tr><td>DPU BMC eth0 and DPU OS oob_net0</td><td>BlueField BMC and SoC management endpoints</td><td>Distinct IP/MAC identities can share one physical RJ45 management port through an internal switch. Separate Incus interfaces represent those endpoints; separate IPs do not necessarily imply separate cables.</td></tr>
+<tr><td>Host OS tenant0 / DPU hostpf0</td><td>Host-visible PF/VF/SF and the corresponding DPU-side representor/path</td><td>Provisioning and tenant IP configuration belong to the appropriate host interface and network lifecycle. The lab uses a veth/bridge path in place of PCIe and the embedded switch. Representors need not carry the host's IPv4 address themselves.</td></tr>
+<tr><td>Host OS connectx0</td><td>Host-attached ConnectX Ethernet/RoCE interface, when present in the hardware profile</td><td>The lab provides real Linux Ethernet connectivity over a software bridge. Production NIC names and address assignments depend on the design. This link does not establish RDMA, offload, bandwidth or GPU-collective behavior.</td></tr>
+<tr><td>DPU p0/p1 and ToR ports</td><td>BlueField data ports and physical Ethernet switches</td><td>HBN can own routed interfaces in its service context and use BGP unnumbered over IPv6 link-local addresses. An absent DPU-OS IPv4 address is not a missing cable or an error. The lab's two links terminate on one FRR container; a redundant physical design may use two separate ToRs.</td></tr>
+<tr><td>DPU cni0 / flannel.1</td><td>Kubernetes worker CNI bridge and overlay</td><td>Pod, Service, node/OOB and tenant address spaces are distinct. Flannel is this implementation's CNI choice, not an architectural requirement for every AI factory.</td></tr>
+<tr><td>Host OS eth0 and Incus management NAT</td><td>Workshop operator access</td><td>This extra Host OS management path and shared-host NAT are lab conveniences. Management SSH must not count as proof of tenant connectivity. A production deployment may use a different operator-access design or omit this path.</td></tr>
+<tr><td>GPU rear NVLink reference</td><td>GPU/NVLink fabric</td><td>NVLink data links do not receive ordinary Ethernet IP addresses. Switch BMC/NVOS management endpoints are separate IP services. The lab records topology and models management; it does not execute NVLink GPU traffic.</td></tr>
+</tbody></table></div>
+<h2>5. Instructor handoff and verification</h2>
+<p>Before publishing a course run, confirm non-overlapping prefixes against the host uplink, VPN routes, NICo pools, Kubernetes Pod/Service ranges and other workshops. Record gateways and DNS from configuration. Pin the management bridge reservation in the supported deployment configuration if repeatable CIDRs are required: documenting a /24 does not change <code>ipv4.address=auto</code>. Use stable MAC identities and managed DHCP reservations for endpoints that must remain fixed; preserve NICo allocation ownership for admin/tenant addresses.</p>
+<p>Run these read-only commands on the ARM64 host. They inspect state and do not assign addresses:</p>
+<pre>sudo incus list --all-projects type=container
+sudo incus network list
+# Read the selected management bridge's actual address, DHCP and NAT config:
+sudo incus network show REPLACE_WITH_MANAGEMENT_BRIDGE
+sudo incus exec --project dsx-os-sim workshop-host-1-host-os -- ip -4 address show
+sudo incus exec --project dsx-os-sim workshop-host-1-host-os -- ip -4 route show table all
+sudo incus exec --project dsx-os-sim workshop-host-1-host-os -- ip rule show
+sudo incus exec --project dsx-os-sim REPLACE_WITH_DPU_OS_NAME -- ip -4 address show
+# Against the instructor-selected DPU-cluster context:
+kubectl --context REPLACE_WITH_DPU_CLUSTER_CONTEXT get nodes \
+  -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR,PODCIDRS:.spec.podCIDRs
+kubectl --context REPLACE_WITH_DPU_CLUSTER_CONTEXT -n kube-flannel get configmap kube-flannel-cfg -o yaml</pre>
+<p>Confirm the CNI namespace/name for the selected deployment. Read NICo's supported instance/network APIs to correlate every <code>tenant0</code> lease with its actual allocation and gateway. Check management SSH, ConnectX host-to-host traffic, DPU tenant forwarding, DNS and outbound connectivity separately. Do not add a bypass route or extra host NIC to make a tenant-path check pass.</p>
+<h2>Sources and scope</h2>
+<ul>
+<li>User-supplied ARM64 host Incus snapshot, 1 December 2026. No new live subnet or route verification was performed for this guide.</li>
+<li>Source: Mirage <code>lib/mirage/assets/chassis.py</code>, <code>router.py</code>, <code>examples/full-deploy-inputs/mirage.md</code>, and the selected equipment YAML. The legacy <code>lab-networking.js</code> vmctl/DPF annotations describe a separate profile; they must not be copied onto this Mirage fleet.</li>
+<li><a href="https://networking-docs.nvidia.com/bluefieldbmc/26.10/connecting-to-bmc-interfaces">NVIDIA: connecting to BlueField BMC interfaces</a> and <a href="https://networking-docs.nvidia.com/bfswtroubleshooting/bmc">BlueField OOB management sharing</a>.</li>
+<li><a href="https://docs.nvidia.com/infra-controller/documentation/reference/glossary">NVIDIA Infra Controller glossary</a> for BMC discovery, OOB and host lifecycle terminology.</li>
+<li><a href="https://docs.nvidia.com/doca/archive/doca-v2.2.0/doca-hbn-service/index.html">NVIDIA DOCA HBN service</a> for an example of unnumbered p0/p1 service interfaces. This is a protocol example, not a pin for the workshop's installed HBN version.</li>
+</ul>
+</main></body></html>

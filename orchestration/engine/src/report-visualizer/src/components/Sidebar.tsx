@@ -317,6 +317,7 @@ function Sidebar(props: SidebarProps) {
   const isWorkflowRunning = taskOccurrences.some(
     (occurrence) => getTaskLifecycleState(occurrence, props.report, props.stats) === "running",
   );
+  const targetHost = props.report.global?.target_host;
   const runStartedAt = formatRunStartedAt(props.report, props.selectedWorkspaceReport);
   const runDuration = formatRunDuration(
     props.report,
@@ -342,6 +343,9 @@ function Sidebar(props: SidebarProps) {
             </option>
           ))}
         </select>
+        {targetHost && (
+          <div className="workspace-report-host" title={targetHost}>Host: {targetHost}</div>
+        )}
         {runStartedAt !== "" && (
           <div className="workspace-report-timestamp" title={`Run started: ${runStartedAt}`}>
             {runStartedAt}

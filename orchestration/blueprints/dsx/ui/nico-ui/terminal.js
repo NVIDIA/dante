@@ -34,7 +34,7 @@
       disconnect();
     }
 
-    function connect() {
+    async function connect() {
       disconnect();
       const current = generation;
       status.textContent = "Connecting…";
@@ -53,13 +53,19 @@
       terminal.options.disableStdin = true;
       let socket;
       try {
-        const endpoint = new URL(config.terminalPath || "./terminal", window.location.href);
-        if (endpoint.origin !== window.location.origin) throw new Error("Terminal endpoint must be same-origin");
-        endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-        socket = new WebSocket(endpoint);
-      } catch {
+        if (config.openTicketedSocket) {
+          socket = await config.openTicketedSocket();
+          if (closed || generation !== current) { socket.close(); return; }
+        } else {
+          const endpoint = new URL(config.terminalPath || "./terminal", window.location.href);
+          if (endpoint.origin !== window.location.origin) throw new Error("Terminal endpoint must be same-origin");
+          endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+          socket = new WebSocket(endpoint);
+        }
+      } catch (error) {
+        if (closed || generation !== current) return;
         pane.dataset.connection = "error";
-        status.textContent = "Could not connect to the terminal service.";
+        status.textContent = config.openTicketedSocket && error.message ? error.message : "Could not connect to the terminal service.";
         reconnect.disabled = false;
         return;
       }
@@ -70,7 +76,7 @@
       };
       socket.addEventListener("open", () => {
         if (closed || generation !== current) return;
-        send({ type: "connect", instanceId: instance.id, cols: terminal.cols, rows: terminal.rows });
+        if (!config.openTicketedSocket) send({ type: "connect", instanceId: instance.id, cols: terminal.cols, rows: terminal.rows });
       });
       socket.addEventListener("message", (event) => {
         if (closed || generation !== current) return;
@@ -78,7 +84,7 @@
           // xterm's UTF-8 decoder handles characters split between network frames.
           const bytes = new Uint8Array(event.data);
           terminal.write(bytes, () => {
-            if (!closed && generation === current) send({ type: "ack", bytes: bytes.byteLength });
+            if (!config.openTicketedSocket && !closed && generation === current) send({ type: "ack", bytes: bytes.byteLength });
           });
           return;
         }
@@ -88,7 +94,8 @@
         if (message.type === "ready") {
           pane.dataset.connection = "connected";
           terminal.options.disableStdin = false;
-        } else if (message.type === "error" || message.type === "exit") {
+          if (config.openTicketedSocket) send({ type: "resize", cols: terminal.cols, rows: terminal.rows });
+        } else if (message.type === "error" || message.type === "exit" || message.type === "closed") {
           pane.dataset.connection = message.type === "error" ? "error" : "disconnected";
           terminal.options.disableStdin = true;
           reconnect.disabled = false;
@@ -207,6 +214,12 @@
   window.NICO_TERMINAL = Object.freeze({
     open: (instance, config) => openSessions([instance], config, false),
     openAll: (instances, config) => openSessions(instances, config, true),
+    openWorkshop(pane, openTicketedSocket) {
+      const session = createSession(pane, {}, { openTicketedSocket }, () => { session.dispose(); window.close(); });
+      window.addEventListener("pagehide", session.dispose, { once: true });
+      session.connect();
+      session.focus();
+    },
     close: () => active?.close()
   });
 })();

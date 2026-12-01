@@ -94,6 +94,8 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	conf.Resume = true
 	visualizerEnabled := true
 	nicoUIEnabled := true
+	conf.SSH.IPAddress = "rack-control.example"
+	conf.Global.DSXWorkshop.Enabled = &visualizerEnabled
 	conf.Global.Visualizer = tasks.VisualizerConfig{
 		Enabled: &visualizerEnabled,
 		Host:    "0.0.0.0",
@@ -121,7 +123,10 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	assert.Equal(t, strings.Count(allMessages, "producer durable history"), 1)
 	assert.Assert(t, !strings.Contains(allMessages, "consumer failed attempt"))
 	assert.Assert(t, strings.Contains(allMessages, "consumer resumed successfully"))
+	assert.Equal(t, report["global"].TargetHost, "rack-control.example")
 	assert.DeepEqual(t, report["global"].Links, []danteLog.Link{{
+		Name: "DSX Workshop", URL: "http://127.0.0.1:8888/dsx-workshop/", Description: "DSX Workshop",
+	}, {
 		Name:        "NICo UI",
 		URL:         "http://127.0.0.1:8888/nico-ui/",
 		Description: "Incubating NICo operations UI backed by NICo APIs",

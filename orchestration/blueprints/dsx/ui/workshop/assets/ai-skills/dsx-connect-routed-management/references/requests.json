@@ -1,0 +1,968 @@
+{
+  "provenance": {
+    "commit": "d7f1b5b675cbad7c7630389ea555d3e214b1ee1e",
+    "sha256": "37f9f31905670e312f1fb5d6bf806bad19a9ba3c561bba7ae5ec3624d9742211",
+    "version": "2.0.0",
+    "source": "https://github.com/dsx-ai-factory/infra-controller/blob/d7f1b5b675cbad7c7630389ea555d3e214b1ee1e/rest-api/openapi/spec.yaml"
+  },
+  "guidedSequence": [
+    {
+      "operation": "get-all-site-explorer-endpoint",
+      "note": "Read existing state only. This is not a routing-device configuration API."
+    }
+  ],
+  "operations": {
+    "get-all-site-explorer-endpoint": {
+      "resource": "site-explorer/endpoint",
+      "method": "GET",
+      "path": "/v2/org/{org}/nico/site-explorer/endpoint",
+      "summary": "Retrieve all Explored Endpoints",
+      "description": "Retrieve explored endpoints discovered by Site Explorer for a Site. Use `ID_ASC` or `ID_DESC` to order by endpoint ID; the default is `ID_ASC`.\n\nOptional `machineId` filtering is applied before pagination and the total count. It requires a site-agent and nico-api version that supports the filter; older versions may ignore it and return unfiltered results and pagination totals. An empty or malformed Machine ID returns HTTP 400 when the filter is supported.\n\nThe response is paged over Core `FindExploredEndpointIds` followed by\n`FindExploredEndpointsByIds`. Pagination metadata is returned in the\n`X-Pagination` response header.\n\nUser must have authorization role with `PROVIDER_ADMIN` suffix.",
+      "parameters": [
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "description": "Name of the Org",
+          "value": "REPLACE_WITH_ORG"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": "siteId",
+          "in": "query",
+          "required": true,
+          "description": "ID of the Site",
+          "value": "REPLACE_WITH_SITE_UUID"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": "machineId",
+          "in": "query",
+          "required": false,
+          "description": "Only return endpoints whose exploration report has this Machine ID. Omit to return all endpoints in the Site.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "$ref": "#/components/schemas/PageNumber"
+          },
+          "name": "pageNumber",
+          "in": "query",
+          "required": false,
+          "description": "Page number of results returned",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "description": "Number of results per page",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "ID_ASC",
+              "ID_DESC"
+            ],
+            "default": "ID_ASC"
+          },
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "description": "Order results by endpoint ID",
+          "value": ""
+        }
+      ],
+      "schema": null,
+      "responses": [
+        "200",
+        "400",
+        "403",
+        "404",
+        "412",
+        "500",
+        "504"
+      ],
+      "responseDetails": {
+        "200": {
+          "description": "Explored endpoints for the Site",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExploredEndpoint"
+                }
+              }
+            }
+          },
+          "headers": {
+            "X-Pagination": {
+              "schema": {
+                "type": "string",
+                "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\":\"ID_ASC\"}"
+              },
+              "description": "Pagination result in JSON format"
+            }
+          }
+        },
+        "400": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "User is not allowed to perform this action",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "500": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "504": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "JWTBearerToken": []
+        }
+      ],
+      "requestBodyRequired": false,
+      "bodies": {
+        "FNN": null,
+        "ETHERNET_VIRTUALIZER": null,
+        "FLAT": null
+      }
+    }
+  },
+  "schemas": {
+    "PageNumber": {
+      "title": "PageNumber",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 21474836,
+      "description": "One-indexed page number."
+    },
+    "ExploredEndpoint": {
+      "type": "object",
+      "title": "ExploredEndpoint",
+      "description": "An endpoint discovered and tracked by Site Explorer.",
+      "required": [
+        "address",
+        "reportVersion",
+        "explorationRequested",
+        "preingestionState",
+        "lastRedfishBmcReset",
+        "lastIpmitoolBmcReset",
+        "lastRedfishReboot",
+        "lastRedfishPowercycle",
+        "pauseRemediation"
+      ],
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "BMC IP address used as the explored endpoint ID."
+        },
+        "report": {
+          "$ref": "#/components/schemas/EndpointExplorationReport"
+        },
+        "reportVersion": {
+          "type": "string",
+          "description": "Version of the exploration report; increases when the report is updated."
+        },
+        "explorationRequested": {
+          "type": "boolean",
+          "description": "Whether the endpoint will be explored in the next Site Explorer run."
+        },
+        "preingestionState": {
+          "type": "string",
+          "description": "Current preingestion state for the endpoint."
+        },
+        "lastRedfishBmcReset": {
+          "type": "string",
+          "description": "Last BMC Redfish reset time."
+        },
+        "lastIpmitoolBmcReset": {
+          "type": "string",
+          "description": "Last BMC IPMI tool reset time."
+        },
+        "lastRedfishReboot": {
+          "type": "string",
+          "description": "Last BMC Redfish reboot time."
+        },
+        "lastRedfishPowercycle": {
+          "type": "string",
+          "description": "Last BMC Redfish power-cycle time."
+        },
+        "pauseRemediation": {
+          "type": "boolean",
+          "description": "When true, Site Explorer will not take remediation actions for Redfish errors."
+        }
+      }
+    },
+    "EndpointExplorationReport": {
+      "type": "object",
+      "title": "EndpointExplorationReport",
+      "description": "Data gathered about an endpoint during site exploration.",
+      "required": [
+        "endpointType"
+      ],
+      "properties": {
+        "endpointType": {
+          "type": "string",
+          "description": "Type of the explored endpoint."
+        },
+        "lastExplorationError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Last exploration error serialized as JSON, when present."
+        },
+        "machineId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Machine ID derived for the endpoint when available."
+        },
+        "lastExplorationLatency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Go duration string for the last exploration latency (for example `1.5s`)."
+        },
+        "vendor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Vendor reported by Redfish."
+        },
+        "managers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredManager"
+          }
+        },
+        "systems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredComputerSystem"
+          }
+        },
+        "chassis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredChassis"
+          }
+        },
+        "service": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredService"
+          }
+        },
+        "machineSetupStatus": {
+          "$ref": "#/components/schemas/ExploredMachineSetupStatus"
+        },
+        "secureBootStatus": {
+          "$ref": "#/components/schemas/ExploredSecureBootStatus"
+        },
+        "lockdownStatus": {
+          "$ref": "#/components/schemas/ExploredLockdownStatus"
+        },
+        "firmwareVersions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Parsed firmware component versions keyed by component name."
+        },
+        "lastExplorationErrorSchema": {
+          "$ref": "#/components/schemas/OperatorErrorSchema"
+        }
+      }
+    },
+    "ExploredManager": {
+      "type": "object",
+      "title": "ExploredManager",
+      "description": "Redfish Manager reported during exploration.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ethernetInterfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredEthernetInterface"
+          }
+        }
+      }
+    },
+    "ExploredEthernetInterface": {
+      "type": "object",
+      "title": "ExploredEthernetInterface",
+      "description": "Redfish EthernetInterface reported during exploration.",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interfaceEnabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "macAddress": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linkStatus": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredComputerSystem": {
+      "type": "object",
+      "title": "ExploredComputerSystem",
+      "description": "Redfish ComputerSystem reported during exploration.",
+      "required": [
+        "id",
+        "powerState"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serialNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/ExploredComputerSystemAttributes"
+        },
+        "ethernetInterfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredEthernetInterface"
+          }
+        },
+        "pcieDevices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredPCIeDevice"
+          }
+        },
+        "powerState": {
+          "type": "string",
+          "enum": [
+            "On",
+            "Off",
+            "PoweringOff",
+            "PoweringOn",
+            "Paused",
+            "Unknown",
+            "Hibernating",
+            "Sleeping"
+          ]
+        },
+        "bootOrder": {
+          "$ref": "#/components/schemas/ExploredBootOrder"
+        }
+      }
+    },
+    "ExploredComputerSystemAttributes": {
+      "type": "object",
+      "title": "ExploredComputerSystemAttributes",
+      "description": "ComputerSystem attributes from Redfish.",
+      "properties": {
+        "nicMode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "Dpu",
+            "Nic",
+            "Unknown",
+            null
+          ]
+        }
+      }
+    },
+    "ExploredPCIeDevice": {
+      "type": "object",
+      "title": "ExploredPCIeDevice",
+      "description": "Redfish PCIe device reported during exploration.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firmwareVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gpuVendor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serialNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/components/schemas/ExploredSystemStatus"
+        }
+      }
+    },
+    "ExploredSystemStatus": {
+      "type": "object",
+      "title": "ExploredSystemStatus",
+      "description": "Redfish health and state status.",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "health": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "healthRollup": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "ExploredBootOrder": {
+      "type": "object",
+      "title": "ExploredBootOrder",
+      "description": "Redfish boot order list.",
+      "properties": {
+        "bootOrder": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredBootOption"
+          }
+        }
+      }
+    },
+    "ExploredBootOption": {
+      "type": "object",
+      "title": "ExploredBootOption",
+      "description": "One Redfish boot option.",
+      "required": [
+        "displayName",
+        "id"
+      ],
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "bootOptionEnabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "uefiDevicePath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredChassis": {
+      "type": "object",
+      "title": "ExploredChassis",
+      "description": "Redfish Chassis reported during exploration.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "networkAdapters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredNetworkAdapter"
+          }
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serialNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredNetworkAdapter": {
+      "type": "object",
+      "title": "ExploredNetworkAdapter",
+      "description": "Redfish NetworkAdapter reported during exploration.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serialNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredService": {
+      "type": "object",
+      "title": "ExploredService",
+      "description": "Redfish UpdateService reported during exploration.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "inventories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredInventory"
+          }
+        }
+      }
+    },
+    "ExploredInventory": {
+      "type": "object",
+      "title": "ExploredInventory",
+      "description": "Firmware inventory entry from a Redfish UpdateService.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "releaseDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredMachineSetupStatus": {
+      "type": "object",
+      "title": "ExploredMachineSetupStatus",
+      "description": "Result of a Redfish machine-setup check.",
+      "required": [
+        "isDone"
+      ],
+      "properties": {
+        "isDone": {
+          "type": "boolean"
+        },
+        "diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ExploredMachineSetupDiff"
+          }
+        },
+        "evaluatedBootInterface": {
+          "$ref": "#/components/schemas/ExploredMachineBootInterfaceTarget"
+        }
+      }
+    },
+    "ExploredMachineSetupDiff": {
+      "type": "object",
+      "title": "ExploredMachineSetupDiff",
+      "description": "One expected-vs-actual machine-setup difference.",
+      "required": [
+        "key",
+        "expected",
+        "actual"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "actual": {
+          "type": "string"
+        }
+      }
+    },
+    "ExploredMachineBootInterfaceTarget": {
+      "type": "object",
+      "title": "ExploredMachineBootInterfaceTarget",
+      "description": "Boot-interface target assessed during exploration.",
+      "properties": {
+        "pair": {
+          "$ref": "#/components/schemas/ExploredMachineBootInterfacePair"
+        },
+        "macOnly": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExploredMachineBootInterfacePair": {
+      "type": "object",
+      "title": "ExploredMachineBootInterfacePair",
+      "description": "MAC and Redfish EthernetInterface.Id pair.",
+      "required": [
+        "macAddress",
+        "interfaceId"
+      ],
+      "properties": {
+        "macAddress": {
+          "type": "string"
+        },
+        "interfaceId": {
+          "type": "string"
+        }
+      }
+    },
+    "ExploredSecureBootStatus": {
+      "type": "object",
+      "title": "ExploredSecureBootStatus",
+      "description": "Redfish secure-boot status.",
+      "required": [
+        "isEnabled"
+      ],
+      "properties": {
+        "isEnabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ExploredLockdownStatus": {
+      "type": "object",
+      "title": "ExploredLockdownStatus",
+      "description": "Redfish lockdown status.",
+      "required": [
+        "status",
+        "message"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "Enabled",
+            "Partial",
+            "Disabled",
+            "Unknown"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "OperatorErrorSchema": {
+      "type": "object",
+      "title": "OperatorErrorSchema",
+      "description": "Structured exploration error for operator tooling.",
+      "required": [
+        "errorCode",
+        "text"
+      ],
+      "properties": {
+        "errorCode": {
+          "type": "string",
+          "description": "Stable identifier for alerting and log filtering."
+        },
+        "mitigation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Suggested operator action when known."
+        },
+        "text": {
+          "type": "string",
+          "description": "Human-readable problem description."
+        }
+      }
+    },
+    "NICoAPIError": {
+      "title": "NICoAPIError",
+      "type": "object",
+      "description": "Describes the error response from NVIDIA Infra Controller REST API",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Source of the error, taken from `api.name` in the REST API server configuration file (`/app/config.yaml` in the supplied Kubernetes deployment; default API name `nico`). This is a configurable string, for example `nico` or `carbide`"
+        },
+        "message": {
+          "type": "string",
+          "description": "Message describing the error"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Additional data about the error"
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True permits bounded retries with backoff, without guaranteeing success.\nFalse prohibits automatic retries. Omission means unclassified."
+        }
+      },
+      "example": {
+        "source": "nico",
+        "message": "Machine is assigned to an Instance, cannot be used for new Instance",
+        "data": null,
+        "retryable": true
+      }
+    }
+  }
+}

@@ -49,8 +49,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer httpClient.CloseIdleConnections()
 	client := stratumsim.NewEquipmentClient(cluster, httpClient, dryRun)
 	datasetFile, image := t.conf.DatasetFile, t.conf.Image
-	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
-		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
+	if datasetFile == "" && r.SetEquipmentInventory != nil {
+		datasetFile = r.SetEquipmentInventory.DatasetFile
 	}
 	imageBuild := t.conf.Build
 	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
@@ -68,11 +68,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
-		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
-		Image: image, DatasetFile: datasetFile, Racks: t.conf.Racks,
-		RedfishSerialFormat: t.conf.RedfishSerialFormat,
-		EndpointMode:        t.conf.EndpointMode,
-		ImagePullSecrets:    pullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
+		DatabaseStorageClass: t.conf.DatabaseStorageClass, RestoreImage: t.conf.RestoreImage,
+		RedfishCompatibilityProxy: t.conf.RedfishCompatibilityProxy != nil && *t.conf.RedfishCompatibilityProxy,
+		Workspace:                 t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
+		RuntimeBinary: t.conf.RuntimeBinary, Image: image, DatasetFile: datasetFile, Racks: t.conf.Racks,
+		RedfishSerialFormat:       t.conf.RedfishSerialFormat,
+		InitialUEFIPasswordSecret: t.conf.InitialUEFIPasswordSecret,
+		BootReceiptAuthSecret:     t.conf.BootReceiptAuthSecret,
+		EndpointMode:              t.conf.EndpointMode,
+		ImagePullSecrets:          pullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
 		MemoryRequest: t.conf.MemoryRequest, MemoryLimit: t.conf.MemoryLimit, TimeoutSeconds: t.conf.TimeoutSeconds,
 	})
 	if err != nil {

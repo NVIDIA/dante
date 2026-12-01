@@ -4,6 +4,8 @@
 package destroy_nico_microk8s
 
 import (
+	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -40,6 +42,23 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
+	if t.conf.MirageMode != nil && *t.conf.MirageMode {
+		if err := t.conf.Management.Validate(t.workflowConf.K8s.KubeConfigPath); err != nil {
+			return err
+		}
+		if t.conf.Confirm == nil || !*t.conf.Confirm {
+			return fmt.Errorf("management teardown requires confirm")
+		}
+		action := "retain"
+		if t.conf.DeleteStorage != nil && *t.conf.DeleteStorage {
+			action = "delete"
+		}
+		selected, err := management.Run(sshClient, t.conf.Management, action)
+		if err == nil {
+			prior.DestroyNicoMicrok8s = &types.Result{Management: selected}
+		}
+		return err
+	}
 	sudoPassword := t.conf.SudoPassword
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password

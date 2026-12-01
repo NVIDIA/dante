@@ -5,6 +5,7 @@ package imagebuild
 
 import (
 	"fmt"
+	simruntime "github.com/nvidia/dante/src/dante/pkg/dsx/simulatorruntime"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -124,7 +125,7 @@ func buildStratumSource(client target, execute commandRunner, options StratumOpt
 	if err != nil {
 		return "", err
 	}
-	buildScript := "set -e\n" + imagecache.BazelPublicRegistryShellHelper() + "\ndante_bazel_with_public_registry_auth bazel --output_user_root=/workspace/.dante-bazel-cache build --config=release //bazel/images:stratumsim_image_oci_tarball_linux_arm64\ncp bazel-bin/bazel/images/stratumsim_image_load_linux_arm64/tarball.tar /workspace/.dante-stratumsim.tar\n"
+	buildScript := "set -e\n" + simruntime.BuildSelectionShell + imagecache.BazelPublicRegistryShellHelper() + "\ndante_bazel_with_public_registry_auth bazel --output_user_root=/workspace/.dante-bazel-cache build --config=release //bazel/images:${simulator_product}_image_oci_tarball_linux_arm64\ncp bazel-bin/bazel/images/${simulator_product}_image_load_linux_arm64/tarball.tar /workspace/.dante-stratumsim.tar\n"
 	arguments = append(arguments, builderImage, "bash", "-c", stratumBuildUserScript, "dante-stratum-build", strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid()), buildScript)
 	if _, err := execute(source, "docker", arguments...); err != nil {
 		return "", fmt.Errorf("build StratumSIM image: %w", err)
@@ -136,7 +137,13 @@ func buildStratumSource(client target, execute commandRunner, options StratumOpt
 	if destination != "" {
 		image = destination
 	}
-	if _, err := execute("", "docker", "tag", "stratumsim-arm64:latest", image); err != nil {
+	product := "stratumsim"
+	if _, err := os.Stat(filepath.Join(source, "crates/infrasim/Cargo.toml")); err == nil {
+		product = "infrasim"
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("inspect simulator source layout: %w", err)
+	}
+	if _, err := execute("", "docker", "tag", product+"-arm64:latest", image); err != nil {
 		return "", err
 	}
 	arch, err := execute("", "docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image)

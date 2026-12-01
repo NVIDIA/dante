@@ -104,14 +104,35 @@ def files(root, *, include_ignored=False):
             yield path
 
 
+def copy_file(source, destination):
+    if destination.exists():
+        raise ValueError('assembly destination conflict: ' + str(destination))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+
+
 def copy(source, target, *, include_ignored=False):
     source = source.absolute()
     for path in files(source, include_ignored=include_ignored):
-        destination = target / path.relative_to(source) if source.is_dir() else target
-        if destination.exists():
-            raise ValueError('assembly destination conflict: ' + str(destination))
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
+        copy_file(path, target / path.relative_to(source) if source.is_dir() else target)
+
+
+def mount_files(source, mount):
+    if 'file_list' not in mount:
+        yield from files(source)
+        return
+    available = set(files(source))
+    manifest = source / relative(mount['file_list'])
+    if manifest not in available:
+        raise ValueError('missing mount file list: ' + str(manifest))
+    entries = json.loads(manifest.read_text())
+    if not isinstance(entries, list):
+        raise ValueError('mount file list must be a JSON array: ' + str(manifest))
+    for entry in entries:
+        path = source / relative(entry)
+        if path not in available:
+            raise ValueError('missing mount file: ' + str(path))
+        yield path
 
 
 def tree_manifest(root):
@@ -141,7 +162,9 @@ def read_blueprint(root, name, source=None):
     for mount in manifest['mounts']:
         source_path = relative(mount['source'])
         relative(mount['destination'])
-        if source_path.parts[0] not in CONTRACT:
+        # Components can own their container recipes under <component>/container.
+        component_container = len(source_path.parts) >= 3 and source_path.parts[1] == 'container'
+        if source_path.parts[0] not in CONTRACT and not component_container:
             raise ValueError('mount is outside the blueprint contract')
     return source, manifest
 
@@ -295,11 +318,11 @@ def assemble(name, *, root=ROOT, output=None, local_engine=False):
             for mount in source_manifest['mounts']:
                 target = relative(mount['destination'])
                 source = source_root / relative(mount['source'])
-                for path in files(source):
+                for path in mount_files(source, mount):
                     destination_path = target / path.relative_to(source) if source.is_dir() else target
                     if destination_path.as_posix() in ('build-manifest.json', '.dante-assembly', 'blueprint-registration.json', 'src/dante/core/tasks-registry.go', 'src/dante/tasks/workflow.go'):
                         raise ValueError('reserved assembly destination conflict')
-                copy(source, stage / target)
+                    copy_file(path, stage / destination_path)
         dependencies = []
         for dependency in manifest.get('dependencies', []):
             # Artifacts are explicit immutable inputs, never implicitly pulled by assembly.

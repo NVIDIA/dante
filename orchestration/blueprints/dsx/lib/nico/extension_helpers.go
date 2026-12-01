@@ -6,6 +6,8 @@ package nico
 import (
 	"context"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/reflection"
+
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -29,11 +31,11 @@ func (c Client) ResolveServiceClusterIP(namespace, service string) (string, erro
 }
 
 func LoadReflectionFiles(ctx context.Context, connection grpc.ClientConnInterface, symbol string) (*protoregistry.Files, error) {
-	return loadReflectionFiles(ctx, connection, symbol)
+	return reflection.LoadFiles(ctx, connection, symbol)
 }
 
 func ReflectedService(files *protoregistry.Files, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
-	return reflectedService(files, name)
+	return reflection.Service(files, name)
 }
 
 func InvokeDynamicUnary(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, methodName protoreflect.Name, values map[protoreflect.Name]any) error {
@@ -79,3 +81,9 @@ func (c Client) RemoteScriptCapture(script string, env map[string]string) (strin
 func (c Client) WithRemoteKubeconfig(script string) string { return c.withRemoteKubeconfig(script) }
 
 func RemoteMarker(output, key string) string { return remoteMarker(output, key) }
+
+// ReflectForgeService loads the selected endpoint's schema without issuing an
+// administrative operation. Scout callers retain their own machine credentials.
+func ReflectForgeService(ctx context.Context, connection grpc.ClientConnInterface) (protoreflect.ServiceDescriptor, error) {
+	return reflection.Forge(ctx, connection)
+}

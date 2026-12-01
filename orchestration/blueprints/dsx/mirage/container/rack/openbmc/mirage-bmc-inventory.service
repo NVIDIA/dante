@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Initialize modeled BMC inventory
+Requires=xyz.openbmc_project.Inventory.Manager.service
+After=xyz.openbmc_project.Inventory.Manager.service
+Before=bmcweb.service
+ConditionPathExists=/etc/mirage/hardware.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mirage-notify-inventory
+RemainAfterExit=yes

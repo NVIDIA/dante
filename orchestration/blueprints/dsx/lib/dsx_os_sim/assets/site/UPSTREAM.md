@@ -57,7 +57,7 @@ replace the vmctl, vmctl-library and InfraSim revisions for a run.
 
 | Patch | Applies to | Applied by |
 | --- | --- | --- |
-| `vm-bmc-shim-bmc-mock-forms.patch` (MIT, as vmctl) | The VM source's BMC shim (`library/bmc/shims/virsh`): the virsh forms DANTE's `vm-bmc-mock` adapter sends, from a later vmctl main revision than the pinned core | `dsx-site.sh` `stage_source` |
+| `vm-bmc-shim-bmc-mock-forms.patch` (MIT, as vmctl) | Backport of the BMC shim changes in [vmctl #330](https://github.com/NVIDIA/vmctl/commit/ed97a595d0d1b5d79171fd2fe057d3930f4d0e47) to the pinned vmctl core (`library/bmc/shims/virsh`) | `dsx-site.sh` `stage_source` |
 
 The DPUs set `netboot: {protocols: [http]}` in `stack-arm64.yaml` (vmctl #309), so
 the DPU firmware network-boots over UEFI HTTP only. The hosts set `tpm: {}` (vmctl #310): each

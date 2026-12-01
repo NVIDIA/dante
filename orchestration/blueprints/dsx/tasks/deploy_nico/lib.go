@@ -6,6 +6,7 @@ package deploy_nico
 import (
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	build_nico_vm_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_images"
 	build_nico_vm_runtime "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_vm_runtime"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/deploy_rms"
@@ -76,7 +77,7 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf.DeployNicoSiteAgent.ChartRegistry = conf.DeployNicoSiteAgent.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.ImageRegistry = conf.ImageRegistry.WithDefaults(c.ImageRegistryDefaults())
 	conf.BuildNicoImages.ImageRegistry = conf.BuildNicoImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
-	if conf.BuildNicoImages.ImageRegistry.Enabled() {
+	if conf.BuildNicoImages.ImageRegistry.Enabled() || enabled(conf.BuildNicoImages.ReuseRetainedImages) {
 		if len(conf.ValidateNicoBuildHost.Commands) == 0 {
 			conf.ValidateNicoBuildHost.Commands = []string{"git", "make", "docker", "helm", "helmfile", "python3"}
 		}
@@ -89,6 +90,17 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf.DeployStratumSim.ImageRegistry = conf.DeployStratumSim.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	conf.DeployRms.ChartRegistry = conf.DeployRms.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.PrepareNicoDpf.ImageRegistry = conf.PrepareNicoDpf.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	if enabled(conf.DeployNicoMicrok8s.MirageMode) != management.IsSelected(c.K8s.KubeConfigPath) {
+		return nil, fmt.Errorf("management placement and remote kubeconfig disagree")
+	}
+	if enabled(conf.DeployNicoMicrok8s.MirageMode) {
+		if conf.ClusterBackend != types.ClusterBackendMicroK8s || enabled(conf.VMLifecycle) {
+			return nil, fmt.Errorf("management placement requires guestless MicroK8s")
+		}
+		if err := conf.DeployNicoMicrok8s.Management.Validate(c.K8s.KubeConfigPath); err != nil {
+			return nil, err
+		}
+	}
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:
@@ -124,6 +136,16 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 		// Repeated invocations can interleave standalone workflow tasks with
 		// selected stages. Keep earlier outputs when their stages are skipped.
 		sr.Result = *r.DeployNico
+	}
+	if enabled(t.conf.DeployNicoMicrok8s.MirageMode) {
+		stage := t.conf.DeployNicoMicrok8s
+		action := "bootstrap"
+		if enabled(stage.Skip) {
+			action = "verify"
+		}
+		if err := management.Check(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stage.Management, action); err != nil {
+			return r, err
+		}
 	}
 	defer func() {
 		err = errors.Join(err, t.runAlways(sr))

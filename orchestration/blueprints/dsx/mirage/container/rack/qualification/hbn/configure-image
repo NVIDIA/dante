@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+# Reuse the pinned Helm init container's configuration functions. Its main
+# program also enters the chassis namespace and configures kernel modules.
+# This sandbox has its own network namespace and Linux software datapath.
+main='msg "HBN initial config for DPF/SFC started."'
+test "$(grep -Fxc "$main" /initbootstrap.sh)" = 1
+source <(sed '/^msg "HBN initial config for DPF\/SFC started\."/,$d' /initbootstrap.sh)
+HBN_CONFIG_DIR=/
+HBN_LOG_DIR=/var/log/hbn
+copy_required_startup_configs
+create_additional_dirs
+generate_neighmgr_conf
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+p = Path('/etc/supervisor/supervisord.conf')
+s = p.read_text()
+# NICo submits revisions to NVUE and supplies its site account at deployment.
+# Omit the chart's hardware/host setup and its Kubernetes bootstrap processes.
+for name in ('nl2doca', 'sysctl-apply', 'startup-yaml-validator', 'nvued-startup',
+             'dpf-config-update', 'dpf-create-user', 'add-users'):
+    pattern = r'(?im)(^\[program:\s*' + name + r'\][^\[]*?^autostart\s*=\s*)true'
+    s, count = re.subn(pattern, r'\g<1>false', s)
+    if count != 1:
+        raise ValueError(f'unexpected stock supervisor entry for {name}')
+
+# Keep the one NVUE process under supervision. --daemon forks out of
+# supervisord, which otherwise retries and creates competing socket owners.
+old = '/usr/bin/python3 /usr/sbin/nvued --daemon'
+assert s.count(old) == 1
+s = s.replace(old, '/bin/bash /usr/local/lib/mirage/start-nvue')
+# The vendor FRR wrapper uses frrinit.sh stop to release watchfrr's PID lock.
+# Let it finish before a new configuration restarts the routing daemons.
+s, count = re.subn(r'(?ms)(^\[program: frr\][^\[]*?^stopwaitsecs\s*=\s*)10$', r'\g<1>120', s)
+assert count == 1
+p.write_text(s)
+
+# Docker's localhost entries can resolve twice to IPv4 with IPv6 disabled on
+# a control link. Bind the stock PAM subrequest server once on loopback.
+for path, old, new in (
+    ('/etc/nginx/auth/nginx_auth_nvue.conf', 'listen localhost:54321;', 'listen 127.0.0.1:54321;'),
+    ('/etc/nginx/sites-enabled/nvue.conf', 'http://localhost:54321', 'http://127.0.0.1:54321'),
+):
+    p = Path(path)
+    s = p.read_text()
+    assert s.count(old) == 1
+    p.write_text(s.replace(old, new))
+PY

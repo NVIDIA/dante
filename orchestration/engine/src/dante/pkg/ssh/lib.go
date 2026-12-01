@@ -79,6 +79,7 @@ func Connect(conf types.Config) (Client, error) {
 
 func connectOnce(conf types.Config) (Client, error) {
 	var hkc ssh.HostKeyCallback
+	var hostKeyAlgorithms []string
 	if conf.Fingerprint == "" {
 		hkc = ssh.InsecureIgnoreHostKey()
 	} else {
@@ -92,6 +93,11 @@ func connectOnce(conf types.Config) (Client, error) {
 			return nil, fmt.Errorf("failed to parse fingerprint file: %w", err)
 		}
 		hkc = ssh.FixedHostKey(p)
+		// A host can advertise several keys. Negotiate the pinned Ed25519
+		// key so a different advertised key cannot fail strict verification.
+		if p.Type() == ssh.KeyAlgoED25519 {
+			hostKeyAlgorithms = []string{ssh.KeyAlgoED25519}
+		}
 	}
 
 	authMethods := make([]ssh.AuthMethod, 0)
@@ -117,10 +123,11 @@ func connectOnce(conf types.Config) (Client, error) {
 	}
 
 	config := &ssh.ClientConfig{
-		User:            conf.User,
-		Auth:            authMethods,
-		HostKeyCallback: hkc,
-		Timeout:         defaultSSHConnectTimeout,
+		User:              conf.User,
+		Auth:              authMethods,
+		HostKeyCallback:   hkc,
+		HostKeyAlgorithms: hostKeyAlgorithms,
+		Timeout:           defaultSSHConnectTimeout,
 	}
 	dialAddress, err := resolveDialAddress(conf)
 	if err != nil {

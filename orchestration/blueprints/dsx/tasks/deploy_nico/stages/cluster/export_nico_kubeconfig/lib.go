@@ -4,6 +4,8 @@
 package export_nico_kubeconfig
 
 import (
+	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -44,7 +46,15 @@ func (t stage) run(prior *stages.Results) error {
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
+	managedPath := ""
+	if s := prior.DeployNicoMicrok8s; s != nil && s.Management != nil {
+		managedPath = s.Management.RemoteConfig
+	}
+	if management.IsSelected(t.workflowConf.K8s.KubeConfigPath) && managedPath != t.workflowConf.K8s.KubeConfigPath {
+		return fmt.Errorf("selected management kubeconfig disagrees with the cluster checkpoint")
+	}
 	result, err := nico_lab.NewClient(sshClient).ExportMicrok8sKubeconfig(nico_lab.KubeconfigExportRequest{
+		ManagedPath:  managedPath,
 		SudoPassword: sudoPassword,
 		OutputPath:   t.conf.OutputPath,
 	})

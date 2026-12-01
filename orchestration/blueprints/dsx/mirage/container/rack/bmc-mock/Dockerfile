@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+ARG BMC_MOCK_IMAGE
+FROM ${BMC_MOCK_IMAGE} AS upstream-bmc
+
+FROM ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2 AS bmc
+ARG APT_SNAPSHOT=20261201T000000Z
+COPY --from=upstream-bmc /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# Incus supplies the per-tray identities at boot. The inventory-enabled
+# infra-controller binary serves Redfish directly for both BMC roles.
+COPY --from=upstream-bmc /usr/local/bin/bmc-mock /usr/local/bin/bmc-mock
+RUN test "$(dpkg --print-architecture)" = arm64 && \
+    sed -i "s|http://ports.ubuntu.com/ubuntu-ports|https://snapshot.ubuntu.com/ubuntu/${APT_SNAPSHOT}|g" /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get -o Acquire::Check-Valid-Until=false update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates dbus iproute2 openssl systemd-sysv && \
+    install -d /etc/mirage/bmc-tls /usr/share/mirage && \
+    bmc-mock --help >/dev/null && sha256sum /usr/local/bin/bmc-mock > /usr/share/mirage/bmc-mock.sha256 && \
+    dpkg-query -W > /usr/share/mirage/packages.tsv && rm -rf /var/lib/apt/lists/* && \
+    rm -f /var/lib/dbus/machine-id && truncate -s 0 /etc/machine-id
+COPY --chmod=0644 endpoint/eth0.network /etc/systemd/network/10-mirage-bmc.network
+COPY bmc-mock/bmc-mock.service /etc/systemd/system/
+# The workshop BlueField-3 profile has no explicit BMC firmware revision.
+# The upstream CLI otherwise emits an empty BMC_Firmware inventory member,
+# which makes NICo select legacy iPXE ingestion. Use Mirage's existing DPF
+# rack revision and let the Rust implementation render the inventory.
+RUN echo 'DPU_BMC_FIRMWARE=BF-25.10-24' > /usr/share/mirage/bmc-firmware
+RUN systemctl enable systemd-networkd dbus.socket bmc-mock.service
+CMD ["/sbin/init"]
+
+FROM bmc AS host-bmc
+# On bare metal the chassis power rail brings the DPU back after its firmware
+# reset. Export the Rust BMC's observed transition to the Spark Incus start
+# helper. Its initial On state and Redfish requests do not trigger the helper.
+RUN install -d /etc/systemd/system/bmc-mock.service.d && \
+    printf '%s\n' '[Service]' 'RuntimeDirectory=mirage-power' 'RuntimeDirectoryMode=0700' \
+    'Environment=MIRAGE_POWER_OBSERVATION=/run/mirage-power/state.json' > /etc/systemd/system/bmc-mock.service.d/power.conf
+RUN echo host-bmc > /usr/share/mirage/role && echo BMC_ROLE=host > /usr/share/mirage/bmc-role
+
+FROM bmc AS dpu-bmc
+# DPF can submit the same BFB and bf.cfg twice during reconciliation. The Rust
+# BMC returns the active task for that URI so both callers see its outcome.
+# The Rust BMC retains the selected DPF BFB name when its flash task completes.
+# These BF3 component versions and the SHA-256 were measured from the workshop
+# 3.5.0-89 bundle. An unlisted image cannot inherit a prior bundle's versions.
+COPY <<'BFB_CATALOG' /usr/share/mirage/bfb-inventory.json
+{
+  "dpf-operator-system-bf-bundle-82514eeed6da18cb7331b568f001136875d053f7d3e5f71e39e08895f4b71b95.bfb": {
+    "sha256": "823958b7fcf9f9354a640a88f0e3b06807204209fa9201c46b6e285202aee243",
+    "uefi": "4.16.0-48-g3e1cb60aa0",
+    "bsp": "4.16.0.14075"
+  }
+}
+BFB_CATALOG
+# Stock DPF installs a CA, requests a per-device CSR and enables client TLS
+# through Redfish. Keep the enrolled certificate state private to this BMC.
+RUN install -d /etc/systemd/system/bmc-mock.service.d && \
+    printf '%s\n' '[Service]' 'StateDirectory=mirage-bmc-pki' 'StateDirectoryMode=0700' \
+    'Environment=MIRAGE_BFB_CATALOG=/usr/share/mirage/bfb-inventory.json' 'Environment=MIRAGE_DPU_PKI=/var/lib/mirage-bmc-pki' > /etc/systemd/system/bmc-mock.service.d/pki.conf
+RUN echo dpu-bmc > /usr/share/mirage/role && echo BMC_ROLE=dpu > /usr/share/mirage/bmc-role
+
+FROM bmc AS power-shelf
+# The shelf uses the upstream Lite-On Redfish model without a BlueField.
+RUN echo power-shelf > /usr/share/mirage/role && \
+    echo BMC_ROLE=host > /usr/share/mirage/bmc-role && \
+    install -d /etc/systemd/system/bmc-mock.service.d && \
+    printf '%s\n' '[Service]' 'ExecStart=' \
+    'ExecStart=/usr/local/bin/bmc-mock --machine-role host --state-backend internal --hardware-profile liteon_power_shelf --cert-path /etc/mirage/bmc-tls --port 443 --redfish-auth' \
+    > /etc/systemd/system/bmc-mock.service.d/profile.conf
+
+FROM bmc AS nvlink-switch-tray
+# Keep switch BMC and NVOS listeners separate inside the tray. DANTE routes
+# their distinct equipment addresses directly to the corresponding ports.
+COPY --from=nvlink-nvos /usr/local/bin/mirage-nvos /usr/local/bin/mirage-nvos
+COPY nvlink-switch-tray/mirage-nvos.service /etc/systemd/system/
+RUN echo nvlink-switch-tray > /usr/share/mirage/role && \
+    echo BMC_ROLE=host > /usr/share/mirage/bmc-role && \
+    install -d /etc/mirage/nvos-tls /etc/systemd/system/bmc-mock.service.d && \
+    printf '%s\n' '[Service]' 'ExecStart=' \
+    'ExecStart=/usr/local/bin/bmc-mock --machine-role host --state-backend internal --hardware-profile nvidia_switch_nd5200_ld --cert-path /etc/mirage/bmc-tls --port 443 --redfish-auth' \
+    > /etc/systemd/system/bmc-mock.service.d/profile.conf && \
+    systemctl enable mirage-nvos.service

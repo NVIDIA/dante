@@ -1,0 +1,13 @@
+{
+  "name": "course-ip-capacity",
+  "siteId": "REPLACE_WITH_SITE_UUID",
+  "tenantId": "REPLACE_WITH_TENANT_UUID",
+  "allocationConstraints": [
+    {
+      "resourceType": "IPBlock",
+      "resourceTypeId": "REPLACE_WITH_PROVIDER_IP_BLOCK_UUID",
+      "constraintType": "Reserved",
+      "constraintValue": 26
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Infra-controller Redfish BMC simulator
+After=network.target
+ConditionPathExists=/etc/mirage/bmc-inventory.json
+
+[Service]
+StateDirectory=mirage-bmc
+StateDirectoryMode=0700
+Environment=MIRAGE_BMC_STATE=/var/lib/mirage-bmc
+Environment=MIRAGE_BMC_INVENTORY=/etc/mirage/bmc-inventory.json
+EnvironmentFile=/usr/share/mirage/bmc-role
+EnvironmentFile=/usr/share/mirage/bmc-firmware
+EnvironmentFile=-/etc/mirage/bmc-firmware
+ExecStart=/usr/local/bin/bmc-mock --machine-role ${BMC_ROLE} --state-backend internal --hardware-profile wiwynn_gb200_nvl --cert-path /etc/mirage/bmc-tls --port 443 --redfish-auth --dpu-bmc-firmware ${DPU_BMC_FIRMWARE}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

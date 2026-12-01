@@ -66,6 +66,14 @@ func renderDPFServicesPython(req LabConfigRequest) (string, error) {
 		return "", err
 	}
 	tables := map[string]map[string]string{}
+	if name := req.DPFBootstrapCAConfigMap; name != "" {
+		if len(name) > 63 || !regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`).MatchString(name) {
+			return "", fmt.Errorf("invalid DPF bootstrap CA ConfigMap name")
+		}
+		tables["dpf.dpu_agent_bootstrap_ca"] = map[string]string{
+			"source": "mounted", "object_kind": "config_map", "name": name, "key": "ca.crt",
+		}
+	}
 	if req.DPFServiceRegistry != "" {
 		for _, service := range []struct{ name, chart, image string }{
 			{"dpu_agent", "nico-dpu-agent", "forge-dpu-agent"},

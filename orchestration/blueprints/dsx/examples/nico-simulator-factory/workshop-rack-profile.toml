@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Add to the existing site's NICo Core configuration. Its Expected Rack Group
+# uses topology workshop_3_1_1, NVLINK_V5 and NVIDIA members.
+[rack_profiles.WORKSHOP_3_1_1_NVIDIA]
+product_family = "gb200"
+rack_hardware_topology = "gb200_nvl72r1_c2g4_topology"
+rack_capabilities.compute = { name = "GB200", vendor = "NVIDIA", count = 3 }
+rack_capabilities.switch = { vendor = "NVIDIA", count = 1 }
+rack_capabilities.power_shelf = { vendor = "LiteOn", count = 1 }
+
+# The GB200 NVOS 25.02.2553 profile supports certificates for these three services.
+[switch_state_controller]
+switch_mtls_services = ["nvue_api", "scale_up_fabric_telemetry", "scale_up_fabric_manager"]

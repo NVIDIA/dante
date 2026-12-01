@@ -1,0 +1,259 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Dedicated reduced-rack workshop on an existing NICo platform.
+# Development profile: unmodified e63d399c plus Go Redfish proxy and host Scout.
+# Supply the same immutable Scout image digest through the YAML anchor below.
+# Replace operator inputs and protect existing site IDs before running.
+ngc:
+  api_key: ''
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+  environment: microk8s
+  exec_mode: standard
+  block_on_exit: always
+  streamer:
+    enabled: false
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+  dsx_workshop:
+    enabled: true
+    execution_mode: live
+    site_name: workshop-sim
+    inventory_file: factory-expected.json
+    installation:
+      source: https://github.com/NVIDIA/dante.git
+      stratumCommit: e63d399c834df6b8bfa86df0b1b65dc0b35e634f
+      dataset: orchestration/blueprints/dsx/examples/nico-simulator-factory/workshop-equipment.yaml
+      name: dsx-workshop
+      port: '8888'
+ssh:
+  ip_address: lab.example.com
+  user: laboperator
+  ssh_key_path: /absolute/operator/path/id_ed25519
+  fingerprint: /absolute/operator/path/known_hosts
+k8s:
+  kubeconfig_path: /home/laboperator/.kube/config
+tasks:
+  set-equipment-inventory:
+    dataset_file: equipment-source.yaml
+    racks:
+    - workshop-rack-1
+    bmc_username: REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
+    bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+    nvos_username: admin
+    nvos_password: admin
+    bmc_network: 198.18.0.0/20
+    host_network: 198.19.0.0/20
+    admin_network: 10.224.0.0/20
+    dpu_os_network: 198.20.0.0/20
+    rack_profile_id: GB200_NVL72R1_C2G4_NVIDIA
+  deploy-nico:
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: false
+    simulator_site_lifecycle:
+      enabled: true
+    checkout-nico-source:
+      skip: true
+    validate-nico-build-host:
+      skip: true
+    deploy-nico-registry:
+      skip: true
+    build-nico-images:
+      skip: true
+    validate-nico-registry:
+      skip: true
+    deploy-nico-microk8s:
+      skip: true
+    export-nico-kubeconfig:
+      skip: true
+    prepare-nico-lab-config:
+      skip: true
+    configure-nico:
+      skip: true
+    deploy-nico-prerequisites:
+      skip: true
+    deploy-nico-core:
+      skip: true
+    deploy-nico-rest:
+      skip: true
+    deploy-nico-openapi:
+      skip: true
+    deploy-nico-flow:
+      skip: true
+    deploy-nico-site-agent:
+      skip: true
+    diagnose-nico:
+      skip: true
+    validate-nico:
+      skip: true
+    analyze-nico-run:
+      skip: true
+    build-nico-simulator-images:
+      skip: true
+      build_fleet_network: true
+      source_root: /home/laboperator/factory-sources
+      stratum_repository: REPLACE_WITH_AUTHORIZED_STRATUM_GIT_URL
+      stratum_revision: e63d399c834df6b8bfa86df0b1b65dc0b35e634f
+      rms_revision: REPLACE_WITH_FULL_RMS_COMMIT
+      registry: registry.example.com/lab
+      bazel_path: bazel
+      jobs: 4
+    register-nico-simulator-site:
+      skip: true
+      source_path: /absolute/operator/path/infra-controller
+      site_name: workshop-sim
+      deployment_id: dsx-workshop
+      protected_site_ids: &id001 []
+      api_base_url: https://nico.example.com
+      api_token_url: https://identity.example.com/realms/nico/protocol/openid-connect/token
+      api_client_id: REPLACE_WITH_PROVIDER_CLIENT_ID
+      api_client_secret: REPLACE_WITH_PROVIDER_CLIENT_SECRET
+      organization: REPLACE_WITH_ORGANIZATION
+    import-nico-expected-inventory:
+      skip: true
+  deploy-stratum-sim:
+    runtime_binary: /infrasim
+    namespace: workshop-hardware
+    name: workshop-hardware
+    endpoint_mode: pod-ports
+    redfish_compatibility_proxy: true
+    racks:
+    - workshop-rack-1
+    timeout_seconds: 900
+    initial_uefi_password_secret: workshop-bluefield-uefi
+  deploy-rms:
+    namespace: workshop-rms
+    release: workshop-rms
+    chart_path: /home/laboperator/factory-sources/nv-rms/helm
+    database_mode: memory
+    insecure: true
+  deploy-mirage:
+    inventory:
+      source_path: /absolute/operator/path/infra-controller
+      protected_site_ids: *id001
+      api_base_url: https://nico.example.com
+      api_token_url: https://identity.example.com/realms/nico/protocol/openid-connect/token
+      api_client_id: REPLACE_WITH_PROVIDER_CLIENT_ID
+      api_client_secret: REPLACE_WITH_PROVIDER_CLIENT_SECRET
+      organization: REPLACE_WITH_ORGANIZATION
+      timeout_seconds: 1800
+    site:
+      rack_group_topology: gb200_nvl72r1_c2g4
+      rack_group_protocol: NVLINK_V5
+      simulation_probe_image: &mirage_image registry.example.com/lab/mirage@sha256:REPLACE_WITH_FULL_MIRAGE_IMAGE_DIGEST
+      name: workshop-core
+      core_chart: /home/laboperator/infra-controller/helm/charts/nico-api
+      agent_chart: /home/laboperator/infra-controller/helm/rest/nico-rest-site-agent
+      flow_chart: /home/laboperator/infra-controller/helm/charts/nico-flow
+      core_repository: registry.example.com/lab/nico
+      core_tag: REPLACE_WITH_PINNED_CORE_TAG
+      agent_repository: registry.example.com/lab
+      agent_tag: REPLACE_WITH_PINNED_AGENT_TAG
+      flow_repository: registry.example.com/lab/nico
+      flow_tag: REPLACE_WITH_PINNED_FLOW_TAG
+      admin_network: 10.224.0.0/20
+      bmc_network: 198.18.0.0/20
+      host_network: 198.19.0.0/20
+      rack_profile_id: GB200_NVL72R1_C2G4_NVIDIA
+      rack_product_family: gb200
+      rack_hardware_topology: gb200_nvl72r1_c2g4_topology
+      rack_compute_count: 3
+      rack_switch_count: 1
+      rack_power_shelf_count: 1
+    fleet:
+      mirage_image: *mirage_image
+      go_scout_image: *mirage_image
+      dpu_agent_image: *mirage_image
+      compatibility_proxy_image: *mirage_image
+      go_scout_workers: 32
+      wait_ready: true
+      instance_services_enabled: false
+      runtime_binary: /infrasim
+      reconcile_factory_credentials: true
+      admin_network: 10.224.0.0/20
+      dpu_os_network: 198.20.0.0/20
+      factory_bmc_username: REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
+      factory_bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+      name: workshop-fleet
+      bmc_network: 198.18.0.0/20
+      host_network: 198.19.0.0/20
+      timeout_seconds: 1800
+      validation_catalog_tag: stratumsim-workshop
+  reset-nico-simulator-site:
+    confirm: false
+    cleanup_workshop_resources: true
+    fleet_name: workshop-fleet
+    rms_namespace: workshop-rms
+    simulator_namespace: workshop-hardware
+    simulator_name: workshop-hardware
+    name: workshop-core
+    site_name: workshop-sim
+    deployment_id: dsx-workshop
+    protected_site_ids: *id001
+    source_path: /absolute/operator/path/infra-controller
+    api_base_url: https://nico.example.com
+    api_token_url: https://identity.example.com/realms/nico/protocol/openid-connect/token
+    api_client_id: REPLACE_WITH_PROVIDER_CLIENT_ID
+    api_client_secret: REPLACE_WITH_PROVIDER_CLIENT_SECRET
+    organization: REPLACE_WITH_ORGANIZATION
+    timeout_seconds: 1800
+  destroy-rms:
+    namespace: workshop-rms
+    release: workshop-rms
+    nico_namespace: workshop-core
+  destroy-stratum-sim:
+    namespace: workshop-hardware
+    name: workshop-hardware
+    confirm: false
+workflows:
+  reset-workshop:
+  - reset-nico-simulator-site
+  - destroy-rms
+  - destroy-stratum-sim
+  prepare:
+  - set-equipment-inventory
+  build:
+  - name: deploy-nico
+    config:
+      build-nico-simulator-images:
+        skip: false
+  deploy:
+  - set-equipment-inventory
+  - name: deploy-nico
+    config:
+      build-nico-simulator-images:
+        skip: false
+  - deploy-stratum-sim
+  - deploy-rms
+  - name: deploy-nico
+    config:
+      register-nico-simulator-site:
+        skip: false
+  - deploy-mirage
+  workshop-start:
+  - set-equipment-inventory
+  - name: deploy-nico
+    config:
+      build-nico-simulator-images:
+        skip: false
+  - deploy-stratum-sim
+  - deploy-rms
+  - name: deploy-nico
+    config:
+      register-nico-simulator-site:
+        skip: false
+  - name: deploy-mirage
+    config:
+      inventory:
+        resource_kinds: [expected-rack]
+      fleet:
+        require_dpf_ingestion: true
+        wait_expected_inventory: true
+        timeout_seconds: 7200

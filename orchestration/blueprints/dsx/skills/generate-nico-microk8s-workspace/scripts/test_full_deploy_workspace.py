@@ -56,6 +56,25 @@ class FullDeployWorkspaceTests(unittest.TestCase):
                                profile, "--full-deploy-inputs", str(inputs),
                                "--full-deploy-dataset", str(dataset), *extra], capture_output=True, text=True)
 
+    def test_explicit_infrasim_runtime_is_pinned_in_workspace_and_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs, dataset = self.inputs(root)
+            values = json.loads(inputs.read_text())
+            values["stratum_runtime_binary"] = "/infrasim"
+            inputs.write_text(json.dumps(values))
+            output = root / "workspace"
+            result = self.generate(output, inputs, dataset)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            config = yaml.safe_load((output / "deploy-dsx-full.yaml").read_text())
+            self.assertEqual(config["tasks"]["deploy-stratum-sim"]["runtime_binary"], "/infrasim")
+            self.assertEqual(json.loads((output / "inputs-manifest.json").read_text())["sources"]["stratum_runtime_binary"], "/infrasim")
+            values["stratum_runtime_binary"] = "/bin/sh"
+            inputs.write_text(json.dumps(values))
+            result = self.generate(root / "invalid", inputs, dataset)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / "invalid" / "deploy-dsx-full.yaml").exists())
+
     def test_dsx_alias_generates_identical_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -90,7 +109,7 @@ class FullDeployWorkspaceTests(unittest.TestCase):
             cluster = list(yaml.safe_load_all((output / "config/dpf/cluster.yaml").read_text()))[-1]
             self.assertEqual(cluster["spec"]["clusterEndpoint"]["keepalived"]["nodeSelector"],
                              {"kubernetes.io/hostname": "remote-node-42"})
-            self.assertNotIn("spark-devtech2", (output / "README.md").read_text())
+            self.assertIn("/home/labops/nico/full-lab/config/dpf", (output / "README.md").read_text())
             self.assertEqual(json.loads((output / "inputs-manifest.json").read_text())["remote_root"],
                              "/home/labops/nico/full-lab")
 

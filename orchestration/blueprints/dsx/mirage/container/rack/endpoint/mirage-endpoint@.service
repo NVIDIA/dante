@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Mirage %i device endpoint
+
+[Service]
+EnvironmentFile=/etc/mirage/endpoints/%i.env
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd ${MIRAGE_BACKEND}
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

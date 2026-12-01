@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ const maxCommandOutput = 32 << 20
 type remoteRunner struct {
 	client        dantessh.Client
 	microk8s      bool
+	config        string
 	chartRegistry charttypes.Config
 }
 
@@ -99,7 +101,7 @@ func clusterCommandLine(args []string, microk8s bool) (string, error) {
 		}
 	}
 	// This is only PATH setup and exec; all branching, parsing and loops are Go.
-	return `PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH" exec ` + strings.Join(quoted, " "), nil
+	return "exec " + strings.Join(quoted, " "), nil
 }
 
 func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]byte, error) {
@@ -117,6 +119,7 @@ func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]
 }
 
 func (r remoteRunner) runCommand(ctx context.Context, input []byte, command, tool, operation string) ([]byte, error) {
+	command = `export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:/snap/bin:$PATH"` + "\n" + management.Environment(r.config) + command
 	if r.client == nil {
 		return nil, fmt.Errorf("SSH client is required")
 	}

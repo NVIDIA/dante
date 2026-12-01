@@ -1,0 +1,203 @@
+--- a/crates/bmc-mock/Cargo.toml
++++ b/crates/bmc-mock/Cargo.toml
+@@ -63,6 +63,7 @@
+ tempfile = { workspace = true }
+ thiserror = { workspace = true }
+ tokio = { workspace = true }
++tokio-rustls = { workspace = true }
+ tokio-util = { workspace = true }
+ tower = { workspace = true }
+ tower-http = { features = ["normalize-path"], workspace = true }
+@@ -80,7 +81,6 @@
+ hyper-util = { workspace = true, features = ["tokio"] }
+ reqwest = { workspace = true, default-features = false, features = ["rustls"] }
+ tokio = { features = ["test-util"], workspace = true }
+-tokio-rustls = { workspace = true }
+ 
+ [lints]
+ workspace = true
+--- a/crates/bmc-mock/src/lib.rs
++++ b/crates/bmc-mock/src/lib.rs
+@@ -73,6 +73,7 @@
+ pub mod simulated;
+ 
+ mod auth_router;
++mod mirage_pki;
+ pub mod availability;
+ mod bmc_state;
+ mod combined_server;
+--- a/crates/bmc-mock/src/combined_server/mod.rs
++++ b/crates/bmc-mock/src/combined_server/mod.rs
+@@ -100,6 +100,7 @@
+         server_config: rustls::ServerConfig,
+     ) -> Self {
+         let config = RustlsConfig::from_config(Arc::new(server_config));
++        crate::mirage_pki::attach(&config).expect("load DPU certificate enrollment");
+ 
+         let axum_handle = axum_server::Handle::new();
+ 
+--- a/crates/bmc-mock/src/combined_server/transport.rs
++++ b/crates/bmc-mock/src/combined_server/transport.rs
+@@ -104,7 +104,7 @@
+ 
+ impl<A, I, S> axum_server::accept::Accept<I, S> for Acceptor<A>
+ where
+-    A: axum_server::accept::Accept<I, S>,
++    A: axum_server::accept::Accept<I, S, Stream = tokio_rustls::server::TlsStream<I>>,
+     A::Future: Send + 'static,
+ {
+     type Stream = CancelledIo<A::Stream>;
+@@ -115,6 +115,7 @@
+         let accept = self.inner.accept(io, service);
+         Box::pin(async move {
+             let (inner, service) = accept.await?;
++            let peer = inner.get_ref().1.peer_certificates().and_then(|chain| chain.first()).cloned();
+             let handle = TransportHandle::new();
+             Ok((
+                 CancelledIo {
+@@ -125,6 +126,7 @@
+                 },
+                 ConnectionService {
+                     inner: service,
++                    peer,
+                     handle,
+                 },
+             ))
+@@ -218,6 +220,7 @@
+ /// Wraps the body of any response that asks for an [`OutputStallTimeout`].
+ #[derive(Clone)]
+ pub(super) struct ConnectionService<S> {
++    peer: Option<rustls::pki_types::CertificateDer<'static>>,
+     inner: S,
+     handle: TransportHandle,
+ }
+@@ -237,7 +240,7 @@
+     }
+ 
+     fn call(&mut self, request: Request<Incoming>) -> Self::Future {
+-        let response = self.inner.call(request);
++        let response = crate::mirage_pki::PEER.scope(self.peer.clone(), self.inner.call(request));
+         let handle = self.handle.clone();
+         Box::pin(async move {
+             let mut response = response.await?;
+--- a/crates/bmc-mock/src/auth_router.rs
++++ b/crates/bmc-mock/src/auth_router.rs
+@@ -188,6 +188,9 @@
+         authorization: Option<&TypedHeader<Authorization<Basic>>>,
+         permit_factory_default: bool,
+     ) -> AuthorizationResult {
++        if crate::mirage_pki::authorized_peer() {
++            return AuthorizationResult::Authorized;
++        }
+         if let Some(token) = request
+             .headers()
+             .get(X_AUTH_TOKEN_HEADER)
+--- a/crates/bmc-mock/src/redfish/account_service.rs
++++ b/crates/bmc-mock/src/redfish/account_service.rs
+@@ -373,7 +373,15 @@
+         .into_ok_response()
+ }
+ 
+-async fn patch_root() -> Response {
++async fn patch_root(body: axum::body::Bytes) -> Response {
++    if std::env::var_os("MIRAGE_DPU_PKI").is_some() {
++        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
++            if let Some(toggle) = value.pointer("/Oem/OpenBMC/AuthMethods/TLS") {
++                if toggle == true { return crate::mirage_pki::enable(); }
++                return axum::response::IntoResponse::into_response(StatusCode::BAD_REQUEST);
++            }
++        }
++    }
+     http::ok_no_content()
+ }
+ 
+--- a/crates/bmc-mock/src/mock_machine_router.rs
++++ b/crates/bmc-mock/src/mock_machine_router.rs
+@@ -260,6 +260,7 @@
+         .add_routes(|router| extend(router, &state))
+         .with_state(state.clone())
+         .merge(crate::injection::management_router(injection.clone()));
++    let router = crate::mirage_pki::routes(router);
+     let router = ([
+         // Innermost, so `$expand` sees an already filtered and paged collection.
+         Box::new(redfish::query_router::append),
+--- a/crates/bmc-mock/src/hw/bluefield3.rs
++++ b/crates/bmc-mock/src/hw/bluefield3.rs
+@@ -103,7 +103,7 @@
+                     chassis_type: redfish::schema::chassis::ChassisType::Card,
+                     manufacturer: Some("Nvidia".into()),
+                     model: Some("BlueField-3 DPU".into()),
+-                    network_adapters: Some(vec![]),
++                    network_adapters: Some(self.network_adapters()),
+                     part_number: Some(self.part_number().into()),
+                     pcie_devices: Some(vec![]),
+                     serial_number: Some(self.product_serial_number.to_string().into()),
+@@ -251,6 +251,40 @@
+         }
+     }
+ 
++    fn network_adapters(&self) -> Vec<redfish::network_adapter::NetworkAdapter> {
++        let function = redfish::network_device_function::builder(
++            &redfish::network_device_function::chassis_resource(
++                "Card1",
++                "NvidiaNetworkAdapter",
++                "eth0f0",
++            ),
++        )
++        .ethernet(
++            redfish::schema::network_device_function::Ethernet::new()
++                .mac_address(self.host_mac_address.to_string())
++                .permanent_mac_address(self.host_mac_address.to_string()),
++        )
++        .build();
++
++        vec![
++            redfish::network_adapter::builder_from_nic(
++                &redfish::network_adapter::chassis_resource(
++                    "Card1",
++                    "NvidiaNetworkAdapter",
++                ),
++                &self.host_nic(),
++            )
++            .status(redfish::resource::Status::Ok.into())
++            .build_with_functions(
++                &redfish::network_device_function::chassis_collection(
++                    "Card1",
++                    "NvidiaNetworkAdapter",
++                ),
++                vec![function],
++            ),
++        ]
++    }
++
+     pub(crate) fn host_nic(&self) -> hw::nic::Nic<'static> {
+         hw::nic::Nic {
+             mac_address: self.host_mac_address,
+--- a/crates/bmc-mock/src/redfish/update_service.rs
++++ b/crates/bmc-mock/src/redfish/update_service.rs
+@@ -1129,10 +1129,11 @@
+         } else {
+             boot.last_state.as_str()
+         };
+-        Some(json!({
+-            "LastState": last_state,
+-            "LastStateTime": boot.time,
+-        }))
++        let mut progress = json!({"LastState": last_state, "LastStateTime": boot.time});
++        if last_state == "OSRunning" {
++            progress["OemLastState"] = json!("OsIsRunning");
++        }
++        Some(progress)
+     }
+ 
+     /// Accept a BFB install and return its task. An install still in transfer
+--- a/crates/bmc-mock/src/main.rs
++++ b/crates/bmc-mock/src/main.rs
+@@ -217,6 +217,7 @@
+         )
+     };
+     let state = Arc::new(state);
++    let router = mirage_inventory::durable_router(router, state.clone())?;
+     actor.run(&state, &mut backend_tasks, stop);
+     let _ipmi = if bmc_behaviour.enable_ipmi_simulation {
+         Some(bmc_mock::ipmi_sim::start(&state, ipmi_sim_config(), None).await?)

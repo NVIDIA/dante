@@ -74,10 +74,11 @@ type RMSConfig struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled         *bool  `yaml:"enabled" default:"true" helptext:"Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack"`
-	ServiceRegistry string `yaml:"service_registry" helptext:"Registry/repository prefix reachable by DPU nodes; defaults to the DPF build result"`
-	HelmRepository  string `yaml:"helm_repository" helptext:"OCI Helm repository reachable by DPF controllers; defaults to the DPF build result"`
-	ImageTag        string `yaml:"image_tag" helptext:"DPF service image tag; defaults to the DPF build result"`
-	ChartVersion    string `yaml:"chart_version" helptext:"DPF service chart version; defaults to the DPF build result"`
-	BFBURL          string `yaml:"bfb_url" helptext:"Published DPU OS/BFB URL selected by NICo for BlueField-3 provisioning"`
+	Enabled              *bool  `yaml:"enabled" default:"true" helptext:"Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack"`
+	ServiceRegistry      string `yaml:"service_registry" helptext:"Registry/repository prefix reachable by DPU nodes; defaults to the DPF build result"`
+	HelmRepository       string `yaml:"helm_repository" helptext:"OCI Helm repository reachable by DPF controllers; defaults to the DPF build result"`
+	BootstrapCAConfigMap string `yaml:"bootstrap_ca_config_map" helptext:"Mount the site trust bundle from this ConfigMap in the DPF tenant cluster"`
+	ImageTag             string `yaml:"image_tag" helptext:"DPF service image tag; defaults to the DPF build result"`
+	ChartVersion         string `yaml:"chart_version" helptext:"DPF service chart version; defaults to the DPF build result"`
+	BFBURL               string `yaml:"bfb_url" helptext:"Published DPU OS/BFB URL selected by NICo for BlueField-3 provisioning"`
 }

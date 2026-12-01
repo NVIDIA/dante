@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Merge into dpf-operator-system/nico-deployment-v2-g after NICo initializes
+# the BF3 deployment. NICo reapplies its upstream defaults on API startup.
+# HBN needs 6 GiB / 17 SFs, DHCP 9 SFs and FMDS 1 SF. DTS reads BlueField
+# hardware counters. Apply spark2-registration-agent.yaml before this overlay.
+# DPF owns service replacement, node maintenance and readiness throughout.
+spec:
+  serviceChains: null
+  services:
+    doca-hbn: null
+    carbide-dhcp-server: null
+    carbide-fmds: null
+    dts: null
+    carbide-dpu-agent:
+      serviceConfiguration: mirage-registration-agent-bf3gb200
+      dependsOn: null
+    carbide-otelcol: null

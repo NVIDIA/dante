@@ -44,7 +44,7 @@ async fn request(
     )
 }
 
-fn args(options: &[&str], directory: &std::path::Path) -> Args {
+pub(super) fn args(options: &[&str], directory: &std::path::Path) -> Args {
     let uri = format!("test://{}", directory.display());
     let mut command_line = vec!["vm-bmc-mock"];
     command_line.extend_from_slice(options);

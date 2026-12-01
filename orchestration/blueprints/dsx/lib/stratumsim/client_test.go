@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/api"
 )
@@ -116,6 +117,12 @@ func (f *fakeKubernetes) Kubectl(_ context.Context, _ []byte, args ...string) ([
 	items := []map[string]any{}
 	for _, object := range f.objects {
 		meta := objectMap(object["metadata"])
+		if len(args) > 1 && args[1] == "persistentvolumes" {
+			if object["kind"] == "PersistentVolume" {
+				items = append(items, cloneObject(object))
+			}
+			continue
+		}
 		if object["kind"] == "Service" && meta["namespace"] == namespace && objectMap(meta["labels"])[instanceKey] == instance {
 			items = append(items, cloneObject(object))
 		}
@@ -385,5 +392,63 @@ func TestDestroyRequiresConfirmationBeforeClusterAccess(t *testing.T) {
 	}
 	if cluster.reads != 0 || len(cluster.deleted) != 0 {
 		t.Fatal("unconfirmed cleanup accessed the cluster")
+	}
+}
+
+func TestPersistentSimulatorOwnershipAndReclaim(t *testing.T) {
+	client, cluster, _, req := testClient(t)
+	ctx := context.Background()
+	req.DatabaseStorageClass, req.RestoreImage = "local-path", "registry.example/mirage:v1"
+	class := map[string]any{"reclaimPolicy": "Retain"}
+	cluster.objects[objectKey("", "storageclass", req.DatabaseStorageClass)] = class
+	if _, err := client.Deploy(ctx, req); err == nil || len(cluster.applied) != 0 {
+		t.Fatal("accepted Retain storage")
+	}
+	class["reclaimPolicy"] = "Delete"
+	if _, err := client.Deploy(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	ns, name := "stratumsim", "stratumsim"
+	claim := cluster.objects[objectKey(ns, "persistentvolumeclaim", name+"-data")]
+	if claim == nil || !persistentDeployment(cluster.objects[objectKey(ns, "deployment", name)]) {
+		t.Fatal("missing durable state")
+	}
+	meta := objectMap(claim["metadata"])
+	meta["uid"] = "claim-uid"
+	objectMap(claim["spec"])["volumeName"] = "test-volume"
+	pv := map[string]any{"persistentVolumeReclaimPolicy": "Retain", "claimRef": map[string]any{"name": name + "-data", "namespace": ns, "uid": "claim-uid"}}
+	cluster.objects[objectKey("", "persistentvolume", "test-volume")] = map[string]any{"kind": "PersistentVolume", "spec": pv}
+	destroy := DestroyRequest{Confirm: true}
+	if _, err := client.Destroy(ctx, destroy); err == nil || len(cluster.deleted) != 0 {
+		t.Fatal("removed resources despite Retain PV")
+	}
+	pv["persistentVolumeReclaimPolicy"] = "Delete"
+	objectMap(pv["claimRef"])["uid"] = "replacement"
+	if _, err := client.Destroy(ctx, destroy); err == nil || len(cluster.deleted) != 0 {
+		t.Fatal("accepted mismatched bound PV identity")
+	}
+	objectMap(pv["claimRef"])["uid"] = "claim-uid"
+	old := req
+	old.DatabaseStorageClass, old.RestoreImage = "", ""
+	if _, err := client.Deploy(ctx, old); err == nil {
+		t.Fatal("switched running simulator to memory")
+	}
+	stalled, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if _, err := client.Destroy(stalled, destroy); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected reclaim deadline: %v", err)
+	}
+	if cluster.objects[objectKey(ns, "configmap", name+"-config")] == nil {
+		t.Fatal("lost cleanup marker while PV remained")
+	}
+	if _, err := client.Destroy(stalled, destroy); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("retry ignored pending volume")
+	}
+	delete(cluster.objects, objectKey("", "persistentvolume", "test-volume"))
+	if _, err := client.Destroy(ctx, destroy); err != nil {
+		t.Fatal(err)
+	}
+	if cluster.objects[objectKey(ns, "secret", name+"-startup")] != nil || cluster.objects[objectKey(ns, "persistentvolumeclaim", name+"-data")] != nil {
+		t.Fatal("left private simulator state after destroy")
 	}
 }

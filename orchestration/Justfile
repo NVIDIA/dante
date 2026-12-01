@@ -87,3 +87,13 @@ docs-catalog:
 # Verify and load the exported OCI archive under dante-<name>:local.
 load-blueprint name="dsx":
     python3 build/load_image.py "{{name}}"
+
+# Build one Mirage runtime image and load it under its development tag.
+container-mirage platform="native":
+    python3 build/mirage_container.py --platform "{{platform}}"
+    python3 build/load_image.py dsx --stage .build/mirage --tag mirage:latest
+
+container-scout platform="native": (container-mirage platform)
+
+load-scout:
+    python3 build/load_image.py dsx --stage .build/mirage --tag dante-dsx-scout:local

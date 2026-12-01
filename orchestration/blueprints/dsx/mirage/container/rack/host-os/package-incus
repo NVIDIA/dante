@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Run in the pinned Scout builder with the verified source mounted at /input
+# and an empty host output directory mounted at /output.
+set -euo pipefail
+umask 022
+test -z "$(ls -A /output)"
+python3 - <<'PY'
+import hashlib, json, pathlib
+root = pathlib.Path('/input')
+receipt = json.loads((root / 'receipt.json').read_bytes())
+assert receipt['architecture'] == 'aarch64' and receipt['role'] == 'host-os-discovery'
+with (root / 'scout.squashfs').open('rb') as src:
+    if hashlib.file_digest(src, 'sha256').hexdigest() != receipt['squashfsSHA256']:
+        raise SystemExit('Scout filesystem digest mismatch')
+PY
+root=$(mktemp -d)
+unsquashfs -no-progress -strict-errors -d "$root" /input/scout.squashfs
+cd "$root"
+# Incus will provision machine IDs on first boot. sshd can generate its own
+# keys even if Scout is intentionally held until its registration input exists.
+rm -f etc/ssh/ssh_host_* opt/forge/forge_root.pem var/lib/dbus/machine-id var/lib/systemd/random-seed
+rm -f etc/shadow- etc/gshadow- root/.ssh/* opt/forge/forge-scout.env
+truncate -s 0 etc/machine-id
+ln -s /etc/machine-id var/lib/dbus/machine-id
+sed -i -E 's/^([^:]+):[^:]*:/\1:!:/' etc/shadow
+install -d -m 0755 etc/systemd/system/ssh.service.d etc/systemd/system/forge-scout.service.d
+printf '[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\nExecStartPre=/usr/sbin/sshd -t\n' > etc/systemd/system/ssh.service.d/10-incus.conf
+# Give only this service the PXE arguments for its own NICo machine interface.
+# The original pre-start and Scout executable still consume the upstream ABI.
+printf '[Unit]\nConditionPathExists=/etc/mirage/scout-cmdline\n[Service]\nBindReadOnlyPaths=/etc/mirage/scout-cmdline:/proc/cmdline\n' > etc/systemd/system/forge-scout.service.d/10-incus.conf
+mkdir -p opt/mirage
+cp -a /block-tools opt/mirage/
+install -Dm0755 /scout-hardware/scout-media.py usr/local/lib/mirage/scout-media.py
+install -Dm0755 /scout-hardware/scout-hardware.py usr/local/lib/mirage/scout-hardware.py
+install -Dm0644 /scout-hardware/mirage-scout-hardware.service etc/systemd/system/mirage-scout-hardware.service
+mkdir -p etc/systemd/system/multi-user.target.wants
+ln -s ../mirage-scout-hardware.service etc/systemd/system/multi-user.target.wants/mirage-scout-hardware.service
+install -Dm0644 /scout-hardware/30-mirage-hardware.conf etc/systemd/system/forge-scout.service.d/30-mirage-hardware.conf
+python3 - "$root" <<'PY'
+import hashlib, json, pathlib, sys
+receipt = json.loads(pathlib.Path('/input/receipt.json').read_bytes())
+with (pathlib.Path(sys.argv[1]) / 'opt/forge/forge-scout').open('rb') as src:
+    if hashlib.file_digest(src, 'sha256').hexdigest() != receipt['scoutBinarySHA256']:
+        raise SystemExit('Scout executable digest mismatch')
+PY
+# Keep file ownership, numeric IDs, extended attributes and file capabilities.
+tar --numeric-owner --acls --xattrs --xattrs-include='*' -cf - . | zstd -T2 -3 -o /output/rootfs.tar.zst
+python3 - <<'PY'
+import hashlib, io, json, pathlib, tarfile
+root = pathlib.Path('/output')
+source = json.loads(pathlib.Path('/input/receipt.json').read_bytes())
+doc = {'architecture':'aarch64','creation_date':int(pathlib.Path('/input/scout.squashfs').stat().st_mtime),
+       'properties':{'dsx.role':'host-os','dsx.scout.sha256':source['scoutBinarySHA256'],
+                     'dsx.source.squashfs.sha256':source['squashfsSHA256'],'dsx.nico.revision':source['nicoRevision']}}
+data = json.dumps(doc).encode()
+with tarfile.open(root/'meta.tar','w') as archive:
+    entry = tarfile.TarInfo('metadata.yaml')
+    entry.size = len(data)
+    archive.addfile(entry,io.BytesIO(data))
+digest = hashlib.sha256()
+for name in ('meta.tar','rootfs.tar.zst'):
+    with (root/name).open('rb') as file:
+        for chunk in iter(lambda: file.read(1 << 20), b''):
+            digest.update(chunk)
+(root/'receipt.json').write_text(json.dumps({**doc,'fingerprint':digest.hexdigest()},indent=2)+'\n')
+PY

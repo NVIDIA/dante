@@ -6,6 +6,7 @@ import { LogLevelName } from "./logs.ts";
 export type DanteExecutionReport = Record<string, DanteTaskReport>;
 
 export type DanteTaskReport = {
+  target_host?: string;
   started_at: string;
   action_log: DanteActionLog;
   links: DanteLink[];

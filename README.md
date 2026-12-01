@@ -5,6 +5,14 @@ diagnostics workflows for NVIDIA-accelerated infrastructure. It brings together
 an orchestration engine and blueprints for infrastructure lifecycle, AI agents,
 cloud environments and Omniverse streaming.
 
+## Start the DSX workshop from your laptop
+
+After cloning this repository, give your coding agent the target ARM64 hostname and the following instruction.
+
+> Read `orchestration/blueprints/dsx/skills/setup-dsx-lab/SKILL.md`. Build and run DANTE on this laptop, bring up the DSX Mirage workshop on my selected host, verify readiness, and give me the workshop URL.
+
+The course starts with **Access AI Factory Lab Instances**. Setup happens before learners open the workshop. [Agent setup skill](orchestration/blueprints/dsx/skills/setup-dsx-lab/SKILL.md) · [Laptop setup guide](orchestration/blueprints/dsx/skills/setup-dsx-lab/references/setup.md)
+
 ## How it works
 
 ![DSX OS Sim Lab AI-assisted developer environment](orchestration/docs/assets/diagrams/dsx-developer-workflow.png)
@@ -21,11 +29,13 @@ diagrams live with the blueprint documentation.
 
 | Blueprint | Exercise it with | Guide |
 | --- | --- | --- |
-| DSX | `generate-dsx-workspace` for NICo, RMS, StratumSIM, DPF and modeled VMs; `use-ngc-bundle` for a requested published bundle. | [DSX guide](orchestration/blueprints/dsx/docs/index.md) |
+| DSX | `generate-dsx-workspace` for NICo, RMS, StratumSIM and DPF with either the guestless Mirage/Incus workshop or the VM-backed lab. Use `use-ngc-bundle` for a requested published bundle. | [DSX guide](orchestration/blueprints/dsx/docs/index.md) |
 
 Cloud and GPU workflows require the corresponding target hardware, accounts
-and credentials. The DSX full profile uses an ARM64 Linux target with KVM and
-vhost-vsock, MicroK8s support and documented build-host prerequisites.
+and credentials. The Mirage workshop uses MicroK8s and host-side Incus on an ARM64 Linux target.
+The VM-backed profile also requires KVM and vhost-vsock. See the
+[Mirage deployment guide](orchestration/blueprints/dsx/examples/full-deploy-inputs/mirage.md)
+for the guestless profile and build-host prerequisites.
 Each blueprint's skill is the authority for its target and lifecycle sequence.
 
 ## Build a runner and use its skills
@@ -123,7 +133,7 @@ and `just test-blueprint dsx` from `orchestration/`.
 ## Status, support and contributions
 
 This is an initial open-source release, maintained on a best-effort basis
-without a guaranteed response time or service-level agreement.
+without a guaranteed response time or service-level agreement. The project is currently closed to outside contributions.
 See [support](SUPPORT.md), [security reporting](SECURITY.md),
 [contribution policy](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 
@@ -157,6 +167,19 @@ The plugin under `orchestration/blueprints/dsx/ui/dsx-codex-plugin` is covered b
 [Apache-2.0 license](LICENSE). Include the root license when exporting the
 plugin for distribution outside this repository.
 
+The independently distributable developer workshop under `orchestration/blueprints/dsx/ui/workshop`
+retains its [Apache-2.0 license](orchestration/blueprints/dsx/ui/workshop/LICENSE),
+[API metadata license](orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata), and
+[provenance and notices](orchestration/blueprints/dsx/ui/workshop/NOTICE). Its NVIDIA Icons geometry
+is licensed under CC-BY-4.0; the upstream
+[license](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/LICENSE) and
+[attribution](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/NOTICE) are preserved.
+The DANTE icon retains its separate
+[NVIDIA branding license](orchestration/blueprints/dsx/ui/workshop/LICENSES/LicenseRef-NVIDIA-Branding.txt).
+DSX assembly includes these licenses in the embedded workshop bundle.
+
+The Mirage device plugin ships with [its Go dependency notices](LICENSES/Mirage-Go-notices.txt). The Mirage image also includes the package notices from its worker base and vendor Open vSwitch filesystem. Incus is installed separately on the target host.
+
 The NICo DPF assets from vmctl under
 [`orchestration/blueprints/dsx/lib/nico_vm/assets/reference`](orchestration/blueprints/dsx/lib/nico_vm/assets/reference)
 retain their upstream file-level licenses, chiefly Apache-2.0, covered by
@@ -189,3 +212,8 @@ details.
 ## External materials
 
 NOTICE AND DISCLAIMER: This software automatically retrieves, accesses or interacts with external materials. Those retrieved materials are not distributed with this software and are governed solely by separate terms, conditions and licenses. You are solely responsible for finding, reviewing and complying with all applicable terms, conditions, and licenses, and for verifying the security, integrity and suitability of any retrieved materials for your specific use case. This software is provided "AS IS", without warranty of any kind. The author makes no representations or warranties regarding any retrieved materials, and assumes no liability for any losses, damages, liabilities or legal consequences from your use or inability to use this software or any retrieved materials. Use this software and the retrieved materials at your own risk.
+
+The DSX developer workshop retains its [source license](orchestration/blueprints/dsx/ui/workshop/LICENSE),
+[API metadata license](orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata),
+[NVIDIA Icons license](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/LICENSE),
+and [branding terms](orchestration/blueprints/dsx/ui/workshop/LICENSES/LicenseRef-NVIDIA-Branding.txt).

@@ -1,0 +1,250 @@
+--- a/crates/bmc-mock/Cargo.toml
++++ b/crates/bmc-mock/Cargo.toml
+@@ -58,6 +58,7 @@
+ rustls-pemfile = { workspace = true }
+ serde = { features = ["derive"], workspace = true }
+ serde_json = { workspace = true }
++sha2 = { workspace = true }
+ socket2 = { workspace = true }
+ tar = { workspace = true }
+ tempfile = { workspace = true }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -935,6 +935,7 @@
+  "rustls-pemfile",
+  "serde",
+  "serde_json",
++ "sha2 0.11.0",
+  "socket2",
+  "tar",
+  "tempfile",
+--- a/crates/bmc-mock/src/redfish/update_service.rs
++++ b/crates/bmc-mock/src/redfish/update_service.rs
+@@ -108,6 +108,7 @@
+ use indexmap::IndexMap;
+ use serde::{Deserialize, Serialize};
+ use serde_json::json;
++use sha2::{Digest, Sha256};
+ 
+ use crate::bmc_state::BmcState;
+ use crate::json::JsonExt;
+@@ -400,9 +401,50 @@
+     }
+ }
+ 
++/// Immutable metadata measured from a registered BF3 bundle.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
++struct BundleVersions {
++    sha256: String,
++    uefi: String,
++    bsp: String,
++}
++
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
++struct InstalledBfb {
++    filename: String,
++    versions: Option<BundleVersions>,
++}
++
++impl InstalledBfb {
++    fn from_request(uri: &str) -> Result<Option<Self>, String> {
++        let Some(catalog_path) = std::env::var_os("MIRAGE_BFB_CATALOG") else {
++            return Ok(None);
++        };
++        // DPF appends the device-specific bf.cfg to the BFB with nginx's
++        // concatenation syntax. Only retain the image name, never the URL.
++        let name = match uri.split_once("/bfb/??") {
++            Some((_, parts)) => parts.split_once(",bfcfg/").map(|(file, _)| file),
++            None => uri.rsplit('/').next(),
++        };
++        let Some(name) = name.filter(|n| n.ends_with(".bfb") && n.len() <= 255
++            && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))) else {
++            return Ok(None);
++        };
++        let file = std::fs::File::open(catalog_path).map_err(|e| e.to_string())?;
++        let mut catalog: std::collections::BTreeMap<String, BundleVersions> =
++            serde_json::from_reader(file).map_err(|e| e.to_string())?;
++        Ok(Some(Self { filename: name.to_owned(), versions: catalog.remove(name) }))
++    }
++}
++
+ /// A BFB install that has not landed yet.
+ #[derive(Clone, Serialize, Deserialize)]
+ struct BfbInstall {
++    // Match the full DPF BFB and bf.cfg URI without retaining access details.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    request_digest: Option<[u8; 32]>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    bundle: Option<InstalledBfb>,
+     task_id: String,
+     image: DpuOsImage,
+     /// The transfer finished and this install owns restart dispatch. Runtime
+@@ -427,6 +469,8 @@
+ impl PartialEq for BfbInstall {
+     fn eq(&self, other: &Self) -> bool {
+         self.task_id == other.task_id
++            && self.bundle == other.bundle
++            && self.request_digest == other.request_digest
+             && self.image == other.image
+             && self.rebooting == other.rebooting
+     }
+@@ -445,6 +489,8 @@
+ 
+ #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+ struct DpuOs {
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    installed_bfb: Option<InstalledBfb>,
+     image: Option<DpuOsImage>,
+     generation: u64,
+     install: Option<BfbInstall>,
+@@ -454,6 +500,7 @@
+ impl DpuOs {
+     fn set_image(&mut self, image: Option<DpuOsImage>) {
+         if self.image != image {
++            self.installed_bfb = None;
+             self.image = image;
+             self.generation += 1;
+         }
+@@ -647,6 +694,17 @@
+     }
+ 
+     pub fn find_firmware_inventory(&self, id: &str) -> Option<serde_json::Value> {
++        if matches!(id, "DPU_UEFI" | "DPU_BSP")
++            && let Some(os) = &self.dpu_os
++            && let Some(version) = os.lock().unwrap().installed_bfb.as_ref()
++                .and_then(|b| b.versions.as_ref())
++                .map(|v| if id == "DPU_UEFI" { v.uefi.clone() } else { v.bsp.clone() })
++        {
++            let entry = redfish::software_inventory::builder(
++                &redfish::software_inventory::firmware_inventory_resource(id),
++            ).version(version.as_str()).build();
++            return Some(entry.to_json());
++        }
+         self.firmware_inventory
+             .read()
+             .unwrap()
+@@ -678,12 +736,15 @@
+     }
+ 
+     pub(crate) fn all_firmware_inventory_ids(&self) -> Vec<String> {
+-        self.firmware_inventory
+-            .read()
+-            .unwrap()
+-            .keys()
+-            .cloned()
+-            .collect()
++        let mut ids: Vec<_> = self.firmware_inventory.read().unwrap().keys().cloned().collect();
++        if let Some(os) = &self.dpu_os
++            && os.lock().unwrap().installed_bfb.as_ref().is_some_and(|b| b.versions.is_some())
++        {
++            for id in ["DPU_UEFI", "DPU_BSP"] {
++                if !ids.iter().any(|v| v == id) { ids.push(id.to_owned()); }
++            }
++        }
++        ids
+     }
+ 
+     /// Which host firmware component an inventory id names on this platform.
+@@ -1141,25 +1202,36 @@
+     /// refused, as a BMC refuses an update while one is in progress. After the
+     /// transfer delay the BMC restarts the DPU through `callbacks`; the image
+     /// lands on the next power-on (see `on_dpu_power_on`).
++    #[cfg(test)]
+     fn start_bfb_install<C: Callbacks>(
+         self: &std::sync::Arc<Self>,
+         image: DpuOsImage,
+         callbacks: Option<std::sync::Arc<C>>,
+         power: Option<std::sync::Weak<crate::redfish::computer_system::SystemState<C>>>,
+     ) -> Result<(String, serde_json::Value), BfbInstallRefused> {
++        self.start_bfb_install_with_bundle(image, None, None, callbacks, power)
++    }
++
++    fn start_bfb_install_with_bundle<C: Callbacks>(
++        self: &std::sync::Arc<Self>,
++        image: DpuOsImage,
++        bundle: Option<InstalledBfb>,
++        request_digest: Option<[u8; 32]>,
++        callbacks: Option<std::sync::Arc<C>>,
++        power: Option<std::sync::Weak<crate::redfish::computer_system::SystemState<C>>>,
++    ) -> Result<(String, serde_json::Value), BfbInstallRefused> {
+         let dpu_os = self.dpu_os.as_ref().ok_or(BfbInstallRefused::NoDpuOs)?;
+-        let task_id = self.next_task_id();
+-        let task = FirmwareTask {
+-            id: task_id.clone(),
+-            component_id: DPU_OS_INVENTORY_ID.to_string(),
+-            target_version: String::new(),
+-            state: TaskState::Running,
+-            component: FirmwareComponent::DpuOs,
+-        };
+-        let response = (task.odata_id(), task.to_json());
+-        {
++        let (task_id, response) = {
+             let mut tasks = self.tasks.write().unwrap();
+             let mut os = dpu_os.lock().unwrap();
++            if let Some(digest) = request_digest
++                && let Some(install) = &os.install
++                && install.request_digest == Some(digest)
++                && let Some(task) = tasks.get(&install.task_id)
++                && task.state == TaskState::Running
++            {
++                return Ok((task.odata_id(), task.to_json()));
++            }
+             // The restart decision and this check share the `dpu_os` lock, so a
+             // claimed restart can never be for a replaced install.
+             if os
+@@ -1169,7 +1241,18 @@
+             {
+                 return Err(BfbInstallRefused::RestartInProgress);
+             }
++            let task_id = self.next_task_id();
++            let task = FirmwareTask {
++                id: task_id.clone(),
++                component_id: DPU_OS_INVENTORY_ID.to_string(),
++                target_version: String::new(),
++                state: TaskState::Running,
++                component: FirmwareComponent::DpuOs,
++            };
++            let response = (task.odata_id(), task.to_json());
+             let previous = os.install.replace(BfbInstall {
++                request_digest,
++                bundle,
+                 task_id: task_id.clone(),
+                 image,
+                 rebooting: false,
+@@ -1183,7 +1266,8 @@
+                 self.retire_tasks(&mut tasks, &[previous.task_id]);
+             }
+             tasks.insert(task_id.clone(), task);
+-        }
++            (task_id, response)
++        };
+ 
+         self.schedule_bfb_restart(task_id, callbacks, power);
+         Ok(response)
+@@ -1297,6 +1381,7 @@
+         install: BfbInstall,
+     ) {
+         os.image = Some(install.image);
++        os.installed_bfb = install.bundle;
+         os.generation += 1;
+         if let Some(task) = tasks.get_mut(&install.task_id) {
+             task.state = TaskState::Completed;
+@@ -1425,8 +1510,16 @@
+                 return http::bad_request("ImageURI is required to install a BFB");
+             };
+             let image = DpuOsImage::from_image_uri(&image_uri);
+-            return match state.update_service_state.start_bfb_install(
+-                image,
++            let bundle = match InstalledBfb::from_request(&image_uri) {
++                Ok(bundle) => bundle,
++                Err(e) => {
++                    tracing::error!("failed to read local BFB inventory: {e}");
++                    return axum::response::IntoResponse::into_response(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
++                }
++            };
++            let request_digest = bundle.as_ref().map(|_| Sha256::digest(image_uri.as_bytes()).into());
++            return match state.update_service_state.start_bfb_install_with_bundle(
++                image, bundle, request_digest,
+                 state.callbacks.clone(),
+                 Some(std::sync::Arc::downgrade(&state.system_state)),
+             ) {

@@ -158,9 +158,8 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | google.golang.org/protobuf | v1.36.11 | BSD-3-Clause | google.golang.org/protobuf | DSX OS Sim |
 | gopkg.in/check.v1 | v0.0.0-20161208181325-20d25e280405 | BSD-2-Clause | gopkg.in/check.v1 | UDP Router (locked-module fallback) |
 | gopkg.in/check.v1 | v1.0.0-20201130134442-10cb98267c6c | BSD-2-Clause | gopkg.in/check.v1 | OVAS CLI (locked-module fallback) |
-| gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 | gopkg.in/yaml.v2 | DSX OS Sim, OVAS CLI (locked-module fallback) |
-| gopkg.in/yaml.v3 | v3.0.1 | MIT | gopkg.in/yaml.v3 | DSX OS Sim |
-| gopkg.in/yaml.v3 | v3.0.1 | Apache-2.0 | gopkg.in/yaml.v3 | OVAS CLI (locked-module fallback), UDP Router (locked-module fallback) |
+| gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 AND MIT | gopkg.in/yaml.v2 | DSX OS Sim, OVAS CLI (locked-module fallback) |
+| gopkg.in/yaml.v3 | v3.0.1 | Apache-2.0 AND MIT | gopkg.in/yaml.v3 | DSX OS Sim, Mirage device plugin, OVAS CLI and UDP Router |
 | gotest.tools/v3 | v3.5.1 | Apache-2.0 | gotest.tools/v3 | OVAS CLI (locked-module fallback) |
 | charm.land/bubbletea/v2 | v2.0.6 | MIT | https://proxy.golang.org/charm.land/bubbletea/v2/@v/v2.0.6.zip (license texts below) | vmctl |
 | charm.land/lipgloss/v2 | v2.0.6 | MIT | https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.0.6.zip (license texts below) | vmctl |
@@ -387,10 +386,10 @@ files are listed below. The reference source archive omits the redundant
 Apache-2.0 license copy. The import manifest preserves source provenance
 for the remaining inputs.
 
-`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the packaged
+`orchestration/blueprints/dsx/lib/nico_vm/assets/reference/manifest.json` records the packaged
 input paths and SHA-256 values of all 677 imported files. The source
 snapshot digest is
-`b487c30966efb43ab6a3caf5b81fe46ab01da054cbac9c3214a4544abdbc1363`.
+`477167011e95e5a1f7600077435787d5ac25c4b7c3732973191a8d421e4dd5a2`.
 The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
 stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
 with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
@@ -492,10 +491,48 @@ own license terms:
   Containerfile, and the Go toolchain.
 - The `docker.io/library/ubuntu:22.04` base image of the host container.
 
-The carried `*.patch` file changes the pinned vmctl source at build time on the
-host. It is a diff of vmctl's own code and keeps vmctl's MIT license
-(`vm-bmc-shim-bmc-mock-forms.patch.license`). The patched sources are not relicensed under
-DSX OS Sim's Apache-2.0 license.
+The carried `vm-bmc-shim-bmc-mock-forms.patch` backports the BMC shim changes
+from NVIDIA/vmctl commit `ed97a595d0d1b5d79171fd2fe057d3930f4d0e47` to the pinned
+vmctl source at build time. The patch and patched sources retain vmctl's MIT
+license. The sidecar records the copyright and SPDX identifier, and the MIT
+terms are reproduced below under "Copied NVIDIA source under the MIT License".
+
+The certificate transport and authentication hooks in
+`orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/upstream-mtls.patch`
+modify infra-controller's Apache-2.0-licensed bmc-mock source. Those hooks and
+the patched upstream files retain Apache-2.0; they are separate from the
+MIT-licensed vmctl adapter and shim patches.
+
+## Mirage guestless workshop
+
+Incus runs on the target Linux host. Mirage invokes the installed CLI to create
+system containers and networks. The Incus project publishes its source under
+Apache-2.0. https://github.com/lxc/incus/blob/main/COPYING
+
+The fleet router uses a separately supplied Debian system image. Router setup
+installs FRRouting and ethtool from its package repositories. FRRouting records
+per-file licenses and describes the compiled suite as GPLv2 or later.
+https://github.com/FRRouting/frr/blob/master/COPYING
+
+The workshop host OS installs the Debian openssh-server package for SSH access.
+The OpenSSH package copyright and license notices are included under
+`/usr/share/doc/openssh-server/copyright` in the host OS container.
+
+The Mirage Dockerfile builds its worker filesystem from the pinned Kubernetes
+kind node image, installs Open vSwitch and lldpd, and copies an Ubuntu 24.04
+filesystem with the NVIDIA DOCA 3.4.0 Open vSwitch packages under
+`/opt/dsx/ovs/vendor/`. kind is Apache-2.0. Open vSwitch uses Apache-2.0
+with file-specific exceptions. Most lldpd source is ISC. The operating system
+and DOCA packages retain their individual terms. Package copyright files reside
+under `/usr/share/doc/` in each filesystem. Build inputs and image digests are
+in `orchestration/blueprints/dsx/mirage/container/Dockerfile`.
+https://github.com/kubernetes-sigs/kind/blob/main/LICENSE
+https://github.com/openvswitch/ovs/blob/main/LICENSE
+https://github.com/lldpd/lldpd/blob/master/LICENSE
+
+The Mirage device plugin links the Go modules selected by
+`orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod`.
+Their versions and upstream notices are in `LICENSES/Mirage-Go-notices.txt`.
 
 ## Copied NVIDIA source under the MIT License
 
@@ -512,17 +549,22 @@ The following files copied from NVIDIA's vmctl-library (`library/bmc/adapter`
 and `library/bmc/bmc-mock`) keep their upstream MIT license and copyright
 notices. DSX OS Sim's changes to them are under the same license.
 
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/Containerfile
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.toml
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/main.rs
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/media.rs
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/redfish.rs
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/src/tests.rs
-- src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/adapter/testdata/vm-bmc-virsh
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/Containerfile
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.toml
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/main.rs
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/media.rs
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/redfish.rs
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/tests.rs
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/testdata/vm-bmc-virsh
   Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
-MIT license terms for these files:
+The local certificate-enrollment extensions and tests are also under MIT:
+
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/pki.rs
+- orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/src/pki/tests.rs
+
+MIT license terms for these files and the carried vmctl BMC shim patch:
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -585,7 +627,7 @@ license and requires separate authorization for distribution.
 
 ## License scan status
 
-- External Go module/version requirements covered: 142
+- External Go module/version requirements covered: 156
 - Runtime npm package/version requirements covered: 94
 - Components without a locally resolvable license text: 0
 
@@ -17108,25 +17150,25 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 The standalone bundle includes unmodified distributions of:
 
 - @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0 (MIT). Full notices and licenses:
-  src/dsx/nico-ui/vendor/xterm-LICENSE and addon-fit-LICENSE
+  orchestration/blueprints/dsx/ui/nico-ui/vendor/xterm-LICENSE and addon-fit-LICENSE
   (web/vendor/ in the zip). Source URLs and integrity hashes: vendor/SOURCES.txt.
 - wsproto 1.3.2 and h11 0.16.0 (MIT). Full notices and licenses:
-  src/dsx/nico-ui/portable/vendor/wsproto/LICENSE and h11/LICENSE
+  orchestration/blueprints/dsx/ui/nico-ui/portable/vendor/wsproto/LICENSE and h11/LICENSE
   (vendor/ in the zip). Source URLs and SHA-256: portable/vendor/SOURCES.txt.
 
 ## Standalone DSX demo Codex configuration
 
 - tomlkit 0.15.1 (MIT), unmodified Python sources. Full notice and license:
-  src/dsx/nico-ui/portable/vendor/tomlkit/LICENSE (vendor/tomlkit/LICENSE in the
+  orchestration/blueprints/dsx/ui/nico-ui/portable/vendor/tomlkit/LICENSE (vendor/tomlkit/LICENSE in the
   zip). Source URL and SHA-256: portable/vendor/SOURCES.txt.
 
 ## DSX software stack Kubernetes icon
 
-The unmodified Kubernetes logo in src/dsx/nico-ui/vendor/kubernetes-logo.svg
+The unmodified Kubernetes logo in orchestration/blueprints/dsx/ui/nico-ui/vendor/kubernetes-logo.svg
 is from kubernetes/kubernetes at revision 0887d3330e9bb0489dac763160f2ca27702e7729.
 It is licensed under Apache-2.0 OR CC-BY-4.0 and distributed here under Apache-2.0.
 The source, checksum, license declaration, and full Apache-2.0 license are in
-src/dsx/nico-ui/vendor/SOURCES.txt, kubernetes-logo-LICENSE, and kubernetes-LICENSE.
+orchestration/blueprints/dsx/ui/nico-ui/vendor/SOURCES.txt, kubernetes-logo-LICENSE, and kubernetes-LICENSE.
 The Kubernetes logo is a registered trademark of The Linux Foundation.
 https://www.linuxfoundation.org/trademark-usage/
 ## DSX OS Sim browser SSH dependencies
@@ -24876,7 +24918,56 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 The checked-in [dependency inventory](https://github.com/NVIDIA/dante/blob/main/orchestration/docs/licenses/dependency-inventory.json)
 records the live and embedded Go requirements, resolved Go module graphs,
-Linux/amd64 default-tag package imports (including tests), and runtime npm
+Linux/amd64 default-tag package imports (including tests), Mirage device-plugin
+imports on Linux/arm64, and runtime npm
 lockfiles. Module graph selection alone does not mean a package is imported
 or shipped. Graph-only records retain their exact versions, license identifiers,
 and upstream source links separately from the required notice entries.
+
+## Embedded DSX developer workshop
+
+The workshop source under `orchestration/blueprints/dsx/ui/workshop` was imported from
+https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop at commit
+`c1d6f9894bba60618d69d37fd3435e8e1d84ca55` and adapted for DANTE.
+Its original NVIDIA copyright and Apache-2.0 terms are preserved in
+`orchestration/blueprints/dsx/ui/workshop/LICENSE`; API metadata terms are in
+`orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata`. The source manifest and modifications
+are recorded in `orchestration/blueprints/dsx/ui/workshop/import-manifest.json` and `PROVENANCE.json`.
+The independently distributable workshop and its assembled copy under
+`src/dante/pkg/dsx/workshop/dist` retain their license files.
+
+NVIDIA Icons geometry in `assets/nvidia-icons/icons.js` is bundled under
+CC-BY-4.0. Its upstream license and attribution are preserved in
+`assets/nvidia-icons/LICENSE` and `assets/nvidia-icons/NOTICE` in both copies.
+The DANTE icon retains the separate branding terms in
+`LICENSES/LicenseRef-NVIDIA-Branding.txt` in both copies.
+
+The imported workshop notice follows:
+
+The API metadata in assets/contract.js is derived from NVIDIA Infra Controller
+rest-api/openapi/spec.yaml.
+
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+Source: https://github.com/dsx-ai-factory/infra-controller
+Local source commit: d7f1b5b675cbad7c7630389ea555d3e214b1ee1e
+The specification SHA-256 is embedded in assets/contract.js.
+
+The lesson content, design and browser simulated outcomes are new curriculum
+material. This prototype is not an official NVIDIA Academy course.
+
+The DANTE D icon in assets/dante-icon.png is copied unchanged from
+DANTE src/report-visualizer/src/assets/dante_logo_sm.png. Its NVIDIA branding
+classification is preserved in assets/dante-icon.png.license and
+LICENSES/LicenseRef-NVIDIA-Branding.txt. It is separate from the Apache-2.0
+API metadata above.
+
+The skill-download document/sparkle/arrow glyph is original curriculum artwork.
+
+DANTE curated import
+Original curriculum and browser source are licensed under Apache-2.0 with
+permission from the workshop repository owner. Original repository:
+https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop
+Snapshot commit: c1d6f9894bba60618d69d37fd3435e8e1d84ca55
+See PROVENANCE.json and INTEGRATION.md for adaptation and snapshot boundaries.

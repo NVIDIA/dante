@@ -1,0 +1,25 @@
+# NICo site-config fragment; not a StratumSIM equipment document.
+# Merge deliberately into the intended site config. This file is not applied.
+# Configure the site's [rms] api_url/TLS policy separately for its actual endpoint.
+[component_manager]
+compute_tray_backend = "rms"
+nv_switch_backend = "rms"
+power_shelf_backend = "rms"
+
+[rack_profiles.DSX_LAB_GB200_3H_1SW_1PS]
+product_family = "gb200"
+# No full NVL72 rack_hardware_topology or firmware_object is claimed here.
+
+[rack_profiles.DSX_LAB_GB200_3H_1SW_1PS.rack_capabilities.compute]
+vendor = "NVIDIA"
+count = 3
+
+[rack_profiles.DSX_LAB_GB200_3H_1SW_1PS.rack_capabilities.switch]
+vendor = "NVIDIA"
+count = 1
+
+[rack_profiles.DSX_LAB_GB200_3H_1SW_1PS.rack_capabilities.power_shelf]
+# The profile's system-level vendor is Lite-On. Its PowerEquipment resources
+# also include Delta-style actions; those do not change the selected identity.
+vendor = "LiteOn"
+count = 1

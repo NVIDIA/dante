@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# The control and metadata links belong to this tray's DHCP/FMDS Compose project.
+services:
+  hbn:
+    image: ${HBN_QUALIFICATION_IMAGE:?}
+    hostname: ${COMPOSE_PROJECT_NAME:?}-hbn
+    init: true
+    restart: unless-stopped
+    mem_limit: 6g
+    memswap_limit: 6g
+    cpus: 2
+    pids_limit: 512
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1
+    environment:
+      MIRAGE_HBN_CONTROL_IP: ${HBN_IP:?}
+    volumes:
+      - type: bind
+        source: ${HBN_VIRTUAL_VENDOR_FILE:?}
+        target: /sys/devices/virtual/dmi/id/sys_vendor
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [hbn-password]
+    networks:
+      service_control:
+        ipv4_address: ${HBN_IP:?}
+        interface_name: ctrl0
+      service_metadata:
+        interface_name: fmdswire0
+      p0:
+        interface_name: bgpwire0
+      p1:
+        interface_name: bgpwire1
+      host_pf:
+        interface_name: hostpfwire0
+  peer:
+    image: ${HBN_QUALIFICATION_IMAGE:?}
+    hostname: ${COMPOSE_PROJECT_NAME:?}-peer
+    init: true
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    command: [/bin/bash, /usr/local/lib/mirage/start-peer]
+    environment:
+      MIRAGE_PEER_ROUTER_ID: ${HBN_PEER_ROUTER_ID:?}
+      MIRAGE_PEER_ASN: ${HBN_PEER_ASN:?}
+    networks:
+      p0:
+        interface_name: peer0
+      p1:
+        interface_name: peer1
+secrets:
+  hbn-password:
+    file: ${HBN_PASSWORD_FILE:?}
+networks:
+  service_control:
+    name: ${HBN_CONTROL_NETWORK:?}
+    external: true
+  service_metadata:
+    name: ${HBN_METADATA_NETWORK:?}
+    external: true
+  p0: &private_l2
+    internal: true
+    enable_ipv4: false
+    enable_ipv6: true
+  p1: *private_l2
+  host_pf: *private_l2

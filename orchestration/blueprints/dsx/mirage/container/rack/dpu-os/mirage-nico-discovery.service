@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Prepare the bound DPU hardware for NICo inventory discovery
+After=systemd-networkd.service
+Before=kubelet.service
+ConditionPathExists=/etc/mirage/hardware.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/mirage/guestless_hardware.py prepare-rack 32.50.1002
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

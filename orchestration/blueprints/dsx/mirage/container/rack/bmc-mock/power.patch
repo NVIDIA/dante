@@ -1,0 +1,73 @@
+--- a/crates/bmc-mock/src/simulated.rs
++++ b/crates/bmc-mock/src/simulated.rs
+@@ -99,9 +99,22 @@
+ 
+ impl Backend {
+     fn publish(&mut self, state: PowerState) {
++        let changed = self.power_state != state;
+         self.power_state = state;
+         if let Some(bmc) = self.state.upgrade() {
+             bmc.system_state.set_power_state(state);
++            // Publish only actual rail transitions, independent of the HTTP caller.
++            // Startup and repeated On observations cannot wake a stopped Incus DPU.
++            if changed && let Some(path) = std::env::var_os("MIRAGE_POWER_OBSERVATION") {
++                let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
++                let observation = serde_json::json!({"state": state, "at": stamp});
++                if let Err(error) = crate::persistence::atomic_write(
++                    std::path::Path::new(&path),
++                    observation.to_string().as_bytes(),
++                ) {
++                    tracing::error!(%error, "failed to publish chassis power observation");
++                }
++            }
+         }
+     }
+ 
+@@ -125,6 +138,14 @@
+         }
++        // NICo reconciles rack power as a desired state. An already-on
++        // Mirage host satisfies On without a reset or another rail event.
++        if std::env::var_os("MIRAGE_POWER_OBSERVATION").is_some()
++            && self.power_state == PowerState::On
++            && matches!(reset_type, ResourceResetType::On | ResourceResetType::ForceOn)
++        {
++            return Ok(());
++        }
+         validate_power_reset(self.power_state, reset_type)?;
+         use ResourceResetType::*;
+         match reset_type {
+             On | ForceOn | PushPowerButton => {
+                 let was_off = self.power_state != PowerState::On;
+@@ -136,6 +157,19 @@
+             GracefulRestart | ForceRestart => {
+                 self.publish(PowerState::On);
+                 self.publish_boot();
++                // A warm reset restarts host userspace even when the DPU rail stays on.
++                if let Some(path) = std::env::var_os("MIRAGE_POWER_OBSERVATION") {
++                    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
++                    let record = serde_json::json!({
++                        "at": stamp, "last_down": stamp, "action": reset_type
++                    });
++                    if let Err(error) = crate::persistence::atomic_write(
++                        &std::path::Path::new(&path).with_file_name("restart.json"),
++                        record.to_string().as_bytes(),
++                    ) {
++                        tracing::error!(%error, "failed to publish host restart");
++                    }
++                }
+             }
+             Pause | Resume => self.publish(PowerState::On),
+             GracefulShutdown | ForceOff | Nmi | Suspend | Sleep | Hibernate => {
+--- a/crates/bmc-mock/src/redfish/computer_system.rs
++++ b/crates/bmc-mock/src/redfish/computer_system.rs
+@@ -1188,6 +1188,10 @@
+                 reset_type,
+             ));
++            // Host chassis reset actions complete synchronously with no payload.
++            if std::env::var_os("MIRAGE_POWER_OBSERVATION").is_some() {
++                return StatusCode::NO_CONTENT.into_response();
++            }
+             json!({}).into_ok_response()
+         }
+         Err(ActionError::BadRequest(_)) => StatusCode::BAD_REQUEST.into_response(),
+         Err(ActionError::Internal(_)) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

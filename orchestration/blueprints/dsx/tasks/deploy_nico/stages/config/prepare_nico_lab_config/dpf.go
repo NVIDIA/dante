@@ -18,6 +18,7 @@ func applyDPFArtifactDefaults(request *nico_lab.LabConfigRequest, conf types.DPF
 	}
 	request.DPFServiceRegistry = conf.ServiceRegistry
 	request.DPFHelmRepository = conf.HelmRepository
+	request.DPFBootstrapCAConfigMap = conf.BootstrapCAConfigMap
 	request.DPFImageTag = conf.ImageTag
 	request.DPFChartVersion = conf.ChartVersion
 	request.DPFBFBURL = conf.BFBURL

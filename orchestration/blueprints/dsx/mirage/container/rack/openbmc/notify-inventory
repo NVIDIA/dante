@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Publish the injected serial through the stock phosphor-inventory-manager.
+set -eu
+IFS= read -r serial < /etc/mirage/system-serial
+test -n "$serial"
+exec busctl call xyz.openbmc_project.Inventory.Manager /xyz/openbmc_project/inventory \
+    xyz.openbmc_project.Inventory.Manager Notify 'a{oa{sa{sv}}}' 2 \
+    /system 2 xyz.openbmc_project.Inventory.Item.System 0 \
+    xyz.openbmc_project.Inventory.Decorator.Asset 1 SerialNumber s "$serial" \
+    /system/chassis 2 xyz.openbmc_project.Inventory.Item.Chassis 0 \
+    xyz.openbmc_project.Inventory.Decorator.Asset 1 SerialNumber s "$serial"

@@ -1,0 +1,20 @@
+--- a/crates/nvos/src/nmxc/service/lifecycle.rs
++++ b/crates/nvos/src/nmxc/service/lifecycle.rs
+@@ -27,8 +27,16 @@ impl NmxControllerService {
+         &self,
+         request: Request<proto::ClientHello>,
+     ) -> Result<Response<proto::ServerHello>, Status> {
+-        let request = request.into_inner();
++        let mut request = request.into_inner();
+         let (bound_major, bound_minor) = self.bound_protocol_version();
++        // Preserve the workshop's Hello compatibility for its GB200 NVOS
++        // release. Session validation and all other RPCs use the bound schema.
++        if (bound_major, bound_minor) == (2, 4)
++            && request.major_version == 2
++            && matches!(request.minor_version, 5 | 20)
++        {
++            request.minor_version = bound_minor;
++        }
+         let mut return_code = match self.backend.ensure_controller_available().await {
+             Err(error) => Self::backend_return_code(error)?,
+             Ok(()) => {

@@ -19,14 +19,16 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/chartcache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/buildhost"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"gopkg.in/yaml.v3"
 )
 
 type Client struct {
-	sshClient dante_ssh.Client
-	local     bool
+	clusterEnvironment string
+	sshClient          dante_ssh.Client
+	local              bool
 }
 
 // ensureBuildToolsScript installs the NICo build host tools DANTE knows how
@@ -156,6 +158,12 @@ func NewClient(clients ...dante_ssh.Client) Client {
 	return Client{sshClient: client}
 }
 
+// WithKubeconfig selects the managed API tools for operations executed on the SSH host.
+func (c Client) WithKubeconfig(path string) Client {
+	c.clusterEnvironment = management.Environment(path)
+	return c
+}
+
 // NewLocalClient executes the same build-only operations on the current Linux builder.
 func NewLocalClient() Client { return Client{local: true} }
 
@@ -166,7 +174,7 @@ func (c Client) run(script string) (string, error) {
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
-	output, err := dante_ssh.RunScriptStreaming(c.sshClient, remoteShellPrefix()+script)
+	output, err := dante_ssh.RunScriptStreaming(c.sshClient, remoteShellPrefix()+c.clusterEnvironment+script)
 	return string(output), err
 }
 
@@ -177,7 +185,7 @@ func (c Client) runWithEnv(script string, env map[string]string) (string, error)
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
-	output, err := dante_ssh.RunScriptStreamingWithEnv(c.sshClient, remoteShellPrefix()+script, env)
+	output, err := dante_ssh.RunScriptStreamingWithEnv(c.sshClient, remoteShellPrefix()+c.clusterEnvironment+script, env)
 	return string(output), err
 }
 
@@ -188,7 +196,7 @@ func (c Client) runCapture(script string) (string, error) {
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
-	output, err := dante_ssh.RunScript(c.sshClient, remoteShellPrefix()+script)
+	output, err := dante_ssh.RunScript(c.sshClient, remoteShellPrefix()+c.clusterEnvironment+script)
 	return string(output), err
 }
 
@@ -488,6 +496,9 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 
 func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registryEndpoint string, timeout int, architecture string, makeArgs []string) string {
 	buildCommands := renderBuildImagesCommands(req, root, builderName, registryEndpoint, architecture, makeArgs)
+	if req.ReuseRetainedImages && !req.DPFEnabled && req.Target == "images" && !req.ImageRegistry.Enabled() && req.Tag == req.SourceRevision && fullCommitTag.MatchString(req.Tag) {
+		buildCommands = retainedNativeImageProbe(req) + buildCommands
+	}
 	return fmt.Sprintf("timeout %ds bash -c %s\n", timeout, shellQuote(buildCommands))
 }
 
@@ -774,6 +785,9 @@ func (c Client) DeployMicrok8s(req Microk8sRequest) (Microk8sResult, error) {
 		kubeconfigPath = "~/.kube/config"
 	}
 
+	if req.ManagementNode != nil {
+		kubeconfigPath = "/root/.kube/config"
+	}
 	var registryTrustScript strings.Builder
 	for _, registry := range req.InsecureRegistries {
 		registry = strings.TrimSpace(registry)
@@ -867,7 +881,9 @@ channel=%s
 kubeconfig_path=%s
 wait_timeout_seconds=%d
 sudo_cmd() {
-  if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
+  if [ "$(id -u)" = 0 ]; then
+    "$@" </dev/null
+  elif [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
     # This script reaches bash on stdin, so a child inheriting stdin would
@@ -909,6 +925,9 @@ done
 %s
 %s
 if %s; then
+  # DPF controllers select the standard control-plane role. MicroK8s uses
+  # its own label, including on the single node of a fresh workshop cluster.
+  sudo_cmd microk8s kubectl label nodes -l 'node.kubernetes.io/microk8s-controlplane,!node-role.kubernetes.io/control-plane' node-role.kubernetes.io/control-plane=
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/master- >/dev/null 2>&1 || true
 fi
@@ -940,6 +959,15 @@ printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
 		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
 		timeout, timeout)
 
+	if req.ManagementNode != nil {
+		// br_netfilter was loaded and checked on Spark by the management client.
+		script = strings.Replace(script, "sudo_cmd modprobe br_netfilter", "test -d /sys/module/br_netfilter", 1)
+		var err error
+		script, err = management.NodeScript(*req.ManagementNode, remoteShellPrefix()+script)
+		if err != nil {
+			return Microk8sResult{}, err
+		}
+	}
 	output, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
 	result := Microk8sResult{
 		Channel:                   markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
@@ -997,6 +1025,9 @@ command -v microk8s >/dev/null || { echo "required NICo command is unavailable: 
 sudo_cmd microk8s status --wait-ready >/dev/null
 sudo_cmd microk8s config
 `
+	if req.ManagedPath != "" {
+		script = "exec cat -- " + shellQuote(req.ManagedPath)
+	}
 	content, err := dante_ssh.RunScriptCaptureWithEnv(c.sshClient, remoteShellPrefix()+script, map[string]string{
 		"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword,
 	})
@@ -1434,7 +1465,10 @@ printf 'DANTE_NICO_SNAPSHOT_MEMORY_TOTAL=%%s\n' "$(awk '/^MemTotal:/ {print $2 *
 printf 'DANTE_NICO_SNAPSHOT_MEMORY_AVAILABLE=%%s\n' "$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo | cut -d. -f1)"
 printf 'DANTE_NICO_SNAPSHOT_DISK_FREE=%%s\n' "$(df -Pk "${HOME}" | awk 'NR==2 {print $4 * 1024}' | cut -d. -f1)"
 printf 'DANTE_NICO_SNAPSHOT_DOCKER=%%s\n' "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
-if snap list microk8s >/dev/null 2>&1; then
+if [ -n "${DSX_MANAGEMENT_BIN:-}" ] && [ -x "${DSX_MANAGEMENT_BIN}/microk8s" ]; then
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_RUNTIME=MicroK8s\n'
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_STATUS=%%s\n' "$(timeout 30 microk8s status 2>/dev/null | head -1 || true)"
+elif [ -z "${DSX_MANAGEMENT_BIN:-}" ] && snap list microk8s >/dev/null 2>&1; then
   printf 'DANTE_NICO_SNAPSHOT_CLUSTER_RUNTIME=MicroK8s\n'
   cluster_status="$(sudo microk8s status --wait-ready 2>/dev/null | head -1 || true)"
   if [ -z "${cluster_status}" ]; then
@@ -1525,6 +1559,7 @@ docker_cmd() {
 }
 
 kubectl_cmd() {
+  if [ -n "${DSX_MANAGEMENT_BIN:-}" ]; then "${DSX_MANAGEMENT_BIN}/kubectl" "$@"; return; fi
   if command -v microk8s >/dev/null 2>&1 && microk8s kubectl version --client >/dev/null 2>&1; then
     microk8s kubectl "$@"
   elif command -v sudo >/dev/null 2>&1 && sudo -n microk8s kubectl version --client >/dev/null 2>&1; then
@@ -1537,6 +1572,7 @@ kubectl_cmd() {
 }
 
 microk8s_cmd() {
+  if [ -n "${DSX_MANAGEMENT_BIN:-}" ]; then "${DSX_MANAGEMENT_BIN}/microk8s" "$@"; return; fi
   if command -v microk8s >/dev/null 2>&1 && microk8s kubectl version --client >/dev/null 2>&1; then
     microk8s "$@"
   elif command -v sudo >/dev/null 2>&1 && sudo -n microk8s kubectl version --client >/dev/null 2>&1; then
@@ -1547,6 +1583,7 @@ microk8s_cmd() {
 }
 
 microk8s_version() {
+  if [ -n "${DSX_MANAGEMENT_BIN:-}" ]; then microk8s_cmd version; return; fi
   if command -v snap >/dev/null 2>&1; then
     snap list microk8s
   else

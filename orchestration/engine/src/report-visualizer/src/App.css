@@ -277,6 +277,7 @@
   outline-offset: 1px;
 }
 
+.workspace-report-host,
 .workspace-report-timestamp,
 .workspace-report-duration {
   margin-top: 6px;

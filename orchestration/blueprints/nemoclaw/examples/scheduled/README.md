@@ -14,7 +14,7 @@ python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_
 
 The generated README contains the selected runtime configuration, container
 build/load commands, credentials setup and deployment workflow commands. Use
-`--profile spark1` or `--profile spark2` when that host is explicitly selected.
+`--profile arm64-host-1` or `--profile arm64-host-2` when that host is explicitly selected.
 
 Build and validate the checked-in fixtures from the repository root:
 

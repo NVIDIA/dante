@@ -1,0 +1,270 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Reduced teaching fixture, not a complete physical NVL72 rack.
+name: Workshop rack with three host/DPU pairs
+version: 1.0.0
+description: Three compute hosts with attached BlueField DPUs, one NVLink switch and
+  one power shelf, with a shared busbar.
+metadata:
+  datacenter_id: workshop-stratumsim
+  datacenter_name: Synthetic workshop rack
+  location: ARM64 workshop lab
+  version: '1.0'
+  last_updated: '2026-10-28T00:00:00Z'
+  description: Synthetic workshop inventory; NICo profile WORKSHOP_3_1_1 requires
+    3 compute, 1 switch and 1 power shelf.
+equipment:
+- label: workshop-utility
+  name: Synthetic workshop utility feed
+  type: utility-substation
+  children:
+  - workshop-ac-pdu
+  protocols: []
+- label: workshop-ac-pdu
+  name: Synthetic workshop AC distribution
+  type: rack-power-distribution-unit
+  parent: workshop-utility
+  children:
+  - workshop-rack-1
+  - workshop-power-shelf-1
+  protocols: []
+- label: workshop-rack-1
+  name: Workshop rack 1
+  type: gb200-nvl72-rack
+  parent: workshop-ac-pdu
+  protocols: []
+  metadata:
+    vendor: NVIDIA
+    notes: Reduced teaching fixture, not a full physical NVL72 rack.
+- label: workshop-power-shelf-1
+  name: Workshop power shelf
+  type: gb200-power-shelf-33kw
+  container: workshop-rack-1
+  parent: workshop-ac-pdu
+  children:
+  - workshop-busbar-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17000
+- label: workshop-busbar-1
+  name: Workshop DC busbar
+  type: gb200-rack-busbar-1400a
+  container: workshop-rack-1
+  parent: workshop-power-shelf-1
+  children:
+  - workshop-host-1
+  - workshop-host-2
+  - workshop-host-3
+  - workshop-nvlink-switch-1
+  protocols: []
+- label: workshop-host-1
+  name: Workshop host 1
+  type: gb200-compute-tray
+  physical_network:
+    chassis: {type: local, value: workshop-host-1}
+    ports:
+    - name: connectx0
+      source: {type: standalone, mac: "02:75:73:54:25:38"}
+  metadata:
+    mirage:
+      connectx_ipv4: 198.19.64.11/24
+      nvlink_switch: workshop-nvlink-switch-1
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: workshop-dpu-1
+  container: workshop-rack-1
+  parent: workshop-busbar-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17001
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop ARM64 CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 8
+      threads_per_socket: 8
+    memory:
+    - size_mib: 8192
+      memory_type: Synthetic RAM
+      count: 1
+  storage_media:
+  - id: nvme0
+    kind: nvme
+    content_marker: workshop-seed-1
+    hardware:
+      model: Synthetic workshop NVMe
+      serial: WORKSHOP-MEDIA-1
+      capacity_mib: 65536
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+- label: workshop-host-2
+  name: Workshop host 2
+  type: gb200-compute-tray
+  physical_network:
+    chassis: {type: local, value: workshop-host-2}
+    ports:
+    - name: connectx0
+      source: {type: standalone, mac: "02:8d:65:f1:5f:98"}
+  metadata:
+    mirage:
+      connectx_ipv4: 198.19.64.12/24
+      nvlink_switch: workshop-nvlink-switch-1
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: workshop-dpu-2
+  container: workshop-rack-1
+  parent: workshop-busbar-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17002
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop ARM64 CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 8
+      threads_per_socket: 8
+    memory:
+    - size_mib: 8192
+      memory_type: Synthetic RAM
+      count: 1
+  storage_media:
+  - id: nvme0
+    kind: nvme
+    content_marker: workshop-seed-2
+    hardware:
+      model: Synthetic workshop NVMe
+      serial: WORKSHOP-MEDIA-2
+      capacity_mib: 65536
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+- label: workshop-host-3
+  name: Workshop host 3
+  type: gb200-compute-tray
+  physical_network:
+    chassis: {type: local, value: workshop-host-3}
+    ports:
+    - name: connectx0
+      source: {type: standalone, mac: "02:5a:4a:c0:a4:ab"}
+  metadata:
+    mirage:
+      connectx_ipv4: 198.19.64.13/24
+      nvlink_switch: workshop-nvlink-switch-1
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: workshop-dpu-3
+  container: workshop-rack-1
+  parent: workshop-busbar-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17003
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop ARM64 CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 8
+      threads_per_socket: 8
+    memory:
+    - size_mib: 8192
+      memory_type: Synthetic RAM
+      count: 1
+  storage_media:
+  - id: nvme0
+    kind: nvme
+    content_marker: workshop-seed-3
+    hardware:
+      model: Synthetic workshop NVMe
+      serial: WORKSHOP-MEDIA-3
+      capacity_mib: 65536
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+- label: workshop-nvlink-switch-1
+  name: Workshop NVLink switch
+  type: gb200-nvl-switch-tray
+  container: workshop-rack-1
+  parent: workshop-busbar-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17004
+- label: workshop-dpu-1
+  name: Workshop host 1 BlueField DPU
+  type: bluefield-dpu
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    system_vendor: NVIDIA
+  container: workshop-rack-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17005
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop DPU CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 4
+      threads_per_socket: 4
+    memory:
+    - size_mib: 2048
+      memory_type: Synthetic RAM
+      count: 1
+- label: workshop-dpu-2
+  name: Workshop host 2 BlueField DPU
+  type: bluefield-dpu
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    system_vendor: NVIDIA
+  container: workshop-rack-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17006
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop DPU CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 4
+      threads_per_socket: 4
+    memory:
+    - size_mib: 2048
+      memory_type: Synthetic RAM
+      count: 1
+- label: workshop-dpu-3
+  name: Workshop host 3 BlueField DPU
+  type: bluefield-dpu
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    system_vendor: NVIDIA
+  container: workshop-rack-1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 17007
+  hardware:
+    architecture: aarch64
+    cpus:
+    - model: Synthetic workshop DPU CPU
+      vendor: StratumSIM
+      sockets: 1
+      cores_per_socket: 4
+      threads_per_socket: 4
+    memory:
+    - size_mib: 2048
+      memory_type: Synthetic RAM
+      count: 1

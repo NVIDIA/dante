@@ -43,6 +43,7 @@ if sudo -n iptables -w -t nat -S "$DANTE_DPF_REDFISH_CHAIN" >/dev/null 2>&1; the
 fi
 # The VM runtime rejects per-machine removal of stack-owned guests. Remove
 # the prepared stack before withdrawing its externally owned network exports.
+# VM operations use the SSH user's daemon and XDG runtime, never a root daemon.
 if [[ -f $runtime/stack-owned ]]; then
   # Guests belong to the invoking user's daemon and XDG runtime. Elevating
   # this client loses that runtime and prevents discovery of running guests.

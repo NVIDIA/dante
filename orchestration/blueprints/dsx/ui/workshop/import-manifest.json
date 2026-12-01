@@ -1,0 +1,1027 @@
+{
+  "repository": "https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop",
+  "commit": "c1d6f9894bba60618d69d37fd3435e8e1d84ca55",
+  "files": [
+    {
+      "path": "ANALYSIS.md",
+      "sha256": "2434be1e2a816adec86023d7e6a2cbd7ad3f26ae4445c9517ab5bfd7af895d79"
+    },
+    {
+      "path": "DEPLOYMENT_ALIGNMENT.md",
+      "sha256": "d9467e1ca582c5238194dd69d9398a364d6ecd38e1d3ce2751e197037d2ff9fa"
+    },
+    {
+      "path": "INTERFACE_SOURCE_AUDIT.md",
+      "sha256": "5f26b4bae33a251abd4299439b76293033d4885e171f5cf419b0e9fd8f8908d4"
+    },
+    {
+      "path": "LICENSE.api-metadata",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "LICENSES/LicenseRef-NVIDIA-Branding.txt",
+      "sha256": "49a1d1061b4506c96e6865b3b594b1302f6f83aabf9b2422818a94cf3568e14d"
+    },
+    {
+      "path": "NOTICE",
+      "sha256": "71c593b4bd2f9abd816abb756673bca3e767e0d3783136db9f4890bd6e91a35d"
+    },
+    {
+      "path": "PUBLIC_ACCURACY_AUDIT.md",
+      "sha256": "26428b592774a96c1a300deb294130f3894e77f3b235f1a179807ac9972ab6bd"
+    },
+    {
+      "path": "README.md",
+      "sha256": "17b282059000f9a7e302ffa30ccf2f5947a2b30d6b5d38d61f0132a1b307b7d2"
+    },
+    {
+      "path": "agent-launch.js",
+      "sha256": "0dfcd0c1e80bd4728cf13433a3bc0f6637f68be317c1724251a1e2ce679ac44a"
+    },
+    {
+      "path": "app.js",
+      "sha256": "2b2357b4fe34a249dfc0b35a389d7b09b717d7868bb4015a8c0172adeb3d0f9c"
+    },
+    {
+      "path": "assets/agent-icons/NOTICE.txt",
+      "sha256": "3fec95f264aeeb680faced63f3397bad2143c4eb99715c52bea31f6d335021e9"
+    },
+    {
+      "path": "assets/agent-icons/claude.png",
+      "sha256": "c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408"
+    },
+    {
+      "path": "assets/agent-icons/codex-dark.png",
+      "sha256": "69fb4384e161be8a20dcb94a9ac34aea4fbfaeb67514110a71e7b0732eccb0fc"
+    },
+    {
+      "path": "assets/agent-icons/codex-light.png",
+      "sha256": "de7d43f3386105ab20952958c2c25beb0d903e2aeb6e1aef57c49a648c0d1c07"
+    },
+    {
+      "path": "assets/agent-icons/skill-download.svg",
+      "sha256": "93602b762ee441f2360037dc8b88449f6dbef5b8d18c2be20c84bbff2c9c1a61"
+    },
+    {
+      "path": "assets/ai-skills/01-dsx-install-simulation-lab.zip",
+      "sha256": "6eb5aa8b5bd00b2e7c1b7896090fffbacbbfdd052001a1af51f4c87e737ca1b1"
+    },
+    {
+      "path": "assets/ai-skills/02-dsx-inspect-lab-infrastructure.zip",
+      "sha256": "0a71811196b32b368e128076377253c60de9806964969a560251528eda21074c"
+    },
+    {
+      "path": "assets/ai-skills/03-dsx-onboard-compute-hosts.zip",
+      "sha256": "da41ca17bf3c3984a0681767cc0a2f9b583803e18b59587098eb17aed55730d6"
+    },
+    {
+      "path": "assets/ai-skills/04-dsx-inspect-bluefield-dpus.zip",
+      "sha256": "85e31e56b0f43fe9f878b2b42e7e7c34954ff386f2f76cbfd100fef0bdf145e3"
+    },
+    {
+      "path": "assets/ai-skills/05-dsx-register-switches.zip",
+      "sha256": "7781f7162bad49bc52fcbe9b7d95a45384fd4f82c9744d6c480687ce6871cf91"
+    },
+    {
+      "path": "assets/ai-skills/06-dsx-manage-power-shelves.zip",
+      "sha256": "a5077e4306ecc75e755d2ede38bb52c079d61502699fd0b7eeb3d24d606c0dbc"
+    },
+    {
+      "path": "assets/ai-skills/07-dsx-validate-infrastructure.zip",
+      "sha256": "bfa688ad741ae77eea07007edfa0aa87fbc4545fe415710ed1c24caba5a85bbf"
+    },
+    {
+      "path": "assets/ai-skills/08-dsx-map-platform-services.zip",
+      "sha256": "459a487865d3130373fd6a55e9b25a67344a232a6e327f0ebc17a1367ceecfcf"
+    },
+    {
+      "path": "assets/ai-skills/09-dsx-allocate-tenant-capacity.zip",
+      "sha256": "44e40fa6c82de9436427c0f73a9262a3b889c7cef5c574f37eacfc7551d97c90"
+    },
+    {
+      "path": "assets/ai-skills/10-dsx-declare-tenant-network.zip",
+      "sha256": "8edbf87b5b0cfb2da2c8941b8108ae7d16e1300a3732a7052c399dff22757cf2"
+    },
+    {
+      "path": "assets/ai-skills/11-dsx-prepare-os-access.zip",
+      "sha256": "bdc772596a76c9de7c12413974903cc0a302d97918d7b40f79c0be567e2b94ba"
+    },
+    {
+      "path": "assets/ai-skills/12-dsx-build-iaas-paas-flow.zip",
+      "sha256": "4f76426a43a6a2b4ee846f0df9e921cd6bf380b4aff9cbab4eb76208f94feff8"
+    },
+    {
+      "path": "assets/ai-skills/13-dsx-connect-routed-management.zip",
+      "sha256": "f8a51323d9d8750f5477bebcfbaaf1855d56ddee099e90122aa055def7baf350"
+    },
+    {
+      "path": "assets/ai-skills/14-dsx-publish-service-routes.zip",
+      "sha256": "72077d7224b0d6f24fd3cda780c57b7b42cbfcad4a75d6ce84d4823c0fd60a39"
+    },
+    {
+      "path": "assets/ai-skills/15-dsx-extend-admin-overlay.zip",
+      "sha256": "52b60c995bb54739c3cc4a1615ec2596e4b2fe3540a10736a6e8bf8d45fa3f40"
+    },
+    {
+      "path": "assets/ai-skills/16-dsx-control-tenant-reachability.zip",
+      "sha256": "db11f8e0a506961acf246e8ca6d3889e5f3e1d20228d8628af57cbc5679b946e"
+    },
+    {
+      "path": "assets/ai-skills/17-dsx-change-routing-policy.zip",
+      "sha256": "0611cedf17f621f20421301f43857dbc85d9dc2cc3c6a7dcf502fd25763bc564"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/SKILL.md",
+      "sha256": "b6ca08e17b6e6828db6c4daad23afcc26ce31507482e536cf04c8a88a57f9bbc"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/references/api-workbench.md",
+      "sha256": "1984e85fd2a244b67c24e1ccbd893b4f7080875b0c589793b371e1a5da9e5024"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/references/config.example.json",
+      "sha256": "a0713eda3abf5fabda1f5b8ba48e7ed165147a5c74158d56aaa3d309f47a0eb9"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/references/requests.json",
+      "sha256": "90b4b58d8b1af1d62cdb5c271d7f5d642a57ae84ff35135a6ce05fea4ea332b6"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/references/workflow.md",
+      "sha256": "d58cddc5682d764bb1f74f48289622f02002b21320b76b2d977bc383acbfa9b2"
+    },
+    {
+      "path": "assets/ai-skills/dsx-allocate-tenant-capacity/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/SKILL.md",
+      "sha256": "b9bcb07d707d2a5dd525c65e9ef741dfaaf3bfe3f30b48098c739c0190ad0ba7"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/references/api-workbench.md",
+      "sha256": "f43f8104bb8217486009ab5949c8f7c0877eb9462a4d4daca5d07850b09b13bc"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/references/config.example.json",
+      "sha256": "10046428e58527b86eda65b58de3ee58078c0beb927524b96423bfa4a4fabe2e"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/references/requests.json",
+      "sha256": "a55d13d8ab42eecf281e8bcf1d98bf16e507d2b5dd705ef08882b2facc3d7055"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/references/workflow.md",
+      "sha256": "cfc36795724a47bb979a6c3aee704fa26f1d137f996442ea90fb3446afd537b2"
+    },
+    {
+      "path": "assets/ai-skills/dsx-build-iaas-paas-flow/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/SKILL.md",
+      "sha256": "46af0cfa2d8e67fcf919fe051d7d558d73e7b0ab47b7b92e652729148ea11a3f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/api-workbench.md",
+      "sha256": "4c9ef357d0dbce52b0d71a52f0b2f8a2c225957816c8087ff336a6a31c6cdd61"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/config.example.json",
+      "sha256": "cb7ee459d018bcadda6c2a07122e632f289a71b0917c01a8796fdb59316fd98a"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/linux-networking.md",
+      "sha256": "396b71a9cc6b3477b5e442cc602b5f6120b3d3b2b28056d56788994799643970"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/linux-setup.sh",
+      "sha256": "ce78db584a127f15332962e6fb458f7fa9282e5b595e608ea49916fde9e06a86"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/requests.json",
+      "sha256": "6209428ab07856d0c9ff1c56d8402099f948775649c314be370757aff175f241"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/topology-runbook.md",
+      "sha256": "75278d3847caa04fb0c55cb5afa70e8cf5c98b4802fa03617dab30703931ff13"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/references/workflow.md",
+      "sha256": "25437ca07d588dd0415ce70d5a75506b181b61ece6149e75626ee7eba5b080fe"
+    },
+    {
+      "path": "assets/ai-skills/dsx-change-routing-policy/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/SKILL.md",
+      "sha256": "9e44f05f822591a43d1ba2dcd5c2ab17bb6172fbbc73dc394b964c9f0a929fc6"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/api-workbench.md",
+      "sha256": "34d15ddd48eea7a545deb5bacc16977ac06526988a4f07f9ea7be32741653bef"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/config.example.json",
+      "sha256": "fb43b35b3cf2f814323b2a84d7d3e71e056f62ad5c5514fd62d2ba867d9e26b7"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/linux-networking.md",
+      "sha256": "396b71a9cc6b3477b5e442cc602b5f6120b3d3b2b28056d56788994799643970"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/linux-setup.sh",
+      "sha256": "ce78db584a127f15332962e6fb458f7fa9282e5b595e608ea49916fde9e06a86"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/requests.json",
+      "sha256": "8db6a4a5e8559edf234f23011e2c5052bc365463f3a15b5ec5f3bdd3dec627a3"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/topology-runbook.md",
+      "sha256": "28824b225153ad00d4d2c542f76530395ac9bea3745ab946b363913e3d9a95cf"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/references/workflow.md",
+      "sha256": "176eb176720f4991f3e695a3b9c72f0625223a8f9a1f7091c4a6266efeeaa351"
+    },
+    {
+      "path": "assets/ai-skills/dsx-connect-routed-management/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/SKILL.md",
+      "sha256": "69b6b0d2fbd895b6c3119dfa1f342ea74ed7450aeb05276c5c7cb8364c88f574"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/api-workbench.md",
+      "sha256": "6db9efc187b590998d8f45b81122bf4891f81783817001f44badfda88735056a"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/config.example.json",
+      "sha256": "222f5721149525cb23ca4f046e594cbb8a7f2aa7b03c814385a29414c9ac31d5"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/linux-networking.md",
+      "sha256": "396b71a9cc6b3477b5e442cc602b5f6120b3d3b2b28056d56788994799643970"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/linux-setup.sh",
+      "sha256": "ce78db584a127f15332962e6fb458f7fa9282e5b595e608ea49916fde9e06a86"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/requests.json",
+      "sha256": "08e254abfa19b47e9c7225cba14a08643f1b17dc6fbcb37ffa73f9df212b1e8e"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/topology-runbook.md",
+      "sha256": "a219f73d4f8dbda0b139a974b3a1c172572291ca8d495de5d45b5bcdf9e7ba13"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/references/workflow.md",
+      "sha256": "bd837a4233702f50b8c97c696a3a61626503721dd39028e67e9e8aac90bb4123"
+    },
+    {
+      "path": "assets/ai-skills/dsx-control-tenant-reachability/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/SKILL.md",
+      "sha256": "da77acb3b5faab0f8d7db01deee3ae27e69aa34ddf003048b5df8c83b593e114"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/references/api-workbench.md",
+      "sha256": "0d4f151c4cad8f5c51e0246fe773f95aaf1d7e47c91fa0ef4cdb37f9667c3729"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/references/config.example.json",
+      "sha256": "e124633bde75849917396b0bc44fd7c910d669d7c4c424e9b28248dfa82b06aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/references/requests.json",
+      "sha256": "0119df94edc2fc0155e912816ef2c3b48cc9e465a60f548a41574707410044c0"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/references/workflow.md",
+      "sha256": "fa08a0016cfd3cc33599b1f10f61294f71be4692753adbfe7c516177b462a1b8"
+    },
+    {
+      "path": "assets/ai-skills/dsx-declare-tenant-network/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/SKILL.md",
+      "sha256": "4cd6b7ca55d24bd93845193f0a93614e0e97cfb8ca071ea4ad732a64edc6d3c9"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/api-workbench.md",
+      "sha256": "5bd8782e220c126fecb4a8b4046c9f2b3f7b3a111a2d5cdd1a5729832e632b8c"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/config.example.json",
+      "sha256": "d98f6b0a2c61af251ed194bd57accbd426d123233213ace1111dc55e7ed97bef"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/linux-networking.md",
+      "sha256": "396b71a9cc6b3477b5e442cc602b5f6120b3d3b2b28056d56788994799643970"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/linux-setup.sh",
+      "sha256": "ce78db584a127f15332962e6fb458f7fa9282e5b595e608ea49916fde9e06a86"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/requests.json",
+      "sha256": "51e525b7b6689f19b624d39683aa4f68f2cc5495ecf22c414efd87f54a81f486"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/topology-runbook.md",
+      "sha256": "96736645f092fc00d182705f21b2d04d8feded75be9c4c28f125e3201fdc3fcc"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/references/workflow.md",
+      "sha256": "305c5aab1ce931a1b90c6d74c292953291470c251d4d8e05b649a2349ac7c66d"
+    },
+    {
+      "path": "assets/ai-skills/dsx-extend-admin-overlay/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/SKILL.md",
+      "sha256": "705daada7095f1a11701a0bda9f52daf7cfc455ea3637b3fce2958d0debe553c"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/references/api-workbench.md",
+      "sha256": "caeb6e7357c25abf6944114479e75c6699eb2d7f44edbcbc4facd2d8f689019a"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/references/config.example.json",
+      "sha256": "9840df493bd4abceeb12559979d2c48c60f79732750218c0785aa84001e20e2f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/references/requests.json",
+      "sha256": "21aa0596048e68590ea183bae5017d5adcb96301d7d6fac63c5dec58eb7ab4b6"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/references/workflow.md",
+      "sha256": "678ad0000309dda5b43c5807cdbc690f8c2226c7a1c20727226f90f4cfd78d9f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-bluefield-dpus/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/SKILL.md",
+      "sha256": "9a5a3f080b23ce1a592f0203b28c4ebc6ac1ce9d42a6c316b1c3ee515aa16431"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/references/api-workbench.md",
+      "sha256": "2300dbda14efd6ab559a98ff741fc39317dc6e58604dff9c29a67c4e6769397b"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/references/config.example.json",
+      "sha256": "4832ca907ff5f1c1933bfdae952deaf3a3df3fb48180061cddefd1a9a81fe13a"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/references/requests.json",
+      "sha256": "ad2f7928ee2cc935fa8be03305891d288794c453ee69db8e3ed10bc9389a5e60"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/references/workflow.md",
+      "sha256": "af91426de59e6b00de35dddd7cccda51402a8cb8101a2d03ec1b132eb616b033"
+    },
+    {
+      "path": "assets/ai-skills/dsx-inspect-lab-infrastructure/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-install-simulation-lab/SKILL.md",
+      "sha256": "b17a46b23ae84438c4138d8da8cd71ea92cc6af8ed82d8f3cfd4d52f8da3ca35"
+    },
+    {
+      "path": "assets/ai-skills/dsx-install-simulation-lab/references/install-commands.md",
+      "sha256": "e7b19d2e908670cfca5354fc624c286bee747b01b409cc061775a48a22b7f54e"
+    },
+    {
+      "path": "assets/ai-skills/dsx-install-simulation-lab/references/install-settings.example.json",
+      "sha256": "41c35504d285c108002675215503de068e657cf9da04ee9560bf02fc3f1b8b81"
+    },
+    {
+      "path": "assets/ai-skills/dsx-install-simulation-lab/references/workflow.md",
+      "sha256": "a189465a8902ed0f0a7a4afd7377b1a1af4fcab2d8c1d8ce338026cf28d291fb"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/SKILL.md",
+      "sha256": "fcfa7589b18710340431be32c5a85f9cdc0dfe67bd2e3604fb6d921c88671a40"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/references/api-workbench.md",
+      "sha256": "061ff8b4f03d0cabc6a9263253708aebe4ba6b90864e969375d6c3dcb249d29d"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/references/config.example.json",
+      "sha256": "33b0cea16e5d2a91ebb0fee07e8b7d544e00f86f93f59d4bcc5e8ccf1dcb0e0d"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/references/requests.json",
+      "sha256": "c82f66a294016cd10eae4737062f5b851301932e9ae0bbc347aaaa776b721a46"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/references/workflow.md",
+      "sha256": "12411df00be1567caa233165f71a544319f64be7d80a840c35e96cf4e574d3a9"
+    },
+    {
+      "path": "assets/ai-skills/dsx-manage-power-shelves/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/SKILL.md",
+      "sha256": "c7cc2503ab7cbd357079cd214ca008b9f657ab73cdcc7946f230f9cc6e0f2c50"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/references/api-workbench.md",
+      "sha256": "1864cf35d22cf91270b9edf0439352789facd2b21ce4687b2f3f5dbc465bc37f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/references/config.example.json",
+      "sha256": "b4605c3f1101d6ea52bf3cc91935e290fb652caddc2b44055826e0ba7e04a9c2"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/references/requests.json",
+      "sha256": "e4bdb534fba89ca9f0bd79c2af06d7faa84421e4e547e19a24f407e6cac40695"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/references/workflow.md",
+      "sha256": "7887274b437109bb4da9e45a7b23aaecba73ba67c487e5cea538f7e98a845ecb"
+    },
+    {
+      "path": "assets/ai-skills/dsx-map-platform-services/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/SKILL.md",
+      "sha256": "180d67edd5eaff9a6fab9e7681d2b5addda02f26f60ec9c3299cc3476cffd39c"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/references/api-workbench.md",
+      "sha256": "85d448e244c7b7f5f18c5ce289e84c3dae74715898a8334b57a42545d3a3ce14"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/references/config.example.json",
+      "sha256": "63eefc9d94d494fc78f33630118275760457e8009e32100e76e238ae042b709b"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/references/requests.json",
+      "sha256": "596e77a18f9db8ab0665ffbb88a972d24bc62cd8bed44cac4ec61b4ca8f8ca88"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/references/workflow.md",
+      "sha256": "e2f499ed59a054f740f5b743003583b03eb4d2e28381a91e16364fabb752e54f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-onboard-compute-hosts/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/SKILL.md",
+      "sha256": "c3a0e80317d93d19572accfb56806918de7aaef094e15e404e82984491fb8893"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/references/api-workbench.md",
+      "sha256": "cfcf4a90040eacfc8037b229e8071c08a701446587369e4fe589f5b2f1fdf5b5"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/references/config.example.json",
+      "sha256": "70a22195ac9366f818c6c11917fb6675bb450be00fd3379ee02b72f8558bb664"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/references/requests.json",
+      "sha256": "8c58f865cd52fa8b7cfc5e019a31700928c095e45185cbc6429fbbfaaaea2a14"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/references/workflow.md",
+      "sha256": "b9ec666dd0587ba262cc0397d08fd37999a541c9a498b21add1e685b8639cbb3"
+    },
+    {
+      "path": "assets/ai-skills/dsx-prepare-os-access/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/SKILL.md",
+      "sha256": "1eaec509d01e356beba4efc69b917ab9a40a1b0dbe360a391d3424497c2eee37"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/api-workbench.md",
+      "sha256": "77c3a4ad51dfa966e0baca314f82ac6fb84ad1662e33d6e301ae52547d5c4be7"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/config.example.json",
+      "sha256": "c9c022018cea2370e8a88cc4bed3b65b79bf4a64ab35d0541044d86037053091"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/linux-networking.md",
+      "sha256": "396b71a9cc6b3477b5e442cc602b5f6120b3d3b2b28056d56788994799643970"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/linux-setup.sh",
+      "sha256": "ce78db584a127f15332962e6fb458f7fa9282e5b595e608ea49916fde9e06a86"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/requests.json",
+      "sha256": "838c4a5dc3a59236da63905e02f6763e4daf4bd2e367ec5763dfc396a8313cd7"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/topology-runbook.md",
+      "sha256": "91b67c82828dde731479ea5fecb0ecc52513795c28c7be1661a8e303ff52cc91"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/references/workflow.md",
+      "sha256": "925835d996f80152ca1fe5585ad164d2e9bc466c86fac784e867d3cf3ec9ffd4"
+    },
+    {
+      "path": "assets/ai-skills/dsx-publish-service-routes/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/SKILL.md",
+      "sha256": "24dd6076905b944e842ea971ef592624a11e224b4034205b03dd79a2099768aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/references/api-workbench.md",
+      "sha256": "de127c52a8b7b36960e78e19c58b2ad9f7679fa5053c6c1a3d6b9a7e5b6d3590"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/references/config.example.json",
+      "sha256": "12040416ec81010c4a7da152e460dd176386bcf61ff67a4a2d0144f571bf140f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/references/requests.json",
+      "sha256": "4e2951a142c510724d585d2a83fef5eab48d2d82c92897b91f78451b50adc92f"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/references/workflow.md",
+      "sha256": "aea370852cc69e806540a222df4eccf51169d39db60d2b85ad3e1d9004abae97"
+    },
+    {
+      "path": "assets/ai-skills/dsx-register-switches/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/SKILL.md",
+      "sha256": "fbc2492fdf69387ef96c63fd643aa1843409c10d788d93da393797f2b5192603"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/references/api-workbench.md",
+      "sha256": "69a6cf4766d7f65b13a406c680b0a2518ee43d5d0fe9a83e9aebd26b2201ea42"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/references/config.example.json",
+      "sha256": "23c1ed9ac4a36fc857052112d5e8a88952d02ebcebb81d1cd21eaf1217361c76"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/references/requests.json",
+      "sha256": "329952b2620749d2121a540a4c566b3a591dd84a045fe8f70218563f226da906"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/references/workflow.md",
+      "sha256": "2b2d528d4c57c6bba9cbf5a11b76b6af5694c4d6562efa67cbbfbc9596d6950e"
+    },
+    {
+      "path": "assets/ai-skills/dsx-validate-infrastructure/scripts/request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "assets/ai-skills/manifest.js",
+      "sha256": "032030c3bdcfc7edd1ac4faab0d5e0d4d3eb4e3adfa279e2d2ea1f22739023d3"
+    },
+    {
+      "path": "assets/contract.js",
+      "sha256": "39e5645436114c682488908a473ae26b9695624a65c0743aa292b5c7975ca946"
+    },
+    {
+      "path": "assets/dante-icon.png",
+      "sha256": "ba92fe788e3647537b1ef630600d62847ddae398492710fa1a082fbd86f4638f"
+    },
+    {
+      "path": "assets/dante-icon.png.license",
+      "sha256": "b39e12fd6fa4f40325477eaee8931f12ad43af703a7dd9484091a1625d14fcdc"
+    },
+    {
+      "path": "assets/deployment.js",
+      "sha256": "a1bf2ffb28d98d8d6aa3899f252be960e5912957cca267839d3675f67a80e98b"
+    },
+    {
+      "path": "assets/interface-source-audit.json",
+      "sha256": "a30b98248fa30d5e9b681f61a9083eca172c6ce61962c5c2556b4bd96d7c3538"
+    },
+    {
+      "path": "assets/nvidia-icons/LICENSE",
+      "sha256": "79a6a78693f4e02b1f43837ceb014aefda32d319e4298425c7314465c26abe23"
+    },
+    {
+      "path": "assets/nvidia-icons/NOTICE",
+      "sha256": "22fff990f77cb6df1ae4857ac5886ff6b2b5cbbeb747280854957f12b1b3de74"
+    },
+    {
+      "path": "assets/nvidia-icons/cog.svg",
+      "sha256": "42f86878bedb63b36a9d52720dd88acb31a020a859dcddb08af711393a536f75"
+    },
+    {
+      "path": "assets/nvidia-icons/cpu.svg",
+      "sha256": "463b715296a7acc57e3ef0fdf7d9101e88d051b638263611bb51693fdc721d62"
+    },
+    {
+      "path": "assets/nvidia-icons/cube-stack.svg",
+      "sha256": "4cf2153784f838b113c9871ee12342984eb514bcf41da9a7ee8130ecefc7100b"
+    },
+    {
+      "path": "assets/nvidia-icons/datacenter.svg",
+      "sha256": "1964b1c5ed78818b5c5067adcf947498d44182b6c8ee29d03d1ff972287d8686"
+    },
+    {
+      "path": "assets/nvidia-icons/ethernet-port.svg",
+      "sha256": "a1bffcffe31723c2fd5aff9c3b70470f57ea0d3b6ee80bf713b9aeefe3f4efa6"
+    },
+    {
+      "path": "assets/nvidia-icons/ethernet.svg",
+      "sha256": "891b6700f1128c2511d149ac3ee22fb8a386aad7afba81863f7e736db057f090"
+    },
+    {
+      "path": "assets/nvidia-icons/icons.js",
+      "sha256": "e2b6e599e69ca3a5d09b435a7f233b6b97c3147aa0016258754fc5eb8be66a9f"
+    },
+    {
+      "path": "assets/nvidia-icons/network.svg",
+      "sha256": "41ea4dd1a19744d71ee428b49f8425552cfebf6a3871c7a76298602bb76704cb"
+    },
+    {
+      "path": "assets/nvidia-icons/power-supply-unit.svg",
+      "sha256": "4ba2dcb21877751677e99da1a637a3043a03beb31db324a827629127001e9182"
+    },
+    {
+      "path": "assets/nvidia-icons/power.svg",
+      "sha256": "bfc6e1f819f1b79a80f9c1f7f4ba036d85c445f4fd0fe2ff809eb8ee82b47333"
+    },
+    {
+      "path": "assets/nvidia-icons/provenance.json",
+      "sha256": "450e8f4196982d05a5b9a12b24dedb8015e46e67997ce7269808b870b3db5a63"
+    },
+    {
+      "path": "assets/nvidia-icons/window-terminal.svg",
+      "sha256": "47bbdc1e3a180efafe07218ae6fcad3cef8866c041278cc9dfe46e7612056a7b"
+    },
+    {
+      "path": "assets/nvidia-icons/workstation-system.svg",
+      "sha256": "600edcbd0345c6e1895956182727c79eda8db9223d7ecdecdb7be8d484a06572"
+    },
+    {
+      "path": "assets/public-source-audit.json",
+      "sha256": "e22e2c86970b2c6e9800593b2817cd27d9658b0f5fff4664c3c5ac6f652d48c1"
+    },
+    {
+      "path": "cloud-diagram.js",
+      "sha256": "0ab085fdfdbcf88f9b7745b115d21aed1aec8333c5fc5f0e4e343f8450b8f158"
+    },
+    {
+      "path": "component-reference.js",
+      "sha256": "10a41fc6517244ab84d2e708b0af22bc3300e94c45d3a44bf280de213e6a504f"
+    },
+    {
+      "path": "crud-workbench.js",
+      "sha256": "3b582e6a3211a82fe7a0ffd73801307c6fc35861a64e0d417e65091dd36cac37"
+    },
+    {
+      "path": "curriculum.js",
+      "sha256": "9f47ca893b0025d2e007118b1c72ea7155ef954ced0244f943160809c348831f"
+    },
+    {
+      "path": "day2-curriculum.js",
+      "sha256": "72517cd570301acb6f02a6803c867507708a658dce06a54b500dbaad58f65517"
+    },
+    {
+      "path": "day2-linux.js",
+      "sha256": "04db6ee2ccdba8bc6675770a113348231b5c616a9d280bafd62f609465ba1ad2"
+    },
+    {
+      "path": "day2-routing.js",
+      "sha256": "23d8157502fab05c4a309ba20bdf50200818f3572dd0bd3bc68f2a2f19dfa9bf"
+    },
+    {
+      "path": "day2-topology.css",
+      "sha256": "09fb7b997f39fdbe4e42379c9a0383aae7df12b6c640dc73445ae954e29785d0"
+    },
+    {
+      "path": "day2-topology.js",
+      "sha256": "a1599923af80273f5ee7ecdafd50e20a63d034924db6873616a357d7672e3b9d"
+    },
+    {
+      "path": "docs/beginners-guide/README.md",
+      "sha256": "ca5aa116a853516a285ba23dbe3425abef02bb664183711eeace2a734666ddda"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/README.md",
+      "sha256": "a4b0c2f1bf6639f74cfc7d6ccb610d73397ba690d6a8f653649cdeaa81d7e010"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/api-examples.json",
+      "sha256": "71523a5cbe3ed170a9a098a47f81540751d51a8b21307777519d9c1ecf7b86c7"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/contract-check.json",
+      "sha256": "e09251e19c4ae52c3f081ddbba5c5e92ef047fd5fbb5f7c949b40ecd06324ec5"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-dpu-1.json",
+      "sha256": "7abc4b77522881f6f692d3050672d440a8b5019fc2279b4bb1fb061ff380139e"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-dpu-2.json",
+      "sha256": "bebd435932ea09dcb71f59b484daf3dd99533dee4814e600933e1f7a728c656d"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-dpu-3.json",
+      "sha256": "ba76a37a528c27bdc6d9abf4280209377328b21ad707d692027081313e53848f"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-host-1.json",
+      "sha256": "539709fca0e941349a64dde7ab2715af5a9b7c5646c8ca0b57a5128856729265"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-host-2.json",
+      "sha256": "54c2e1684e544f6c540e723dabb845b45378be1074440768e554277312352102"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-host-3.json",
+      "sha256": "ddd9ffa7cf175b8b9cd5714b87151752fc3de0388f67597b7c82c998b29abc3a"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-uefi-dpu.json",
+      "sha256": "e3657fe78592936fbe7d7d8f3fbd04bc02c32e64f76739962a5fcf32e38c43be"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/credential-uefi-host.json",
+      "sha256": "c60dca83515e5dd77b59dedae96532e1cc3c530e6d0d408025333ce95925d9d5"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/dsx-vmctl-topology.http",
+      "sha256": "881673cae788fa0c04b194bd15745acf90eca1e8adce1a9f1446623fdc6315a9"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/expected-machines-batch.json",
+      "sha256": "a864f7fc3c74748cd8f8d439c7d4fa9bf456283b0858c472fb526be537cef28f"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/host-1.json",
+      "sha256": "d8cc489f6a4d694fa7a4f8df13d092398052fcc69b5b04788f14ce2322fc0b8b"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/host-2.json",
+      "sha256": "b563cd679a9ff0be6432253753c32dd439abdce4632e93b188cae4ace53e155d"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/host-3.json",
+      "sha256": "f5932e8cac0b4ff5b63d74eca341443c02702b4087bb1f986114a763d8f000d7"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/machine-power.json",
+      "sha256": "2baf77dcbf7556b9df32aa58ade459fb8bd219d8233bf7fea1fdeb4aafd32675"
+    },
+    {
+      "path": "docs/beginners-guide/output/api/dante-vmctl-api/site-explorer-reexplore.json",
+      "sha256": "982de0a5ab83b6fc782910420ae3c5810f0522b2d4e2d71ab5208a41b6b3f84c"
+    },
+    {
+      "path": "docs/beginners-guide/output/pdf/dante-vmctl-analysis-source-index.json",
+      "sha256": "1996f347f1c676b273529a3949e7df89891c52f81c39bdb78defdc291311af67"
+    },
+    {
+      "path": "docs/beginners-guide/output/pdf/dsx-simulation-lab-beginners-guide-20261024-qa.json",
+      "sha256": "c5c79174cdc244390844b4e4db3f07eef6dfdc01baa165ec24767514fe6c69f2"
+    },
+    {
+      "path": "docs/beginners-guide/output/tutorial/dsx-simulation-lab-beginners-guide.html",
+      "sha256": "b6802bb5741011c3eb56003288d0b727dbdb31f452eba3d26679258ce0f9d3c2"
+    },
+    {
+      "path": "docs/beginners-guide/source/build_beginners_guide.py",
+      "sha256": "ed8d68d6a82b3e37b40293e5b54e0465b54b4d96a5b3c162bfe0992589f09441"
+    },
+    {
+      "path": "docs/beginners-guide/source/day2-course-source.json",
+      "sha256": "3f5458706553c7da9eca44fdb49beef74d37e6f2c438231daf258bd4e459471d"
+    },
+    {
+      "path": "docs/beginners-guide/source/day2_beginner_content.py",
+      "sha256": "3e410c1455f89fd94271f35973e6707fe7f93257df496e3ecdb696a1cb8a0772"
+    },
+    {
+      "path": "docs/beginners-guide/source/day2_beginner_diagrams.py",
+      "sha256": "407400c66787f4d142ce0e623a2b336d40cbdc34f2e5cfbfc8372a478f0e4a62"
+    },
+    {
+      "path": "docs/beginners-guide/source/networking_primer.py",
+      "sha256": "1132295bfe9c25dbb2f2773500d4c184f01bee0040da913d0398f5bf7e911908"
+    },
+    {
+      "path": "docs/beginners-guide/source/tutorial_content.py",
+      "sha256": "4207713205b4c3b6cf74d6a28c6cc9dd34bb67b1d7002d1d72eb5878190017b7"
+    },
+    {
+      "path": "hardware-explorer.js",
+      "sha256": "ea1c082c279d73e03ad60f728acdd2a094d5fc843ce6ded1aecb3096ae099723"
+    },
+    {
+      "path": "hardware-icons.js",
+      "sha256": "c04927a4e924a6d284d4b9a3c2e8b9e7d3f09a68971fde6f146c5225303111ef"
+    },
+    {
+      "path": "hardware-numbers.js",
+      "sha256": "abbc4b2f6ca7b6f5a85e4ef455e9f70fcc0f471e62686fe30cb3b2b907ada177"
+    },
+    {
+      "path": "host-onboarding.js",
+      "sha256": "e7034ca8684af1f3f85000b77440340ac8f58e6182bbc9e092cec5f2a94bf6b1"
+    },
+    {
+      "path": "index.html",
+      "sha256": "7a9dc094b2eba2fe18b5291e800278f60035922459a1e2fce31798541e87bd9d"
+    },
+    {
+      "path": "install-lab.js",
+      "sha256": "bf56e31cafa50a27ec3d4ee519e93bc49bb1e2bff68e56866fa555a4b3d1a1fc"
+    },
+    {
+      "path": "install-workflow.js",
+      "sha256": "852a867c120e11434aef65050d22851b7a24ee3ade970bee67fc5b693290d69d"
+    },
+    {
+      "path": "lab-networking.js",
+      "sha256": "769b71ca4fce1ffcae0baa39ae2d057d6e1601135e4773697224cf43f140a4fc"
+    },
+    {
+      "path": "lab/three-host-gb200/README.md",
+      "sha256": "e2ba0a77ad2051dd10a0c051327aba4ae267d9f98817576bf930dc4bdb3ccce3"
+    },
+    {
+      "path": "lab/three-host-gb200/dante-task.yaml",
+      "sha256": "b3ad795276ce107ca4e90a650acd136901a0bae155140506416aaa96b79aa7e3"
+    },
+    {
+      "path": "lab/three-host-gb200/equipment.yaml",
+      "sha256": "1de3c64c70dae6a1867c9c268f124a5222124abd3e426cbbf2f577dd11bab453"
+    },
+    {
+      "path": "lab/three-host-gb200/nico-rack-profile.toml",
+      "sha256": "2af5532a67d466519dec716c73f80553c744eb8070b0d2c0dcb6302fe96c6af5"
+    },
+    {
+      "path": "lab/three-host-gb200/validate.py",
+      "sha256": "9ac933ff99fe4184cd59aeb97246ac83fcdab4649856d04c7b54cc4ac4e5844f"
+    },
+    {
+      "path": "lab/three-host-gb200/validation.json",
+      "sha256": "ea2bc66caa2567df8174d333b928709b1d2fdbefdb68e913be430618f6fbb1ec"
+    },
+    {
+      "path": "lesson-diagrams.js",
+      "sha256": "30272d82135b1153b713c153a562ae7966b487b02cc4d12b7962bc63b866217b"
+    },
+    {
+      "path": "scripts/build-ai-skills.cjs",
+      "sha256": "c0836a764d82c38975811f3bbabbb41ea654920f3f1fab80c2515aa5db0753a4"
+    },
+    {
+      "path": "scripts/capture_deployment.py",
+      "sha256": "86178a1c1d8c1a69a0980cb36051384d8c9c9ff1df2ae29b8353aa6f2e43ad85"
+    },
+    {
+      "path": "scripts/extract_contract.py",
+      "sha256": "0bfe450368f0d117b0a7ababf1ed64111cdafe729b7c28d2b8a50c90f7d1d27a"
+    },
+    {
+      "path": "scripts/skill-request.py",
+      "sha256": "965d44143d817025695f9bb9b4d42deb9f0f3a4c66f585b0ad0e2c213f7023aa"
+    },
+    {
+      "path": "simulation-api.js",
+      "sha256": "b493fbc07d9b0d9a242962994e5d4d70230c180414da66bdda647c901b6dd1f4"
+    },
+    {
+      "path": "styles.css",
+      "sha256": "980a337e6e19d2a13edcad2b0caa8ae78b8fa2f0ba5477d4b99b2a88fa8ab806"
+    },
+    {
+      "path": "tests/agent-launch.cjs",
+      "sha256": "d2e6862374598673f94bab155a995691e8a3eb21f84349eece1ac8af27d30d8e"
+    },
+    {
+      "path": "tests/ai-skills.cjs",
+      "sha256": "53e43943e36e8a9c891f9ee7dd49805409a51efb0a17d593d2804a3877f08c60"
+    },
+    {
+      "path": "tests/ai-skills.py",
+      "sha256": "b4c6f1a1fa38f38b3e6c95fafbbcb5ed2bab4fae3b8eac8c7a95c04bf891e362"
+    },
+    {
+      "path": "tests/bluefield-card.cjs",
+      "sha256": "c6c45dea83795524eaee129831d0ec088464080bdfa15dbde8af6ddc50601d3c"
+    },
+    {
+      "path": "tests/browser.cjs",
+      "sha256": "457bb059f6d1aa4045e64740e9cf892377da07273df5d72451c9355b4a025842"
+    },
+    {
+      "path": "tests/cloud-diagram.cjs",
+      "sha256": "b63a6c7049c2578608a405b82df04e625ab2802c99c5f5f3235c8064cccdfe85"
+    },
+    {
+      "path": "tests/combined-inspector.cjs",
+      "sha256": "5d66aceda8da272a9a4d50e59944bc6f71a0462766b252a35d834280348986f9"
+    },
+    {
+      "path": "tests/component-correlation.cjs",
+      "sha256": "981fbd88e7c65ad40c07fd869e23ad43e82ed8e4daf967f5177d7f279baa4d82"
+    },
+    {
+      "path": "tests/component-workflows.cjs",
+      "sha256": "d284524a5f5ed44c6910910aef9cceae333dee309c0cd86f5195584690f41f22"
+    },
+    {
+      "path": "tests/crud-contract.cjs",
+      "sha256": "00371679a33ca367d893eceb97c6c853a5e7f3e987a45dd9176bcb8b792c32f4"
+    },
+    {
+      "path": "tests/crud-workbench.cjs",
+      "sha256": "0fe82fe7077110480b9f16e84f656738963f2136cb52f6e6cfeeb25cb1708156"
+    },
+    {
+      "path": "tests/day1-workflows.cjs",
+      "sha256": "e4a1e3d972339b8c24fbc31c73dce9bd61a2bef5b1917fbc65653986ee838a50"
+    },
+    {
+      "path": "tests/day2-topology.cjs",
+      "sha256": "c3745a0993aba2d39a9795547a83ccb9de4a782c0c977143d18a54c21be7ae97"
+    },
+    {
+      "path": "tests/fullscreen-workbench.cjs",
+      "sha256": "617d122018d1db7137722ea5f3bc0fe76ae96faa71ddb2cd0f3dec7a019abc8f"
+    },
+    {
+      "path": "tests/hardware-explorer.cjs",
+      "sha256": "ae6ce35275bb50768344984c41b1e1b4dd0be2797746b72bddd986c7363f822d"
+    },
+    {
+      "path": "tests/hardware-materials.cjs",
+      "sha256": "6c74ad1c066beb685951a7780b33a6c5dd2d737ca8e84c148de0de3909a521ae"
+    },
+    {
+      "path": "tests/host-onboarding.cjs",
+      "sha256": "f0917bccff519159140e5279f6d513fe0e80dcdad249f3549abb58065ac8d085"
+    },
+    {
+      "path": "tests/infrastructure-validation.cjs",
+      "sha256": "66b460480854225853a57b8a25484f224fb1ee42612888a544be91a5d74a278f"
+    },
+    {
+      "path": "tests/install-lab.cjs",
+      "sha256": "8dff5f9703557ff71265f5cbabc505edfc165772b0522c2b1eb6436e548e0398"
+    },
+    {
+      "path": "tests/lab-networking.cjs",
+      "sha256": "04fcc0457ce5c9c7ac9032fbe3d84d446bf048f87d70768fdb02a80d322f36ba"
+    },
+    {
+      "path": "tests/lesson-diagrams.cjs",
+      "sha256": "946952a1a0f1a815c107b286dffdeefc5b4b1baca184b15d8aeebc4f116d4b5a"
+    },
+    {
+      "path": "tests/simulated-api-schema.py",
+      "sha256": "111ec2075ef1c24e06f71273036a9d50798dbc43175734d24b1085b3974aa334"
+    },
+    {
+      "path": "tests/simulated-api.cjs",
+      "sha256": "1e5e6ae5f75c67516dbac768ed420bd5e66ef5d326d91dbe7dc9a1401c01d2f4"
+    },
+    {
+      "path": "tests/simulated-workbench.cjs",
+      "sha256": "c12001b0a5f681d1bc732411bfe76684adf5c2f0e619f68f5f089396f8799fab"
+    },
+    {
+      "path": "tests/validate-contract.cjs",
+      "sha256": "d18fcc9f15a8e4245f8c46951c61466ea0710bbfb6d22d1180d4d1767617386a"
+    },
+    {
+      "path": "tests/validate-schema.py",
+      "sha256": "4057ea9841fa94e1a95d2eaa9060a7c037e3e62003c3746710aada0b965ac3ca"
+    }
+  ],
+  "excluded": [
+    "recordings/",
+    "*.pdf",
+    "*.mp4",
+    "*.mov",
+    "*.webm",
+    "assets/preview-*"
+  ],
+  "adaptations": "See INTEGRATION.md for local portability and licensing changes."
+}

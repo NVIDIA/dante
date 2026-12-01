@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Package the vendor's ARM64 OpenBMC userspace. Hardware drivers and boot
+# firmware are never executed. Only the selected userspace services boot.
+set -euo pipefail
+umask 022
+role=${1:?host-bmc or dpu-bmc}
+case "$role" in host-bmc|dpu-bmc) ;; *) exit 2;; esac
+artifact=/input/ast2700-default-obmc.tar.gz
+release=04f60ce01466233134ef9164b667199e81c01ac96c9a07fbceb97bbb429c7a40
+printf '%s  %s\n' "$release" "$artifact" | sha256sum -c -
+test -z "$(ls -A /output)"
+work=$(mktemp -d)
+cd "$work"
+tar -xOzf "$artifact" ast2700-default/obmc-phosphor-image-ast2700-default.squashfs-xz > release.squashfs
+unsquashfs -strict-errors -no-progress -d rootfs release.squashfs
+cd rootfs
+install -m 0755 /recipe/notify-inventory usr/libexec/mirage-notify-inventory
+install -m 0644 /recipe/mirage-bmc-inventory.service etc/systemd/system/mirage-bmc-inventory.service
+install -d -m 0755 etc/mirage etc/systemd/network var/volatile/log
+: > etc/fstab
+: > etc/machine-id
+sed -i -E 's/^([^:]+):[^:]*:/\1:!:/' etc/shadow
+rm -f etc/shadow- etc/gshadow- var/lib/systemd/random-seed
+# Use a dedicated systemd target. Firmware flash, fans, GPIO, watchdogs and
+# other physical board operations have no device in this Incus instance.
+find etc/systemd/system/sockets.target.wants -type l ! -name bmcweb.socket ! -name dbus.socket -delete
+# The vendor bmcweb pre-start tunes the board's network block devices.
+# Incus has no such devices. Suppress this board-only drop-in by basename.
+install -d etc/systemd/system/bmcweb.service.d
+ln -s /dev/null etc/systemd/system/bmcweb.service.d/override.conf
+ln -s /dev/null etc/systemd/system/xyz.openbmc_project.Chassis.Control.Power@0.service
+cat > etc/systemd/system/mirage-bmc.target <<'UNIT'
+[Unit]
+Description=Incus BMC network, Redfish and inventory services
+Requires=basic.target
+After=basic.target
+Wants=systemd-networkd.service dbus.socket bmcweb.socket xyz.openbmc_project.ObjectMapper.service xyz.openbmc_project.Inventory.Manager.service xyz.openbmc_project.User.Manager.service xyz.openbmc_project.Settings.service mirage-bmc-inventory.service
+AllowIsolate=yes
+UNIT
+ln -sfn mirage-bmc.target etc/systemd/system/default.target
+printf '%s\n' "$role" > etc/mirage/role
+tar --numeric-owner --acls --xattrs --xattrs-include='*' -czf /output/rootfs.tar.gz .
+cd /output
+printf '{"architecture":"aarch64","creation_date":1791450152,"properties":{"dsx.role":"%s","dsx.openbmc.release":"v11.04","dsx.openbmc.sha256":"%s"}}\n' "$role" "$release" > metadata.yaml
+tar --mtime=@0 --owner=0 --group=0 -cf meta.tar metadata.yaml
+cat meta.tar rootfs.tar.gz | sha256sum | cut -d' ' -f1 > fingerprint

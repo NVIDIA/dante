@@ -5,17 +5,21 @@ package stratumsim
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/api"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 )
+
+type resourceName struct{ kind, name string }
 
 // Deploy keeps dataset and rack selection immutable within one named runtime.
 // Management ports come only from the live API, never from guessed address plans.
@@ -24,7 +28,11 @@ func (c *EquipmentClient) Deploy(ctx context.Context, request Request) (Result, 
 	if err := validate(req); err != nil {
 		return Result{}, err
 	}
-	dataset, err := api.ReadDataset(req.Workspace, req.DatasetFile)
+	source, err := api.ReadDatasetFile(req.Workspace, req.DatasetFile)
+	if err != nil {
+		return Result{}, err
+	}
+	dataset, err := api.ParseDataset(source)
 	if err != nil {
 		return Result{}, err
 	}
@@ -36,6 +44,9 @@ func (c *EquipmentClient) Deploy(ctx context.Context, request Request) (Result, 
 		return Result{}, err
 	}
 	selection := selectionHash(selected)
+	if req.DatabaseStorageClass != "" && len(source) > 1<<20 {
+		return Result{}, fmt.Errorf("persistent simulator dataset exceeds the Kubernetes Secret limit of 1 MiB")
+	}
 	result := Result{EndpointMode: req.EndpointMode, Namespace: req.Namespace, Name: req.Name, DatasetSHA256: dataset.SHA256, Devices: []Device{}, Planned: c.dryRun}
 	if c.dryRun {
 		for _, item := range selected {
@@ -53,18 +64,71 @@ func (c *EquipmentClient) Deploy(ctx context.Context, request Request) (Result, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutSeconds)*time.Second)
 	defer cancel()
+	if req.BootReceiptAuthSecret != "" {
+		secret, err := c.kube.Get(ctx, req.Namespace, "secret", req.BootReceiptAuthSecret)
+		if err != nil {
+			return Result{}, fmt.Errorf("read boot receipt authentication Secret: %w", err)
+		}
+		data, _ := secret["data"].(map[string]any)
+		encoded, _ := data["token"].(string)
+		token, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(token) < 32 || len(token) > 512 || strings.IndexFunc(string(token), func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+			return Result{}, fmt.Errorf("boot receipt authentication Secret must contain a 32 to 512 byte printable token without whitespace")
+		}
+	}
+	if req.InitialUEFIPasswordSecret != "" {
+		secret, err := c.kube.Get(ctx, req.Namespace, "secret", req.InitialUEFIPasswordSecret)
+		if err != nil {
+			return Result{}, fmt.Errorf("read initial UEFI password Secret: %w", err)
+		}
+		data, _ := secret["data"].(map[string]any)
+		if password, ok := data["password"].(string); !ok || password == "" {
+			return Result{}, fmt.Errorf("initial UEFI password Secret must exist with a nonempty password key")
+		}
+	}
 	log.Info("Checking StratumSIM resource ownership", "namespace", req.Namespace, "name", req.Name)
-	resources := []struct{ kind, name string }{
+	resources := []resourceName{
 		{"configmap", req.Name + "-config"}, {"configmap", req.Name + "-state"},
 		{"deployment", req.Name}, {"service", req.Name + "-api"},
 	}
+	if req.DatabaseStorageClass != "" {
+		resources = append(resources, resourceName{"secret", req.Name + "-startup"}, resourceName{"persistentvolumeclaim", req.Name + "-data"})
+		if err := c.checkStorageClass(ctx, req.DatabaseStorageClass); err != nil {
+			return Result{}, err
+		}
+	}
+	hasPersistentDeployment := false
 	for _, resource := range resources {
 		object, err := c.kube.Get(ctx, req.Namespace, resource.kind, resource.name)
 		if err != nil {
 			return Result{}, fmt.Errorf("read %s/%s: %w", resource.kind, resource.name, err)
 		}
+		storageResource := resource.kind == "persistentvolumeclaim" || resource.kind == "secret"
+		if resource.name == req.Name+"-config" && object != nil {
+			existing := objectString(objectMap(objectMap(object["metadata"])["annotations"])[storageClassKey])
+			if existing != req.DatabaseStorageClass {
+				return Result{}, fmt.Errorf("destroy the simulator before changing its storage class or mode")
+			}
+		}
+		if storageResource && hasPersistentDeployment && object == nil {
+			return Result{}, fmt.Errorf("persistent simulator is missing %s/%s; recover or destroy it before redeploying", resource.kind, resource.name)
+		}
 		if err := checkOwned(object, req.Namespace, req.Name, dataset.SHA256, selection); err != nil {
 			return Result{}, err
+		}
+		if object != nil && resource.kind == "deployment" {
+			hasPersistentDeployment = persistentDeployment(object)
+			if hasPersistentDeployment != (req.DatabaseStorageClass != "") {
+				return Result{}, fmt.Errorf("destroy the simulator before changing its storage mode")
+			}
+		}
+		if object != nil && resource.kind == "persistentvolumeclaim" {
+			if objectMap(object["spec"])["storageClassName"] != req.DatabaseStorageClass {
+				return Result{}, fmt.Errorf("existing simulator PVC uses a different storage class")
+			}
+			if err := c.checkBoundVolume(ctx, object); err != nil {
+				return Result{}, err
+			}
 		}
 	}
 	existingServices, err := c.listServices(ctx, req.Namespace, req.Name)
@@ -83,6 +147,16 @@ func (c *EquipmentClient) Deploy(ctx context.Context, request Request) (Result, 
 	if err := c.kube.Apply(ctx, configMap(req, dataset.SHA256, selection)); err != nil {
 		return Result{}, err
 	}
+	if req.DatabaseStorageClass != "" {
+		secret := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": metadata(req, req.Name+"-startup", dataset.SHA256, selection), "type": "Opaque", "data": map[string]any{"inventory.yaml": base64.StdEncoding.EncodeToString(source)}}
+		if err := c.kube.Apply(ctx, secret); err != nil {
+			return Result{}, fmt.Errorf("apply private StratumSIM startup Secret: %w", err)
+		}
+		if err := c.kube.Apply(ctx, storageClaim(req, dataset.SHA256, selection)); err != nil {
+			return Result{}, err
+		}
+	}
+
 	if err := c.kube.Apply(ctx, deployment(req, dataset.SHA256, selection)); err != nil {
 		return Result{}, err
 	}
@@ -105,7 +179,14 @@ func (c *EquipmentClient) Deploy(ctx context.Context, request Request) (Result, 
 		return Result{}, fmt.Errorf("StratumSIM API health: %w", err)
 	}
 	log.Info("Loading or reusing StratumSIM dataset", "dataset_sha256", dataset.SHA256)
-	if _, err := sim.EnsureLoaded(ctx, dataset); err != nil {
+	runtimeDataset := dataset
+	if req.RedfishCompatibilityProxy {
+		runtimeDataset, err = dataset.ForRedfishProxy()
+		if err != nil {
+			return Result{}, err
+		}
+	}
+	if _, err := sim.EnsureLoaded(ctx, runtimeDataset); err != nil {
 		return Result{}, fmt.Errorf("load StratumSIM dataset: %w", err)
 	}
 	log.Info("Starting selected StratumSIM equipment", "selected", len(selected))
@@ -303,12 +384,25 @@ func (c *EquipmentClient) Destroy(ctx context.Context, req DestroyRequest) (Dest
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	log.Info("Checking StratumSIM cleanup ownership", "namespace", req.Namespace, "name", req.Name)
+	config, err := c.kube.Get(ctx, req.Namespace, "configmap", req.Name+"-config")
+	if err != nil {
+		return result, err
+	}
+	dep, err := c.kube.Get(ctx, req.Namespace, "deployment", req.Name)
+	if err != nil {
+		return result, err
+	}
 	objects := make([]map[string]any, 0)
-	for _, identity := range []struct{ kind, name string }{
-		{"deployment", req.Name}, {"configmap", req.Name + "-config"},
-		{"configmap", req.Name + "-state"}, {"service", req.Name + "-api"},
-	} {
-		object, err := c.kube.Get(ctx, req.Namespace, identity.kind, identity.name)
+	if dep != nil {
+		objects = append(objects, dep)
+	}
+	persistent := persistentDeployment(dep) || objectString(objectMap(objectMap(config["metadata"])["annotations"])[storageClassKey]) != ""
+	resources := []resourceName{{"configmap", req.Name + "-state"}, {"service", req.Name + "-api"}}
+	if persistent {
+		resources = append(resources, resourceName{"persistentvolumeclaim", req.Name + "-data"}, resourceName{"secret", req.Name + "-startup"})
+	}
+	for _, resource := range resources {
+		object, err := c.kube.Get(ctx, req.Namespace, resource.kind, resource.name)
 		if err != nil {
 			return result, err
 		}
@@ -321,10 +415,18 @@ func (c *EquipmentClient) Destroy(ctx context.Context, req DestroyRequest) (Dest
 		return result, err
 	}
 	objects = append(objects, services...)
+	if config != nil {
+		objects = append(objects, config)
+	}
 	dataset, selection := "", ""
 	for _, object := range objects {
 		if err := checkOwned(object, req.Namespace, req.Name, dataset, selection); err != nil {
 			return result, err
+		}
+		if object["kind"] == "PersistentVolumeClaim" {
+			if err := c.checkBoundVolume(ctx, object); err != nil {
+				return result, err
+			}
 		}
 		annotations := objectMap(objectMap(object["metadata"])["annotations"])
 		dataset, selection = objectString(annotations[datasetKey]), objectString(annotations[selectionKey])
@@ -339,10 +441,21 @@ func (c *EquipmentClient) Destroy(ctx context.Context, req DestroyRequest) (Dest
 			continue
 		}
 		seen[identity] = true
+		// Delete the durable cleanup marker only after storage reclamation.
+		if persistent && kind == "ConfigMap" && name == req.Name+"-config" {
+			if err := c.waitForReclaim(ctx, req.Namespace, req.Name+"-data"); err != nil {
+				return result, err
+			}
+		}
 		if err := c.kube.Delete(ctx, req.Namespace, kind, name); err != nil {
 			return result, err
 		}
 		result.Removed = append(result.Removed, identity)
+	}
+	if persistent && config == nil {
+		if err := c.waitForReclaim(ctx, req.Namespace, req.Name+"-data"); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }

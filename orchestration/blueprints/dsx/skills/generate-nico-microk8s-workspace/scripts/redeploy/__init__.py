@@ -8,7 +8,9 @@ import tempfile
 
 
 def register_arguments(parser):
-    parser.add_argument("--dsx-redeploy", choices=("warm", "full"), help="Generate separate destroy and full-deploy workspaces with an explicit success gate between them")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--dsx-mirage-redeploy", choices=("warm", "full"), help="Generate paired Mirage destroy and deploy workspaces; warm mode verifies retained NICo images")
+    group.add_argument("--dsx-redeploy", choices=("warm", "full"), help="Generate separate destroy and full-deploy workspaces with an explicit success gate between them")
 
 
 def validate_arguments(parser, args, ports):
@@ -35,6 +37,11 @@ def generate_if_selected(args):
         raise FileExistsError("redeployment requires a new local plan workspace; existing reports are never replaced")
     output.parent.mkdir(parents=True, exist_ok=True)
     destroy_file = WARM_FILE if args.dsx_redeploy == "warm" else DESTROY_FILE
+    deploy_file = DEPLOY_FILE
+    if args.dsx_mirage_redeploy:
+        from mirage_profile import MIRAGE_WORKFLOWS
+        destroy_file = MIRAGE_WORKFLOWS[args.dsx_mirage_redeploy+"_destroy"] + ".yaml"
+        deploy_file = MIRAGE_WORKFLOWS["full_deploy"] + ".yaml"
     # Render both canonical graphs off to the side. An invalid deployment input
     # cannot leave a usable destroy-only half of a requested redeployment plan.
     with tempfile.TemporaryDirectory(prefix=".dsx-plan-", dir=output.parent) as tmp:
@@ -45,22 +52,32 @@ def generate_if_selected(args):
         first.dsx_redeploy = None
         first.output = staged / "destroy"
         first.final_output = output / "destroy"
+        if args.dsx_mirage_redeploy:
+            first.mirage_mode = args.dsx_mirage_redeploy+"_destroy"
         destroy(first)
+        if args.dsx_mirage_redeploy == "full":
+            import yaml
+            rendered = yaml.safe_load((first.output / destroy_file).read_bytes())
+            stage = rendered["tasks"]["destroy-nico"]["destroy-nico-microk8s"]
+            if stage.get("mirage_mode") and not stage.get("delete_management_storage"):
+                raise ValueError("a fresh full management redeployment requires delete_management_storage: true; use standalone full destroy to retain detached volumes")
         second = copy.deepcopy(args)
         second.full_deploy = True
         second.dsx_redeploy = None
         second.output = staged / "deploy"
+        if args.dsx_mirage_redeploy:
+            second.mirage_mode = "full_deploy"
         deploy(second)
         plan = {
             "schema_version": 1,
-            "operation": "dsx-redeploy",
+            "operation": "dsx-mirage-redeploy" if args.dsx_mirage_redeploy else "dsx-redeploy",
             "destroy_mode": args.dsx_redeploy,
             "target": {"host": args.target_host, "user": args.remote_user, "remote_root": args.full_destroy_root},
             "phases": [
                 {"id": "destroy", "workspace": "destroy", "config": destroy_file,
                  "workflow": Path(destroy_file).stem},
-                {"id": "deploy", "workspace": "deploy", "config": DEPLOY_FILE,
-                 "workflow": Path(DEPLOY_FILE).stem, "requires_phase": "destroy",
+                {"id": "deploy", "workspace": "deploy", "config": deploy_file,
+                 "workflow": Path(deploy_file).stem, "requires_phase": "destroy",
                  "requires_terminal_status": "completed", "requires_resource_checks": True},
             ],
         }

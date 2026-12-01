@@ -46,8 +46,8 @@ func (t stage) run(prior *stages.Results) error {
 		siteID = prior.RegisterNicoSimulatorSite.SiteID
 	}
 	name := c.InventoryFile
-	if name == "" && prior.Workflow.PrepareNicoSimulatorInventory != nil {
-		name = prior.Workflow.PrepareNicoSimulatorInventory.InventoryFile
+	if name == "" && prior.Workflow.SetEquipmentInventory != nil {
+		name = prior.Workflow.SetEquipmentInventory.InventoryFile
 	}
 	if name == "" {
 		return fmt.Errorf("inventory_file is required")
@@ -56,6 +56,10 @@ func (t stage) run(prior *stages.Results) error {
 		name = filepath.Join(t.workspace, name)
 	}
 	records, err := nico.ReadExpectedInventory(name)
+	if err != nil {
+		return err
+	}
+	records, err = selectResourceKinds(records, c.ResourceKinds)
 	if err != nil {
 		return err
 	}
@@ -69,6 +73,9 @@ func (t stage) run(prior *stages.Results) error {
 	if err != nil {
 		return err
 	}
+	if err := session.WaitSiteRegistered(ctx, siteID, c.ProtectedSiteIDs); err != nil {
+		return err
+	}
 	results, _, err := session.ReconcileExpectedInventory(ctx, siteID, c.ProtectedSiteIDs, records, nico.ExpectedInventoryOptions{Concurrency: c.Concurrency, MachineBatchSize: c.MachineBatchSize})
 	result := &types.Result{SiteID: siteID, Completed: len(results), Total: len(records), Actions: map[string]int{}, Planned: danteexec.DefaultExecMode == "dry-run"}
 	for _, v := range results {
@@ -80,4 +87,33 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	log.Notice(fmt.Sprintf("Expected inventory verified: %d records in site %s", len(results), siteID))
 	return nil
+}
+
+func selectResourceKinds(records []nico.ExpectedResourceSpec, kinds []string) ([]nico.ExpectedResourceSpec, error) {
+	if len(kinds) == 0 {
+		return records, nil
+	}
+	selected := map[nico.ExpectedResourceKind]bool{}
+	for _, raw := range kinds {
+		kind := nico.ExpectedResourceKind(raw)
+		switch kind {
+		case nico.ExpectedRackResource, nico.ExpectedMachineResource, nico.ExpectedSwitchResource, nico.ExpectedPowerShelfResource:
+		default:
+			return nil, fmt.Errorf("unsupported Expected resource kind %q", raw)
+		}
+		if selected[kind] {
+			return nil, fmt.Errorf("duplicate Expected resource kind %q", raw)
+		}
+		selected[kind] = true
+	}
+	out := []nico.ExpectedResourceSpec{}
+	for _, record := range records {
+		if selected[record.Kind] {
+			out = append(out, record)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no inventory records match resource_kinds")
+	}
+	return out, nil
 }

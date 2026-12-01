@@ -8,7 +8,7 @@ For generated standard workspaces, apply the selected profile with:
 
 ```bash
 python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py \
-  --profile <spark1|spark2|csp> \
+  --profile <arm64-host-1|arm64-host-2|csp> \
   --aiperf-profile <demo|smoke|spark-balanced|short-comparison|latency-shape|throughput-sweep|long-context-output|full-matrix> \
   --output <workspace> \
   --force
@@ -20,7 +20,7 @@ python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_
 - Generated provider-specific and `dante-demo-all-*` configs use **Demo** regardless of the standard workspace profile.
 - Use **Smoke** only when the operator needs a quick wiring check.
 - Use **Spark Balanced** for the normal Spark all-provider performance comparison run.
-- Use **Short Comparison** when comparing spark1 vs spark2 or NIM vs vLLM/Ollama and the operator wants a faster iterative result.
+- Use **Short Comparison** when comparing two ARM64 hosts or NIM vs vLLM/Ollama and the operator wants a faster iterative result.
 - Use **Throughput Sweep** only when the operator explicitly wants deeper load-scaling data across higher concurrency levels.
 - Use **Long Context / Long Output** only when input or output length behavior is the point of the run.
 - Use **Full Matrix** only for publication-quality or overnight runs.
@@ -405,7 +405,7 @@ Latest usable perf run is `<run-id>` (`<workflow>`). The adjacent `<run-id>` run
 Always include:
 
 - A one-sentence run context with workspace, run id, workflow, provider set, GPU, profile, matrix, and whether any newer destroy-only run was skipped.
-- A compact primary-cell AIPerf table first, especially in visualizer HTML, with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use `Spark1` and `Spark2` in the `Run` column for Spark comparison pages; keep the same column for single-workspace pages. Include only targets configured in the archived workflow's AIPerf summary or task config; do not add direct-provider, OpenClaw, or Hermes rows solely because they are useful comparison targets. When a configured primary target is absent from the archived result rows, render that configured target as `not run` with `n/a` metrics. Start the visualizer iframe body with this table in a white card, without a duplicate title above it, and use the visualizer table treatment: muted gray header band, thin row separators, dense padding, bold row text, and rounded status pills. Put complete normalized AIPerf fields in a later minutiae table, not before this compact table.
+- A compact primary-cell AIPerf table first, especially in visualizer HTML, with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use `ARM64 host 1` and `ARM64 host 2` in the `Run` column for Spark comparison pages; keep the same column for single-workspace pages. Include only targets configured in the archived workflow's AIPerf summary or task config; do not add direct-provider, OpenClaw, or Hermes rows solely because they are useful comparison targets. When a configured primary target is absent from the archived result rows, render that configured target as `not run` with `n/a` metrics. Start the visualizer iframe body with this table in a white card, without a duplicate title above it, and use the visualizer table treatment: muted gray header band, thin row separators, dense padding, bold row text, and rounded status pills. Put complete normalized AIPerf fields in a later minutiae table, not before this compact table.
 - A throughput table with observed output tokens/sec, expected range, output length behavior, expected output length range, and a clear finding.
 - A latency table with p50 request latency and p50 TTFT versus expected ranges.
 - Validity notes for missing artifacts, null metrics, raw `error_summary`, `Unsupported OpenAI object type: None`, profile timeouts, output-sequence-length mismatch, and any target that is skipped because `/models` is unreachable.

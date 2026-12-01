@@ -373,10 +373,20 @@ func validateLifecycle(raw []byte) error {
 }
 
 func (c Client) waitForTCP(ctx context.Context, address string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// Keep the configured deployment deadline while bounding each SSH channel
+	// open, so a stale transport can reconnect before the readiness budget ends.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	for {
-		conn, err := c.Kube.DialContext(ctx, "tcp", address)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := c.Kube.DialContext(attempt, "tcp", address)
+		cancel()
 		if err == nil {
 			return conn.Close()
 		}

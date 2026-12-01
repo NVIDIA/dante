@@ -35,8 +35,8 @@ func Run(w tasks.WorkflowConfig, c types.Config, prior *stages.Results) (*types.
 	defer httpClient.CloseIdleConnections()
 	client := stratumsim.NewEquipmentClient(cluster, httpClient, dryRun)
 	datasetFile, image := c.DatasetFile, c.Image
-	if datasetFile == "" && prior.Workflow.PrepareNicoSimulatorInventory != nil {
-		datasetFile = prior.Workflow.PrepareNicoSimulatorInventory.DatasetFile
+	if datasetFile == "" && prior.Workflow.SetEquipmentInventory != nil {
+		datasetFile = prior.Workflow.SetEquipmentInventory.DatasetFile
 	}
 	imageBuild := c.Build
 	imageBuild.ImageRegistry = c.ImageRegistry.WithDefaults(w.ImageRegistryDefaults())

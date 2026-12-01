@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+dest=$1
+install -d "$dest/lib"
+for name in qemu-img qemu-io; do
+    install -m0755 "/usr/bin/$name" "$dest/$name"
+    ldd "/usr/bin/$name" | awk '/=> \// {print $3} /^\s*\/.*ld-linux/ {print $1}' |
+        while read -r lib; do cp -L --preserve=mode "$lib" "$dest/lib/"; done
+done
+cp -L --preserve=mode /lib/ld-linux-aarch64.so.1 "$dest/lib/"

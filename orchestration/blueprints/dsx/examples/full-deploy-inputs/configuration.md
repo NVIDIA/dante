@@ -143,3 +143,14 @@ disks, and retain the original failure evidence and readiness gates.
 Destroy also supports a deployment that failed before creating its DPF VM
 runtime. An absent runtime needs no VM cleanup; an existing runtime still
 requires its matching ownership marker, and symlinked paths are rejected.
+
+## Upstream simulator executable
+
+The private source input `stratum_runtime_binary` defaults to `/stratumsim`.
+Set it to `/infrasim` for upstream revisions using the renamed executable and
+`INFRASIM_*` environment variables. The source builder selects the matching
+Bazel target from the checked-out source layout; it does not infer it from tags.
+
+| Input | Default | Accepted values |
+| --- | --- | --- |
+| `stratum_runtime_binary` | `/stratumsim` | `/stratumsim`, `/infrasim` |

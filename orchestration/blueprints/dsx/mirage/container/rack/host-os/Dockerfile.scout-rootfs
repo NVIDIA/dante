@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+FROM golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d AS archive-trust
+FROM ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
+ARG NICO_REVISION
+ARG SCOUT_PACKAGE_SHA256
+COPY --from=archive-trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN test "$(dpkg --print-architecture)" = arm64 && \
+    sed -i 's|http://ports.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports|g' /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    apt-utils bubblewrap btrfs-progs ca-certificates cpio debian-archive-keyring \
+    debootstrap dosfstools e2fsprogs erofs-utils fakeroot git jq kmod mtools \
+    python3 python3-pefile qemu-utils squashfs-tools systemd systemd-boot \
+    systemd-ukify ubuntu-keyring uidmap xfsprogs xz-utils zstd && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /source
+RUN git init && git remote add origin https://github.com/dsx-ai-factory/infra-controller.git && \
+    test "${#NICO_REVISION}" = 40 && git fetch --depth=1 origin "${NICO_REVISION}" && \
+    git checkout --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = "${NICO_REVISION}" && \
+    git submodule update --init --depth=1 pxe/mkosi && \
+    test "$(git -C pxe/mkosi rev-parse HEAD)" = "$(git ls-tree HEAD pxe/mkosi | awk '{print $3}')"
+COPY forge-scout.deb /stage/build-output/forge-scout.deb
+RUN echo "${SCOUT_PACKAGE_SHA256}  /stage/build-output/forge-scout.deb" | sha256sum -c - && \
+    test "$(dpkg-deb -f /stage/build-output/forge-scout.deb Architecture)" = arm64 && \
+    mkdir -p /stage/opt/forge && \
+    cp dev/certs/forge_developer_local_only_root_cert_pem /stage/opt/forge/forge_root.pem && \
+    cp pxe/common_files/check-scout-updates.sh pxe/common_files/check-scout-updates.service \
+       pxe/common_files/check-scout-updates.timer pxe/common_files/load_modules.sh \
+       pxe/common_files/forge-scout-network.sh /stage/build-output/ && \
+    dpkg-query -W > /builder-packages.tsv && \
+    git rev-parse HEAD > /nico-revision && git -C pxe/mkosi rev-parse HEAD > /mkosi-revision
+WORKDIR /source/pxe
+COPY --chmod=0755 build-scout-rootfs /usr/local/sbin/build-scout-rootfs
+ENTRYPOINT ["/usr/local/sbin/build-scout-rootfs"]

@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: svc.dpu.nvidia.com/v1alpha1
+kind: DPUServiceConfiguration
+metadata:
+  namespace: dpf-operator-system
+  name: mirage-registration-agent-bf3gb200
+spec:
+  deploymentServiceName: carbide-dpu-agent
+  serviceConfiguration:
+    helmChart:
+      values:
+        # The production profile interpolates generated names from .Services.
+        # Rendering a registration deployment omits those dataplane services.
+        # Keep well-formed service addresses for the unmodified agent CLI.
+        # Spark2 qualifies direct registration. The stock HTTP /ready still
+        # reports HBN, DHCP and FMDS readiness for dataplane qualification.
+        readinessProbe:
+          httpGet: null
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 1
+          exec:
+            command:
+              - /bin/bash
+              - -euc
+              - |
+                set -o pipefail
+                # Use the serial-based DPU ID from NICo's from_hardware_info_with_type:
+                # SHA-256 of the three DMI serials, in DNSSEC base32, prefixed by fm100ds.
+                # Stock init writes one scalar per line. Reject unrecognized escaping or layout.
+                hardware_hash=$(awk -F'"' '
+                  $2 == "dmi_data" { dmi=1; next }
+                  /^  }/ { dmi=0 }
+                  dmi && $2 ~ /^(product|board|chassis)_serial$/ {
+                    if (NF != 5 || $4 ~ /\\/ || $2 in serial) exit 1
+                    serial[$2]=$4
+                  }
+                  END {
+                    if (length(serial) != 3 || !length(serial["product_serial"])) exit 1
+                    printf "p%s-b%s-c%s", serial["product_serial"], serial["board_serial"], serial["chassis_serial"]
+                  }' /data/hw_output.json | openssl dgst -sha256 -binary | basenc --base32hex | tr 'A-V' 'a-v' | tr -d '=')
+                cert=/opt/forge/machine_cert.pem
+                openssl verify -purpose sslclient -CAfile /opt/forge/forge_root.pem "$cert" >/dev/null
+                san=$(openssl x509 -in "$cert" -noout -ext subjectAltName | sed -n '2s/^ *//p')
+                [[ "$san" == "URI:spiffe://nico.local/nico-system/machine/fm100ds$hardware_hash" ]]
+                fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha256)
+                metrics=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8888/metrics)
+                started=$(awk '$1=="agent_start_time_seconds" {print $2}' <<<"$metrics")
+                count=$(awk '$1=="carbide_dpu_agent_report_total{outcome=\"ok\",report_loop=\"network_status\"}" {print $2}' <<<"$metrics")
+                [[ "$started" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]]
+                # Only an acknowledged RecordDpuNetworkStatus increments this counter. Its
+                # absolute value has no timestamp. Require two scrapes from the same cert
+                # and process and conservatively date each increment to the earlier scrape.
+                identity="$started/${fingerprint##*=}"
+                read -r uptime _ </proc/uptime
+                now=${uptime%%.*}
+                state=/tmp/mirage-nico-registration
+                last_ack=0
+                if [[ -f "$state" ]] && read -r last_id last_count sampled acknowledged <"$state" &&
+                   [[ "$last_id" == "$identity" && "$last_count" =~ ^[0-9]+$ && "$sampled" =~ ^[0-9]+$ && "$acknowledged" =~ ^[0-9]+$ ]] &&
+                   (( count >= last_count && now >= sampled && now - sampled <= 45 && acknowledged <= sampled )); then
+                  last_ack=$acknowledged
+                  if (( count > last_count )); then last_ack=$sampled; fi
+                fi
+                umask 077
+                tmp=$(mktemp "$state.XXXXXX")
+                trap 'rm -f "$tmp"' EXIT
+                printf '%s %s %s %s\n' "$identity" "$count" "$now" "$last_ack" >"$tmp"
+                mv -f "$tmp" "$state"
+                (( last_ack > 0 && now - last_ack <= 90 ))
+        dhcp_server:
+          interface_prepend: d_
+          service_name: carbide-dhcp-server
+        fmds:
+          service_name: carbide-fmds
+        hbn:
+          nvue_https_address: doca-hbn
+    serviceDaemonSet:
+      updateStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 100%
+  upgradePolicy:
+    applyNodeEffect: true

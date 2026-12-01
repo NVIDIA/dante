@@ -142,7 +142,7 @@ func (t stage) run(prior *stages.Results) error {
 		if connectErr != nil {
 			return connectErr
 		}
-		client := nico_lab.NewClient(sshClient)
+		client := nico_lab.NewClient(sshClient).WithKubeconfig(t.workflowConf.K8s.KubeConfigPath)
 		if includeSnapshot {
 			snapshot, snapshotErr := client.CaptureSystemSnapshot(nico_lab.SystemSnapshotRequest{
 				RegistryName: t.conf.RegistryName,

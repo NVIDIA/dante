@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+FROM golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d AS trust
+FROM ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2 AS pack
+COPY --from=trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i 's|http://ports.ubuntu.com/ubuntu-ports|https://snapshot.ubuntu.com/ubuntu/20261201T000000Z|g' /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get -o Acquire::Check-Valid-Until=false update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 squashfs-tools zstd qemu-utils
+# Incus shares the host kernel. Packaging supplies the per-instance PXE
+# command line to the upstream Scout unit and clears image-wide machine IDs.
+# The host PF can have a static equipment assignment. Mirage mounts its
+# networkd file at launch, before Scout contacts the site's PXE and API VIPs.
+# The stock PXE bootstrap refers to carbide-{pxe,api}.forge. Scout uses the
+# live NICo VIPs from its initialization record for those two DNS names.
+# Its network preflight reads live Incus link carrier and networkd retains
+# the static equipment address and site routes when Scout selects the PXE MAC.
+# Scout enumerates before it registers. Incus exposes the shared Spark PCI
+# tree, so project Stratum's hardware into this one unit. The disk entries
+# are discovery metadata; the service has no physical disk or GPU access.
+# Scout invokes NVMe Format during initial cleanup. Package only QEMU's block
+# utilities for the encrypted, file-backed namespace sized from Stratum.
+# The Scout unit binds its NVMe admin adapter privately. No VM is launched.
+COPY package-block-tools /package-block-tools
+RUN sh /package-block-tools /block-tools
+COPY scout-media.py scout-hardware.py mirage-scout-hardware.service 30-mirage-hardware.conf /scout-hardware/
+COPY package-incus /package-incus
+RUN --mount=from=scout-input,source=/,target=/input,ro mkdir /output && bash /package-incus
+FROM scratch AS incus-image
+COPY --from=pack /output/ /
+
+# Export the same files for qualifying an existing instance of the pinned
+# release before replacing its image. Its EK and installed OS stay intact.
+FROM scratch AS cleanup-overlay
+COPY --from=pack /block-tools/ /opt/mirage/block-tools/
+COPY scout-hardware.py scout-media.py /usr/local/lib/mirage/
+COPY mirage-scout-hardware.service /etc/systemd/system/
+COPY 30-mirage-hardware.conf /etc/systemd/system/forge-scout.service.d/
+
+FROM pack AS unpack
+RUN mkdir /rootfs && tar --acls --xattrs --xattrs-include='*' -xf /output/rootfs.tar.zst -C /rootfs
+FROM scratch AS host-os
+COPY --from=unpack /rootfs/ /
+CMD ["/sbin/init"]

@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-// SimulatorRPC exposes enrollment and observations only. It deliberately cannot
+// SimulatorRPC exposes enrollment, observations and exploration error recovery. It deliberately cannot
 // acknowledge Scout cleanup, manufacture discovery, or force machine state.
 type SimulatorRPC func(context.Context, string, map[string]any) (map[string]any, error)
 
@@ -29,7 +31,7 @@ func (c Client) WithSimulatorAdmin(ctx context.Context, certificate *ClientCerti
 		return fmt.Errorf("simulator enrollment requires an admin identity and operation")
 	}
 	allowed := map[string]bool{}
-	for _, name := range []string{"GetAllExpectedMachines", "GetAllExpectedSwitches", "GetAllExpectedPowerShelves", "UpdateExpectedMachine", "UpdateExpectedSwitch", "UpdateExpectedPowerShelf", "FindNetworkSegmentIds", "FindNetworkSegmentsByIds", "CreateNetworkSegment", "FindInterfaces", "FindMachineIds", "FindMachinesByIds", "GetSiteExplorationReport"} {
+	for _, name := range []string{"Version", "ListRackProfiles", "GetAllExpectedRacks", "AddExpectedRack", "GetAllExpectedRackGroups", "GetExpectedRackGroup", "AddExpectedRackGroup", "GetMachineValidationTests", "AddMachineValidationTest", "MachineValidationTestVerfied", "MachineValidationTestEnableDisableTest", "GetAllExpectedMachines", "GetAllExpectedSwitches", "GetAllExpectedPowerShelves", "UpdateExpectedMachine", "UpdateExpectedSwitch", "UpdateExpectedPowerShelf", "FindNetworkSegmentIds", "FindNetworkSegmentsByIds", "CreateNetworkSegment", "FindInterfaces", "FindMachineIds", "FindMachinesByIds", "GetSiteExplorationReport", "Explore", "RefreshEndpointReport", "ClearSiteExplorationError"} {
 		allowed[name] = true
 	}
 	target := forgeAdminTarget{namespace: req.Namespace, serviceName: req.ServiceName, servicePort: req.ServicePort, serverName: req.ServerName}
@@ -53,10 +55,29 @@ func (c Client) WithSimulatorAdmin(ctx context.Context, certificate *ClientCerti
 			if err = protojson.Unmarshal(data, request); err != nil {
 				return nil, fmt.Errorf("the Core contract does not accept %s request", name)
 			}
-			bounded, cancel := context.WithTimeout(callCtx, 45*time.Second)
+			// A Mirage stock-agent handoff can roll the Core behind the same
+			// Service. Only repeat these read-only inventory observations.
+			inventoryRead := name == "FindInterfaces" || name == "FindMachinesByIds"
+			limit := 45 * time.Second
+			if inventoryRead {
+				limit = 3 * time.Minute
+			}
+			bounded, cancel := context.WithTimeout(callCtx, limit)
 			defer cancel()
-			if err = conn.Invoke(bounded, "/forge.Forge/"+name, request, response, grpc.MaxCallRecvMsgSize(128<<20)); err != nil {
-				return nil, fmt.Errorf("the Core %s operation failed; response withheld; inspect state before retrying mutations", name)
+			for {
+				err = conn.Invoke(bounded, "/forge.Forge/"+name, request, response, grpc.MaxCallRecvMsgSize(128<<20), grpc.WaitForReady(inventoryRead))
+				if err == nil {
+					break
+				}
+				if !inventoryRead || status.Code(err) != codes.Unavailable {
+					return nil, fmt.Errorf("the Core %s operation failed (%s); response withheld; inspect state before retrying mutations", name, status.Code(err))
+				}
+				select {
+				case <-bounded.Done():
+					return nil, fmt.Errorf("waiting for Core %s: %w", name, bounded.Err())
+				case <-time.After(time.Second):
+					response.Reset()
+				}
 			}
 			data, err = protojson.Marshal(response)
 			if err != nil {

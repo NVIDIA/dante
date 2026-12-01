@@ -1,0 +1,1985 @@
+{
+  "lessons": [
+    {
+      "id": "routed-management",
+      "day": 2,
+      "title": "Connect a Routed Out Of Band Network",
+      "type": "NETWORK OPERATIONS",
+      "component": "Custom network topology",
+      "learnTitle": "Extend the existing three-host lab",
+      "goal": "Extend management reachability beyond the rack without rebuilding or re-ingesting the three hosts.",
+      "context": "Reuse the existing site, three hosts, three DPUs and their six BMCs. DPU OS management addresses are additional endpoints. Add a routed management segment as a topology extension; do not replace the existing 192.168.50.0/24 management pool or move live BMCs blindly. The external aggregation switch, border and firewall are operator-owned devices. This step records the routing handoff and supported management observations.",
+      "activities": [
+        {
+          "id": "oob-inventory",
+          "label": "Retain existing endpoint identities",
+          "description": "Read the site and its Site Explorer endpoints. Record the host BMC, DPU BMC and DPU OS MAC/IP identities, the actual DHCP LoadBalancer VIP and the current routes. Preserve the existing Expected records; changing reachability does not require declaring the hosts again.",
+          "owner": "DSX Services reads",
+          "backend": "StratumSIM or vmctl",
+          "code": "Read from the running lab:\n  management prefix: 192.168.50.0/24 (vmctl/DPF reference)\n  DHCP VIP: DISCOVER_FROM_SERVICE\n  endpoint MAC/IP/role: READ_FROM_SITE_EXPLORER\n  baseline: 3 hosts + 3 DPUs; 6 BMCs + DPU OS interfaces",
+          "operation": "get-all-site-explorer-endpoint",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/bmc-and-out-of-band-setup",
+          "gate": null
+        },
+        {
+          "id": "oob-segment",
+          "label": "Plan the remote segment and relay",
+          "description": "Choose an unused management subnet/VLAN and its gateway. Declare its Underlay network segment through the matching site configuration or supported operator interface. Configure the BMC-facing gateway to relay DHCP to the discovered DSX DHCP VIP. giaddr identifies the client segment; the gateway relays addresses rather than assigning them.",
+          "owner": "Site operator + network operator",
+          "backend": "StratumSIM supports external UDP relay; extra setup required",
+          "code": "Design worksheet — not deployable YAML:\n  remote_oob_cidr: 192.0.2.0/24  # documentation example only\n  relay_giaddr: 192.0.2.1\n  dhcp_helper: DISCOVERED_DHCP_VIP\n  dsx_segment_type: Underlay\n  preserve_existing_oob: true\nUse an allocated lab prefix before applying a configuration.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ip-and-network-configuration",
+          "gate": null
+        },
+        {
+          "id": "oob-return",
+          "label": "Document the forward and return paths",
+          "description": "Specify routes from the relay to the DHCP VIP and from DSX Services back to the relay and management endpoints. Permit relayed DHCP on UDP 67; the local access segment also carries client UDP 68. Permit DSX-to-BMC HTTPS on TCP 443 and deployed DPU-agent service ports. Preserve giaddr and expected endpoint identity across the firewall.",
+          "owner": "External network operator",
+          "backend": "Document real devices; no firewall simulation",
+          "code": "Relay → aggregation → firewall → border → DSX DHCP VIP\nReply → relay giaddr:67 → local DHCP client:68\nDSX Services → BMC management prefix:443\nDPU OS → deployed API endpoint:DEPLOYED_PORT\nRecord next hop, VRF, permitted source/destination and return route.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/bmc-and-out-of-band-setup",
+          "gate": null
+        },
+        {
+          "id": "oob-bind",
+          "label": "Connect supported simulated endpoints",
+          "description": "For an isolated StratumSIM variant, change selected interfaces from internal IPAM/static facts to assignment: dhcp with an explicit external UDP relay backend. Bind the relay socket to its giaddr on UDP 67, allow-list the real DHCP server and configure source-preserving endpoint reachability. Then compare leases and Site Explorer identities. An authored interface address alone is not a real route.",
+          "owner": "Lab operator",
+          "backend": "StratumSIM preferred for this management exchange",
+          "code": "StratumSIM setup requirements:\n  dhcp_service.type = external\n  backend.type = udp_relay\n  server_address = DISCOVERED_DHCP_VIP\n  giaddr = ALLOCATED_RELAY_ADDRESS\n  relay_bind = ALLOCATED_RELAY_ADDRESS:67\n  safety.enabled = true\n  safety.allow_server_addresses = [DISCOVERED_DHCP_VIP]\n  host-network/direct-connect mode = RELEASE_MATCHED_CONFIGURATION\nUse a separate variant; do not overwrite the current equipment dataset.",
+          "operation": "get-all-site-explorer-endpoint",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/bmc-and-out-of-band-setup",
+          "gate": null
+        }
+      ],
+      "steps": [
+        [
+          "Retain existing endpoint identities",
+          "Read the site and its Site Explorer endpoints. Record the host BMC, DPU BMC and DPU OS MAC/IP identities, the actual DHCP LoadBalancer VIP and the current routes. Preserve the existing Expected records; changing reachability does not require declaring the hosts again."
+        ],
+        [
+          "Plan the remote segment and relay",
+          "Choose an unused management subnet/VLAN and its gateway. Declare its Underlay network segment through the matching site configuration or supported operator interface. Configure the BMC-facing gateway to relay DHCP to the discovered DSX DHCP VIP. giaddr identifies the client segment; the gateway relays addresses rather than assigning them."
+        ],
+        [
+          "Document the forward and return paths",
+          "Specify routes from the relay to the DHCP VIP and from DSX Services back to the relay and management endpoints. Permit relayed DHCP on UDP 67; the local access segment also carries client UDP 68. Permit DSX-to-BMC HTTPS on TCP 443 and deployed DPU-agent service ports. Preserve giaddr and expected endpoint identity across the firewall."
+        ],
+        [
+          "Connect supported simulated endpoints",
+          "For an isolated StratumSIM variant, change selected interfaces from internal IPAM/static facts to assignment: dhcp with an explicit external UDP relay backend. Bind the relay socket to its giaddr on UDP 67, allow-list the real DHCP server and configure source-preserving endpoint reachability. Then compare leases and Site Explorer identities. An authored interface address alone is not a real route."
+        ]
+      ],
+      "ops": [
+        {
+          "id": "get-all-site-explorer-endpoint",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        }
+      ],
+      "deliverable": "A management-network handoff listing subnet, relay identity, DHCP VIP, both routing directions and observed endpoint identities.",
+      "boundary": "Browser review and simulated reads do not apply DHCP, switch or firewall configuration. StratumSIM external relay needs explicit networking and permissions; this course does not silently change its dataset.",
+      "topics": [
+        {
+          "title": "What is giaddr?",
+          "body": "The DHCP gateway/relay address identifies the client-facing segment to the DHCP service and provides a destination for the relay reply. An arbitrary source IP or a Service ClusterIP is not a substitute."
+        },
+        {
+          "title": "Keep address families and profiles separate",
+          "body": "192.168.50.0/24 is the vmctl/DPF profile reference. The equipment-only StratumSIM dataset authors 198.18.* addresses with host networking disabled. Neither those addresses nor 192.0.2.0/24 examples become reachable just because they appear in a diagram."
+        }
+      ]
+    },
+    {
+      "id": "service-routes",
+      "day": 2,
+      "title": "Publish DSX Service Routes",
+      "type": "NETWORK OPERATIONS",
+      "component": "Custom network topology",
+      "learnTitle": "Extend the existing three-host lab",
+      "goal": "Make the required DSX service VIPs reachable through the existing ToR gateway and the external fabric.",
+      "context": "Keep the single control-plane node and its existing ToR gateway. The selected VM profile already has MetalLB-to-FRR service BGP helpers; extend their approved prefixes and peer policy rather than installing a second routing stack. The three managed-host DPUs remain unchanged.",
+      "activities": [
+        {
+          "id": "services-vips",
+          "label": "Identify the service destinations",
+          "description": "Read the current site, then obtain the actual LoadBalancer VIPs, service ports, pool membership and MetalLB peers from the cluster. Separate DHCP, DNS, API and PXE/artifact endpoints. A browser proxy URL or ClusterIP alone is not a routable service address for remote devices.",
+          "owner": "DSX Services + Kubernetes operator",
+          "backend": "Inventory reads on either backend",
+          "code": "Read-only cluster commands:\nkubectl -n nico-system get services -o wide\nkubectl -n metallb-system get ipaddresspools,bgppeers,bgpadvertisements -o yaml\nRecord the actual namespaces if your release uses different names.",
+          "operation": "get-all-site",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ip-and-network-configuration",
+          "gate": null
+        },
+        {
+          "id": "services-peer",
+          "label": "Reuse the existing service BGP peer",
+          "description": "The VM reference connects the control-plane node to its ToR over 10.125.0.0/30. The existing helper selects per-service /32 VIP advertisements from the configured pools. Keep its prefix filters and inspect the installed peer before extending external routing. The shown ASNs are lab examples, not production requirements.",
+          "owner": "Lab operator",
+          "backend": "vmctl/DPF reference profile",
+          "code": "Existing VM reference:\n  ToR transit: 10.125.0.1/30; ASN 65000\n  control plane: 10.125.0.2/30; MetalLB ASN 64512\n  advertisements: actual service VIP /32s from configured pools\nRead-only FRR check inside the ToR:\n  vtysh -c \"show bgp ipv4 unicast summary\"\nUse the matching configure-service-bgp.py / verify-service-bgp.py runbook.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/network",
+          "gate": null
+        },
+        {
+          "id": "services-policy",
+          "label": "Define controlled service-route exchange",
+          "description": "Agree which service routes each admin or tenant VRF imports and which return routes the service gateway imports. A route target selects route exchange; a VNI identifies an overlay context. Values such as :50100 and :50400 are configurable suffixes, not complete route targets or universal defaults.",
+          "owner": "Site operator + external network operator",
+          "backend": "Executable EVPN requires vmctl/DPF/HBN",
+          "code": "Routing handoff:\n  service_vip_prefixes: ACTUAL_VIP_HOST_ROUTES\n  service_route_target: ACTUAL_ASN:ACTUAL_SERVICE_RT\n  admin_return_route_target: ACTUAL_ASN:ACTUAL_ADMIN_RT\n  imports: only required service and return routes\n  tenant-to-tenant route exchange: deny unless explicitly intended\nDo not import every tenant native route target into every VRF.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-network-virtualization",
+          "gate": null
+        },
+        {
+          "id": "services-observe",
+          "label": "Correlate routes with service access",
+          "description": "Read existing DPU associations and pair the control-plane intent with actual route and service observations. Confirm a route to a VIP and a return route to the requester, then try the specific service protocol. A BGP Established state alone does not demonstrate that a VIP, TCP port, DNS query or artifact transfer works.",
+          "owner": "Lab operator",
+          "backend": "StratumSIM: supported management exchange; vmctl: forwarding tests",
+          "code": "Record per service:\n  source interface / VRF\n  destination VIP / port\n  selected route and next hop in both directions\n  protocol result and timestamp\nAn API read or browser simulation is not BGP/packet evidence.",
+          "operation": "get-dpu-machines",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/network",
+          "gate": null
+        }
+      ],
+      "steps": [
+        [
+          "Identify the service destinations",
+          "Read the current site, then obtain the actual LoadBalancer VIPs, service ports, pool membership and MetalLB peers from the cluster. Separate DHCP, DNS, API and PXE/artifact endpoints. A browser proxy URL or ClusterIP alone is not a routable service address for remote devices."
+        ],
+        [
+          "Reuse the existing service BGP peer",
+          "The VM reference connects the control-plane node to its ToR over 10.125.0.0/30. The existing helper selects per-service /32 VIP advertisements from the configured pools. Keep its prefix filters and inspect the installed peer before extending external routing. The shown ASNs are lab examples, not production requirements."
+        ],
+        [
+          "Define controlled service-route exchange",
+          "Agree which service routes each admin or tenant VRF imports and which return routes the service gateway imports. A route target selects route exchange; a VNI identifies an overlay context. Values such as :50100 and :50400 are configurable suffixes, not complete route targets or universal defaults."
+        ],
+        [
+          "Correlate routes with service access",
+          "Read existing DPU associations and pair the control-plane intent with actual route and service observations. Confirm a route to a VIP and a return route to the requester, then try the specific service protocol. A BGP Established state alone does not demonstrate that a VIP, TCP port, DNS query or artifact transfer works."
+        ]
+      ],
+      "ops": [
+        {
+          "id": "get-all-site",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        },
+        {
+          "id": "get-dpu-machines",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        }
+      ],
+      "deliverable": "A service-prefix and route-policy handoff with a documented request and return path.",
+      "boundary": "StratumSIM can model supported settings but does not run BGP/EVPN or forward service traffic through an HBN overlay. Executable convergence and reachability need the VM-backed profile.",
+      "topics": [
+        {
+          "title": "Why a ToR gateway is sufficient for the default lab",
+          "body": "The lab can place its service-routing/overlay gateway at the ToR rather than adding BlueFields to the controller. This changes gateway placement, not the need for correct service and return routes."
+        },
+        {
+          "title": "Controller-DPU comparison",
+          "body": "The optional comparison view adds one controller-side BlueField in front of the same single control-plane node. It is separate from the three managed-host DPUs and needs an operator bootstrap path. Three control-plane servers and high availability are not required for this course."
+        },
+        {
+          "title": "BGP, EVPN and service VIPs",
+          "body": "BGP exchanges reachability information with peers. EVPN carries routes and overlay information so the correct VRF/VNI can use that reachability. MetalLB advertises selected Kubernetes LoadBalancer IPs; it does not configure the external firewall. A VIP is a service destination, not a BMC address or a host PF address."
+        }
+      ]
+    },
+    {
+      "id": "admin-fabric",
+      "day": 2,
+      "title": "Extend the Admin Overlay Across the Fabric",
+      "type": "NETWORK OPERATIONS",
+      "component": "Custom network topology",
+      "learnTitle": "Extend the existing three-host lab",
+      "goal": "Follow host provisioning across the existing DPU admin network and a custom Ethernet underlay.",
+      "context": "Reuse the existing host boot definitions and managed-host DPUs. The new work is the path between VTEPs: uplink peering, underlay routes, encapsulation MTU and admin/service route exchange. The external spine/leaf mesh is represented as one fabric boundary. An Ethernet ToR is separate from the NVLink switch tray.",
+      "activities": [
+        {
+          "id": "admin-identity",
+          "label": "Map management, host PF and VTEP identities",
+          "description": "Read the host-associated DPU view and distinguish its management lease from its fabric loopback and host-facing PF. In the VM reference, host boot/admin reservations are 192.168.49.5–7/24, management uses 192.168.50.0/24, and DPU loopbacks are drawn from 10.120.0.240–249. Read the actual selected profile before using any values.",
+          "owner": "DSX Services reads",
+          "backend": "Either backend for supported inventory",
+          "code": "Keep these separate:\n  DPU OS management IP ≠ DPU BMC IP\n  host PF admin IP ≠ DPU VTEP loopback\n  Port0 / Port1: fabric uplinks, not management RJ45\n  each host DHCP exchange: host PF ↔ DPU-local DHCP",
+          "operation": "get-dpu-machines",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ip-and-network-configuration",
+          "gate": null
+        },
+        {
+          "id": "admin-underlay",
+          "label": "Provide VTEP-to-VTEP routing",
+          "description": "Extend the existing ToR/FRR underlay to the external fabric. Agree uplink peer interfaces, ASNs, allowed prefixes and VTEP loopback reachability. Keep Port0 and Port1 as two data uplinks; adding a second virtual ToR is an optional redundancy variant, not a requirement for the first routed exercise.",
+          "owner": "External fabric operator + lab operator",
+          "backend": "vmctl/DPF/HBN for actual peering",
+          "code": "Underlay handoff:\n  local and remote ASNs: FROM_SELECTED_SITE\n  DPU-facing peers: site-approved unnumbered/BGP design\n  reachable destinations: actual VTEP loopbacks\n  transport: BGP peer TCP 179; VXLAN UDP 4789 where used\n  MTU: sufficient end-to-end for tenant MTU + encapsulation\n  ECMP/redundancy: optional separate variant",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/network",
+          "gate": null
+        },
+        {
+          "id": "admin-overlay",
+          "label": "Carry admin traffic to provisioning services",
+          "description": "Keep the host DHCP exchange local to the DPU. The later boot-script, image and API traffic uses the admin routing context and its service routes. Check the admin VNI/VRF and service route-target imports separately from the outer underlay next hop. Do not relay the host DHCP broadcast across the OOB management fabric.",
+          "owner": "DSX DPU configuration + fabric operator",
+          "backend": "vmctl/DPF/HBN; StratumSIM artifact checks are narrower",
+          "code": "Two different exchanges:\n  DHCP: host PF ↔ DPU-local DHCP\n  provisioning: host PF → DPU admin VRF → VTEP tunnel → service gateway → actual PXE/API VIP\nStratumSIM can validate supported boot metadata/artifact transfers;\nit does not execute iPXE, Scout, cloud-init or a guest OS.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-network-virtualization",
+          "gate": null
+        },
+        {
+          "id": "admin-variant",
+          "label": "Compare gateway placement without adding tenant hosts",
+          "description": "Use the comparison switch to inspect the optional controller-side BlueField. It adds a controller host-to-DPU /31 and a controller VRF/HBN bootstrap path. It does not replace any of the three managed-host DPUs and does not require three control-plane nodes. Reproducing it needs a separate prepared topology variant.",
+          "owner": "Lab operator",
+          "backend": "Advanced vmctl topology variant",
+          "code": "Default: DSX Services → existing ToR gateway → managed-host DPUs\nAdvanced: DSX Services → controller BlueField → fabric → managed-host DPUs\nAdditional preparation: controller-DPU model, host/PF link, /31 addressing,\nHBN/VRF configuration and operator bootstrap connectivity.\nNo controller-side DPU is deployed by this browser step.",
+          "operation": "get-all-dpu-machines",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/network",
+          "gate": null
+        }
+      ],
+      "steps": [
+        [
+          "Map management, host PF and VTEP identities",
+          "Read the host-associated DPU view and distinguish its management lease from its fabric loopback and host-facing PF. In the VM reference, host boot/admin reservations are 192.168.49.5–7/24, management uses 192.168.50.0/24, and DPU loopbacks are drawn from 10.120.0.240–249. Read the actual selected profile before using any values."
+        ],
+        [
+          "Provide VTEP-to-VTEP routing",
+          "Extend the existing ToR/FRR underlay to the external fabric. Agree uplink peer interfaces, ASNs, allowed prefixes and VTEP loopback reachability. Keep Port0 and Port1 as two data uplinks; adding a second virtual ToR is an optional redundancy variant, not a requirement for the first routed exercise."
+        ],
+        [
+          "Carry admin traffic to provisioning services",
+          "Keep the host DHCP exchange local to the DPU. The later boot-script, image and API traffic uses the admin routing context and its service routes. Check the admin VNI/VRF and service route-target imports separately from the outer underlay next hop. Do not relay the host DHCP broadcast across the OOB management fabric."
+        ],
+        [
+          "Compare gateway placement without adding tenant hosts",
+          "Use the comparison switch to inspect the optional controller-side BlueField. It adds a controller host-to-DPU /31 and a controller VRF/HBN bootstrap path. It does not replace any of the three managed-host DPUs and does not require three control-plane nodes. Reproducing it needs a separate prepared topology variant."
+        ]
+      ],
+      "ops": [
+        {
+          "id": "get-dpu-machines",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        },
+        {
+          "id": "get-all-dpu-machines",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        }
+      ],
+      "deliverable": "A path diagram distinguishing local DHCP, admin overlay, outer underlay and the service gateway.",
+      "boundary": "Booting or forwarding requires an executable backend. The controller-DPU and dual-ToR options are comparisons until separately prepared and observed.",
+      "topics": [
+        {
+          "title": "VRF, VNI, VTEP and underlay",
+          "body": "A VRF is a separate routing table. A VNI identifies a VXLAN network context. A VTEP encapsulates and decapsulates traffic. The underlay carries the outer packets between VTEPs; it must work independently of the inner admin or tenant address."
+        },
+        {
+          "title": "Native HBN versus modeled hardware",
+          "body": "The VM profile includes native HBN/NVUE and FRR helpers with modeled hardware interfaces. Their source presence is not proof that this deployment has converged, or that physical BlueField offload and production throughput have been reproduced."
+        }
+      ]
+    },
+    {
+      "id": "tenant-reachability",
+      "day": 2,
+      "title": "Control Tenant Service & External Access",
+      "type": "NETWORK OPERATIONS",
+      "component": "Custom network topology",
+      "learnTitle": "Extend the existing three-host lab",
+      "goal": "Choose which shared services and external destinations a tenant can reach while preserving tenant isolation.",
+      "context": "Reuse existing VPCs, capacity, OS definitions and instances. For the three-host example, place Host 1 and Host 2 in Tenant A and Host 3 in Tenant B only when those assignments are actually supported and authorized. Use the reachability selector to compare the intended service-only and external-access policies. It creates a design worksheet, not routes or traffic results.",
+      "activities": [
+        {
+          "id": "tenant-scope",
+          "label": "Read existing VPC and instance ownership",
+          "description": "Read the actual VPCs and instance attachments, then map tenant/site scope and interfaces. Do not recreate capacity or provision extra hosts for this step. The illustrative Host 1/2 versus Host 3 split is an intended test layout, not an assertion about current tenant ownership.",
+          "owner": "DSX Services reads",
+          "backend": "Either backend for inventory",
+          "code": "Reuse actual IDs:\n  Tenant A: selected Host 1/2 instances\n  Tenant B: selected Host 3 instance\n  VPC, network, instance and interface IDs: READ_FROM_RESPONSES\n  no new hosts or controller HA cluster required",
+          "operation": "get-all-instance",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-routing-profiles",
+          "gate": null
+        },
+        {
+          "id": "tenant-services",
+          "label": "Permit shared services without joining tenant networks",
+          "description": "Select Service access only. Define the required service-prefix imports and return routes while withholding unintended cross-tenant routes. Route policy and firewall/ACL enforcement are separate layers. A stored VPC or security-group record alone does not demonstrate traffic isolation.",
+          "owner": "Site routing policy + external enforcement",
+          "backend": "FNN forwarding: vmctl/DPF/HBN",
+          "code": "Intended policy:\n  Tenant A → required DSX services: allow\n  Tenant B → required DSX services: allow\n  Tenant A ↔ Tenant B: deny unless explicitly authorized\n  permitted same-tenant host traffic: allow\n  external application destinations: deny in the service-only variant",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-network-virtualization",
+          "gate": null
+        },
+        {
+          "id": "tenant-edge",
+          "label": "Document controlled external routing",
+          "description": "Select External access. Identify an approved private repository or other external destination; it need not be the Internet. Add a specific route or approved default-route policy, the border return route and the required firewall/NAT policy. The management firewall pictured on the OOB path is not automatically the tenant egress gateway.",
+          "owner": "External network operator",
+          "backend": "Document real border/firewall; optional VM test endpoint",
+          "code": "External routing handoff:\n  destination: APPROVED_EXTERNAL_PREFIX\n  egress gateway / VRF: ACTUAL_BORDER_ATTACHMENT\n  outbound route: specific prefix or approved default\n  return route: actual tenant prefix or approved translated prefix\n  firewall permission: specific source/destination/protocol/port\n  NAT: only if required by the chosen edge design\n  inbound application publishing: separate future exercise",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-network-virtualization",
+          "gate": null
+        },
+        {
+          "id": "tenant-evidence",
+          "label": "Separate intent from forwarding evidence",
+          "description": "Compare the expected matrix with real observations on the executable backend: same-tenant traffic, permitted service requests, denied cross-tenant traffic and approved external requests with responses. A small external test endpoint can exercise routing without simulating a vendor firewall; it does not certify production firewall behavior.",
+          "owner": "Lab operator + network operator",
+          "backend": "vmctl for traffic; StratumSIM cannot prove FNN/ACL execution",
+          "code": "Capture: source tenant / interface / VRF; destination; protocol;\nexpected outcome; actual result; route and return path; timestamp.\nBrowser worksheet = intended result only.\nStratumSIM native DPU integration rejects FNN, routing profiles,\nNSGs and other unmodeled active inputs; do not report them applied.",
+          "operation": "get-vpc",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-routing-profiles",
+          "gate": null
+        }
+      ],
+      "steps": [
+        [
+          "Read existing VPC and instance ownership",
+          "Read the actual VPCs and instance attachments, then map tenant/site scope and interfaces. Do not recreate capacity or provision extra hosts for this step. The illustrative Host 1/2 versus Host 3 split is an intended test layout, not an assertion about current tenant ownership."
+        ],
+        [
+          "Permit shared services without joining tenant networks",
+          "Select Service access only. Define the required service-prefix imports and return routes while withholding unintended cross-tenant routes. Route policy and firewall/ACL enforcement are separate layers. A stored VPC or security-group record alone does not demonstrate traffic isolation."
+        ],
+        [
+          "Document controlled external routing",
+          "Select External access. Identify an approved private repository or other external destination; it need not be the Internet. Add a specific route or approved default-route policy, the border return route and the required firewall/NAT policy. The management firewall pictured on the OOB path is not automatically the tenant egress gateway."
+        ],
+        [
+          "Separate intent from forwarding evidence",
+          "Compare the expected matrix with real observations on the executable backend: same-tenant traffic, permitted service requests, denied cross-tenant traffic and approved external requests with responses. A small external test endpoint can exercise routing without simulating a vendor firewall; it does not certify production firewall behavior."
+        ]
+      ],
+      "ops": [
+        {
+          "id": "get-all-instance",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        },
+        {
+          "id": "get-vpc",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        }
+      ],
+      "deliverable": "A tenant reachability matrix and external-network handoff, with actual packet evidence kept separate.",
+      "boundary": "The selector does not update a VPC, route or firewall. FNN/routing-profile execution is outside the inspected StratumSIM native DPU path; use the prepared VM-backed variant.",
+      "topics": [
+        {
+          "title": "External does not mean public Internet",
+          "body": "An external network can be a private artifact repository, corporate service or adjacent data-center subnet. An outbound test is sufficient for the first extension; inbound DNS, load balancing and application exposure add separate responsibilities."
+        },
+        {
+          "title": "Routing profile versus network security group",
+          "body": "A routing profile controls route imports, exports and selected leak behavior for FNN. A network security group expresses traffic rules. A route existing does not mean traffic is permitted, and a rule existing does not establish an actual route."
+        }
+      ]
+    },
+    {
+      "id": "topology-change",
+      "day": 2,
+      "title": "Change Routing Policy & Plan Rollback",
+      "type": "NETWORK OPERATIONS",
+      "component": "Custom network topology",
+      "learnTitle": "Extend the existing three-host lab",
+      "goal": "Prepare a controlled routing change without losing management access or inventing APIs missing from the lab release.",
+      "context": "Keep the existing site and three-host rack. Record the current policy, ownership, VNI and access paths before changing anything. The workshop is pinned to an older REST specification that lacks the newer VPC routing-profile change endpoints. This step supplies a version-gated runbook; it does not silently upgrade the lab or simulate those newer writes as successful.",
+      "activities": [
+        {
+          "id": "change-baseline",
+          "label": "Record the current state and rollback target",
+          "description": "Read the existing VPC and its instance associations. Save the current routing profile, VNI, ownership and a known-good management path. Record an explicit rollback configuration and which operator owns the external device changes. Keep unrelated tenants and shared infrastructure outside the change.",
+          "owner": "DSX Services reads + network operator",
+          "backend": "Read-only inspection on either backend",
+          "code": "Change record:\n  source revision and deployed OpenAPI digest\n  site / tenant / VPC / instance IDs\n  current routing profile and VNI\n  old and proposed route imports/exports and next hops\n  known-good management route and rollback owner",
+          "operation": "get-vpc",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/changing-a-vpc-routing-profile",
+          "gate": null
+        },
+        {
+          "id": "change-release",
+          "label": "Check the API and backend version gate",
+          "description": "The current public REST API has routing-profile inspection/change and inactive-VNI release routes. They are absent from this course pin. Before using them, select and deploy a compatible release, obtain its OpenAPI contract and confirm the executable backend supports the intended FNN effects. Do not send these reference routes to the pinned lab.",
+          "owner": "Release owner + site operator",
+          "backend": "Blocked on the pinned REST revision",
+          "code": "Newer-release reference only — no execute control:\nGET /v2/org/{org}/nico/vpc/{vpcId}/routing-profile\nPATCH /v2/org/{org}/nico/vpc/{vpcId}/routing-profile\n  {\"routingProfile\":\"INTERNAL\"}\nPOST /v2/org/{org}/nico/vpc/{vpcId}/routing-profile/release-inactive-vni\n  {\"ifVersionMatch\":\"READ_CURRENT_VERSION\",\"expectedInactiveVni\":READ_ACTUAL_INACTIVE_VNI}\nProfile names must exist and pass tenant access-tier checks.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/changing-a-vpc-routing-profile",
+          "gate": "Newer API required · unavailable in the pinned workbench"
+        },
+        {
+          "id": "change-stage",
+          "label": "Stage the DSX and external-device changes",
+          "description": "Prepare matching DSX profile policy, border imports/exports and permitted return routes. Apply one owner-controlled change at a time using the selected release runbook. A profile migration may allocate a new VNI; a changed VPC record or DPU config fetch alone does not establish HBN convergence. Preserve management connectivity throughout.",
+          "owner": "Site operator + external network operator",
+          "backend": "vmctl/DPF/HBN; conditional on release alignment",
+          "code": "Sequence for a prepared, compatible lab:\n  1. Capture before-state and rollback configuration.\n  2. Prepare matching fabric and service return-route policy.\n  3. Submit the supported profile change once; record response.\n  4. Observe DPU-applied versions, VRF/VNI and EVPN routes.\n  5. Try the intended allowed/denied traffic in both directions.\nAfter an ambiguous response, read state before resubmission.",
+          "operation": null,
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/changing-a-vpc-routing-profile",
+          "gate": null
+        },
+        {
+          "id": "change-rollback",
+          "label": "Reconcile, reverse or release the old VNI",
+          "description": "If the intended outcome is not established, use the release-specific conditional reversal procedure and restore the external policy. If it is established, release the inactive VNI only using current version and expected-VNI guards. Keep the network handoff and evidence together. This review checklist cannot establish that a live migration happened.",
+          "owner": "Site operator + network operator",
+          "backend": "Version-gated executable operation",
+          "code": "Decision record:\n  converged and traffic matches intent → guarded inactive-VNI release\n  incomplete or incorrect → reconcile state; conditional reversal\n  lost response → GET and compare before replay\n  never release an old VNI merely because PATCH returned 2xx\n  never delete/recreate shared VPCs as an automatic rollback",
+          "operation": "get-vpc",
+          "reference": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/changing-a-vpc-routing-profile",
+          "gate": null
+        }
+      ],
+      "steps": [
+        [
+          "Record the current state and rollback target",
+          "Read the existing VPC and its instance associations. Save the current routing profile, VNI, ownership and a known-good management path. Record an explicit rollback configuration and which operator owns the external device changes. Keep unrelated tenants and shared infrastructure outside the change."
+        ],
+        [
+          "Check the API and backend version gate",
+          "The current public REST API has routing-profile inspection/change and inactive-VNI release routes. They are absent from this course pin. Before using them, select and deploy a compatible release, obtain its OpenAPI contract and confirm the executable backend supports the intended FNN effects. Do not send these reference routes to the pinned lab."
+        ],
+        [
+          "Stage the DSX and external-device changes",
+          "Prepare matching DSX profile policy, border imports/exports and permitted return routes. Apply one owner-controlled change at a time using the selected release runbook. A profile migration may allocate a new VNI; a changed VPC record or DPU config fetch alone does not establish HBN convergence. Preserve management connectivity throughout."
+        ],
+        [
+          "Reconcile, reverse or release the old VNI",
+          "If the intended outcome is not established, use the release-specific conditional reversal procedure and restore the external policy. If it is established, release the inactive VNI only using current version and expected-VNI guards. Keep the network handoff and evidence together. This review checklist cannot establish that a live migration happened."
+        ]
+      ],
+      "ops": [
+        {
+          "id": "get-vpc",
+          "body": null,
+          "note": "Read existing state only. This is not a routing-device configuration API."
+        }
+      ],
+      "deliverable": "A release-qualified change/rollback runbook with before-state, convergence criteria and a guarded VNI-release decision.",
+      "boundary": "The new routing-profile mutations are reference material, absent from the pinned contract. Browser review never upgrades DSX Services, changes a firewall or claims live convergence.",
+      "topics": [
+        {
+          "title": "Day 2 extension versus initial deployment",
+          "body": "Initial subnet, relay and BGP configuration belongs to production Day 0 prerequisites. This Day 2 section teaches extending an existing site, changing policy and preserving working access."
+        },
+        {
+          "title": "FNN support is a backend requirement",
+          "body": "The inspected StratumSIM integration rejects FNN and routing-profile effects before reporting a successful applied version. A newer REST endpoint alone does not remove that backend limit. Keep request acceptance, DPU apply and real packet outcomes separate."
+        }
+      ]
+    }
+  ],
+  "contract": {
+    "commit": "956544eb66ab86b60df9452d9ec649a711f82304",
+    "reads": [
+      {
+        "id": "get-all-site-explorer-endpoint",
+        "resource": "site-explorer/endpoint",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/site-explorer/endpoint",
+        "summary": "Retrieve all Explored Endpoints",
+        "description": "Retrieve explored endpoints discovered by Site Explorer for a Site. Use `ID_ASC` or `ID_DESC` to order by endpoint ID; the default is `ID_ASC`.\n\nThe response is paged over Core `FindExploredEndpointIds` followed by\n`FindExploredEndpointsByIds`. Pagination metadata is returned in the\n`X-Pagination` response header.\n\nUser must have authorization role with `PROVIDER_ADMIN` suffix.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": "siteId",
+            "in": "query",
+            "required": true,
+            "description": "ID of the Site"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PageNumber"
+            },
+            "name": "pageNumber",
+            "in": "query",
+            "required": false,
+            "description": "Page number of results returned"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "Number of results per page"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ID_ASC",
+                "ID_DESC"
+              ],
+              "default": "ID_ASC"
+            },
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "description": "Order results by endpoint ID"
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "400",
+          "403",
+          "404",
+          "412",
+          "500",
+          "504"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "Explored endpoints for the Site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExploredEndpoint"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Pagination": {
+                "schema": {
+                  "type": "string",
+                  "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\":\"ID_ASC\"}"
+                },
+                "description": "Pagination result in JSON format"
+              }
+            }
+          },
+          "400": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      },
+      {
+        "id": "get-all-site",
+        "resource": "site",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/site",
+        "summary": "Retrieve all Sites",
+        "description": "Retrieve all Sites for org.\n\nUser must have authorization role with `PROVIDER_ADMIN` or `TENANT_ADMIN` suffix. `infrastructureProviderId` or `tenantId` query parameter may be required for older API versions.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "infrastructureProviderId",
+            "deprecated": true,
+            "description": "Filter Sites by Infrastructure Provider ID. Deprecated: Infrastructure Provider is now inferred from the org's membership."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "tenantId",
+            "deprecated": true,
+            "description": "Filter Sites by Tenant ID. Deprecated: Tenant is now inferred from the org's membership."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "status",
+            "description": "Filter Sites by Status. Can be specified multiple times to filter on more than one status"
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "isNativeNetworkingEnabled",
+            "description": "Filter Sites by native networking enabled flag. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "isNetworkSecurityGroupEnabled",
+            "description": "Filter Sites by network security group enabled flag. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "isNVLinkPartitionEnabled",
+            "description": "Filter Sites by NVLink partitioning enabled flag. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "isFlowEnabled",
+            "description": "Filter Sites by NICo Flow enabled flag. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeMachineStats",
+            "description": "Include a breakdown of Machine counts by lifecycle status and health. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeGpuStats",
+            "description": "Include a per-Site breakdown of GPU counts grouped by GPU type. Requires Provider Admin role."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "query",
+            "description": "Search for matches across all Sites. Input will be matched against name, description, location, contact, and status fields"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "InfrastructureProvider"
+              ]
+            },
+            "in": "query",
+            "name": "includeRelation",
+            "description": "Related entity to expand"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PageNumber",
+              "example": 1,
+              "default": 1
+            },
+            "in": "query",
+            "name": "pageNumber",
+            "description": "Page number for pagination query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20
+            },
+            "in": "query",
+            "name": "pageSize",
+            "description": "Page size for pagination query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NAME_ASC",
+                "NAME_DESC",
+                "STATUS_ASC",
+                "STATUS_DESC",
+                "CREATED_ASC",
+                "CREATED_DESC",
+                "UPDATED_ASC",
+                "UPDATED_DESC",
+                "DESCRIPTION_ASC",
+                "DESCRIPTION_DESC",
+                "LOCATION_ASC",
+                "LOCATION_DESC",
+                "CONTACT_ASC",
+                "CONTACT_DESC"
+              ]
+            },
+            "in": "query",
+            "name": "orderBy",
+            "description": "Ordering for pagination query"
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "403"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Site"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Pagination": {
+                "schema": {
+                  "type": "string",
+                  "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\": \"CREATED_DESC\"}"
+                },
+                "description": "Pagination result in JSON format"
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      },
+      {
+        "id": "get-dpu-machines",
+        "resource": "machine",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/machine/{machineId}/dpu",
+        "summary": "Retrieve DPU Machines attached to a host Machine",
+        "description": "Retrieve DPU Machines attached to the host Machine, including network configuration fields exposed by the REST API. The API omits private and sensitive Core configuration fields.\n\nThe response is built by scheduling a synchronous Temporal `GetDpuMachines` workflow against the Machine's Site for the DPU Machine IDs referenced by the host Machine's interfaces.\n\n**Authorization:**\n\nAccess is restricted to users associated with the Machine's Site. Either of the following grants access:\n\n* The caller's org has an Infrastructure Provider entity that owns the Machine's Site, and the user has authorization role with `PROVIDER_ADMIN` suffix on that org.\n* The caller's org has a Tenant entity with `TargetedInstanceCreation` enabled and an active Tenant Account on the Machine's Site's Infrastructure Provider, and the user has authorization role with `TENANT_ADMIN` suffix on that org.\n",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "machineId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the host Machine"
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "400",
+          "403",
+          "404",
+          "500"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DpuMachine"
+                  }
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": [
+                      {
+                        "id": "fm100dsg4ekcb4sdi6hkqn0iojhj18okrr8vct64luh8957lfe8e69vme20",
+                        "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                        "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                        "hostMachineId": "fm200hkq8xncf7tgm9plurt4smono52pqvv2gxt97pyk2398qjk2a73qjf64",
+                        "dpuAgentVersion": "1.0.0",
+                        "bmcInfo": {},
+                        "dmiData": {},
+                        "interfaces": [],
+                        "softwareComponents": [],
+                        "health": {},
+                        "state": "Ready",
+                        "labels": {
+                          "env": "prod"
+                        },
+                        "dpuNetworkConfig": {
+                          "asn": 65001,
+                          "vniDevice": "pf0hpf",
+                          "managedHostConfigVersion": "v1.2.3",
+                          "useAdminNetwork": true,
+                          "instanceNetworkConfigVersion": "v2.0.1",
+                          "remoteId": "host-machine-123",
+                          "vpcIsolationBehavior": "VPC_ISOLATION_MUTUAL",
+                          "statefulAclsEnabled": true,
+                          "enableDhcp": false,
+                          "isPrimaryDpu": true,
+                          "datacenterAsn": 65000,
+                          "dhcpServers": [
+                            "192.168.1.1"
+                          ],
+                          "routeServers": [
+                            "192.168.2.1"
+                          ],
+                          "managedHostConfig": {
+                            "loopbackIp": "10.0.0.1"
+                          },
+                          "tenantInterfaces": [
+                            {
+                              "functionType": "VIRTUAL_FUNCTION",
+                              "vlanId": 100,
+                              "vni": 5000,
+                              "gateway": "192.168.10.1",
+                              "ip": "192.168.10.10",
+                              "interfacePrefix": "eth0",
+                              "prefix": "192.168.10.0/24",
+                              "fqdn": "tenant-vm.example.com",
+                              "vpcVni": 6000,
+                              "isL2Segment": false
+                            }
+                          ]
+                        },
+                        "lastRebooted": null,
+                        "placementInRack": {
+                          "slotNumber": 1,
+                          "trayIndex": 0
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response when the API handler encounters an unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "Example 1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error handling API request",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      },
+      {
+        "id": "get-all-dpu-machines",
+        "resource": "dpu",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/dpu",
+        "summary": "Retrieve all DPU Machines",
+        "description": "Retrieve all DPU Machines for a Site in deterministic DPU Machine ID order.\n\nDPU network configuration is not included when listing DPU Machines, please fetch the DPU Machine by ID to get the network configuration.\n\nUser must have authorization role with `PROVIDER_ADMIN` suffix on the org that owns the Site.\n",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "siteId",
+            "required": true,
+            "description": "ID of the Site"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PageNumber",
+              "example": 1,
+              "default": 1
+            },
+            "in": "query",
+            "name": "pageNumber",
+            "description": "Page number for pagination query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20
+            },
+            "in": "query",
+            "name": "pageSize",
+            "description": "Page size for pagination query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ID_ASC",
+                "ID_DESC"
+              ],
+              "default": "ID_ASC"
+            },
+            "in": "query",
+            "name": "orderBy",
+            "description": "DPU Machine ID ordering"
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "400",
+          "403"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DpuMachineSummary"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Pagination": {
+                "schema": {
+                  "type": "string",
+                  "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\":\"ID_ASC\"}"
+                },
+                "description": "Pagination result in JSON format"
+              }
+            }
+          },
+          "400": {
+            "description": "Error response when request data cannot be validated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "Error validating request data",
+                      "data": {
+                        "name": "A value is required"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      },
+      {
+        "id": "get-all-instance",
+        "resource": "instance",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/instance",
+        "summary": "Retrieve all Instances",
+        "description": "Get all Instances for Tenant.\n\nOrg must have a Tenant entity. User must have authorization role with `TENANT_ADMIN` suffix.\n",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "infrastructureProviderId",
+            "deprecated": true,
+            "description": "Filter by Infrastructure Provider ID. Deprecated: Instances will no longer be filtered by Infrastructure Provider; results are scoped to the org's Tenant. Use the siteId parameter to scope results to a specific Infrastructure Provider's Sites."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "siteId",
+            "description": "Filter by Site ID. Can be specified multiple times to filter on more than one site."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "vpcId",
+            "description": "Filter by VPC ID. Can be specified multiple times to filter on more than one VPC."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "instanceTypeId",
+            "description": "Filter by instance type ID. Can be specified multiple times to filter on more than one instance type."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "query",
+            "name": "operatingSystemId",
+            "description": "Filter by operating system ID. Can be specified multiple times to filter on more than one operating system."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "machineId",
+            "description": "Filter by machine ID. Can be specified multiple times to filter on more than one machine."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "name",
+            "description": "Filter by Instance name"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "status",
+            "description": "Filter Instances by Status. Can be specified multiple times to filter on more than one status."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "ipAddress",
+            "description": "Filter by IP address. Can be specified multiple times to filter on more than one IP address."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "query",
+            "description": "Search for matches across all Instances. Input will be matched against name, description, status, and labels fields"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "InfrastructureProvider",
+                "Tenant",
+                "Site",
+                "InstanceType",
+                "Allocation",
+                "VPC",
+                "Machine",
+                "OperatingSystem",
+                "NetworkSecurityGroup"
+              ]
+            },
+            "in": "query",
+            "name": "includeRelation",
+            "description": "Related entity to expand"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PageNumber",
+              "example": 1,
+              "default": 1
+            },
+            "in": "query",
+            "name": "pageNumber",
+            "description": "Page number for pagination query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20
+            },
+            "in": "query",
+            "name": "pageSize",
+            "description": "Page size for pagination query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NAME_ASC",
+                "NAME_DESC",
+                "STATUS_ASC",
+                "STATUS_DESC",
+                "CREATED_ASC",
+                "CREATED_DESC",
+                "UPDATED_ASC",
+                "UPDATED_DESC",
+                "MACHINE_ID_ASC",
+                "MACHINE_ID_DESC",
+                "TENANT_ORG_DISPLAY_NAME_ASC",
+                "TENANT_ORG_DISPLAY_NAME_DESC",
+                "INSTANCE_TYPE_NAME_ASC",
+                "INSTANCE_TYPE_NAME_DESC",
+                "HAS_INFINIBAND_ASC",
+                "HAS_INFINIBAND_DESC"
+              ]
+            },
+            "in": "query",
+            "name": "orderBy",
+            "description": "Ordering for pagination query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "networkSecurityGroupId",
+            "description": "Filter by Network Security Group ID. Can be specified multiple times to filter on more than one Network Security Group."
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "403"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Instance"
+                  }
+                },
+                "examples": {
+                  "example-1": {
+                    "value": [
+                      {
+                        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                        "name": "spark-monitor-1",
+                        "description": "Node for monitoring Spark",
+                        "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                        "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                        "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                        "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+                        "vpcId": "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3",
+                        "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                        "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                        "controllerInstanceId": "158fc2bc-f2fb-4e1f-a5a4-2211062d14df",
+                        "ipxeScript": null,
+                        "alwaysBootWithCustomIpxe": false,
+                        "userData": null,
+                        "labels": {
+                          "region": "portland",
+                          "env": "staging"
+                        },
+                        "isUpdatePending": false,
+                        "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e,",
+                        "networkSecurityGroupPropagationDetails": {
+                          "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "detailedStatus": "Partial",
+                          "status": "Synchronizing",
+                          "details": "",
+                          "unpropagatedInstanceIds": [
+                            "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                          ],
+                          "relatedInstanceIds": [
+                            "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                          ]
+                        },
+                        "networkSecurityGroupInherited": false,
+                        "serialConsoleUrl": "ssh://user@nico.acme.com",
+                        "interfaces": [
+                          {
+                            "id": "64d2028c-ae87-4069-a624-66089d957ef9",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "subnetId": "1f232bf0-7b90-456e-b9b0-38d9fea4171a",
+                            "isPhysical": true,
+                            "device": null,
+                            "deviceInstance": null,
+                            "virtualFunctionId": null,
+                            "macAddress": "2F-FC-34-AE-9C-2A",
+                            "ipAddresses": [
+                              "200.32.11.190"
+                            ],
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "infinibandInterfaces": [
+                          {
+                            "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+                            "device": "MT2910 Family [ConnectX-7]",
+                            "deviceInstance": 0,
+                            "isPhysical": true,
+                            "virtualFunctionId": null,
+                            "guid": "946dae0300339498",
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "nvLinkInterfaces": [
+                          {
+                            "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                            "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                            "deviceInstance": 0,
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          },
+                          {
+                            "id": "c0ae6ec4-9a77-4358-baad-ee8cc3332c91",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                            "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                            "deviceInstance": 1,
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          },
+                          {
+                            "id": "aa44ff62-d86b-4db6-9fa4-90a19b05be01",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                            "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                            "deviceInstance": 2,
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          },
+                          {
+                            "id": "a403d1ca-2c07-410a-9678-3eb44d570ad9",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                            "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                            "deviceInstance": 3,
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "dpuExtensionServiceDeployments": [],
+                        "sshKeyGroupIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ],
+                        "sshKeyGroups": [
+                          {
+                            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "name": "reno-integration-sre",
+                            "description": "SRE access SSH keys for Reno Integration",
+                            "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                            "status": "Syncing",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "tpmEkCertificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMxVENDQWJ5Z0F3SUJBZ0lVTEE1ZHFPK1E5OXZQM3VYRTRKcjBncVRtOW93d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRUxNQWtHQTFVRUJoTUNWVk14RXpBUkJnTlZCQW9NQ2s1MmFXUnBZU0JEYjNKNw==",
+                        "status": "Ready",
+                        "statusHistory": [
+                          {
+                            "status": "BootCompleted",
+                            "message": "The Instance successfully completed boot",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "created": "2019-08-24T14:15:22Z",
+                        "updated": "2019-08-24T14:15:22Z"
+                      }
+                    ]
+                  },
+                  "example-2": {
+                    "value": [
+                      {
+                        "id": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                        "name": "spark-monitor-vpc-prefix-1",
+                        "description": "Node for monitoring Spark VPC prefix region",
+                        "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                        "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                        "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                        "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+                        "vpcId": "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3",
+                        "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                        "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                        "controllerInstanceId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                        "ipxeScript": null,
+                        "alwaysBootWithCustomIpxe": false,
+                        "userData": null,
+                        "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                        "networkSecurityGroupPropagationDetails": {
+                          "objectId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                          "detailedStatus": "Partial",
+                          "status": "Synchronizing",
+                          "details": "",
+                          "unpropagatedInstanceIds": [
+                            "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                          ],
+                          "relatedInstanceIds": [
+                            "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                          ]
+                        },
+                        "networkSecurityGroupInherited": false,
+                        "labels": {
+                          "region": "portland",
+                          "env": "staging"
+                        },
+                        "isUpdatePending": false,
+                        "serialConsoleUrl": "ssh://user@nico.acme.com",
+                        "interfaces": [
+                          {
+                            "id": "07cd865e-5512-4fe9-8063-8f4c8f442b1a",
+                            "instanceId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                            "vpcPrefixId": "915443b6-d164-48d4-89dd-041968e1f9d7",
+                            "isPhysical": true,
+                            "virtualFunctionId": null,
+                            "macAddress": "2F-FC-34-AE-9C-2A",
+                            "ipAddresses": [
+                              "200.32.11.190"
+                            ],
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "infinibandInterfaces": [
+                          {
+                            "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+                            "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+                            "device": "MT2910 Family [ConnectX-7]",
+                            "deviceInstance": 0,
+                            "isPhysical": true,
+                            "virtualFunctionId": null,
+                            "guid": "946dae0300339498",
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "dpuExtensionServiceDeployments": [
+                          {
+                            "id": "3951ec37-d78f-4ad7-92e1-3fdc76ccf246",
+                            "dpuExtensionService": {
+                              "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                              "name": "busybox",
+                              "serviceType": "KubernetesPod",
+                              "latestVersion": "V1-T1761856992374052",
+                              "status": "Ready"
+                            },
+                            "version": "V1-T1761856992374052",
+                            "status": "Running",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "sshKeyGroupIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ],
+                        "sshKeyGroups": [
+                          {
+                            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "name": "reno-integration-sre",
+                            "description": "SRE access SSH keys for Reno Integration",
+                            "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                            "status": "Syncing",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "status": "Ready",
+                        "statusHistory": [
+                          {
+                            "status": "BootCompleted",
+                            "message": "The Instance successfully completed boot",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "created": "2019-08-24T14:15:22Z",
+                        "updated": "2019-08-24T14:15:22Z"
+                      }
+                    ]
+                  },
+                  "example-3": {
+                    "value": [
+                      {
+                        "id": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                        "name": "spark-monitor-vpc-prefix-multi-dpu",
+                        "description": "Node for monitoring Spark VPC prefix region with Multi DPU",
+                        "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                        "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                        "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                        "instanceTypeId": "9fda8e2b-9656-4f96-9d79-14d03951e2d2",
+                        "vpcId": "745f757f-894b-45ef-be63-b1044e76a87d",
+                        "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                        "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                        "controllerInstanceId": "8d76c56e-4a1c-4862-bf1c-8c2b794f3315",
+                        "ipxeScript": null,
+                        "alwaysBootWithCustomIpxe": false,
+                        "userData": null,
+                        "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                        "networkSecurityGroupPropagationDetails": {
+                          "objectId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                          "detailedStatus": "Partial",
+                          "status": "Synchronizing",
+                          "details": "",
+                          "unpropagatedInstanceIds": [
+                            "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                          ],
+                          "relatedInstanceIds": [
+                            "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                          ]
+                        },
+                        "networkSecurityGroupInherited": false,
+                        "labels": {
+                          "region": "portland",
+                          "env": "staging"
+                        },
+                        "isUpdatePending": false,
+                        "serialConsoleUrl": "ssh://user@nico.acme.com",
+                        "interfaces": [
+                          {
+                            "id": "fa84f327-cad4-458b-94b7-c320cdf48d4d",
+                            "instanceId": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                            "vpcPrefixId": "915443b6-d164-48d4-89dd-041968e1f9d7",
+                            "isPhysical": true,
+                            "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+                            "deviceInstance": 0,
+                            "virtualFunctionId": null,
+                            "macAddress": "A0:88:C2:0C:91:B8",
+                            "ipAddresses": [
+                              "10.217.98.143"
+                            ],
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          },
+                          {
+                            "id": "fa84f327-cad4-458b-94b7-c320cdf48d4d",
+                            "instanceId": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                            "vpcPrefixId": "56944877-3bc0-48c9-8290-21f9e0e31eca",
+                            "isPhysical": true,
+                            "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+                            "deviceInstance": 1,
+                            "virtualFunctionId": null,
+                            "macAddress": "A0:88:C2:0C:91:20",
+                            "ipAddresses": [
+                              "10.217.98.149"
+                            ],
+                            "status": "Ready",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "infinibandInterfaces": [],
+                        "dpuExtensionServiceDeployments": [],
+                        "sshKeyGroupIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ],
+                        "sshKeyGroups": [
+                          {
+                            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "name": "reno-integration-sre",
+                            "description": "SRE access SSH keys for Reno Integration",
+                            "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                            "status": "Syncing",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "status": "Ready",
+                        "statusHistory": [
+                          {
+                            "status": "BootCompleted",
+                            "message": "The Instance successfully completed boot",
+                            "created": "2019-08-24T14:15:22Z",
+                            "updated": "2019-08-24T14:15:22Z"
+                          }
+                        ],
+                        "created": "2019-08-24T14:15:22Z",
+                        "updated": "2019-08-24T14:15:22Z"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Pagination": {
+                "schema": {
+                  "type": "string",
+                  "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\": \"CREATED_DESC\"}"
+                },
+                "description": "Pagination result in JSON format"
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      },
+      {
+        "id": "get-vpc",
+        "resource": "vpc",
+        "method": "GET",
+        "path": "/v2/org/{org}/nico/vpc/{vpcId}",
+        "summary": "Retrieve a VPC",
+        "description": "Retrieve a specific VPC by ID.\n\nOrg must have a Tenant entity. User must have authorization role with `TENANT_ADMIN` suffix.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "description": "Name of the Org"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": "vpcId",
+            "in": "path",
+            "required": true,
+            "description": "ID of the VPC"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "InfrastructureProvider",
+                "Tenant",
+                "Site",
+                "NetworkSecurityGroup"
+              ]
+            },
+            "in": "query",
+            "name": "includeRelation",
+            "description": "Related entity to expand"
+          }
+        ],
+        "schema": null,
+        "responses": [
+          "200",
+          "403"
+        ],
+        "responseDetails": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VPC"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                      "name": "spark-vpc",
+                      "description": "Virtual network for machines executing Spark jobs",
+                      "org": "xskkpgqpeakn",
+                      "tenantId": "34f5c98e-f430-457b-a812-92637d0c6fd0",
+                      "siteId": "72771e6a-6f5e-4de4-a5b9-1266c4197811",
+                      "controllerVpcId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                      "networkVirtualizationType": "ETHERNET_VIRTUALIZER",
+                      "slaacEnabled": false,
+                      "requestedVni": 12001,
+                      "vni": 12001,
+                      "nvLinkLogicalPartitionId": "dd887330-dbd3-45ce-b400-c42fc8e47315",
+                      "labels": {
+                        "region": "us-west-1",
+                        "env": "dev"
+                      },
+                      "status": "Ready",
+                      "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                      "networkSecurityGroupPropagationDetails": {
+                        "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                        "detailedStatus": "Partial",
+                        "status": "Synchronizing",
+                        "details": "",
+                        "unpropagatedInstanceIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ],
+                        "relatedInstanceIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ]
+                      },
+                      "statusHistory": [
+                        {
+                          "status": "Ready",
+                          "message": "VPC has been successfully provisioned on Site",
+                          "created": "2019-08-24T16:02:00Z",
+                          "updated": "2019-08-24T16:02:00Z"
+                        },
+                        {
+                          "status": "Pending",
+                          "message": "Request received, pending processing",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "created": "2019-08-24T14:15:22Z",
+                      "updated": "2019-08-24T14:15:22Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NICoAPIError"
+                },
+                "examples": {
+                  "example-1": {
+                    "value": {
+                      "source": "nico",
+                      "message": "User is not allowed to perform this action",
+                      "data": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTBearerToken": []
+          }
+        ],
+        "requestBodyRequired": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: svc.dpu.nvidia.com/v1alpha1
+kind: DPUServiceInterface
+metadata:
+  name: mirage-hbn-edge0
+  namespace: dpf-operator-system
+spec:
+  template:
+    spec:
+      nodeSelector:
+        matchLabels:
+          dsx.nvidia.com/simulated-fleet: workshop-fleet
+      template:
+        metadata:
+          labels:
+            interface: mirage-hbn-edge0
+        spec:
+          interfaceType: patch
+          patch:
+            peerBridge: br-hbn0
+            peerPatchName: e0
+---
+apiVersion: svc.dpu.nvidia.com/v1alpha1
+kind: DPUServiceInterface
+metadata:
+  name: mirage-hbn-edge1
+  namespace: dpf-operator-system
+spec:
+  template:
+    spec:
+      nodeSelector:
+        matchLabels:
+          dsx.nvidia.com/simulated-fleet: workshop-fleet
+      template:
+        metadata:
+          labels:
+            interface: mirage-hbn-edge1
+        spec:
+          interfaceType: patch
+          patch:
+            peerBridge: br-hbn1
+            peerPatchName: e1
+---
+apiVersion: svc.dpu.nvidia.com/v1alpha1
+kind: DPUServiceChain
+metadata:
+  name: mirage-hbn-uplinks
+  namespace: dpf-operator-system
+spec:
+  template:
+    spec:
+      nodeSelector:
+        matchLabels:
+          dsx.nvidia.com/simulated-fleet: workshop-fleet
+      template:
+        spec:
+          switches:
+            - ports:
+                - serviceInterface:
+                    matchLabels:
+                      interface: p0
+                - serviceInterface:
+                    matchLabels:
+                      interface: mirage-hbn-edge0
+            - ports:
+                - serviceInterface:
+                    matchLabels:
+                      interface: p1
+                - serviceInterface:
+                    matchLabels:
+                      interface: mirage-hbn-edge1

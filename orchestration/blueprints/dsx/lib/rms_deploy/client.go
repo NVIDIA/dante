@@ -7,6 +7,7 @@ package rms_deploy
 import (
 	"context"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"path"
 	"regexp"
 	"strings"
@@ -55,10 +56,13 @@ type remote interface {
 	Run(ctx context.Context, script string, env map[string]string) ([]byte, error)
 }
 
-type sshRemote struct{ client dante_ssh.Client }
+type sshRemote struct {
+	client dante_ssh.Client
+	config string
+}
 
 func (r sshRemote) Run(ctx context.Context, script string, env map[string]string) ([]byte, error) {
-	return dante_ssh.RunSupervisedScriptStreamingWithEnv(ctx, r.client, script, env)
+	return dante_ssh.RunSupervisedScriptStreamingWithEnv(ctx, r.client, management.Environment(r.config)+script, env)
 }
 
 // Client shares one Helm installation path between source builds and prebuilt images.
@@ -72,11 +76,13 @@ type Client struct {
 // preserves the standalone MicroK8s workflow using its bundled cluster tools.
 func NewClient(sshClient dante_ssh.Client, kubeconfig ...string) Client {
 	dryRun := dante_exec.DefaultExecMode == "dry-run"
+	remote := sshRemote{client: sshClient}
 	cluster := kube.NewMicroK8sRemote(sshClient, dryRun)
 	if len(kubeconfig) > 0 && kubeconfig[0] != "" {
+		remote.config = kubeconfig[0]
 		cluster = kube.NewRemote(sshClient, kubeconfig[0], dryRun)
 	}
-	return Client{remote: sshRemote{client: sshClient}, Kube: cluster, DryRun: dryRun}
+	return Client{remote: remote, Kube: cluster, DryRun: dryRun}
 }
 
 // APIURL is the in-cluster API address exposed by the authoritative RMS chart.

@@ -49,7 +49,7 @@ if ! command -v kubectl >/dev/null 2>&1 || ! kubectl cluster-info >/dev/null 2>&
 	exit 0
 fi
 if command -v helm >/dev/null 2>&1 && helm status %s --namespace %s >/dev/null 2>&1; then
-	helm uninstall %s --namespace %s --wait --timeout %s
+	helm uninstall %s --namespace %s --cascade foreground --wait --timeout %s
 fi
 %s
 `, shellQuote("Kubernetes is unavailable; already clean: "+req.Phase),

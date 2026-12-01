@@ -1,0 +1,205 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// This host-side forwarder deliberately transports opaque TCP bytes. TLS,
+// server identity and client-certificate authentication remain end to end
+// between DPF and the selected guest BMC; no certificate or key is read here.
+func runBMCTLSTunnel(selected instance, resolve neighborResolver) error {
+	listener, err := net.Listen("tcp4", selected.listenAddress)
+	if err != nil {
+		return fmt.Errorf("listen for BMC TLS tunnel: %w", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serveBMCTLSTunnel(ctx, listener, selected, resolve, bmcTunnelOptions{})
+}
+
+type bmcTunnelOptions struct {
+	dial                               func(context.Context, string, string) (net.Conn, error)
+	maxConnections                     int
+	dialTimeout, idleTimeout, lifetime time.Duration
+}
+
+func (o bmcTunnelOptions) defaults() bmcTunnelOptions {
+	if o.dial == nil {
+		o.dial = (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext
+	}
+	if o.maxConnections <= 0 {
+		o.maxConnections = 64
+	}
+	if o.dialTimeout <= 0 {
+		o.dialTimeout = 10 * time.Second
+	}
+	if o.idleTimeout <= 0 {
+		o.idleTimeout = 2 * time.Minute
+	}
+	if o.lifetime <= 0 {
+		o.lifetime = 2 * time.Hour
+	}
+	return o
+}
+
+func serveBMCTLSTunnel(parent context.Context, listener net.Listener, selected instance, resolve neighborResolver, options bmcTunnelOptions) error {
+	defer listener.Close()
+	if resolve == nil {
+		return errors.New("BMC neighbor resolver is required")
+	}
+	if _, err := net.ParseMAC(selected.bmcMAC); err != nil {
+		return errors.New("invalid BMC neighbor MAC")
+	}
+	options = options.defaults()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			listener.Close()
+		case <-stopped:
+		}
+	}()
+	defer close(stopped)
+	slots := make(chan struct{}, options.maxConnections)
+	var workers sync.WaitGroup
+	defer func() { cancel(); workers.Wait() }()
+	for {
+		connection, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("accept BMC TLS tunnel: %w", err)
+		}
+		select {
+		case slots <- struct{}{}:
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				defer func() { <-slots }()
+				_ = forwardBMCTLSTunnel(ctx, connection, selected, resolve, options)
+			}()
+		default:
+			// Bound sockets and goroutines even when a peer never starts a handshake.
+			connection.Close()
+		}
+	}
+}
+
+func forwardBMCTLSTunnel(ctx context.Context, client net.Conn, selected instance, resolve neighborResolver, options bmcTunnelOptions) error {
+	defer client.Close()
+	options = options.defaults()
+	finished := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			client.Close()
+		case <-finished:
+		}
+	}()
+	defer close(finished)
+	address, err := resolve(selected.bmcMAC, redfishInterface)
+	if err != nil {
+		return errors.New("resolve selected BMC neighbor failed")
+	}
+	ip, err := netip.ParseAddr(address)
+	if err != nil || !ip.Is4() || !ip.IsPrivate() {
+		return errors.New("BMC neighbor must be a private OOB IPv4 address")
+	}
+	dialContext, cancel := context.WithTimeout(ctx, options.dialTimeout)
+	backend, err := options.dial(dialContext, "tcp4", net.JoinHostPort(ip.String(), "443"))
+	cancel()
+	if err != nil {
+		return errors.New("connect to selected BMC neighbor failed")
+	}
+	defer backend.Close()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	stopBackend := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			backend.Close()
+		case <-stopBackend:
+		}
+	}()
+	defer close(stopBackend)
+	expires := time.Now().Add(options.lifetime)
+	activity := &bmcTunnelActivity{connections: []net.Conn{backend, client}, idle: options.idleTimeout, expires: expires}
+	upstream := bmcTunnelConn{Conn: backend, activity: activity}
+	downstream := bmcTunnelConn{Conn: client, activity: activity}
+	results := make(chan error, 2)
+	copyStream := func(destination, source bmcTunnelConn) {
+		_, err := io.Copy(destination, source)
+		if err == nil {
+			// Propagate a TCP FIN without discarding the peer's remaining response.
+			if half, ok := destination.Conn.(interface{ CloseWrite() error }); ok {
+				err = half.CloseWrite()
+			}
+		}
+		if err != nil {
+			client.Close()
+			backend.Close()
+		}
+		results <- err
+	}
+	go copyStream(upstream, downstream)
+	go copyStream(downstream, upstream)
+	first, second := <-results, <-results
+	return errors.Join(first, second)
+}
+
+// Activity in either direction keeps the duplex stream alive. A long BFB
+// response must not expire just because the client has finished its request.
+type bmcTunnelActivity struct {
+	connections []net.Conn
+	idle        time.Duration
+	expires     time.Time
+}
+
+func (a *bmcTunnelActivity) touch() error {
+	deadline := time.Now().Add(a.idle)
+	if deadline.After(a.expires) {
+		deadline = a.expires
+	}
+	for _, connection := range a.connections {
+		if err := connection.SetDeadline(deadline); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type bmcTunnelConn struct {
+	net.Conn
+	activity *bmcTunnelActivity
+}
+
+func (c bmcTunnelConn) Read(p []byte) (int, error) {
+	if err := c.activity.touch(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(p)
+}
+func (c bmcTunnelConn) Write(p []byte) (int, error) {
+	if err := c.activity.touch(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}

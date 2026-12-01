@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS tenant-os
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    systemd-sysv systemd-resolved dbus locales cloud-init openssh-server iproute2 curl ca-certificates \
+    && sed -i "s/^# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/" /etc/locale.gen \
+    && locale-gen && LC_ALL=C.UTF-8 locale charmap && LC_ALL=en_US.UTF-8 locale charmap \
+    && rm -rf /var/lib/apt/lists/*
+# Incus boots userspace directly. Select the stock EC2-compatible FMDS
+# datasource without relying on an EC2 firmware DMI product or a local seed.
+RUN printf '%s\n' 'datasource_list: [ Ec2 ]' 'datasource:' '  Ec2:' \
+    '    max_wait: 3' '    timeout: 2' '    retries: 2' '    strict_id: false' '    metadata_urls: [ "http://169.254.169.254" ]' \
+    'locale: en_US.UTF-8' 'network: {config: disabled}' > /etc/cloud/cloud.cfg.d/90-mirage-fmds.cfg \
+    && printf '%s\n' 'policy: enabled' > /etc/cloud/ds-identify.cfg
+# Use the DNS servers advertised by stock DHCP. During metadata discovery
+# cloud-init probes three intentionally nonexistent names even for a numeric
+# FMDS URL. Bound those first-boot lookups on an isolated tenant network.
+RUN mkdir -p /etc/systemd/system/cloud-init.service.d \
+    && printf '%s\n' '[Service]' 'Environment="RES_OPTIONS=timeout:1 attempts:1"' \
+    > /etc/systemd/system/cloud-init.service.d/metadata-dns.conf \
+    && printf '%s\n' 'L+ /etc/resolv.conf - - - - /run/systemd/resolve/resolv.conf' \
+    > /etc/tmpfiles.d/mirage-tenant-dns.conf \
+    && systemctl enable systemd-resolved
+# Bookworm networkd expects udev events when it sees writable sysfs.
+# Its private read-only view selects the native container link discovery path.
+RUN mkdir -p /usr/share/mirage /etc/systemd/network \
+    /etc/systemd/system/systemd-networkd.service.d \
+    /etc/systemd/system/systemd-networkd-wait-online.service.d \
+    && printf '%s\n' '[Service]' 'ReadOnlyPaths=/sys' \
+    > /etc/systemd/system/systemd-networkd.service.d/incus.conf \
+    && printf '%s\n' '[Service]' 'ExecStart=' \
+    'ExecStart=/lib/systemd/systemd-networkd-wait-online --interface=tenant0:routable --ipv4' \
+    > /etc/systemd/system/systemd-networkd-wait-online.service.d/tenant.conf \
+    && printf '%s\n' '[Match]' 'Name=tenant0' '[Network]' 'DHCP=ipv4' 'IPv6AcceptRA=no' \
+    '[DHCPv4]' 'ClientIdentifier=mac' > /etc/systemd/network/10-tenant.network \
+    && systemctl enable systemd-networkd ssh cloud-init-local cloud-init cloud-config cloud-final \
+    && rm -f /etc/ssh/ssh_host_* \
+    && truncate -s 0 /etc/machine-id \
+    && dpkg-query -W > /usr/share/mirage/packages.tsv
+CMD ["/sbin/init"]

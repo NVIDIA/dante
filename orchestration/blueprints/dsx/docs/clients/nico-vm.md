@@ -41,3 +41,9 @@ runtime settings. Full deploy selects VM disk rebuilding and
 disables portable artifact reuse for both VM build tasks.
 
 Daemon setup makes up to three attempts when starting the user daemon fails, waiting two seconds between attempts so an exiting daemon can release its lock. Other setup errors fail immediately. Successful setup must still confirm user lingering and pass the existing daemon process, KVM affinity, group, and native QEMU checks.
+
+
+VM stack lifecycle operations run as the configured SSH user,
+using that user’s `vm-daemon.service` and runtime directory. Host bridge, network export, firewall, and system service operations still use
+`sudo` where required. Running VM stack teardown as root would select a
+different runtime and lose ownership context.

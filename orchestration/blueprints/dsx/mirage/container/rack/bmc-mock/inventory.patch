@@ -1,0 +1,263 @@
+--- a/crates/bmc-mock/src/main.rs
++++ b/crates/bmc-mock/src/main.rs
+@@ -18,6 +18,7 @@
+ 
+ mod command_line;
+ mod listener;
++mod mirage_inventory;
+ mod tar_router;
+ 
+ use std::borrow::Cow;
+@@ -204,16 +205,21 @@
+     let (actor, callbacks) = bmc_mock::simulated::SimulatedActor::new(stop.clone().drop_guard());
+     let callbacks = Arc::new(callbacks);
+     let mut backend_tasks = JoinSet::new();
++    let mut info = machine.machine_info();
++    let mut options = MachineRouterOptions {
++        bmc_reset_duration: bmc_behaviour.bmc_reset_duration(),
++        ..Default::default()
++    };
++    if let Some(path) = std::env::var_os("MIRAGE_BMC_INVENTORY") {
++        mirage_inventory::bind(&mut info, &mut options, path)?;
++    }
+     let (router, state) = {
+         bmc_mock::machine_router(
+-            &machine.machine_info(),
++            &info,
+             callbacks,
+             String::default(),
+             bmc_behaviour.redfish_auth,
+-            MachineRouterOptions {
+-                bmc_reset_duration: bmc_behaviour.bmc_reset_duration(),
+-                ..MachineRouterOptions::default()
+-            },
++            options,
+         )
+     };
+     let state = Arc::new(state);
+--- a/crates/bmc-mock/src/mock_machine_router.rs
++++ b/crates/bmc-mock/src/mock_machine_router.rs
+@@ -43,6 +43,9 @@
+ 
+ #[derive(Debug, Default)]
+ pub struct MachineRouterOptions {
++    pub firmware_inventory: std::collections::BTreeMap<String, String>,
++    pub manager_versions: std::collections::BTreeMap<String, String>,
++    pub factory_account: Option<(String, String)>,
+     /// EventService selection. `Profile` (the default) serves the hardware
+     /// profile's configuration, `Disabled` omits the service and its routes,
+     /// and `Limits` replaces the profile's limits when the profile enables it.
+@@ -160,6 +163,9 @@
+     let system_config = machine_info.system_config(callbacks.clone());
+     let chassis_config = machine_info.chassis_config();
+     let mut update_service_config = machine_info.update_service_config();
++    for (id, version) in &options.firmware_inventory {
++        update_service_config.set_inventory_version(id, version);
++    }
+     if let Some(delay) = options.firmware_upgrade_duration {
+         update_service_config.task_completion_delay = delay;
+         update_service_config.task_completion_jitter =
+@@ -167,7 +173,12 @@
+     }
+     let service_root_config = machine_info.service_root_config();
+     let oem_state = machine_info.oem_state();
+-    let factory_default_account = machine_info.factory_default_account();
++    let factory_default_account = match &options.factory_account {
++        Some((user, password)) => crate::redfish::account_service::Account::administrator(
++            user, user, password,
++        ),
++        None => machine_info.factory_default_account(),
++    };
+     let event_service_config = match &options.event_service {
+         EventServiceOverride::Profile => profile_event_service,
+         EventServiceOverride::Disabled => None,
+@@ -200,7 +211,9 @@
+             .add_routes(crate::redfish::oem::dell::idrac::add_routes)
+             .add_routes(crate::redfish::oem::supermicro::manager::add_routes),
+     };
+-    let manager = Arc::new(ManagerState::new(&machine_info.manager_config()));
++    let mut manager = ManagerState::new(&machine_info.manager_config());
++    manager.firmware_versions.clone_from(&options.manager_versions);
++    let manager = Arc::new(manager);
+     let system_state = Arc::new(crate::redfish::computer_system::SystemState::from_config(
+         system_config,
+         &options,
+--- a/crates/bmc-mock/src/machine_info.rs
++++ b/crates/bmc-mock/src/machine_info.rs
+@@ -44,6 +44,7 @@
+     pub bmc_mac_address: MacAddress,
+     pub serial: String,
+     pub dpus: Vec<DpuMachineInfo>,
++    pub system_serial: Option<String>,
+     pub non_dpu_mac_address: Option<MacAddress>,
+     pub nvos_mac_addresses: Vec<MacAddress>,
+     pub switch_serial_number: Option<String>,
+@@ -437,6 +438,7 @@
+             nvos_mac_addresses,
+             switch_serial_number,
+             dpus,
++            system_serial: None,
+             hw_mac_addr_pool,
+             delta_psu_power: None,
+             initial_host_firmware: None,
+@@ -780,10 +782,10 @@
+     }
+ 
+     fn wiwynn_gb200_nvl(&self) -> hw::wiwynn_gb200_nvl::WiwynnGB200Nvl<'_> {
+-        let mut dpus = self.dpus.iter();
+         hw::wiwynn_gb200_nvl::WiwynnGB200Nvl {
++            bmc_mac: self.bmc_mac_address.to_string(),
+             // Chassis_0 and System_0 expose the PDB serial; the tray serial is in Assembly.
+-            system_serial_number: format!("{}-pdb", self.serial).into(),
++            system_serial_number: self.system_serial.clone().unwrap_or_else(|| format!("{}-pdb", self.serial)).into(),
+             chassis_serial_number: Cow::Borrowed(&self.serial),
+             compute_board: [
+                 hw::nvidia_gb200::BiancaBoard {
+@@ -797,14 +799,7 @@
+                     gpu_serial_number: "165300000002".into(),
+                 },
+             ],
+-            dpu1: dpus
+-                .next()
+-                .expect("Two DPUs must present for GB200 NVL")
+-                .bluefield3(),
+-            dpu2: dpus
+-                .next()
+-                .expect("Two DPUs must present for GB200 NVL")
+-                .bluefield3(),
++            dpus: self.dpus.iter().map(DpuMachineInfo::bluefield3).collect(),
+             io_board: [
+                 hw::nvidia_gb200::IoBoard {
+                     serial_number: "MT0000000001".into(),
+--- a/crates/bmc-mock/src/hw/wiwynn_gb200_nvl.rs
++++ b/crates/bmc-mock/src/hw/wiwynn_gb200_nvl.rs
+@@ -26,8 +26,8 @@
+     pub(crate) system_serial_number: Cow<'a, str>,
+     pub(crate) chassis_serial_number: Cow<'a, str>,
+     pub(crate) compute_board: [hw::nvidia_gb200::BiancaBoard<'a>; 2],
+-    pub(crate) dpu1: hw::bluefield3::Bluefield3<'a>,
+-    pub(crate) dpu2: hw::bluefield3::Bluefield3<'a>,
++    pub(crate) dpus: Vec<hw::bluefield3::Bluefield3<'a>>,
++    pub(crate) bmc_mac: String,
+     pub(crate) topology: Option<hw::nvidia_gbx00::Topology>,
+     pub(crate) io_board: [hw::nvidia_gb200::IoBoard<'a>; 2],
+ }
+@@ -61,8 +61,13 @@
+             managers: vec![
+                 redfish::manager::SingleConfig {
+                     id: "BMC_0",
+-                    // TODO: Add eth0, eth1, and hmcusb0.
+                     eth_interfaces: Some(vec![
++                        redfish::ethernet_interface::builder(
++                            &redfish::ethernet_interface::manager_resource("BMC_0", "eth0"),
++                        )
++                        .mac_address(self.bmc_mac.clone())
++                        .interface_enabled(true)
++                        .build(),
+                         redfish::ethernet_interface::builder(
+                             &redfish::ethernet_interface::manager_resource("BMC_0", "hostusb0"),
+                         )
+@@ -108,7 +113,7 @@
+                 .display_name("Ubuntu")
+                 .uefi_device_path("HD(1,GPT,C07AA982-7D30-4663-9538-776771BBED85,0x800,0x219800)/\\EFI\\ubuntu\\shimaa64.efi")
+                 .build(BootOptionKind::Disk)
+-        ].into_iter().chain([&self.dpu1, &self.dpu2].into_iter().enumerate().map(|(index, dpu)| {
++        ].into_iter().chain(self.dpus.iter().enumerate().map(|(index, dpu)| {
+             let mac = dpu.host_mac_address.to_string().replace(":", "").to_uppercase();
+             let display_name = format!("UEFI HTTPv4 (MAC:{mac})");
+             boot_opt_builder(&format!("Boot{index:04X}"))
+@@ -263,14 +268,8 @@
+                     .zip(["IO_Board_0", "IO_Board_1"])
+                     .map(|(board, id)| board.as_chassis(id.into())),
+             )
+-            .chain(std::iter::once(dpu_chassis(
+-                "Riser_Slot1_BlueField_3_Card",
+-                &self.dpu1,
+-            )))
+-            .chain(std::iter::once(dpu_chassis(
+-                "Riser_Slot2_BlueField_3_Card",
+-                &self.dpu2,
+-            )))
++            .chain(["Riser_Slot1_BlueField_3_Card", "Riser_Slot2_BlueField_3_Card"]
++                .into_iter().zip(&self.dpus).map(|(slot, dpu)| dpu_chassis(slot, dpu)))
+             .collect(),
+         }
+     }
+--- a/crates/bmc-mock/src/redfish/manager.rs
++++ b/crates/bmc-mock/src/redfish/manager.rs
+@@ -211,6 +211,7 @@
+ }
+ 
+ pub struct ManagerState {
++    pub(crate) firmware_versions: std::collections::BTreeMap<String, String>,
+     managers: Vec<SingleManagerState>,
+ }
+ 
+@@ -268,6 +269,7 @@
+ 
+     pub(crate) fn new(config: &Config) -> Self {
+         Self {
++            firmware_versions: std::collections::BTreeMap::new(),
+             managers: config
+                 .managers
+                 .iter()
+@@ -530,7 +532,8 @@
+                 .into_owned()
+                 .into()
+         }),
+-        firmware_version: config.firmware_version.map(|v| Some(v.to_string())),
++        firmware_version: state.manager.firmware_versions.get(&manager_id).map(String::as_str)
++            .or(config.firmware_version).map(|v| Some(v.to_string())),
+         ..Manager::new(
+             resource.odata_id.as_ref(),
+             resource.id.as_ref(),
+--- a/crates/bmc-mock/src/redfish/update_service.rs
++++ b/crates/bmc-mock/src/redfish/update_service.rs
+@@ -215,28 +215,29 @@
+ }
+ 
+ impl UpdateServiceConfig {
++    pub(crate) fn set_inventory_version(&mut self, id: &str, version: &str) {
++        if let Some(entry) = self.firmware_inventory.iter_mut().find(|e| e.id == id) {
++            entry.set_version(version);
++        } else {
++            self.firmware_inventory.push(
++                redfish::software_inventory::builder(
++                    &redfish::software_inventory::firmware_inventory_resource(id),
++                )
++                .version(version)
++                .build(),
++            );
++        }
++    }
++
+     pub(crate) fn apply_host_firmware_versions(
+         &mut self,
+         fw: &crate::machine_info::HostFirmwareVersions,
+     ) {
+-        let mut upsert = |id: &str, version: &str| {
+-            if let Some(entry) = self.firmware_inventory.iter_mut().find(|e| e.id == id) {
+-                entry.set_version(version);
+-            } else {
+-                self.firmware_inventory.push(
+-                    redfish::software_inventory::builder(
+-                        &redfish::software_inventory::firmware_inventory_resource(id),
+-                    )
+-                    .version(version)
+-                    .build(),
+-                );
+-            }
+-        };
+-        if let (Some(id), Some(bmc)) = (&self.host_bmc_inventory_id, &fw.bmc) {
+-            upsert(id, bmc);
+-        }
+-        if let (Some(id), Some(uefi)) = (&self.host_uefi_inventory_id, &fw.uefi) {
+-            upsert(id, uefi);
++        if let (Some(id), Some(bmc)) = (self.host_bmc_inventory_id.clone(), &fw.bmc) {
++            self.set_inventory_version(&id, bmc);
++        }
++        if let (Some(id), Some(uefi)) = (self.host_uefi_inventory_id.clone(), &fw.uefi) {
++            self.set_inventory_version(&id, uefi);
+         }
+     }
+ }

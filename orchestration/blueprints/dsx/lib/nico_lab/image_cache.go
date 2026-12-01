@@ -5,6 +5,7 @@ package nico_lab
 
 import (
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -198,6 +199,52 @@ func requiredImagePlatforms(req BuildImagesRequest, spec ImageSpec) []string {
 		return []string{"linux/amd64", "linux/arm64"}
 	}
 	return []string{"linux/" + req.Architecture}
+}
+
+var fullCommitTag = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// This prefix runs inside the build timeout. Only a complete native inventory
+// exits early. A confirmed miss falls through to the existing grouped build.
+func retainedNativeImageProbe(req BuildImagesRequest) string {
+	var refs []string
+	for _, name := range RequiredImages(req) {
+		refs = append(refs, req.Registry+"/"+name+":"+req.Tag)
+	}
+	for _, base := range baseImageInventory(req) {
+		refs = append(refs, localImageReference(req, base))
+	}
+	return fmt.Sprintf(`set -euo pipefail
+expected_arch=%s
+complete=true
+probe_error=$(mktemp)
+trap 'rm -f -- "$probe_error"' EXIT
+for ref in %s; do
+  if observed=$(skopeo --command-timeout=30s inspect --retry-times 2 --tls-verify=%t --no-tags --override-os linux --override-arch "$expected_arch" --format '{{.Os}}/{{.Architecture}} {{.Digest}}' "docker://$ref" 2>"$probe_error"); then
+    if [[ ! "$observed" =~ ^([a-z0-9_]+/[a-z0-9_]+)[[:space:]]sha256:[0-9a-f]{64}$ ]]; then
+      printf 'Invalid registry inspection result for %%s: %%s\n' "$ref" "$observed" >&2
+      exit 1
+    fi
+    if [[ "${BASH_REMATCH[1]}" == "linux/$expected_arch" ]]; then
+      continue
+    fi
+  else
+    diagnostic=$(cat "$probe_error")
+    case "$diagnostic" in
+      *": manifest unknown"*|*": name unknown"*|*"no image found in image index for architecture"*|*"no image found in manifest list for architecture"*) ;;
+      *) printf 'Cannot inspect retained NICo image %%s: %%s\n' "$ref" "$diagnostic" >&2; exit 1 ;;
+    esac
+  fi
+  printf 'Building NICo images: %%s is unavailable for linux/%%s.\n' "$ref" "$expected_arch"
+  complete=false
+  break
+done
+if "$complete"; then
+  echo 'Reusing verified native NICo images in the deployment registry'
+  exit 0
+fi
+rm -f -- "$probe_error"
+trap - EXIT
+`, shellQuote(req.Architecture), shellJoin(refs), !req.RegistryInsecure)
 }
 
 // renderCachedBuild preserves cached selections even when an upstream Make

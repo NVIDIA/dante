@@ -19,6 +19,10 @@ regardless of the host's hardware brand.
 
 | Prompt | Generator selection | Workflow |
 | --- | --- | --- |
+| DSX Mirage Deploy on `<remote-host>`. | `--dsx-mirage-deploy --mirage-profile <file>` | `deploy-dsx-mirage` |
+| DSX Mirage Warm Destroy on `<remote-host>`. | `--dsx-mirage-warm-destroy --mirage-profile <file>` | `destroy-dsx-mirage-warm` |
+| Do a DSX Mirage warm destroy and full Mirage deploy on `<remote-host>`. | `--dsx-mirage-redeploy warm --mirage-profile <file>` | `destroy-dsx-mirage-warm`, then `deploy-dsx-mirage` |
+| DSX Mirage Full Destroy on `<remote-host>`. | `--dsx-mirage-full-destroy --mirage-profile <file>` | `destroy-dsx-mirage-full` |
 | Do a full DSX deploy workflow on `<remote-host>`. | `--full-dsx-deploy` | `deploy-dsx-full` |
 | Do a full DSX destroy workflow on `<remote-host>`. | `--full-dsx-destroy` | `destroy-dsx-full` |
 | Do a DSX warm destroy workflow on `<remote-host>`. | `--warm-dsx-destroy` | `destroy-dsx-warm` |
@@ -34,6 +38,8 @@ filenames, task graph and completed work.
 
 ## Generate and run
 
+The Mirage profiles use the stock NICo, RMS, DPF and StratumSIM services, the Mirage Engine, and host-side Incus. The Mirage deployment uses the source workshop dataset, the inventory prepared from it, and the site UUID from NICo's site-agent release. See [Mirage deployment and Infra UI acceptance](full-deploy-inputs/mirage.md).
+
 The current full deployment profile requires ARM64 Linux, usable KVM/vhost-vsock
 and the documented host prerequisites. It configures MicroK8s and three modeled
 machines. Follow the [host bootstrap instructions](NICO_MICROK8S_WORKSPACE.md#prepare-a-new-ubuntu-2204-or-2404-target-host)
@@ -42,7 +48,7 @@ The private inputs JSON records exact source revisions and verified target
 settings; the equipment YAML supplies the simulator dataset. Keep credentials
 outside those files.
 
-The generator includes a `configuration.md` guide in each full-deploy workspace.
+Each generated Mirage deploy README includes the [fast bring-up configuration and verification steps](full-deploy-inputs/mirage.md#fast-mirage-bring-up). The VM-backed full-deploy workspace includes a `configuration.md` guide.
 Its [canonical configuration contract](full-deploy-inputs/configuration.md)
 covers the standalone Flow layout, strict values discovery, separate component
 ownership, DPF operator inputs, VM cache controls, enrollment gates, time

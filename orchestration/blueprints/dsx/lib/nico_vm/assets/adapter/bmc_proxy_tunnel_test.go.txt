@@ -1,0 +1,427 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type tunnelTestIdentity struct {
+	certificate *x509.Certificate
+	key         *ecdsa.PrivateKey
+	pair        tls.Certificate
+	pem         []byte
+}
+
+func tunnelTestCertificate(t *testing.T, ca *tunnelTestIdentity, name string, usage x509.ExtKeyUsage) tunnelTestIdentity {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature}
+	if ca == nil {
+		template.IsCA = true
+		template.KeyUsage |= x509.KeyUsageCertSign
+	} else {
+		template.ExtKeyUsage = []x509.ExtKeyUsage{usage}
+		template.DNSNames = []string{name}
+	}
+	parent, signer := template, key
+	if ca != nil {
+		parent, signer = ca.certificate, ca.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})
+	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tunnelTestIdentity{certificate, key, pair, certPEM}
+}
+
+func startTestTunnel(t *testing.T, selected instance, resolve neighborResolver, options bmcTunnelOptions) (string, context.CancelFunc, <-chan error) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- serveBMCTLSTunnel(ctx, listener, selected, resolve, options) }()
+	t.Cleanup(cancel)
+	return listener.Addr().String(), cancel, result
+}
+
+func TestBMCTunnelPreservesEndToEndMutualTLS(t *testing.T) {
+	ca := tunnelTestCertificate(t, nil, "root", 0)
+	server := tunnelTestCertificate(t, &ca, "bmc.test", x509.ExtKeyUsageServerAuth)
+	client := tunnelTestCertificate(t, &ca, "dpf.test", x509.ExtKeyUsageClientAuth)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.pem)
+	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 || !r.TLS.PeerCertificates[0].Equal(client.certificate) {
+			http.Error(w, "missing client", 401)
+			return
+		}
+		w.Write([]byte("end-to-end authenticated"))
+	}))
+	backend.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{server.pair}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert}
+	backend.StartTLS()
+	defer backend.Close()
+	selected := instance{bmcMAC: "02:00:00:01:00:01"}
+	resolver := func(mac, networkInterface string) (string, error) {
+		if mac != selected.bmcMAC || networkInterface != redfishInterface {
+			t.Error("tunnel resolved a different BMC identity")
+		}
+		return "192.168.50.101", nil
+	}
+	dialer := &net.Dialer{}
+	address, _, _ := startTestTunnel(t, selected, resolver, bmcTunnelOptions{dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		if network != "tcp4" || address != "192.168.50.101:443" {
+			t.Error("tunnel did not pin selected IPv4 and port443")
+		}
+		return dialer.DialContext(ctx, network, backend.Listener.Addr().String())
+	}})
+	for _, withClient := range []bool{true, false} {
+		config := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: "bmc.test"}
+		if withClient {
+			config.Certificates = []tls.Certificate{client.pair}
+		}
+		transport := &http.Transport{TLSClientConfig: config}
+		defer transport.CloseIdleConnections()
+		response, err := (&http.Client{Transport: transport, Timeout: 3 * time.Second}).Get("https://" + address + "/redfish/v1/Systems")
+		if !withClient {
+			if response != nil {
+				response.Body.Close()
+			}
+			if err == nil {
+				t.Fatal("missing client certificate accepted")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != 200 || string(body) != "end-to-end authenticated" {
+			t.Fatalf("TLS result status=%d body=%q err=%v", response.StatusCode, body, err)
+		}
+		if response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || !response.TLS.PeerCertificates[0].Equal(server.certificate) {
+			t.Fatal("tunnel replaced the guest server certificate")
+		}
+	}
+}
+
+func TestBMCTunnelHalfClosePreservesResponse(t *testing.T) {
+	backend, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	served := make(chan error, 1)
+	go func() {
+		connection, err := backend.Accept()
+		if err != nil {
+			served <- err
+			return
+		}
+		defer connection.Close()
+		data, err := io.ReadAll(connection)
+		if err == nil && string(data) != "request complete" {
+			err = errors.New("request changed")
+		}
+		if err == nil {
+			_, err = connection.Write([]byte("response after FIN"))
+		}
+		served <- err
+	}()
+	dialer := &net.Dialer{}
+	address, _, _ := startTestTunnel(t, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return "192.168.50.101", nil }, bmcTunnelOptions{dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, backend.Addr().String())
+	}})
+	raw, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetDeadline(time.Now().Add(3 * time.Second))
+	connection := raw.(*net.TCPConn)
+	if _, err := connection.Write([]byte("request complete")); err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(connection)
+	if err != nil || string(data) != "response after FIN" {
+		t.Fatalf("half-close response=%q err=%v", data, err)
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBMCTunnelRejectsUnscopedNeighbors(t *testing.T) {
+	for _, address := range []string{"127.0.0.1", "0.0.0.0", "8.8.8.8", "224.0.0.1", "::1", "192.168.50.101:8443", "bmc.example"} {
+		t.Run(address, func(t *testing.T) {
+			client, peer := net.Pipe()
+			defer peer.Close()
+			var dialed atomic.Bool
+			err := forwardBMCTLSTunnel(context.Background(), client, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return address, nil }, bmcTunnelOptions{dial: func(context.Context, string, string) (net.Conn, error) {
+				dialed.Store(true)
+				return nil, errors.New("unexpected dial")
+			}})
+			if err == nil || dialed.Load() {
+				t.Fatal("unscoped neighbor was dialed")
+			}
+		})
+	}
+}
+
+func TestBMCTunnelResolutionAndDialFailure(t *testing.T) {
+	for _, resolveFails := range []bool{true, false} {
+		client, peer := net.Pipe()
+		err := forwardBMCTLSTunnel(context.Background(), client, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) {
+			if resolveFails {
+				return "", errors.New("absent")
+			}
+			return "192.168.50.101", nil
+		}, bmcTunnelOptions{dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("unreachable") }})
+		if err == nil {
+			t.Fatal("tunnel failure was hidden")
+		}
+		peer.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := peer.Read(make([]byte, 1)); err == nil {
+			t.Fatal("failed connection was left open")
+		}
+		peer.Close()
+	}
+}
+
+func TestBMCTunnelCancellationClosesActiveStreams(t *testing.T) {
+	accepted := make(chan net.Conn, 1)
+	backend, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	go func() {
+		connection, err := backend.Accept()
+		if err == nil {
+			accepted <- connection
+		}
+	}()
+	dialer := &net.Dialer{}
+	address, cancel, result := startTestTunnel(t, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return "192.168.50.101", nil }, bmcTunnelOptions{dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, backend.Addr().String())
+	}})
+	client, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	var server net.Conn
+	select {
+	case server = <-accepted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("backend was not accepted")
+	}
+	defer server.Close()
+	cancel()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("tunnel did not stop")
+	}
+	for _, connection := range []net.Conn{client, server} {
+		connection.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := connection.Read(make([]byte, 1)); err == nil {
+			t.Fatal("cancelled stream remained open")
+		}
+	}
+}
+
+func TestBMCTunnelBoundsConnectionsAndDialTime(t *testing.T) {
+	entered := make(chan struct{}, 2)
+	address, cancel, result := startTestTunnel(t, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return "192.168.50.101", nil }, bmcTunnelOptions{maxConnections: 1, dialTimeout: 200 * time.Millisecond, dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
+	first, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("dial did not start")
+	}
+	second, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	second.SetReadDeadline(time.Now().Add(time.Second))
+	_, err = second.Read(make([]byte, 1))
+	if err == nil {
+		t.Fatal("over-capacity client remained open")
+	}
+	select {
+	case <-entered:
+		t.Fatal("connection limit allowed another backend dial")
+	default:
+	}
+	first.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := first.Read(make([]byte, 1)); err == nil {
+		t.Fatal("dial timeout did not close client")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("server did not stop")
+	}
+}
+
+func TestBMCTunnelIdleAndLifetimeBounds(t *testing.T) {
+	for _, mode := range []string{"idle", "lifetime"} {
+		t.Run(mode, func(t *testing.T) {
+			backend, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer backend.Close()
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				connection, err := backend.Accept()
+				if err != nil {
+					return
+				}
+				defer connection.Close()
+				if mode == "idle" {
+					io.Copy(io.Discard, connection)
+					return
+				}
+				for {
+					if _, err := connection.Write([]byte("data")); err != nil {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			dialer := &net.Dialer{}
+			options := bmcTunnelOptions{idleTimeout: 100 * time.Millisecond, lifetime: 150 * time.Millisecond, dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, backend.Addr().String())
+			}}
+			if mode == "idle" {
+				options.lifetime = time.Second
+			}
+			address, _, _ := startTestTunnel(t, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return "192.168.50.101", nil }, options)
+			connection, err := net.DialTimeout("tcp4", address, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connection.Close()
+			connection.SetDeadline(time.Now().Add(2 * time.Second))
+			data, err := io.ReadAll(connection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "lifetime" && !strings.Contains(string(data), "data") {
+				t.Fatal("active data did not traverse tunnel")
+			}
+			select {
+			case <-finished:
+			case <-time.After(time.Second):
+				t.Fatal("bounded tunnel backend remained open")
+			}
+		})
+	}
+}
+
+func TestBMCTunnelActiveOneWayDownloadSurvivesIdleWindow(t *testing.T) {
+	backend, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	served := make(chan error, 1)
+	go func() {
+		connection, err := backend.Accept()
+		if err != nil {
+			served <- err
+			return
+		}
+		defer connection.Close()
+		for range 20 {
+			if _, err := connection.Write([]byte("data")); err != nil {
+				served <- err
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		served <- nil
+	}()
+	dialer := &net.Dialer{}
+	address, _, _ := startTestTunnel(t, instance{bmcMAC: "02:00:00:01:00:01"}, func(string, string) (string, error) { return "192.168.50.101", nil }, bmcTunnelOptions{idleTimeout: 100 * time.Millisecond, lifetime: 3 * time.Second, dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, backend.Addr().String())
+	}})
+	connection, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	connection.SetDeadline(time.Now().Add(3 * time.Second))
+	data, err := io.ReadAll(connection)
+	if err != nil || string(data) != strings.Repeat("data", 20) {
+		t.Fatalf("active one-way download truncated: bytes=%d err=%v", len(data), err)
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}

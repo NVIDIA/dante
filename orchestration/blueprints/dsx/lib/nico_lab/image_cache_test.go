@@ -562,3 +562,83 @@ func TestDPFServiceCacheValidatesUntrackedSourceBeforeRegistryLookup(t *testing.
 		})
 	}
 }
+
+func TestRetainedNativeImageProbe(t *testing.T) {
+	req := BuildImagesRequest{Target: "images", Architecture: "arm64", Registry: "lab:5000/nico", Tag: strings.Repeat("a", 40), RegistryInsecure: true}
+	dir := t.TempDir()
+	const skopeo = `#!/bin/bash
+ref=${@: -1}
+echo "$ref" >> "$INSPECTIONS"
+[[ " $* " == *" --tls-verify=false "* && " $* " == *" --override-arch arm64 "* ]] || exit 1
+if [[ "$ref" == *"/nico-runtime-container:"* ]]; then
+  case "$SCENARIO" in
+    missing) echo 'reading manifest: manifest unknown' >&2; exit 1 ;;
+    index) echo 'no image found in image index for architecture arm64' >&2; exit 1 ;;
+    architecture) printf 'linux/amd64 sha256:%064d\n' 0; exit 0 ;;
+    unauthorized) echo 'authentication required' >&2; exit 1 ;;
+    invalid) echo 'linux/arm64 sha256:bad'; exit 0 ;;
+  esac
+fi
+printf 'linux/arm64 sha256:%064d\n' 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "skopeo"), []byte(skopeo), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"hit", "missing", "index", "architecture", "unauthorized", "invalid"} {
+		t.Run(scenario, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "inspections")
+			cmd := exec.Command("bash", "-c", retainedNativeImageProbe(req)+"echo NORMAL_BUILD")
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "INSPECTIONS="+logPath, "SCENARIO="+scenario)
+			out, err := cmd.CombinedOutput()
+			fatal := scenario == "unauthorized" || scenario == "invalid"
+			if (err != nil) != fatal || strings.Contains(string(out), "NORMAL_BUILD") != (!fatal && scenario != "hit") ||
+				strings.Contains(string(out), "Reusing verified") != (scenario == "hit") {
+				t.Fatalf("unexpected build decision: %v, %s", err, out)
+			}
+			if scenario == "hit" {
+				data, err := os.ReadFile(logPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				inventory, err := ImageInventory(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want []string
+				for _, image := range inventory {
+					want = append(want, "docker://"+localImageReference(req, image))
+				}
+				if string(data) != strings.Join(want, "\n")+"\n" {
+					t.Fatalf("inspected references: %s", data)
+				}
+			}
+		})
+	}
+}
+
+func TestRetainedImagesRequirePinnedNativeBuild(t *testing.T) {
+	pin := strings.Repeat("a", 40)
+	req := BuildImagesRequest{ReuseRetainedImages: true, Target: "images", SourceRevision: pin, Tag: pin}
+	for _, tc := range []struct {
+		name   string
+		change func(*BuildImagesRequest)
+		want   bool
+	}{
+		{"pinned native", func(*BuildImagesRequest) {}, true},
+		{"default", func(r *BuildImagesRequest) { r.ReuseRetainedImages = false }, false},
+		{"different revision", func(r *BuildImagesRequest) { r.SourceRevision = strings.Repeat("b", 40) }, false},
+		{"mutable tag", func(r *BuildImagesRequest) { r.Tag, r.SourceRevision = "latest", "latest" }, false},
+		{"external cache", func(r *BuildImagesRequest) { r.ImageRegistry.Repository = "registry.example/cache" }, false},
+		{"DPF", func(r *BuildImagesRequest) { r.DPFEnabled = true }, false},
+		{"multiarch", func(r *BuildImagesRequest) { r.Target = "images-all" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := req
+			tc.change(&input)
+			script := renderBuildImagesScript(input, "/src", "builder", "registry", 60, "arm64", nil)
+			if strings.Contains(script, "Reusing verified") != tc.want {
+				t.Fatal("unexpected retained image policy")
+			}
+		})
+	}
+}

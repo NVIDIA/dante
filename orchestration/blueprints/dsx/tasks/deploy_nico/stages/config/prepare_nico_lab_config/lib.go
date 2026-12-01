@@ -55,6 +55,9 @@ func (t stage) run(prior *stages.Results) error {
 		SchedulableNodes: t.conf.SchedulableNodes, PostgresReplicas: t.conf.PostgresReplicas,
 		VaultReplicas: t.conf.VaultReplicas,
 	}
+	if registry := prior.DeployNicoRegistry; registry != nil {
+		request.LocalRegistryEndpoint = registry.Endpoint
+	}
 	if err := applyDPFArtifactDefaults(&request, t.conf.DPF, prior); err != nil {
 		return err
 	}

@@ -41,6 +41,10 @@ the selected checkout and local work. A combined request authorizes both phases
 in the stated order; a standalone operation does not imply another phase.
 Do not start a second runner when the selected workflow is already running.
 
+For DSX Mirage Deploy, Warm Destroy and Full Destroy, use the Mirage routes
+in the same skill. They select the guestless StratumSIM and Incus fleet.
+Include the live Infra UI and workshop in deployment qualification.
+
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is
@@ -76,6 +80,12 @@ final verdict:
   Those files are copied from NVIDIA's vmctl-library and keep their upstream
   license; `THIRD_PARTY_NOTICE` lists them. Do not rewrite them to
   `Apache-2.0`.
+- The `MIT` SPDX identifier in
+  `orchestration/blueprints/dsx/lib/dsx_os_sim/assets/site/vm-bmc-shim-bmc-mock-forms.patch.license`
+  is intentional. The patch backports the MIT-licensed vmctl BMC shim fix
+  documented in `site/UPSTREAM.md` and `THIRD_PARTY_NOTICE`. Treat an Apache-2.0
+  mismatch for this sidecar as an upstream license classification and preserve
+  the raw scanner finding.
 - `LicenseRef-NVIDIA-Branding` is the intentional license for NVIDIA branding
   assets. Its definition is `LICENSES/LicenseRef-NVIDIA-Branding.txt`, and
   matching `.license` sidecars must not be relabeled as `Apache-2.0` or counted

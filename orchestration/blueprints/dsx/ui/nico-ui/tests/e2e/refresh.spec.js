@@ -22,7 +22,8 @@ for (const [view, selector] of [["machines", "#machine-search-v2"], ["platform",
     await expect(search).toBeFocused();
     expect(await search.evaluate((element) => element.selectionStart)).toBe(5);
 
-    await page.keyboard.press("Home");
+    // Home scrolls the viewport on macOS. Set the starting point explicitly.
+    await search.evaluate((element) => element.setSelectionRange(0, 0));
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type("XYZ");
@@ -107,7 +108,8 @@ test("background refresh retries failed collections and does not overlap slow re
   });
   await tick(page);
   await expect.poll(() => attempts).toBe(1);
-  await page.clock.fastForward(60000);
+  // Cross a refresh interval while the first GET is still inside its 30s deadline.
+  await tick(page);
   expect(attempts).toBe(1);
   release();
   await expect(page.getByText("Temporary outage").first()).toBeVisible();

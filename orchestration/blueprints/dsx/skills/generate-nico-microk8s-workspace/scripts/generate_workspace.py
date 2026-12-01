@@ -710,6 +710,9 @@ def parse_args(plugin_names=None) -> argparse.Namespace:
         help="Override the validate-nico-build-host disk floor; defaults to 150 GB, or 300 GB with DPF",
     )
     args = parser.parse_args()
+    if hasattr(args, "mirage_mode"):
+        from mirage_profile import select_mirage
+        select_mirage(args, parser)
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.visualizer_port <= 65535:

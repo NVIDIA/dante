@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -100,6 +101,15 @@ func (c Client) CollectDiagnostics(req DiagnosticsRequest) (DiagnosticsResult, e
 		registryName = "nico-registry"
 	}
 	var script strings.Builder
+	if management.IsSelected(c.kubeconfigPath) {
+		// SSH streams this script on stdin. Keep Incus probes from consuming the remaining commands.
+		script.WriteString("node=(sudo -n incus --project default exec --disable-stdin " + management.Instance + " --)\n")
+		script.WriteString(`microk8s_cmd=("${node[@]}" /snap/bin/microk8s)
+ctr_cmd=("${microk8s_cmd[@]}" ctr)
+`)
+	} else {
+		script.WriteString("node=()\nmicrok8s_cmd=(sudo microk8s)\nctr_cmd=(sudo microk8s ctr --namespace k8s.io)\n")
+	}
 	fmt.Fprintf(&script, `
 registry_name=%s
 source_path=%s
@@ -148,18 +158,22 @@ curl --silent --show-error --max-time 10 "http://127.0.0.1:5000/v2/_catalog" || 
 echo
 docker logs --tail 300 "${registry_name}" 2>&1 || true
 echo '=== MicroK8s status, version, add-ons, and services ==='
-sudo microk8s version || true
-sudo microk8s status || true
-snap info microk8s || true
-systemctl --no-pager --full status 'snap.microk8s.*' || true
-(timeout 20s sudo -n journalctl -u 'snap.microk8s.*' --since '-30 minutes' --no-pager -n 500 2>/dev/null || echo 'MicroK8s journal read incomplete or exceeded 20 seconds; continuing with live cluster diagnostics')
+"${microk8s_cmd[@]}" version || true
+"${microk8s_cmd[@]}" status || true
+"${node[@]}" snap info microk8s || true
+"${node[@]}" systemctl --no-pager --full status 'snap.microk8s.*' || true
+(timeout 20s "${node[@]}" sudo -n journalctl -u 'snap.microk8s.*' --since '-30 minutes' --no-pager -n 500 2>/dev/null || echo 'MicroK8s journal read incomplete or exceeded 20 seconds; continuing with live cluster diagnostics')
 echo '=== MicroK8s containerd pods, containers, images, and resource use ==='
-sudo microk8s ctr namespaces list || true
-sudo microk8s ctr --namespace k8s.io containers list || true
-sudo microk8s ctr --namespace k8s.io images list || true
-sudo /snap/microk8s/current/bin/crictl pods || true
-sudo /snap/microk8s/current/bin/crictl ps -a || true
-sudo /snap/microk8s/current/bin/crictl stats || true
+"${microk8s_cmd[@]}" ctr namespaces list || true
+"${ctr_cmd[@]}" containers list || true
+"${ctr_cmd[@]}" images list || true
+if (( ${#node[@]} )); then
+  "${ctr_cmd[@]}" tasks list || true
+else
+  sudo /snap/microk8s/current/bin/crictl pods || true
+  sudo /snap/microk8s/current/bin/crictl ps -a || true
+  sudo /snap/microk8s/current/bin/crictl stats || true
+fi
 echo '=== Kubernetes API and cluster readiness ==='
 kubectl version || true
 kubectl cluster-info || true
@@ -318,7 +332,7 @@ echo '=== NICo diagnostic structured inventory ==='
 inventory_json="$(kubectl get nodes,pods,deployments,statefulsets,daemonsets,jobs,persistentvolumeclaims --all-namespaces -o json 2>/dev/null || printf '{"items":[]}')"
 helm_json="$(helm list --all-namespaces --all -o json 2>/dev/null || printf '[]')"
 container_images_json="$(kubectl get pods --all-namespaces -o json 2>/dev/null | jq '[.items[] as $pod | $pod.status.containerStatuses[]? | {namespace:$pod.metadata.namespace,pod:$pod.metadata.name,container:.name,image:.image,image_id:(.imageID//"")}] | unique_by(.namespace,.pod,.container,.image,.image_id)' 2>/dev/null || printf '[]')"
-cluster_status="$(sudo microk8s status --wait-ready 2>/dev/null | head -1 || true)"
+cluster_status="$("${microk8s_cmd[@]}" status --wait-ready 2>/dev/null | head -1 || true)"
 if [ -z "${cluster_status}" ] && kubectl cluster-info >/dev/null 2>&1; then
   cluster_status="microk8s is running"
 fi
@@ -419,9 +433,13 @@ done
 echo '=== NICo live container stdout/stderr follow complete ==='
 `, strings.Join(followNamespaces, " "), followSeconds)
 	}
+	script.WriteString("echo DANTE_NICO_DIAG_COMPLETE=1\n")
 	output, err := c.remoteScript(c.withRemoteKubeconfig(script.String()), nil)
 	if err != nil {
 		return DiagnosticsResult{}, fmt.Errorf("collect remote NICo Kubernetes diagnostics: %w", err)
+	}
+	if remoteMarker(output, "DANTE_NICO_DIAG_COMPLETE") != "1" {
+		return DiagnosticsResult{}, fmt.Errorf("remote NICo diagnostics ended before completing inventory collection")
 	}
 	return parseDiagnosticsResult(output, len(req.ConfigPaths)), nil
 }

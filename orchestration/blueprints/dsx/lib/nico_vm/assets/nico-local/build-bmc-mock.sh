@@ -36,7 +36,7 @@ done
 # Its identity covers every embedded build input (adapter crate, lock update,
 # and Containerfile), listed as `sha256sum` lines sorted by path.
 adapter_inputs=$script_dir/bmc-mock
-for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile; do
+for input in adapter/Cargo.toml adapter/Cargo.lock.patch upstream-mtls.patch Containerfile; do
   [ -f "$adapter_inputs/$input" ] || { echo "BMC adapter input is missing: $input" >&2; exit 1; }
 done
 patch_checksum=$(cd "$adapter_inputs" && find . -type f ! -name source.env | LC_ALL=C sort | \
@@ -94,14 +94,23 @@ for required in crates/bmc-mock/Cargo.toml Cargo.lock; do
   [ -f "$patched_source/$required" ] || { echo "BMC source is missing $required" >&2; exit 1; }
 done
 [ ! -e "$patched_source/crates/vm-bmc-mock" ] || { echo "BMC source already contains crates/vm-bmc-mock" >&2; exit 1; }
-# Upstream bmc-mock is used unpatched; the adapter joins the workspace with its
-# lock update. Exact application only.
+# The adapter adds certificate enrollment through narrow upstream transport/auth
+# hooks. Both patches must match the pinned source exactly; never edit the
+# selected source checkout or tolerate a fuzzy patch.
+patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/upstream-mtls.patch" >/dev/null 2>&1 || {
+  echo "bmc-mock source is incompatible with upstream-mtls.patch; regenerate it before building this revision" >&2
+  exit 1
+}
+patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/upstream-mtls.patch"
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/adapter/Cargo.lock.patch" >/dev/null 2>&1 || {
   echo "bmc-mock source is incompatible with adapter/Cargo.lock.patch; regenerate it before building this revision" >&2
   exit 1
 }
 install -d -m 0755 "$patched_source/crates/vm-bmc-mock"
 (cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) | tar -xf - -C "$patched_source/crates/vm-bmc-mock"
+# Embedded archive files have normalized modes; restore only the executable
+# test helper needed by the mandatory adapter qualification stage.
+chmod 0755 "$patched_source/crates/vm-bmc-mock/testdata/vm-bmc-virsh"
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"
 # Optional mirrors for the Containerfile's images, Debian sources and crates.io,
 # validated before any work above.

@@ -1,0 +1,72 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Attach an Incus access segment to the software HBN's host PF bridge.
+set -euo pipefail
+tray=${1:?tray name}
+host=${2:?chassis name}
+[[ "$tray" =~ ^mirage-tray[0-9]+$ && "$host" =~ ^workshop-host-[0-9]+$ ]]
+test "${tray#mirage-tray}" = "${host#workshop-host-}"
+metadata="$tray-metadata-l2"
+access="$tray-tenant-access"
+dhcp="$tray-dhcp-1"
+# Get names and links from Docker's endpoint records, so retries cannot attach
+# unrelated networks or replace an interface configured for another purpose.
+attached() {
+    docker inspect --format "{{with index .NetworkSettings.Networks \"$2\"}}{{.NetworkID}}{{end}}" "$1"
+}
+connect() {
+    if [[ -z "$(attached "$1" "$2")" ]]; then
+        docker network connect --driver-opt "com.docker.network.endpoint.ifname=$3" "$2" "$1"
+    fi
+    test "$(docker inspect --format "{{index (index .NetworkSettings.Networks \"$2\").DriverOpts \"com.docker.network.endpoint.ifname\"}}" "$1")" = "$3"
+}
+test -n "$(attached "$tray-fmds-1" "$metadata")"
+test -n "$(attached "$dhcp" "$tray-control")"
+dhcp_link=$metadata
+if docker container inspect "$tray-hbn-hbn-1" >/dev/null 2>&1; then
+    hbn="$tray-hbn-hbn-1"
+    test -n "$(attached "$hbn" "$metadata")"
+    access="${tray}-hbn_host_pf"
+    test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}' "$hbn")" = "$tray-hbn hbn"
+    test "$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}} {{index .Labels "com.docker.compose.network"}} {{.Internal}} {{.Driver}}' "$access")" = "$tray-hbn host_pf true bridge"
+    test "$(attached "$hbn" "$access")" = "$(docker network inspect -f '{{.Id}}' "$access")"
+    test "$(docker exec "$hbn" cat /sys/class/net/pf0hpf_if/iflink)" = "$(docker exec "$hbn" cat /sys/class/net/hostpfwire0/ifindex)"
+    dhcp_link=$access
+    # FNN assigns the tenant VRF to the host PF. Its metadata peer
+    # lives on a separate Ethernet segment, with the same link-local pair.
+    vrf=$(docker exec "$hbn" ip -j link show pf0hpf_if | jq -r '.[0].master // ""')
+    if [[ "$vrf" =~ ^vpc_[0-9]+$ ]]; then
+        test "$(docker inspect --format "{{index (index .NetworkSettings.Networks \"$metadata\").DriverOpts \"com.docker.network.endpoint.ifname\"}}" "$hbn")" = fmdswire0
+        if [[ "$(docker exec "$hbn" ip -j link show fmdswire0 | jq -r '.[0].master // ""')" != "$vrf" ]]; then
+            docker exec "$hbn" ip link set fmdswire0 master "$vrf"
+        fi
+        docker exec "$hbn" ip addr replace 169.254.169.253/30 dev fmdswire0
+        docker exec "$hbn" ip route replace vrf "$vrf" 169.254.169.254/32 dev fmdswire0 src 169.254.169.253
+    fi
+else
+    hbn="$tray-hbn"
+    test -n "$(attached "$hbn" "$metadata")"
+    test "$(docker inspect -f '{{.Config.Hostname}}' "$hbn")" = "$host-hbn"
+    docker exec "$hbn" test -d /sys/class/net/pf0hpf_if/bridge
+    if ! docker network ls --format '{{.Name}}' | grep -Fx "$access" >/dev/null; then
+        docker network create --internal --ipv4=false --ipv6 --label "mirage.chassis=$host" "$access" >/dev/null
+    fi
+    test "$(docker network inspect -f '{{index .Labels "mirage.chassis"}} {{.Internal}} {{.Driver}}' "$access")" = "$host true bridge"
+    connect "$hbn" "$access" tenantwire0
+    docker exec "$hbn" ip link set tenantwire0 master pf0hpf_if
+    docker exec "$hbn" ip link set tenantwire0 up
+fi
+if [[ "$dhcp_link" != "$metadata" && -n "$(attached "$dhcp" "$metadata")" ]]; then
+    test "$(docker inspect --format "{{index (index .NetworkSettings.Networks \"$metadata\").DriverOpts \"com.docker.network.endpoint.ifname\"}}" "$dhcp")" = d_pf0hpf_if
+    docker network disconnect "$metadata" "$dhcp"
+fi
+if [[ -z "$(attached "$dhcp" "$dhcp_link")" ]]; then
+    connect "$dhcp" "$dhcp_link" d_pf0hpf_if
+    # Reopen the socket on the new ifindex using the stock persisted config.
+    docker restart "$dhcp" >/dev/null
+else
+    connect "$dhcp" "$dhcp_link" d_pf0hpf_if
+fi
+bridge_id=$(docker network inspect -f '{{.Id}}' "$access")
+printf '%s\n' "br-${bridge_id:0:12}"

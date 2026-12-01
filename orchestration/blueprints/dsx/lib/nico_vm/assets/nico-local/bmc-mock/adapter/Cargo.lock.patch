@@ -1,6 +1,6 @@
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -12805,6 +12805,24 @@
+@@ -12805,6 +12805,31 @@
  checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
  
  [[package]]
@@ -8,17 +8,24 @@
 +version = "0.1.0"
 +dependencies = [
 + "axum",
++ "axum-server",
 + "bmc-mock",
 + "clap",
 + "eyre",
 + "mac_address",
++ "rcgen",
++ "rustls",
++ "rustls-pemfile",
++ "serde",
 + "serde_json",
 + "tempfile",
 + "tokio",
++ "tokio-rustls",
 + "tokio-util",
 + "tower",
 + "tracing",
 + "tracing-subscriber",
++ "x509-parser",
 +]
 +
 +[[package]]

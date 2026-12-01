@@ -1,11 +1,29 @@
 {
   "schema_version": 1,
-  "scope": "Source dependency inventory; import reachability checked on Linux/amd64 with default build tags. No compiled artifact redistribution is asserted.",
-  "go_required_version_pairs": 142,
-  "go_selected_version_pairs": 279,
+  "scope": "Source dependency inventory; import reachability checked on Linux/amd64 with default build tags. Mirage device-plugin imports were also checked on Linux/arm64. No compiled artifact redistribution is asserted.",
+  "go_required_version_pairs": 156,
+  "go_selected_version_pairs": 359,
   "npm_runtime_version_pairs": 94,
   "graph_only_explanation": "Selected by Go module graph metadata but not directly required or imported by the audited Linux/amd64 source/tests; no third-party source from these modules is bundled in this source tree. Other platforms/build tags need their own import check.",
   "components": [
+    {
+      "name": "cel.dev/expr",
+      "version": "v0.25.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/cel.dev/expr/@v/v0.25.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
     {
       "name": "cel.dev/expr",
       "version": "v0.25.2",
@@ -124,6 +142,7 @@
       "source": "https://proxy.golang.org/cloud.google.com/go/compute/metadata/@v/v0.9.0.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -463,6 +482,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp",
+      "version": "v1.30.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/!google!cloud!platform/opentelemetry-operations-go/detectors/gcp/@v/v1.30.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp",
@@ -1000,6 +1037,24 @@
       "path": "src/vm/go.mod"
     },
     {
+      "name": "github.com/beorn7/perks",
+      "version": "v1.0.1",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/beorn7/perks/@v/v1.0.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/bits-and-blooms/bitset",
       "version": "v1.24.6",
       "license": "BSD-3-Clause",
@@ -1016,6 +1071,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "github.com/blang/semver/v4",
+      "version": "v4.0.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/blang/semver/v4/@v/v4.0.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/cenkalti/backoff/v5",
@@ -1053,6 +1126,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -1405,6 +1479,24 @@
     },
     {
       "name": "github.com/cncf/xds/go",
+      "version": "v0.0.0-20251210132809-ee656c7534f5",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/cncf/xds/go/@v/v0.0.0-20251210132809-ee656c7534f5.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/cncf/xds/go",
       "version": "v0.0.0-20260202195803-dba9d589def2",
       "license": "Apache-2.0",
       "kind": "go",
@@ -1475,6 +1567,78 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "github.com/containerd/log",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/containerd/log/@v/v0.1.0.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/containerd/nri",
+      "version": "v0.8.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/containerd/nri/@v/v0.8.0.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/containerd/ttrpc",
+      "version": "v1.2.6-0.20240827082320-b5cd6e4b3287",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/containerd/ttrpc/@v/v1.2.6-0.20240827082320-b5cd6e4b3287.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/cpuguy83/go-md2man/v2",
@@ -1601,6 +1765,24 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/davecgh/go-spew",
+      "version": "v1.1.2-0.20180830191138-d8f796af33cc",
+      "license": "ISC",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/davecgh/go-spew/@v/v1.1.2-0.20180830191138-d8f796af33cc.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/deckarep/golang-set/v2",
@@ -1935,6 +2117,24 @@
       "path": "src/vm/devices/mlx5/go.mod"
     },
     {
+      "name": "github.com/emicklei/go-restful/v3",
+      "version": "v3.11.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/emicklei/go-restful/v3/@v/v3.11.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/envoyproxy/go-control-plane",
       "version": "v0.14.0",
       "license": "Apache-2.0",
@@ -1944,6 +2144,7 @@
       "source": "https://proxy.golang.org/github.com/envoyproxy/go-control-plane/@v/v0.14.0.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -1951,6 +2152,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/envoyproxy/go-control-plane/envoy",
+      "version": "v1.36.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/envoyproxy/go-control-plane/envoy/@v/v1.36.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/envoyproxy/go-control-plane/envoy",
@@ -1980,6 +2199,7 @@
       "source": "https://proxy.golang.org/github.com/envoyproxy/go-control-plane/ratelimit/@v/v0.1.0.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -1987,6 +2207,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/envoyproxy/protoc-gen-validate",
+      "version": "v1.3.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/envoyproxy/protoc-gen-validate/@v/v1.3.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/envoyproxy/protoc-gen-validate",
@@ -2041,6 +2279,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/fxamacker/cbor/v2",
+      "version": "v2.7.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/fxamacker/cbor/v2/@v/v2.7.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/ghodss/yaml",
@@ -2104,6 +2360,24 @@
     },
     {
       "name": "github.com/go-jose/go-jose/v4",
+      "version": "v4.1.3",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/go-jose/go-jose/v4/@v/v4.1.3.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/go-jose/go-jose/v4",
       "version": "v4.1.4",
       "license": "Apache-2.0",
       "kind": "go",
@@ -2132,6 +2406,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -2157,6 +2432,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -2279,6 +2555,24 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "github.com/go-task/slim-sprig/v3",
+      "version": "v3.0.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/go-task/slim-sprig/v3/@v/v3.0.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/go-test/deep",
       "version": "v1.1.1",
       "license": "MIT",
@@ -2344,6 +2638,30 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/udprouter/go.mod"
+    },
+    {
+      "name": "github.com/gogo/protobuf",
+      "version": "v1.3.2",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/gogo/protobuf/@v/v1.3.2.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/golang-jwt/jwt",
@@ -2455,6 +2773,7 @@
       "source": "https://proxy.golang.org/github.com/golang/glog/@v/v1.2.5.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -2491,6 +2810,7 @@
       "source": "https://proxy.golang.org/github.com/golang/protobuf/@v/v1.5.4.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -2529,6 +2849,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/devices/rshim/go.mod",
         "src/vm/go.mod"
@@ -2569,6 +2890,24 @@
       "path": "src/vm/devices/mlx5/go.mod"
     },
     {
+      "name": "github.com/google/gofuzz",
+      "version": "v1.2.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/google/gofuzz/@v/v1.2.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/google/jsonschema-go",
       "version": "v0.4.3",
       "license": "MIT",
@@ -2591,6 +2930,24 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/google/pprof",
+      "version": "v0.0.0-20240424215950-a892ee059fd6",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/google/pprof/@v/v0.0.0-20240424215950-a892ee059fd6.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/google/pprof",
@@ -2644,6 +3001,7 @@
         "src/vm/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/devices/mlx5/go.mod",
         "src/vm/devices/rshim/go.mod",
@@ -2698,6 +3056,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/gorilla/websocket",
+      "version": "v1.5.0",
+      "license": "BSD-2-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/gorilla/websocket/@v/v1.5.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/gorilla/websocket",
@@ -2796,6 +3172,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -2938,6 +3315,24 @@
       "path": "src/vm/go.mod"
     },
     {
+      "name": "github.com/json-iterator/go",
+      "version": "v1.1.12",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/json-iterator/go/@v/v1.1.12.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/kelseyhightower/envconfig",
       "version": "v1.4.0",
       "license": "MIT",
@@ -2983,6 +3378,42 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/kisielk/errcheck",
+      "version": "v1.5.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/kisielk/errcheck/@v/v1.5.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/kisielk/gotool",
+      "version": "v1.0.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/kisielk/gotool/@v/v1.0.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/klauspost/compress",
@@ -3056,6 +3487,7 @@
       "source": "https://proxy.golang.org/github.com/kr/pretty/@v/v0.3.1.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -3469,6 +3901,42 @@
       "path": "src/vm/go.mod"
     },
     {
+      "name": "github.com/moby/spdystream",
+      "version": "v0.4.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/moby/spdystream/@v/v0.4.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/moby/sys/mountinfo",
+      "version": "v0.6.2",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/moby/sys/mountinfo/@v/v0.6.2.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/modelcontextprotocol/go-sdk",
       "version": "v1.7.0",
       "license": "MIT",
@@ -3491,6 +3959,42 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/modern-go/concurrent",
+      "version": "v0.0.0-20180306012644-bacd9c7ef1dd",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/modern-go/concurrent/@v/v0.0.0-20180306012644-bacd9c7ef1dd.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/modern-go/reflect2",
+      "version": "v1.0.2",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/modern-go/reflect2/@v/v1.0.2.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/montanaflynn/stats",
@@ -3536,6 +4040,42 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/vm/devices/mlx5/go.mod"
+    },
+    {
+      "name": "github.com/munnerz/goautoneg",
+      "version": "v0.0.0-20191010083416-a7dc8b61c822",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/munnerz/goautoneg/@v/v0.0.0-20191010083416-a7dc8b61c822.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/mxk/go-flowrate",
+      "version": "v0.0.0-20140419014527-cca7078d478f",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/mxk/go-flowrate/@v/v0.0.0-20140419014527-cca7078d478f.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/mxschmitt/playwright-go",
@@ -3609,6 +4149,42 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "github.com/onsi/ginkgo/v2",
+      "version": "v2.19.1",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/onsi/ginkgo/v2/@v/v2.19.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/onsi/gomega",
+      "version": "v1.34.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/onsi/gomega/@v/v1.34.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/opencontainers/go-digest",
       "version": "v1.0.0",
       "license": "Apache-2.0",
@@ -3661,6 +4237,48 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/vm/devices/mlx5/go.mod"
+    },
+    {
+      "name": "github.com/opencontainers/runtime-spec",
+      "version": "v1.0.3-0.20220825212826-86290f6a00fb",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/opencontainers/runtime-spec/@v/v1.0.3-0.20220825212826-86290f6a00fb.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/opencontainers/runtime-tools",
+      "version": "v0.9.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/opencontainers/runtime-tools/@v/v0.9.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/orisano/pixelmatch",
@@ -3778,6 +4396,7 @@
       "source": "https://proxy.golang.org/github.com/planetscale/vtprotobuf/@v/v0.6.1-0.20240319094008-0393e58bdf10.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -3811,6 +4430,24 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "github.com/pmezard/go-difflib",
+      "version": "v1.0.1-0.20181226105442-5d4384ee4fb2",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/pmezard/go-difflib/@v/v1.0.1-0.20181226105442-5d4384ee4fb2.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/pressly/goose/v3",
       "version": "v3.26.0",
       "license": "MIT",
@@ -3838,6 +4475,60 @@
       "path": "src/vm/devices/mlx5/go.mod"
     },
     {
+      "name": "github.com/prometheus/client_golang",
+      "version": "v1.19.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/prometheus/client_golang/@v/v1.19.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/prometheus/client_model",
+      "version": "v0.6.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/prometheus/client_model/@v/v0.6.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/prometheus/common",
+      "version": "v0.55.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/prometheus/common/@v/v0.55.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/prometheus/procfs",
       "version": "v0.15.1",
       "license": "Apache-2.0",
@@ -3847,6 +4538,7 @@
       "source": "https://proxy.golang.org/github.com/prometheus/procfs/@v/v0.15.1.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/vm/go.mod"
       ],
       "runtime_imports": [],
@@ -3926,6 +4618,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/rogpeppe/go-internal",
+      "version": "v1.12.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/rogpeppe/go-internal/@v/v1.12.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/rogpeppe/go-internal",
@@ -4117,6 +4827,30 @@
     },
     {
       "name": "github.com/sirupsen/logrus",
+      "version": "v1.9.3",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/sirupsen/logrus/@v/v1.9.3.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/sirupsen/logrus",
       "version": "v1.9.4",
       "license": "MIT",
       "kind": "go",
@@ -4168,6 +4902,24 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "github.com/spf13/cobra",
+      "version": "v1.8.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/spf13/cobra/@v/v1.8.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/spf13/pflag",
       "version": "v1.0.10",
       "license": "BSD-3-Clause",
@@ -4191,6 +4943,42 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/spf13/pflag",
+      "version": "v1.0.5",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/spf13/pflag/@v/v1.0.5.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/spiffe/go-spiffe/v2",
+      "version": "v2.6.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/spiffe/go-spiffe/v2/@v/v2.6.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/spiffe/go-spiffe/v2",
@@ -4220,6 +5008,7 @@
       "source": "https://proxy.golang.org/github.com/stretchr/objx/@v/v0.1.0.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/udprouter/go.mod"
       ],
       "runtime_imports": [],
@@ -4286,6 +5075,42 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "github.com/stretchr/testify",
+      "version": "v1.9.0",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/stretchr/testify/@v/v1.9.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "github.com/syndtr/gocapability",
+      "version": "v0.0.0-20200815063812-42c35b437635",
+      "license": "BSD-2-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/syndtr/gocapability/@v/v0.0.0-20200815063812-42c35b437635.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/tidwall/gjson",
@@ -4431,6 +5256,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "github.com/x448/float16",
+      "version": "v0.8.4",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/x448/float16/@v/v0.8.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "github.com/xdg-go/pbkdf2",
@@ -4592,6 +5435,24 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "github.com/yuin/goldmark",
+      "version": "v1.2.1",
+      "license": "MIT",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/github.com/yuin/goldmark/@v/v1.2.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "github.com/ziutek/mymysql",
       "version": "v1.5.4",
       "license": "BSD-2-Clause",
@@ -4645,6 +5506,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -4657,6 +5519,24 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/contrib/detectors/gcp",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/contrib/detectors/gcp/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "go.opentelemetry.io/contrib/detectors/gcp",
@@ -4711,6 +5591,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/otel",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "go.opentelemetry.io/otel",
@@ -4876,6 +5774,24 @@
     },
     {
       "name": "go.opentelemetry.io/otel/metric",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/metric/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/otel/metric",
       "version": "v1.41.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -4936,6 +5852,24 @@
     },
     {
       "name": "go.opentelemetry.io/otel/sdk",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/sdk/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/otel/sdk",
       "version": "v1.44.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -4960,6 +5894,24 @@
     },
     {
       "name": "go.opentelemetry.io/otel/sdk/metric",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/sdk/metric/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/otel/sdk/metric",
       "version": "v1.44.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -4981,6 +5933,24 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "go.opentelemetry.io/otel/trace",
+      "version": "v1.39.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/trace/@v/v1.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "go.opentelemetry.io/otel/trace",
@@ -5132,6 +6102,24 @@
     },
     {
       "name": "golang.org/x/crypto",
+      "version": "v0.46.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.46.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/crypto",
       "version": "v0.54.1-0.20260712151947-c1a3b97d708a",
       "license": "BSD-3-Clause",
       "kind": "go",
@@ -5178,6 +6166,24 @@
     },
     {
       "name": "golang.org/x/mod",
+      "version": "v0.30.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/mod/@v/v0.30.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/mod",
       "version": "v0.37.0",
       "license": "BSD-3-Clause",
       "kind": "go",
@@ -5221,6 +6227,30 @@
     },
     {
       "name": "golang.org/x/net",
+      "version": "v0.48.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/net/@v/v0.48.0.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/net",
       "version": "v0.57.0",
       "license": "BSD-3-Clause",
       "kind": "go",
@@ -5249,6 +6279,24 @@
     },
     {
       "name": "golang.org/x/oauth2",
+      "version": "v0.34.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/oauth2/@v/v0.34.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/oauth2",
       "version": "v0.36.0",
       "license": "BSD-3-Clause",
       "kind": "go",
@@ -5271,6 +6319,24 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "golang.org/x/sync",
+      "version": "v0.19.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/sync/@v/v0.19.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "golang.org/x/sync",
@@ -5302,6 +6368,30 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "golang.org/x/sys",
+      "version": "v0.39.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/sys/@v/v0.39.0.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "golang.org/x/sys",
@@ -5344,6 +6434,24 @@
     },
     {
       "name": "golang.org/x/term",
+      "version": "v0.38.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/term/@v/v0.38.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/term",
       "version": "v0.45.0",
       "license": "BSD-3-Clause",
       "kind": "go",
@@ -5378,6 +6486,30 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "golang.org/x/text",
+      "version": "v0.32.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/text/@v/v0.32.0.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "golang.org/x/text",
@@ -5429,6 +6561,42 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "golang.org/x/time",
+      "version": "v0.3.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/time/@v/v0.3.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "golang.org/x/tools",
+      "version": "v0.39.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/tools/@v/v0.39.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "golang.org/x/tools",
       "version": "v0.47.0",
       "license": "BSD-3-Clause",
@@ -5446,6 +6614,42 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "golang.org/x/xerrors",
+      "version": "v0.0.0-20200804184101-5ec99f83aff1",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/golang.org/x/xerrors/@v/v0.0.0-20200804184101-5ec99f83aff1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "gonum.org/v1/gonum",
+      "version": "v0.16.0",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/gonum.org/v1/gonum/@v/v0.16.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "gonum.org/v1/gonum",
@@ -5482,6 +6686,24 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
+    },
+    {
+      "name": "google.golang.org/genproto/googleapis/api",
+      "version": "v0.0.0-20251202230838-ff82c1b0f217",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/google.golang.org/genproto/googleapis/api/@v/v0.0.0-20251202230838-ff82c1b0f217.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "google.golang.org/genproto/googleapis/api",
@@ -5527,6 +6749,30 @@
     },
     {
       "name": "google.golang.org/genproto/googleapis/rpc",
+      "version": "v0.0.0-20251202230838-ff82c1b0f217",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/google.golang.org/genproto/googleapis/rpc/@v/v0.0.0-20251202230838-ff82c1b0f217.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "google.golang.org/genproto/googleapis/rpc",
       "version": "v0.0.0-20260706201446-f0a921348800",
       "license": "Apache-2.0",
       "kind": "go",
@@ -5569,6 +6815,30 @@
     },
     {
       "name": "google.golang.org/grpc",
+      "version": "v1.79.3",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/google.golang.org/grpc/@v/v1.79.3.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "google.golang.org/grpc",
       "version": "v1.84.0-dev.0.20260825144003-d5a41119e0e3",
       "license": "Apache-2.0",
       "kind": "go",
@@ -5608,6 +6878,30 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "google.golang.org/protobuf",
+      "version": "v1.36.10",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/google.golang.org/protobuf/@v/v1.36.10.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "google.golang.org/protobuf",
@@ -5662,6 +6956,7 @@
       "source": "https://proxy.golang.org/gopkg.in/check.v1/@v/v1.0.0-20201130134442-10cb98267c6c.zip",
       "required_by": [],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [],
@@ -5671,9 +6966,27 @@
       "path": "src/dante/go.mod"
     },
     {
+      "name": "gopkg.in/inf.v0",
+      "version": "v0.9.1",
+      "license": "BSD-3-Clause",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/gopkg.in/inf.v0/@v/v0.9.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
       "name": "gopkg.in/yaml.v2",
       "version": "v2.4.0",
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 AND MIT",
       "kind": "go",
       "usage": "statically_linked",
       "ships": false,
@@ -5682,6 +6995,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod"
       ],
       "runtime_imports": [
@@ -5697,17 +7011,19 @@
     {
       "name": "gopkg.in/yaml.v3",
       "version": "v3.0.1",
-      "license": "MIT",
+      "license": "Apache-2.0 AND MIT",
       "kind": "go",
       "usage": "statically_linked",
       "ships": false,
       "source": "https://proxy.golang.org/gopkg.in/yaml.v3/@v/v3.0.1.zip",
       "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
         "src/vm/go.mod"
       ],
       "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/udprouter/go.mod",
         "src/vm/devices/mlx5/go.mod",
@@ -5715,10 +7031,12 @@
         "src/vm/go.mod"
       ],
       "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
       "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod",
         "src/dante/go.mod",
         "src/vm/go.mod"
       ],
@@ -5788,6 +7106,180 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "k8s.io/api",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/api/@v/v0.31.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/apimachinery",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/apimachinery/@v/v0.31.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/apiserver",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/apiserver/@v/v0.31.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/client-go",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/client-go/@v/v0.31.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/component-base",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/component-base/@v/v0.31.4.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/cri-api",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/cri-api/@v/v0.31.4.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/klog/v2",
+      "version": "v2.130.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/klog/v2/@v/v2.130.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/kubelet",
+      "version": "v0.31.4",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "statically_linked",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/kubelet/@v/v0.31.4.zip",
+      "required_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "test_imports": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "notice_required": true,
+      "graph_only": false,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "k8s.io/utils",
+      "version": "v0.0.0-20240711033017-18e509b52bc8",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/k8s.io/utils/@v/v0.0.0-20240711033017-18e509b52bc8.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "modernc.org/cc/v4",
@@ -6076,6 +7568,60 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/vm/go.mod"
+    },
+    {
+      "name": "sigs.k8s.io/json",
+      "version": "v0.0.0-20221116044647-bc3834ca7abd",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/sigs.k8s.io/json/@v/v0.0.0-20221116044647-bc3834ca7abd.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "sigs.k8s.io/structured-merge-diff/v4",
+      "version": "v4.4.1",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/sigs.k8s.io/structured-merge-diff/v4/@v/v4.4.1.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+    },
+    {
+      "name": "sigs.k8s.io/yaml",
+      "version": "v1.4.0",
+      "license": "Apache-2.0",
+      "kind": "go",
+      "usage": "build_only",
+      "ships": false,
+      "source": "https://proxy.golang.org/sigs.k8s.io/yaml/@v/v1.4.0.zip",
+      "required_by": [],
+      "selected_by": [
+        "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
+      ],
+      "runtime_imports": [],
+      "test_imports": [],
+      "notice_required": false,
+      "graph_only": true,
+      "path": "orchestration/blueprints/dsx/mirage/container/guestless-sf/go.mod"
     },
     {
       "name": "@date-fns/tz",
@@ -7562,9 +9108,9 @@
     },
     {
       "name": "vmctl NICo DPF source snapshot",
-      "version": "snapshot-sha256:b487c30966efb43ab6a3caf5b81fe46ab01da054cbac9c3214a4544abdbc1363",
+      "version": "snapshot-sha256:477167011e95e5a1f7600077435787d5ac25c4b7c3732973191a8d421e4dd5a2",
       "license": "Apache-2.0",
-      "path": "src/dante/pkg/dsx/nico_vm/assets/reference",
+      "path": "orchestration/blueprints/dsx/lib/nico_vm/assets/reference",
       "source_offer": true,
       "usage": "bundled",
       "ships": true,
@@ -7626,6 +9172,53 @@
       "usage": "bundled",
       "ships": true,
       "notice_required": true
+    },
+    {
+      "name": "DSX Simulation Lab workshop",
+      "version": "c1d6f9894bba60618d69d37fd3435e8e1d84ca55",
+      "license": "Apache-2.0",
+      "source": "https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop",
+      "path": "orchestration/blueprints/dsx/ui/workshop",
+      "usage": "bundled",
+      "ships": true,
+      "notice_required": true,
+      "notice": "orchestration/blueprints/dsx/ui/workshop/NOTICE"
+    },
+    {
+      "name": "NICo REST API metadata",
+      "version": "d7f1b5b675cbad7c7630389ea555d3e214b1ee1e",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dsx-ai-factory/infra-controller",
+      "path": "orchestration/blueprints/dsx/ui/workshop/assets/contract.js",
+      "usage": "bundled",
+      "ships": true,
+      "notice_required": true,
+      "notice": "orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata"
+    },
+    {
+      "name": "NVIDIA Icons workshop geometry",
+      "version": "0b6fd5f2d6fe98b3f24465aae172fbd25750a818",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/NVIDIA/icons",
+      "path": "orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/icons.js",
+      "usage": "bundled",
+      "ships": true,
+      "notice_required": true,
+      "notice": "orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/NOTICE"
+    },
+    {
+      "name": "vmctl-library BMC adapter and Containerfile",
+      "version": "584fbdde7454a907425876c4ab349c5c4fddff4d",
+      "license": "MIT",
+      "source": "orchestration/blueprints/dsx/lib/nico_vm/assets/UPSTREAM.md",
+      "path": "orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter",
+      "additional_paths": [
+        "orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/Containerfile"
+      ],
+      "usage": "bundled",
+      "ships": true,
+      "notice_required": true,
+      "notice": "THIRD_PARTY_NOTICE"
     }
   ]
 }

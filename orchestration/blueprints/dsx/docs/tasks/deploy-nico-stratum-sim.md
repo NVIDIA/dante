@@ -186,14 +186,14 @@ modification is required for these adapters.
 ## Manually build and publish the StratumSIM application image
 
 This manual lab packaging procedure uses the runtime Dockerfile below and an
-existing Spark2 registry. It builds the StratumSIM application image,
+existing lab registry. It builds the StratumSIM application image,
 independently of `build-nico-images` and the shared NICo runtime image used by
 the two proxies. These commands are instructions; adding this documentation
 does not execute a build, push, or deployment.
 
 ### Prepare the Linux ARM64 binaries and build context
 
-Run the build and push commands on Spark2 through your existing SSH access.
+Run the build and push commands on the ARM64 host through your existing SSH access.
 Use a directory containing exactly the Dockerfile below and the two trusted
 release binaries named `stratumsim` and `stratumsimctl`. Both binaries must be
 Linux aarch64/ARM64 builds of `v0.2.0-rc10` for the example tag. An ARM64 macOS
@@ -268,7 +268,7 @@ Kubernetes readiness uses the probe in the pod manifest; the Dockerfile
 
 ### Build and check the local ARM64 image
 
-From the image directory on Spark2, run:
+From the image directory on the ARM64 host, run:
 
 ```bash
 docker build --platform linux/arm64 \
@@ -290,9 +290,9 @@ deploys the service through Kubernetes. Resolve missing shared libraries before
 publishing. These checks do not prove simulator startup with the mounted
 configuration or NICo registration.
 
-### Tag and push to the Spark2 registry
+### Tag and push to the lab registry
 
-This Spark2 example uses `spark-devtech2:5000` with `registry_insecure: true`.
+Replace the example registry hostname in `registry.example:5000` with your registry hostname. This example uses `registry_insecure: true`.
 For that HTTP lab registry, Docker Engine must already allow the exact registry
 endpoint in its existing `insecure-registries` configuration; preserve other
 daemon settings. DANTE's YAML flag alone does not configure an arbitrary Docker
@@ -300,18 +300,18 @@ client. For a TLS registry, use its HTTPS endpoint and trusted CA configuration
 instead. MicroK8s image-pull trust is configured separately.
 
 ```bash
-STRATUMSIM_REGISTRY=spark-devtech2:5000
+STRATUMSIM_REGISTRY=registry.example:5000
 STRATUMSIM_TAG=v0.2.0-rc10-arm64
 STRATUMSIM_REMOTE_IMAGE="${STRATUMSIM_REGISTRY}/dante/stratumsim:${STRATUMSIM_TAG}"
 
 curl --fail --silent --show-error \
-  --noproxy spark-devtech2 \
+  --noproxy "${STRATUMSIM_REGISTRY%:*}" \
   "http://${STRATUMSIM_REGISTRY}/v2/"
 docker tag "$STRATUMSIM_LOCAL_IMAGE" "$STRATUMSIM_REMOTE_IMAGE"
 docker push "$STRATUMSIM_REMOTE_IMAGE"
 ```
 
-Destination: registry `spark-devtech2:5000`; repository `dante/stratumsim`;
+Destination: registry `registry.example:5000`; repository `dante/stratumsim`;
 tag `v0.2.0-rc10-arm64`. Preserve an existing published tag; use a new tag for
 rebuilt or changed binaries because the deployment uses
 `imagePullPolicy: IfNotPresent`.
@@ -322,7 +322,7 @@ rebuilt or changed binaries because the deployment uses
 docker image inspect "$STRATUMSIM_REMOTE_IMAGE" \
   --format '{{json .RepoDigests}}'
 curl --fail --silent --show-error --head \
-  --noproxy spark-devtech2 \
+  --noproxy "${STRATUMSIM_REGISTRY%:*}" \
   -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
   "http://${STRATUMSIM_REGISTRY}/v2/dante/stratumsim/manifests/${STRATUMSIM_TAG}"
 ```
@@ -337,7 +337,7 @@ run without those results:
 ```yaml
 tasks:
   deploy-nico-stratum-sim:
-    image: spark-devtech2:5000/dante/stratumsim:v0.2.0-rc10-arm64
+    image: registry.example:5000/dante/stratumsim:v0.2.0-rc10-arm64
     registry_insecure: true
 ```
 

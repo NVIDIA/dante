@@ -60,6 +60,10 @@ Single-host NICo mode remains the default; dataset mode remains opt-in.
 Go implementation imports move to `pkg/dsx/stratumsim`; old Go package symbols
 are not retained as reverse-dependent shims inside `nico`.
 
+The Mirage Scout command uses the equipment API client to restore selected listeners on simulator startup.
+
+Mirage provisioning reads the selected deployment through `device_endpoints.go` and passes the typed hardware inventory to its Incus chassis. The workshop topology reader uses the dataset API for the equipment view. The integration boundary test lives in `tests/mirage/stratumsim/boundary_test.go`.
+
 Small wiring points deliberately remain in the host application:
 
 - The upstream equipment lifecycle tasks in `tasks/dsx/deploy_stratum_sim`
@@ -80,9 +84,18 @@ Small wiring points deliberately remain in the host application:
   these hooks are no-ops.
 - `pkg/dsx/nico_factory` predates this integration and owns a separate,
   simulator-aware managed-host factory; it is not part of the removable
-  plugin surface. Its `tasks/dsx/connect_nico_simulator_fleet/lib_test.go`
-  integration test supplies the upstream equipment result type to verify RMS
-  result handling.
+  plugin surface. The canonical `mirage/container/tasks/deploy_mirage/stages/fleet_test.go`
+  and `mirage/container/tasks/deploy_mirage/stages/site_test.go` integration
+  tests supply the upstream equipment result type to verify RMS result handling
+  and independent configuration/checkpoint keys.
+  Its `expected_wait.go` consumes selected equipment identities; `go_scout.go`
+  consumes the existing synthetic discovery builder for explicitly enabled Go
+  host agents, while native StratumSIM DPU agents remain separate;
+  `chassis_test.go` checks rack and NVLink peer matching against modeled equipment.
+  `factory_credentials_test.go`, `nvos_test.go`, `source_identity_test.go`
+  and `workshop_test.go`
+  verify credential, NVOS and device identity contracts against upstream
+  equipment results. These remain part of the separate factory.
 - `tasks/types.go`, `core/lib.go` and `pkg/report_visualizer` carry/register the
   `stratumsim_proxy` setting. Simulator response policy lives in this package;
   shared routing and proxy transport remain in the Visualizer.
@@ -91,7 +104,8 @@ Small wiring points deliberately remain in the host application:
 
 `boundary_test.go` rejects new imports outside this documented Go wiring surface
 and rejects simulator identifiers in shared NICo/lab production clients. It also
-rejects direct dependencies from this plugin onto the VM lifecycle client.
+rejects direct dependencies from this plugin, the simulator factory, interceptor
+and Go Scout onto the VM lifecycle client.
 
 ## Removing the integration later
 
@@ -107,7 +121,9 @@ rejects direct dependencies from this plugin onto the VM lifecycle client.
    calls/imports listed above. Remove the optional
    `deploy_nico/stages/simulator/deploy_stratum_sim` stage and its orchestrator,
    config and result wiring. Update the simulator-fleet integration test's
-   equipment result fixture if that result type is removed. Keep generic NICo
+   equipment result fixture if that result type is removed. Update the separate
+   factory’s `expected_wait.go`, `go_scout.go` and credential/NVOS/source-identity/workshop tests when
+   replacing their upstream equipment result imports. Keep generic NICo
    readiness and VM behavior.
 4. Remove the StratumSIM Visualizer config field, core forwarding and proxy
    registration/URL/validation entries and their wiring tests.

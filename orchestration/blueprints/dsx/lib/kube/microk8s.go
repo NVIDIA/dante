@@ -4,9 +4,12 @@
 package kube
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"time"
 )
 
@@ -27,6 +30,26 @@ func (c *Client) MicroK8sAbsent(ctx context.Context) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	if management.IsSelected(c.kubeconfig) {
+		r, ok := c.runner.(remoteRunner)
+		if !ok {
+			return false, fmt.Errorf("management absence probe requires an SSH client")
+		}
+		command, err := management.ApplicationStateCommand(c.kubeconfig)
+		if err != nil {
+			return false, err
+		}
+		out, err := r.runCommand(ctx, nil, command, "management", "application-state")
+		if err != nil {
+			return false, err
+		}
+		data, ok := bytes.CutPrefix(bytes.TrimSpace(out), []byte("DSX_MANAGEMENT_RESULT="))
+		var selected management.Selection
+		if !ok || json.Unmarshal(data, &selected) != nil || selected.RemoteConfig != c.kubeconfig {
+			return false, fmt.Errorf("management state probe returned an invalid identity")
+		}
+		return selected.SkipApplications(), nil
+	}
 	traversable, err := c.pathTest(ctx, "-x", "/")
 	if err != nil {
 		return false, err

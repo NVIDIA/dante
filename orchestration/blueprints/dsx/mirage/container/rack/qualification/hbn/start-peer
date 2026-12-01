@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+router_id=$(python3 -c 'import ipaddress,os; print(ipaddress.IPv4Address(os.environ["MIRAGE_PEER_ROUTER_ID"]))')
+as_number=${MIRAGE_PEER_ASN:?}
+[[ "$as_number" =~ ^[1-9][0-9]{0,9}$ ]] && (( as_number < 4294967295 )) || exit 2
+
+# Run the image's FRR independently across both private L2 links. Each BGP
+# session can establish only when a running agent has configured the far end.
+sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons
+{
+    printf 'frr defaults datacenter\nhostname mirage-frr-peer\n'
+    for port in peer0 peer1; do
+        printf 'interface %s\n ipv6 nd ra-interval 5\n no ipv6 nd suppress-ra\nexit\n' "$port"
+    done
+    printf 'router bgp %s\n bgp router-id %s\n no bgp ebgp-requires-policy\n' "$as_number" "$router_id"
+    for port in peer0 peer1; do printf ' neighbor %s interface remote-as external\n' "$port"; done
+    for family in 'ipv4 unicast' 'ipv6 unicast' 'l2vpn evpn'; do
+        printf ' address-family %s\n  neighbor peer0 activate\n  neighbor peer1 activate\n exit-address-family\n' "$family"
+    done
+} > /etc/frr/frr.conf
+exec /usr/bin/frr-docker-start

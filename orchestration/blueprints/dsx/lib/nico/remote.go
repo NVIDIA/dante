@@ -5,6 +5,7 @@ package nico
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"path"
 	"strconv"
 	"strings"
@@ -26,7 +27,7 @@ func (c Client) remoteScript(script string, env map[string]string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + script
+	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + management.Environment(c.kubeconfigPath) + script
 	if len(env) > 0 {
 		output, err = dante_ssh.RunScriptStreamingWithEnv(c.sshClient, script, env)
 	} else {
@@ -48,7 +49,7 @@ func (c Client) remoteScriptCapture(script string, env map[string]string) (strin
 	if wrapErr != nil {
 		return "", wrapErr
 	}
-	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + script
+	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + management.Environment(c.kubeconfigPath) + script
 	output, err := dante_ssh.RunScriptCaptureWithEnv(c.sshClient, script, env)
 	return string(output), err
 }

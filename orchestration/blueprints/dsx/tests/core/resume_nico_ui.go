@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/deploy_mirage/stages"
 )
 
 const (
@@ -129,6 +131,32 @@ func restoreResumedNICoEndpointGroup(conf tasks.WorkflowConfig, key string, endp
 }
 
 func resumedNICoEndpointPlan(conf tasks.WorkflowConfig, results tasks.WorkflowResults) ([]resumedNICoEndpoint, error) {
+	endpoints, err := resumedPlatformEndpointPlan(conf, results)
+	if err != nil {
+		return nil, err
+	}
+	if results.DeployMirage == nil {
+		return endpoints, nil
+	}
+	fleet := results.DeployMirage.Fleet
+	if fleet == nil || fleet.Planned || fleet.Registered == 0 || fleet.SiteID == "" {
+		return endpoints, nil
+	}
+	for _, proxy := range stages.FleetUIEndpoints(conf) {
+		// Keep the deployed platform's recorded upstream when both tasks used the same listener.
+		if slices.ContainsFunc(endpoints, func(e resumedNICoEndpoint) bool {
+			return e.LocalHost == proxy.LocalHost && e.LocalPort == proxy.LocalPort
+		}) {
+			continue
+		}
+		endpoints = append(endpoints, resumedNICoEndpoint{name: proxy.Path, LocalForwardRequest: dante_ssh.LocalForwardRequest{
+			LocalHost: proxy.LocalHost, LocalPort: proxy.LocalPort, RemoteHost: "127.0.0.1", RemotePort: proxy.RemotePort,
+		}})
+	}
+	return endpoints, nil
+}
+
+func resumedPlatformEndpointPlan(conf tasks.WorkflowConfig, results tasks.WorkflowResults) ([]resumedNICoEndpoint, error) {
 	v := conf.Global.Visualizer
 	if v.Enabled == nil || !*v.Enabled || results.DeployNico == nil {
 		return nil, nil

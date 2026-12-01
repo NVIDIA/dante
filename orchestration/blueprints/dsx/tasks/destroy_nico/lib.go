@@ -6,6 +6,7 @@ package destroy_nico
 import (
 	"errors"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -49,6 +50,17 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	default:
 		return nil, fmt.Errorf("%s phase must be all, applications, or infrastructure, got %q", TaskName, conf.Phase)
 	}
+	if enabled(conf.DestroyNicoMicrok8s.MirageMode) != management.IsSelected(c.K8s.KubeConfigPath) {
+		return nil, fmt.Errorf("management destroy mode and selected kubeconfig disagree")
+	}
+	if enabled(conf.DestroyNicoMicrok8s.MirageMode) {
+		if conf.ClusterBackend != types.ClusterBackendMicroK8s || enabled(conf.VMLifecycle) {
+			return nil, fmt.Errorf("management destroy requires guestless MicroK8s")
+		}
+		if err := conf.DestroyNicoMicrok8s.Management.Validate(c.K8s.KubeConfigPath); err != nil {
+			return nil, err
+		}
+	}
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:
@@ -71,6 +83,21 @@ type step struct {
 // every teardown task) a failed stage does not stop later stages; all failures
 // are reported together. analyze-nico-run always runs last.
 func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error) {
+	managed := enabled(t.conf.DestroyNicoMicrok8s.MirageMode)
+	if r.DeployNico != nil && r.DeployNico.DeployNicoMicrok8s != nil {
+		prev := r.DeployNico.DeployNicoMicrok8s.Management
+		if (prev != nil) != managed || (managed && prev.DeploymentID != t.conf.DestroyNicoMicrok8s.Management.DeploymentID) {
+			return r, fmt.Errorf("management placement disagrees with deployment checkpoint")
+		}
+	}
+	var target *management.Config
+	if managed {
+		target = &t.conf.DestroyNicoMicrok8s.Management
+	}
+	selected, err := management.Inspect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, target)
+	if err != nil {
+		return r, err
+	}
 	sr := &stages.Results{Workflow: r}
 	// A phased workflow invokes this task twice. Keep the application cleanup
 	// evidence when the later infrastructure phase adds its own results.
@@ -86,12 +113,30 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 		r.DestroyNico = &result
 		out = r
 	}()
+	if selected != nil && selected.SkipApplications() {
+		if t.conf.Phase == types.PhaseApplications {
+			return r, nil
+		}
+		// The build host can still own checkouts and builders after an interrupted removal.
+		host := t.conf.DestroyNicoLab
+		skip := false
+		host.CleanNico = &skip
+		if _, err = destroy_nico_lab.Run(t.workflowConf, host, sr); err != nil {
+			return r, err
+		}
+		_, err = destroy_nico_microk8s.Run(t.workflowConf, t.conf.DestroyNicoMicrok8s, sr)
+		if err != nil {
+			return r, err
+		}
+		_, err = destroy_nico_registry.Run(t.workflowConf, t.conf.DestroyNicoRegistry, sr)
+		return r, err
+	}
 	t, err = t.preparePhasedCleanup(t.restNamespaceAbsent)
 	if err != nil {
 		return r, err
 	}
 	bestEffort := t.conf.BestEffort == nil || *t.conf.BestEffort
-	return r, runSteps(t.steps(sr), bestEffort)
+	return r, runSteps(t.steps(sr), bestEffort && !managed)
 }
 
 func runSteps(steps []step, bestEffort bool) error {

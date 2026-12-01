@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Guided course preparation on a registered, DPF-enabled NICo site.
+# Configure the existing site's paired Core service, rack profile and addresses.
+ngc:
+  api_key: ''
+global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+  environment: microk8s
+  exec_mode: standard
+  block_on_exit: always
+  streamer:
+    enabled: false
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+  dsx_workshop:
+    enabled: true
+    execution_mode: live
+    site_name: REPLACE_WITH_EXISTING_SITE_NAME
+    inventory_file: factory-expected.json
+    installation:
+      source: https://github.com/NVIDIA/dante.git
+      stratumCommit: e63d399c834df6b8bfa86df0b1b65dc0b35e634f
+      dataset: orchestration/blueprints/dsx/examples/nico-simulator-factory/workshop-equipment.yaml
+      name: dsx-workshop
+      port: '8888'
+ssh:
+  ip_address: lab.example.com
+  user: laboperator
+  ssh_key_path: /absolute/operator/path/id_ed25519
+  fingerprint: /absolute/operator/path/known_hosts
+k8s:
+  kubeconfig_path: /home/laboperator/.kube/config
+tasks:
+  set-equipment-inventory:
+    dataset_file: equipment-source.yaml
+    racks:
+    - workshop-rack-1
+    bmc_username: REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
+    bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+    nvos_username: admin
+    nvos_password: admin
+    bmc_network: 198.18.0.0/20
+    host_network: 198.19.0.0/20
+    admin_network: 10.224.0.0/20
+    dpu_os_network: 198.20.0.0/20
+    rack_profile_id: &workshop_profile WORKSHOP_3_1_1_NVIDIA
+  deploy-mirage:
+    fleet:
+      skip: true
+    site:
+      name: workshop-fleet
+      existing_core_service: nico-api
+      base_core_namespace: nico-system
+      rest_namespace: nico-rest
+      site_id: REPLACE_WITH_EXISTING_SITE_UUID
+      rack_profile_id: *workshop_profile
+      rack_group_topology: workshop_3_1_1
+      rack_group_protocol: NVLINK_V5
+      rack_product_family: gb200
+      rack_compute_count: 3
+      rack_switch_count: 1
+      rack_power_shelf_count: 1
+workflows:
+  prepare:
+  - set-equipment-inventory
+  workshop-start:
+  - set-equipment-inventory
+  - deploy-mirage

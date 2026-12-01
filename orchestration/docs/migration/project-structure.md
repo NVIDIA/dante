@@ -157,7 +157,7 @@ blueprint source and built OCI image digest. Reports are checksummed; failed,
 stale or incomplete evidence and dirty or untagged builds are rejected by
 `build/validate_release.py`. Dry-run output does not qualify a live release.
 
-Existing Spark2 results from before this migration are historical validation;
+Existing ARM64 host results from before this migration are historical validation;
 they do not qualify a newly assembled image. Generate operational workspaces
 outside the checkout and use the selected host's existing identity and inputs.
 Do not restore the removed NemoClaw CI workspace. Retain an incomplete run's

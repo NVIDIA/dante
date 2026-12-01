@@ -44,7 +44,7 @@ func (t stage) run(prior *stages.Results) error {
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
-	result, err := nico_lab.NewClient(sshClient).Destroy(nico_lab.DestroyRequest{
+	result, err := nico_lab.NewClient(sshClient).WithKubeconfig(t.workflowConf.K8s.KubeConfigPath).Destroy(nico_lab.DestroyRequest{
 		Confirm: t.conf.Confirm != nil && *t.conf.Confirm, CleanNICo: t.conf.CleanNico == nil || *t.conf.CleanNico, SourcePath: t.conf.SourcePath,
 		LabSourcePath: t.conf.LabSourcePath, RemoveSource: t.conf.RemoveSource != nil && *t.conf.RemoveSource,
 		RemoveImages: t.conf.RemoveImages != nil && *t.conf.RemoveImages, ImageRepositoryPrefix: t.conf.ImagePrefix,

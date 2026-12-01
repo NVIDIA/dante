@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Destroy NICo Task
 
+The optional management-container path uses the deployment's `destroy-nico-microk8s.mirage_mode` and `management` identity. In the final cluster stage `delete_management_storage: true` authorizes removal of its owned volumes. The default retains detached volumes. See the [management lifecycle guide](../guides/mirage-management.md).
+
 ## Overview
 
 `destroy-nico` tears down a NICo lab created by [deploy-nico](deploy-nico.md)

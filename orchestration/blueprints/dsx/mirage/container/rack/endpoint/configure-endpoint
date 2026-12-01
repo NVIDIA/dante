@@ -1,0 +1,97 @@
+#!/usr/bin/python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Configure systemd TCP sockets from an instance's resolved IPv4 route plan on stdin."""
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def address(value):
+    ip = ipaddress.IPv4Address(value["address"])
+    port = value["port"]
+    if ip.is_unspecified or ip.is_multicast or ip.is_loopback or type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("expected a unicast device address and TCP port")
+    return str(ip), port
+
+
+def routes(role, endpoints, local):
+    required = {"redfish"}
+    if role == "nvlink-switch-tray":
+        required.update(("nvue", "ssh", "nmxc"))
+    elif role not in ("host-bmc", "dpu-bmc", "power-shelf"):
+        raise ValueError("unknown rack role")
+    if set(endpoints) != required:
+        raise ValueError("route protocols differ from the image role")
+    result = {}
+    used = set()
+    backends = set()
+    for protocol, item in endpoints.items():
+        listen = address(item["listen"])
+        backend = address(item["backend"])
+        if listen[0] not in local or backend[0] in local or listen in used or backend in backends:
+            raise ValueError("each listener needs an assigned local address and a distinct remote Mirage backend")
+        public = address(item["device"])
+        if public[0] in local or public[0] == backend[0] or public in used:
+            raise ValueError("modeled device must have a distinct public address")
+        used.add(public)
+        used.add(listen)
+        backends.add(backend)
+        result[protocol] = (f"{listen[0]}:{listen[1]}", f"{backend[0]}:{backend[1]}", public)
+    return result
+
+
+def replace(path, content):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        stream.write(content)
+        staged = Path(stream.name)
+    try:
+        staged.chmod(0o644)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def configure(plan):
+    role = Path("/usr/share/mirage/role").read_text().strip()
+    if role != plan["role"]:
+        raise ValueError("instance plan and image role differ")
+    network = json.loads(subprocess.check_output(["ip", "-4", "-j", "addr", "show"]))
+    local = {addr["local"] for interface in network if interface["ifname"] != "lo" for addr in interface.get("addr_info", [])}
+    endpoints = routes(role, plan["endpoints"], local)
+    addresses = sorted({public[0] for _, _, public in endpoints.values()})
+    config_path = Path("/etc/systemd/network/05-mirage-loopback.network")
+    content = "[Match]\nName=lo\n[Network]\n" + "".join(f"Address={ip}/32\n" for ip in addresses)
+    if not config_path.exists() or config_path.read_text() != content:
+        replace(config_path, content)
+    subprocess.run(["networkctl", "reload"], check=True)
+    subprocess.run(["networkctl", "reconfigure", "lo"], check=True)
+    for ip in addresses:
+        subprocess.run(["ip", "-4", "addr", "replace", ip + "/32", "dev", "lo"], check=True)
+    for protocol, (listen, backend, public) in endpoints.items():
+        unit = f"mirage-endpoint@{protocol}"
+        socket = Path("/etc/systemd/system") / (unit + ".socket")
+        env = Path("/etc/mirage/endpoints") / (protocol + ".env")
+        config = {socket: f"[Socket]\nFreeBind=yes\nListenStream={listen}\nListenStream={public[0]}:{public[1]}\n[Install]\nWantedBy=sockets.target\n",
+                  env: f"MIRAGE_BACKEND={backend}\n"}
+        if any(not p.exists() or p.read_text() != value for p, value in config.items()):
+            if socket.exists():
+                subprocess.run(["systemctl", "stop", unit + ".socket", unit + ".service"], check=True)
+            for path, value in config.items():
+                replace(path, value)
+        # A previous attempt may have stopped after replacing the files and
+        # before PID 1 reloaded the unit. Reconcile even on an unchanged retry.
+        subprocess.run(["systemctl", "daemon-reload"], check=True)
+        subprocess.run(["systemctl", "enable", "--now", unit + ".socket"], check=True)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    with open("/run/mirage-endpoints.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        configure(json.load(sys.stdin))

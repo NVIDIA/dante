@@ -55,3 +55,8 @@ NICo, RMS, StratumSIM, DPF, vmctl, LaunchLayer, VMaaS and Exchange remain ordina
 DSX task/library code. The engine gains no component categories or backends.
 See the preserved guides in `guides/`, task references in `tasks/`, and
 component profiles and inputs in `../examples/`.
+
+## Developer workshop
+
+The [embedded Developer Workshop](guides/developer-workshop.md) is available at
+`/dsx-workshop/` beside the NICo UI.

@@ -1,0 +1,170 @@
+{
+  "reviewed_commit": "4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5",
+  "rest_contract_commit": "29832de0e23bd7d153d38666498b081dcdaa2359",
+  "remote_main_verified": true,
+  "review_date": "2026-10-22",
+  "live_validation": false,
+  "sources": [
+    {
+      "id": "S1",
+      "title": "VM and DPF task behavior",
+      "path": "docs/pages/docs/Tasks/deploy-nico.md",
+      "line": 515,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/docs/pages/docs/Tasks/deploy-nico.md#L515"
+    },
+    {
+      "id": "S2",
+      "title": "External control plane / 13-VM adaptation",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py",
+      "line": 379,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py#L379"
+    },
+    {
+      "id": "S3",
+      "title": "VM client, artifacts, trust and runtime provenance",
+      "path": "docs/pages/docs/Clients/nico-vm.md",
+      "line": 38,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/docs/pages/docs/Clients/nico-vm.md#L38"
+    },
+    {
+      "id": "S4",
+      "title": "DSX routed service integration",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/adapter/routed-services.py",
+      "line": 83,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/adapter/routed-services.py#L83"
+    },
+    {
+      "id": "S5",
+      "title": "MetalLB BGP peer and advertisements",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-service-bgp.py",
+      "line": 13,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-service-bgp.py#L13"
+    },
+    {
+      "id": "S6",
+      "title": "Admin VNI / route-target discovery",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-admin-gateway.py",
+      "line": 19,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-admin-gateway.py#L19"
+    },
+    {
+      "id": "S7",
+      "title": "EVPN Type-5 / service gateway",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/fabric/evpn-gateway.py",
+      "line": 37,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/fabric/evpn-gateway.py#L37"
+    },
+    {
+      "id": "S8",
+      "title": "Routed PXE / API attachment behavior",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-routed-pxe.py",
+      "line": 12,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/configure-routed-pxe.py#L12"
+    },
+    {
+      "id": "S9",
+      "title": "DPF enrollment and readiness observation",
+      "path": "src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/dpf.go",
+      "line": 25,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/dpf.go#L25"
+    },
+    {
+      "id": "S10",
+      "title": "Non-DPF network exports",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/nico-local/export-networks.sh",
+      "line": 34,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/nico-local/export-networks.sh#L34"
+    },
+    {
+      "id": "S11",
+      "title": "Non-DPF service router",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/nico-local/k8s/router.yaml",
+      "line": 10,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/nico-local/k8s/router.yaml#L10"
+    },
+    {
+      "id": "S12",
+      "title": "Existing-VM example workflow",
+      "path": "docs/examples/dsx/dante-nico-vms.yaml",
+      "line": 45,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/docs/examples/dsx/dante-nico-vms.yaml#L45"
+    },
+    {
+      "id": "S13",
+      "title": "Standalone DPF task scope",
+      "path": "docs/pages/docs/Tasks/deploy-dpf.md",
+      "line": 3,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/docs/pages/docs/Tasks/deploy-dpf.md#L3"
+    },
+    {
+      "id": "S14",
+      "title": "Deployment-time host memory override",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/adapter/deployment_stack.py",
+      "line": 41,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/adapter/deployment_stack.py#L41"
+    },
+    {
+      "id": "S15",
+      "title": "MetalLB convergence verifier",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-service-bgp.py",
+      "line": 15,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-service-bgp.py#L15"
+    },
+    {
+      "id": "S16",
+      "title": "Admin routing verifier and probe limits",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-admin-routes.py",
+      "line": 56,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-admin-routes.py#L56"
+    },
+    {
+      "id": "S17",
+      "title": "REST Expected Machine reconciliation",
+      "path": "src/dante/pkg/dsx/nico/machine_flow.go",
+      "line": 179,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico/machine_flow.go#L179"
+    },
+    {
+      "id": "S18",
+      "title": "BMC credential preservation and verification",
+      "path": "src/dante/pkg/dsx/nico/bmc_credentials.go",
+      "line": 58,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico/bmc_credentials.go#L58"
+    },
+    {
+      "id": "S19",
+      "title": "Persistent and dynamic Site Explorer configuration",
+      "path": "src/dante/pkg/dsx/nico/admin.go",
+      "line": 309,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico/admin.go#L309"
+    },
+    {
+      "id": "S20",
+      "title": "Modeled DPF Core configuration",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/adapter/core_values.py",
+      "line": 55,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/assets/adapter/core_values.py#L55"
+    },
+    {
+      "id": "S21",
+      "title": "Deterministic host/BMC/DPU identities",
+      "path": "src/dante/pkg/dsx/nico_vm/machine_flow.go",
+      "line": 28,
+      "url": "https://github.com/NVIDIA/dante/blob/4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5/src/dante/pkg/dsx/nico_vm/machine_flow.go#L28"
+    },
+    {
+      "id": "A1",
+      "title": "Integrated DSX REST OpenAPI contract",
+      "path": "rest-api/openapi/spec.yaml",
+      "line": 4450,
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/29832de0e23bd7d153d38666498b081dcdaa2359/rest-api/openapi/spec.yaml#L4450"
+    },
+    {
+      "id": "A2",
+      "title": "Core RPC messages and agent APIs",
+      "path": "crates/rpc/proto/forge.proto",
+      "line": 7075,
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/29832de0e23bd7d153d38666498b081dcdaa2359/crates/rpc/proto/forge.proto#L7075"
+    }
+  ]
+}

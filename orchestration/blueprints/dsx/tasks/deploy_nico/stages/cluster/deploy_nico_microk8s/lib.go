@@ -4,6 +4,7 @@
 package deploy_nico_microk8s
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/mirage/management"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -44,7 +45,22 @@ func (t stage) run(prior *stages.Results) error {
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
+	managed := t.conf.MirageMode != nil && *t.conf.MirageMode
+	var node *management.Config
+	if managed {
+		node = &t.conf.Management
+		if err := t.conf.Management.Validate(t.workflowConf.K8s.KubeConfigPath); err != nil {
+			return err
+		}
+		if _, err := management.Run(sshClient, t.conf.Management, "prepare"); err != nil {
+			return err
+		}
+		sudoPassword = "" // Node commands execute as container-local root.
+	} else if err := management.GuardLegacy(sshClient); err != nil {
+		return err
+	}
 	result, err := nico_lab.NewClient(sshClient).DeployMicrok8s(nico_lab.Microk8sRequest{
+		ManagementNode:      node,
 		SudoPassword:        sudoPassword,
 		InstallIfMissing:    t.conf.InstallIfMissing != nil && *t.conf.InstallIfMissing,
 		Channel:             t.conf.Channel,
@@ -66,6 +82,14 @@ func (t stage) run(prior *stages.Results) error {
 		Channel: result.Channel, ContainerRuntime: result.ContainerRuntime,
 		KubeconfigPath: result.KubeconfigPath, Status: result.Status,
 		CalicoAutodetectionMethod: result.CalicoAutodetectionMethod, CalicoNodeIP: result.CalicoNodeIP,
+	}
+	if managed {
+		selected, err := management.Run(sshClient, t.conf.Management, "publish")
+		if err != nil {
+			return err
+		}
+		prior.DeployNicoMicrok8s.Management = selected
+		prior.DeployNicoMicrok8s.KubeconfigPath = selected.RemoteConfig
 	}
 	return nil
 }

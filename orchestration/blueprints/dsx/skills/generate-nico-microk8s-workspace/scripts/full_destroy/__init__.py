@@ -56,13 +56,19 @@ def generate_if_selected(args):
     warm = args.warm_destroy
     filename = WARM_FILE if warm else FILE
     workflow = "destroy-dsx-warm" if warm else "destroy-dsx-full"
+    from mirage_profile import MIRAGE_WORKFLOWS, configure_mirage, mirage_only, write_private_workflow
+    template = filename
+    guestless = getattr(args, "mirage_mode", None)
+    if guestless:
+        workflow = MIRAGE_WORKFLOWS[guestless]
+        filename = workflow + ".yaml"
     output = args.output.expanduser().resolve()
     # Refuse a mixed workspace so its only runnable workflow is full teardown.
     if output.exists() and any(p.name != filename for p in output.glob("*.yaml")):
         raise ValueError("full teardown requires a separate workspace without other workflow YAML files")
     if not args.force and any((output / name).exists() for name in (filename, "README.md")):
         raise FileExistsError("refusing to replace a full teardown workspace without --force")
-    text = (workflow_directory(args.dante_repo) / filename).read_text()
+    text = (workflow_directory(args.dante_repo) / template).read_text()
     text = render_workflow(text, args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port,
                            args.workspace_name, args.target_host, args.remote_user,
                            args.repository, args.revision, args.git_sha or "", resolve_ssh_key_path(args.ssh_key_path))
@@ -85,6 +91,11 @@ def generate_if_selected(args):
                  if warm else "Full teardown removes the selected owned host/runtime/build resources and VM disks after VM teardown succeeds. ")
     sequence = ("NICo applications, StratumSIM, RMS, then NICo infrastructure. " if warm else
                 "NICo applications, StratumSIM, RMS, optional DPF build-cache cleanup, then NICo infrastructure. ")
+    if getattr(args, "mirage_profile", None):
+        sequence = "`destroy-mirage`, " + sequence
+    if guestless:
+        retention = ("Warm teardown retains the registry, sources and build caches. " if warm else
+                     "Full teardown removes the deployment-owned infrastructure and build caches. ")
     readme = ("# DSX " + ("warm" if warm else "full") + " teardown\n\n"
               "Generated from the canonical " + ("warm" if warm else "full") + " teardown template. No deployment workflow is included.\n\n"
               "Remote deployment root: `" + args.full_destroy_root + "`.\n\n"
@@ -96,12 +107,33 @@ def generate_if_selected(args):
               "SSH keys stay outside the workspace. Container launches must mount the selected key read-only "
               "and publish 127.0.0.1:" + str(args.visualizer_port) + ":" + str(args.visualizer_port) + ".\n")
     # Resolve and validate all inputs before writing either output.
+    text = configure_mirage(text, template, getattr(args, "mirage_profile", None), guestless=bool(guestless), remote_root=args.full_destroy_root)
+    if guestless:
+        text = mirage_only(text, Path(template).stem, workflow)
+        import yaml
+        stage = yaml.safe_load(text)["tasks"]["destroy-nico"]["destroy-nico-microk8s"]
+        if stage.get("mirage_mode"):
+            storage = ("retains the running management instance and its volumes" if stage.get("skip") else
+                       "removes the management instance and its two data volumes" if stage["delete_management_storage"] else
+                       "removes the management instance and retains its detached data volumes")
+            readme += f"\nThis workflow {storage} for `default/dsx-management` (deployment `{stage['management']['deployment_id']}`).\n"
+            if stage["delete_management_storage"]:
+                readme += ("\nVerify the old management instance, its two owned volumes and exported host kubeconfig "
+                           "are gone before deploying. Record the new instance UUID and Kubernetes kube-system UID after deployment.\n")
+        elif warm:
+            readme += "\nThis host-mode workflow retains the MicroK8s installation.\n"
     output.mkdir(parents=True, exist_ok=True)
     (output / "reports").mkdir(exist_ok=True)
-    (output / filename).write_text(text)
+    if getattr(args, "mirage_profile", None):
+        write_private_workflow(output / filename, text.encode())
+    else:
+        (output / filename).write_text(text)
     (output / "README.md").write_text(readme)
     env = output / ".env"
-    if not env.exists():
+    if guestless:
+        from generate_workspace import write_workspace_env
+        write_workspace_env(output)
+    elif not env.exists():
         env.write_text("SSH_USER=\nSSH_PASSWORD=\nNICO_DEV_CLIENT_SECRET=\nNICO_DEV_ADMIN_PASSWORD=\n")
         env.chmod(0o600)
     return True

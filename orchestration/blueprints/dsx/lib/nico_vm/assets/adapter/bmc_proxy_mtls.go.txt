@@ -1,0 +1,325 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// bmcTLSBridge keeps the stock RShim frontend on the BMC's enrolled identity.
+// Certificate authentication is derived exclusively from verified TLS peers.
+// Basic and session credentials continue through the normal BMC auth router.
+type bmcTLSBridge struct {
+	bootstrap                                      tls.Certificate
+	pkiPath, accountsPath                          string
+	backendBootstrapCert, backendBootstrapNamePath string
+	direct                                         *http.Transport
+	mu                                             sync.Mutex
+	backend                                        *http.Transport
+	backendIdentity                                [32]byte
+}
+
+// A private context key follows internally derived credentials through proxy
+// requests and redirects; callers cannot manufacture it through HTTP headers.
+type bmcDerivedCredentialKey struct{}
+
+type bmcBridgeState struct {
+	CA         *string         `json:"ca"`
+	Client     *string         `json:"client"`
+	Server     *string         `json:"server"`
+	ServerKey  *string         `json:"server_key"`
+	PendingKey *string         `json:"pending_key"`
+	CSR        *string         `json:"csr"`
+	CSRRequest json.RawMessage `json:"csr_request"`
+	ServerName *string         `json:"server_name"`
+	TLSEnabled bool            `json:"tls_enabled"`
+}
+
+func newBMCTLSBridge(bootstrapCert, bootstrapKey, pkiPath, accountsPath, backendBootstrapCert, backendBootstrapNamePath string) (*bmcTLSBridge, error) {
+	cert, err := tls.LoadX509KeyPair(bootstrapCert, bootstrapKey)
+	if err != nil {
+		return nil, fmt.Errorf("load BMC frontend bootstrap identity: %w", err)
+	}
+	direct := http.DefaultTransport.(*http.Transport).Clone()
+	// The proxy's artifact paths are direct, including guest-local HTTP services.
+	direct.Proxy = nil
+	b := &bmcTLSBridge{bootstrap: cert, pkiPath: pkiPath, accountsPath: accountsPath, backendBootstrapCert: backendBootstrapCert, backendBootstrapNamePath: backendBootstrapNamePath, direct: direct}
+	if _, err := b.state(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// Secret snapshots must be regular owner-only files. O_NOFOLLOW closes the
+// final-component symlink race; fstat checks the file actually opened.
+func bmcReadPrivate(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("BMC state must be a regular owner-only file")
+	}
+	if owner, ok := st.Sys().(*syscall.Stat_t); !ok || owner.Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("BMC state ownership mismatch")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 4*1024*1024+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 4*1024*1024 {
+		return nil, errors.New("BMC state exceeds size limit")
+	}
+	return data, nil
+}
+
+func (b *bmcTLSBridge) state() (bmcBridgeState, error) {
+	var state bmcBridgeState
+	data, err := bmcReadPrivate(b.pkiPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return state, nil
+	}
+	if err != nil {
+		return state, errors.New("cannot read private BMC PKI state")
+	}
+	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
+		return state, errors.New("invalid BMC PKI state")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&state); err != nil {
+		return state, errors.New("invalid BMC PKI state")
+	}
+	if err = decoder.Decode(new(any)); err != io.EOF {
+		return state, errors.New("invalid trailing BMC PKI state")
+	}
+	if (state.Server == nil) != (state.ServerKey == nil) || (state.Server != nil && (state.CA == nil || state.ServerName == nil)) {
+		return state, errors.New("incomplete BMC server identity")
+	}
+	if state.TLSEnabled && (state.CA == nil || state.Server == nil || state.Client == nil) {
+		return state, errors.New("incomplete enabled BMC TLS state")
+	}
+	return state, nil
+}
+
+func bmcRoots(value string) (*x509.CertPool, error) {
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(value)) {
+		return nil, errors.New("invalid BMC trust roots")
+	}
+	return roots, nil
+}
+
+func (b *bmcTLSBridge) config(state bmcBridgeState) (*tls.Config, error) {
+	cert := b.bootstrap
+	if state.Server != nil {
+		var err error
+		cert, err = tls.X509KeyPair([]byte(*state.Server), []byte(*state.ServerKey))
+		if err != nil {
+			return nil, errors.New("invalid enrolled BMC server identity")
+		}
+	}
+	config := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}, SessionTicketsDisabled: true}
+	if state.CA != nil {
+		roots, err := bmcRoots(*state.CA)
+		if err != nil {
+			return nil, err
+		}
+		config.ClientCAs = roots
+		config.ClientAuth = tls.VerifyClientCertIfGiven
+	}
+	return config, nil
+}
+
+func (b *bmcTLSBridge) TLSConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12, SessionTicketsDisabled: true, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		state, err := b.state()
+		if err != nil {
+			return nil, err
+		}
+		return b.config(state)
+	}}
+}
+
+func bmcClientAuthorized(state bmcBridgeState, connection *tls.ConnectionState) bool {
+	if !state.TLSEnabled || state.Client == nil || state.CA == nil || connection == nil || len(connection.VerifiedChains) == 0 || len(connection.PeerCertificates) == 0 {
+		return false
+	}
+	installed, _ := pem.Decode([]byte(*state.Client))
+	if installed == nil || installed.Type != "CERTIFICATE" || !bytes.Equal(installed.Bytes, connection.PeerCertificates[0].Raw) {
+		return false
+	}
+	roots, err := bmcRoots(*state.CA)
+	if err != nil {
+		return false
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range connection.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	_, err = connection.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	return err == nil
+}
+
+func (b *bmcTLSBridge) administrator() (string, string, error) {
+	data, err := bmcReadPrivate(b.accountsPath)
+	if err != nil {
+		return "", "", errors.New("cannot read private BMC accounts")
+	}
+	var snapshot struct {
+		Version  int `json:"version"`
+		Accounts []struct {
+			Username        string  `json:"username"`
+			Password        string  `json:"password"`
+			FactoryPassword *string `json:"factory_default_password"`
+			Role            string  `json:"role_id"`
+		} `json:"accounts"`
+	}
+	if json.Unmarshal(data, &snapshot) != nil || snapshot.Version != 1 {
+		return "", "", errors.New("invalid BMC account snapshot")
+	}
+	username, password := "", ""
+	for _, account := range snapshot.Accounts {
+		if account.Username != "root" {
+			continue
+		}
+		if username != "" || account.Role != "Administrator" || account.Password == "" || (account.FactoryPassword != nil && account.Password == *account.FactoryPassword) {
+			return "", "", errors.New("BMC administrator is not uniquely rotated")
+		}
+		username, password = account.Username, account.Password
+	}
+	if username == "" {
+		return "", "", errors.New("BMC administrator unavailable")
+	}
+	return username, password, nil
+}
+
+func (b *bmcTLSBridge) Handler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state, err := b.state()
+		if err != nil {
+			http.Error(w, "BMC authentication state unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if bmcClientAuthorized(state, r.TLS) && r.Header.Get("Authorization") == "" && r.Header.Get("X-Auth-Token") == "" {
+			username, password, err := b.administrator()
+			if err != nil {
+				http.Error(w, "BMC authentication state unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			r = r.Clone(context.WithValue(r.Context(), bmcDerivedCredentialKey{}, true))
+			r.SetBasicAuth(username, password)
+		}
+		// These GET routes are rendered by the stock frontend rather than the BMC.
+		// Authenticate them through the same backend router before serving locally.
+		if r.Method == http.MethodGet && (r.URL.Path == "/redfish/v1/TaskService/Tasks/nico-dpf-install" || r.URL.Path == "/redfish/v1/Chassis/Card1/NetworkAdapters/NvidiaNetworkAdapter/NetworkDeviceFunctions/eth0f0") {
+			probe, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://127.0.0.1:8443/redfish/v1/Systems", nil)
+			if err != nil {
+				http.Error(w, "BMC authentication unavailable", http.StatusBadGateway)
+				return
+			}
+			probe.Header = r.Header.Clone()
+			response, err := (&http.Client{Transport: b.Transport(), Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(probe)
+			if err != nil {
+				http.Error(w, "BMC authentication unavailable", http.StatusBadGateway)
+				return
+			}
+			io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+			response.Body.Close()
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				if challenge := response.Header.Get("WWW-Authenticate"); challenge != "" {
+					w.Header().Set("WWW-Authenticate", challenge)
+				}
+				status := response.StatusCode
+				if status != http.StatusUnauthorized && status != http.StatusForbidden {
+					status = http.StatusBadGateway
+				}
+				http.Error(w, "BMC authentication required", status)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (b *bmcTLSBridge) Transport() http.RoundTripper { return b }
+
+func bmcBackendURL(u *url.URL) bool { return u.Scheme == "https" && u.Host == "127.0.0.1:8443" }
+
+func (b *bmcTLSBridge) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !bmcBackendURL(r.URL) {
+		if derived, _ := r.Context().Value(bmcDerivedCredentialKey{}).(bool); derived && r.Header.Get("Authorization") != "" {
+			return nil, errors.New("derived BMC credentials cannot leave the backend origin")
+		}
+		return b.direct.RoundTrip(r)
+	}
+	state, err := b.state()
+	if err != nil {
+		return nil, err
+	}
+	var rootPEM, serverName, serverPEM string
+	if state.Server != nil {
+		rootPEM, serverName, serverPEM = *state.CA, *state.ServerName, *state.Server
+	} else {
+		cert, err := os.ReadFile(b.backendBootstrapCert)
+		if err != nil {
+			return nil, errors.New("cannot read BMC backend bootstrap certificate")
+		}
+		name, err := os.ReadFile(b.backendBootstrapNamePath)
+		if err != nil {
+			return nil, errors.New("cannot read BMC backend bootstrap name")
+		}
+		rootPEM, serverPEM, serverName = string(cert), string(cert), strings.TrimSpace(string(name))
+	}
+	if serverName == "" {
+		return nil, errors.New("BMC backend server name is empty")
+	}
+	roots, err := bmcRoots(rootPEM)
+	if err != nil {
+		return nil, err
+	}
+	leaf, _ := pem.Decode([]byte(serverPEM))
+	if leaf == nil || leaf.Type != "CERTIFICATE" {
+		return nil, errors.New("invalid BMC backend certificate")
+	}
+	identity := sha256.Sum256([]byte(rootPEM + "\x00" + serverName + "\x00" + serverPEM))
+	b.mu.Lock()
+	if b.backend == nil || b.backendIdentity != identity {
+		if b.backend != nil {
+			b.backend.CloseIdleConnections()
+		}
+		transport := b.direct.Clone()
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: serverName, VerifyConnection: func(connection tls.ConnectionState) error {
+			if len(connection.PeerCertificates) == 0 || !bytes.Equal(connection.PeerCertificates[0].Raw, leaf.Bytes) {
+				return errors.New("BMC backend certificate differs from enrolled identity")
+			}
+			return nil
+		}}
+		b.backend, b.backendIdentity = transport, identity
+	}
+	transport := b.backend
+	b.mu.Unlock()
+	return transport.RoundTrip(r)
+}
