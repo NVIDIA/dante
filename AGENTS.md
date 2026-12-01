@@ -41,6 +41,10 @@ the selected checkout and local work. A combined request authorizes both phases
 in the stated order; a standalone operation does not imply another phase.
 Do not start a second runner when the selected workflow is already running.
 
+For DSX Mirage Deploy, Warm Destroy and Full Destroy, use the Mirage routes
+in the same skill. They select the guestless StratumSIM and Incus fleet.
+Include the live Infra UI and workshop in deployment qualification.
+
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is

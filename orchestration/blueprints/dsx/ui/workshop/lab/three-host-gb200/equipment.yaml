@@ -1,0 +1,533 @@
+# DANTE input: tasks.deploy-stratum-sim.dataset_file
+# Use deploy-stratum-sim, whose equipment API loader supports NVOS.
+# The older integrate-nico-stratum-sim dataset enrollment path does not support
+# this 3-host/DPU topology. No NICo records or native Forge agents are enabled.
+# 0.0.0.0 is a listener bind, not a NICo/RMS destination. Use DANTE's observed
+# service endpoints. The 198.18.* addresses below are authored identity data;
+# host_network: disabled deliberately does not add routes or advertise leases.
+# No credentials, live site UUIDs, tenant resources or executable OS are embedded.
+# Port0/Port1 metadata names physical connectors; it does not start a data plane.
+
+name: DSX Simulation Lab — three-host GB200 training rack
+version: 1.0.0
+description: One rack, three GB200/BlueField pairs, one NVLink switch tray and one power shelf. Equipment
+  endpoints only; NICo declarations and host enrollment are separate.
+metadata:
+  datacenter_id: dsx-lab-three-host-gb200
+  datacenter_name: DSX Simulation Lab
+  location: Training lab
+  version: 1.0.0
+  last_updated: '2026-10-20'
+  description: Synthetic training inventory; one compute tray is presented as one course host. Does not
+    assert production NVL72 cardinality, capacity or application readiness.
+management_networks:
+- label: lab-oob
+  family: ipv4
+  cidr: 198.18.10.0/24
+  gateway: 198.18.10.1
+  mtu: 1500
+  host_network:
+    mode: disabled
+  dhcp_service:
+    type: internal
+- label: lab-admin
+  family: ipv4
+  cidr: 198.18.20.0/24
+  gateway: 198.18.20.1
+  mtu: 1500
+  host_network:
+    mode: disabled
+  dhcp_service:
+    type: internal
+equipment:
+- label: lab-pdu
+  name: Lab AC distribution
+  type: power-distribution-unit
+  category: Power
+  children:
+  - rack-01
+  - power-shelf-01
+  protocols: []
+  enabled: true
+- label: rack-01
+  name: Rack 1 — three-host training rack
+  type: gb200-nvl72-rack
+  category: Nvidia
+  parent: lab-pdu
+  children: []
+  protocols: []
+  enabled: true
+  metadata:
+    rack_serial: LAB-RACK-01
+    rack_profile_id: DSX_LAB_GB200_3H_1SW_1PS
+    training_projection: 3 hosts, 1 DPU per host; not a complete NVL72 rack
+- label: power-shelf-01
+  name: GB200 power shelf — Lite-On system profile
+  type: gb200-power-shelf-33kw
+  category: Nvidia
+  parent: lab-pdu
+  container: rack-01
+  children:
+  - busbar-01
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21301
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:30:01
+    assignment:
+      type: static
+      address: 198.18.10.31
+      prefix: 24
+      gateway: 198.18.10.1
+  enabled: true
+  metadata:
+    rack_role: power_shelf
+    rms_vendor: LiteOn
+    identity_policy: Read native BMC chassis serial before declaring Expected Power Shelf
+- label: busbar-01
+  name: GB200 DC busbar
+  type: gb200-rack-busbar-1400a
+  category: Nvidia
+  container: rack-01
+  feeds:
+  - parent: power-shelf-01
+    role: Primary
+    fraction: 1.0
+    label: DC bus
+  children:
+  - host-01
+  - host-02
+  - host-03
+  - nvlink-switch-01
+  protocols: []
+  enabled: true
+- label: host-01
+  name: Host 1 — GB200 compute
+  type: gb200-compute-tray
+  category: Nvidia
+  parent: busbar-01
+  container: rack-01
+  children: []
+  enabled: true
+  dmi:
+    board_name: GB200 compute tray
+    product_name: DSX Simulation Lab GB200 host
+    system_vendor: NVIDIA
+    product_serial: LAB-HOST-01
+    chassis_serial: LAB-HOST-01
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-01
+  - kind: chassis
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-01
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: dpu-01
+  boot_options:
+  - system: HGX_Baseboard_0
+    interface:
+      equipment: dpu-01
+      id: hostpf0
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:10:01
+    assignment:
+      type: static
+      address: 198.18.10.11
+      prefix: 24
+      gateway: 198.18.10.1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21001
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    rack_role: compute
+    paired_dpu: dpu-01
+    intended_host_os: ARM64 Linux Host OS
+    os_execution: Not started by this equipment document
+- label: dpu-01
+  name: Host 1 — BlueField DPU
+  type: bluefield-dpu
+  category: Nvidia
+  container: host-01
+  enabled: true
+  dmi:
+    board_name: BlueField-3 DPU
+    product_name: BlueField-3 DPU
+    system_vendor: NVIDIA
+    product_serial: LAB-DPU-01
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: LAB-DPU-01
+  boot_options:
+  - system: Bluefield
+    interface:
+      equipment: dpu-01
+      id: oob
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:11:01
+    assignment:
+      type: static
+      address: 198.18.10.21
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: oob
+    kind: boot
+    network: lab-oob
+    mac: 02:00:00:00:13:01
+    assignment:
+      type: static
+      address: 198.18.10.41
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: hostpf0
+    kind: boot
+    network: lab-admin
+    mac: 02:00:00:00:12:01
+    assignment:
+      type: none
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21101
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    paired_host: host-01
+    bmc_and_os_share_physical_oob_connector: true
+    oob_endpoints: BMC and DPU OS use distinct MAC/IP addresses
+    data_connectors:
+    - Port0
+    - Port1
+    data_connectors_note: Connector labels only; PF attachment and VPC selection are separate from physical
+      port choice
+    enrollment: Forge service and returned host_interface_id must be bound before enabling Scout/DPU agents
+- label: host-02
+  name: Host 2 — GB200 compute
+  type: gb200-compute-tray
+  category: Nvidia
+  parent: busbar-01
+  container: rack-01
+  children: []
+  enabled: true
+  dmi:
+    board_name: GB200 compute tray
+    product_name: DSX Simulation Lab GB200 host
+    system_vendor: NVIDIA
+    product_serial: LAB-HOST-02
+    chassis_serial: LAB-HOST-02
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-02
+  - kind: chassis
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-02
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: dpu-02
+  boot_options:
+  - system: HGX_Baseboard_0
+    interface:
+      equipment: dpu-02
+      id: hostpf0
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:10:02
+    assignment:
+      type: static
+      address: 198.18.10.12
+      prefix: 24
+      gateway: 198.18.10.1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21002
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    rack_role: compute
+    paired_dpu: dpu-02
+    intended_host_os: ARM64 Linux Host OS
+    os_execution: Not started by this equipment document
+- label: dpu-02
+  name: Host 2 — BlueField DPU
+  type: bluefield-dpu
+  category: Nvidia
+  container: host-02
+  enabled: true
+  dmi:
+    board_name: BlueField-3 DPU
+    product_name: BlueField-3 DPU
+    system_vendor: NVIDIA
+    product_serial: LAB-DPU-02
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: LAB-DPU-02
+  boot_options:
+  - system: Bluefield
+    interface:
+      equipment: dpu-02
+      id: oob
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:11:02
+    assignment:
+      type: static
+      address: 198.18.10.22
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: oob
+    kind: boot
+    network: lab-oob
+    mac: 02:00:00:00:13:02
+    assignment:
+      type: static
+      address: 198.18.10.42
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: hostpf0
+    kind: boot
+    network: lab-admin
+    mac: 02:00:00:00:12:02
+    assignment:
+      type: none
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21102
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    paired_host: host-02
+    bmc_and_os_share_physical_oob_connector: true
+    oob_endpoints: BMC and DPU OS use distinct MAC/IP addresses
+    data_connectors:
+    - Port0
+    - Port1
+    data_connectors_note: Connector labels only; PF attachment and VPC selection are separate from physical
+      port choice
+    enrollment: Forge service and returned host_interface_id must be bound before enabling Scout/DPU agents
+- label: host-03
+  name: Host 3 — GB200 compute
+  type: gb200-compute-tray
+  category: Nvidia
+  parent: busbar-01
+  container: rack-01
+  children: []
+  enabled: true
+  dmi:
+    board_name: GB200 compute tray
+    product_name: DSX Simulation Lab GB200 host
+    system_vendor: NVIDIA
+    product_serial: LAB-HOST-03
+    chassis_serial: LAB-HOST-03
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-03
+  - kind: chassis
+    resource_id: HGX_Baseboard_0
+    serial_number: LAB-HOST-03
+  attachments:
+  - kind: pcie_card
+    slot: '1'
+    equipment: dpu-03
+  boot_options:
+  - system: HGX_Baseboard_0
+    interface:
+      equipment: dpu-03
+      id: hostpf0
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:10:03
+    assignment:
+      type: static
+      address: 198.18.10.13
+      prefix: 24
+      gateway: 198.18.10.1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21003
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    rack_role: compute
+    paired_dpu: dpu-03
+    intended_host_os: ARM64 Linux Host OS
+    os_execution: Not started by this equipment document
+- label: dpu-03
+  name: Host 3 — BlueField DPU
+  type: bluefield-dpu
+  category: Nvidia
+  container: host-03
+  enabled: true
+  dmi:
+    board_name: BlueField-3 DPU
+    product_name: BlueField-3 DPU
+    system_vendor: NVIDIA
+    product_serial: LAB-DPU-03
+  hardware:
+    architecture: aarch64
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: LAB-DPU-03
+  boot_options:
+  - system: Bluefield
+    interface:
+      equipment: dpu-03
+      id: oob
+    method: uefi_http_v4
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:11:03
+    assignment:
+      type: static
+      address: 198.18.10.23
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: oob
+    kind: boot
+    network: lab-oob
+    mac: 02:00:00:00:13:03
+    assignment:
+      type: static
+      address: 198.18.10.43
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: hostpf0
+    kind: boot
+    network: lab-admin
+    mac: 02:00:00:00:12:03
+    assignment:
+      type: none
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21103
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  metadata:
+    paired_host: host-03
+    bmc_and_os_share_physical_oob_connector: true
+    oob_endpoints: BMC and DPU OS use distinct MAC/IP addresses
+    data_connectors:
+    - Port0
+    - Port1
+    data_connectors_note: Connector labels only; PF attachment and VPC selection are separate from physical
+      port choice
+    enrollment: Forge service and returned host_interface_id must be bound before enabling Scout/DPU agents
+- label: nvlink-switch-01
+  name: NVLink switch tray — BMC and NVOS
+  type: gb200-nvl-switch-tray
+  category: Nvidia
+  parent: busbar-01
+  container: rack-01
+  children: []
+  enabled: true
+  management_interfaces:
+  - id: bmc
+    kind: bmc
+    network: lab-oob
+    mac: 02:00:00:00:20:01
+    assignment:
+      type: static
+      address: 198.18.10.51
+      prefix: 24
+      gateway: 198.18.10.1
+  - id: nvos
+    kind: nvos
+    network: lab-oob
+    mac: 02:00:00:00:20:02
+    assignment:
+      type: static
+      address: 198.18.10.52
+      prefix: 24
+      gateway: 198.18.10.1
+  protocols:
+  - type: Redfish
+    address: 0.0.0.0
+    port: 21201
+    scheme: https
+    management_interface: bmc
+    endpoint_mode: direct
+  - type: NVOS
+    address: 0.0.0.0
+    nvue_port: 22001
+    ssh_port: 22101
+    nmxc_port: 22201
+    hostname: nvlink-switch-01
+    serial_number: LAB-SWITCH-01
+    management_mac: 02:00:00:00:20:02
+    management_interface: nvos
+    endpoint_mode: direct
+    profile_selection:
+      nvos_version: '25.02'
+      hardware_platform: gb200-nvl-switch-tray
+    tls:
+      generated_self_signed: true
+    nmxc:
+      enabled: true
+      accepted_minor_versions:
+      - 20
+      - 5
+    gnmi:
+      enabled: false
+    remote_transfer:
+      enabled: false
+  metadata:
+    rack_role: switch
+    rms_vendor: NVIDIA
+    identity_policy: Read native switch BMC serial independently from the authored NVOS system serial
+    fabric_scope: NVLink management; not an Ethernet Top of Rack switch or a complete NVL72 fabric

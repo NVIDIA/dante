@@ -1,0 +1,2237 @@
+{
+  "provenance": {
+    "commit": "d7f1b5b675cbad7c7630389ea555d3e214b1ee1e",
+    "sha256": "37f9f31905670e312f1fb5d6bf806bad19a9ba3c561bba7ae5ec3624d9742211",
+    "version": "2.0.0",
+    "source": "https://github.com/dsx-ai-factory/infra-controller/blob/d7f1b5b675cbad7c7630389ea555d3e214b1ee1e/rest-api/openapi/spec.yaml"
+  },
+  "guidedSequence": [
+    {
+      "operation": "get-all-site",
+      "note": "Read existing state only. This is not a routing-device configuration API."
+    },
+    {
+      "operation": "get-dpu-machines",
+      "note": "Read existing state only. This is not a routing-device configuration API."
+    }
+  ],
+  "operations": {
+    "get-all-site": {
+      "resource": "site",
+      "method": "GET",
+      "path": "/v2/org/{org}/nico/site",
+      "summary": "Retrieve all Sites",
+      "description": "Retrieve all Sites for org.\n\nUser must have authorization role with `PROVIDER_ADMIN` or `TENANT_ADMIN` suffix. `infrastructureProviderId` or `tenantId` query parameter may be required for older API versions.",
+      "parameters": [
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "description": "Name of the Org",
+          "value": "REPLACE_WITH_ORG"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "infrastructureProviderId",
+          "deprecated": true,
+          "description": "Filter Sites by Infrastructure Provider ID. Deprecated: Infrastructure Provider is now inferred from the org's membership.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "tenantId",
+          "deprecated": true,
+          "description": "Filter Sites by Tenant ID. Deprecated: Tenant is now inferred from the org's membership.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "status",
+          "description": "Filter Sites by Status. Can be specified multiple times to filter on more than one status",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "isNativeNetworkingEnabled",
+          "description": "Filter Sites by native networking enabled flag. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "isNetworkSecurityGroupEnabled",
+          "description": "Filter Sites by network security group enabled flag. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "isNVLinkPartitionEnabled",
+          "description": "Filter Sites by NVLink partitioning enabled flag. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "isFlowEnabled",
+          "description": "Filter Sites by NICo Flow enabled flag. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "includeMachineStats",
+          "description": "Include a breakdown of Machine counts by lifecycle status and health. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "boolean"
+          },
+          "in": "query",
+          "name": "includeGpuStats",
+          "description": "Include a per-Site breakdown of GPU counts grouped by GPU type. Requires Provider Admin role.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "query",
+          "description": "Search for matches across all Sites. Input will be matched against name, description, location, contact, and status fields",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "InfrastructureProvider"
+            ]
+          },
+          "in": "query",
+          "name": "includeRelation",
+          "description": "Related entity to expand",
+          "value": ""
+        },
+        {
+          "schema": {
+            "$ref": "#/components/schemas/PageNumber",
+            "example": 1,
+            "default": 1
+          },
+          "in": "query",
+          "name": "pageNumber",
+          "description": "Page number for pagination query",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 20
+          },
+          "in": "query",
+          "name": "pageSize",
+          "description": "Page size for pagination query",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "NAME_ASC",
+              "NAME_DESC",
+              "STATUS_ASC",
+              "STATUS_DESC",
+              "CREATED_ASC",
+              "CREATED_DESC",
+              "UPDATED_ASC",
+              "UPDATED_DESC",
+              "DESCRIPTION_ASC",
+              "DESCRIPTION_DESC",
+              "LOCATION_ASC",
+              "LOCATION_DESC",
+              "CONTACT_ASC",
+              "CONTACT_DESC"
+            ]
+          },
+          "in": "query",
+          "name": "orderBy",
+          "description": "Ordering for pagination query",
+          "value": ""
+        }
+      ],
+      "schema": null,
+      "responses": [
+        "200",
+        "403"
+      ],
+      "responseDetails": {
+        "200": {
+          "description": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Site"
+                }
+              }
+            }
+          },
+          "headers": {
+            "X-Pagination": {
+              "schema": {
+                "type": "string",
+                "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\": \"CREATED_DESC\"}"
+              },
+              "description": "Pagination result in JSON format"
+            }
+          }
+        },
+        "403": {
+          "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "User is not allowed to perform this action",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "JWTBearerToken": []
+        }
+      ],
+      "requestBodyRequired": false,
+      "bodies": {
+        "FNN": null,
+        "ETHERNET_VIRTUALIZER": null,
+        "FLAT": null
+      }
+    },
+    "get-dpu-machines": {
+      "resource": "machine",
+      "method": "GET",
+      "path": "/v2/org/{org}/nico/machine/{machineId}/dpu",
+      "summary": "Retrieve DPU Machines attached to a host Machine",
+      "description": "Retrieve DPU Machines attached to the host Machine, including network configuration fields exposed by the REST API. The API omits private and sensitive Core configuration fields.\n\nThe response is built by scheduling a synchronous Temporal `GetDpuMachines` workflow against the Machine's Site for the DPU Machine IDs referenced by the host Machine's interfaces.\n\n**Authorization:**\n\nAccess is restricted to users associated with the Machine's Site. Either of the following grants access:\n\n* The caller's org has an Infrastructure Provider entity that owns the Machine's Site, and the user has authorization role with `PROVIDER_ADMIN` suffix on that org.\n* The caller's org has a Tenant entity with `TargetedInstanceCreation` enabled and an active Tenant Account on the Machine's Site's Infrastructure Provider, and the user has authorization role with `TENANT_ADMIN` suffix on that org.\n",
+      "parameters": [
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "description": "Name of the Org",
+          "value": "REPLACE_WITH_ORG"
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "machineId",
+          "in": "path",
+          "required": true,
+          "description": "ID of the host Machine",
+          "value": "REPLACE_WITH_HOST_ID"
+        }
+      ],
+      "schema": null,
+      "responses": [
+        "200",
+        "400",
+        "403",
+        "404",
+        "500"
+      ],
+      "responseDetails": {
+        "200": {
+          "description": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DpuMachine"
+                }
+              },
+              "examples": {
+                "Example 1": {
+                  "value": [
+                    {
+                      "id": "fm100dsg4ekcb4sdi6hkqn0iojhj18okrr8vct64luh8957lfe8e69vme20",
+                      "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                      "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                      "hostMachineId": "fm200hkq8xncf7tgm9plurt4smono52pqvv2gxt97pyk2398qjk2a73qjf64",
+                      "dpuAgentVersion": "1.0.0",
+                      "bmcInfo": {},
+                      "dmiData": {},
+                      "interfaces": [],
+                      "softwareComponents": [],
+                      "health": {},
+                      "state": "Ready",
+                      "labels": {
+                        "env": "prod"
+                      },
+                      "dpuNetworkConfig": {
+                        "asn": 65001,
+                        "vniDevice": "pf0hpf",
+                        "managedHostConfigVersion": "v1.2.3",
+                        "useAdminNetwork": true,
+                        "instanceNetworkConfigVersion": "v2.0.1",
+                        "remoteId": "host-machine-123",
+                        "vpcIsolationBehavior": "VPC_ISOLATION_MUTUAL",
+                        "statefulAclsEnabled": true,
+                        "enableDhcp": false,
+                        "isPrimaryDpu": true,
+                        "datacenterAsn": 65000,
+                        "dhcpServers": [
+                          "192.168.1.1"
+                        ],
+                        "routeServers": [
+                          "192.168.2.1"
+                        ],
+                        "managedHostConfig": {
+                          "loopbackIp": "10.0.0.1"
+                        },
+                        "tenantInterfaces": [
+                          {
+                            "functionType": "VIRTUAL_FUNCTION",
+                            "vlanId": 100,
+                            "vni": 5000,
+                            "gateway": "192.168.10.1",
+                            "ip": "192.168.10.10",
+                            "interfacePrefix": "eth0",
+                            "prefix": "192.168.10.0/24",
+                            "fqdn": "tenant-vm.example.com",
+                            "vpcVni": 6000,
+                            "isL2Segment": false
+                          }
+                        ]
+                      },
+                      "lastRebooted": null,
+                      "placementInRack": {
+                        "slotNumber": 1,
+                        "trayIndex": 0
+                      },
+                      "lldpNeighbors": [
+                        {
+                          "macAddress": "02:00:00:00:02:a0",
+                          "localPort": "p0",
+                          "name": "leaf-switch-01",
+                          "description": "Cumulus Linux",
+                          "ipAddresses": [
+                            "10.0.3.1"
+                          ],
+                          "chassisIdType": "mac",
+                          "chassisIdValue": "02:00:00:00:02:d4",
+                          "remotePortType": "ifname",
+                          "remotePortValue": "swp10"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "User is not allowed to perform this action",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "500": {
+          "description": "Response when the API handler encounters an unexpected error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "Example 1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error handling API request",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "JWTBearerToken": []
+        }
+      ],
+      "requestBodyRequired": false,
+      "bodies": {
+        "FNN": null,
+        "ETHERNET_VIRTUALIZER": null,
+        "FLAT": null
+      }
+    }
+  },
+  "schemas": {
+    "PageNumber": {
+      "title": "PageNumber",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 21474836,
+      "description": "One-indexed page number."
+    },
+    "Site": {
+      "title": "Site",
+      "type": "object",
+      "description": "Site is a datacenter that is running NVIDIA Infra Controller (NICo) services",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "San Jose Central 4",
+          "description": "Datacenter serving the San Jose central region",
+          "org": "qygdmg8oqik8",
+          "infrastructureProviderId": "5f2cc306-76e9-4fca-9186-950c9ef9a74e",
+          "siteControllerVersion": "0.1",
+          "siteAgentVersion": "0.1",
+          "registrationToken": "J7KO-89RR-Y7WQ-AD90",
+          "registrationTokenExpiration": "2019-08-25T12:00:00Z",
+          "serialConsoleHostname": "sjc.nico.acme.com",
+          "isSerialConsoleEnabled": true,
+          "serialConsoleIdleTimeout": 60,
+          "serialConsoleMaxSessionLength": 3600,
+          "isSerialConsoleSSHKeysEnabled": true,
+          "machineStats": {
+            "total": 15,
+            "totalByStatus": {
+              "Initializing": 0,
+              "Ready": 7,
+              "Reset": 0,
+              "Maintenance": 0,
+              "InUse": 3,
+              "Error": 5,
+              "Decommissioning": 0,
+              "Decommissioned": 0,
+              "Unknown": 0
+            },
+            "totalByHealth": {
+              "healthy": 12,
+              "unhealthy": 3
+            },
+            "totalByStatusAndHealth": {
+              "Initializing": {
+                "healthy": 0,
+                "unhealthy": 0
+              },
+              "Ready": {
+                "healthy": 5,
+                "unhealthy": 0
+              },
+              "Reset": {
+                "healthy": 0,
+                "unhealthy": 0
+              },
+              "Maintenance": {
+                "healthy": 5,
+                "unhealthy": 0
+              },
+              "InUse": {
+                "healthy": 3,
+                "unhealthy": 0
+              },
+              "Error": {
+                "healthy": 2,
+                "unhealthy": 3
+              },
+              "Decommissioning": {
+                "healthy": 0,
+                "unhealthy": 0
+              },
+              "Decommissioned": {
+                "healthy": 0,
+                "unhealthy": 0
+              },
+              "Unknown": {
+                "healthy": 0,
+                "unhealthy": 0
+              }
+            },
+            "totalByAllocation": {
+              "allocatedInUse": 3,
+              "allocatedNotInUse": 3,
+              "unallocated": 5
+            }
+          },
+          "gpuStats": [
+            {
+              "name": "NVIDIA GB200",
+              "gpus": 64,
+              "machines": 16
+            }
+          ],
+          "capabilities": {
+            "nativeNetworking": true,
+            "networkSecurityGroup": true,
+            "nvLinkPartition": false,
+            "flow": true,
+            "imageBasedOperatingSystem": false,
+            "vpcSlaac": false,
+            "dpsPowerManagement": false
+          },
+          "isOnline": false,
+          "status": "Pending",
+          "statusHistory": [
+            {
+              "status": "Pending",
+              "message": "Request received, pending processing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z",
+          "location": {
+            "city": "San Jose",
+            "state": "CA",
+            "country": "USA"
+          },
+          "contact": {
+            "email": "johndoe@nvidia.com"
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique UUID v4 identifier for the Site in NICo Cloud",
+          "format": "uuid",
+          "readOnly": true
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 256,
+          "description": "Name of the Site"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional description for the Site"
+        },
+        "org": {
+          "type": "string",
+          "description": "NGC organization ID of the Infrastructure Provider that owns the Site"
+        },
+        "infrastructureProviderId": {
+          "type": "string",
+          "description": "ID of the Infrastructure Provider that owns the Site",
+          "format": "uuid"
+        },
+        "siteControllerVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Version of the Site Controller software"
+        },
+        "siteAgentVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Version of the Site Agent software"
+        },
+        "registrationToken": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Token that can be used to register a Site. Value only exposed to Provider"
+        },
+        "registrationTokenExpiration": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Date/time when registration token expires. Value only exposed to Provider",
+          "readOnly": true
+        },
+        "serialConsoleHostname": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Serial console hostname of the site controller",
+          "format": "hostname"
+        },
+        "isSerialConsoleEnabled": {
+          "type": "boolean",
+          "description": "Indicates if Serial Console is enabled for the Site by the Provider"
+        },
+        "serialConsoleIdleTimeout": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Maximum idle time in seconds before Serial Console is disconnected"
+        },
+        "serialConsoleMaxSessionLength": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Maximum length of Serial Console session in seconds"
+        },
+        "isSerialConsoleSSHKeysEnabled": {
+          "type": "boolean",
+          "description": "Only visible to Tenant retrieving the Site. Indicates if Serial Console access using SSH Keys is enabled by Tenant"
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Indicates if the Site is currently reachable from Cloud"
+        },
+        "status": {
+          "$ref": "#/components/schemas/SiteStatus",
+          "description": "Status of the Site",
+          "readOnly": true
+        },
+        "statusHistory": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StatusDetail"
+          },
+          "description": "Chronological status history for the Site"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the Site was created",
+          "format": "date-time"
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the Site was last updated",
+          "format": "date-time"
+        },
+        "location": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/SiteLocation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Site location information. Null when unset"
+        },
+        "contact": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/SiteContact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Site contact information. Null when unset"
+        },
+        "capabilities": {
+          "$ref": "#/components/schemas/SiteCapabilities",
+          "description": "Site capabilities used for feature availability and configuration"
+        },
+        "machineStats": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/SiteMachineStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Machine counts by status for the Site. Populated on Site list requests when includeMachineStats is true; null otherwise. Sites with no Machines or Allocations return zeroed statistics when requested"
+        },
+        "gpuStats": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/MachineGPUStats"
+          },
+          "description": "GPU counts grouped by GPU type for the Site. Populated on Site list requests when includeGpuStats is true; null otherwise. Sites without GPUs return an empty array when requested"
+        }
+      }
+    },
+    "SiteStatus": {
+      "title": "SiteStatus",
+      "type": "string",
+      "description": "Status values for Site objects",
+      "enum": [
+        "Pending",
+        "Registered",
+        "Error"
+      ]
+    },
+    "StatusDetail": {
+      "title": "StatusDetail",
+      "type": "object",
+      "description": "Describes the details of a status transition for a resource",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "State of the associated entity at a particular time"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description of the state and cause/remedy in case of error"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the associated entity assumed the status",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the associated entity was last observed with this status",
+          "format": "date-time",
+          "readOnly": true
+        }
+      },
+      "examples": [
+        {
+          "status": "Pending",
+          "message": "Request received, pending processing",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ]
+    },
+    "SiteLocation": {
+      "title": "SiteLocation",
+      "type": "object",
+      "description": "Location of the Site",
+      "examples": [
+        {
+          "city": "San Jose",
+          "state": "CA",
+          "country": "USA"
+        }
+      ],
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "City where the site is located"
+        },
+        "state": {
+          "type": "string",
+          "description": "State where the site is located"
+        },
+        "country": {
+          "type": "string",
+          "description": "Country where the site is located"
+        }
+      }
+    },
+    "SiteContact": {
+      "title": "SiteContact",
+      "type": "object",
+      "description": "Contact for the Site",
+      "examples": [
+        {
+          "email": "johndoe@nvidia.com"
+        }
+      ],
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Email address of the Site contact"
+        }
+      }
+    },
+    "SiteCapabilities": {
+      "title": "SiteCapabilities",
+      "type": "object",
+      "description": "Boolean flags to indicate features supported by a Site",
+      "properties": {
+        "nativeNetworking": {
+          "type": "boolean",
+          "description": "Whether the Site supports native networking"
+        },
+        "networkSecurityGroup": {
+          "type": "boolean",
+          "description": "Whether the Site supports Network Security Groups"
+        },
+        "nvLinkPartition": {
+          "type": "boolean",
+          "readOnly": true,
+          "description": "Whether the latest successfully stored Site configuration inventory reports that NVLink partitioning is enabled in the Site's Core configuration. False also represents a new Site that has not reported Site configuration inventory yet. An inventory report from an older Core that omits the setting leaves the stored value unchanged. This value is managed by Site configuration inventory and cannot be updated through the Site API."
+        },
+        "flow": {
+          "type": "boolean",
+          "description": "Whether the Site supports Flow-based operations"
+        },
+        "imageBasedOperatingSystem": {
+          "type": "boolean",
+          "description": "Whether the Site supports image-based operating system provisioning"
+        },
+        "vpcSlaac": {
+          "type": "boolean",
+          "readOnly": true,
+          "description": "Whether the latest successfully stored Site configuration inventory reports that Core supports VPCs with SLAAC enabled. False also represents a missing Site configuration or an inventory report that omits the capability. This value is managed by Site configuration inventory and cannot be updated through the Site API."
+        },
+        "dpsPowerManagement": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether this Site accepts non-empty power resource groups and power profiles for DPS power management. When false, omission and explicit clearing remain allowed."
+        }
+      }
+    },
+    "SiteMachineStats": {
+      "title": "SiteMachineStats",
+      "type": "object",
+      "description": "Machine stats for a Site",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "description": "Total number of Machines at the Site"
+        },
+        "totalByStatus": {
+          "$ref": "#/components/schemas/SiteMachineStatsByStatus",
+          "description": "Machine counts grouped by Machine status"
+        },
+        "totalByHealth": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Machine counts grouped by health state"
+        },
+        "totalByStatusAndHealth": {
+          "$ref": "#/components/schemas/SiteMachineStatsByStatusAndHealth",
+          "description": "Machine health counts grouped by Machine status"
+        },
+        "totalByAllocation": {
+          "$ref": "#/components/schemas/SiteMachineStatsByAllocation",
+          "description": "Machine counts grouped by allocation and usage state"
+        }
+      }
+    },
+    "SiteMachineStatsByStatus": {
+      "title": "SiteMachineStatsByStatus",
+      "type": "object",
+      "description": "Machine stats for a Site by status",
+      "properties": {
+        "Decommissioned": {
+          "type": "integer",
+          "description": "Number of Machines in Decommissioned status"
+        },
+        "Decommissioning": {
+          "type": "integer",
+          "description": "Number of Machines in Decommissioning status"
+        },
+        "Error": {
+          "type": "integer",
+          "description": "Number of Machines in Error status"
+        },
+        "Initializing": {
+          "type": "integer",
+          "description": "Number of Machines in Initializing status"
+        },
+        "InUse": {
+          "type": "integer",
+          "description": "Number of Machines in InUse status"
+        },
+        "Maintenance": {
+          "type": "integer",
+          "description": "Number of Machines in Maintenance status"
+        },
+        "Ready": {
+          "type": "integer",
+          "description": "Number of Machines in Ready status"
+        },
+        "Reset": {
+          "type": "integer",
+          "description": "Number of Machines in Reset status"
+        },
+        "Unknown": {
+          "type": "integer",
+          "description": "Number of Machines in Unknown status"
+        }
+      }
+    },
+    "SiteMachineStatsByHealth": {
+      "title": "SiteMachineStatsByHealth",
+      "type": "object",
+      "description": "Machine stats for a Site by health",
+      "properties": {
+        "healthy": {
+          "type": "integer",
+          "description": "Number of healthy Machines"
+        },
+        "unhealthy": {
+          "type": "integer",
+          "description": "Number of unhealthy Machines"
+        }
+      }
+    },
+    "SiteMachineStatsByStatusAndHealth": {
+      "title": "SiteMachineStatsByStatusAndHealth",
+      "type": "object",
+      "description": "Machine stats for a Site by status and health",
+      "properties": {
+        "Decommissioned": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Decommissioned status"
+        },
+        "Decommissioning": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Decommissioning status"
+        },
+        "Error": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Error status"
+        },
+        "Initializing": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Initializing status"
+        },
+        "InUse": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in InUse status"
+        },
+        "Maintenance": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Maintenance status"
+        },
+        "Ready": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Ready status"
+        },
+        "Reset": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Reset status"
+        },
+        "Unknown": {
+          "$ref": "#/components/schemas/SiteMachineStatsByHealth",
+          "description": "Health breakdown for Machines in Unknown status"
+        }
+      }
+    },
+    "SiteMachineStatsByAllocation": {
+      "title": "SiteMachineStatsByAllocation",
+      "type": "object",
+      "description": "Machine stats for a Site by allocation",
+      "properties": {
+        "allocatedInUse": {
+          "type": "integer",
+          "description": "Number of allocated Machines currently in use"
+        },
+        "allocatedNotInUse": {
+          "type": "integer",
+          "description": "Number of allocated Machines not currently in use"
+        },
+        "unallocated": {
+          "type": "integer",
+          "description": "Number of Machines not currently allocated"
+        }
+      }
+    },
+    "MachineGPUStats": {
+      "title": "MachineGPUStats",
+      "description": "GPU summary stats for a single GPU type across machines at a site",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "GPU name from the MachineCapability record"
+        },
+        "gpus": {
+          "type": "integer",
+          "description": "Total number of GPUs (summation of all Machine GPU capability counts)"
+        },
+        "machines": {
+          "type": "integer",
+          "description": "Number of machines that have this GPU capability"
+        }
+      },
+      "examples": [
+        {
+          "name": "NVIDIA GB200",
+          "gpus": 64,
+          "machines": 16
+        },
+        {
+          "name": "NVIDIA H100",
+          "gpus": 8,
+          "machines": 1
+        }
+      ]
+    },
+    "NICoAPIError": {
+      "title": "NICoAPIError",
+      "type": "object",
+      "description": "Describes the error response from NVIDIA Infra Controller REST API",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Source of the error, taken from `api.name` in the REST API server configuration file (`/app/config.yaml` in the supplied Kubernetes deployment; default API name `nico`). This is a configurable string, for example `nico` or `carbide`"
+        },
+        "message": {
+          "type": "string",
+          "description": "Message describing the error"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Additional data about the error"
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True permits bounded retries with backoff, without guaranteeing success.\nFalse prohibits automatic retries. Omission means unclassified."
+        }
+      },
+      "example": {
+        "source": "nico",
+        "message": "Machine is assigned to an Instance, cannot be used for new Instance",
+        "data": null,
+        "retryable": true
+      }
+    },
+    "DpuMachine": {
+      "title": "DpuMachine",
+      "type": "object",
+      "description": "A DPU Machine with network configuration fields exposed by the REST API.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID of the DPU Machine"
+        },
+        "infrastructureProviderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Infrastructure Provider that owns the host Machine"
+        },
+        "siteId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Site that the host Machine belongs to"
+        },
+        "hostMachineId": {
+          "type": "string",
+          "description": "ID of the host Machine that this DPU is attached to"
+        },
+        "dpuAgentVersion": {
+          "type": "string",
+          "description": "Version of the DPU agent running on the DPU"
+        },
+        "bmcInfo": {
+          "$ref": "#/components/schemas/MachineBMCInfo",
+          "description": "BMC (Baseboard Management Controller) information for the DPU"
+        },
+        "dmiData": {
+          "$ref": "#/components/schemas/MachineDMIData",
+          "description": "DMI (Desktop Management Interface) data reported for the DPU"
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DpuMachineInterface"
+          },
+          "description": "Interfaces reported on the DPU"
+        },
+        "softwareComponents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DpuMachineSoftwareComponent"
+          },
+          "description": "Software components reported on the DPU"
+        },
+        "health": {
+          "$ref": "#/components/schemas/MachineHealth",
+          "description": "Health information for the DPU"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels associated with the DPU"
+        },
+        "state": {
+          "type": "string",
+          "description": "Lifecycle state of the DPU"
+        },
+        "dpuNetworkConfig": {
+          "$ref": "#/components/schemas/DpuNetworkConfig",
+          "description": "Network configuration fields exposed by the REST API"
+        },
+        "lastRebooted": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Last reboot timestamp"
+        },
+        "placementInRack": {
+          "$ref": "#/components/schemas/PlacementInRack",
+          "description": "Physical placement of the DPU Machine within its Rack, when known"
+        },
+        "lldpNeighbors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MachineLldpNeighbor"
+          },
+          "description": "LLDP neighbors observed on the DPU ports, as last reported by the DPU agent. Empty when the DPU has not reported any neighbors."
+        }
+      },
+      "required": [
+        "id",
+        "infrastructureProviderId",
+        "siteId",
+        "hostMachineId",
+        "state",
+        "dpuNetworkConfig",
+        "lldpNeighbors"
+      ]
+    },
+    "MachineBMCInfo": {
+      "title": "MachineBMCInfo",
+      "type": "object",
+      "description": "Describes BMC information of a Machine",
+      "examples": [
+        {
+          "ip": "2001:db8::5",
+          "mac": "C8:4B:D6:7A:C9:8A",
+          "version": "1",
+          "firmwareRevision": "6.00"
+        }
+      ],
+      "properties": {
+        "ip": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "IPv4 or IPv6 address of the Machine BMC"
+        },
+        "mac": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MAC address of the Machine BMC"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Version reported by the Machine BMC"
+        },
+        "firmwareRevision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Firmware revision reported by the Machine BMC"
+        }
+      }
+    },
+    "MachineDMIData": {
+      "title": "MachineDMIData",
+      "type": "object",
+      "description": "Describes DMI data of a Machine",
+      "examples": [
+        {
+          "boardName": "7Z23CTOLWB",
+          "boardSerial": ".C1KS2CS002G.",
+          "boardVersion": "06",
+          "biosDate": "03/30/2023",
+          "biosVersion": "U8E122J-1.51",
+          "productSerial": "J1050ACR",
+          "chassisSerial": "J1050ACR"
+        }
+      ],
+      "properties": {
+        "boardName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI board name reported by the Machine"
+        },
+        "boardSerial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI board serial number reported by the Machine"
+        },
+        "boardVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI board version reported by the Machine"
+        },
+        "biosDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI BIOS release date reported by the Machine"
+        },
+        "biosVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI BIOS version reported by the Machine"
+        },
+        "productName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI product name reported by the Machine"
+        },
+        "productSerial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI product serial number reported by the Machine"
+        },
+        "chassisSerial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI chassis serial number reported by the Machine"
+        },
+        "sysVendor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "DMI system vendor reported by the Machine"
+        }
+      }
+    },
+    "DpuMachineInterface": {
+      "title": "DpuMachineInterface",
+      "type": "object",
+      "description": "An interface reported on a DPU Machine",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Interface ID"
+        },
+        "machineId": {
+          "type": "string",
+          "description": "ID of the Machine the interface belongs to"
+        },
+        "segmentId": {
+          "type": "string",
+          "description": "Network segment ID"
+        },
+        "hostname": {
+          "type": "string",
+          "description": "Hostname of the interface"
+        },
+        "primaryInterface": {
+          "type": "boolean",
+          "description": "Whether this is the primary interface"
+        },
+        "macAddress": {
+          "type": "string",
+          "description": "MAC address of the interface"
+        },
+        "address": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IP addresses assigned to the interface"
+        },
+        "vendor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Vendor of the interface"
+        },
+        "created": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Timestamp when the interface was first observed"
+        },
+        "lastDhcp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Timestamp of the last DHCP lease for the interface"
+        },
+        "isBmc": {
+          "type": "boolean",
+          "description": "Whether this interface is a BMC interface"
+        }
+      }
+    },
+    "DpuMachineSoftwareComponent": {
+      "title": "DpuMachineSoftwareComponent",
+      "type": "object",
+      "description": "A software component reported on a DPU Machine",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the software component"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of the software component"
+        },
+        "url": {
+          "type": "string",
+          "description": "URL where the software component can be obtained"
+        }
+      }
+    },
+    "MachineHealth": {
+      "title": "MachineHealth",
+      "type": "object",
+      "description": "Describes results of various Machine health probes and alerts",
+      "examples": [
+        {
+          "source": "aggregate-host-health",
+          "observedAt": null,
+          "successes": [
+            {
+              "id": "BgpDaemonEnabled",
+              "target": null
+            },
+            {
+              "id": "BgpStats",
+              "target": null
+            },
+            {
+              "id": "DhcpServer",
+              "target": null
+            },
+            {
+              "id": "DpuDiskUtilizationCheck",
+              "target": null
+            },
+            {
+              "id": "FanSpeed",
+              "target": "System Board Fan1A"
+            },
+            {
+              "id": "PowerSupply",
+              "target": "PS1 Status"
+            },
+            {
+              "id": "Temperature",
+              "target": "CPU1 Temp"
+            },
+            {
+              "id": "Temperature",
+              "target": "System Board Exhaust Temp"
+            },
+            {
+              "id": "Voltage",
+              "target": "CPU1 1P8 PG"
+            }
+          ],
+          "alerts": [
+            {
+              "id": "FailedValidationTest",
+              "target": "DcgmFullShort",
+              "inAlertSince": null,
+              "message": "Failed validation test:\nName:DcgmFullShort\nCommand:dcgmi\nArgs:diag -r 2",
+              "tenantMessage": null,
+              "classifications": [
+                "PreventAllocations"
+              ]
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Describes how the health report was generated"
+        },
+        "observedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Date/time when health report was generated"
+        },
+        "successes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MachineHealthProbeSuccess"
+          },
+          "description": "Results from successful health probes for the Machine"
+        },
+        "alerts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MachineHealthProbeAlert"
+          },
+          "description": "Results from failed health probes for the Machine"
+        }
+      }
+    },
+    "MachineHealthProbeSuccess": {
+      "title": "MachineHealthProbeSuccess",
+      "type": "object",
+      "description": "Describes results of successful Machine health probe",
+      "required": [
+        "id"
+      ],
+      "examples": [
+        {
+          "id": "FanSpeed",
+          "target": "System Board Fan1A"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Health probe identifier"
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Specific component targeted by health probe"
+        }
+      }
+    },
+    "MachineHealthProbeAlert": {
+      "title": "MachineHealthProbeAlert",
+      "type": "object",
+      "description": "Describes results of a failed Machine health probe",
+      "required": [
+        "id",
+        "message"
+      ],
+      "examples": [
+        {
+          "id": "FailedValidationTest",
+          "target": "DcgmFullShort",
+          "inAlertSince": null,
+          "message": "Failed validation test:\nName:DcgmFullShort\nCommand:dcgmi\nArgs:diag -r 2",
+          "tenantMessage": null,
+          "classifications": [
+            "PreventAllocations"
+          ]
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Health probe identifier"
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Specific component targeted by health probe"
+        },
+        "inAlertSince": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Date/time since the alert has been in effect"
+        },
+        "message": {
+          "type": "string",
+          "description": "Details of the failed health probe result"
+        },
+        "tenantMessage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Information provided by Tenant, if any"
+        },
+        "classifications": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Classifications for this alert, category or impact"
+        }
+      }
+    },
+    "DpuNetworkConfig": {
+      "title": "DpuNetworkConfig",
+      "type": "object",
+      "description": "Network configuration fields exposed for a DPU Machine. The API omits private and sensitive Core configuration fields.",
+      "properties": {
+        "asn": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Autonomous System Number for BGP routing"
+        },
+        "dhcpServers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of DHCP server IP addresses"
+        },
+        "vniDevice": {
+          "type": "string",
+          "description": "VNI device name"
+        },
+        "managedHostConfig": {
+          "$ref": "#/components/schemas/ManagedHostNetworkConfig",
+          "description": "Network configuration applied to the managed host"
+        },
+        "managedHostConfigVersion": {
+          "type": "string",
+          "description": "Version of the managed host configuration"
+        },
+        "useAdminNetwork": {
+          "type": "boolean",
+          "description": "Whether to use the admin network"
+        },
+        "adminInterface": {
+          "$ref": "#/components/schemas/DpuInterfaceConfig",
+          "description": "Admin network interface configuration for the DPU"
+        },
+        "tenantInterfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DpuInterfaceConfig"
+          },
+          "description": "List of tenant interface configurations"
+        },
+        "instanceNetworkConfigVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Version of the instance network configuration"
+        },
+        "instanceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the associated instance"
+        },
+        "networkVirtualizationType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Type of network virtualization"
+        },
+        "vpcVni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "VPC VNI identifier"
+        },
+        "routeServers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of route server IP addresses"
+        },
+        "remoteId": {
+          "type": "string",
+          "description": "Remote identifier for the managed host"
+        },
+        "deprecatedDenyPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Deprecated list of denied IP prefixes"
+        },
+        "dpuNetworkPingerType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Type of network pinger to use"
+        },
+        "denyPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of denied IP prefixes"
+        },
+        "siteFabricPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of site fabric IP prefixes"
+        },
+        "vpcIsolationBehavior": {
+          "type": "string",
+          "description": "VPC isolation behavior setting"
+        },
+        "statefulAclsEnabled": {
+          "type": "boolean",
+          "description": "Whether stateful ACLs are enabled"
+        },
+        "enableDhcp": {
+          "type": "boolean",
+          "description": "Whether DHCP is enabled"
+        },
+        "hostInterfaceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the host interface"
+        },
+        "minDpuFunctioningLinks": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Minimum number of functioning DPU links required"
+        },
+        "isPrimaryDpu": {
+          "type": "boolean",
+          "description": "Whether this is the primary DPU"
+        },
+        "internetL3Vni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Layer 3 VNI used for internet access"
+        },
+        "datacenterAsn": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Datacenter Autonomous System Number"
+        },
+        "anycastSitePrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of anycast site IP prefixes"
+        },
+        "tenantHostAsn": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Autonomous System Number for the tenant host"
+        },
+        "siteGlobalVpcVni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Site-global VPC VNI identifier"
+        }
+      },
+      "required": [
+        "asn",
+        "vniDevice",
+        "managedHostConfigVersion",
+        "useAdminNetwork",
+        "remoteId",
+        "vpcIsolationBehavior",
+        "statefulAclsEnabled",
+        "enableDhcp",
+        "isPrimaryDpu",
+        "datacenterAsn"
+      ]
+    },
+    "ManagedHostNetworkConfig": {
+      "title": "ManagedHostNetworkConfig",
+      "type": "object",
+      "description": "Network configuration for the managed host",
+      "properties": {
+        "loopbackIp": {
+          "type": "string",
+          "description": "Loopback IP address"
+        },
+        "quarantineState": {
+          "$ref": "#/components/schemas/ManagedHostQuarantineState"
+        }
+      },
+      "required": [
+        "loopbackIp"
+      ]
+    },
+    "ManagedHostQuarantineState": {
+      "title": "ManagedHostQuarantineState",
+      "type": "object",
+      "description": "Quarantine state for the managed host",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "Quarantine mode"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Reason for quarantine"
+        }
+      },
+      "required": [
+        "mode"
+      ]
+    },
+    "DpuInterfaceConfig": {
+      "title": "DpuInterfaceConfig",
+      "type": "object",
+      "description": "Interface configuration for DPU networking",
+      "properties": {
+        "functionType": {
+          "type": "string",
+          "description": "Function type (e.g. PHYSICAL_FUNCTION, VIRTUAL_FUNCTION)"
+        },
+        "vlanId": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "VLAN ID"
+        },
+        "vni": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "VXLAN Network Identifier"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "Gateway IP address"
+        },
+        "ip": {
+          "type": "string",
+          "description": "Interface IP address"
+        },
+        "interfacePrefix": {
+          "type": "string",
+          "description": "Interface name prefix"
+        },
+        "virtualFunctionId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Virtual function ID if applicable"
+        },
+        "vpcPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of VPC IP prefixes"
+        },
+        "prefix": {
+          "type": "string",
+          "description": "IP prefix for the interface"
+        },
+        "fqdn": {
+          "type": "string",
+          "description": "Fully qualified domain name"
+        },
+        "bootUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Boot URL for PXE/iPXE boot"
+        },
+        "vpcVni": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "VPC VXLAN Network Identifier"
+        },
+        "sviIp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Switch virtual interface (SVI) IP address"
+        },
+        "tenantVrfLoopbackIp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tenant VRF loopback IP address"
+        },
+        "isL2Segment": {
+          "type": "boolean",
+          "description": "Whether the interface is an L2 segment"
+        },
+        "vpcPeerPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of peered VPC IP prefixes"
+        },
+        "vpcPeerVnis": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "description": "List of peered VPC VNIs"
+        },
+        "mtu": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Maximum transmission unit (MTU) for the interface"
+        },
+        "networkSecurityGroup": {
+          "$ref": "#/components/schemas/InterfaceNetworkSecurityGroupConfig",
+          "description": "Network security group configuration resolved on the interface"
+        }
+      },
+      "required": [
+        "functionType",
+        "vlanId",
+        "vni",
+        "gateway",
+        "ip",
+        "interfacePrefix",
+        "prefix",
+        "fqdn",
+        "vpcVni",
+        "isL2Segment"
+      ]
+    },
+    "InterfaceNetworkSecurityGroupConfig": {
+      "title": "InterfaceNetworkSecurityGroupConfig",
+      "type": "object",
+      "description": "Network security group configuration resolved on a DPU interface",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID of the Network Security Group"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of the Network Security Group"
+        },
+        "source": {
+          "type": "string",
+          "description": "Source of the Network Security Group configuration"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResolvedNetworkSecurityGroupRule"
+          },
+          "description": "Resolved rules for the Network Security Group"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source"
+      ]
+    },
+    "ResolvedNetworkSecurityGroupRule": {
+      "title": "ResolvedNetworkSecurityGroupRule",
+      "type": "object",
+      "description": "A network security group rule with its source and destination prefixes resolved",
+      "properties": {
+        "rule": {
+          "$ref": "#/components/schemas/NetworkSecurityGroupRule",
+          "description": "The underlying Network Security Group rule"
+        },
+        "srcPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Resolved source IP prefixes for the rule"
+        },
+        "dstPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Resolved destination IP prefixes for the rule"
+        }
+      }
+    },
+    "NetworkSecurityGroupRule": {
+      "title": "NetworkSecurityGroupRule",
+      "type": "object",
+      "description": "A Network Security Group rule matching either IPv4 or IPv6 traffic. Each rule must use the same IP version for its source and destination prefixes. A group can contain both IPv4 and IPv6 rules.",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the Network Security Group rule"
+        },
+        "direction": {
+          "type": "string",
+          "description": "Traffic direction the rule applies to",
+          "enum": [
+            "INGRESS",
+            "EGRESS"
+          ],
+          "example": "INGRESS"
+        },
+        "sourcePortRange": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source port or port range matched by the rule",
+          "example": "80-81"
+        },
+        "destinationPortRange": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Destination port or port range matched by the rule",
+          "example": "80-81"
+        },
+        "protocol": {
+          "type": "string",
+          "description": "Network protocol matched by the rule. ICMP requires IPv4 prefixes; ICMP6 requires IPv6 prefixes. TCP, UDP, and ANY support either IP version.",
+          "enum": [
+            "TCP",
+            "UDP",
+            "ICMP",
+            "ICMP6",
+            "ANY"
+          ],
+          "example": "TCP"
+        },
+        "action": {
+          "type": "string",
+          "description": "Action applied when traffic matches the rule",
+          "enum": [
+            "PERMIT",
+            "DENY"
+          ],
+          "example": "PERMIT"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "Rule priority used to order evaluation"
+        },
+        "sourcePrefix": {
+          "type": "string",
+          "description": "Source IPv4 or IPv6 CIDR prefix matched by the rule. Must use the same IP version as destinationPrefix.",
+          "example": "10.5.44.0/24"
+        },
+        "destinationPrefix": {
+          "type": "string",
+          "description": "Destination IPv4 or IPv6 CIDR prefix matched by the rule. Must use the same IP version as sourcePrefix.",
+          "example": "10.5.44.0/24"
+        }
+      },
+      "required": [
+        "direction",
+        "protocol",
+        "action",
+        "sourcePrefix",
+        "destinationPrefix"
+      ]
+    },
+    "PlacementInRack": {
+      "title": "PlacementInRack",
+      "type": "object",
+      "description": "Physical placement of a Machine within its Rack",
+      "examples": [
+        {
+          "slotNumber": 1,
+          "trayIndex": 0
+        }
+      ],
+      "properties": {
+        "slotNumber": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Rack slot the Machine occupies"
+        },
+        "trayIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Index of the Machine's tray within its slot"
+        }
+      }
+    },
+    "MachineLldpNeighbor": {
+      "title": "MachineLldpNeighbor",
+      "type": "object",
+      "description": "Describes an LLDP neighbor observed on one of the Machine NICs",
+      "x-go-has-nullable-required-properties": true,
+      "x-go-nullable-required-properties": [
+        "medInventory"
+      ],
+      "examples": [
+        {
+          "macAddress": "02:00:00:00:01:b0",
+          "localPort": "enp1s0np0",
+          "name": "leaf-switch-01",
+          "description": "Cumulus Linux",
+          "ipAddresses": [
+            "10.0.2.194",
+            "fe80::ff:fe00:1d4"
+          ],
+          "chassisIdType": "mac",
+          "chassisIdValue": "02:00:00:00:01:d4",
+          "remotePortType": "ifname",
+          "remotePortValue": "swp1",
+          "medInventory": {
+            "serial": "SN0000000002",
+            "manufacturer": "https://www.mellanox.com",
+            "model": "BlueField-3 DPU"
+          }
+        }
+      ],
+      "properties": {
+        "macAddress": {
+          "type": "string",
+          "description": "MAC address of the Machine NIC on which the neighbor was observed"
+        },
+        "localPort": {
+          "type": "string",
+          "description": "Name of the Machine local interface on which the neighbor was observed"
+        },
+        "name": {
+          "type": "string",
+          "description": "System name advertised by the neighbor"
+        },
+        "description": {
+          "type": "string",
+          "description": "System description advertised by the neighbor"
+        },
+        "ipAddresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Management addresses advertised by the neighbor"
+        },
+        "chassisIdType": {
+          "type": "string",
+          "description": "LLDP chassis id subtype advertised by the neighbor (e.g. mac, local)"
+        },
+        "chassisIdValue": {
+          "type": "string",
+          "description": "LLDP chassis id value advertised by the neighbor"
+        },
+        "remotePortType": {
+          "type": "string",
+          "description": "LLDP port id subtype advertised by the neighbor (e.g. ifname, mac)"
+        },
+        "remotePortValue": {
+          "type": "string",
+          "description": "LLDP port id value advertised by the neighbor"
+        },
+        "medInventory": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/MachineLldpMedInventory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "LLDP-MED inventory advertised by the neighbor. Always present; null when the neighbor does not advertise one."
+        }
+      },
+      "required": [
+        "medInventory"
+      ]
+    },
+    "MachineLldpMedInventory": {
+      "title": "MachineLldpMedInventory",
+      "type": "object",
+      "description": "LLDP-MED inventory advertised by an LLDP neighbor (e.g. a BlueField DPU)",
+      "examples": [
+        {
+          "serial": "SN0000000002",
+          "manufacturer": "https://www.mellanox.com",
+          "model": "BlueField-3 DPU"
+        }
+      ],
+      "properties": {
+        "serial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Serial number advertised by the neighbor"
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Manufacturer advertised by the neighbor"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Model advertised by the neighbor"
+        }
+      }
+    }
+  }
+}

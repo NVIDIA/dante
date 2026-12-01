@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: MIT
 #
 # The VM BMC: upstream bmc-mock, used as a library, with the VM-specific Redfish
-# extensions (media identity and one-time media boot, and an opt-in HPE iLO 5
-# restart emulation) layered on top.
+# extensions (media identity, one-time media boot, certificate enrollment, and
+# opt-in HPE iLO 5 restart emulation) layered on top. Narrow TLS transport/auth
+# hooks are applied by upstream-mtls.patch before building.
 #
 # Built as a member of the pinned infra-controller workspace: the image build
 # copies this crate to crates/vm-bmc-mock of the verified upstream archive, so the
@@ -21,19 +22,28 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { workspace = true }
+axum-server = { features = ["tls-rustls"], workspace = true }
 bmc-mock = { path = "../bmc-mock" }
 clap = { workspace = true }
 eyre = { workspace = true }
 mac_address = { workspace = true }
 serde_json = { workspace = true }
+serde = { features = ["derive"], workspace = true }
+rcgen = { features = ["x509-parser"], workspace = true }
+rustls = { workspace = true }
+rustls-pemfile = { workspace = true }
+x509-parser = { workspace = true }
 tokio = { features = ["full"], workspace = true }
 tokio-util = { workspace = true }
 tower = { features = ["util"], workspace = true }
+tempfile = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { features = ["env-filter"], workspace = true }
 
+
+
 [dev-dependencies]
-tempfile = { workspace = true }
+tokio-rustls = { workspace = true }
 
 [lints]
 workspace = true

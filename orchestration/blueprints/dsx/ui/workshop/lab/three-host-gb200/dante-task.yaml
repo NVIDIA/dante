@@ -1,0 +1,21 @@
+# Task fragment: copy into an existing generated DANTE workspace.
+# Keep that workspace's SSH, kubeconfig, registry and global runtime settings.
+# Copy equipment.yaml beside this fragment, inside the mounted workspace.
+# This file is not a standalone deploy workflow and is not applied automatically.
+tasks:
+  deploy-stratum-sim:
+    namespace: dsx-lab-three-host
+    name: dsx-lab-three-host
+    endpoint_mode: services
+    dataset_file: equipment.yaml
+    racks:
+      - rack-01
+    build_image: false
+    # Reference from the existing lab config; registry availability is unverified.
+    image: spark-devtech2:5000/nico/stratumsim-arm64:ad4203328b94
+    redfish_serial_format: legacy
+    cpu_request: 250m
+    cpu_limit: '4'
+    memory_request: 512Mi
+    memory_limit: 8Gi
+    timeout_seconds: 600

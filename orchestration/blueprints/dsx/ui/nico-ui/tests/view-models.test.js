@@ -1323,6 +1323,7 @@ test("native empty health reports are healthy without inventing observations", (
     racks: [{ id: "rack-a", name: "rack-a", siteId: "site-a" }],
     machines: [
       { id: "healthy", siteId: "site-a", status: "Ready", rackId: "rack-a", health: report },
+      { id: "empty-slices", health: { ...report, alerts: null, successes: null } },
       { id: "missing", health: null },
       { id: "incomplete", health: { source: "aggregate-host-health" } },
       { id: "malformed", health: { ...report, alerts: {} } },
@@ -1332,7 +1333,7 @@ test("native empty health reports are healthy without inventing observations", (
     ]
   });
   assert.deepEqual(data.machines.map(m => m.health.status),
-    ["Healthy", "Unknown", "Unknown", "Unknown", "Degraded", "Unknown", "Degraded"]);
+    ["Healthy", "Healthy", "Unknown", "Unknown", "Unknown", "Degraded", "Unknown", "Degraded"]);
   assert.equal(data.machines[0].health.observedAt, null);
   assert.equal(data.racks[0].nodeCount, 1);
   assert.equal(data.racks[0].unknownHealth, 0);

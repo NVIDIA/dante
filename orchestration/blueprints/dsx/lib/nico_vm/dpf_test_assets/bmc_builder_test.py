@@ -19,9 +19,11 @@ COMMIT = PIN["BMC_SOURCE_REVISION"]
 REPOSITORY = PIN["BMC_SOURCE_REPOSITORY"]
 ADAPTER_INPUTS = {
     "Containerfile": "FROM scratch\n",
+    "upstream-mtls.patch": "--- a/behavior\n+++ b/behavior\n@@ -1 +1 @@\n-old\n+mtls hooks\n",
     "adapter/Cargo.toml": "[package]\nname = \"vm-bmc-mock\"\n",
     "adapter/Cargo.lock.patch": "--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-upstream\n+upstream with vm-bmc-mock\n",
     "adapter/src/main.rs": "fn main() {}\n",
+    "adapter/testdata/vm-bmc-virsh": "#!/bin/sh\nexit 0\n",
 }
 
 def adapter_digest(directory):
@@ -61,9 +63,10 @@ if sys.argv[1:3]==["image","inspect"]:
  print(os.environ["TEST_CACHE_IDENTITY"])
 elif sys.argv[1]!="push":
  source=pathlib.Path(sys.argv[-1])
- assert (source/"behavior").read_text()=="old\\n"  # upstream bmc-mock stays unpatched
+ assert (source/"behavior").read_text()=="mtls hooks\\n"  # isolated upstream transport/auth hooks
  assert (source/"Cargo.lock").read_text()=="upstream with vm-bmc-mock\\n"
  assert (source/"crates/vm-bmc-mock/src/main.rs").read_text()=="fn main() {}\\n"
+ assert os.access(source/"crates/vm-bmc-mock/testdata/vm-bmc-virsh", os.X_OK)
  assert sys.argv[sys.argv.index("--file")+1].endswith("bmc-mock/Containerfile")
 ''')
         # Fake Git is a source-provider fixture; no repository operation is run.
@@ -121,6 +124,14 @@ elif "archive" in args:
         result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
         self.assertNotEqual(result.returncode,0)
         self.assertEqual(calls,[])
+
+    def test_incompatible_transport_hooks_fail_before_docker_and_preserve_source(self):
+        (self.source/"behavior").write_text("other upstream API\n")
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("incompatible with upstream-mtls.patch",result.stderr)
+        self.assertEqual(calls,[])
+        self.assertEqual((self.source/"behavior").read_text(),"other upstream API\n")
 
     def test_cache_hit_denial_and_missing_source_fallback(self):
         helper = self.root/"cache.sh"

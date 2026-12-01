@@ -157,7 +157,7 @@ func TestEnrollmentPreservesCredentialsAndSemanticMAC(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(segments) != 2 || len(updates) != 1 || updates[0].Current["bmcPassword"] != "test-only" {
+	if len(segments) != 4 || len(updates) != 1 || updates[0].Current["bmcPassword"] != "test-only" {
 		t.Fatal("credentials not preserved")
 	}
 	p.Devices[0].Current = updates[0].Current
@@ -171,7 +171,7 @@ func TestEnrollmentPreservesCredentialsAndSemanticMAC(t *testing.T) {
 }
 func TestExplorerEditsOnlyTargetSection(t *testing.T) {
 	o := map[string]any{"data": map[string]any{"site.toml": "[rms]\napi_url = \"http://test\"\n[site_explorer]\ncreate_machines = false\n[other]\nvalue = 3\n"}}
-	if e := enableExplorer(o); e != nil {
+	if e := configureFleetExplorer(o, Request{ExploreMode: "nv-redfish"}); e != nil {
 		t.Fatal(e)
 	}
 	s := str(obj(o["data"])["site.toml"])
@@ -191,7 +191,7 @@ func TestExplorerCoreAliases(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			data := map[string]any{"carbide-api-site-config.toml": original, tt.secondKey: tt.secondText}
-			err := enableExplorer(map[string]any{"data": data})
+			err := configureFleetExplorer(map[string]any{"data": data}, Request{ExploreMode: "nv-redfish"})
 			if (err != nil) != tt.wantError {
 				t.Fatalf("unexpected error: %v", err)
 			}

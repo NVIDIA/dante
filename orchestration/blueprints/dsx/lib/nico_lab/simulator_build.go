@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+	simruntime "github.com/nvidia/dante/src/dante/pkg/dsx/simulatorruntime"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"path"
 	"regexp"
@@ -125,11 +126,12 @@ command -v mold >/dev/null
 cd "${root}/stratum"
 %s
 [ "$("${bazel}" --version | awk '{print $2}')" = "$(cat .bazelversion)" ] || { echo 'Bazel version must match the source .bazelversion' >&2; exit 1; }
-dante_bazel_with_public_registry_auth timeout -k 30 %d "${bazel}" --output_user_root="${bazel_cache}" build --config=release --jobs=%d %s "//bazel/images:stratumsim_image_oci_tarball_linux_${architecture}"
-docker load -i "bazel-bin/bazel/images/stratumsim_image_load_linux_${architecture}/tarball.tar"
+%s
+dante_bazel_with_public_registry_auth timeout -k 30 %d "${bazel}" --output_user_root="${bazel_cache}" build --config=release --jobs=%d %s "//bazel/images:${simulator_product}_image_oci_tarball_linux_${architecture}"
+docker load -i "bazel-bin/bazel/images/${simulator_product}_image_load_linux_${architecture}/tarball.tar"
 # A successful link/package does not prove the native executable can start.
-timeout -k 5 30 docker run --rm --pull never --network none --entrypoint /stratumsim "stratumsim-${architecture}:latest" --version
-docker tag "stratumsim-${architecture}:latest" %s
+timeout -k 5 30 docker run --rm --pull never --network none --entrypoint "/${simulator_product}" "${simulator_product}-${architecture}:latest" --version
+docker tag "${simulator_product}-${architecture}:latest" %s
 docker push %s
 %s
 fi
@@ -141,7 +143,7 @@ timeout -k 30 %d docker build --network=host --target release -f "${build_dir}/R
 docker push %s
 %s
 fi
-`, shellQuote(r.SourceRoot), shellQuote(r.BazelPath), shellQuote(r.BazelCachePath), shellBool(buildStratum), patchScript, r.TimeoutSeconds, r.Jobs, bazelRepositoryEnvironment, shellQuote(result.StratumImage), shellQuote(result.StratumImage), simulatorPublish(r, "stratumsim", result.StratumImage), shellBool(buildRMS), r.Jobs, r.TimeoutSeconds, shellQuote(r.RMSRevision), shellQuote(r.RMSRevision[:12]), shellQuote(result.RMSImage), shellQuote(result.RMSImage), simulatorPublish(r, "rms", result.RMSImage))
+`, shellQuote(r.SourceRoot), shellQuote(r.BazelPath), shellQuote(r.BazelCachePath), shellBool(buildStratum), patchScript, simruntime.BuildSelectionShell, r.TimeoutSeconds, r.Jobs, bazelRepositoryEnvironment, shellQuote(result.StratumImage), shellQuote(result.StratumImage), simulatorPublish(r, "stratumsim", result.StratumImage), shellBool(buildRMS), r.Jobs, r.TimeoutSeconds, shellQuote(r.RMSRevision), shellQuote(r.RMSRevision[:12]), shellQuote(result.RMSImage), shellQuote(result.RMSImage), simulatorPublish(r, "rms", result.RMSImage))
 	if buildNetwork {
 		script += fmt.Sprintf(`
 cat >"${build_dir}/FleetNetwork.Dockerfile" <<'DANTE_FACTORY_NETWORK_DOCKERFILE'

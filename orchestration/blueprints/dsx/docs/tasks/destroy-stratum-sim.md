@@ -11,6 +11,8 @@ SPDX-License-Identifier: Apache-2.0
 inventory ConfigMaps, and its API and device management Services. The namespace
 and unrelated resources are retained. Dataset source files are unchanged.
 
+For persistent instances, warm and full destroy delete the SQLite claim, wait for Kubernetes to reclaim its backing volume, and remove the startup inventory Secret. A retained volume or provisioner failure prevents successful cleanup. Repeat the task after correcting the storage issue.
+
 The task first checks ownership of the complete resource set, including a
 consistent dataset and rack-selection identity. It refuses to delete foreign
 or mismatched resources before beginning cleanup. Repeated cleanup succeeds

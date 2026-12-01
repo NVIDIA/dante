@@ -139,6 +139,14 @@
       "destination": "src/dante/pkg/dsx/rms_test"
     },
     {
+      "source": "lib/simulatorruntime",
+      "destination": "src/dante/pkg/dsx/simulatorruntime"
+    },
+    {
+      "source": "examples/nico-simulator-factory/workshop-rack-profile.toml",
+      "destination": "src/dante/pkg/dsx/stratumsim/lab/workshop-rack-profile.toml"
+    },
+    {
       "source": "lib/stratumsim",
       "destination": "src/dante/pkg/dsx/stratumsim"
     },
@@ -299,7 +307,7 @@
       "destination": "src/vm"
     },
     {
-      "source": "container/Dockerfile",
+      "source": "mirage/container/Dockerfile",
       "destination": "container/Dockerfile.dsx"
     },
     {
@@ -317,6 +325,51 @@
     {
       "source": "assets/scripts/generate-vr-nvl72-topology.sh",
       "destination": "scripts/generate-vr-nvl72-topology.sh"
+    },
+    {
+      "source": "ui/workshop",
+      "destination": "src/dsx/workshop"
+    },
+    {
+      "source": "lib/workshop",
+      "destination": "src/dante/pkg/dsx/workshop"
+    },
+    {
+      "source": "ui/workshop",
+      "file_list": "bundle-manifest.json",
+      "destination": "src/dante/pkg/dsx/workshop/dist"
+    },
+    {
+      "source": "lib/extensions/config",
+      "destination": "src/dante/pkg/config"
+    },
+    {
+      "source": "lib/extensions/core/web_apps.go",
+      "destination": "src/dante/core/blueprint_dsx_web_apps.go"
+    },
+    {
+      "source": "lib/mirage",
+      "destination": "src/dante/pkg/dsx/mirage"
+    },
+    {
+      "source": "mirage/container/scout",
+      "destination": "src/dante/cmd/dsx-scout"
+    },
+    {
+      "source": "assets/mirage",
+      "destination": "mirage/assets"
+    },
+    {
+      "source": "mirage/container/guestless-sf",
+      "destination": "mirage/guestless-sf"
+    },
+    {
+      "source": "mirage/container/guestless-ovs",
+      "destination": "mirage/guestless-ovs"
+    },
+    {
+      "source": "mirage/container/entrypoint.sh",
+      "destination": "mirage/entrypoint.sh"
     }
   ],
   "dependencies": [],
@@ -332,13 +385,14 @@
   "configuration": {
     "tasks": {
       "types": {
-        "GlobalConfig": "\tImageRegistry imagecache.Config `yaml:\"image_registry\" helptext:\"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values\"`\n\tChartRegistry chartcache.Config `yaml:\"chart_registry\" helptext:\"Shared DSX/NICo Helm chart repository and per-chart defaults; task chart_registry settings override these values\"`\n",
+        "GlobalConfig": "\tImageRegistry imagecache.Config `yaml:\"image_registry\" helptext:\"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values\"`\n\tChartRegistry chartcache.Config `yaml:\"chart_registry\" helptext:\"Shared DSX/NICo Helm chart repository and per-chart defaults; task chart_registry settings override these values\"`\n\tDSXWorkshop dsxworkshop.Config `yaml:\"dsx_workshop\" helptext:\"Independent developer workshop application\"`\n",
         "VisualizerConfig": "\tManagedVMs      managed_vm.Config             `yaml:\"managed_vms\" helptext:\"Optional local NICo development VM launcher\"`\n\tOpenAPIProxy    VisualizerHTTPProxyConfig     `yaml:\"openapi_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward\"`\n\tNICoUI          VisualizerNICoUIConfig        `yaml:\"nico_ui\" helptext:\"Optional embedded NICo UI served directly by the Visualizer\"`\n\tNICoK8sProxy    VisualizerHTTPProxyConfig     `yaml:\"nico_kubernetes_proxy\" helptext:\"Optional read-only reverse proxy from the Visualizer to the NICo cluster Kubernetes API forward\"`\n\tNICoRESTProxy   VisualizerHTTPProxyConfig     `yaml:\"nico_rest_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward\"`\n\tTemporalProxy   VisualizerHTTPProxyConfig     `yaml:\"temporal_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward\"`\n\tKeycloakProxy   VisualizerHTTPProxyConfig     `yaml:\"keycloak_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward\"`\n\tStratumSIMProxy VisualizerHTTPProxyConfig     `yaml:\"stratumsim_proxy\" helptext:\"Optional reverse proxy from the Visualizer to a DANTE-local StratumSIM SSH forward\"`\n"
       },
       "imports": {
         "managed_vm": "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types",
         "imagecache": "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types",
-        "chartcache": "github.com/nvidia/dante/src/dante/pkg/chartcache/types"
+        "chartcache": "github.com/nvidia/dante/src/dante/pkg/chartcache/types",
+        "dsxworkshop": "github.com/nvidia/dante/src/dante/pkg/dsx/workshop/types"
       }
     },
     "visualizer": {
@@ -373,6 +427,12 @@
     ],
     "core_resume": [
       "restoreResumedNICoUI"
+    ],
+    "core_web_host": [
+      "newDsxWebHost"
+    ],
+    "config_yaml": [
+      "normalizeDsxWorkshopConfig"
     ]
   },
   "ui_links": [
@@ -385,7 +445,8 @@
     "scripts/prepare-terminal.mjs"
   ],
   "frontend_embed": [
-    "src/dsx/nico-ui/scripts/build.js"
+    "src/dsx/nico-ui/scripts/build.js",
+    "src/dsx/workshop/scripts/build.cjs"
   ],
   "go_require": {
     "github.com/creack/pty": "v1.1.24",

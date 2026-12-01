@@ -79,6 +79,39 @@ Redfish or the certificate built into the image. NICo already authenticates
 with the factory credentials it is given and accepts self-signed BMC
 certificates.
 
+The DSX adapter additionally implements BlueField Redfish certificate enrollment
+for DPF: CA/client certificate installation, persistent CSR generation, server
+certificate replacement and the AccountService TLS authentication switch.
+`nico-local/bmc-mock/upstream-mtls.patch` adds the narrow upstream hooks for a
+reloadable TLS configuration and transport-verified client certificate identity.
+The adapter retains Basic/session authentication and authorizes certificate-only
+requests only for the installed client certificate, verified against the installed
+CA. CSR keys and active certificate state are atomically persisted with mode
+`0600` beside `accounts.json`; the bootstrap self-signed files remain read-only.
+A failed certificate validation leaves the active configuration unchanged.
+CA rotation requires explicitly disabling TLS authentication first; replacing the
+CA revokes the installed client certificate. Install a new CA-signed server and
+client certificate before re-enabling TLS authentication. The Containerfile's
+runtime stage depends on the `test` stage, including real TLS authentication and
+certificate-enrollment regression tests.
+The stock-BFB RShim frontend also participates in this boundary. The local
+`adapter/bmc_proxy_mtls.go.txt` overlay makes its TLS listener load the same
+managed server identity and verify installed client certificates. It translates
+an authenticated client identity to the existing rotated administrator account
+only over the verified loopback TLS backend; caller-supplied identity headers
+never authorize a request. Derived credentials cannot follow redirects to
+another origin. Basic/session authentication remains available, and locally
+rendered task/network responses require backend authentication. The raw imported
+proxy source stays unchanged; `stock_bfb.py` adapts an owned build copy and
+includes the frontend/backend TLS regression tests. The host-side DPF relay
+uses `adapter/bmc_proxy_tunnel.go.txt` to forward opaque TCP to the BMC selected
+by its OOB MAC. It preserves the BMC's server certificate and the controller's
+client proof across the pod-network redirect, with bounded connections and
+activity timeouts. The host relay does not load a TLS private key.
+The BMC source revision is unchanged; the build/cache digest includes the new
+adapter inputs and hook patch. These local additions differ from the imported
+vmctl-library revision described above.
+
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest

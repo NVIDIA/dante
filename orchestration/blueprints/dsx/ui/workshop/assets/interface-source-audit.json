@@ -1,0 +1,969 @@
+{
+  "reviewDate": "2026-10-24",
+  "timezone": "America/Los_Angeles",
+  "scope": "Fresh public Git clones; source and schema inspection, not a live deployment or upstream build",
+  "repositories": [
+    {
+      "name": "infra-controller",
+      "path": "/Users/ahunnargikar/go/src/github.com/dsx-ai-factory/infra-controller",
+      "remote": "https://github.com/dsx-ai-factory/infra-controller.git",
+      "branch": "main",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "commitDate": "2026-10-23T22:29:13-07:00",
+      "clean": true,
+      "shallow": false
+    },
+    {
+      "name": "nv-rms",
+      "path": "/Users/ahunnargikar/go/src/github.com/dsx-ai-factory/nv-rms",
+      "remote": "https://github.com/dsx-ai-factory/nv-rms.git",
+      "branch": "main",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "commitDate": "2026-10-22T15:42:24-04:00",
+      "clean": true,
+      "shallow": false
+    },
+    {
+      "name": "nv-rms-client",
+      "path": "/Users/ahunnargikar/go/src/github.com/dsx-ai-factory/nv-rms-client",
+      "remote": "https://github.com/dsx-ai-factory/nv-rms-client.git",
+      "branch": "main",
+      "commit": "85c77bc3159014d061b48cee77fdc0011970ef64",
+      "commitDate": "2026-10-19T15:59:27-06:00",
+      "clean": true,
+      "shallow": false
+    }
+  ],
+  "coursePin": {
+    "commit": "956544eb66ab86b60df9452d9ec649a711f82304",
+    "specSha256": "2096eb1db2c1767f6b6c9b7e463b7fea04dbcc6b36293527365694b27a8e74d0",
+    "publicSnapshotExactMatch": true,
+    "operations": 118,
+    "schemas": 343
+  },
+  "currentNICo": {
+    "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+    "specSha256": "1ecdd71031ff31497145cfaed6a8a939c4b092d07ee438b2a08dd04578b21eda",
+    "version": "2.0.0",
+    "operationDefinitionChanges": 46,
+    "schemaChanges": 82,
+    "allCourseMethodPathsPresent": true,
+    "differences": [
+      {
+        "operation": "create-site",
+        "currentOperationId": "create-site",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "get-all-site-explorer-endpoint",
+        "currentOperationId": "get-all-site-explorer-endpoint",
+        "changed": [
+          "description",
+          "parameters"
+        ]
+      },
+      {
+        "operation": "create-allocation",
+        "currentOperationId": "create-allocation",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-allocation-constraint",
+        "currentOperationId": "update-allocation-constraint",
+        "changed": [
+          "description",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-ipblock",
+        "currentOperationId": "get-all-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "create-ipblock",
+        "currentOperationId": "create-ipblock",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-ipblock",
+        "currentOperationId": "get-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "delete-ipblock",
+        "currentOperationId": "delete-ipblock",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-ipblock",
+        "currentOperationId": "update-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "get-vpc",
+        "currentOperationId": "get-vpc",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-vpc",
+        "currentOperationId": "delete-vpc",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-vpc-prefix",
+        "currentOperationId": "create-vpc-prefix",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "delete-vpc-prefix",
+        "currentOperationId": "delete-vpc-prefix",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-subnet",
+        "currentOperationId": "create-subnet",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "create-expected-machine",
+        "currentOperationId": "create-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-expected-machine",
+        "currentOperationId": "get-all-expected-machine",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-expected-machine",
+        "currentOperationId": "get-expected-machine",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "update-expected-machine",
+        "currentOperationId": "update-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-machine",
+        "currentOperationId": "delete-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-power-shelf",
+        "currentOperationId": "create-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-expected-power-shelf",
+        "currentOperationId": "update-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-power-shelf",
+        "currentOperationId": "delete-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-rack",
+        "currentOperationId": "create-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "replace-all-expected-rack",
+        "currentOperationId": "replace-all-expected-rack-legacy",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-expected-rack",
+        "currentOperationId": "update-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-rack",
+        "currentOperationId": "delete-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-switch",
+        "currentOperationId": "create-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-expected-switch",
+        "currentOperationId": "update-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-switch",
+        "currentOperationId": "delete-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-instance-type",
+        "currentOperationId": "get-all-instance-type",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-instance-type-machine-association",
+        "currentOperationId": "get-instance-type-machine-association",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-instance-type-machine-association",
+        "currentOperationId": "create-instance-type-machine-association",
+        "changed": [
+          "description",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-instance",
+        "currentOperationId": "create-instance",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-instance",
+        "currentOperationId": "get-instance",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-instance",
+        "currentOperationId": "update-instance",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-operating-system",
+        "currentOperationId": "delete-operating-system",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-machine",
+        "currentOperationId": "get-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-machine",
+        "currentOperationId": "update-machine",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-dpu-machines",
+        "currentOperationId": "get-dpu-machines",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-rack",
+        "currentOperationId": "get-all-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-rack",
+        "currentOperationId": "get-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "validate-racks",
+        "currentOperationId": "validate-racks",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "validate-rack",
+        "currentOperationId": "validate-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "power-control-rack",
+        "currentOperationId": "power-control-rack",
+        "changed": [
+          "description",
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-rack-tasks",
+        "currentOperationId": "get-rack-tasks",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-all-ssh-key",
+        "currentOperationId": "get-all-ssh-key",
+        "changed": [
+          "parameters"
+        ]
+      }
+    ],
+    "requestShapeValidation": {
+      "guided": {
+        "total": 14,
+        "passed": 13,
+        "failures": [
+          {
+            "operation": "create-expected-switch",
+            "errors": [
+              "'nvosInterfaces' is a required property"
+            ]
+          }
+        ]
+      },
+      "crud": {
+        "total": 43,
+        "passed": 42,
+        "failures": [
+          {
+            "operation": "create-expected-switch",
+            "errors": [
+              "'nvosInterfaces' is a required property"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "rmsContract": {
+    "rmsPinnedClientCommit": "966d7a701d6b0f2b6a4c59a805b1b9c1cbeffb61",
+    "nicoPinnedClientCommit": "85c77bc3159014d061b48cee77fdc0011970ef64",
+    "clientHeadCommit": "85c77bc3159014d061b48cee77fdc0011970ef64",
+    "protoHashes": {
+      "rack_manager.proto": {
+        "rmsPinSha256": "0cbdd5b2bb7560c9d67619635736f73491968d64426d74e327e2a5c5211d226c",
+        "clientHeadSha256": "74747652118b2ed8787ceeaa7ca997c5214d650c0e09f7e36abb8d5799f9ee50"
+      },
+      "rack_manager_v2.proto": {
+        "rmsPinSha256": "075325c9aecbfed01cc6d5c1f86a90020e4aa763129ec3e18a45886960f7bdfd",
+        "clientHeadSha256": "2352466778596ac569461a34939508bf08227597d10abb00a1f21e6ec679e35a"
+      }
+    },
+    "services": {
+      "rack_manager.proto": {
+        "rmsPinnedRpcCount": 50,
+        "clientHeadRpcCount": 52,
+        "clientOnlyRpcs": [
+          "CompareFirmwareObject",
+          "InspectScaleUpFabrics"
+        ],
+        "rmsPinnedRpcs": [
+          {
+            "rpc": "SetPowerState",
+            "request": "SetPowerStateRequest",
+            "response": "SetPowerStateResponse"
+          },
+          {
+            "rpc": "BatchSetPowerState",
+            "request": "BatchSetPowerStateRequest",
+            "response": "BatchSetPowerStateResponse"
+          },
+          {
+            "rpc": "GetPowerState",
+            "request": "GetPowerStateRequest",
+            "response": "GetPowerStateResponse"
+          },
+          {
+            "rpc": "BatchGetPowerState",
+            "request": "BatchGetPowerStateRequest",
+            "response": "BatchGetPowerStateResponse"
+          },
+          {
+            "rpc": "ExecuteColdReboot",
+            "request": "ExecuteColdRebootRequest",
+            "response": "ExecuteColdRebootResponse"
+          },
+          {
+            "rpc": "ListNodeInventory",
+            "request": "ListNodeInventoryRequest",
+            "response": "ListNodeInventoryResponse"
+          },
+          {
+            "rpc": "CreateNodes",
+            "request": "CreateNodesRequest",
+            "response": "CreateNodesResponse"
+          },
+          {
+            "rpc": "UpdateNode",
+            "request": "UpdateNodeRequest",
+            "response": "UpdateNodeResponse"
+          },
+          {
+            "rpc": "DeleteNode",
+            "request": "DeleteNodeRequest",
+            "response": "DeleteNodeResponse"
+          },
+          {
+            "rpc": "ListRacks",
+            "request": "ListRacksRequest",
+            "response": "ListRacksResponse"
+          },
+          {
+            "rpc": "GetNodeDeviceInfo",
+            "request": "GetNodeDeviceInfoRequest",
+            "response": "GetNodeDeviceInfoResponse"
+          },
+          {
+            "rpc": "ListNodeDeviceInfoByNodeType",
+            "request": "ListNodeDeviceInfoByNodeTypeRequest",
+            "response": "ListNodeDeviceInfoByNodeTypeResponse"
+          },
+          {
+            "rpc": "BatchGetNodeDeviceInfo",
+            "request": "BatchGetNodeDeviceInfoRequest",
+            "response": "BatchGetNodeDeviceInfoResponse"
+          },
+          {
+            "rpc": "GetNodeFirmwareInventory",
+            "request": "GetNodeFirmwareInventoryRequest",
+            "response": "GetNodeFirmwareInventoryResponse"
+          },
+          {
+            "rpc": "BatchGetFirmwareInventory",
+            "request": "BatchGetFirmwareInventoryRequest",
+            "response": "BatchGetFirmwareInventoryResponse"
+          },
+          {
+            "rpc": "UpdateFirmware",
+            "request": "UpdateFirmwareRequest",
+            "response": "UpdateFirmwareResponse"
+          },
+          {
+            "rpc": "BatchUpdateFirmwareByNodeType",
+            "request": "BatchUpdateFirmwareByNodeTypeRequest",
+            "response": "BatchUpdateFirmwareByNodeTypeResponse"
+          },
+          {
+            "rpc": "BatchUpdateFirmware",
+            "request": "BatchUpdateFirmwareRequest",
+            "response": "BatchUpdateFirmwareResponse"
+          },
+          {
+            "rpc": "UpdateSwitchSystemImage",
+            "request": "UpdateSwitchSystemImageRequest",
+            "response": "UpdateSwitchSystemImageResponse"
+          },
+          {
+            "rpc": "GetRackFirmwareInventory",
+            "request": "GetRackFirmwareInventoryRequest",
+            "response": "GetRackFirmwareInventoryResponse"
+          },
+          {
+            "rpc": "AddFirmwareObject",
+            "request": "AddFirmwareObjectRequest",
+            "response": "AddFirmwareObjectResponse"
+          },
+          {
+            "rpc": "GetFirmwareObject",
+            "request": "GetFirmwareObjectRequest",
+            "response": "GetFirmwareObjectResponse"
+          },
+          {
+            "rpc": "ListFirmwareObjects",
+            "request": "ListFirmwareObjectsRequest",
+            "response": "ListFirmwareObjectsResponse"
+          },
+          {
+            "rpc": "DeleteFirmwareObject",
+            "request": "DeleteFirmwareObjectRequest",
+            "response": "DeleteFirmwareObjectResponse"
+          },
+          {
+            "rpc": "SetDefaultFirmwareObject",
+            "request": "SetDefaultFirmwareObjectRequest",
+            "response": "SetDefaultFirmwareObjectResponse"
+          },
+          {
+            "rpc": "ApplyStoredFirmwareObject",
+            "request": "ApplyStoredFirmwareObjectRequest",
+            "response": "ApplyStoredFirmwareObjectResponse"
+          },
+          {
+            "rpc": "ApplyFirmwareObject",
+            "request": "ApplyFirmwareObjectRequest",
+            "response": "ApplyFirmwareObjectResponse"
+          },
+          {
+            "rpc": "ApplySwitchSystemImage",
+            "request": "ApplySwitchSystemImageRequest",
+            "response": "ApplySwitchSystemImageResponse"
+          },
+          {
+            "rpc": "ApplyStoredSwitchSystemImage",
+            "request": "ApplyStoredSwitchSystemImageRequest",
+            "response": "ApplyStoredSwitchSystemImageResponse"
+          },
+          {
+            "rpc": "GetFirmwareObjectHistory",
+            "request": "GetFirmwareObjectHistoryRequest",
+            "response": "GetFirmwareObjectHistoryResponse"
+          },
+          {
+            "rpc": "ListSwitchFirmware",
+            "request": "ListSwitchFirmwareRequest",
+            "response": "ListSwitchFirmwareResponse"
+          },
+          {
+            "rpc": "PushSwitchFirmware",
+            "request": "PushSwitchFirmwareRequest",
+            "response": "PushSwitchFirmwareResponse"
+          },
+          {
+            "rpc": "BatchResetSwitchFactoryDefault",
+            "request": "BatchResetSwitchFactoryDefaultRequest",
+            "response": "BatchResetSwitchFactoryDefaultResponse"
+          },
+          {
+            "rpc": "ConfigureScaleUpFabricManager",
+            "request": "ConfigureScaleUpFabricManagerRequest",
+            "response": "ConfigureScaleUpFabricManagerResponse"
+          },
+          {
+            "rpc": "GetScaleUpFabricStatus",
+            "request": "GetScaleUpFabricStatusRequest",
+            "response": "GetScaleUpFabricStatusResponse"
+          },
+          {
+            "rpc": "BatchResetSwitchSdnFactoryDefault",
+            "request": "BatchResetSwitchSdnFactoryDefaultRequest",
+            "response": "BatchResetSwitchSdnFactoryDefaultResponse"
+          },
+          {
+            "rpc": "BatchSetScaleUpFabricState",
+            "request": "BatchSetScaleUpFabricStateRequest",
+            "response": "BatchSetScaleUpFabricStateResponse"
+          },
+          {
+            "rpc": "BatchGetScaleUpFabricServiceStatus",
+            "request": "BatchGetScaleUpFabricServiceStatusRequest",
+            "response": "BatchGetScaleUpFabricServiceStatusResponse"
+          },
+          {
+            "rpc": "GetScaleUpFabricState",
+            "request": "GetScaleUpFabricStateRequest",
+            "response": "GetScaleUpFabricStateResponse"
+          },
+          {
+            "rpc": "SetScaleUpFabricTelemetryInterfaceState",
+            "request": "SetScaleUpFabricTelemetryInterfaceStateRequest",
+            "response": "SetScaleUpFabricTelemetryInterfaceStateResponse"
+          },
+          {
+            "rpc": "ConfigureSwitchCertificate",
+            "request": "ConfigureSwitchCertificateRequest",
+            "response": "ConfigureSwitchCertificateResponse"
+          },
+          {
+            "rpc": "BatchDisableSwitchMtls",
+            "request": "BatchDisableSwitchMtlsRequest",
+            "response": "BatchDisableSwitchMtlsResponse"
+          },
+          {
+            "rpc": "GetConfigureSwitchCertificateJobStatus",
+            "request": "GetConfigureSwitchCertificateJobStatusRequest",
+            "response": "GetConfigureSwitchCertificateJobStatusResponse"
+          },
+          {
+            "rpc": "ListSwitchSystemImages",
+            "request": "ListSwitchSystemImagesRequest",
+            "response": "ListSwitchSystemImagesResponse"
+          },
+          {
+            "rpc": "GetSwitchSystemImageJobStatus",
+            "request": "GetSwitchSystemImageJobStatusRequest",
+            "response": "GetSwitchSystemImageJobStatusResponse"
+          },
+          {
+            "rpc": "UpdateSwitchSystemPassword",
+            "request": "UpdateSwitchSystemPasswordRequest",
+            "response": "UpdateSwitchSystemPasswordResponse"
+          },
+          {
+            "rpc": "BatchCollectSwitchSpdmAttestationEvidence",
+            "request": "BatchCollectSwitchSpdmAttestationEvidenceRequest",
+            "response": "BatchCollectSwitchSpdmAttestationEvidenceResponse"
+          },
+          {
+            "rpc": "GetVersion",
+            "request": "GetVersionRequest",
+            "response": "GetVersionResponse"
+          },
+          {
+            "rpc": "GetFirmwareJobStatus",
+            "request": "GetFirmwareJobStatusRequest",
+            "response": "GetFirmwareJobStatusResponse"
+          },
+          {
+            "rpc": "GetJobStatus",
+            "request": "GetJobStatusRequest",
+            "response": "GetJobStatusResponse"
+          }
+        ]
+      },
+      "rack_manager_v2.proto": {
+        "rmsPinnedRpcCount": 1,
+        "clientHeadRpcCount": 2,
+        "clientOnlyRpcs": [
+          "StartSystemValidation"
+        ],
+        "rmsPinnedRpcs": [
+          {
+            "rpc": "ConfigureScaleUpFabricManager",
+            "request": "ConfigureScaleUpFabricManagerRequest",
+            "response": "ConfigureScaleUpFabricManagerResponse"
+          }
+        ]
+      }
+    },
+    "allPinnedRpcNamesHaveServerMethods": true
+  },
+  "sourceChecks": [
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/openapi/spec.yaml",
+      "purpose": "NICo published REST contract",
+      "sha256": "1ecdd71031ff31497145cfaed6a8a939c4b092d07ee438b2a08dd04578b21eda",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/spec.yaml"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/expectedswitch.go",
+      "purpose": "NVOS interfaces, primary selection, ignored legacy MAC field",
+      "sha256": "d4d540b511143eb0372e5a0de44c3601e1ac55d991116c6d65756be3f3ed9ffb",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/expectedswitch.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/expectedrack.go",
+      "purpose": "Rack identity and ignored rackProfileId input",
+      "sha256": "4e3354d7bf3471a208c88b01160680accf84b270873163cf9efa6519c91b4fc7",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/expectedrack.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/expectedmachine.go",
+      "purpose": "Host interfaces, credentials and DPF eligibility",
+      "sha256": "fc4d9f528bf28234d59a6e6899bc96a0e9a20da59c68aa37b533011e9b7da0b4",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/expectedmachine.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/subnet.go",
+      "purpose": "IPv4-only Ethernet Virtualizer subnets",
+      "sha256": "72525cce2868058abf3bd52d2caa20f6fc3123447d70ddf61a3ddfcf8ad4dc44",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/subnet.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/vpcprefix.go",
+      "purpose": "Exclusive prefix/prefixLength selectors",
+      "sha256": "4e68c8a47d5e3e344c9346fc4131b050937b2e597e711fc9b7ca6408e8b26541",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/vpcprefix.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/instance.go",
+      "purpose": "REST autoNetwork and interface exclusions",
+      "sha256": "7c08fcebdf3134f9e9473e9259ebd9e7807b7c4fee973d63f462d29dedce905a",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/instance.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/handler/allocation.go",
+      "purpose": "Compute quantity versus IP prefix-length allocation",
+      "sha256": "bf64b9d96833582c37c778b17eafa2c8f255f1683c77283011c8d1584ec583ef",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/handler/allocation.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/model/operatingsystem.go",
+      "purpose": "Templated iPXE single-site contract",
+      "sha256": "431e72bcdb11394e00513adab21bf4cace6f2f7c8894d7cdf5fc5f822ad52b27",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/model/operatingsystem.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "rest-api/api/pkg/api/handler/sshkeygroup.go",
+      "purpose": "Key-group site synchronization",
+      "sha256": "cfd60073745d7a01f321ff61ef8b268fe1635c5c3d62d83a705221e2027ebee2",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/api/pkg/api/handler/sshkeygroup.go"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "crates/api-core/src/handlers/instance.rs",
+      "purpose": "HostInband VPC-binding validation",
+      "sha256": "363b4f8f7c6e13fcd1a34b3a34fa1cd7eea7f0692d544552edd221d7aacdf7e3",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/crates/api-core/src/handlers/instance.rs"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "crates/api-core/src/instance/mod.rs",
+      "purpose": "Managed-DPU eligibility and unbound shared segments",
+      "sha256": "561fe12a85ab5ff60cf70f314a0e5139cd0676adfc3587d8c165c4965e24d6f4",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/crates/api-core/src/instance/mod.rs"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "crates/api-core/src/tests/instance_allocate.rs",
+      "purpose": "Upstream allocation test source inspected; tests not executed",
+      "sha256": "c0fc2abbb5b345211213e9d8c5409a6d7731dd822eb6b65352b45629c245ee09",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/crates/api-core/src/tests/instance_allocate.rs"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "crates/component-manager/src/rms.rs",
+      "purpose": "Actual NICo-to-RMS requests and result handling",
+      "sha256": "bf651fd97e469491adc812b86980c3b76bcd21d7e12e5fa618849ab0a9ca9692",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/crates/component-manager/src/rms.rs"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "Cargo.toml",
+      "purpose": "NICo RMS client tag",
+      "sha256": "c26141e0cf4866b426a14870ab55adef8a8b48de8995397780558643a69a9b17",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/Cargo.toml"
+    },
+    {
+      "repository": "infra-controller",
+      "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+      "path": "Cargo.lock",
+      "purpose": "Resolved NICo RMS client commit",
+      "sha256": "69d312c7d95c3fc00d4858aa03e550bb6029a58718cf39750416a6e4eea2b8e6",
+      "url": "https://github.com/dsx-ai-factory/infra-controller/blob/d84883cf94b632159ab74059ade50b23e4a1e1cf/Cargo.lock"
+    },
+    {
+      "repository": "nv-rms",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "path": "Cargo.toml",
+      "purpose": "Actual server protobuf dependency revision",
+      "sha256": "87a3aca5e38f144a70c68854c1faedff8e6e42498811851c62e9b07acfd5e2cd",
+      "url": "https://github.com/dsx-ai-factory/nv-rms/blob/98896358b96f6ebc7a684b9e549e2fad3a3830d6/Cargo.toml"
+    },
+    {
+      "repository": "nv-rms",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "path": "crates/rackmanagementservice/src/api/grpc/server.rs",
+      "purpose": "Server trait methods, request forwarding and TLS gates",
+      "sha256": "9a9bc67bd20926e1bed075ee20767f2cfdc2e01be225afbc7f5d55c7836427e2",
+      "url": "https://github.com/dsx-ai-factory/nv-rms/blob/98896358b96f6ebc7a684b9e549e2fad3a3830d6/crates/rackmanagementservice/src/api/grpc/server.rs"
+    },
+    {
+      "repository": "nv-rms",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "path": "crates/rackmanagementservice/src/api/grpc/inventory_handlers.rs",
+      "purpose": "CreateNodes, inventory reads and unimplemented UpdateNode",
+      "sha256": "b3cb34817f264e09f5bba6e0ca0533cd98479aba16d55d8ac923c0637cfec8dd",
+      "url": "https://github.com/dsx-ai-factory/nv-rms/blob/98896358b96f6ebc7a684b9e549e2fad3a3830d6/crates/rackmanagementservice/src/api/grpc/inventory_handlers.rs"
+    },
+    {
+      "repository": "nv-rms",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "path": "crates/rackmanagementservice/src/api/grpc/power_handlers.rs",
+      "purpose": "Synchronous results and empty batch job ID",
+      "sha256": "fd8402a821f69229b3e95b5e127dfad53cad2a07db5fb76c0513583c8a86de1d",
+      "url": "https://github.com/dsx-ai-factory/nv-rms/blob/98896358b96f6ebc7a684b9e549e2fad3a3830d6/crates/rackmanagementservice/src/api/grpc/power_handlers.rs"
+    },
+    {
+      "repository": "nv-rms",
+      "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6",
+      "path": "crates/rackmanagementservice/src/orchestrator/job_lifecycle/registry.rs",
+      "purpose": "In-memory async job registry",
+      "sha256": "0f3e29ed92eb355b4d159c1cef0e0573249377ce4032d646733099e8ec30ab0d",
+      "url": "https://github.com/dsx-ai-factory/nv-rms/blob/98896358b96f6ebc7a684b9e549e2fad3a3830d6/crates/rackmanagementservice/src/orchestrator/job_lifecycle/registry.rs"
+    },
+    {
+      "repository": "nv-rms-client",
+      "commit": "85c77bc3159014d061b48cee77fdc0011970ef64",
+      "path": "proto/rack_manager.proto",
+      "purpose": "Current authoritative v1 RPC contract",
+      "sha256": "74747652118b2ed8787ceeaa7ca997c5214d650c0e09f7e36abb8d5799f9ee50",
+      "url": "https://github.com/dsx-ai-factory/nv-rms-client/blob/85c77bc3159014d061b48cee77fdc0011970ef64/proto/rack_manager.proto"
+    },
+    {
+      "repository": "nv-rms-client",
+      "commit": "85c77bc3159014d061b48cee77fdc0011970ef64",
+      "path": "proto/rack_manager_v2.proto",
+      "purpose": "Current authoritative v2 RPC contract",
+      "sha256": "2352466778596ac569461a34939508bf08227597d10abb00a1f21e6ec679e35a",
+      "url": "https://github.com/dsx-ai-factory/nv-rms-client/blob/85c77bc3159014d061b48cee77fdc0011970ef64/proto/rack_manager_v2.proto"
+    }
+  ],
+  "currentSwitchCreateExample": {
+    "body": {
+      "siteId": "45ebe51b-d474-4b75-a162-d4e083797cf9",
+      "bmcMacAddress": "02:00:00:00:20:01",
+      "switchSerialNumber": "LAB-SWITCH-01",
+      "manufacturer": "NVIDIA",
+      "rackId": "rack-01",
+      "nvosInterfaces": [
+        {
+          "macAddress": "02:00:00:00:90:02",
+          "isPrimary": true
+        }
+      ]
+    },
+    "latestSchemaValid": true,
+    "syntheticIdentities": true,
+    "executed": false
+  },
+  "findings": [
+    {
+      "area": "Flat HostInband binding",
+      "result": "Unbound shared segments are allowed. Existing bindings must match the selected Flat VPC. Source confirms this at both the course pin and current main. Public guide overstates binding requiredness. Course and skills corrected."
+    },
+    {
+      "area": "Expected Switch",
+      "result": "Current main requires nvosInterfaces; legacy nvosMacAddresses is ignored. Pinned course contract retained; current example supplied separately."
+    },
+    {
+      "area": "RMS client drift",
+      "result": "Current NICo uses v0.11.0; current RMS server pins an older client revision. Do not infer newer RPC or new-field support from the latest SDK."
+    },
+    {
+      "area": "RMS registration",
+      "result": "CreateNodes registers a Rack-to-Node hierarchy. Direct ephemeral batch calls do not require registration. UpdateNode returns an in-band Failure/not implemented."
+    },
+    {
+      "area": "RMS completion",
+      "result": "Power returns synchronous per-node results. Firmware updates and switch image installs return jobs; read/inventory calls do not universally return jobs."
+    }
+  ],
+  "validation": {
+    "pinnedGuidedBodies": 14,
+    "pinnedCrudBodies": 43,
+    "pinnedSimulatedRequestResponseChecks": 247,
+    "skillZips": 12,
+    "skillModelRequestBodies": 360,
+    "cloudDiagramBrowserChecks": "passed",
+    "gitDiffCheck": "passed",
+    "liveLabRequests": 0,
+    "upstreamBuildsOrTestsRun": false
+  }
+}

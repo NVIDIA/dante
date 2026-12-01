@@ -1,0 +1,280 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Three-host east–west exercise · DSX Simulation Lab</title><style>
+ :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#fff;color:#172018;font:17px/1.65 system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:32px 28px 80px}h1{font-size:36px;line-height:1.2}h2{margin-top:42px;border-top:1px solid #d3dbd1;padding-top:22px}h3{margin-top:28px}a{color:#386500}p,li{overflow-wrap:anywhere}li{margin:8px 0}pre{background:#f2f6ef;border:1px solid #c0cbb9;border-radius:6px;padding:18px;font:14px/1.8 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}code{font:14px/1.6 ui-monospace,monospace}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:12px;text-align:left;vertical-align:top;border-bottom:1px solid #d3dbd1;overflow-wrap:anywhere}.toolbar{display:flex;gap:20px;flex-wrap:wrap;padding:16px;background:#eff5e8;border:1px solid #c0cbb9;border-radius:6px}.intro{color:#52604f}@media(max-width:600px){main{padding:24px 16px}h1{font-size:29px}table{display:block;overflow:auto}}
+ </style><main><p class="intro">DSX SIMULATION LAB · DAY 2 NETWORKING</p><nav class="toolbar"><a href="../../#tenant-reachability">Return to the course</a></nav><!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<h1 id="connect-two-hosts-and-test-vpc-isolation">Connect two hosts and test VPC isolation</h1>
+<p>Use the existing three hosts to observe Ethernet traffic through their DPUs and the fabric. Hosts 1 and 2 share VPC A. Host 3 uses VPC B under the same tenant. First establish a working HTTP request, then test an NSG block and the separate VPC boundary.</p>
+<p>Read the address map and paths as a topology walkthrough first. Running the optional packet exercise needs three booted instances on an executable backend. Browser API responses alone cannot run these packet tests. An inventory-only simulator can rehearse the declarations and reads; live packet evidence requires running guests and an implemented forwarding path. No external network emulator is required for the walkthrough or east-west tests. The optional external request can use a customer-approved endpoint. Ethernet results do not establish RDMA, NVLink or GPU collective performance.</p>
+<h2 id="1-prepare-the-three-instances">1. Prepare the three instances</h2>
+<p>Reuse the Day 1 tenant, instance type, OS and SSH setup. Keep the original rack and DPU agents running.</p>
+<table>
+<thead>
+<tr>
+<th>Setup</th>
+<th>Required state</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Compute</td>
+<td>Three eligible machines associated with the selected instance type, available to this exercise</td>
+</tr>
+<tr>
+<td>Allocation</td>
+<td>Reserved InstanceType capacity of 3; the guided single-host example reserves 1</td>
+</tr>
+<tr>
+<td>VPCs</td>
+<td>Two Ethernet Virtualizer VPCs owned by the same tenant; verify the deployed model and isolation support</td>
+</tr>
+<tr>
+<td>Address space</td>
+<td>A non-overlapping Subnet for each VPC, drawn from the tenant&#39;s allocated IP Block</td>
+</tr>
+<tr>
+<td>Placement</td>
+<td>Two instances in VPC A, one in VPC B; record the actual machine/DPU bindings</td>
+</tr>
+<tr>
+<td>Policy</td>
+<td>One exercise-owned HTTP NSG attached to both VPCs; verify no instance NSG replaces it</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>No peering or route leaking between VPC A and VPC B</td>
+</tr>
+</tbody></table>
+<p>As provider, use the existing Instance Type association and allocation-constraint operations to cover all three machines. The capacity update body is <code>{&quot;constraintValue&quot;:3}</code> for the <strong>InstanceType</strong> constraint. The IPBlock constraint is a prefix length; do not set that constraint to 3. Reuse or update the exercise&#39;s allocation instead of creating duplicate reservations.</p>
+<p>As tenant, follow the Day 1 Ethernet Virtualizer path: create or reuse two <code>ETHERNET_VIRTUALIZER</code> VPCs and their Subnets, wait for Ready, then create the three instances using the returned <code>subnetId</code> values. Do not switch the working site to FNN for this exercise. FNN is a separate supported-deployment alternative described below; its VPC Prefix operations are not interchangeable with Subnets. Use <code>machineId</code> only if Targeted Instance Creation is enabled for this tenant/site; otherwise record the machines selected by the allocator and assign the Host 1/2/3 labels accordingly. Verify all three guests have booted and can be accessed before starting the traffic exercise.</p>
+<p>The four stateless HTTP rules in the Day 1 example must cover both tenant subnets and TCP/8080 request/reply traffic. Attach that policy to both VPCs and inspect the effective policy on each instance. This lets the VPC test examine routing isolation without an NSG also blocking the same flow. Preserve required DSX service rules and check operator ACL overrides separately.</p>
+<h2 id="2-fill-in-the-address-map">2. Fill in the address map</h2>
+<p>This is a worked example, <strong>not an allocation to apply</strong>. Actual prefixes, gateways, VNIs and interface addresses come from DSX and the guests.</p>
+<table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>Example allocation</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Tenant IP Block</td>
+<td><code>10.123.0.0/26</code></td>
+<td>Parent allocation for this example</td>
+</tr>
+<tr>
+<td>VPC A Subnet</td>
+<td><code>10.123.0.0/28</code></td>
+<td>Hosts 1 and 2</td>
+</tr>
+<tr>
+<td>VPC B Subnet</td>
+<td><code>10.123.0.16/28</code></td>
+<td>Host 3; same tenant, separate VPC</td>
+</tr>
+<tr>
+<td>Host 1 tenant interface</td>
+<td><code>10.123.0.3/28</code>, gateway <code>10.123.0.1</code></td>
+<td>HTTP client in VPC A</td>
+</tr>
+<tr>
+<td>Host 2 tenant interface</td>
+<td><code>10.123.0.5/28</code>, gateway <code>10.123.0.1</code></td>
+<td>HTTP server in VPC A</td>
+</tr>
+<tr>
+<td>Host 3 tenant interface</td>
+<td><code>10.123.0.19/28</code>, gateway <code>10.123.0.17</code></td>
+<td>HTTP server in VPC B</td>
+</tr>
+<tr>
+<td>Optional external handoff</td>
+<td><code>198.18.254.0/30</code></td>
+<td>Illustrative rack-facing <code>.1</code> and customer-facing <code>.2</code>; use the agreed transit</td>
+</tr>
+<tr>
+<td>Optional external destination</td>
+<td><code>203.0.113.10:8080</code></td>
+<td>Illustrative approved HTTP endpoint, not a requirement to deploy a probe</td>
+</tr>
+<tr>
+<td>Optional remote OOB</td>
+<td><code>192.0.2.0/24</code>, relay <code>.1</code></td>
+<td>Management clients; outside the tenant exercise</td>
+</tr>
+</tbody></table>
+<p>The <code>/26</code> is the parent allocation; the example uses two separate <code>/28</code> Subnets in two VPCs. Read each returned interface address and gateway; do not assign these example addresses to a guest or DPU. The deployed interface response is authoritative.</p>
+<p><strong>FNN alternative, only on a supported deployment:</strong> create two FNN VPCs and a VPC Prefix per VPC instead of Subnets, then attach instances with <code>vpcPrefixId</code>. FNN can allocate individual interface <code>/31</code> pairs: for example Host 1 <code>.3/31</code> via <code>.2</code>, Host 2 <code>.5/31</code> via <code>.4</code>, and Host 3 <code>.19/31</code> via <code>.18</code>. Those values are illustrative and must not be used for the Ethernet Virtualizer path. Inspect actual allocated VNIs, VRFs and route targets for the selected model.</p>
+<p>Record these values before testing:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Host 1</th>
+<th>Host 2</th>
+<th>Host 3</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Role</td>
+<td>Client</td>
+<td>Same-VPC server</td>
+<td>Separate-VPC server</td>
+</tr>
+<tr>
+<td>Tenant UUID</td>
+<td>Same tenant</td>
+<td>Same tenant</td>
+<td>Same tenant</td>
+</tr>
+<tr>
+<td>VPC UUID / VNI</td>
+<td>Actual VPC A / VNI A</td>
+<td>Same VPC A / VNI A</td>
+<td>Actual VPC B / VNI B</td>
+</tr>
+<tr>
+<td>Instance / machine / DPU IDs</td>
+<td>From DSX</td>
+<td>From DSX</td>
+<td>From DSX</td>
+</tr>
+<tr>
+<td>Tenant interface / IP / gateway</td>
+<td>From guest and DSX</td>
+<td>From guest and DSX</td>
+<td>From guest and DSX</td>
+</tr>
+<tr>
+<td>Effective NSG ID</td>
+<td>From instance/VPC</td>
+<td>From instance/VPC</td>
+<td>From instance/VPC</td>
+</tr>
+</tbody></table>
+<p>Keep management addresses separate from tenant addresses. On each guest, inspect <code>ip -4 address show</code> and <code>ip -4 route show</code>. Confirm that the tenant IP belongs to the recorded interface. If the guest uses a network namespace or VRF, run the following commands in that context.</p>
+<p>The intended same-VPC path is:</p>
+<pre><code class="language-text">Host 1 tenant interface
+  -&gt; DPU 1 / VPC A VRF
+  -&gt; existing Ethernet fabric
+  -&gt; DPU 2 / VPC A VRF
+  -&gt; Host 2 tenant interface
+
+Host 3 -&gt; DPU 3 / VPC B VRF, with a different VNI
+</code></pre>
+<p>Have the operator show the peer route in the applied DPU VRF and its EVPN route target. Match those values to the recorded VPC/VNI and confirm the return route. Use the diagnostic commands supported by the deployed HBN/FRR release. The customer external network is not part of this intended intra-VPC path.</p>
+<h2 id="3-start-identifiable-http-servers">3. Start identifiable HTTP servers</h2>
+<p>Run this on Host 2 and again on Host 3. Set <code>EW_SERVER_IP</code> to that host&#39;s actual tenant IP and <code>EW_HOST_LABEL</code> to <code>host2</code> or <code>host3</code>. Python 3 must be installed. Use a terminal you can keep open, and record the temporary directory printed below.</p>
+<pre><code class="language-sh">: &quot;${EW_SERVER_IP:?Set the actual tenant IPv4 address on this host}&quot;
+: &quot;${EW_HOST_LABEL:?Set host2 or host3}&quot;
+EW_DOCROOT=$(mktemp -d /tmp/dsx-east-west.XXXXXX)
+printf &#39;dsx-ew-%s\n&#39; &quot;$EW_HOST_LABEL&quot; &gt; &quot;$EW_DOCROOT/probe.txt&quot;
+printf &#39;Serving the exercise file from %s\n&#39; &quot;$EW_DOCROOT&quot;
+python3 -m http.server 8080 --bind &quot;$EW_SERVER_IP&quot; --directory &quot;$EW_DOCROOT&quot;
+</code></pre>
+<p>In a second terminal on each server, check the listener and the marker using that same tenant IP:</p>
+<pre><code class="language-sh">: &quot;${EW_SERVER_IP:?Set the actual tenant IPv4 address on this host}&quot;
+ss -ltn &#39;sport = :8080&#39;
+curl -q --proxy &#39;&#39; --noproxy &#39;*&#39; --fail --silent --show-error \
+  --connect-timeout 3 --max-time 5 &quot;http://$EW_SERVER_IP:8080/probe.txt&quot;
+</code></pre>
+<p>Expected: <code>dsx-ew-host2</code> on Host 2 and <code>dsx-ew-host3</code> on Host 3. Keep these local checks working throughout the exercise. They verify the listener, not cross-host reachability.</p>
+<h2 id="4-establish-the-same-vpc-baseline">4. Establish the same-VPC baseline</h2>
+<p>On Host 1, set <code>EW_CLIENT_IF</code> and <code>EW_CLIENT_IP</code> from its tenant interface. Set <code>EW_HOST2_IP</code> and <code>EW_HOST3_IP</code> from the address map. Keep these values in the same terminal for the remaining tests.</p>
+<pre><code class="language-sh">: &quot;${EW_CLIENT_IF:?Set the tenant interface on Host 1}&quot;
+: &quot;${EW_CLIENT_IP:?Set the tenant IPv4 address on Host 1}&quot;
+: &quot;${EW_HOST2_IP:?Set the tenant IPv4 address on Host 2}&quot;
+: &quot;${EW_HOST3_IP:?Set the tenant IPv4 address on Host 3}&quot;
+
+ip -4 address show dev &quot;$EW_CLIENT_IF&quot;
+ip -4 route get &quot;$EW_HOST2_IP&quot; from &quot;$EW_CLIENT_IP&quot;
+
+# Stop if the lookup selects the management interface or a different source.
+# Binding the source IP and disabling proxies keeps the test on the intended path.
+curl -q --proxy &#39;&#39; --noproxy &#39;*&#39; --interface &quot;$EW_CLIENT_IP&quot; \
+  --fail --silent --show-error --connect-timeout 3 --max-time 5 \
+  --write-out &#39;\nHTTP %{http_code}; source %{local_ip}; destination %{remote_ip}\n&#39; \
+  &quot;http://$EW_HOST2_IP:8080/probe.txt&quot;
+</code></pre>
+<p>Expected: HTTP 200, body <code>dsx-ew-host2</code>, and the recorded tenant source and destination IPs. Keep the route lookup, HTTP output and server request log together. Resolve any baseline failure before testing policy changes.</p>
+<h2 id="5-block-that-connection-with-an-nsg-then-restore-it">5. Block that connection with an NSG, then restore it</h2>
+<p>Use the deployed NSG GET/PATCH interface from the Day 1 API workbench. Save the exercise NSG&#39;s current rule list and attachment IDs. Confirm that the recorded effective NSG reaches Host 2 and that no operator override permits the traffic ahead of tenant rules.</p>
+<p>Insert this one rule into the <strong>complete current rule list</strong>, replacing the two placeholders with the actual IPs. Priority 0 precedes the example&#39;s permit rules at priorities 100 and above. If priority 0 is already occupied, reconcile the ordering before proceeding. The name must be unused by another rule.</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;workshop-ew-block&quot;,
+  &quot;direction&quot;: &quot;INGRESS&quot;,
+  &quot;protocol&quot;: &quot;TCP&quot;,
+  &quot;action&quot;: &quot;DENY&quot;,
+  &quot;priority&quot;: 0,
+  &quot;sourcePrefix&quot;: &quot;REPLACE_WITH_HOST1_TENANT_IP/32&quot;,
+  &quot;destinationPrefix&quot;: &quot;REPLACE_WITH_HOST2_TENANT_IP/32&quot;,
+  &quot;destinationPortRange&quot;: &quot;8080&quot;
+}
+</code></pre>
+<p>The pinned PATCH replaces the entire <code>rules</code> array. Send the new full list and preserve every existing rule. Use the deployed contract&#39;s supported guards; the pinned REST update body has no version field. Keep this NSG under one operator&#39;s control for the exercise and reread before each update.</p>
+<p>Wait for the policy to be applied to the affected DPUs, then repeat the exact Host 1 curl. Keep Host 2&#39;s local listener check passing. Record the new applied ACL and a matching counter or packet observation supported by the backend. Expected: the remote HTTP request fails while the local service remains healthy. A timeout by itself does not prove NSG enforcement.</p>
+<p>Reread the current rules, remove only <code>workshop-ew-block</code>, and PATCH the remaining full list. Preserve any other changes. After propagation, repeat the same curl and recover the original HTTP 200 and marker. If recovery fails, diagnose it before continuing.</p>
+<h2 id="6-test-the-separate-vpc">6. Test the separate VPC</h2>
+<p>Leave the NSG restored. Confirm that its rules permit the Host 1/Host 3 TCP/8080 request and reply tuples, that Host 3&#39;s local HTTP check succeeds, and that VPC A and VPC B have no peering or route leak.</p>
+<p>Run on Host 1:</p>
+<pre><code class="language-sh">: &quot;${EW_CLIENT_IP:?Set the tenant IPv4 address on Host 1}&quot;
+: &quot;${EW_HOST3_IP:?Set the tenant IPv4 address on Host 3}&quot;
+ip -4 route get &quot;$EW_HOST3_IP&quot; from &quot;$EW_CLIENT_IP&quot;
+curl -q --proxy &#39;&#39; --noproxy &#39;*&#39; --interface &quot;$EW_CLIENT_IP&quot; \
+  --fail --silent --show-error --connect-timeout 3 --max-time 5 \
+  --write-out &#39;\nHTTP %{http_code}; source %{local_ip}; destination %{remote_ip}\n&#39; \
+  &quot;http://$EW_HOST3_IP:8080/probe.txt&quot;
+</code></pre>
+<p>Expected: no successful HTTP response across the VPC boundary. The host may still have a default route to its DPU. Inspect the applied VPC VRFs, route-target imports and forwarding decision on the DPUs; a host route lookup alone cannot establish VPC isolation. Confirm that an unrelated NSG, site ACL or failed listener did not cause the result. Record ambiguous failures as inconclusive.</p>
+<p>Keep the tenant the same for this test so it demonstrates the VPC boundary. A later cross-tenant exercise is a separate placement and allocation scenario.</p>
+<h2 id="7-compare-with-external-access-and-record-the-results">7. Compare with external access and record the results</h2>
+<p>For the optional external test, use a reachable, customer-approved HTTP endpoint. Agree on its destination prefix, tenant routing context, next hop or advertised route, permitted traffic and reciprocal route before running curl. The stateless NSG needs an EGRESS request rule to its port and an INGRESS reply rule from that port; preserve required DSX service rules. Bind curl to Host 1&#39;s tenant IP as above and record the response separately from east-west results.</p>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Expected result</th>
+<th>Evidence to keep</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Host 2 and Host 3 local checks</td>
+<td>Their own HTTP marker</td>
+<td>Listening tenant IP, port and response</td>
+</tr>
+<tr>
+<td>Host 1 to Host 2, baseline</td>
+<td>HTTP 200, <code>dsx-ew-host2</code></td>
+<td>Tenant source/destination, request log, DPU route</td>
+</tr>
+<tr>
+<td>Same request with NSG deny applied</td>
+<td>Remote failure, Host 2 local check still passes</td>
+<td>Applied rule and matching counter/capture</td>
+</tr>
+<tr>
+<td>Same request after removing that deny</td>
+<td>Original HTTP 200 returns</td>
+<td>Restored applied policy and response</td>
+</tr>
+<tr>
+<td>Host 1 to Host 3, different VPC</td>
+<td>No cross-VPC HTTP response</td>
+<td>Healthy Host 3, permitting NSGs, VRF/route evidence</td>
+</tr>
+<tr>
+<td>Host 1 to external probe, optional</td>
+<td>Response only with approved routing and policy</td>
+<td>Tenant source, handoff/return route and response</td>
+</tr>
+</tbody></table>
+<p>Record actual output, timestamps and any inconclusive result beside this table. Do not record expected outcomes as observations. A software backend&#39;s timings and throughput describe that backend, not physical rack performance.</p>
+<h2 id="8-finish-the-exercise">8. Finish the exercise</h2>
+<p>Verify that <code>workshop-ew-block</code> has been removed and the same-VPC request works again. Stop only the two foreground HTTP servers with Ctrl-C. Remove their recorded temporary directories when no longer needed. Keep the address map and observations. Releasing instances, allocations or VPCs is a separate cleanup step through their owning APIs; preserve resources needed by later lessons.</p>
+<h2 id="references">References</h2>
+<ul>
+<li><a href="https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/network">NICo network prerequisites and interface addressing</a></li>
+<li><a href="https://docs.nvidia.com/infra-controller/documentation/operations-day-2/managing-vp-cs/vpc-network-virtualization">VPC network virtualization</a></li>
+<li><a href="https://docs.nvidia.com/infra-controller/documentation/operations-day-2/network-security-groups">NSG attachment, propagation and enforcement</a></li>
+<li><a href="https://github.com/dsx-ai-factory/infra-controller/blob/956544eb66ab86b60df9452d9ec649a711f82304/rest-api/openapi/spec.yaml">Pinned REST API contract</a></li>
+</ul>
+</main></html>

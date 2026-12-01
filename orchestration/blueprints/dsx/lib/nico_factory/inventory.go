@@ -59,6 +59,9 @@ func privateOutput(workspace, name string, data []byte) error {
 // PrepareInventory declares deterministic simulation identities explicitly in
 // the source model before NICo sees them. No observed hardware is invented.
 func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.InventoryResult, error) {
+	if r.RackProfileID == "" {
+		r.RackProfileID = "VRNVL72_DS9"
+	}
 	result := factorytypes.InventoryResult{DatasetFile: r.OutputDataset, InventoryFile: r.OutputInventory, Planned: dry}
 	for _, name := range []string{r.OutputDataset, r.OutputInventory} {
 		if filepath.Base(name) != name || name == "." || name == "" {
@@ -70,6 +73,15 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 	}
 	if r.BMCUsername == "" || r.BMCPassword == "" {
 		return result, fmt.Errorf("explicit factory BMC credentials are required")
+	}
+	if r.AdminNetwork == "" {
+		r.AdminNetwork = "10.224.0.0/20"
+	}
+	if r.DPUOSNetwork == "" {
+		r.DPUOSNetwork = "198.20.0.0/20"
+	}
+	if !networkPrefixesDisjoint(r.BMCNetwork, r.HostNetwork, r.AdminNetwork, r.DPUOSNetwork) {
+		return result, fmt.Errorf("distinct BMC, host, Admin and DPU OS prefixes are required")
 	}
 	b, e := netip.ParsePrefix(r.BMCNetwork)
 	h, f := netip.ParsePrefix(r.HostNetwork)
@@ -123,34 +135,40 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 	collectPorts(equipment)
 	nextPort := 24000
 	records := []nico.ExpectedResourceSpec{}
-	bi, hi := b.Addr().Next(), h.Addr().Next()
+	bi := b.Addr().Next()
+	sourceOffset := 1
 	seen := map[string]bool{}
+	switchOrdinal := 0
 	for _, raw := range equipment {
 		v := obj(raw)
 		label, typ := str(v["label"]), str(v["type"])
 		if !selected[label] {
 			continue
 		}
-		if typ == "vera-rubin-nvl72-rack" {
-			records = append(records, nico.ExpectedResourceSpec{Kind: nico.ExpectedRackResource, RackID: label, Desired: map[string]any{"name": label, "rackProfileId": "VRNVL72_DS9"}})
+		if typ == "vera-rubin-nvl72-rack" || typ == "gb200-nvl72-rack" {
+			records = append(records, nico.ExpectedResourceSpec{Kind: nico.ExpectedRackResource, RackID: label, Desired: map[string]any{"name": label, "rackProfileId": r.RackProfileID}})
 			continue
 		}
 		kind := nico.ExpectedResourceKind("")
 		serialField := ""
 		switch typ {
-		case "vera-rubin-compute-tray":
+		case "vera-rubin-compute-tray", "gb200-compute-tray", "bluefield-dpu":
 			kind = nico.ExpectedMachineResource
 			serialField = "chassisSerialNumber"
-		case "vera-rubin-nvl-switch-tray":
+		case "vera-rubin-nvl-switch-tray", "gb200-nvl-switch-tray":
 			kind = nico.ExpectedSwitchResource
 			serialField = "switchSerialNumber"
-		case "vera-rubin-power-shelf-110kw":
+		case "vera-rubin-power-shelf-110kw", "gb200-power-shelf-33kw":
 			kind = nico.ExpectedPowerShelfResource
 			serialField = "shelfSerialNumber"
 		default:
 			continue
 		}
-		if !b.Contains(bi.Next()) {
+		// Keep the upper half for switch OS addresses, allocated from the end.
+		bmcLimit := uint32(1) << (31 - b.Bits())
+		baseBytes, currentBytes := b.Addr().As4(), bi.As4()
+		addressNumber := func(v [4]byte) uint32 { return uint32(v[0])<<24 | uint32(v[1])<<16 | uint32(v[2])<<8 | uint32(v[3]) }
+		if !b.Contains(bi.Next()) || addressNumber(currentBytes)-addressNumber(baseBytes) >= bmcLimit {
 			return result, fmt.Errorf("BMC prefix too small for selected inventory")
 		}
 		interfaces := array(v["management_interfaces"])
@@ -190,12 +208,36 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 				return result, fmt.Errorf("invalid boot MAC")
 			}
 			hostMAC = strings.ToLower(parsed.String())
-			if seen[hostMAC] || !h.Contains(hi.Next()) {
+			selectedPrefix, _ := netip.ParsePrefix(sourcePrefix(typ, len(array(v["attachments"])) > 0, r.HostNetwork, r.AdminNetwork, r.DPUOSNetwork))
+			sourceIP := selectedPrefix.Addr()
+			offset := sourceOffset
+			if typ != "bluefield-dpu" && len(array(v["attachments"])) > 0 {
+				offset += 2
+			} // Reserve Admin network/gateway addresses.
+			for i := 0; i < offset; i++ {
+				sourceIP = sourceIP.Next()
+			}
+			if seen[hostMAC] || !selectedPrefix.Contains(sourceIP.Next()) {
 				return result, fmt.Errorf("duplicate host identity or exhausted host prefix")
 			}
 			seen[hostMAC] = true
-			next = append(next, map[string]any{"id": "host", "kind": "boot", "network": "dante-factory-host", "mac": hostMAC, "assignment": map[string]any{"type": "static", "address": hi.String(), "prefix": h.Bits()}})
-			hi = hi.Next()
+			sourceNetwork := "dante-factory-host"
+			if typ == "bluefield-dpu" {
+				sourceNetwork = "dante-factory-dpu"
+			} else if len(array(v["attachments"])) > 0 {
+				sourceNetwork = "dante-factory-admin"
+			}
+			bootNIC := map[string]any{"id": "host", "kind": "boot", "network": sourceNetwork, "mac": hostMAC, "assignment": map[string]any{"type": "static", "address": sourceIP.String(), "prefix": selectedPrefix.Bits()}}
+			if typ == "bluefield-dpu" {
+				for _, prior := range interfaces {
+					if obj(prior)["kind"] == "boot" {
+						bootNIC["pxe"] = obj(prior)["pxe"]
+					}
+				}
+				prepareDPUHTTPBoot(v, bootNIC)
+			}
+			next = append(next, bootNIC)
+			sourceOffset++
 		}
 		serial := ""
 		protocols := array(v["protocols"])
@@ -223,7 +265,7 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 					hash := sha256.Sum256([]byte("chassis:" + label))
 					serial = fmt.Sprintf("DANTE-SIM-%X", hash[:8])
 				}
-				pr["serial_number"] = serial
+				delete(pr, "serial_number")
 				pr["management_interface"] = "bmc"
 				pr["endpoint_mode"] = "port_map"
 			}
@@ -231,29 +273,66 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 		if serial == "" {
 			return result, fmt.Errorf("%s has no explicit Redfish protocol", label)
 		}
+
+		identityKind, resourceID := "system", "HGX_Baseboard_0"
+		if typ == "bluefield-dpu" {
+			resourceID = "Bluefield"
+		}
+		if kind == nico.ExpectedSwitchResource {
+			resourceID = "GBNvlinkSwitch_0"
+		}
+		if kind == nico.ExpectedPowerShelfResource {
+			identityKind, resourceID = "chassis", "PowerShelf_0"
+		}
+		identities := array(v["hardware_identity"])
+		foundIdentity := false
+		for _, rawIdentity := range identities {
+			identity := obj(rawIdentity)
+			if identity["kind"] == identityKind && identity["resource_id"] == resourceID {
+				declared := str(identity["serial_number"])
+				if declared == "" {
+					return result, fmt.Errorf("%s has an empty declared hardware serial", label)
+				}
+				serial, foundIdentity = declared, true
+			}
+		}
+		if !foundIdentity {
+			identities = append(identities, map[string]any{"kind": identityKind, "resource_id": resourceID, "serial_number": serial})
+		}
+		if len(identities) > 0 {
+			v["hardware_identity"] = identities
+		} else {
+			delete(v, "hardware_identity")
+		}
+		if dmi := obj(v["dmi"]); len(dmi) > 0 && str(dmi["product_serial"]) == "" && str(dmi["board_serial"]) == "" && str(dmi["chassis_serial"]) == "" {
+			dmi["product_serial"] = serial
+		}
 		desired := map[string]any{"name": label, serialField: serial, "rackId": str(v["container"])}
 		credentials := &nico.ExpectedResourceCredentials{DefaultBMCUsername: r.BMCUsername, DefaultBMCPassword: r.BMCPassword}
 		if kind == nico.ExpectedSwitchResource {
-			if (r.NVOSUsername == "") != (r.NVOSPassword == "") {
-				return result, fmt.Errorf("switch factory username and password must be supplied together")
+			next, e = prepareNVOS(v, interfaces, next, desired, usedPorts, r, b, switchOrdinal)
+			if e != nil {
+				return result, e
 			}
-			nvosMAC := syntheticMAC("nvos", label)
-			for _, i := range interfaces {
-				if obj(i)["kind"] == "nvos" {
-					nvosMAC = str(obj(i)["mac"])
-				}
-			}
+			switchOrdinal++
+			nvosMAC := str(obj(next[len(next)-1])["mac"])
 			if seen[nvosMAC] {
 				return result, fmt.Errorf("duplicate NVOS identity")
 			}
 			seen[nvosMAC] = true
-			next = append(next, map[string]any{"id": "nvos", "kind": "nvos", "network": "dante-factory-bmc", "mac": nvosMAC})
-			desired["nvosMacAddresses"] = []string{nvosMAC}
 			credentials.NvOSUsername = r.NVOSUsername
 			credentials.NvOSPassword = r.NVOSPassword
 		}
 		v["management_interfaces"] = next
-		records = append(records, nico.ExpectedResourceSpec{Kind: kind, ManagementMAC: mac, Desired: desired, CreateCredentials: credentials})
+		if typ != "bluefield-dpu" {
+			records = append(records, nico.ExpectedResourceSpec{Kind: kind, ManagementMAC: mac, Desired: desired, CreateCredentials: credentials})
+		}
+	}
+	if e := prepareGB200HostBoot(equipment, selected); e != nil {
+		return result, e
+	}
+	if e := attachExpectedDPUs(equipment, selected, records, r.RESTInterfaceDeclarations != nil && *r.RESTInterfaceDeclarations); e != nil {
+		return result, e
 	}
 	if len(records) == 0 {
 		return result, fmt.Errorf("no supported VR rack inventory selected")
@@ -261,11 +340,17 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 	doc["equipment"] = equipment
 	networks := array(doc["management_networks"])
 	for _, n := range networks {
-		if label := str(obj(n)["label"]); label == "dante-factory-bmc" || label == "dante-factory-host" {
+		if label := str(obj(n)["label"]); strings.HasPrefix(label, "dante-factory-") {
 			return result, fmt.Errorf("input already contains prepared factory networks; use original source dataset")
 		}
 	}
-	doc["management_networks"] = append(networks, map[string]any{"label": "dante-factory-bmc", "family": "ipv4", "cidr": r.BMCNetwork}, map[string]any{"label": "dante-factory-host", "family": "ipv4", "cidr": r.HostNetwork})
+	doc["management_networks"] = append(networks, map[string]any{"label": "dante-factory-bmc", "family": "ipv4", "cidr": r.BMCNetwork}, map[string]any{"label": "dante-factory-host", "family": "ipv4", "cidr": r.HostNetwork}, map[string]any{"label": "dante-factory-admin", "family": "ipv4", "cidr": r.AdminNetwork}, map[string]any{"label": "dante-factory-dpu", "family": "ipv4", "cidr": r.DPUOSNetwork})
+	for _, raw := range array(doc["management_networks"]) {
+		n := obj(raw)
+		if n["label"] == "dante-factory-dpu" {
+			n["dhcp_service"] = map[string]any{"type": "internal"}
+		}
+	}
 	out, e := json.MarshalIndent(doc, "", "  ")
 	if e != nil {
 		return result, e

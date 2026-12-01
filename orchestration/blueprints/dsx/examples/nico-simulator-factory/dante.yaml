@@ -27,13 +27,18 @@ ssh:
 k8s:
   kubeconfig_path: /home/laboperator/.kube/config
 tasks:
-  prepare-nico-simulator-inventory:
+  set-equipment-inventory:
     dataset_file: equipment-source.yaml
     racks: ['*']
-    bmc_username: REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
-    bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+    bmc_username: &factory_bmc_user REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
+    bmc_password: &factory_bmc_password REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+    # Explicit bootstrap credentials from the pinned Stratum NVOS runtime.
+    nvos_username: admin
+    nvos_password: admin
     bmc_network: &bmc_network 198.18.0.0/20
     host_network: &host_network 198.19.0.0/20
+    admin_network: &admin_network 10.224.0.0/20
+    dpu_os_network: &dpu_os_network 198.20.0.0/20
   # Each workflow invocation enables one simulator stage. Other stages are
   # skipped so this profile extends an existing NICo platform.
   deploy-nico:
@@ -92,8 +97,8 @@ tasks:
     register-nico-simulator-site:
       skip: true
       source_path: &local_nico /absolute/operator/path/infra-controller
-      site_name: factory-sim
-      deployment_id: factory-sim-lab
+      site_name: &site_name factory-sim
+      deployment_id: &deployment_id factory-sim-lab
       protected_site_ids: &protected_sites [] # Add existing VM/production site UUIDs.
       api_base_url: &rest https://nico.example.com
       api_token_url: &token https://identity.example.com/realms/nico/protocol/openid-connect/token
@@ -102,15 +107,6 @@ tasks:
       organization: &org REPLACE_WITH_ORGANIZATION
     import-nico-expected-inventory:
       skip: true
-      source_path: *local_nico
-      # Inventory path and site UUID are taken from earlier results.
-      protected_site_ids: *protected_sites
-      api_base_url: *rest
-      api_token_url: *token
-      api_client_id: *client
-      api_client_secret: *secret
-      organization: *org
-      timeout_seconds: 1800
   deploy-stratum-sim:
     namespace: factory-hardware
     name: factory-hardware
@@ -125,37 +121,89 @@ tasks:
     # RMS image is taken from build-nico-simulator-images.
     database_mode: memory
     insecure: true
-  prepare-nico-simulator-site:
+  deploy-mirage:
+    inventory:
+      source_path: *local_nico
+      # Inventory path and site UUID are taken from earlier results.
+      protected_site_ids: *protected_sites
+      api_base_url: *rest
+      api_token_url: *token
+      api_client_id: *client
+      api_client_secret: *secret
+      organization: *org
+      timeout_seconds: 1800
+    site:
+      name: factory-core
+      # Site UUID/name are taken from register-nico-simulator-site.
+      core_chart: /home/laboperator/infra-controller/helm/charts/nico-api
+      agent_chart: /home/laboperator/infra-controller/helm/rest/nico-rest-site-agent
+      flow_chart: /home/laboperator/infra-controller/helm/charts/nico-flow
+      core_repository: registry.example.com/lab/nico
+      core_tag: REPLACE_WITH_PINNED_CORE_TAG
+      agent_repository: registry.example.com/lab
+      agent_tag: REPLACE_WITH_PINNED_AGENT_TAG
+      flow_repository: registry.example.com/lab/nico
+      flow_tag: REPLACE_WITH_PINNED_FLOW_TAG
+      admin_network: *admin_network
+      # RMS address is taken from the deploy-rms result.
+      bmc_network: *bmc_network
+      host_network: *host_network
+      simulation_probe_image: &mirage_image registry.example.com/lab/mirage@sha256:REPLACE_WITH_FULL_MIRAGE_IMAGE_DIGEST
+    fleet:
+      mirage_image: *mirage_image
+      go_scout_image: *mirage_image
+      dpu_agent_image: *mirage_image
+      validation_catalog_tag: stratumsim-workshop
+      reconcile_factory_credentials: true
+      admin_network: *admin_network
+      dpu_os_network: *dpu_os_network
+      factory_bmc_username: *factory_bmc_user
+      factory_bmc_password: *factory_bmc_password
+      name: factory-fleet
+      # Core names, prepared dataset, site UUID and Scout image use task results.
+      bmc_network: *bmc_network
+      host_network: *host_network
+      timeout_seconds: 1800
+  reset-nico-simulator-site:
+    confirm: false # Set true only for this dedicated simulator deployment.
+    cleanup_workshop_resources: true
+    fleet_name: factory-fleet
+    rms_namespace: factory-rms
+    simulator_namespace: factory-hardware
+    simulator_name: factory-hardware
     name: factory-core
-    # Site UUID/name are taken from register-nico-simulator-site.
-    core_chart: /home/laboperator/infra-controller/helm/charts/nico-api
-    agent_chart: /home/laboperator/infra-controller/helm/rest/nico-rest-site-agent
-    flow_chart: /home/laboperator/infra-controller/helm/charts/nico-flow
-    core_repository: registry.example.com/lab/nico
-    core_tag: REPLACE_WITH_PINNED_CORE_TAG
-    agent_repository: registry.example.com/lab
-    agent_tag: REPLACE_WITH_PINNED_AGENT_TAG
-    flow_repository: registry.example.com/lab/nico
-    flow_tag: REPLACE_WITH_PINNED_FLOW_TAG
-    # RMS address is taken from the deploy-rms result.
-    bmc_network: *bmc_network
-    host_network: *host_network
-  connect-nico-simulator-fleet:
-    name: factory-fleet
-    # Core names, prepared dataset, site UUID and Scout image use task results.
-    bmc_network: *bmc_network
-    host_network: *host_network
+    site_name: *site_name
+    deployment_id: *deployment_id
+    protected_site_ids: *protected_sites
+    source_path: *local_nico
+    api_base_url: *rest
+    api_token_url: *token
+    api_client_id: *client
+    api_client_secret: *secret
+    organization: *org
     timeout_seconds: 1800
+  destroy-rms:
+    namespace: factory-rms
+    release: factory-rms
+    nico_namespace: factory-core
+  destroy-stratum-sim:
+    namespace: factory-hardware
+    name: factory-hardware
+    confirm: false
 workflows:
+  reset-workshop:
+    - reset-nico-simulator-site
+    - destroy-rms
+    - destroy-stratum-sim
   prepare:
-    - prepare-nico-simulator-inventory
+    - set-equipment-inventory
   build:
     - name: deploy-nico
       config:
         build-nico-simulator-images:
           skip: false
   deploy:
-    - prepare-nico-simulator-inventory
+    - set-equipment-inventory
     - name: deploy-nico
       config:
         build-nico-simulator-images:
@@ -166,9 +214,25 @@ workflows:
       config:
         register-nico-simulator-site:
           skip: false
-    - prepare-nico-simulator-site
+    - deploy-mirage
+
+  # Serves the course while waiting for student-created device declarations.
+  workshop-start:
+    - set-equipment-inventory
     - name: deploy-nico
       config:
-        import-nico-expected-inventory:
+        build-nico-simulator-images:
           skip: false
-    - connect-nico-simulator-fleet
+    - deploy-stratum-sim
+    - deploy-rms
+    - name: deploy-nico
+      config:
+        register-nico-simulator-site:
+          skip: false
+    - name: deploy-mirage
+      config:
+        inventory:
+          resource_kinds: [expected-rack]
+        fleet:
+          wait_expected_inventory: true
+          timeout_seconds: 7200

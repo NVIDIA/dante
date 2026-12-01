@@ -94,6 +94,61 @@ def prepare_flavor(stock, diagnostics=False):
     return flavor
 
 
+def prepare_bmc_proxy(source):
+    """Keep the RShim frontend in the BMC's certificate/authentication boundary."""
+    proxy = source / 'stock/examples/nico-local/src/bmc-proxy'
+    main = proxy / 'main.go'
+    text = main.read_text()
+    # The raw imported snapshot stays unchanged. Adapt only the owned build
+    # copy, with exact source contracts instead of a build-time import rewrite.
+    text = replace_once(text, '\thandler.rshim, err = newRshimInstaller(',
+                        '\tbridge, err := newBMCTLSBridge(args[2], args[3], '
+                        '"/var/lib/vm-bmc-mock/accounts.pki.json", '
+                        '"/var/lib/vm-bmc-mock/accounts.json", '
+                        '"/var/lib/nico-bmc/tls/tls.crt", '
+                        '"/var/lib/nico-bmc/tls/server-name")\n'
+                        '\tif err != nil {\n\t\treturn err\n\t}\n'
+                        '\thandler.client.Transport = bridge.Transport()\n'
+                        '\thandler.rshim, err = newRshimInstaller(')
+    text = replace_once(text, '\t\tHandler:           handler,',
+                        '\t\tHandler:           bridge.Handler(handler),')
+    text = replace_once(text, '\t\tTLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},',
+                        '\t\tTLSConfig:         bridge.TLSConfig(),')
+    text = replace_once(text, 'redfishServer.ListenAndServeTLS(args[2], args[3])',
+                        'redfishServer.ListenAndServeTLS("", "")')
+    for name in ('bmc_proxy_mtls.go', 'bmc_proxy_mtls_test.go'):
+        target = proxy / name
+        original = Path(__file__).with_name(name + '.txt')
+        if target.exists() and target.read_bytes() != original.read_bytes():
+            raise ValueError('stock BMC proxy contains a conflicting adapter input: ' + name)
+        shutil.copyfile(original, target)
+    main.write_text(text)
+
+
+def prepare_bmc_transport(source):
+    """Preserve peer TLS across the host's MAC-scoped DPF network relay."""
+    proxy = source / 'examples/nico-local-dpf/src/bmc-proxy'
+    main = proxy / 'main.go'
+    text = main.read_text()
+    before = '\n'.join([
+        '\ttransport := http.DefaultTransport.(*http.Transport).Clone()',
+        '\ttransport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true} // #nosec G402 -- isolated guest BMC selected by OOB MAC.',
+        '\thandler := &proxy{instance: selected, client: &http.Client{Transport: transport, Timeout: 120 * time.Second}, resolve: neighborAddress}',
+        '\tserver := &http.Server{Addr: selected.listenAddress, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 130 * time.Second, WriteTimeout: 130 * time.Second, IdleTimeout: 30 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}',
+        '\treturn normalizeServeError("serve Redfish", server.ListenAndServeTLS(args[1], args[2]))',
+    ])
+    text = replace_once(text, before, '\treturn runBMCTLSTunnel(selected, neighborAddress)')
+    text = replace_once(text, '\t"crypto/tls"\n', '')
+    text = replace_once(text, '\t"time"\n', '')
+    for name in ('bmc_proxy_tunnel.go', 'bmc_proxy_tunnel_test.go'):
+        target = proxy / name
+        original = Path(__file__).with_name(name + '.txt')
+        if target.exists() and target.read_bytes() != original.read_bytes():
+            raise ValueError('stock BMC relay contains a conflicting adapter input: ' + name)
+        shutil.copyfile(original, target)
+    main.write_text(text)
+
+
 def prepare(source, runtime, stack, config, flavor_path):
     stock = source / 'stock'
     profile = stock / 'examples/nico-local/rshim'
@@ -101,6 +156,8 @@ def prepare(source, runtime, stack, config, flavor_path):
     dpu_memory = config.get('dpu_memory_mib', 12288)
     if type(dpu_memory) is not int or dpu_memory <= 0:
         raise ValueError('stock BFB dpu_memory_mib must be a positive integer')
+    prepare_bmc_proxy(source)
+    prepare_bmc_transport(source)
     flavor = prepare_flavor(stock, boot_diagnostics(config))
     flavor_path.write_text(json.dumps(flavor) + '\n')
     bmc = source / 'examples/nico-local/bmc'

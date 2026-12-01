@@ -488,6 +488,9 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 
 func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registryEndpoint string, timeout int, architecture string, makeArgs []string) string {
 	buildCommands := renderBuildImagesCommands(req, root, builderName, registryEndpoint, architecture, makeArgs)
+	if req.ReuseRetainedImages && !req.DPFEnabled && req.Target == "images" && !req.ImageRegistry.Enabled() && req.Tag == req.SourceRevision && fullCommitTag.MatchString(req.Tag) {
+		buildCommands = retainedNativeImageProbe(req) + buildCommands
+	}
 	return fmt.Sprintf("timeout %ds bash -c %s\n", timeout, shellQuote(buildCommands))
 }
 
@@ -909,6 +912,9 @@ done
 %s
 %s
 if %s; then
+  # DPF controllers select the standard control-plane role. MicroK8s uses
+  # its own label, including on the single node of a fresh workshop cluster.
+  sudo_cmd microk8s kubectl label nodes -l 'node.kubernetes.io/microk8s-controlplane,!node-role.kubernetes.io/control-plane' node-role.kubernetes.io/control-plane=
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/master- >/dev/null 2>&1 || true
 fi

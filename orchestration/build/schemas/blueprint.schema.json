@@ -59,10 +59,14 @@
         "properties": {
           "source": {
             "type": "string",
-            "pattern": "^(?:workflows|tasks|lib|docs|assets|container|ui|skills|examples|tests)(?:/|$)"
+            "pattern": "^(?:workflows|tasks|lib|docs|assets|container|ui|skills|examples|tests)(?:/|$)|^[^/]+/container/.+"
           },
           "destination": {
             "type": "string"
+          },
+          "file_list": {
+            "type": "string",
+            "description": "JSON array of files to copy, with the list and its entries relative to the source directory."
           }
         }
       }

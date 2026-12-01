@@ -10,6 +10,7 @@
 //! host-role BMCs.
 
 mod media;
+mod pki;
 mod redfish;
 
 use std::borrow::Cow;
@@ -231,6 +232,7 @@ struct VmBmc {
     router: axum::Router,
     state: Arc<BmcState<LibvirtCallbacks>>,
     callbacks: Arc<LibvirtCallbacks>,
+    pki: Option<Arc<pki::Pki>>,
 }
 
 async fn start(
@@ -238,6 +240,12 @@ async fn start(
     tasks: &mut JoinSet<()>,
     stop: CancellationToken,
 ) -> eyre::Result<VmBmc> {
+    let pki = match (&args.state_file, &args.cert_path) {
+        (Some(state), Some(cert_path)) => {
+            Some(pki::Pki::load(state, std::path::Path::new(cert_path))?)
+        }
+        _ => None,
+    };
     let machine_info = args.machine_info()?;
     let (devices, targets) = args.virtual_media();
     let (actor, callbacks) = LibvirtActor::new(
@@ -269,9 +277,18 @@ async fn start(
         args.redfish_auth,
         MachineRouterOptions {
             virtual_media_devices: Some(devices),
+            client_certificate_authorizer: pki
+                .as_ref()
+                .map(|p| p.clone() as Arc<dyn bmc_mock::ClientCertificateAuthorizer>),
             ..MachineRouterOptions::default()
         },
-        |router, state| redfish::extend(router, state, vm, restart),
+        |router, state| {
+            let router = redfish::extend(router, state, vm, restart);
+            match &pki {
+                Some(pki) => pki::extend(router, pki.clone()),
+                None => router,
+            }
+        },
     );
     if args.hpe_ilo5_legacy_graceful_restart {
         let vendor = redfish::service_root_vendor(&router).await;
@@ -289,6 +306,7 @@ async fn start(
         router,
         state,
         callbacks,
+        pki,
     })
 }
 
@@ -327,11 +345,17 @@ async fn main() -> eyre::Result<()> {
     let stop = CancellationToken::new();
     let mut tasks = JoinSet::new();
     let bmc = start(&args, &mut tasks, stop.clone()).await?;
-    let mut server = bmc_mock::CombinedServer::run_router(
+    let tls = match &bmc.pki {
+        Some(pki) => pki.tls.clone(),
+        None => axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(
+            bmc_mock::tls::server_config(args.cert_path.as_deref())?,
+        )),
+    };
+    let mut server = bmc_mock::CombinedServer::run_router_with_tls_config(
         "vm-bmc-mock",
         bmc.router,
         Some(ListenerOrAddress::Listener(bind(args.port)?)),
-        bmc_mock::tls::server_config(args.cert_path.as_deref())?,
+        tls,
     );
     let result = tokio::select! {
         result = server.wait() => result.map_err(eyre::Report::from),

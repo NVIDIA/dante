@@ -17,6 +17,13 @@ REQUIRED = {"nico_repository", "nico_revision", "stratum_repository", "stratum_r
 
 def register_arguments(parser):
     parser.add_argument("--full-deploy", "--full-dsx-deploy", dest="full_deploy", action="store_true", help="Generate the canonical eight-task full DSX deployment: NICo/RMS/StratumSIM/DPF/VM")
+    group = parser.add_mutually_exclusive_group()
+    for flag, mode in (("--dsx-mirage-deploy", "full_deploy"),
+                       ("--dsx-mirage-warm-destroy", "warm_destroy"),
+                       ("--dsx-mirage-full-destroy", "full_destroy")):
+        group.add_argument(flag, dest="mirage_mode", action="store_const", const=mode,
+                           help="Generate the Mirage-only " + mode.replace("_", " ") + " workflow")
+    parser.add_argument("--mirage-profile", type=Path, help="Private YAML with set-equipment-inventory, deploy-mirage and/or destroy-mirage task settings for the selected phases")
     parser.add_argument("--full-deploy-inputs", type=Path, help="Private JSON containing exact source commits and target build inputs")
     parser.add_argument("--full-deploy-dataset", type=Path, help="Equipment YAML copied into the new full deployment workspace")
 
@@ -34,7 +41,7 @@ def validate_arguments(parser, args, ports):
 
 def read_inputs(path):
     values = json.loads(path.expanduser().read_text())
-    if not isinstance(values, dict) or not REQUIRED <= values.keys() or values.keys() - REQUIRED - {"git_config_path"}:
+    if not isinstance(values, dict) or not REQUIRED <= values.keys() or values.keys() - REQUIRED - {"git_config_path", "stratum_runtime_binary"}:
         raise ValueError("full deployment JSON must contain the documented inputs only")
     for key, value in values.items():
         if not isinstance(value, str) or not value or not re.fullmatch(r"[A-Za-z0-9:/._@+-]+", value):
@@ -45,6 +52,8 @@ def read_inputs(path):
     for name in ("bazel_path", "git_config_path"):
         if name in values and not values[name].startswith("/"):
             raise ValueError(name + " must be absolute on the target host")
+    if values.get("stratum_runtime_binary", "/stratumsim") not in {"/stratumsim", "/infrasim"}:
+        raise ValueError("stratum_runtime_binary must be /stratumsim or /infrasim")
     ipaddress.IPv4Address(values["control_plane_ip"])
     if not re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?", values["target_node_name"]):
         raise ValueError("target_node_name must match the target Kubernetes hostname")
@@ -55,15 +64,18 @@ def generate_if_selected(args):
     if not args.full_deploy:
         return False
     from generate_workspace import examples_directory, workflow_directory, render_workflow, resolve_ssh_key_path
+    from mirage_profile import MIRAGE_WORKFLOWS, configure_chart_registry, configure_mirage, mirage_dpf_input, mirage_only, write_private_workflow
+    guestless = getattr(args, "mirage_mode", None)
+    filename = MIRAGE_WORKFLOWS[guestless] + ".yaml" if guestless else FILE
     values = read_inputs(args.full_deploy_inputs)
     if not re.fullmatch(r"[a-z_][a-z0-9_-]*", args.remote_user):
         raise ValueError("full deployment requires a simple target login name")
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", args.target_host):
         raise ValueError("full deployment requires a target hostname")
     output = args.output.expanduser().resolve()
-    if output.exists() and any(p.name != FILE for p in output.glob("*.yaml")):
+    if output.exists() and any(p.name != filename for p in output.glob("*.yaml")):
         raise ValueError("full deployment requires a separate workspace without other workflow YAML files")
-    if not args.force and any((output / name).exists() for name in (FILE, "README.md", "configuration.md", "stage-inputs.sh", "inputs-manifest.json", "datasets/equipment.yaml")):
+    if not args.force and any((output / name).exists() for name in (filename, "README.md", "configuration.md", "stage-inputs.sh", "inputs-manifest.json", "datasets/equipment.yaml")):
         raise FileExistsError("refusing to replace a full deployment workspace without --force")
     dataset = args.full_deploy_dataset.expanduser().read_bytes()
     if not dataset.strip() or args.full_deploy_dataset.suffix.lower() not in (".yaml", ".yml"):
@@ -72,7 +84,8 @@ def generate_if_selected(args):
     markers = {key.upper(): value for key, value in values.items()}
     markers.update(FULL_ROOT=remote_root, WORKSPACE_NAME=args.workspace_name, REMOTE_USER=args.remote_user,
                    STRATUM_TAG=values["stratum_revision"][:12], RMS_TAG=values["rms_revision"][:12],
-                   GIT_CONFIG_PATH=values.get("git_config_path", ""))
+                   GIT_CONFIG_PATH=values.get("git_config_path", ""),
+                   STRATUM_RUNTIME_BINARY=values.get("stratum_runtime_binary", "/stratumsim"))
     def render(text):
         for marker, value in markers.items():
             text = text.replace("@" + marker + "@", value)
@@ -84,10 +97,21 @@ def generate_if_selected(args):
                            args.kubernetes_proxy_port, args.workspace_name, args.target_host, args.remote_user,
                            values["nico_repository"], values["nico_revision"], values["nico_revision"],
                            resolve_ssh_key_path(args.ssh_key_path))
-    files = {FILE: render(text).encode(), "datasets/equipment.yaml": dataset}
+    text = configure_mirage(render(text), FILE, getattr(args, "mirage_profile", None))
+    if guestless:
+        text = mirage_only(text, Path(FILE).stem, Path(filename).stem)
+        import yaml
+        mirage_config = yaml.safe_load(text)
+        if getattr(args, "dsx_mirage_redeploy", None) == "warm":
+            mirage_config["tasks"]["deploy-nico"]["build-nico-images"]["reuse_retained_images"] = True
+        configure_chart_registry(mirage_config, values["control_plane_ip"])
+    files = {filename: text.encode(), "datasets/equipment.yaml": dataset}
     inputs = {}
     for name in INPUT_FILES:
-        content = render((examples / "full-deploy-inputs" / name).read_text()).encode()
+        template = render((examples / "full-deploy-inputs" / name).read_text())
+        if guestless:
+            template = mirage_dpf_input(name, template, mirage_config, values["control_plane_ip"])
+        content = template.encode()
         files["config/dpf/" + name] = content
         inputs[name] = {"sha256": hashlib.sha256(content).hexdigest(), "base64": base64.b64encode(content).decode()}
     manifest = {"remote_root": remote_root, "files": inputs}
@@ -100,8 +124,22 @@ def generate_if_selected(args):
                "dataset_sha256": hashlib.sha256(dataset).hexdigest(),
                "files": {name: item["sha256"] for name, item in inputs.items()}}
     files["inputs-manifest.json"] = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode()
-    files["README.md"] = render((examples / "full-deploy-inputs/README.md").read_text()).replace("8888", str(args.visualizer_port)).encode()
-    files["configuration.md"] = render((examples / "full-deploy-inputs/configuration.md").read_text()).encode()
+    if guestless:
+        _, cluster = yaml.safe_load_all(files["config/dpf/cluster.yaml"])
+        target = {"cluster": cluster["metadata"]["name"], "namespace": cluster["metadata"]["namespace"],
+                  "address": values["control_plane_ip"]}
+        mirage = mirage_config["tasks"]["deploy-mirage"]
+        if mirage.setdefault("tenant_endpoint", target) != target:
+            raise ValueError("Mirage tenant_endpoint must match the generated DPUCluster and control_plane_ip")
+        files[filename] = yaml.safe_dump(mirage_config, sort_keys=False).encode()
+        files["README.md"] = (examples / "full-deploy-inputs/mirage.md").read_bytes()
+    else:
+        readme = render((examples / "full-deploy-inputs/README.md").read_text()).replace("8888", str(args.visualizer_port))
+        if getattr(args, "mirage_profile", None):
+            readme = readme.replace("The canonical order is:", "The workflow starts with `set-equipment-inventory`. "
+                                    "It runs the following platform tasks in order and finishes with `deploy-mirage`.")
+        files["README.md"] = readme.encode()
+        files["configuration.md"] = render((examples / "full-deploy-inputs/configuration.md").read_text()).encode()
     # Validate every source/input before the first workspace write. Credentials
     # and the external SSH key are never included in this generated manifest.
     output.mkdir(parents=True, exist_ok=True)
@@ -109,7 +147,10 @@ def generate_if_selected(args):
     for name, content in files.items():
         destination = output / name
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(content)
+        if name == filename and getattr(args, "mirage_profile", None):
+            write_private_workflow(destination, content)
+        else:
+            destination.write_bytes(content)
     (output / "stage-inputs.sh").chmod(0o700)
     from generate_workspace import examples_directory, workflow_directory, write_workspace_env
     write_workspace_env(output)

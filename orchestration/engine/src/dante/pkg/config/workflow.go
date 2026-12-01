@@ -140,6 +140,10 @@ func LoadWorkflowConfigFromLiteral(literal string) (tasks.WorkflowConfig, error)
 		return config, fmt.Errorf("failed to parse yaml: %w", err)
 	}
 
+	if err := normalizeBlueprintConfig(literal, &yamlConfig); err != nil {
+		return config, err
+	}
+
 	var envConfig tasks.WorkflowConfig
 	err = envconfig.Process("dante", &envConfig)
 	if err != nil {

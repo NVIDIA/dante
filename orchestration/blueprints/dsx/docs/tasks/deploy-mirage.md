@@ -1,0 +1,461 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# deploy-mirage
+
+Prepare the selected NICo site, optionally import expected inventory, then connect StratumSIM through Mirage. A single task result records the site, inventory import, fleet enrollment and destroy target. Site preparation can reuse a paired Core or create dedicated Core, Flow and database infrastructure.
+
+| Parameter | Use |
+| --- | --- |
+| `site` | Site preparation settings listed below. |
+| `inventory` | Optional NICo expected inventory import settings. Supply the REST client settings to import the preceding inventory task’s records. Set `inventory_file` to select a different manifest. The site stage provides the UUID. |
+| `fleet` | Fleet settings listed below. Set `mirage_image` to the supervised image digest. Set `fleet.skip: true` for the site-only workshop preparation flow. |
+| `initialize_site_credential` | Enable for fresh guestless sites. Initializes missing or empty stock Vault KV v2 BMC and UEFI credentials. Uses the simulator’s initial UEFI Secret when configured and generates rotation targets for unseeded credentials. Existing passwords take precedence. |
+| `chart_registry` | Optional private HTTP chart registry. Supply the DPF controller `namespace`, chart DNS authority `registry` and upstream HTTP authority `endpoint`. Mirage serves TLS for OCI manifest reads on Pod loopback using the fleet network image and a cert-manager certificate. |
+| `tenant_endpoint` | Optional Kamaji binding. Set `namespace` and `cluster` to the generated DPUCluster and `address` to the worker-reachable control-plane IPv4 address. Mirage checks the tenant owner and uses the API Service’s allocated NodePort. |
+| `router` | Optional Incus ToR configuration for a guestless fleet with two uplinks per worker. |
+| `skip` | Skip the entire task. Defaults to false. |
+
+Use the [dedicated workshop example](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/examples/nico-simulator-factory/workshop-dedicated.yaml) for a complete workflow and all three configuration sections. Run after `deploy-stratum-sim` for fleet enrollment.
+
+### Fleet settings
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `dataset_file` | Explicit input or preceding task result | Prepared equipment YAML used by deploy-stratum-sim |
+| `name` | `simulator-fleet` | Stable resource owner name |
+| `rms_namespace` | `deploy-rms` result | Dedicated RMS namespace, distinct from Core and hardware namespaces |
+| `rms_release` | `deploy-rms` result | DANTE-owned Helm release to attach BMC routing to |
+| `namespace` | Explicit input or preceding task result | Selected Core namespace. Sharing the primary Core requires the site-agent pairing below. |
+| `core_deployment` | Explicit input or preceding task result | Dedicated Core Deployment to attach simulator networking to |
+| `core_service` | Explicit input or preceding task result | Dedicated Core gRPC Service |
+| `core_ca_secret` | Explicit input or preceding task result | Existing Core certificate Secret containing ca.crt |
+| `core_config_map` | Explicit input or preceding task result | Core site configuration ConfigMap |
+| `site_id` | Explicit input or preceding task result | Registered simulator site UUID |
+| `shared_site_agent_namespace` | Existing-site preparation result | Namespace of the paired site agent. Shared mode requires fleet-wide Go host Scout and DPU images. |
+| `site_agent_config_map` | Explicit input or preceding task result | Site-agent ConfigMap in the Core namespace proving site ownership |
+| `protected_namespaces` | Explicit input or preceding task result | Additional namespaces that must not be changed |
+| `bmc_network` | `198.18.0.0/20` | Dedicated Pod-local IPv4 BMC prefix |
+| `admin_network` | `10.224.0.0/20` | Source prefix for host PF links backed by attached DPUs; must match deploy-mirage. |
+| `dpu_os_network` | `198.20.0.0/20` | Separate Underlay source prefix for the DPU OS. |
+| `host_network` | `198.19.0.0/20` | Source prefix for standalone host NICs using HostInband |
+| `network_image` | Build task result | Image containing Python and iproute2, built by `build-nico-simulator-images` with `build_fleet_network: true` |
+| `runtime_binary` | `/stratumsim` | Scout executable; use `/infrasim` with renamed upstream images and their `INFRASIM_*` environment contract |
+| `go_scout_image` | Empty | Optional immutable Go Scout image digest. Selects the shared Go host Scout. The compatibility proxy and DPU agent can each use a separately pinned image. Requires the same `deploy-mirage.simulation_probe_image`, a validation catalog tag and no receipt extension. |
+| `mirage_image` | Empty | Immutable image for one non-root Mirage Engine container. Requires the host Scout and DPU agent image identities. PID 1 supervises the Go proxy, host Scout and DPU agent, with aggregate readiness on port 8094 at `/readyz`. A child exit restarts the group through Kubernetes. |
+| `host_scout_runtime_image` | `go_scout_image` | Optional immutable host Scout binary image. Existing sites can upgrade the agent and retain their registered validation plugin digest. |
+| `compatibility_proxy_image` | `go_scout_image` | Optional immutable proxy image for independent Core/RMS protocol updates; preserves host Scout image, catalog and credentials. |
+| `nmxc_hello_minor` | `0` | Explicit translation of plaintext NMX-C Hello versions 5/20 to simulator minor 4, 5 or 20. Zero preserves TCP passthrough; other RPCs and application failures remain upstream-owned. |
+| `dpu_agent_image` | Empty | Optional immutable DANTE image providing one DPU agent container for the whole fleet. Pair it with a compatibility proxy that exposes the modeled DPU OOB Ethernet interface. Site Explorer associates the interface before enrollment. The agent models the admin PF and a single IPv4 Ethernet Virtualizer tenant PF. |
+| `go_scout_workers` | `32` | Maximum simultaneous Go Scout operations, 1–128. |
+| `require_dpf_ingestion` | `false` | Check the selected Core’s active DPF setting before waiting for inventory. Require Ready for the fleet and NICo’s native `config.dpf.enabled` and `usedForIngestion` for each compute host. The guided workshop additionally verifies Kubernetes DPU conditions. |
+| `wait_ready` | `false` | Observe all source-owned host and DPU machine states until NICo reports Ready. |
+| `scout_image` | Explicit input or preceding task result | Stratum image with persisted Forge credentials and source-interface binding |
+| `simulated_node_access_secret` | Empty | Fleet-owned Secret for the shared DPU agent. During cold enrollment DANTE reserves the Secret and mounts it before DPF creates devices. The agent reads the projected bindings when the installer publishes them. Requires DPF and `dpu_agent_image`. |
+| `hardware_boot_receipt_secret` | Empty | Existing receipt token Secret in the owned hardware simulator namespace. Copies only its token into a Core-owned Secret and mounts a separate public source-binding ConfigMap. Pins the current hardware Pod UID, accepted inventory revision/generation and selected host PF MACs without changing the admitted Scout payload. Requires `deploy-stratum-sim.boot_receipt_auth_secret` and a compatible image. |
+| `validation_catalog_tag` | Empty | Optional DNS-safe native catalog tag, at most 63 characters, selecting explicitly modeled simulator probes. Requires compatible Scout support and matching enabled/verified native catalog records. Physical stress/performance diagnostics remain unsupported; omitted preserves normal command selection. |
+| `instance_services_enabled` | `false` | Enable native StratumSIM DPU instance services on the DPU OS address, port 7777 |
+| `wait_expected_inventory` | `false` | Wait within `timeout_seconds` for missing Day 0 Expected device declarations. Existing conflicting MACs, serials or device types fail immediately. No installation or enrollment writes occur while waiting. |
+| `reconcile_factory_credentials` | `false` | Reconcile per-MAC NICo credentials on an owned simulator replay only when the supplied factory credentials authenticate at the exact observed BMC listener; preserve rotated devices returning HTTP 401 during enrollment. For bound guestless DPUs, once stock DPF reaches Ready, Mirage also checks whether a per-MAC factory record still authenticates. If the device rejects that record and the site root authenticates, Mirage updates the record using its observed Vault version. Factory replay requires an existing terminal preingestion failure or a retained login lockout. Stock NICo owns initial password rotation for newly discovered and progressing endpoints. |
+| `factory_bmc_username` | Empty | Explicit factory BMC username required when reconciliation is enabled. |
+| `factory_bmc_password` | Empty | Private factory BMC password; excluded from results. |
+| `explore_mode` | `nv-redfish` | NICo Site Explorer client: `nv-redfish` or `libredfish`, selected for the simulator's hardware contracts |
+| `storage_class` | Explicit input or preceding task result | PVC storage class; empty uses the cluster default |
+| `timeout_seconds` | `1800` | Whole enrollment deadline, 1 to 7200 seconds |
+| `skip` | `false` | Skip simulator fleet connection |
+| `vault_namespace` | `vault` | NICo PKI Vault namespace |
+| `vault_pod` | `vault-0` | NICo PKI Vault Pod |
+| `vault_token_namespace` | `nico-system` | Namespace containing the operator's Vault token Secret |
+| `vault_token_secret` | `nico-vault-token` | Operator-managed Vault token Secret with token key |
+| `vault_pki_mount` | `nicoca` | Vault PKI mount for temporary administrative certificates |
+| `vault_role` | `nico-cli-client` | Vault role authorized for the dedicated Core |
+
+
+### Site settings
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `rack_group_topology` | Empty | Optional GB200 expected-rack-group topology. Declares group members from prepared inventory through existing Core APIs before REST rack import. With `NVLINK_V5`, use `rack_profile_id` equal to the uppercased topology plus `_NVIDIA`. |
+| `rack_group_protocol` | `NVLINK_V5` | Protocol for the optional NVIDIA GB200 rack group. |
+| `inventory_file` | Earlier inventory task result | Prepared source inventory used for group identities and counts. |
+| `vault_namespace` | `vault` | Vault namespace for temporary administrative certificates. |
+| `vault_pod` | `vault-0` | Vault Pod. |
+| `vault_token_namespace` | `nico-system` | Namespace of the operator Vault token Secret. |
+| `vault_token_secret` | `nico-vault-token` | Operator Vault token Secret. |
+| `vault_pki_mount` | `nicoca` | PKI mount. |
+| `vault_role` | `nico-cli-client` | Authorized client certificate role; temporary certificates are revoked after use. |
+| `simulation_probe_image` | Empty | Optional immutable Go Scout image digest. Enables the simulation plugin registry through supported NICo site configuration; privileged/full-host plugins remain disabled. |
+| `chart_registry` | `global.chart_registry` | OCI cache settings for remote chart references; explicit local chart paths use the supplied source |
+| `image_pull_secrets` | None | Registry Secret names copied from `base_core_namespace` into the owned Core and Flow namespaces |
+| `existing_core_service` | Empty | Select the Core service in `base_core_namespace` for an existing site. Uses the preceding vmctl machine flow site UUID or an explicit site UUID, and requires a matching site agent in `rest_namespace`, and rack-group topology. Reads the active profile and reconciles the declared rack group. |
+| `name` | Explicit input or preceding task result | Stable deployment owner and dedicated Core namespace |
+| `site_id` | Explicit input or preceding task result | Site UUID returned by register-nico-simulator-site |
+| `site_name` | Explicit input or preceding task result | Name of the separate simulator site |
+| `core_chart` | Explicit input or preceding task result | Remote NICo Core Helm chart path |
+| `agent_chart` | Explicit input or preceding task result | Remote NICo site-agent Helm chart path |
+| `flow_chart` | Explicit input or preceding task result | Remote NICo Flow Helm chart path |
+| `core_repository` | Explicit input or preceding task result | Operator-published NICo Core image repository |
+| `core_tag` | Explicit input or preceding task result | Pinned Core image tag or tag@sha256 digest |
+| `agent_repository` | Explicit input or preceding task result | NICo site-agent image repository prefix |
+| `agent_tag` | Explicit input or preceding task result | Pinned site-agent image tag |
+| `flow_repository` | Explicit input or preceding task result | Operator-published Flow image repository |
+| `flow_tag` | Explicit input or preceding task result | Pinned Flow image tag |
+| `rms_address` | `deploy-rms.endpoint` result | Dedicated RMS HTTP endpoint; an explicit address takes precedence |
+| `base_core_namespace` | `nico-system` | Existing DANTE platform namespace supplying Vault trust and operator token |
+| `database_namespace` | `postgres` | Namespace with the Zalando PostgreSQL operator |
+| `database_storage_class` | Explicit input or preceding task result | PostgreSQL volume storage class; empty uses the default |
+| `rest_namespace` | `nico-rest` | Existing NICo REST site-manager namespace |
+| `flow_temporal_namespace` | `dante-flow-<site UUID>` | Isolate Flow workers and workflow history per registration. Explicit `<name>-flow` supports an existing site during migration; use the default for replay. |
+| `temporal_namespace` | `temporal` | Existing Temporal installation namespace |
+| `certificate_issuer` | `vault-nico-issuer` | Existing cert-manager ClusterIssuer trusted by Core and Temporal |
+| `bmc_network` | `198.18.0.0/20` | Pod-local simulated BMC prefix |
+| `host_network` | `198.19.0.0/20` | Pod-local simulated host prefix |
+| `fabric_network` | `10.222.0.0/20` | Allocatable tenant fabric prefix, separate from management sources |
+| `admin_network` | `10.224.0.0/20` | Dedicated admin allocation prefix, distinct from BMC, host, fabric and loopback prefixes. Core initializes this required network and a private FNN ASN pool for DPU creation. |
+| `loopback_network` | `10.223.0.0/20` | DPU loopback allocation prefix, separate from management and fabric addresses |
+| `timeout_seconds` | `900` | Bootstrap deadline, 1 to 3600 seconds |
+| `skip` | `false` | Skip isolated simulator site preparation |
+
+## Isolated DPF simulation nodes
+
+After the workshop routes and DPF device objects exist, the installer can create
+one Kubernetes Node per modeled BlueField in the selected DPU cluster. The shared
+agent acknowledges a boot after it verifies the running simulator, NICo machine
+identity and image digest for the current DPF object. It reports the selected
+bundle versions and heartbeats Nodes with zero CPU, memory and pod capacity.
+Each Node is cordoned and carries a fleet-specific `NoSchedule` taint.
+
+Run from the repository root, using the selected management kubeconfig and fleet.
+
+```bash
+python3 orchestration/blueprints/dsx/assets/mirage/prepare_simulated_nodes.py \
+  --kubeconfig "$KUBECONFIG" --core-namespace nico-system \
+  --dpf-namespace dpf-operator-system --cluster carbide-dpf-cluster \
+  --fleet workshop-fleet
+```
+
+Set `simulated_node_access_secret: workshop-fleet-node-access` on the connector.
+The installer needs access to the tenant administrator kubeconfig during setup.
+The agent receives a tenant service-account token to read its named Nodes and
+patch their status. The connector verifies each boot receipt against the live DPF
+object and reports startup through its existing installer access. The installer
+requests a 24-hour token lifetime. Rerun it
+before token expiration to rotate access. The running agent reads its token file
+on each API request as Kubernetes updates the mount. Changes to device bindings
+or BFB versions require reloading the agent configuration.
+
+DPF evaluates provisioning and service readiness separately. Deployments that
+require service pods on each BlueField keep their maintenance requests active
+until DPF observes those pods Ready. An isolated Node heartbeat supplies only
+the node readiness observation.
+
+## Mirage and guestless workload execution
+
+From `orchestration/`, run `just container-mirage linux/arm64` to build and load `mirage:latest`.
+For a deployment, push the tag to the site registry and use the resulting repository digest for
+`mirage_image` and the Incus `--worker-image`. The worker base includes the workshop tenant's
+Kubernetes v1.34 kubelet. A tenant using another Kubernetes version needs a compatible worker base.
+
+| Role | How to launch it |
+| --- | --- |
+| Host Scout | `docker run --rm --name mirage mirage:latest scout --help` shows the configuration flags |
+| Protocol proxy | `docker run --rm --name mirage mirage:latest proxy --help` shows the route and listener flags |
+| Supervised proxy, Host Scout and DPU agent | `deploy-mirage` supplies the three argument lists and mounts to the Pod container named `mirage` |
+| Guestless worker | Supply the same digest to the join helper below. Incus boots systemd from the image filesystem with its per-worker identity. The Docker entrypoint also accepts `guestless-host` for a rootful system container configured for nested workloads. |
+
+The canonical build recipe is `orchestration/blueprints/dsx/mirage/container/Dockerfile`.
+The Scout entry point, device plugin and OVS shim live beside it in `scout/`, `guestless-sf/`
+and `guestless-ovs/`. Protocol and Scout implementations are under
+`orchestration/blueprints/dsx/lib/mirage/{simproxy,simscout}/`. The worker scripts are in
+`orchestration/blueprints/dsx/assets/mirage/` and are installed at `/opt/dsx/mirage/`
+in both the DSX runner and the Mirage image.
+
+Keep the enrolled `go_scout_image` and `dpu_agent_image` identities. The connector uses
+the existing fleet PVC, listener ports and per-device IPs. The network init container
+prepares the Pod namespace. In the non-root Mirage container, PID 1 runs the protocol
+proxy, host Scout and DPU agent as separate children. Kubernetes restarts the group
+if a child exits. Port 8094 serves aggregate JSON readiness at `/readyz`, and the
+individual health endpoints remain on 8089, 8092 and 8093. StratumSIM runs in its own Pod.
+
+For DPF workload execution, run the following from the DSX runner with the scripts
+available together. The selected Linux worker host needs Incus, Docker, cgroup v2,
+and capacity for the tenant workloads. Each Incus worker has a four-CPU and 10 GiB ceiling. The tenant needs its kubeadm
+kubelet configuration and bootstrap controller, plus its deployed flannel configuration.
+The command scopes each worker to a DPF Node name and the selected fleet.
+
+With `--kubelet-managed`, the installer copies the public site CA from the Core namespace into the tenant ConfigMap named `<fleet>-bootstrap-ca`. The stock agent and the Mirage hardware probe both use that bundle on first boot. The installer publishes the NICo API, PXE and NTP load balancer addresses as headless Services in the tenant’s `forge` namespace. After a worker reports its kubelet identity, it releases the bootstrap taint so CoreDNS and the stock DPF services can run.
+
+```bash
+scripts=/opt/dsx/mirage
+python3 "$scripts/prepare_simulated_nodes.py" \
+  --kubeconfig "$KUBECONFIG" --core-namespace nico-system \
+  --dpf-namespace dpf-operator-system --cluster carbide-dpf-cluster \
+  --fleet workshop-fleet --kubelet-managed
+python3 "$scripts/join_guestless_workers.py" \
+  --kubeconfig "$KUBECONFIG" --core-namespace nico-system \
+  --dpf-namespace dpf-operator-system --cluster carbide-dpf-cluster \
+  --fleet workshop-fleet --host "$TARGET" --key "$SSH_KEY" --known-hosts "$KNOWN_HOSTS" \
+  --bundled-runtime --worker-image "$MIRAGE_IMAGE_DIGEST" --cni-plugins "$HOST_CNI_DIRECTORY" \
+  --http-registry "$TENANT_IMAGE_REGISTRY" --software-ovs \
+  --mft-package "$HOST_MFT_DEB" --mft-sha256 "$MFT_SHA256" --preserve-conntrack-size
+```
+
+A fleet invocation joins up to four workers concurrently. Use `--parallelism N`
+(1–32) to tune the limit for the target host, or `--node NAME` to retry one
+bound worker. Invoke the helper once per fleet for each phase of a rack bring-up.
+With `--stock-forge-vip`, the helper prepares the individual relays concurrently
+and publishes the selected owners in one Secret update and one Core rollout
+after all selected workers succeed. Rerunning a failed phase rechecks the
+bindings and reconciles the rollout with the saved owner set.
+
+The host pulls the pinned Mirage image and imports its filesystem into Incus.
+The CNI directory and MFT package are paths on the selected Linux host. Supply
+`--http-registry` only for a development registry that serves plain HTTP. Use the
+authority from the DPF image references. When that name resolves only on the
+build host, pass the same registry's worker-reachable address and port through
+`--http-registry-endpoint`.
+`--software-ovs` installs Open vSwitch inside each worker and starts the userspace
+datapath. The MFT options install the selected package's userspace files.
+With `--preserve-conntrack-size`, containerd loads Mirage's worker-local NRI plugin
+before kubelet starts its first Pods. The plugin derives kube-proxy's configuration
+from the live mounted ConfigMap and preserves the host's conntrack table size on
+that worker. Legacy worker images lacking the startup plugin use the tenant
+ConfigMap during bootstrap and the hardware adapter after qualification.
+
+Kubelet-managed mode revokes the shared agent's Node status privileges. Reload
+the agent after changing its boot configuration. Each worker bootstraps a separate
+kubelet identity, rotates its client certificate, and manages its own containerd,
+Pod network and service status. The helper removes the fleet placeholder taint
+after the tenant API reports the worker's machine ID and IP. The existing cordon
+admits DPF DaemonSets. Incus workers persist on the selected host across connector
+restarts. The vmctl destroy task does not manage those containers.
+
+The ARM64 workshop profile uses 33 software Ethernet subfunctions per worker.
+The kubelet advertises them as `nvidia.com/bf_sf`. Multus moves the allocated
+veth endpoints into HBN (17), DHCP (15) and FMDS (1). The peer interfaces
+stay on the worker's OVS bridges. The vendor userspace switch supports the
+extended OpenFlow fields used by stock HBN. RDMA and hardware offload require
+separate hardware qualification.
+
+The Mirage image includes the worker Open vSwitch and LLDP packages, the device plugin at `/usr/local/lib/dsx/device-plugin` and the
+vendor OVS root filesystem at `/opt/dsx/ovs/vendor/`. After the service DaemonSets are
+scheduled, repeat the join command with the same digest and bootstrap options, adding:
+
+```bash
+--node "$DPF_NODE" --project-hardware --hardware-probe-image "$STOCK_AGENT_DIGEST" \
+  --nic-firmware "$NIC_FIRMWARE" --hbn-host-prereqs
+```
+
+Supply the pinned stock init image digest for this deployment and the selected device's
+firmware version. As soon as the stock agent DaemonSet has scheduled a Pod on the worker,
+Mirage can qualify that image. If kubelet has yet to report its image ID, Mirage pulls the
+Pod's declared image through the worker's container runtime and verifies the repository
+digest before running the hardware probe. This allows qualification while Multus and
+kube-proxy are still starting. Existing workers built from a standalone `kindest/node` image
+can continue using `--sf-plugin` and `--vendor-ovs-image` to supply their separate artifacts.
+
+The worker runs LLDP and scopes its containerd NRI hardware mounts to the stock
+agent's init container. HBN uses its normal supervisor and `nl2docad`. A worker
+library allows that daemon to allocate its requested netlink buffers through
+ordinary socket options. The vendor runtime requires 600 MiB send and receive
+buffer ceilings on the Linux host. HBN setup also loads netfilter modules and
+configures host sysctls. The original values are saved in
+`/var/lib/dsx/guestless-hbn/kernel-before.json`. For additional Flannel peers reached through a routed OOB network, `--flannel-peer-gateway "$OOB_GATEWAY"`
+installs worker-specific routes on the other Flannel nodes and an Incus-host
+source NAT rule for their VXLAN traffic. Reconcile these settings after reboot.
+
+When the DPF-managed stock init exits zero, rerun the join helper with
+`--node "$DPF_NODE" --stock-forge-vip "$SITE_API_VIP"` and the same connection
+settings. Mirage releases that serial's Forge session. A per-worker host
+service relays the stock agent's TLS stream from its enrolled address. The
+worker gates creation of the main agent container on the relay publishing the
+current sandbox ID. During initial handoff, replace the existing stock agent
+Pod through its owning DaemonSet and verify that it obtains its own credentials.
+After installing the vendor runtime, replace the worker's HBN Pod to pick up
+its netlink adapter.
+
+Check the `nl2docad` PID, its live ACL control filesystem, the stock agent's
+`/ready` endpoint, and LLDP snapshot updates. Verify six Ready service Pods
+per worker, automatic DPF maintenance clearance, successful packet transfer
+after Pod replacement and the connector's terminal report.
+
+### Guestless top-of-rack router
+
+Set `tasks.deploy-mirage.router` in the Mirage profile passed to the full DSX generator with `--mirage-profile`. The task uses the workspace SSH connection to provision an unprivileged system container on the Incus host. FRR runs inside that container. The host provides a management bridge with package access and a separate 9216-byte Ethernet segment for each worker port. Each segment connects one router interface to the corresponding worker's `p0` or `p1`.
+
+| Router parameter | Required value |
+| --- | --- |
+| `name` | Unique Incus instance name for the fleet router. |
+| `image_fingerprint` | Full local Incus fingerprint of a Debian system image with systemd and apt. |
+| `router_id` | Unique IPv4 loopback address advertised by FRR. |
+| `asn` | Local BGP ASN accepted by the HBN workers. |
+| `workers` | Exact Incus names of the fleet-owned workers. |
+
+The task checks each worker's fleet label, Incus NIC and host bridge peer before binding the port to the worker's OVS datapath. Enrollment and router convergence share the fleet timeout. Inspect FRR on the Incus host with `sudo incus exec mirage-workshop-tor -- vtysh -c 'show bgp summary'` and inspect each HBN peer from its service Pod. The independent vmctl fleet continues to use its own router.
+
+### Recover an enrolled simulated host
+
+When NICo records a terminal DPF provisioning error, first match the failed
+machine to its successful Mirage Scout session, BMC MAC and DPF serial. Confirm
+that the replacement runtime is healthy and that the host has no pending reset.
+Request a reset of that host through `nico-admin-cli managed-host reset set
+--machine "$HOST_ID" --update-message "$REASON"` and read back the request.
+Stock NICo removes and recreates its DPF resources.
+
+DPF can rotate a simulated BMC's root password during provisioning. When
+credential reconciliation is enabled for bound guestless DPUs, the fleet
+discovery check also handles an early `AvoidLockout` on a fleet-owned DPU. It
+verifies the per-MAC record and the observed simulator listener, repairs a
+confirmed factory-to-site rotation using the Vault record version, and permits
+one authenticated recovery per endpoint during discovery. The terminal
+readiness check reads Site Explorer's result for each DPU. If a completed DPU
+has an `AvoidLockout` error, Mirage matches its BMC IP and MAC, asks Core to
+explore it with the current credential, and verifies its system serial. Only
+then does Mirage clear the error on that IP and verify the refreshed report.
+An unresolved error fails the task and identifies the affected DPU.
+
+If Site
+Explorer reports an authentication failure, verify the deployment credential
+against the administrator account on that exact Redfish endpoint. Use NICo's
+per-MAC BMC credential API for the verified credential, clear the exploration
+error for that IP and MAC, and refresh that endpoint. Inspect the persisted
+exploration result. A successful refresh command can also persist an error.
+
+Once the replacement DPU has its own BFB transfer and boot receipt, run
+`join_guestless_workers.py` for its bound Node using the original tenant, host
+and fleet settings, including `--preserve-conntrack-size` for this profile.
+On each kube-proxy container creation, the worker's NRI adapter projects the
+current kubelet-mounted configuration with `conntrack.maxPerCore=0`. This
+preserves the host's shared conntrack size across tenant ConfigMap regeneration.
+The helper can recreate the cordoned tenant Node after DPF removes it. Its
+kubelet supplies the new Node status. Flannel's bridge delegate reconciles the
+gateway if the tenant assigned a different Pod subnet. Verify the new DPU UID,
+service Pods, Node health, fabric peers and the host/DPU pair in NICo.
+
+Once NICo reports the host Ready and the reset request has cleared, inspect
+the host's `host-update` health report. Match the issuer, target and message
+to the operator's reset request. If that report contains only the matching
+`HostUpdateInProgress` alert, clear it with `nico-admin-cli machine
+health-report remove "$HOST_ID" host-update`. Verify the host becomes
+tenant-usable in the REST inventory and Healthy in Infra UI.
+
+## Execution
+
+```bash
+src/dante/dante --workspace /absolute/path/to/private-workspace execute --workflow deploy
+```
+
+Use the complete example's `deploy` workflow so prerequisite task results are
+available. The local inventory preparer has a separate `prepare` workflow.
+Initial Scout configuration loading uses the remaining workflow deadline,
+capped at StratumSIM's supported one-hour request limit, for the client and
+owned Scout server. The whole enrollment deadline can also include waiting for
+Day 0 declarations. An uncertain submission retains its marker and is never
+automatically replayed.
+
+The connector saves the exact Scout payload in a dedicated, owned ConfigMap,
+bound to the fleet fingerprint and current Core CA. It configures the Scout
+process with `--config` before fresh admission. Startup restores models and
+catalogs, but does not admit missing agents. Only a prepared admission intent
+and zero native records, including unsupported records, permit the single HTTP
+configuration submission. A lost reply leaves that intent fenced.
+
+Existing admitted agents use startup restoration only. The connector requires
+consistent saved generations, verifies the active inventory generation, and
+refuses to overwrite a changed payload or CA. A bootstrap rollout requires idle
+native actions. The attached Deployment uses `Recreate` so two Pods cannot run
+actors against the same persistent journal. Transient Core connection setup is
+retried before the enrollment callback begins; callback failures are not
+automatically retried.
+
+For GB200 hosts with attached BlueField DPUs, the Scout image must support
+native physical-pair factory-MAC derivation. The connector preserves the
+selected rack and its power ancestors as metadata, with protocol listeners
+disabled for the retained physical metadata. Each native DPU agent also has a
+Redfish device model in `port_map` mode bound to `127.0.0.1`, with port `0`
+requesting a unique runtime port. This provides the device state used by native
+health reporting; these internal listeners have no hardware BMC address or
+published route. Faults in the separate hardware simulator process do not
+automatically propagate into the agent process. The host boot MAC supplies the
+DPU's host-facing factory identity;
+the DPU uses its separate boot MAC and source address for management traffic.
+The hardware image must project these same identities into Redfish.
+After native admission succeeds, the connector observes the selected DPU models
+and starts only those that are stopped, then verifies their actual loopback
+listeners. Recovery observes running models without reloading the configuration
+or replaying Forge registration.
+
+For the workshop's tenant network exercise, the Scout image must validate and
+store the resolved IPv4 security-group rules with its modeled DPU interface.
+Native status must report the policy ID, version and source only after reading
+back that committed configuration. Invalid or unsupported policies must reject
+the configuration; returning to the admin network must clear the tenant policy.
+This models configuration convergence, not packet filtering or guest traffic.
+
+Dry-run mode validates declared inputs and returns a planned result without
+remote connections. Local prepared files must exist for downstream tasks that
+read them.
+
+For switches, the connector verifies the prepared NVOS MAC and static address
+against expected inventory and observed NVUE, SSH/SFTP and NMX-C listeners.
+It sets `nvosIpAddress` through native Core reconciliation, allowing Site
+Explorer to reserve the interface and the switch controller to associate it.
+Core and dedicated RMS Pods forward the switch address on ports 443, 22 and
+9370 to the observed hardware simulator ports. This uses the existing isolated
+Pod routes and `pod-ports` deployment mode; no Stratum direct-connect gateway is
+required. Missing transports, conflicting addresses and changed fleet identities
+stop enrollment.
+
+## Failure and ownership
+
+The current Core chart may publish both `carbide-api-site-config.toml` and
+`nico-api-site-config.toml`. The connector updates both when their complete
+contents are identical. Conflicting aliases or unrelated duplicate
+`site_explorer` sections stop the workflow before either file is changed.
+
+Errors stop the workflow. Existing resources from another owner or conflicting
+identities are refused. No database machine records, cleanup completions, or
+healthy/Ready states are injected. Retain the private workspace and task logs
+for readback before retrying an uncertain enrollment.
+
+
+Selected `bluefield-dpu` equipment must be attached to a selected compute host
+using `attachments: [{kind: pcie_card, slot: "1", equipment: <dpu-label>}]`.
+Prepare and import inventory before connecting the fleet. DANTE declares each
+DPU's BMC and OS interfaces on its expected host, preserves `DPU_MODE`, and
+starts a native DPU agent bound to the discovered host/interface IDs. DPF and
+VM lifecycle remain disabled. Each DPU's mutable admin interface is separate
+from its Forge source interface. Successful registration does not prove Ready
+capacity, OS boot or tenant connectivity.
+
+## Go host Scout
+
+The [reduced workshop profile](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/examples/nico-simulator-factory/workshop.yaml)
+selects a shared Go host Scout and a separate shared Go DPU agent. A single Go
+process manages the hosts through bounded workers. Source addresses, interface
+IDs, serials and per-machine certificates remain distinct. Private machine
+credentials and mutation journals live on the fleet PVC. A lost registration or
+callback reply is retained as uncertain; it is not replayed automatically.
+
+The Go sidecar exposes `/healthz`, `/config` and `/status` on private Pod port
+8092. Status omits private credentials and stays responsive during slow Core
+calls. The hardware inventory generation and revision fence every fleet probe.
+The synthetic validation plugin accepts only the configured immutable Scout
+image and the fixed `probe device-running` entrypoint. NICo owns the normal
+validation, discovery, reboot and Ready state transitions.
+
+Each workshop DPU represents one BlueField attached to a simulated host. StratumSIM
+supplies the hardware model. The fleet proxy serves its Redfish BMC, and one shared
+Go DPU agent maintains a distinct NICo session for each device. These components
+run in containers without a guest OS or KVM.
+
+In the BlueField-3 DPF profile, the proxy persists the BMC RShim setting for each
+device. A DPF Redfish `SimpleUpdate` for `DPU_OS` records the selected BlueField
+bundle and returns a simulated task that DPF can poll. The device-specific
+configuration in the request must match the DPU's MAC. Task completion confirms
+that the proxy persisted the simulated image selection. OS startup and DPU
+cluster membership have separate readiness checks.
+
+The shared DPU agent persists the modeled interface assignment before reporting it to NICo. For a workshop instance it checks the NICo instance ID, network configuration version, parent interface and tenant interface UUID. The current Go implementation supports one physical IPv4 Ethernet Virtualizer interface with no attached security group. Returning to the admin network clears the modeled tenant assignment. Native DPU instance services on port 7777 are available in native-agent mode. For GB200 compute trays, the proxy can answer NICo’s one-level Systems and BootOptions collection reads by fetching each member from the same authenticated BMC.

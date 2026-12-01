@@ -82,11 +82,15 @@ rack selection, or stale device Services. Choose another instance name or
 explicitly destroy the old instance before changing its dataset or selection.
 Shared namespaces are neither adopted nor relabeled.
 
-The runtime uses memory storage. **After a pod replacement or restart, rerun
-`deploy-stratum-sim`** to reload the dataset, start listeners, and refresh their
-Service targets. The Service IPs survive pod replacement. API readiness alone
-does not mean equipment has been restored; no background reconciliation
-controller or automatic dataset recovery is installed.
+The default storage mode is memory. Rerun `deploy-stratum-sim` after pod replacement to restore a memory-mode instance.
+
+Generated Mirage fleet workspaces select the `local-path` storage class and the fleet’s Mirage image. DANTE mounts a 1 GiB ReadWriteOnce claim at `/state` and starts the stock simulator with `--db-mode file --db-path /state/settings.db --config /bootstrap/runtime.yaml`.
+
+A Kubernetes Secret holds the original workshop inventory (up to 1 MiB). The Mirage init container verifies its digest and prepares the runtime configuration. On each simulator process start, a lifecycle hook waits for the API and starts the selected rack listeners before the pod becomes Ready.
+
+SQLite settings and inventory generation survive pod replacement on the same storage. The native Forge session directory uses the same claim. The stock simulated OpenBMC resets rotated Redfish account passwords on restart. NICo retains its per-device credentials in Vault, so a rotated account can require reconciliation before NICo can authenticate again. Host disk loss requires recovery from a backup or a fresh deploy.
+
+To move an existing memory-mode workshop to persistent storage, perform a Mirage warm destroy and deploy with the updated runner and Mirage image. Both Mirage destroy modes remove the simulator claim and startup Secret.
 
 This task supplies deployment and routing. It does not enroll racks in NICo,
 create DHCP leases, configure NICo's RMS backend, run PXE/host callbacks, or
@@ -101,14 +105,19 @@ and acceptance procedures against the resulting inventory.
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
+| `database_storage_class` | string | Empty | No | Select file-backed SQLite on a class with Delete reclaim policy |
+| `restore_image` | string | Empty | With persistent storage | Mirage image built with the simulator startup helper for the target architecture |
 | `skip` | boolean | `false` | No | Skip deployment |
 | `namespace` | string | `stratumsim` | No | Namespace for owned resources; existing namespaces are retained |
 | `name` | string | `stratumsim` | No | Instance identity; DNS label, at most 40 characters |
+| `runtime_binary` | string | `/stratumsim` | No | Upstream executable; select `/infrasim` for renamed upstream images. Selects the matching environment variable prefix. |
 | `endpoint_mode` | string | `services` | No | `services` for stable per-device ClusterIPs, or `pod-ports` for observed Pod IP and native ports |
 | `image` | string | — | Yes | Compatible runtime image with an explicit version tag or full SHA-256 digest; moving tags such as `latest` and `main` are rejected |
 | `dataset_file` | path | — | Yes | Local equipment YAML/JSON inside the workspace; relative paths resolve from the workspace |
 | `racks` | list of strings | First rack by sorted label | No | Rack labels to start; `["*"]` selects all; datasets without racks select all equipment |
 | `image_pull_secrets` | list of strings | `[]` | No | Existing registry Secret names. When empty, a selected NVCR image and `ngc.api_key` enable the owned `dante-dsx-registry` Secret. |
+| `initial_uefi_password_secret` | string | `""` | No | Caller-provisioned Secret in the simulator namespace with a nonempty `password` key. Seeds BlueField UEFI authentication through `STRATUMSIM_INITIAL_UEFI_PASSWORD` for `/stratumsim` or `INFRASIM_INITIAL_UEFI_PASSWORD` for `/infrasim`. An empty setting uses the image default. |
+| `boot_receipt_auth_secret` | string | `""` | No | Existing Secret in the simulator namespace with a `token` key containing 32 to 512 printable bytes without whitespace. Mounts the token as a file and uses the hardware Pod UID as the receipt source identity. Requires a compatible authenticated host boot receipt image; omitted leaves receipt export disabled. The caller-managed Secret is retained on reset. |
 | `cpu_request` | string | `250m` | No | Container CPU request |
 | `cpu_limit` | string | `4` | No | Container CPU limit |
 | `memory_request` | string | `512Mi` | No | Container memory request |
@@ -174,3 +183,29 @@ directory while retaining the Visualizer and `block_on_exit` settings.
 Dry-run validates local inputs and records the intended deployment without
 opening cluster or simulator connections. It cannot establish runtime
 compatibility, image availability, or endpoint reachability.
+
+### Unmodified upstream simulator with NICo Redfish proxy
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `redfish_compatibility_proxy` | bool | `false` | Omit unsupported GB200 switch/shelf identity overrides from the private upstream payload. Requires `deploy-mirage.go_scout_image`, whose separate proxy container presents the original inventory to NICo. |
+
+```yaml
+tasks:
+  deploy-stratum-sim:
+    runtime_binary: /infrasim
+    endpoint_mode: pod-ports
+    redfish_compatibility_proxy: true
+    dataset_file: prepared-equipment.yaml
+    image: registry.example.com/lab/stratumsim:e63d399c834d
+```
+
+The prepared source inventory stays intact. The simulation-only proxy preserves
+upstream power state, authentication errors and operation results; it does not
+set NICo health or machine lifecycle states. For GB200 switch and BlueField-3
+profiles it also supplies the ServiceRoot vendor/product spelling required by
+NICo platform detection, including both ServiceRoot URL forms. Its BlueField
+OEM identity endpoint exposes the host-facing PF MAC from the attached host's
+declared boot interface and authenticates against the upstream device. It does
+not invent a DPU operating mode or machine readiness. See the
+[factory workflow](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/examples/nico-simulator-factory/README.md).

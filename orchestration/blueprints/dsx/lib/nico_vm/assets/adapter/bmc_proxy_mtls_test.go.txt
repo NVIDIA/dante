@@ -1,0 +1,489 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type bridgeTestIdentity struct {
+	certPEM, keyPEM string
+	cert            *x509.Certificate
+	key             *ecdsa.PrivateKey
+	pair            tls.Certificate
+}
+
+func bridgeTestCertificate(t *testing.T, ca *bridgeTestIdentity, name string, usage x509.ExtKeyUsage, expired bool) bridgeTestIdentity {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
+	if ca == nil {
+		template.IsCA = true
+		template.KeyUsage |= x509.KeyUsageCertSign
+	} else {
+		template.ExtKeyUsage = []x509.ExtKeyUsage{usage}
+		template.DNSNames = []string{name}
+		template.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
+	}
+	if expired {
+		template.NotBefore = time.Now().Add(-3 * time.Hour)
+		template.NotAfter = time.Now().Add(-time.Hour)
+	}
+	parent, signer := template, key
+	if ca != nil {
+		parent, signer = ca.cert, ca.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}))
+	pair, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridgeTestIdentity{certPEM, keyPEM, cert, key, pair}
+}
+
+type bridgeFixture struct {
+	backendRedirect               atomic.Value
+	t                             *testing.T
+	bridge                        *bmcTLSBridge
+	state                         bmcBridgeState
+	ca, server, client, bootstrap bridgeTestIdentity
+	frontend, backend             *httptest.Server
+	dir                           string
+}
+
+func bridgeWrite(t *testing.T, path string, data []byte) {
+	t.Helper()
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+func (f *bridgeFixture) save() {
+	f.t.Helper()
+	data, err := json.Marshal(f.state)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	bridgeWrite(f.t, f.bridge.pkiPath, data)
+}
+func (f *bridgeFixture) clientFor(identity *bridgeTestIdentity) *http.Client {
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(f.ca.certPEM))
+	config := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: "bmc.test"}
+	if identity != nil {
+		config.Certificates = []tls.Certificate{identity.pair}
+	}
+	transport := &http.Transport{TLSClientConfig: config}
+	f.t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, Timeout: 5 * time.Second}
+}
+
+func newBridgeFixture(t *testing.T) *bridgeFixture {
+	t.Helper()
+	f := &bridgeFixture{t: t, dir: t.TempDir()}
+	f.ca = bridgeTestCertificate(t, nil, "root", 0, false)
+	f.server = bridgeTestCertificate(t, &f.ca, "bmc.test", x509.ExtKeyUsageServerAuth, false)
+	f.client = bridgeTestCertificate(t, &f.ca, "dpf", x509.ExtKeyUsageClientAuth, false)
+	f.bootstrap = bridgeTestCertificate(t, &f.ca, "bootstrap.test", x509.ExtKeyUsageServerAuth, false)
+	certPath, keyPath := filepath.Join(f.dir, "bootstrap.crt"), filepath.Join(f.dir, "bootstrap.key")
+	bridgeWrite(t, certPath, []byte(f.bootstrap.certPEM))
+	bridgeWrite(t, keyPath, []byte(f.bootstrap.keyPEM))
+	namePath := filepath.Join(f.dir, "server-name")
+	bridgeWrite(t, namePath, []byte("bootstrap.test\n"))
+	bridge, err := newBMCTLSBridge(certPath, keyPath, filepath.Join(f.dir, "accounts.pki.json"), filepath.Join(f.dir, "accounts.json"), certPath, namePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.bridge = bridge
+	name := "bmc.test"
+	f.state = bmcBridgeState{CA: &f.ca.certPEM, Server: &f.server.certPEM, ServerKey: &f.server.keyPEM, Client: &f.client.certPEM, ServerName: &name, TLSEnabled: true}
+	f.save()
+	bridgeWrite(t, bridge.accountsPath, []byte(`{"version":1,"accounts":[{"id":"root","username":"root","password":"rotated-test-secret","factory_default_password":"factory-test-secret","role_id":"Administrator"}]}`))
+	f.backend = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if target, ok := f.backendRedirect.Load().(string); ok && target != "" {
+			http.Redirect(w, r, target, http.StatusFound)
+			return
+		}
+		username, password, ok := r.BasicAuth()
+		if !(ok && username == "root" && password == "rotated-test-secret") && r.Header.Get("X-Auth-Token") != "test-session" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="BMC"`)
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		w.Write([]byte("backend authenticated"))
+	}))
+	f.backend.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{f.server.pair}}
+	f.backend.StartTLS()
+	t.Cleanup(f.backend.Close)
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	bridge.direct.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == "127.0.0.1:8443" {
+			address = f.backend.Listener.Addr().String()
+		}
+		return dialer.DialContext(ctx, network, address)
+	}
+	f.frontend = httptest.NewUnstartedServer(bridge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "nico-dpf-install") || strings.Contains(r.URL.Path, "NetworkDeviceFunctions") {
+			w.Write([]byte("local authenticated"))
+			return
+		}
+		upstream, err := http.NewRequestWithContext(r.Context(), r.Method, "https://127.0.0.1:8443"+r.URL.RequestURI(), nil)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(500)
+			return
+		}
+		upstream.Header = r.Header.Clone()
+		response, err := (&http.Client{Transport: bridge.Transport()}).Do(upstream)
+		if err != nil {
+			http.Error(w, "backend unavailable", 502)
+			return
+		}
+		defer response.Body.Close()
+		w.WriteHeader(response.StatusCode)
+		io.Copy(w, response.Body)
+	})))
+	f.frontend.TLS = bridge.TLSConfig()
+	f.frontend.StartTLS()
+	t.Cleanup(f.frontend.Close)
+	return f
+}
+
+func bridgeRequest(t *testing.T, client *http.Client, url string, headers map[string]string) (int, string, error) {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, "", err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	return response.StatusCode, string(body), err
+}
+
+func TestBMCBridgeVerifiedFrontendAndBackend(t *testing.T) {
+	f := newBridgeFixture(t)
+	client := f.clientFor(&f.client)
+	response, err := client.Get(f.frontend.URL + "/redfish/v1/Systems")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatalf("status %d", response.StatusCode)
+	}
+	if response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || !response.TLS.PeerCertificates[0].Equal(f.server.cert) {
+		t.Fatal("frontend did not serve the verified enrolled BMC certificate")
+	}
+}
+
+func TestBMCBridgeAuthenticationAndLocalRoutes(t *testing.T) {
+	f := newBridgeFixture(t)
+	for _, path := range []string{"/redfish/v1/Systems", "/redfish/v1/TaskService/Tasks/nico-dpf-install", "/redfish/v1/Chassis/Card1/NetworkAdapters/NvidiaNetworkAdapter/NetworkDeviceFunctions/eth0f0"} {
+		t.Run(path, func(t *testing.T) {
+			for _, test := range []struct {
+				name        string
+				certificate *bridgeTestIdentity
+				headers     map[string]string
+				want        int
+			}{
+				{"anonymous", nil, nil, 401},
+				{"forged headers", nil, map[string]string{"X-Forwarded-Client-Cert": strings.ReplaceAll(f.client.certPEM, "\n", ""), "X-SSL-Client-Verify": "SUCCESS"}, 401},
+				{"enrolled client", &f.client, nil, 200},
+				{"basic", nil, map[string]string{"Authorization": "Basic cm9vdDpyb3RhdGVkLXRlc3Qtc2VjcmV0"}, 200},
+				{"session", nil, map[string]string{"X-Auth-Token": "test-session"}, 200},
+				{"explicit bad credentials", &f.client, map[string]string{"Authorization": "Basic aW52YWxpZDppbnZhbGlk"}, 401},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					status, _, err := bridgeRequest(t, f.clientFor(test.certificate), f.frontend.URL+path, test.headers)
+					if err != nil || status != test.want {
+						t.Fatalf("status=%d err=%v want=%d", status, err, test.want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestBMCBridgeRejectsWrongAndExpiredClients(t *testing.T) {
+	f := newBridgeFixture(t)
+	otherCA := bridgeTestCertificate(t, nil, "other-root", 0, false)
+	for _, test := range []struct {
+		name     string
+		identity bridgeTestIdentity
+	}{
+		{"uninstalled", bridgeTestCertificate(t, &f.ca, "uninstalled", x509.ExtKeyUsageClientAuth, false)},
+		{"untrusted", bridgeTestCertificate(t, &otherCA, "untrusted", x509.ExtKeyUsageClientAuth, false)},
+		{"expired", bridgeTestCertificate(t, &f.ca, "expired", x509.ExtKeyUsageClientAuth, true)},
+		{"wrong usage", bridgeTestCertificate(t, &f.ca, "server-only", x509.ExtKeyUsageServerAuth, false)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			status, _, err := bridgeRequest(t, f.clientFor(&test.identity), f.frontend.URL+"/redfish/v1/Systems", nil)
+			if err == nil && status != 401 {
+				t.Fatalf("unauthorized certificate accepted: %d", status)
+			}
+		})
+	}
+}
+
+func TestBMCBridgeRevocationOnExistingConnection(t *testing.T) {
+	for _, action := range []string{"disable", "replace-client", "replace-ca"} {
+		t.Run(action, func(t *testing.T) {
+			f := newBridgeFixture(t)
+			client := f.clientFor(&f.client)
+			status, _, err := bridgeRequest(t, client, f.frontend.URL+"/redfish/v1/Systems", nil)
+			if err != nil || status != 200 {
+				t.Fatalf("initial request %d %v", status, err)
+			}
+			switch action {
+			case "disable":
+				f.state.TLSEnabled = false
+			case "replace-client":
+				other := bridgeTestCertificate(t, &f.ca, "replacement", x509.ExtKeyUsageClientAuth, false)
+				f.state.Client = &other.certPEM
+			case "replace-ca":
+				other := bridgeTestCertificate(t, nil, "new-root", 0, false)
+				f.state.CA = &other.certPEM
+			}
+			f.save()
+			status, _, err = bridgeRequest(t, client, f.frontend.URL+"/redfish/v1/Systems", nil)
+			if err == nil && status != 401 && status != 502 {
+				t.Fatalf("revoked certificate accepted: %d", status)
+			}
+		})
+	}
+}
+
+func TestBMCBridgeBackendVerification(t *testing.T) {
+	for _, action := range []string{"wrong-name", "wrong-root", "different-enrolled-leaf"} {
+		t.Run(action, func(t *testing.T) {
+			f := newBridgeFixture(t)
+			switch action {
+			case "wrong-name":
+				name := "wrong.test"
+				f.state.ServerName = &name
+			case "wrong-root":
+				other := bridgeTestCertificate(t, nil, "wrong-root", 0, false)
+				f.state.CA = &other.certPEM
+			case "different-enrolled-leaf":
+				other := bridgeTestCertificate(t, &f.ca, "bmc.test", x509.ExtKeyUsageServerAuth, false)
+				f.state.Server = &other.certPEM
+				f.state.ServerKey = &other.keyPEM
+			}
+			f.save()
+			request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:8443/redfish/v1/Systems", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.SetBasicAuth("root", "rotated-test-secret")
+			response, err := (&http.Client{Transport: f.bridge.Transport()}).Do(request)
+			if response != nil {
+				response.Body.Close()
+			}
+			if err == nil {
+				t.Fatal("invalid backend identity accepted")
+			}
+		})
+	}
+}
+
+func TestBMCBridgeBootstrapAndArtifactTransport(t *testing.T) {
+	f := newBridgeFixture(t)
+	artifact := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("artifact")) }))
+	defer artifact.Close()
+	status, body, err := bridgeRequest(t, &http.Client{Transport: f.bridge.Transport()}, artifact.URL, nil)
+	if err != nil || status != 200 || body != "artifact" {
+		t.Fatalf("artifact transport %d %q %v", status, body, err)
+	}
+	// Before enrollment, the frontend and backend each retain their own pinned
+	// bootstrap certificate, including hostname verification.
+	if err := os.Remove(f.bridge.pkiPath); err != nil {
+		t.Fatal(err)
+	}
+	config, err := f.bridge.TLSConfig().GetConfigForClient(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(config.Certificates[0].Certificate[0]) != string(f.bootstrap.cert.Raw) {
+		t.Fatal("bootstrap certificate was not retained")
+	}
+	// Backend is still enrolled, so trusting the known bootstrap must fail.
+	request, _ := http.NewRequest(http.MethodGet, "https://127.0.0.1:8443/redfish/v1/Systems", nil)
+	response, err := (&http.Client{Transport: f.bridge.Transport()}).Do(request)
+	if response != nil {
+		response.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("bootstrap trust accepted a different backend certificate")
+	}
+	bootstrapBackend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("bootstrap verified")) }))
+	bootstrapBackend.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{f.bootstrap.pair}}
+	bootstrapBackend.StartTLS()
+	defer bootstrapBackend.Close()
+	f.backend.Close()
+	f.backend = bootstrapBackend
+	status, body, err = bridgeRequest(t, &http.Client{Transport: f.bridge.Transport()}, "https://127.0.0.1:8443/redfish/v1/Systems", nil)
+	if err != nil || status != 200 || body != "bootstrap verified" {
+		t.Fatalf("pinned bootstrap backend: status=%d body=%q err=%v", status, body, err)
+	}
+}
+
+func TestBMCBridgeFailsClosedOnPrivateStateErrors(t *testing.T) {
+	for _, action := range []string{"world-readable", "symlink", "invalid-json", "trailing-json", "missing-enabled-client", "invalid-ca"} {
+		t.Run(action, func(t *testing.T) {
+			f := newBridgeFixture(t)
+			switch action {
+			case "world-readable":
+				if err := os.Chmod(f.bridge.pkiPath, 0644); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				target := f.bridge.pkiPath + ".target"
+				if err := os.Rename(f.bridge.pkiPath, target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, f.bridge.pkiPath); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid-json":
+				bridgeWrite(t, f.bridge.pkiPath, []byte("broken"))
+			case "trailing-json":
+				bridgeWrite(t, f.bridge.pkiPath, []byte(`{} {}`))
+			case "missing-enabled-client":
+				f.state.Client = nil
+				f.save()
+			case "invalid-ca":
+				bad := "bad"
+				f.state.CA = &bad
+				f.save()
+			}
+			config, err := f.bridge.TLSConfig().GetConfigForClient(nil)
+			if err == nil && config != nil {
+				t.Fatal("unsafe state accepted for TLS handshake")
+			}
+		})
+	}
+}
+
+func TestBMCBridgeRejectsUnrotatedOrPublicAccounts(t *testing.T) {
+	for _, action := range []string{"factory-password", "public-file", "duplicate-root"} {
+		t.Run(action, func(t *testing.T) {
+			f := newBridgeFixture(t)
+			switch action {
+			case "factory-password":
+				bridgeWrite(t, f.bridge.accountsPath, []byte(`{"version":1,"accounts":[{"username":"root","password":"factory","factory_default_password":"factory","role_id":"Administrator"}]}`))
+			case "public-file":
+				if err := os.Chmod(f.bridge.accountsPath, 0644); err != nil {
+					t.Fatal(err)
+				}
+			case "duplicate-root":
+				bridgeWrite(t, f.bridge.accountsPath, []byte(`{"version":1,"accounts":[{"username":"root","password":"one","role_id":"Administrator"},{"username":"root","password":"two","role_id":"Administrator"}]}`))
+			}
+			status, _, err := bridgeRequest(t, f.clientFor(&f.client), f.frontend.URL+"/redfish/v1/Systems", nil)
+			if err != nil || status != 503 {
+				t.Fatalf("unsafe accounts status=%d err=%v", status, err)
+			}
+		})
+	}
+}
+
+func TestBMCBridgeReloadsFrontendIdentity(t *testing.T) {
+	f := newBridgeFixture(t)
+	if err := os.Remove(f.bridge.pkiPath); err != nil {
+		t.Fatal(err)
+	}
+	client := f.clientFor(nil)
+	client.Transport.(*http.Transport).TLSClientConfig.ServerName = "bootstrap.test"
+	response, err := client.Get(f.frontend.URL + "/redfish/v1/Systems")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.TLS == nil || !response.TLS.PeerCertificates[0].Equal(f.bootstrap.cert) {
+		t.Fatal("frontend did not use bootstrap identity before enrollment")
+	}
+	f.save()
+	response, err = f.clientFor(&f.client).Get(f.frontend.URL + "/redfish/v1/Systems")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != 200 || response.TLS == nil || !response.TLS.PeerCertificates[0].Equal(f.server.cert) {
+		t.Fatal("frontend did not reload enrolled identity")
+	}
+}
+
+func TestBMCBridgeDoesNotRedirectDerivedCredentials(t *testing.T) {
+	f := newBridgeFixture(t)
+	var reached atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached.Add(1); w.Write([]byte("redirected")) }))
+	defer target.Close()
+	f.backendRedirect.Store(target.URL)
+	status, _, err := bridgeRequest(t, f.clientFor(&f.client), f.frontend.URL+"/redfish/v1/Systems", nil)
+	if err != nil || status != http.StatusBadGateway {
+		t.Fatalf("redirect status=%d err=%v", status, err)
+	}
+	if reached.Load() != 0 {
+		t.Fatal("derived credentials reached a different origin")
+	}
+	// Provisioning artifact requests share the task context but carry no
+	// administrator header, so ordinary artifact downloads remain supported.
+	request, _ := http.NewRequestWithContext(context.WithValue(context.Background(), bmcDerivedCredentialKey{}, true), http.MethodGet, target.URL, nil)
+	response, err := (&http.Client{Transport: f.bridge.Transport()}).Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != 200 || reached.Load() != 1 {
+		t.Fatal("artifact request with no credentials was rejected")
+	}
+}

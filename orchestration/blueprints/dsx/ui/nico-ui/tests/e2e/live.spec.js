@@ -57,18 +57,18 @@ test.describe("live Kubernetes-backed NICo UI", () => {
     }
 
     await navigateTo(page, "instances");
-    await expect(page.getByTestId("instance-total")).toHaveAttribute("data-total", /^\d+$/);
-    const listTotal = Number(await page.getByTestId("instance-total").getAttribute("data-total"));
-    const rows = await page.locator('[data-resource-kind="instance"]').count();
-    expect(rows).toBe(listTotal);
     const perspective = page.getByLabel("Operator view");
     const activePerspective = await perspective.count()
       ? await perspective.inputValue()
       : /tenant admin/i.test((await role.textContent()) || "") ? "tenant" : "provider";
     if (activePerspective === "provider") {
-      expect(listTotal).toBe(0);
-      await expect(page.getByText(/^(The API returned no instance records for this site\.|Instance inventory is unavailable for this site\.)$/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Instances belong to your Tenant view" })).toBeVisible();
+      await expect(page.getByTestId("instance-total")).toHaveCount(0);
+      await expect(page.locator('[data-resource-kind="instance"]')).toHaveCount(0);
     } else if (activePerspective === "tenant") {
+      await expect(page.getByTestId("instance-total")).toHaveAttribute("data-total", /^\d+$/);
+      const listTotal = Number(await page.getByTestId("instance-total").getAttribute("data-total"));
+      await expect(page.locator('[data-resource-kind="instance"]')).toHaveCount(listTotal);
       const authorizedTotal = await page.evaluate(async () => (await window.NICO_RUNTIME.nicoClient.listAll("instances")).length);
       await navigateTo(page, "tenants");
       const tenantStatsTotal = page.getByText("Instance total", { exact: true }).locator("..").locator("strong");
@@ -130,4 +130,72 @@ test('@live reconciles hardware inventory with site-scoped Nico REST reads', asy
     const ids = await page.locator('[data-hw-record]').evaluateAll((rows) => rows.map((row) => row.dataset.hwRecord));
     expect(ids.sort()).toEqual(canonical.ids.sort());
   }
+});
+
+test("@live shows the three healthy Mirage workshop hosts at their paired site", async ({ page }) => {
+  const siteId = process.env.NICO_UI_E2E_MIRAGE_SITE_ID;
+  const inventory = process.env.NICO_UI_E2E_MIRAGE_INVENTORY;
+  test.skip(!process.env.NICO_UI_E2E_BASE_URL || !siteId || !inventory, "Requires a deployed Mirage site and its prepared inventory");
+  test.setTimeout(360_000);
+  const fixture = JSON.parse(require("node:fs").readFileSync(inventory, "utf8"));
+  const hosts = fixture.filter(record => record.Kind === "expected-machine");
+  expect(hosts).toHaveLength(3);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await openLiveNICo(page);
+  const sites = await page.evaluate(() => window.NICO_RUNTIME.nicoClient.listAll("sites"));
+  expect(sites.find(site => site.id === siteId)).toMatchObject({ status: "Registered", isOnline: true });
+  const scope = page.getByLabel("Inventory site scope");
+  if (await scope.inputValue() !== siteId) await scope.selectOption(siteId);
+  await expect(scope).toHaveValue(siteId);
+  // Site inventory reaches REST on its own sync interval after Core is Ready.
+  const serials = hosts.map(h => h.Desired.chassisSerialNumber).sort();
+  let machines;
+  await expect.poll(async () => {
+    machines = await page.evaluate(siteId => window.NICO_RUNTIME.nicoClient.listAll("machines", { siteId }), siteId);
+    return machines.filter(m => ["Ready", "InUse"].includes(m.status)).map(m => m.serialNumber).sort();
+  }, { timeout: 300_000, intervals: [2000, 5000, 10000], message: "Workshop machines published as Ready or InUse in site REST inventory" }).toEqual(serials);
+  expect(machines.map(m => m.serialNumber).sort()).toEqual(serials);
+  await navigateTo(page, "machines");
+  const rows = page.locator('tr[data-detail-kind="machine"]');
+  await expect(rows).toHaveCount(3);
+  for (const host of hosts) {
+    const machine = machines.find(m => m.serialNumber === host.Desired.chassisSerialNumber);
+    expect(machine.siteId).toBe(siteId);
+    expect(machine.health?.source).toBe("aggregate-host-health");
+    expect([null, 0]).toContain(machine.health.alerts === null ? null : machine.health.alerts?.length);
+    expect(["Ready", "InUse"]).toContain(machine.status);
+    const row = page.locator('tr[data-detail-kind="machine"]').filter({ has: page.getByText(host.Desired.name, { exact: true }) });
+    await expect(row).toHaveAttribute("data-detail-id", machine.id);
+    await expect(row.locator("td").nth(1).locator(".table-primary")).toHaveText(machine.status);
+    await expect(row.locator("td").nth(2)).toContainText(/\bHealthy\b/);
+  }
+  await navigateTo(page, "hardware");
+  for (const [kind, label, identity] of [
+    ["expected-rack", "Expected racks", "name"],
+    ["expected-machine", "Expected machines", "chassisSerialNumber"],
+    ["expected-switch", "Expected switches", "switchSerialNumber"],
+    ["expected-power-shelf", "Expected power shelves", "shelfSerialNumber"]
+  ]) {
+    const records = fixture.filter(record => record.Kind === kind);
+    expect(records.length).toBeGreaterThan(0);
+    await page.getByRole("tab", { name: label, exact: true }).click();
+    const table = page.getByRole("table", { name: label, exact: true });
+    await expect(table.locator("tr[data-hw-record]")).toHaveCount(records.length);
+    for (const record of records) await expect(table).toContainText(record.Desired[identity]);
+  }
+  await page.getByRole("navigation", { name: "Infrastructure workspace" })
+    .getByRole("button", { name: "Racks & equipment", exact: true }).click();
+  const rack = fixture.find(record => record.Kind === "expected-rack").Desired.name;
+  const observed = page.getByRole("table", { name: "Observed racks", exact: true });
+  const rackRow = observed.locator("tr[data-hw-record]").filter({ hasText: rack });
+  await expect(rackRow).toHaveCount(1);
+  await rackRow.getByRole("button", { name: /View summary/ }).click();
+  const detail = page.getByRole("dialog", { name: "Hardware detail" });
+  await expect(detail).toContainText(rack);
+  await page.keyboard.press("Escape");
+  await navigateTo(page, "platform");
+  await expect(page.locator(".notice-time")).toHaveText(/^Live cluster · [1-9]\d* namespaces$/, { timeout: 30_000 });
+  await expect(page.getByRole("table", { name: "NICo Kubernetes component inventory" })).toContainText("nico-system");
+  expect(errors).toEqual([]);
 });

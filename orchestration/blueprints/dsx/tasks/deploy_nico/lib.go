@@ -76,7 +76,7 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf.DeployNicoSiteAgent.ChartRegistry = conf.DeployNicoSiteAgent.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.ImageRegistry = conf.ImageRegistry.WithDefaults(c.ImageRegistryDefaults())
 	conf.BuildNicoImages.ImageRegistry = conf.BuildNicoImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
-	if conf.BuildNicoImages.ImageRegistry.Enabled() {
+	if conf.BuildNicoImages.ImageRegistry.Enabled() || enabled(conf.BuildNicoImages.ReuseRetainedImages) {
 		if len(conf.ValidateNicoBuildHost.Commands) == 0 {
 			conf.ValidateNicoBuildHost.Commands = []string{"git", "make", "docker", "helm", "helmfile", "python3"}
 		}

@@ -1,0 +1,489 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Narrow transport/auth hooks for pinned bmc-mock 25655bd505236315190b5019dae3f826048e2042.
+# Certificate policy, storage and Redfish resources remain adapter-owned.
+
+diff --git a/crates/bmc-mock/Cargo.toml b/crates/bmc-mock/Cargo.toml
+--- a/crates/bmc-mock/Cargo.toml
++++ b/crates/bmc-mock/Cargo.toml
+@@ -63,6 +63,7 @@
+ tempfile = { workspace = true }
+ thiserror = { workspace = true }
+ tokio = { workspace = true }
++tokio-rustls = { workspace = true }
+ tokio-util = { workspace = true }
+ tower = { workspace = true }
+ tower-http = { features = ["normalize-path"], workspace = true }
+diff --git a/crates/bmc-mock/src/auth_router.rs b/crates/bmc-mock/src/auth_router.rs
+--- a/crates/bmc-mock/src/auth_router.rs
++++ b/crates/bmc-mock/src/auth_router.rs
+@@ -162,6 +162,7 @@
+     account_service_state: Arc<AccountServiceState>,
+     session_service_state: Arc<SessionServiceState>,
+     forbid_factory_default_password: bool,
++    client_certificate_authorizer: Option<Arc<dyn crate::ClientCertificateAuthorizer>>,
+ }
+ 
+ impl Authorizer {
+@@ -174,7 +175,16 @@
+             account_service_state,
+             session_service_state,
+             forbid_factory_default_password: true,
+-        }
++            client_certificate_authorizer: None,
++        }
++    }
++
++    pub(super) fn with_client_certificate_authorizer(
++        mut self,
++        authorizer: Option<Arc<dyn crate::ClientCertificateAuthorizer>>,
++    ) -> Self {
++        self.client_certificate_authorizer = authorizer;
++        self
+     }
+ 
+     pub(super) fn permit_factory_default_password(mut self) -> Self {
+@@ -193,6 +203,15 @@
+             .get(X_AUTH_TOKEN_HEADER)
+             .and_then(|v| v.to_str().ok())
+             && self.session_service_state.is_token_valid(token)
++        {
++            return AuthorizationResult::Authorized;
++        }
++
++        if let Some(authorizer) = self.client_certificate_authorizer.as_ref()
++            && let Some(certificate) = request
++                .extensions()
++                .get::<crate::VerifiedClientCertificate>()
++            && authorizer.authorize(certificate)
+         {
+             return AuthorizationResult::Authorized;
+         }
+@@ -227,3 +246,107 @@
+     Unauthorized,
+     FactoryDefaultPasswordForbidden,
+ }
++
++#[cfg(test)]
++mod client_certificate_tests {
++    use std::sync::atomic::{AtomicBool, Ordering};
++
++    use super::*;
++    use crate::redfish::account_service::Account;
++    use crate::{ClientCertificateAuthorizer, VerifiedClientCertificate};
++
++    #[derive(Debug)]
++    struct Policy(AtomicBool);
++
++    impl ClientCertificateAuthorizer for Policy {
++        fn authorize(&self, certificate: &VerifiedClientCertificate) -> bool {
++            self.0.load(Ordering::SeqCst) && certificate.leaf_der() == b"installed-client"
++        }
++    }
++
++    fn authorizer() -> Authorizer {
++        Authorizer::new(
++            Arc::new(AccountServiceState::new(Account::administrator(
++                "root", "root", "factory",
++            ))),
++            Arc::new(SessionServiceState::new()),
++        )
++    }
++
++    #[test]
++    fn http_headers_cannot_supply_a_certificate_identity() {
++        let policy = Arc::new(Policy(AtomicBool::new(true)));
++        let auth = authorizer().with_client_certificate_authorizer(Some(policy));
++        let request = Request::builder()
++            .header("x-forwarded-client-cert", "installed-client")
++            .header("x-client-cert", "installed-client")
++            .header("ssl-client-verify", "SUCCESS")
++            .body(Body::empty())
++            .unwrap();
++        assert_eq!(
++            auth.authorize(&request, None, false),
++            AuthorizationResult::Unauthorized
++        );
++    }
++
++    #[test]
++    fn certificate_requires_current_enabled_policy_and_installed_identity() {
++        let policy = Arc::new(Policy(AtomicBool::new(true)));
++        let auth = authorizer().with_client_certificate_authorizer(Some(policy.clone()));
++        let mut request = Request::new(Body::empty());
++        request
++            .extensions_mut()
++            .insert(VerifiedClientCertificate::new(b"installed-client".to_vec()));
++        assert_eq!(
++            auth.authorize(&request, None, false),
++            AuthorizationResult::Authorized
++        );
++        policy.0.store(false, Ordering::SeqCst);
++        assert_eq!(
++            auth.authorize(&request, None, false),
++            AuthorizationResult::Unauthorized
++        );
++        policy.0.store(true, Ordering::SeqCst);
++        request
++            .extensions_mut()
++            .insert(VerifiedClientCertificate::new(b"another-client".to_vec()));
++        assert_eq!(
++            auth.authorize(&request, None, false),
++            AuthorizationResult::Unauthorized
++        );
++        assert_eq!(
++            authorizer().authorize(&request, None, false),
++            AuthorizationResult::Unauthorized
++        );
++    }
++
++    #[test]
++    fn existing_basic_session_and_factory_password_rules_are_unchanged() {
++        let auth = authorizer()
++            .with_client_certificate_authorizer(Some(Arc::new(Policy(AtomicBool::new(false)))));
++        let request = Request::new(Body::empty());
++        let basic = TypedHeader(Authorization::basic("root", "factory"));
++        assert_eq!(
++            auth.authorize(&request, Some(&basic), false),
++            AuthorizationResult::FactoryDefaultPasswordForbidden
++        );
++        assert_eq!(
++            auth.authorize(&request, Some(&basic), true),
++            AuthorizationResult::Authorized
++        );
++        let bad = TypedHeader(Authorization::basic("root", "wrong"));
++        assert_eq!(
++            auth.authorize(&request, Some(&bad), true),
++            AuthorizationResult::Unauthorized
++        );
++        let session = auth.session_service_state.create("root");
++        let mut request = Request::new(Body::empty());
++        request
++            .headers_mut()
++            .insert(X_AUTH_TOKEN_HEADER, session.token.parse().unwrap());
++        assert_eq!(
++            auth.authorize(&request, None, false),
++            AuthorizationResult::Authorized
++        );
++    }
++}
+diff --git a/crates/bmc-mock/src/client_certificate_auth.rs b/crates/bmc-mock/src/client_certificate_auth.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bmc-mock/src/client_certificate_auth.rs
+@@ -0,0 +1,36 @@
++// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Transport-origin client identity, evaluated by the owning BMC's policy.
++
++/// A client leaf certificate from a successfully accepted TLS connection.
++///
++/// The caller's Rustls ServerConfig is responsible for cryptographic client
++/// certificate verification. The transport creates this value from the TLS
++/// session, never from an HTTP header. Its private field prevents callers from
++/// manufacturing a request identity outside this crate.
++#[derive(Clone, Debug)]
++pub struct VerifiedClientCertificate {
++    leaf_der: Vec<u8>,
++}
++
++impl VerifiedClientCertificate {
++    pub(crate) fn new(leaf_der: Vec<u8>) -> Self {
++        Self { leaf_der }
++    }
++
++    /// The DER-encoded client leaf certificate verified by the TLS listener.
++    pub fn leaf_der(&self) -> &[u8] {
++        &self.leaf_der
++    }
++}
++
++/// Additional certificate authentication policy for a BMC.
++///
++/// This check runs for each request, so enabling/disabling certificate auth or
++/// replacing an installed certificate takes effect on existing connections.
++/// Implementations must check their current policy and installed client identity;
++/// TLS chain verification alone does not grant a BMC administrator access.
++pub trait ClientCertificateAuthorizer: std::fmt::Debug + Send + Sync {
++    fn authorize(&self, certificate: &VerifiedClientCertificate) -> bool;
++}
+diff --git a/crates/bmc-mock/src/combined_server/mod.rs b/crates/bmc-mock/src/combined_server/mod.rs
+--- a/crates/bmc-mock/src/combined_server/mod.rs
++++ b/crates/bmc-mock/src/combined_server/mod.rs
+@@ -99,8 +99,25 @@
+         listener_or_address: Option<ListenerOrAddress>,
+         server_config: rustls::ServerConfig,
+     ) -> Self {
+-        let config = RustlsConfig::from_config(Arc::new(server_config));
++        Self::run_router_with_tls_config(
++            name,
++            router,
++            listener_or_address,
++            RustlsConfig::from_config(Arc::new(server_config)),
++        )
++    }
+ 
++    /// Serve using a caller-owned, reloadable TLS configuration.
++    ///
++    /// Retain a clone of `config` to install a validated certificate/trust update
++    /// with `reload_from_config`. Changes apply to subsequent TLS handshakes;
++    /// BMC certificate authorization policy is evaluated on every request.
++    pub fn run_router_with_tls_config(
++        name: &str,
++        router: Router,
++        listener_or_address: Option<ListenerOrAddress>,
++        config: RustlsConfig,
++    ) -> Self {
+         let axum_handle = axum_server::Handle::new();
+ 
+         let (addr, server) = match listener_or_address {
+diff --git a/crates/bmc-mock/src/combined_server/transport.rs b/crates/bmc-mock/src/combined_server/transport.rs
+--- a/crates/bmc-mock/src/combined_server/transport.rs
++++ b/crates/bmc-mock/src/combined_server/transport.rs
+@@ -102,10 +102,26 @@
+     }
+ }
+ 
++/// Extract only identities carried by the successfully completed TLS session.
++trait TlsPeerIdentity {
++    fn verified_client_certificate(&self) -> Option<crate::VerifiedClientCertificate>;
++}
++
++impl<I> TlsPeerIdentity for tokio_rustls::server::TlsStream<I> {
++    fn verified_client_certificate(&self) -> Option<crate::VerifiedClientCertificate> {
++        self.get_ref()
++            .1
++            .peer_certificates()
++            .and_then(|chain| chain.first())
++            .map(|leaf| crate::VerifiedClientCertificate::new(leaf.as_ref().to_vec()))
++    }
++}
++
+ impl<A, I, S> axum_server::accept::Accept<I, S> for Acceptor<A>
+ where
+     A: axum_server::accept::Accept<I, S>,
+     A::Future: Send + 'static,
++    A::Stream: TlsPeerIdentity,
+ {
+     type Stream = CancelledIo<A::Stream>;
+     type Service = ConnectionService<A::Service>;
+@@ -115,6 +131,7 @@
+         let accept = self.inner.accept(io, service);
+         Box::pin(async move {
+             let (inner, service) = accept.await?;
++            let peer_certificate = inner.verified_client_certificate();
+             let handle = TransportHandle::new();
+             Ok((
+                 CancelledIo {
+@@ -126,6 +143,7 @@
+                 ConnectionService {
+                     inner: service,
+                     handle,
++                    peer_certificate,
+                 },
+             ))
+         })
+@@ -220,6 +238,20 @@
+ pub(super) struct ConnectionService<S> {
+     inner: S,
+     handle: TransportHandle,
++    peer_certificate: Option<crate::VerifiedClientCertificate>,
++}
++
++fn set_connection_certificate<B>(
++    request: &mut Request<B>,
++    certificate: Option<&crate::VerifiedClientCertificate>,
++) {
++    // A pre-existing extension or an HTTP header is never evidence of TLS auth.
++    request
++        .extensions_mut()
++        .remove::<crate::VerifiedClientCertificate>();
++    if let Some(certificate) = certificate {
++        request.extensions_mut().insert(certificate.clone());
++    }
+ }
+ 
+ impl<S> Service<Request<Incoming>> for ConnectionService<S>
+@@ -236,7 +268,8 @@
+         self.inner.poll_ready(cx)
+     }
+ 
+-    fn call(&mut self, request: Request<Incoming>) -> Self::Future {
++    fn call(&mut self, mut request: Request<Incoming>) -> Self::Future {
++        set_connection_certificate(&mut request, self.peer_certificate.as_ref());
+         let response = self.inner.call(request);
+         let handle = self.handle.clone();
+         Box::pin(async move {
+@@ -251,3 +284,36 @@
+         })
+     }
+ }
++
++#[cfg(test)]
++mod client_identity_tests {
++    use super::*;
++
++    #[test]
++    fn request_identity_is_replaced_by_the_actual_connection_identity() {
++        let mut request = Request::builder()
++            .header("x-forwarded-client-cert", "forged")
++            .body(())
++            .unwrap();
++        request
++            .extensions_mut()
++            .insert(crate::VerifiedClientCertificate::new(b"forged".to_vec()));
++        set_connection_certificate(&mut request, None);
++        assert!(
++            request
++                .extensions()
++                .get::<crate::VerifiedClientCertificate>()
++                .is_none()
++        );
++        let actual = crate::VerifiedClientCertificate::new(b"actual-peer".to_vec());
++        set_connection_certificate(&mut request, Some(&actual));
++        assert_eq!(
++            request
++                .extensions()
++                .get::<crate::VerifiedClientCertificate>()
++                .unwrap()
++                .leaf_der(),
++            b"actual-peer"
++        );
++    }
++}
+diff --git a/crates/bmc-mock/src/lib.rs b/crates/bmc-mock/src/lib.rs
+--- a/crates/bmc-mock/src/lib.rs
++++ b/crates/bmc-mock/src/lib.rs
+@@ -75,6 +75,7 @@
+ mod auth_router;
+ pub mod availability;
+ mod bmc_state;
++mod client_certificate_auth;
+ mod combined_server;
+ mod event_controls;
+ mod http;
+@@ -95,6 +96,7 @@
+ pub mod tls;
+ 
+ pub use bmc_state::{BmcEvent, BmcState};
++pub use client_certificate_auth::{ClientCertificateAuthorizer, VerifiedClientCertificate};
+ /// Builds the authority-based router from shared device routes.
+ /// Registry wrappers can retain ownership metadata while exposing these routes.
+ pub fn combined_router(
+diff --git a/crates/bmc-mock/src/middleware_router.rs b/crates/bmc-mock/src/middleware_router.rs
+--- a/crates/bmc-mock/src/middleware_router.rs
++++ b/crates/bmc-mock/src/middleware_router.rs
+@@ -104,6 +104,68 @@
+ 
+ impl<C: Callbacks> Middleware<C> {
+     async fn call_inner_router(&self, request: Request<Body>) -> axum::response::Response {
+-        call_router_with_new_request(&mut self.inner.clone(), request).await
++        let mut inner = inner_router_with_client_certificate(self.inner.clone(), &request);
++        call_router_with_new_request(&mut inner, request).await
+     }
+ }
++
++/// Router reconstruction intentionally discards route parameters and extensions.
++/// Reapply only the transport-owned TLS identity inside the next auth router.
++fn inner_router_with_client_certificate(router: Router, request: &Request<Body>) -> Router {
++    match request
++        .extensions()
++        .get::<crate::VerifiedClientCertificate>()
++    {
++        Some(certificate) => router.layer(axum::Extension(certificate.clone())),
++        None => router,
++    }
++}
++
++#[cfg(test)]
++mod client_identity_forwarding_tests {
++    use super::*;
++    use axum::Extension;
++    use axum::http::StatusCode;
++    use axum::routing::get;
++
++    #[tokio::test]
++    async fn only_transport_identity_survives_router_reconstruction() {
++        let router = Router::new().route(
++            "/test",
++            get(
++                |identity: Option<Extension<crate::VerifiedClientCertificate>>| async move {
++                    if identity.is_some_and(|identity| identity.0.leaf_der() == b"actual-peer") {
++                        StatusCode::OK
++                    } else {
++                        StatusCode::UNAUTHORIZED
++                    }
++                },
++            ),
++        );
++        let request = Request::builder()
++            .uri("/test")
++            .header("x-forwarded-client-cert", "actual-peer")
++            .body(Body::empty())
++            .unwrap();
++        let mut inner = inner_router_with_client_certificate(router.clone(), &request);
++        assert_eq!(
++            call_router_with_new_request(&mut inner, request)
++                .await
++                .status(),
++            StatusCode::UNAUTHORIZED
++        );
++        let mut request = Request::builder().uri("/test").body(Body::empty()).unwrap();
++        request
++            .extensions_mut()
++            .insert(crate::VerifiedClientCertificate::new(
++                b"actual-peer".to_vec(),
++            ));
++        let mut inner = inner_router_with_client_certificate(router, &request);
++        assert_eq!(
++            call_router_with_new_request(&mut inner, request)
++                .await
++                .status(),
++            StatusCode::OK
++        );
++    }
++}
+diff --git a/crates/bmc-mock/src/mock_machine_router.rs b/crates/bmc-mock/src/mock_machine_router.rs
+--- a/crates/bmc-mock/src/mock_machine_router.rs
++++ b/crates/bmc-mock/src/mock_machine_router.rs
+@@ -43,6 +43,9 @@
+ 
+ #[derive(Debug, Default)]
+ pub struct MachineRouterOptions {
++    /// Optional BMC-owned policy for transport-verified client certificates.
++    /// Basic and session authentication remain available independently.
++    pub client_certificate_authorizer: Option<Arc<dyn crate::ClientCertificateAuthorizer>>,
+     /// EventService selection. `Profile` (the default) serves the hardware
+     /// profile's configuration, `Disabled` omits the service and its routes,
+     /// and `Limits` replaces the profile's limits when the profile enables it.
+@@ -157,6 +160,7 @@
+     profile_event_service: Option<EventServiceConfig>,
+     extend: impl FnOnce(Router<BmcState<C>>, &BmcState<C>) -> Router<BmcState<C>>,
+ ) -> (Router, BmcState<C>) {
++    let client_certificate_authorizer = options.client_certificate_authorizer.clone();
+     let system_config = machine_info.system_config(callbacks.clone());
+     let chassis_config = machine_info.chassis_config();
+     let mut update_service_config = machine_info.update_service_config();
+@@ -266,7 +270,8 @@
+         Box::new(redfish::expander_router::append),
+         Box::new(move |router| {
+             if redfish_auth {
+-                let authorizer = Authorizer::new(account_service_state, session_service_state);
++                let authorizer = Authorizer::new(account_service_state, session_service_state)
++                    .with_client_certificate_authorizer(client_certificate_authorizer);
+                 let authorizer = if permit_factory_default_password {
+                     authorizer.permit_factory_default_password()
+                 } else {
+diff --git a/crates/bmc-mock/src/redfish/virtual_media.rs b/crates/bmc-mock/src/redfish/virtual_media.rs
+--- a/crates/bmc-mock/src/redfish/virtual_media.rs
++++ b/crates/bmc-mock/src/redfish/virtual_media.rs
+@@ -583,6 +583,7 @@
+             "test-host-id".to_string(),
+             false,
+             MachineRouterOptions {
++                client_certificate_authorizer: None,
+                 event_service: crate::EventServiceOverride::Profile,
+                 bmc_reset_duration: None,
+                 firmware_upgrade_duration: None,

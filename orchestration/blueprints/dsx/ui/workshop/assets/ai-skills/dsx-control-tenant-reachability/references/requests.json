@@ -1,0 +1,2792 @@
+{
+  "provenance": {
+    "commit": "d7f1b5b675cbad7c7630389ea555d3e214b1ee1e",
+    "sha256": "37f9f31905670e312f1fb5d6bf806bad19a9ba3c561bba7ae5ec3624d9742211",
+    "version": "2.0.0",
+    "source": "https://github.com/dsx-ai-factory/infra-controller/blob/d7f1b5b675cbad7c7630389ea555d3e214b1ee1e/rest-api/openapi/spec.yaml"
+  },
+  "guidedSequence": [
+    {
+      "operation": "get-all-instance",
+      "note": "Read existing state only. This is not a routing-device configuration API."
+    },
+    {
+      "operation": "get-vpc",
+      "note": "Read existing state only. This is not a routing-device configuration API."
+    }
+  ],
+  "operations": {
+    "get-vpc": {
+      "resource": "vpc",
+      "method": "GET",
+      "path": "/v2/org/{org}/nico/vpc/{vpcId}",
+      "summary": "Retrieve a VPC",
+      "description": "Retrieve a specific VPC by ID.\n\nOrg must have a Tenant entity. User must have authorization role with `TENANT_ADMIN` suffix.",
+      "parameters": [
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "description": "Name of the Org",
+          "value": "REPLACE_WITH_ORG"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": "vpcId",
+          "in": "path",
+          "required": true,
+          "description": "ID of the VPC",
+          "value": "REPLACE_WITH_CREATED_VPC_UUID"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "InfrastructureProvider",
+              "Tenant",
+              "Site",
+              "NetworkSecurityGroup"
+            ]
+          },
+          "in": "query",
+          "name": "includeRelation",
+          "description": "Related entity to expand",
+          "value": ""
+        }
+      ],
+      "schema": null,
+      "responses": [
+        "200",
+        "400",
+        "403"
+      ],
+      "responseDetails": {
+        "200": {
+          "description": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VPC"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                    "name": "spark-vpc",
+                    "description": "Virtual network for machines executing Spark jobs",
+                    "org": "xskkpgqpeakn",
+                    "tenantId": "34f5c98e-f430-457b-a812-92637d0c6fd0",
+                    "siteId": "72771e6a-6f5e-4de4-a5b9-1266c4197811",
+                    "controllerVpcId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                    "networkVirtualizationType": "ETHERNET_VIRTUALIZER",
+                    "slaacEnabled": false,
+                    "requestedVni": 12001,
+                    "vni": 12001,
+                    "nvLinkLogicalPartitionId": "dd887330-dbd3-45ce-b400-c42fc8e47315",
+                    "labels": {
+                      "region": "us-west-1",
+                      "env": "dev"
+                    },
+                    "status": "Ready",
+                    "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                    "networkSecurityGroupPropagationDetails": {
+                      "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                      "detailedStatus": "Partial",
+                      "status": "Synchronizing",
+                      "details": "",
+                      "unpropagatedInstanceIds": [
+                        "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                      ],
+                      "relatedInstanceIds": [
+                        "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                      ]
+                    },
+                    "statusHistory": [
+                      {
+                        "status": "Ready",
+                        "message": "VPC has been successfully provisioned on Site",
+                        "created": "2019-08-24T16:02:00Z",
+                        "updated": "2019-08-24T16:02:00Z"
+                      },
+                      {
+                        "status": "Pending",
+                        "message": "Request received, pending processing",
+                        "created": "2019-08-24T14:15:22Z",
+                        "updated": "2019-08-24T14:15:22Z"
+                      }
+                    ],
+                    "created": "2019-08-24T14:15:22Z",
+                    "updated": "2019-08-24T14:15:22Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Error response when request data cannot be validated",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "Error validating request data",
+                    "data": {
+                      "name": "A value is required"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "User is not allowed to perform this action",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "JWTBearerToken": []
+        }
+      ],
+      "requestBodyRequired": false,
+      "bodies": {
+        "FNN": null,
+        "ETHERNET_VIRTUALIZER": null,
+        "FLAT": null
+      }
+    },
+    "get-all-instance": {
+      "resource": "instance",
+      "method": "GET",
+      "path": "/v2/org/{org}/nico/instance",
+      "summary": "Retrieve all Instances",
+      "description": "Get all Instances for Tenant.\n\nOrg must have a Tenant entity. User must have authorization role with `TENANT_ADMIN` suffix.\n",
+      "parameters": [
+        {
+          "schema": {
+            "type": "string"
+          },
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "description": "Name of the Org",
+          "value": "REPLACE_WITH_ORG"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "infrastructureProviderId",
+          "deprecated": true,
+          "description": "Filter by Infrastructure Provider ID. Deprecated: Instances will no longer be filtered by Infrastructure Provider; results are scoped to the org's Tenant. Use the siteId parameter to scope results to a specific Infrastructure Provider's Sites.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "siteId",
+          "description": "Filter by Site ID. Can be specified multiple times to filter on more than one site.",
+          "value": "REPLACE_WITH_SITE_UUID"
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "vpcId",
+          "description": "Filter by VPC ID. Can be specified multiple times to filter on more than one VPC.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "instanceTypeId",
+          "description": "Filter by instance type ID. Can be specified multiple times to filter on more than one instance type.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in": "query",
+          "name": "operatingSystemId",
+          "description": "Filter by operating system ID. Can be specified multiple times to filter on more than one operating system.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "machineId",
+          "description": "Filter by machine ID. Can be specified multiple times to filter on more than one machine.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "name",
+          "description": "Filter by Instance name",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "status",
+          "description": "Filter Instances by Status. Can be specified multiple times to filter on more than one status.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "ipAddress",
+          "description": "Filter by IP address. Can be specified multiple times to filter on more than one IP address.",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "query",
+          "description": "Search for matches across all Instances. Input will be matched against name, description, status, and labels fields",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "InfrastructureProvider",
+              "Tenant",
+              "Site",
+              "InstanceType",
+              "Allocation",
+              "VPC",
+              "Machine",
+              "OperatingSystem",
+              "NetworkSecurityGroup"
+            ]
+          },
+          "in": "query",
+          "name": "includeRelation",
+          "description": "Related entity to expand",
+          "value": ""
+        },
+        {
+          "schema": {
+            "$ref": "#/components/schemas/PageNumber",
+            "example": 1,
+            "default": 1
+          },
+          "in": "query",
+          "name": "pageNumber",
+          "description": "Page number for pagination query",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 20
+          },
+          "in": "query",
+          "name": "pageSize",
+          "description": "Page size for pagination query",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "NAME_ASC",
+              "NAME_DESC",
+              "STATUS_ASC",
+              "STATUS_DESC",
+              "CREATED_ASC",
+              "CREATED_DESC",
+              "UPDATED_ASC",
+              "UPDATED_DESC",
+              "MACHINE_ID_ASC",
+              "MACHINE_ID_DESC",
+              "TENANT_ORG_DISPLAY_NAME_ASC",
+              "TENANT_ORG_DISPLAY_NAME_DESC",
+              "INSTANCE_TYPE_NAME_ASC",
+              "INSTANCE_TYPE_NAME_DESC",
+              "HAS_INFINIBAND_ASC",
+              "HAS_INFINIBAND_DESC"
+            ]
+          },
+          "in": "query",
+          "name": "orderBy",
+          "description": "Ordering for pagination query",
+          "value": ""
+        },
+        {
+          "schema": {
+            "type": "string"
+          },
+          "in": "query",
+          "name": "networkSecurityGroupId",
+          "description": "Filter by Network Security Group ID. Can be specified multiple times to filter on more than one Network Security Group.",
+          "value": ""
+        }
+      ],
+      "schema": null,
+      "responses": [
+        "200",
+        "403"
+      ],
+      "responseDetails": {
+        "200": {
+          "description": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Instance"
+                }
+              },
+              "examples": {
+                "example-1": {
+                  "value": [
+                    {
+                      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                      "name": "spark-monitor-1",
+                      "description": "Node for monitoring Spark",
+                      "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                      "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                      "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                      "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+                      "vpcId": "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3",
+                      "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                      "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                      "controllerInstanceId": "158fc2bc-f2fb-4e1f-a5a4-2211062d14df",
+                      "ipxeScript": null,
+                      "alwaysBootWithCustomIpxe": false,
+                      "userData": null,
+                      "labels": {
+                        "region": "portland",
+                        "env": "staging"
+                      },
+                      "isUpdatePending": false,
+                      "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e,",
+                      "networkSecurityGroupPropagationDetails": {
+                        "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                        "detailedStatus": "Partial",
+                        "status": "Synchronizing",
+                        "details": "",
+                        "unpropagatedInstanceIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ],
+                        "relatedInstanceIds": [
+                          "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                        ]
+                      },
+                      "networkSecurityGroupInherited": false,
+                      "serialConsoleUrl": "ssh://user@nico.acme.com",
+                      "interfaces": [
+                        {
+                          "id": "64d2028c-ae87-4069-a624-66089d957ef9",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "instanceTenantId": null,
+                          "vpcTenantId": null,
+                          "subnetId": "1f232bf0-7b90-456e-b9b0-38d9fea4171a",
+                          "isPhysical": true,
+                          "device": null,
+                          "deviceInstance": null,
+                          "virtualFunctionId": null,
+                          "macAddress": "2F-FC-34-AE-9C-2A",
+                          "ipAddresses": [
+                            "200.32.11.190"
+                          ],
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "infinibandInterfaces": [
+                        {
+                          "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+                          "device": "MT2910 Family [ConnectX-7]",
+                          "deviceInstance": 0,
+                          "isPhysical": true,
+                          "virtualFunctionId": null,
+                          "guid": "946dae0300339498",
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "nvLinkInterfaces": [
+                        {
+                          "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                          "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                          "deviceInstance": 0,
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        },
+                        {
+                          "id": "c0ae6ec4-9a77-4358-baad-ee8cc3332c91",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                          "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                          "deviceInstance": 1,
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        },
+                        {
+                          "id": "aa44ff62-d86b-4db6-9fa4-90a19b05be01",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                          "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                          "deviceInstance": 2,
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        },
+                        {
+                          "id": "a403d1ca-2c07-410a-9678-3eb44d570ad9",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+                          "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+                          "deviceInstance": 3,
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "dpuExtensionServiceDeployments": [],
+                      "sshKeyGroupIds": [
+                        "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                      ],
+                      "sshKeyGroups": [
+                        {
+                          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "name": "reno-integration-sre",
+                          "description": "SRE access SSH keys for Reno Integration",
+                          "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                          "status": "Syncing",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "tpmEkCertificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMxVENDQWJ5Z0F3SUJBZ0lVTEE1ZHFPK1E5OXZQM3VYRTRKcjBncVRtOW93d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRUxNQWtHQTFVRUJoTUNWVk14RXpBUkJnTlZCQW9NQ2s1MmFXUnBZU0JEYjNKNw==",
+                      "status": "Ready",
+                      "statusHistory": [
+                        {
+                          "status": "BootCompleted",
+                          "message": "The Instance successfully completed boot",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "created": "2019-08-24T14:15:22Z",
+                      "updated": "2019-08-24T14:15:22Z"
+                    }
+                  ]
+                },
+                "example-2": {
+                  "value": [
+                    {
+                      "id": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                      "name": "spark-monitor-vpc-prefix-1",
+                      "description": "Node for monitoring Spark VPC prefix region",
+                      "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                      "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                      "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                      "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+                      "vpcId": "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3",
+                      "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                      "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                      "controllerInstanceId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                      "ipxeScript": null,
+                      "alwaysBootWithCustomIpxe": false,
+                      "userData": null,
+                      "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                      "networkSecurityGroupPropagationDetails": {
+                        "objectId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                        "detailedStatus": "Partial",
+                        "status": "Synchronizing",
+                        "details": "",
+                        "unpropagatedInstanceIds": [
+                          "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                        ],
+                        "relatedInstanceIds": [
+                          "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                        ]
+                      },
+                      "networkSecurityGroupInherited": false,
+                      "labels": {
+                        "region": "portland",
+                        "env": "staging"
+                      },
+                      "isUpdatePending": false,
+                      "serialConsoleUrl": "ssh://user@nico.acme.com",
+                      "interfaces": [
+                        {
+                          "id": "07cd865e-5512-4fe9-8063-8f4c8f442b1a",
+                          "instanceId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                          "instanceTenantId": null,
+                          "vpcTenantId": null,
+                          "vpcPrefixId": "915443b6-d164-48d4-89dd-041968e1f9d7",
+                          "isPhysical": true,
+                          "virtualFunctionId": null,
+                          "macAddress": "2F-FC-34-AE-9C-2A",
+                          "ipAddresses": [
+                            "200.32.11.190"
+                          ],
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "infinibandInterfaces": [
+                        {
+                          "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+                          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+                          "device": "MT2910 Family [ConnectX-7]",
+                          "deviceInstance": 0,
+                          "isPhysical": true,
+                          "virtualFunctionId": null,
+                          "guid": "946dae0300339498",
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "dpuExtensionServiceDeployments": [
+                        {
+                          "id": "3951ec37-d78f-4ad7-92e1-3fdc76ccf246",
+                          "dpuExtensionService": {
+                            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                            "name": "busybox",
+                            "serviceType": "KubernetesPod",
+                            "latestVersion": "V1-T1761856992374052",
+                            "status": "Ready"
+                          },
+                          "version": "V1-T1761856992374052",
+                          "status": "Running",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "sshKeyGroupIds": [
+                        "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                      ],
+                      "sshKeyGroups": [
+                        {
+                          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "name": "reno-integration-sre",
+                          "description": "SRE access SSH keys for Reno Integration",
+                          "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                          "status": "Syncing",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "status": "Ready",
+                      "statusHistory": [
+                        {
+                          "status": "BootCompleted",
+                          "message": "The Instance successfully completed boot",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "created": "2019-08-24T14:15:22Z",
+                      "updated": "2019-08-24T14:15:22Z"
+                    }
+                  ]
+                },
+                "example-3": {
+                  "value": [
+                    {
+                      "id": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                      "name": "spark-monitor-vpc-prefix-multi-dpu",
+                      "description": "Node for monitoring Spark VPC prefix region with Multi DPU",
+                      "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+                      "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+                      "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+                      "instanceTypeId": "9fda8e2b-9656-4f96-9d79-14d03951e2d2",
+                      "vpcId": "745f757f-894b-45ef-be63-b1044e76a87d",
+                      "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+                      "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+                      "controllerInstanceId": "8d76c56e-4a1c-4862-bf1c-8c2b794f3315",
+                      "ipxeScript": null,
+                      "alwaysBootWithCustomIpxe": false,
+                      "userData": null,
+                      "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+                      "networkSecurityGroupPropagationDetails": {
+                        "objectId": "37804b21-0a00-4668-81cb-af9e1b07ad3e",
+                        "detailedStatus": "Partial",
+                        "status": "Synchronizing",
+                        "details": "",
+                        "unpropagatedInstanceIds": [
+                          "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                        ],
+                        "relatedInstanceIds": [
+                          "37804b21-0a00-4668-81cb-af9e1b07ad3e"
+                        ]
+                      },
+                      "networkSecurityGroupInherited": false,
+                      "labels": {
+                        "region": "portland",
+                        "env": "staging"
+                      },
+                      "isUpdatePending": false,
+                      "serialConsoleUrl": "ssh://user@nico.acme.com",
+                      "interfaces": [
+                        {
+                          "id": "fa84f327-cad4-458b-94b7-c320cdf48d4d",
+                          "instanceId": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                          "instanceTenantId": null,
+                          "vpcTenantId": null,
+                          "vpcPrefixId": "915443b6-d164-48d4-89dd-041968e1f9d7",
+                          "isPhysical": true,
+                          "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+                          "deviceInstance": 0,
+                          "virtualFunctionId": null,
+                          "macAddress": "A0:88:C2:0C:91:B8",
+                          "ipAddresses": [
+                            "10.217.98.143"
+                          ],
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        },
+                        {
+                          "id": "fa84f327-cad4-458b-94b7-c320cdf48d4d",
+                          "instanceId": "bba44e11-facc-4d7f-a2b5-ffdca3935b8b",
+                          "instanceTenantId": null,
+                          "vpcTenantId": null,
+                          "vpcPrefixId": "56944877-3bc0-48c9-8290-21f9e0e31eca",
+                          "isPhysical": true,
+                          "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+                          "deviceInstance": 1,
+                          "virtualFunctionId": null,
+                          "macAddress": "A0:88:C2:0C:91:20",
+                          "ipAddresses": [
+                            "10.217.98.149"
+                          ],
+                          "status": "Ready",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "infinibandInterfaces": [],
+                      "dpuExtensionServiceDeployments": [],
+                      "sshKeyGroupIds": [
+                        "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+                      ],
+                      "sshKeyGroups": [
+                        {
+                          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                          "name": "reno-integration-sre",
+                          "description": "SRE access SSH keys for Reno Integration",
+                          "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+                          "status": "Syncing",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "status": "Ready",
+                      "statusHistory": [
+                        {
+                          "status": "BootCompleted",
+                          "message": "The Instance successfully completed boot",
+                          "created": "2019-08-24T14:15:22Z",
+                          "updated": "2019-08-24T14:15:22Z"
+                        }
+                      ],
+                      "created": "2019-08-24T14:15:22Z",
+                      "updated": "2019-08-24T14:15:22Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "headers": {
+            "X-Pagination": {
+              "schema": {
+                "type": "string",
+                "example": "{\"pageNumber\":1,\"pageSize\":20,\"total\":30,\"orderBy\": \"CREATED_DESC\"}"
+              },
+              "description": "Pagination result in JSON format"
+            }
+          }
+        },
+        "403": {
+          "description": "Error response when user is not authorized to call an endpoint or retrieve/modify objects",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NICoAPIError"
+              },
+              "examples": {
+                "example-1": {
+                  "value": {
+                    "source": "nico",
+                    "message": "User is not allowed to perform this action",
+                    "data": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "JWTBearerToken": []
+        }
+      ],
+      "requestBodyRequired": false,
+      "bodies": {
+        "FNN": null,
+        "ETHERNET_VIRTUALIZER": null,
+        "FLAT": null
+      }
+    }
+  },
+  "schemas": {
+    "VPC": {
+      "title": "VPC",
+      "type": "object",
+      "description": "VPCs are grouping constructs that bind resources together",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "spark-vpc",
+          "description": "Virtual network for machines executing Spark jobs",
+          "org": "xskkpgqpeakn",
+          "tenantId": "34f5c98e-f430-457b-a812-92637d0c6fd0",
+          "siteId": "72771e6a-6f5e-4de4-a5b9-1266c4197811",
+          "labels": {
+            "region": "us-west-1",
+            "env": "dev"
+          },
+          "controllerVpcId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "networkVirtualizationType": "ETHERNET_VIRTUALIZER",
+          "slaacEnabled": false,
+          "requestedVni": 12001,
+          "vni": 12001,
+          "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+          "networkSecurityGroupPropagationDetails": {
+            "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "detailedStatus": "Partial",
+            "status": "Synchronizing",
+            "details": "",
+            "unpropagatedInstanceIds": [
+              "b1a5a05e-303c-11f0-b618-7f2e7f9b64ed"
+            ],
+            "relatedInstanceIds": [
+              "b1a5a05e-303c-11f0-b618-7f2e7f9b64ed"
+            ]
+          },
+          "nvLinkLogicalPartitionId": "dd887330-dbd3-45ce-b400-c42fc8e47315",
+          "status": "Pending",
+          "statusHistory": [
+            {
+              "status": "Pending",
+              "message": "Request received, pending processing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "readOnly": true,
+          "description": "ID of the VPC"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 256,
+          "description": "Name of the VPC"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description of the VPC, can be empty"
+        },
+        "org": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Organization the VPC belongs to"
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "readOnly": true,
+          "description": "ID of the Tenant the VPC belongs to"
+        },
+        "siteId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Site the VPC belongs to"
+        },
+        "controllerVpcId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Legacy attribute, contains the same value as ID"
+        },
+        "networkVirtualizationType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "ETHERNET_VIRTUALIZER",
+            "FNN",
+            "FLAT"
+          ],
+          "description": "Network virtualization type of the VPC. Flat VPCs hold instances on zero-DPU hosts (or hosts with their DPU in NIC mode); their interfaces are bound to underlay (HostInband) network segments and NICo does not drive their data plane."
+        },
+        "slaacEnabled": {
+          "type": "boolean",
+          "readOnly": true,
+          "description": "Whether this VPC uses SLAAC allocation mode for instance IPv6 interfaces. When true, Core allocates a `/64` to each interface that includes IPv6 and retains the prefix without assigning a concrete IPv6 host address. This value is fixed when the VPC is created. The DPU sends router advertisements (RAs) on routed FNN interfaces. With SLAAC enabled, it sends them only when the interface prefix is exactly a `/64`."
+        },
+        "routingProfile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Routing profile type for the VPC. Populated when Site has Native Networking enabled and network virtualization type is `FNN`."
+        },
+        "powerResourceGroup": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "External power provisioning resource group associated with the VPC."
+        },
+        "routingProfileOverrides": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/VpcRoutingProfileOverrides"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Routing-profile properties set directly on the VPC. Unset properties inherit from the named routing profile."
+        },
+        "effectiveRoutingProfile": {
+          "$ref": "#/components/schemas/VpcEffectiveRoutingProfile",
+          "readOnly": true,
+          "description": "Fully resolved routing profile last reported by Core for the VPC. This property is included only when the requesting Tenant has effective TargetedInstanceCreation permission for the VPC's Site."
+        },
+        "requestedVni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 16777215,
+          "readOnly": true,
+          "description": "Explicitly requested VNI for the VPC if one was requested at creation time"
+        },
+        "vni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 16777215,
+          "readOnly": true,
+          "description": "Active VNI assigned to the VPC"
+        },
+        "networkSecurityGroupId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Network Security Group attached to the VPC"
+        },
+        "networkSecurityGroupPropagationDetails": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/NetworkSecurityGroupPropagationDetails"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Propagation details for the attached Network Security Group. Null when no propagation details are available, including when no Network Security Group is attached"
+        },
+        "nvLinkLogicalPartitionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "ID of the default NVLink Logical Partition that GPUs for all Instances in the VPC will attach to"
+        },
+        "labels": {
+          "$ref": "#/components/schemas/Labels",
+          "description": "String key-value pairs describing VPC labels"
+        },
+        "status": {
+          "$ref": "#/components/schemas/VpcStatus",
+          "readOnly": true,
+          "description": "Status of the VPC"
+        },
+        "statusHistory": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StatusDetail"
+          },
+          "readOnly": true,
+          "description": "History of status changes for the VPC"
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true,
+          "description": "Date/time when VPC was created"
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true,
+          "description": "Date/time when VPC was last updated"
+        }
+      }
+    },
+    "VpcRoutingProfileOverrides": {
+      "title": "VpcRoutingProfileOverrides",
+      "type": "object",
+      "description": "Presence-aware routing-profile properties set directly on a VPC. Each present property replaces the corresponding named-profile value; omitted properties inherit from that profile.",
+      "properties": {
+        "routeTargetImports": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/VpcRouteTarget"
+          },
+          "description": "Route targets imported into the VPC. An empty array overrides the named profile with no imports."
+        },
+        "routeTargetsOnExports": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/VpcRouteTarget"
+          },
+          "description": "Route targets attached to VPC exports. An empty array overrides the named profile with no export targets."
+        },
+        "leakDefaultRouteFromUnderlay": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the underlay default route is leaked into the VPC."
+        },
+        "leakTenantHostRoutesToUnderlay": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether tenant host routes are leaked into the underlay."
+        },
+        "tenantLeakCommunitiesAccepted": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether tenant-supplied route-leak communities are honored."
+        },
+        "acceptedLeaksFromUnderlay": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "example": "192.0.2.0/24"
+          },
+          "description": "IPv4 or IPv6 CIDR prefixes allowed to leak from the underlay. An empty array disables explicitly accepted leaks."
+        },
+        "allowedAnycastPrefixes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "example": "2001:db8::/64"
+          },
+          "description": "IPv4 or IPv6 CIDR prefixes tenant hosts may announce as anycast routes. An empty array disables anycast announcements."
+        }
+      }
+    },
+    "VpcRouteTarget": {
+      "title": "VpcRouteTarget",
+      "type": "object",
+      "description": "BGP route target represented by an autonomous system number and either a literal local-administrator value or the VPC's current L3 VNI.",
+      "properties": {
+        "asn": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Autonomous system number."
+        },
+        "vni": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Literal route-target local-administrator value. A numeric value, including zero, cannot be combined with `vniSelf: true`; omit this field for symbolic resolution. When `vniSelf` is false, omission retains legacy literal-zero behavior."
+        },
+        "vniSelf": {
+          "type": "boolean",
+          "default": false,
+          "description": "Resolve the route-target VNI from the current VPC's L3 VNI when true. Literal targets and effective routing profiles return false."
+        }
+      }
+    },
+    "VpcEffectiveRoutingProfile": {
+      "title": "VpcEffectiveRoutingProfile",
+      "type": "object",
+      "description": "Fully resolved routing profile computed by Core from the named profile and the VPC overrides.",
+      "properties": {
+        "routeTargetImports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/VpcRouteTarget"
+          }
+        },
+        "routeTargetsOnExports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/VpcRouteTarget"
+          }
+        },
+        "leakDefaultRouteFromUnderlay": {
+          "type": "boolean"
+        },
+        "leakTenantHostRoutesToUnderlay": {
+          "type": "boolean"
+        },
+        "tenantLeakCommunitiesAccepted": {
+          "type": "boolean"
+        },
+        "acceptedLeaksFromUnderlay": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedAnycastPrefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "internal": {
+          "type": "boolean",
+          "description": "Operator-controlled internal-routing classification inherited from the named profile."
+        },
+        "accessTier": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Operator-controlled access tier inherited from the named profile."
+        }
+      },
+      "required": [
+        "routeTargetImports",
+        "routeTargetsOnExports",
+        "leakDefaultRouteFromUnderlay",
+        "leakTenantHostRoutesToUnderlay",
+        "tenantLeakCommunitiesAccepted",
+        "acceptedLeaksFromUnderlay",
+        "allowedAnycastPrefixes",
+        "internal",
+        "accessTier"
+      ]
+    },
+    "NetworkSecurityGroupPropagationDetails": {
+      "title": "NetworkSecurityGroupPropagationDetails",
+      "type": "object",
+      "description": "The Network Security Group propagation details for a VPC or Instance",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The ID of the object (VPC/Instance etc.)"
+        },
+        "detailedStatus": {
+          "type": "string",
+          "description": "The detailed propagation status that was actually returned from NICo",
+          "enum": [
+            "None",
+            "Partial",
+            "Full",
+            "Unknown",
+            "Error"
+          ]
+        },
+        "status": {
+          "$ref": "#/components/schemas/NetworkSecurityGroupPropagationStatus",
+          "description": "The simplified propagation status that reduces the actual status to just a few values"
+        },
+        "details": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Additional details for the status"
+        },
+        "unpropagatedInstanceIds": {
+          "type": "array",
+          "description": "IDs of Instances associated with the object that have not yet updated their Network Security Group rules",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "relatedInstanceIds": {
+          "type": "array",
+          "description": "IDs of the instances involved in determining the propagation status",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "deprecations": {
+          "type": "array",
+          "description": "Deprecations active for this resource. Returned only if there are active deprecations.",
+          "items": {
+            "$ref": "#/components/schemas/Deprecation"
+          }
+        }
+      }
+    },
+    "NetworkSecurityGroupPropagationStatus": {
+      "title": "NetworkSecurityGroupPropagationStatus",
+      "type": "string",
+      "description": "Status values for Network Security Group propagation",
+      "enum": [
+        "Synchronizing",
+        "Synchronized",
+        "Error"
+      ]
+    },
+    "Deprecation": {
+      "title": "Deprecation",
+      "type": "object",
+      "description": "Details of a particular deprecation in NVIDIA Infra Controller (NICo) API",
+      "properties": {
+        "attribute": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the attribute that is deprecated. Omitted if queryParam or endpoint is being deprecated."
+        },
+        "queryParam": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Query parameter that is deprecated. Omitted if attribute or endpoint is being deprecated."
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "API endpoint that is deprecated. Omitted if attribute or queryParam is being deprecated."
+        },
+        "replacedBy": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the attribute, query parameter, or endpoint that replaces the deprecated item. Omitted if no replacement is available."
+        },
+        "takeActionBy": {
+          "type": "string",
+          "description": "Date/time by which clients should migrate away from the deprecated API surface",
+          "format": "date-time"
+        },
+        "notice": {
+          "type": "string",
+          "description": "Message describing the deprecation"
+        }
+      }
+    },
+    "Labels": {
+      "title": "Labels",
+      "type": "object",
+      "maxProperties": 10,
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Label keys must not be empty or whitespace-only. Keys and values may contain at most 255 characters and must not contain the Unicode NUL character (U+0000). Empty values are allowed."
+    },
+    "VpcStatus": {
+      "title": "VpcStatus",
+      "type": "string",
+      "description": "Status values for VPC objects",
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Ready",
+        "Deleting",
+        "Error"
+      ]
+    },
+    "StatusDetail": {
+      "title": "StatusDetail",
+      "type": "object",
+      "description": "Describes the details of a status transition for a resource",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "State of the associated entity at a particular time"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description of the state and cause/remedy in case of error"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the associated entity assumed the status",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the associated entity was last observed with this status",
+          "format": "date-time",
+          "readOnly": true
+        }
+      },
+      "examples": [
+        {
+          "status": "Pending",
+          "message": "Request received, pending processing",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ]
+    },
+    "NICoAPIError": {
+      "title": "NICoAPIError",
+      "type": "object",
+      "description": "Describes the error response from NVIDIA Infra Controller REST API",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Source of the error, taken from `api.name` in the REST API server configuration file (`/app/config.yaml` in the supplied Kubernetes deployment; default API name `nico`). This is a configurable string, for example `nico` or `carbide`"
+        },
+        "message": {
+          "type": "string",
+          "description": "Message describing the error"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Additional data about the error"
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True permits bounded retries with backoff, without guaranteeing success.\nFalse prohibits automatic retries. Omission means unclassified."
+        }
+      },
+      "example": {
+        "source": "nico",
+        "message": "Machine is assigned to an Instance, cannot be used for new Instance",
+        "data": null,
+        "retryable": true
+      }
+    },
+    "PageNumber": {
+      "title": "PageNumber",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 21474836,
+      "description": "One-indexed page number."
+    },
+    "Instance": {
+      "title": "Instance",
+      "type": "object",
+      "x-go-has-nullable-required-properties": true,
+      "x-go-nullable-required-properties": [
+        "networkSecurityGroupPropagationDetails"
+      ],
+      "description": "Instance is a baremetal Machine that has been provisioned for a Tenant",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "spark-monitor-1",
+          "description": "Node for monitoring Spark",
+          "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+          "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+          "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+          "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+          "vpcId": "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3",
+          "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+          "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+          "controllerInstanceId": null,
+          "ipxeScript": null,
+          "alwaysBootWithCustomIpxe": false,
+          "networkSecurityGroupId": "c602eb90-3039-11f0-997a-b38d4fc8389e",
+          "networkSecurityGroupPropagationDetails": {
+            "objectId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "detailedStatus": "Partial",
+            "status": "Synchronizing",
+            "details": "",
+            "unpropagatedInstanceIds": [
+              "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+            ],
+            "relatedInstanceIds": [
+              "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+            ]
+          },
+          "networkSecurityGroupInherited": false,
+          "userData": null,
+          "labels": {
+            "region": "portland",
+            "env": "staging"
+          },
+          "isUpdatePending": false,
+          "serialConsoleUrl": "ssh://user@nico.acme.com",
+          "interfaces": [
+            {
+              "id": "64d2028c-ae87-4069-a624-66089d957ef9",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "instanceTenantId": null,
+              "vpcTenantId": null,
+              "subnetId": "1f232bf0-7b90-456e-b9b0-38d9fea4171a",
+              "isPhysical": true,
+              "virtualFunctionId": null,
+              "macAddress": null,
+              "ipAddresses": [],
+              "status": "Pending",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "infinibandInterfaces": [
+            {
+              "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+              "device": "MT2910 Family [ConnectX-7]",
+              "deviceInstance": 0,
+              "isPhysical": true,
+              "virtualFunctionId": null,
+              "guid": "946dae0300339498",
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "nvLinkInterfaces": [
+            {
+              "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+              "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+              "deviceInstance": 0,
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            },
+            {
+              "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+              "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+              "deviceInstance": 1,
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            },
+            {
+              "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+              "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+              "deviceInstance": 2,
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            },
+            {
+              "id": "fc19ab3f-1e52-4846-91bd-98743ff2752c",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "nvLinkLogicalPartitionId": "2f8676fd-d228-4db5-ac76-1cfc74f48a23",
+              "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+              "deviceInstance": 3,
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "dpuExtensionServiceDeployments": [],
+          "sshKeyGroupIds": [
+            "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+          ],
+          "sshKeyGroups": [
+            {
+              "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "name": "reno-integration-sre",
+              "description": "SRE access SSH keys for Reno Integration",
+              "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+              "status": "Syncing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "tpmEkCertificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMxVENDQWJ5Z0F3SUJBZ0lVTEE1ZHFPK1E5OXZQM3VYRTRKcjBncVRtOW93d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRUxNQWtHQTFVRUJoTUNWVk14RXpBUkJnTlZCQW9NQ2s1MmFXUnBZU0JEYjNKNw==",
+          "status": "Pending",
+          "statusHistory": [
+            {
+              "status": "Pending",
+              "message": "Request received, pending processing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        },
+        {
+          "id": "f61fbc1b-ba32-4476-aab5-5ac7c64c3f26",
+          "name": "spark-monitor-2",
+          "description": "Node for monitoring Spark",
+          "tenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+          "infrastructureProviderId": "e94bcfda-f6cb-42e4-80ec-516811e5abbf",
+          "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+          "instanceTypeId": "41e36058-8403-4086-a9b8-39cb5bc9cb98",
+          "vpcId": "ebcd2d2a-deca-4ac4-b079-d7a97fff8a6b",
+          "secondaryVpcIds": [
+            "5e28ad7c-5fb7-46d6-a28a-fc0ba6fdc4a3"
+          ],
+          "machineId": "fm100ht4v4mce2qstjnl8970nnj3ie6ecek4mtjn27pea4kre5gsa49jg0g",
+          "operatingSystemId": "eaeb86ee-c435-444e-9e01-8346f67f194b",
+          "controllerInstanceId": null,
+          "ipxeScript": null,
+          "alwaysBootWithCustomIpxe": false,
+          "networkSecurityGroupPropagationDetails": null,
+          "userData": null,
+          "labels": {
+            "region": "portland",
+            "env": "staging"
+          },
+          "isUpdatePending": false,
+          "serialConsoleUrl": "ssh://user@nico.acme.com",
+          "interfaces": [
+            {
+              "id": "64d2028c-ae87-4069-a624-66089d957ef9",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "instanceTenantId": null,
+              "vpcTenantId": null,
+              "vpcPrefixId": "000bc42b-f946-472e-83d4-ddf7e365e148",
+              "isPhysical": true,
+              "virtualFunctionId": null,
+              "macAddress": null,
+              "ipAddresses": [],
+              "status": "Pending",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "infinibandInterfaces": [
+            {
+              "id": "c518a0e8-3f49-4a1a-8935-a6d3dee6911e",
+              "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+              "device": "MT2910 Family [ConnectX-7]",
+              "deviceInstance": 0,
+              "isPhysical": true,
+              "virtualFunctionId": null,
+              "guid": "946dae0300339498",
+              "status": "Ready",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "dpuExtensionServiceDeployments": [
+            {
+              "id": "3951ec37-d78f-4ad7-92e1-3fdc76ccf246",
+              "dpuExtensionService": {
+                "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                "name": "busybox",
+                "serviceType": "KubernetesPod",
+                "latestVersion": "V1-T1761856992374052",
+                "status": "Ready"
+              },
+              "version": "V1-T1761856992374052",
+              "status": "Running",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "sshKeyGroupIds": [
+            "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+          ],
+          "sshKeyGroups": [
+            {
+              "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+              "name": "reno-integration-sre",
+              "description": "SRE access SSH keys for Reno Integration",
+              "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+              "status": "Syncing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "tpmEkCertificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMxVENDQWJ5Z0F3SUJBZ0lVTEE1ZHFPK1E5OXZQM3VYRTRKcjBncVRtOW93d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRUxNQWtHQTFVRUJoTUNWVk14RXpBUkJnTlZCQW9NQ2s1MmFXUnBZU0JEYjNKNw==",
+          "status": "Pending",
+          "statusHistory": [
+            {
+              "status": "Pending",
+              "message": "Request received, pending processing",
+              "created": "2019-08-24T14:15:22Z",
+              "updated": "2019-08-24T14:15:22Z"
+            }
+          ],
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the Instance",
+          "readOnly": true
+        },
+        "name": {
+          "type": "string",
+          "description": "Name for the Instance",
+          "minLength": 2,
+          "maxLength": 256
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description for the Instance"
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Tenant the Instance belongs to"
+        },
+        "infrastructureProviderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Infrastructure Provider that owns the Site where the Instance is located"
+        },
+        "siteId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Site where the Instance is located"
+        },
+        "instanceTypeId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Instance Type",
+          "format": "uuid"
+        },
+        "vpcId": {
+          "type": "string",
+          "description": "ID of the VPC",
+          "format": "uuid"
+        },
+        "secondaryVpcIds": {
+          "type": "array",
+          "description": "IDs of VPCs attached to the Instance through non-primary interfaces",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "machineId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Machine"
+        },
+        "operatingSystemId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Operating System",
+          "format": "uuid"
+        },
+        "networkSecurityGroupId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the attached Network Security Group, if any"
+        },
+        "powerProfile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "External power provisioning profile associated with the Instance."
+        },
+        "networkSecurityGroupPropagationDetails": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/NetworkSecurityGroupPropagationDetails"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Network Security Group propagation details. Null when no details are available, including when no Network Security Group is attached or inherited."
+        },
+        "networkSecurityGroupInherited": {
+          "type": "boolean",
+          "description": "Indicates if the Network Security Group is inherited from VPC"
+        },
+        "controllerInstanceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Instance in Site Controller",
+          "format": "uuid"
+        },
+        "ipxeScript": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Attribute which is inherited from Operating System"
+        },
+        "alwaysBootWithCustomIpxe": {
+          "type": "boolean",
+          "description": "Indicates whether the Instance should always execute custom iPXE script when rebooting"
+        },
+        "phoneHomeEnabled": {
+          "type": "boolean",
+          "description": "Indicates whether the Phone Home service should be enabled or disabled for the Instance"
+        },
+        "userData": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "UserData is inherited from Operating System or specified by user if allowed"
+        },
+        "labels": {
+          "$ref": "#/components/schemas/Labels",
+          "description": "User-specified Instance labels"
+        },
+        "isUpdatePending": {
+          "type": "boolean",
+          "description": "Indicates whether an update is available for the Instance. Updates can be applied on reboot"
+        },
+        "serialConsoleUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Serial Console URL for the Instance. Format: ssh://<id>@siteSerialConsoleHostname"
+        },
+        "autoNetwork": {
+          "type": "boolean",
+          "description": "True when this Instance uses NICo auto-resolved networking from the host's underlay (HostInband) network segments. When true, the caller's request `interfaces` list was empty, this `interfaces` field remains empty on readback, and the resolved per-interface details surface under `status.network.interfaces`."
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Interface"
+          },
+          "description": "Interfaces are list of the subnet associated with the Instance"
+        },
+        "infinibandInterfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/InfiniBandInterface"
+          },
+          "description": "InfiniBandInterfaces are list of the InfiniBandInterface associated with the Instance"
+        },
+        "spectrumXAttachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SpectrumXAttachment"
+          },
+          "description": "SpectrumXAttachments are list of the SpectrumXAttachment associated with the Instance"
+        },
+        "nvLinkInterfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/NVLinkInterface"
+          },
+          "description": "NVLinkInterfaces are list of the NVLinkInterface associated with the Instance"
+        },
+        "dpuExtensionServiceDeployments": {
+          "type": "array",
+          "description": "DPU Extension Services deployed on DPUs of this Instance",
+          "items": {
+            "$ref": "#/components/schemas/DpuExtensionServiceDeployment"
+          }
+        },
+        "sshKeyGroupIds": {
+          "type": "array",
+          "description": "IDs of SSH Key Groups associated with this Instance",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "sshKeyGroups": {
+          "type": "array",
+          "description": "SSH Key Groups associated with this Instance, in summary form",
+          "items": {
+            "$ref": "#/components/schemas/SshKeyGroupSummary"
+          }
+        },
+        "tpmEkCertificate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "base64 encoded TPM EK Certificate associated with this Instance"
+        },
+        "status": {
+          "$ref": "#/components/schemas/InstanceStatus",
+          "description": "Status of the Instance",
+          "readOnly": true
+        },
+        "statusHistory": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StatusDetail"
+          },
+          "description": "Chronological status history for the Instance"
+        },
+        "deprecations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Deprecation"
+          },
+          "description": "Deprecations active for this resource. Returned only if there are active deprecations."
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the Instance was created",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the Instance was last updated",
+          "format": "date-time",
+          "readOnly": true
+        }
+      },
+      "required": [
+        "networkSecurityGroupPropagationDetails"
+      ]
+    },
+    "Interface": {
+      "title": "Interface",
+      "type": "object",
+      "x-go-has-nullable-required-properties": true,
+      "x-go-nullable-required-properties": [
+        "instanceTenantId",
+        "vpcTenantId"
+      ],
+      "required": [
+        "instanceTenantId",
+        "vpcTenantId"
+      ],
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "instanceId": "64d2028c-ae87-4069-a624-66089d957ef9",
+          "instanceTenantId": null,
+          "vpcTenantId": null,
+          "subnetId": "1f232bf0-7b90-456e-b9b0-38d9fea4171a",
+          "isPhysical": true,
+          "virtualFunctionId": null,
+          "macAddress": "2F-FC-34-AE-9C-2A",
+          "ipAddresses": [
+            "200.32.11.190"
+          ],
+          "status": "Pending",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        },
+        {
+          "id": "94c4c8c0-c3c4-4a52-9518-3e165b1de036",
+          "instanceId": "371ddf80-a7ff-4ff6-9a37-0557cec8b9be",
+          "instanceTenantId": "f97df110-f4de-492e-8849-4a6af68026b0",
+          "vpcTenantId": "34f5c98e-f430-457b-a812-92637d0c6fd0",
+          "vpcPrefixId": "1f232bf0-7b90-456e-b9b0-38d9fea4171a",
+          "requestedIpAddress": "10.0.0.191",
+          "isPhysical": true,
+          "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+          "deviceInstance": 0,
+          "virtualFunctionId": null,
+          "macAddress": "2F-FC-34-AE-9C-2B",
+          "ipAddresses": [
+            "200.32.11.191"
+          ],
+          "status": "Pending",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        },
+        {
+          "id": "4c53d2f4-2a51-4ac5-90c9-87ad215c5091",
+          "instanceId": "371ddf80-a7ff-4ff6-9a37-0557cec8b9be",
+          "instanceTenantId": null,
+          "vpcTenantId": null,
+          "vpcId": "bdd3d1af-b4a8-4675-a59c-56548716ef45",
+          "ipFamilies": [
+            "IPv4",
+            "IPv6"
+          ],
+          "isPhysical": true,
+          "macAddress": "2F-FC-34-AE-9C-2D",
+          "ipAddresses": [
+            "200.32.11.196"
+          ],
+          "ipPrefixes": [
+            "200.32.11.0/24",
+            "2001:db8::/64"
+          ],
+          "status": "Ready",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        },
+        {
+          "id": "45d89d4f-2dde-4fc5-a20d-9f96faa4e9fa",
+          "instanceId": "371ddf80-a7ff-4ff6-9a37-0557cec8b9be",
+          "instanceTenantId": null,
+          "vpcTenantId": null,
+          "vpcPrefixId": "d89d8cc6-d66e-4bf2-bf62-40238837cc90",
+          "requestedIpAddress": "10.0.0.193",
+          "isPhysical": false,
+          "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+          "deviceInstance": 0,
+          "virtualFunctionId": 1,
+          "macAddress": "2F-FC-34-AM-9C-2C",
+          "ipAddresses": [
+            "200.32.11.193"
+          ],
+          "status": "Pending",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        },
+        {
+          "id": "236ee9d1-5f61-4aaa-abf3-0f72693e1189",
+          "instanceId": "371ddf80-a7ff-4ff6-9a37-0557cec8b9be",
+          "instanceTenantId": null,
+          "vpcTenantId": null,
+          "vpcPrefixId": "d5dd56e2-1b0b-4913-927e-b5896d7aca7b",
+          "requestedIpAddress": "10.0.0.195",
+          "isPhysical": true,
+          "device": "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller",
+          "deviceInstance": 1,
+          "virtualFunctionId": null,
+          "macAddress": "2F-FC-34-AM-9C-2C",
+          "ipAddresses": [
+            "200.32.11.194"
+          ],
+          "status": "Pending",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "description": "Associates an Instance with a Subnet or VPC-backed network",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique UUID v4 identifier for the Interface",
+          "minLength": 1,
+          "format": "uuid"
+        },
+        "instanceId": {
+          "type": "string",
+          "description": "ID of the associated Instance",
+          "format": "uuid"
+        },
+        "instanceTenantId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Tenant that owns the associated Instance when it differs from the selected VPC or VPC Prefix owner; null when the owners match",
+          "format": "uuid",
+          "readOnly": true
+        },
+        "vpcTenantId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the Tenant that owns the selected VPC or VPC Prefix when it differs from the Instance owner; null when the owners match",
+          "format": "uuid",
+          "readOnly": true
+        },
+        "subnetId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the associated Subnet",
+          "format": "uuid"
+        },
+        "vpcPrefixId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID of the VPC Prefix explicitly selected by the caller",
+          "format": "uuid"
+        },
+        "vpcId": {
+          "type": "string",
+          "description": "ID of the VPC from which the Controller selects a prefix",
+          "format": "uuid"
+        },
+        "ipFamilies": {
+          "type": "array",
+          "description": "Address families requested for Controller prefix selection",
+          "items": {
+            "$ref": "#/components/schemas/IPFamily"
+          }
+        },
+        "isPhysical": {
+          "type": "boolean",
+          "description": "Indicates whether the network is bound on a physical Interface"
+        },
+        "device": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the device to use"
+        },
+        "deviceInstance": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Index of the device, used to identify which interface card to attache the Partition to"
+        },
+        "virtualFunctionId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Must be specified if isPhysical is false"
+        },
+        "macAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MAC address of the Interface"
+        },
+        "ipAddresses": {
+          "type": "array",
+          "description": "A list of IPv4 or IPv6 addresses",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ipPrefixes": {
+          "type": "array",
+          "readOnly": true,
+          "description": "Reported IPv4 or IPv6 prefixes in CIDR notation, ordered IPv4 before IPv6. This list is independent of `ipAddresses`; SLAAC can report an IPv6 prefix without a fixed host address. Match prefixes and addresses by address family, not list position. Empty when no prefixes are available.",
+          "items": {
+            "type": "string"
+          },
+          "examples": [
+            [
+              "192.0.2.0/24",
+              "2001:db8::/64"
+            ]
+          ]
+        },
+        "requestedIpAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Explicitly requested IP address for the interface. This is only used with an explicit `vpcPrefixId` and is not valid with `subnetId` or VPC-selected interfaces. The least-significant host bit must be 1."
+        },
+        "inlineRoutingProfile": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/InterfaceInlineRoutingProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inline interface-local routing profile options. Only valid for VPC-backed interfaces."
+        },
+        "status": {
+          "$ref": "#/components/schemas/InterfaceStatus",
+          "description": "Status of the Interface"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the Interface was created",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the Interface was last updated",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "IPFamily": {
+      "title": "IPFamily",
+      "type": "string",
+      "description": "Address family requested for a VPC-selected Interface",
+      "enum": [
+        "IPv4",
+        "IPv6"
+      ]
+    },
+    "InterfaceInlineRoutingProfile": {
+      "title": "InterfaceInlineRoutingProfile",
+      "type": "object",
+      "description": "Interface-local routing profile options that narrow the owning VPC's routing profile.",
+      "properties": {
+        "allowedAnycastPrefixes": {
+          "type": "array",
+          "description": "CIDR prefixes this interface is allowed to announce as anycast routes.",
+          "default": [],
+          "items": {
+            "type": "string",
+            "example": "192.0.2.0/24"
+          }
+        }
+      }
+    },
+    "InterfaceStatus": {
+      "title": "InterfaceStatus",
+      "type": "string",
+      "description": "Status values for Interface objects",
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Ready",
+        "Deleting",
+        "Error"
+      ]
+    },
+    "InfiniBandInterface": {
+      "title": "InfiniBandInterface",
+      "type": "object",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "instanceId": "64d2028c-ae87-4069-a624-66089d957ef9",
+          "partitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+          "device": "MT2910 Family [ConnectX-7]",
+          "deviceInstance": 0,
+          "isPhysical": true,
+          "virtualFunctionId": null,
+          "guid": "946dae0300339498",
+          "status": "Ready",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "description": "Defines an interface created by associating an Instance with an InfiniBand Partition",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique UUID v4 identifier for the InfiniBandInterface",
+          "minLength": 1,
+          "format": "uuid"
+        },
+        "instanceId": {
+          "type": "string",
+          "description": "ID of the associated Instance",
+          "format": "uuid"
+        },
+        "partitionId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the InfiniBand Partition associated with this interface"
+        },
+        "device": {
+          "type": "string",
+          "description": "Name of the InfiniBand device associated with this interface"
+        },
+        "vendor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the InfiniBand device vendor associated with this interface"
+        },
+        "deviceInstance": {
+          "type": "integer",
+          "description": "Index of the device where partition attach to"
+        },
+        "isPhysical": {
+          "type": "boolean",
+          "description": "Indicates whether this is a physical interface"
+        },
+        "virtualFunctionId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Must be specified if isPhysical is false"
+        },
+        "guid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Must be specified if isPhysical is false"
+        },
+        "status": {
+          "$ref": "#/components/schemas/InfiniBandInterfaceStatus",
+          "description": "Status of the InfiniBandInterface"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the InfiniBandInterface was created",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the InfiniBandInterface was last updated",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "InfiniBandInterfaceStatus": {
+      "title": "InfiniBandInterfaceStatus",
+      "type": "string",
+      "description": "Status values for InfiniBand Interface objects",
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Ready",
+        "Deleting",
+        "Error"
+      ]
+    },
+    "SpectrumXAttachment": {
+      "title": "SpectrumXAttachment",
+      "type": "object",
+      "description": "A SpectrumX Attachment binds one SpectrumX Partition to one device instance on an Instance. macAddress and ipAddress are allocated by the Site and reported through inventory, so they are absent until the attachment reaches Ready",
+      "examples": [
+        {
+          "id": "3f5a1b2c-8d4e-4f6a-9b7c-0d1e2f3a4b5c",
+          "instanceId": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "spectrumXPartitionId": "8e6f2a1c-9b3d-4e5f-a6b7-c8d9e0f1a2b3",
+          "device": "NVIDIA BlueField-3 B3140L E-Series FHHL SuperNIC",
+          "deviceInstance": 0,
+          "attachmentType": "Physical",
+          "virtualFunctionId": null,
+          "macAddress": "00:11:22:33:44:55",
+          "ipAddress": "192.0.2.15",
+          "status": "Ready",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique UUID v4 identifier for the SpectrumX Attachment",
+          "readOnly": true
+        },
+        "instanceId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the associated Instance"
+        },
+        "spectrumXPartitionId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the associated SpectrumX Partition"
+        },
+        "spectrumXPartition": {
+          "$ref": "#/components/schemas/SpectrumXPartitionSummary",
+          "description": "Summary of the SpectrumX Partition"
+        },
+        "device": {
+          "type": "string",
+          "description": "SpectrumX device the Partition is attached over, matching the device description reported for the Machine's SpectrumX interfaces"
+        },
+        "deviceInstance": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Index of the device, identifying which interface card the Partition is attached to"
+        },
+        "attachmentType": {
+          "type": "string",
+          "enum": [
+            "Physical",
+            "Virtual",
+            "OVS"
+          ],
+          "description": "Type of SpectrumX attachment. `Virtual` is not currently supported and is rejected"
+        },
+        "virtualFunctionId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Virtual function the attachment uses. Not currently supported"
+        },
+        "bridgeName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "OVS bridge the attachment uses. Set only for an `OVS` attachment"
+        },
+        "ovnNetworkName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "OVN network the OVS attachment maps onto. Set only for an `OVS` attachment, and optional even then"
+        },
+        "macAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "MAC address the Site allocated for the attachment",
+          "readOnly": true
+        },
+        "ipAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "IP address the Site allocated for the attachment",
+          "readOnly": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Pending",
+            "Provisioning",
+            "Ready",
+            "Error",
+            "Deleting"
+          ],
+          "description": "Status of the SpectrumX Attachment",
+          "readOnly": true
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO datetime string for when the SpectrumX Attachment was created",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO datetime string for when the SpectrumX Attachment was last updated",
+          "readOnly": true
+        }
+      },
+      "required": [
+        "id",
+        "instanceId",
+        "spectrumXPartitionId",
+        "device",
+        "deviceInstance",
+        "attachmentType",
+        "status"
+      ]
+    },
+    "SpectrumXPartitionSummary": {
+      "title": "SpectrumXPartitionSummary",
+      "type": "object",
+      "description": "Summary of a SpectrumX Partition nested under another resource",
+      "examples": [
+        {
+          "id": "8e6f2a1c-9b3d-4e5f-a6b7-c8d9e0f1a2b3",
+          "name": "east-west-net",
+          "siteId": "60189e9c-7d12-438c-b9ca-6998d9c364b1",
+          "vni": 10200,
+          "status": "Ready"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the SpectrumX Partition"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the SpectrumX Partition"
+        },
+        "siteId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the Site the Partition belongs to"
+        },
+        "vni": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "VXLAN Network Identifier allocated for the Partition"
+        },
+        "status": {
+          "type": "string",
+          "description": "Status of the SpectrumX Partition"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "siteId",
+        "status"
+      ]
+    },
+    "NVLinkInterface": {
+      "title": "NVLinkInterface",
+      "type": "object",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "instanceId": "64d2028c-ae87-4069-a624-66089d957ef9",
+          "nvLinkLogicalPartitionId": "05ef7e84-1d4e-4e4d-980d-38589479a0fe",
+          "nvLinkDomainId": "59202b81-65fb-45ec-b3b8-91ab0ad3f34a",
+          "deviceInstance": 0,
+          "gpuGuid": "4fe82bc6-1e30-4dfd-8839-996596209883",
+          "status": "Ready",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "description": "Defines an interface created by associating a GPU of an Instance with an NVLink Logical Partition",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique UUID v4 identifier for the NVLinkInterface",
+          "minLength": 1,
+          "format": "uuid"
+        },
+        "instanceId": {
+          "type": "string",
+          "description": "ID of the associated Instance",
+          "format": "uuid"
+        },
+        "nvLinkLogicalPartitionId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the NVLink Logical Partition associated with this interface"
+        },
+        "nvLinkDomainId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Core-reported NVLink domain UUID associated with this Interface, not the rack group ID returned by the Domain API."
+        },
+        "deviceInstance": {
+          "type": "integer",
+          "description": "Index of the device, used to identify the GPU associated with this Interface"
+        },
+        "gpuGuid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unique ID of the GPU"
+        },
+        "status": {
+          "$ref": "#/components/schemas/NVLinkInterfaceStatus",
+          "description": "Status of the NVLinkInterface"
+        },
+        "created": {
+          "type": "string",
+          "description": "Date/time when the NVLinkInterface was created",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updated": {
+          "type": "string",
+          "description": "Date/time when the NVLinkInterface was last updated",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "deprecations": {
+          "type": "array",
+          "description": "Deprecations active for this resource. Returned only if there are active deprecations.",
+          "items": {
+            "$ref": "#/components/schemas/Deprecation"
+          }
+        }
+      }
+    },
+    "NVLinkInterfaceStatus": {
+      "title": "NVLinkInterfaceStatus",
+      "type": "string",
+      "description": "Status values for NVLink Interface objects",
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Ready",
+        "Deleting",
+        "Error"
+      ]
+    },
+    "DpuExtensionServiceDeployment": {
+      "title": "DpuExtensionServiceDeployment",
+      "type": "object",
+      "description": "Describes placement of a DPU Extension Service on DPUs of an Instance. For DpfHelmChart, Running means the DPF placement label was applied; it does not report Helm release or workload health.",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "dpuExtensionService": {
+            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "name": "busybox",
+            "serviceType": "KubernetesPod",
+            "latestVersion": "V1-T1761856992374052",
+            "status": "Ready"
+          },
+          "version": "V1-T1761856992374052",
+          "status": "Running",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the DPU Extension Service Deployment",
+          "readOnly": true
+        },
+        "dpuExtensionService": {
+          "$ref": "#/components/schemas/DpuExtensionServiceSummary",
+          "description": "Summary of the DPU Extension Service. Deployed version may be different"
+        },
+        "version": {
+          "type": "string",
+          "description": "Deployed version of the DPU Extension Service"
+        },
+        "status": {
+          "$ref": "#/components/schemas/DpuExtensionServiceDeploymentStatus",
+          "description": "Status of the DPU Extension Service Deployment"
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date/time when this version of the DPU Extension Service Deployment was created"
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date/time when this version of the DPU Extension Service Deployment was updated"
+        }
+      }
+    },
+    "DpuExtensionServiceSummary": {
+      "title": "DpuExtensionServiceSummary",
+      "type": "object",
+      "description": "DPU Extension Service runs user-defined services on DPUs through instance attachment or baseline deployment",
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "busybox",
+          "serviceType": "KubernetesPod",
+          "deploymentType": "DemandDriven",
+          "latestVersion": "V1-T1761856992374052",
+          "status": "Ready"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the DPU Extension Service",
+          "format": "uuid",
+          "readOnly": true
+        },
+        "name": {
+          "type": "string",
+          "description": "Name for the DPU Extension Service. Must be unique for a given Tenant"
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "Type of the DPU Extension Service",
+          "enum": [
+            "KubernetesPod",
+            "DpfHelmChart"
+          ]
+        },
+        "deploymentType": {
+          "$ref": "#/components/schemas/DpuExtensionServiceDeploymentType"
+        },
+        "dpuTarget": {
+          "$ref": "#/components/schemas/DpuExtensionServiceDpuTarget",
+          "description": "Immutable host-scoped placement for `DemandDriven` Helm services; null for `Baseline` Helm and KubernetesPod services"
+        },
+        "latestVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Latest version of the DPU Extension Service"
+        },
+        "status": {
+          "$ref": "#/components/schemas/DpuExtensionServiceStatus",
+          "description": "Status of the DPU Extension Service"
+        }
+      }
+    },
+    "DpuExtensionServiceDeploymentType": {
+      "title": "DpuExtensionServiceDeploymentType",
+      "type": "string",
+      "description": "Immutable deployment policy. Omitted or null on create defaults to `DemandDriven`,\nwhich deploys through instance attachment. `Baseline` is supported only for\nDpfHelmChart services and requests deployment to all DPUs managed by DPF at\ncreation, without a DPU target. Baseline services cannot be attached to instances.\nEmpty and unknown values are rejected. Responses always include the stored policy.\nThis field cannot be changed through updates.",
+      "default": "DemandDriven",
+      "enum": [
+        "DemandDriven",
+        "Baseline"
+      ],
+      "examples": [
+        "DemandDriven",
+        "Baseline"
+      ]
+    },
+    "DpuExtensionServiceDpuTarget": {
+      "title": "DpuExtensionServiceDpuTarget",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "DPU placement policy. Primary targets the host's primary attached DPU; AllActive targets DPUs used by instance networking, including legacy fallbacks; All targets every attached DPU.",
+      "enum": [
+        "Primary",
+        "AllActive",
+        "All"
+      ]
+    },
+    "DpuExtensionServiceStatus": {
+      "title": "DpuExtensionServiceStatus",
+      "type": "string",
+      "description": "Status values for DPU Extension Service objects",
+      "enum": [
+        "Pending",
+        "Ready",
+        "Error",
+        "Updating",
+        "Deleting"
+      ]
+    },
+    "DpuExtensionServiceDeploymentStatus": {
+      "title": "DpuExtensionServiceDeploymentStatus",
+      "type": "string",
+      "description": "Status values for DPU Extension Service Deployment objects",
+      "enum": [
+        "Pending",
+        "Running",
+        "Error",
+        "Failed",
+        "Terminating"
+      ]
+    },
+    "SshKeyGroupSummary": {
+      "title": "SshKeyGroupSummary",
+      "type": "object",
+      "description": "Summarizes an SSH Key Group",
+      "required": [
+        "id",
+        "name",
+        "status",
+        "created",
+        "updated"
+      ],
+      "examples": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "reno-integration-sre",
+          "description": "SRE access SSH keys for Reno Integration",
+          "version": "fbc692b61ffef6fbfc38a3833f6b7e7ae508da75",
+          "status": "Syncing",
+          "created": "2019-08-24T14:15:22Z",
+          "updated": "2019-08-24T14:15:22Z"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "readOnly": true,
+          "description": "Unique UUID v4 identifier for the SSH Key Group"
+        },
+        "name": {
+          "type": "string",
+          "readOnly": true,
+          "description": "Name of the SSH Key Group"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "readOnly": true,
+          "description": "Description of the SSH Key Group"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "readOnly": true,
+          "description": "Keyset version of the SSH Key Group"
+        },
+        "status": {
+          "$ref": "#/components/schemas/SshKeyGroupStatus",
+          "readOnly": true,
+          "description": "Status of the SSH Key Group"
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true,
+          "description": "Date/time when the SSH Key Group was created"
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true,
+          "description": "Date/time when the SSH Key Group was last updated"
+        }
+      }
+    },
+    "SshKeyGroupStatus": {
+      "title": "SshKeyGroupStatus",
+      "type": "string",
+      "description": "Status values for SSH Key Group objects",
+      "enum": [
+        "Syncing",
+        "Synced",
+        "Error",
+        "Deleting"
+      ]
+    },
+    "InstanceStatus": {
+      "title": "InstanceStatus",
+      "type": "string",
+      "description": "Status values for Instance objects",
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Configuring",
+        "Ready",
+        "Updating",
+        "Repairing",
+        "Rebooting",
+        "Terminating",
+        "Error",
+        "Unknown"
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+/* SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0 */
+/* Overview-only composition. Component diagrams retain their existing sizing. */
+.overview-pod-layout{display:grid;grid-template-columns:minmax(360px,1fr) minmax(0,1.12fr);grid-template-rows:auto 1fr;column-gap:58px;row-gap:28px;align-items:start;position:relative;isolation:isolate;padding-bottom:28px}
+.overview-pod-layout>div{min-width:0}
+.overview-pod-layout .overview-rack{grid-column:1;grid-row:1/3;padding:18px 14px 14px;z-index:1;border-color:var(--rack-border);background:var(--panel)}
+.overview-rack .hw-heading{gap:8px;margin-bottom:13px}
+.overview-rack .hw-heading small{font-size:12px;letter-spacing:1.5px}
+.overview-rack .hw-site{font-size:14px;white-space:nowrap}
+.overview-rack .hw-rack{max-width:500px}
+.overview-rack>.hw-hint,.overview-rack>.hw-caption,.overview-rack>.bmc-primer{display:none}
+.overview-rack>.hw-expand{margin-top:12px;padding:7px 9px;font-size:14px;background:transparent}
+.overview-intro{grid-column:2;grid-row:1;padding:10px 0 0 25px}
+.overview-intro .eyebrow{margin-top:0;font-size:12px;letter-spacing:1.6px}
+.overview-intro h1{font-size:clamp(34px,3.65vw,54px);line-height:1.1;letter-spacing:-1.6px;margin:18px 0 22px;max-width:650px}
+.overview-intro .lead{font-size:17px;line-height:1.65;margin:0 0 23px}
+.overview-intro .primary-link{font-size:16px}
+.overview-pod{grid-column:2;grid-row:2;align-self:end;min-width:0;margin:0;padding-left:15px;position:relative}
+.overview-pod .pod-eyebrow{color:var(--green);font-size:12px;letter-spacing:1.4px;margin:0 0 12px 2px}
+.overview-pod .pod-enclosure{position:relative;margin-right:13px;isolation:isolate}
+.overview-pod .pod-roof{height:26px;margin-left:14px;width:100%;transform:skewX(-29deg);transform-origin:bottom left;background:repeating-linear-gradient(90deg,#c8cdca 0,#e7eae7 3px,#e7eae7 16px,#bdc4bf 18px,#b1bab4 20px);border:1.5px solid #78867b;border-bottom:0;box-shadow:inset 0 3px 4px #fff7}
+.overview-pod .pod-endwall{position:absolute;top:26px;bottom:0;left:100%;width:14px;transform:skewY(-59deg);transform-origin:top left;z-index:-1;border:1px solid #718176;background:repeating-linear-gradient(0deg,#aab4ac 0,#c1c9c3 5px,#b0bab2 7px,#b0bab2 18px)}
+.overview-pod .pod-fascia{height:30px;border:1.5px solid #78867b;background:linear-gradient(#edf0ed,#d2d9d2 42%,#b0bab1 49%,#e2e7e1 65%,#c5cdc5);box-shadow:0 3px 5px #0007;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 13px;position:relative;z-index:2;color:#263329}
+.overview-pod .pod-fascia strong{font-size:12px;font-weight:650;letter-spacing:1px;white-space:nowrap}
+.overview-pod .pod-fascia span{font-size:9px;letter-spacing:1px;white-space:nowrap}
+.overview-pod .pod-interior{position:relative;border-left:10px solid #d0d7cf;border-right:10px solid #c0c9be;padding:29px 8px 0;background:linear-gradient(90deg,#59625b,#202923 8%,#0e1712 30%,#161e18 76%,#465047);box-shadow:inset 0 7px 14px #0009}
+.overview-pod .pod-interior:before,.overview-pod .pod-interior:after{content:"";position:absolute;width:10px;height:29px;bottom:0;background:linear-gradient(90deg,#699e00,#83b600);z-index:2}
+.overview-pod .pod-interior:before{left:-10px}.overview-pod .pod-interior:after{right:-10px}
+.overview-pod .pod-pipes{position:absolute;left:8px;right:8px;top:9px;height:13px;border-top:2px solid #af6955;border-bottom:2px solid #6a9ca7}
+.overview-pod .pod-pipes:after{content:"";position:absolute;left:0;right:0;top:4px;height:2px;background:repeating-linear-gradient(90deg,#b8bda9 0,#b8bda9 8px,#343d36 8px,#343d36 10px)}
+.overview-pod .pod-racks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;align-items:end}
+.overview-pod .pod-rack{min-width:0;display:block;position:relative;text-align:center;color:#d8dfd2;text-decoration:none}
+.overview-pod .pod-rack svg{display:block;width:100%;height:auto;filter:drop-shadow(2px 3px 2px #0009)}
+.overview-pod .pod-rack-name{font-size:10px;line-height:1.4;display:block;margin:4px 0 6px;white-space:nowrap}
+.overview-pod .pod-selection{fill:none;stroke:transparent;stroke-width:3}
+.overview-pod .pod-rack-course{color:#c9ef93}
+.overview-pod .pod-rack-course .pod-selection{stroke:#b7ed71}
+.overview-pod .pod-rack-course:hover .pod-selection,.overview-pod .pod-rack-course:focus-visible .pod-selection{stroke:#e1ffad;stroke-width:5}
+.overview-pod .pod-aisle{height:24px;margin:0 -8px;border-top:1px solid #8c9688;background:repeating-linear-gradient(90deg,transparent 0,transparent 44px,#a3afa019 45px,#a3afa019 46px),linear-gradient(#39453a,#687164);display:flex;align-items:center;justify-content:center;color:#e3e8de;font-size:9px;letter-spacing:1.6px}
+.overview-pod .pod-base{height:12px;background:linear-gradient(#e2e7df,#889784 45%,#c8d0c4 51%,#d6ddd2);border:1.5px solid #748270;position:relative}
+.overview-pod .pod-corner{position:absolute;width:11px;height:11px;background:#d2d9ce;border:1.5px solid #7c8976;box-shadow:inset 0 0 0 1px #c0cbbb;z-index:3}
+.overview-pod .pod-corner:after{content:"";display:block;background:#58634f;width:4px;height:3px;margin:2.5px auto;border-radius:1px}
+.overview-pod .pod-corner:first-child{left:-2px}.overview-pod .pod-corner:last-child{right:-2px}.overview-pod .pod-fascia .pod-corner{top:-2px}.overview-pod .pod-base .pod-corner{bottom:-2px}
+.overview-pod figcaption{font-size:13px;line-height:1.55;color:var(--muted);margin:14px 0 0}
+.overview-pod figcaption strong{display:block;color:var(--green);font-size:14px;font-weight:600;margin-bottom:4px}
+.overview-pod .pod-boundary{font-size:11px;line-height:1.55;color:var(--muted);margin:9px 0 0}
+.overview-pod-layout>.pod-expansion-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}
+.pod-expansion-lines line{stroke:var(--green);stroke-width:2;stroke-dasharray:1 7;stroke-linecap:round;vector-effect:non-scaling-stroke;opacity:.8}
+.pod-expansion-lines circle{fill:var(--green);stroke:var(--bg);stroke-width:1}
+.overview-notes{border-top:1px solid var(--line);padding-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}
+.overview-notes h2{font-size:21px;margin:0 0 12px}.overview-notes p,.overview-notes details{font-size:16px;margin:0;color:var(--muted)}.overview-notes details{margin-top:12px}.overview-notes summary{color:var(--green);cursor:pointer}.overview-notes details p{margin-top:10px}.overview-notes .actions{font-size:14px;gap:8px 16px;margin-top:13px}
+@media(min-width:1450px){.overview-pod-layout{column-gap:70px}}
+@media(max-width:1240px) and (min-width:801px){.overview-pod-layout{grid-template-columns:minmax(330px,1fr) minmax(0,1fr);column-gap:34px}.overview-intro{padding-left:15px}.overview-intro h1{font-size:38px}.overview-pod{padding-left:4px}.overview-pod .pod-racks{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:7px}.overview-pod .pod-rack:nth-child(n+5){display:none}.overview-pod .pod-fascia span{display:none}.overview-pod .pod-rack-name{font-size:11px}.overview-pod .pod-aisle{font-size:9px;letter-spacing:1px}}
+@media(max-width:1050px){.overview-pod-layout{grid-template-columns:minmax(0,1fr);gap:25px}.overview-intro{grid-column:1;grid-row:1;padding:0;max-width:700px}.overview-intro h1{font-size:clamp(34px,5vw,48px)}.overview-pod{grid-column:1;grid-row:2;padding:0;max-width:660px;width:100%;justify-self:center}.overview-pod-layout .overview-rack{grid-column:1;grid-row:3;width:100%;max-width:520px;justify-self:center}.overview-pod-layout>.pod-expansion-lines{display:none}.overview-pod .pod-racks{grid-template-columns:repeat(8,minmax(0,1fr))}.overview-pod .pod-rack:nth-child(n+5){display:block}.overview-pod .pod-fascia span{display:inline}.overview-pod .pod-rack-name{font-size:10px}.overview-notes{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.overview-pod .pod-racks{grid-template-columns:repeat(4,minmax(0,1fr))}.overview-pod .pod-rack:nth-child(n+5){display:none}.overview-pod .pod-rack-name{font-size:11px}.overview-pod .pod-fascia span{display:none}.overview-pod .pod-aisle{font-size:10px;letter-spacing:1px}.overview-pod-layout .overview-rack{padding:14px 10px}.overview-rack .hw-heading small{font-size:11px;letter-spacing:.8px}.overview-rack .hw-site{font-size:13px}.overview-intro h1{font-size:36px}.overview-intro .lead{font-size:17px}}

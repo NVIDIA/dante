@@ -1,11 +1,11 @@
 ---
 name: generate-dsx-workspace
-description: Generate and operate host-neutral DSX full deploy, full or warm destroy, warm/full destroy followed by full deploy, and checkpoint resume workflows for NICo, RMS, StratumSIM, DPF and the modeled VM stack.
+description: Generate and operate DSX Mirage and VM-backed DSX workspaces for deployment, warm or full teardown, redeployment, and checkpoint resume. Mirage runs the guestless workshop with host-side Incus.
 ---
 
 # Generate DSX Workspaces
 
-Use this skill for full DSX lifecycle requests. The component scope is NICo,
+Use this skill for DSX Mirage and full DSX lifecycle requests. For Mirage use the dedicated routes below. The full DSX component scope is NICo,
 RMS, StratumSIM, DPF and the modeled vmctl stack. Use the canonical generator
 and profiles; do not reconstruct task graphs or manually patch generated task
 wiring. User-requested Visualizer runtime options may be set in workspace YAML
@@ -42,12 +42,33 @@ KVM/vhost-vsock and the documented operator-owned host prerequisites.
 
 | Request | Generator / execution route |
 | --- | --- |
+| "DSX Mirage Deploy" | `--dsx-mirage-deploy` generates `deploy-dsx-mirage.yaml` for stock NICo, RMS, StratumSIM, DPF and the Mirage/Incus workshop. |
+| "DSX Mirage Warm Destroy" | `--dsx-mirage-warm-destroy` generates `destroy-dsx-mirage-warm.yaml` and retains the platform for a redeploy. |
+| "Do a DSX Mirage warm destroy and full Mirage deploy" | `--dsx-mirage-redeploy warm --mirage-profile <file>` generates both guestless workspaces and verifies retained native NICo images at deploy time. See the [redeployment procedure](references/redeploy.md). |
+| "DSX Mirage Full Destroy" | `--dsx-mirage-full-destroy` generates `destroy-dsx-mirage-full.yaml` and removes owned host infrastructure and build resources. |
 | "Do a DSX full deploy" or "Do a full DSX deploy workflow" | `--full-dsx-deploy`; [full deployment](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/full-deploy.md). |
 | "Do a DSX full destroy" or "Do a full DSX destroy workflow" | `--full-dsx-destroy`; [full teardown](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/full-destroy.md). |
 | "Do a DSX warm destroy" | `--warm-dsx-destroy`; [warm teardown](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/warm-destroy.md). |
 | "Do a DSX warm destroy and DSX full deploy" | `--dsx-redeploy warm`; [separate sequential workflows](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/redeploy.md). |
 | "Do a DSX full destroy and DSX full deploy" | `--dsx-redeploy full`; [separate sequential workflows](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/redeploy.md). |
 | "Do a DSX resume" or "Do a full DSX resume workflow" | [Resume](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/full-resume.md) the existing selected run or interrupted plan phase using engine checkpoints. |
+
+Mirage routes require `--mirage-profile` with the selected fleet's task settings. Deploy takes the full-deploy source inputs and workshop equipment dataset. Teardown takes the existing remote root and the matching `destroy-mirage` target from the deploy report. Full teardown also takes the deployment's builder names. Use the generated filename stem as the workflow name. For a warm Mirage redeploy, generate both workspaces in one invocation with the combined route above. Follow the destroy completion and resource checks in `dsx-plan.json` before starting deploy. Qualify both the live workshop and the Infra UI using the [Mirage guide](../../examples/full-deploy-inputs/mirage.md).
+
+For a warm Mirage pair, check the first `deploy-nico` workflow entry has
+`config.build-nico-images.skip: false` and the task has
+`tasks.deploy-nico.build-nico-images.reuse_retained_images: true`. The enabled
+stage checks the retained registry against the full NICo source pin. Read its
+result before counting a cache hit. Pass the existing live `--visualizer-port`
+to the plan generator, keep each phase’s report and release the completed
+runner’s port before launching the next workspace. The generated deploy README
+includes the [expected YAML and runtime checks](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/examples/full-deploy-inputs/mirage.md#fast-mirage-bring-up).
+
+For the guestless Mirage deploy profile the generator sets the stock NICo API's
+`machine_state_controller.dpu_wait_time` to `5s`, `machine_state_controller.controller.iteration_time`
+to `10s` and `site_explorer.run_interval` to `10s`. The Core release carries the
+overrides in `nico-api.extraEnv`. NICo merges these fields over the site TOML
+on startup. Check the `nico-api` container environment when verifying a deployment.
 
 Generation alone does not launch a workflow. A request to deploy, destroy or
 resume authorizes the named operation. For a combined request, show both task
@@ -70,6 +91,9 @@ Run the repository-relative command examples from `orchestration/`.
 
 | Generated file | Workflow |
 | --- | --- |
+| `deploy-dsx-mirage.yaml` | `deploy-dsx-mirage` |
+| `destroy-dsx-mirage-warm.yaml` | `destroy-dsx-mirage-warm` |
+| `destroy-dsx-mirage-full.yaml` | `destroy-dsx-mirage-full` |
 | `deploy-dsx-full.yaml` | `deploy-dsx-full` |
 | `destroy-dsx-full.yaml` | `destroy-dsx-full` |
 | `destroy-dsx-warm.yaml` | `destroy-dsx-warm` |
@@ -87,7 +111,7 @@ documentation entrypoint. Backend stage configuration keys, including
 names. Do not rename stage keys, kubeconfig paths or the shared renderer to
 change workflow terminology.
 
-The full deploy generator also emits `configuration.md` from the canonical
+The VM-backed full deploy generator also emits `configuration.md` from the canonical
 [deployment configuration contract](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/examples/full-deploy-inputs/configuration.md).
 Use it when reviewing Flow paths, component ownership, DPF operator values,
 cache settings, readiness gates or recovery behavior. Generated Flow values and

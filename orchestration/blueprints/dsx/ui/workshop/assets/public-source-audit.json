@@ -1,0 +1,778 @@
+{
+  "reviewDate": "2026-10-24",
+  "scope": "Public documentation/source and offline course validation; no live lab actions",
+  "pinnedContract": {
+    "commit": "956544eb66ab86b60df9452d9ec649a711f82304",
+    "version": "2.0.0",
+    "sha256": "2096eb1db2c1767f6b6c9b7e463b7fea04dbcc6b36293527365694b27a8e74d0",
+    "operations": 118,
+    "schemas": 343,
+    "publicSpecificationExactMatch": true
+  },
+  "currentPublicInfraController": {
+    "commit": "d84883cf94b632159ab74059ade50b23e4a1e1cf",
+    "version": "2.0.0",
+    "operationDefinitionsDifferent": 46,
+    "storedSchemasDifferent": 82,
+    "renamedOperations": [
+      {
+        "pinnedOperationId": "replace-all-expected-rack",
+        "currentOperationId": "replace-all-expected-rack-legacy",
+        "method": "PUT",
+        "path": "/v2/org/{org}/nico/expected-rack"
+      }
+    ],
+    "differences": [
+      {
+        "operation": "create-site",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "get-all-site-explorer-endpoint",
+        "changed": [
+          "description",
+          "parameters"
+        ]
+      },
+      {
+        "operation": "create-allocation",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-allocation-constraint",
+        "changed": [
+          "description",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "create-ipblock",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "delete-ipblock",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-ipblock",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "get-vpc",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-vpc",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-vpc-prefix",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "delete-vpc-prefix",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-subnet",
+        "changed": [
+          "description"
+        ]
+      },
+      {
+        "operation": "create-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-expected-machine",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-expected-machine",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "update-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-power-shelf",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "replace-all-expected-rack",
+        "missing": true
+      },
+      {
+        "operation": "update-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-rack",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-expected-switch",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-instance-type",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-instance-type-machine-association",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-instance-type-machine-association",
+        "changed": [
+          "description",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "create-instance",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-instance",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-instance",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "delete-operating-system",
+        "changed": [
+          "description",
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-machine",
+        "changed": [
+          "responses",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "update-machine",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-dpu-machines",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-all-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "get-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "validate-racks",
+        "changed": [
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "validate-rack",
+        "changed": [
+          "parameters",
+          "responseDetails"
+        ]
+      },
+      {
+        "operation": "power-control-rack",
+        "changed": [
+          "description",
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-rack-tasks",
+        "changed": [
+          "parameters"
+        ]
+      },
+      {
+        "operation": "get-all-ssh-key",
+        "changed": [
+          "parameters"
+        ]
+      }
+    ]
+  },
+  "currentPublicRms": {
+    "commit": "98896358b96f6ebc7a684b9e549e2fad3a3830d6"
+  },
+  "currentSchemaExampleException": {
+    "operation": "create-expected-switch",
+    "field": "nvosInterfaces",
+    "reason": "Required in current public main but absent from the lab-pinned request schema. Preserve the lab pin; obtain release-matched metadata for newer deployments."
+  },
+  "componentReferenceLinks": [
+    {
+      "url": "https://www.dmtf.org/standards/redfish",
+      "status": 200,
+      "sha256": "f782d29d3fb0ca8d64bc73a92a6a2f5e139fe6a5e7485458553d2f19f3427e34",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html",
+      "status": 200,
+      "sha256": "97dbc45676abec7422faf8573335a6795bc46931759efce45269f9b4c418957b",
+      "fragments": {
+        "top-of-rack-ethernet-switches": true,
+        "": true,
+        "power-shelves": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/infra-controller/documentation/reference/glossary",
+      "status": 200,
+      "sha256": "0ec9dce1754e28e448aa7372e72bac2a7b36aa7b38c8d77a3e48963bd5ab9f15",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://networking-docs.nvidia.com/bluefieldbmc/2510/bmc-management",
+      "status": 200,
+      "sha256": "c490923d59703c979447f6a83d95138de6ac97b363389cfddeb8cb0b796198fc",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/infra-controller/documentation/operations-day-2/dpu-management/blue-field-dpu-operations",
+      "status": 200,
+      "sha256": "2fe19e4050376f937ba7f181eaec0052de9b7457a88e217d24de25231025759b",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/infra-controller/documentation/getting-started/prerequisites/bmc-and-out-of-band-setup",
+      "status": 200,
+      "sha256": "067305d1c8dd4e3854704de542a414bf0a0ddca9b195da88eea798d71ee2c0fa",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ingesting-hosts",
+      "status": 200,
+      "sha256": "cb7b6ef5901589260088f8df7fa445a455c1851bd9655568e5f5f43f3407c468",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://networking-docs.nvidia.com/bf3dpu/supported-interfaces",
+      "status": 200,
+      "sha256": "597a36e42759528ce5733429d08fa407542988b77f4edd0138cb0dec7e518187",
+      "fragments": {
+        "PCI-Express-Interface": true,
+        "1GbE-OOB-Management-Interface": true,
+        "Networking-Interface": true,
+        "External-PCIe-Power-Supply-Connector": true,
+        "NC-SI-Management-Interface": true,
+        "UART-Interface-Connectivity": true,
+        "USB-4-pin-RA-Connector": true,
+        "Cabline-CA-II-Plus-Connectors": true
+      }
+    },
+    {
+      "url": "https://networking-docs.nvidia.com/bf3dpu/introduction",
+      "status": 200,
+      "sha256": "00e71796d7fa9ac10fa533eceedcfb7af9cf63be5b3dce5fc67adbe5a3fccd9f",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/networking-hardware.html",
+      "status": 200,
+      "sha256": "fb41f01cf63155c3bad0022bf3016802594323583fc234e1faed9fd5ee52489e",
+      "fragments": {
+        "": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/dgx/dgxgb200-user-guide/networking.html",
+      "status": 200,
+      "sha256": "4b42e46ea143a1229aa3bfbe9ed603f9022a73aa7d0733527e14c05af5face58",
+      "fragments": {
+        "nvlink-networking": true,
+        "nvlink-switch-network-ports": true
+      }
+    },
+    {
+      "url": "https://docs.nvidia.com/rms/documentation/reference/hardware-compatibility-list",
+      "status": 200,
+      "sha256": "3cee384330cbe752f7c77b08b5d7a37b46990ca21dcba5174cdae20956c0316c",
+      "fragments": {
+        "": true
+      }
+    }
+  ],
+  "sources": [
+    {
+      "name": "dsx",
+      "url": "https://docs.nvidia.com/dsx/",
+      "resolved": "https://docs.nvidia.com/dsx/",
+      "status": 200,
+      "bytes": 763467,
+      "sha256": "241f75b7a2d25d47f568fdda4cac3da579bd812f3783dfcdd778d655f1ebb5bc"
+    },
+    {
+      "name": "nico-lifecycle",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/overview/day-0-day-1-day-2-lifecycle.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/overview/day-0-day-1-day-2-lifecycle.md",
+      "status": 200,
+      "bytes": 7884,
+      "sha256": "a8ddec148a526f1ed9311ba7995c3ab1df269acfdf0c7e0852ee47b76702f706"
+    },
+    {
+      "name": "nico-scope",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/overview/scope-and-boundaries.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/overview/scope-and-boundaries.md",
+      "status": 200,
+      "bytes": 3096,
+      "sha256": "b53a9f887107deef6d688e12e3fa2114406d25c07226654bb177a1b7756bb810"
+    },
+    {
+      "name": "nico-rms",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/architecture/backends/rms.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/architecture/backends/rms.md",
+      "status": 200,
+      "bytes": 10023,
+      "sha256": "ad7f9a024292778d172448535672e724aa40c2e126c8f0b6900f624eb9fa5f50"
+    },
+    {
+      "name": "nico-ingest",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ingesting-hosts-rest-api.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/provisioning-day-0/ingesting-hosts-rest-api.md",
+      "status": 200,
+      "bytes": 15660,
+      "sha256": "0f43d7a22a26d32ef77a09a395b070bd5386d48fb651159ae78a9c0a5a80ea78"
+    },
+    {
+      "name": "nico-host-state",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/managed-host.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/managed-host.md",
+      "status": 200,
+      "bytes": 48531,
+      "sha256": "4e8b2f110795c9f8e9bd0f13f690628f7be7d16f56fae19c3b7eaf2c0bb96a2f"
+    },
+    {
+      "name": "nico-switch",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/switch.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/switch.md",
+      "status": 200,
+      "bytes": 14665,
+      "sha256": "00a94ffd6a9beb414f0191f2412ad551c232e6c8df12867af4a99ec44d3e3fcf"
+    },
+    {
+      "name": "nico-shelf",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/power-shelf.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/power-shelf.md",
+      "status": 200,
+      "bytes": 11686,
+      "sha256": "cd2b567698d95affee8764af38f473358fcb5c47399a01737111eb4c8ee9d60f"
+    },
+    {
+      "name": "nico-rack",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/rack-machine-switch-power-shelf.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/architecture/state-machines/rack-machine-switch-power-shelf.md",
+      "status": 200,
+      "bytes": 26280,
+      "sha256": "538b5e45ca474240329a47974a3da819319495ea7d90acdc3d5d05ecf45ca469"
+    },
+    {
+      "name": "nico-ipxe",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/templated-i-pxe-operating-systems.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/templated-i-pxe-operating-systems.md",
+      "status": 200,
+      "bytes": 22303,
+      "sha256": "a836e7a91f9ffa8a5f296d3fd721c4624667284f941e77425071d7e105a9e0e7"
+    },
+    {
+      "name": "nico-isolation",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/network-isolation.md",
+      "status": 200,
+      "bytes": 3168,
+      "sha256": "138b9c99b9c9b2878db9968c755b23568606c21758bddb09dd84604762bee6a2"
+    },
+    {
+      "name": "nico-glossary",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/reference/glossary.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/reference/glossary.md",
+      "status": 200,
+      "bytes": 31702,
+      "sha256": "8ce24791696b2660b00b878aeaf22e0bdfb0ae0f2b7aa366a929a53ae5054a40"
+    },
+    {
+      "name": "nico-rms-config",
+      "url": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/rms-configuration.md",
+      "resolved": "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/rms-configuration.md",
+      "status": 200,
+      "bytes": 14796,
+      "sha256": "20a541bbc41fccfa3503640c4dfddcabc2fcee4803bacdb8ec420bce439f6320"
+    },
+    {
+      "name": "rms-home",
+      "url": "https://docs.nvidia.com/rms/documentation/home.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/home.md",
+      "status": 200,
+      "bytes": 2345,
+      "sha256": "acc5392ec667c0af51dbf094fd8052e75285d3d0431ca61d84840de94b56c717"
+    },
+    {
+      "name": "rms-inventory",
+      "url": "https://docs.nvidia.com/rms/documentation/operations/inventory.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/operations/inventory.md",
+      "status": 200,
+      "bytes": 2655,
+      "sha256": "53c96b53bfb519e80f9f4f690b85adb7f5d47a102e6710cee7ea73e35d7d2e10"
+    },
+    {
+      "name": "rms-power",
+      "url": "https://docs.nvidia.com/rms/documentation/operations/power-control.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/operations/power-control.md",
+      "status": 200,
+      "bytes": 1563,
+      "sha256": "08720f205d268735794aca2837eb49b41448f6b08139dc5cd16aef03deec3dd7"
+    },
+    {
+      "name": "rms-firmware",
+      "url": "https://docs.nvidia.com/rms/documentation/operations/firmware.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/operations/firmware.md",
+      "status": 200,
+      "bytes": 9560,
+      "sha256": "35c4a2a586b78924e187fb7d361429f2fa3a52c7ed9ea5fec2fbb9e6db5c26d4"
+    },
+    {
+      "name": "rms-switch",
+      "url": "https://docs.nvidia.com/rms/documentation/operations/switch-management.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/operations/switch-management.md",
+      "status": 200,
+      "bytes": 10829,
+      "sha256": "6974550c074f7b32f5d2c20f61af940ac7fbf980010ceb8902244f4083a673bf"
+    },
+    {
+      "name": "rms-hcl",
+      "url": "https://docs.nvidia.com/rms/documentation/reference/hardware-compatibility-list.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/reference/hardware-compatibility-list.md",
+      "status": 200,
+      "bytes": 5371,
+      "sha256": "e6488bbdbade1b9e27d3cf10e0fbcc161f94dd12feb42d5b9bec48c896fb333d"
+    },
+    {
+      "name": "rms-architecture",
+      "url": "https://docs.nvidia.com/rms/documentation/architecture/internal-view.md",
+      "resolved": "https://docs.nvidia.com/rms/documentation/architecture/internal-view.md",
+      "status": 200,
+      "bytes": 10775,
+      "sha256": "3eade0f03c10af4a339cadb15e3347ca180962437380f9869f22c3651acafa01"
+    },
+    {
+      "name": "public-tree",
+      "url": "https://api.github.com/repos/dsx-ai-factory/infra-controller/git/trees/main?recursive=1",
+      "resolved": "https://api.github.com/repos/dsx-ai-factory/infra-controller/git/trees/main?recursive=1",
+      "status": 200,
+      "bytes": 3149980,
+      "sha256": "906cd31492682ffdafd07dd68fe64bf2196d8b5e7472d751ed1e257e56d70410"
+    },
+    {
+      "name": "spec-current",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/spec.yaml",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/spec.yaml",
+      "status": 200,
+      "bytes": 1389171,
+      "sha256": "1ecdd71031ff31497145cfaed6a8a939c4b092d07ee438b2a08dd04578b21eda"
+    },
+    {
+      "name": "spec-course-pin",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/956544eb66ab86b60df9452d9ec649a711f82304/rest-api/openapi/spec.yaml",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/956544eb66ab86b60df9452d9ec649a711f82304/rest-api/openapi/spec.yaml",
+      "status": 200,
+      "bytes": 1149273,
+      "sha256": "2096eb1db2c1767f6b6c9b7e463b7fea04dbcc6b36293527365694b27a8e74d0"
+    },
+    {
+      "name": "api-flows",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/example-workflows.md",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/example-workflows.md",
+      "status": 200,
+      "bytes": 13326,
+      "sha256": "f659e3173f0d875fa3ab831460e34e631f4095a2175ddbec30d7e9d3706eba6a"
+    },
+    {
+      "name": "api-auth",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/auth.md",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/rest-api/openapi/auth.md",
+      "status": 200,
+      "bytes": 18801,
+      "sha256": "f8e908e51ffdf1f40356aed06358992ba433b6f36a92068821fbc405e10a2193"
+    },
+    {
+      "name": "vpc-models",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/docs/manuals/vpc/vpc_network_virtualization.md",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/docs/manuals/vpc/vpc_network_virtualization.md",
+      "status": 200,
+      "bytes": 24067,
+      "sha256": "358797bf0f30b548f2e8bcb5721394861b4c847062bb41d898cc149b1a55fbed"
+    },
+    {
+      "name": "flat-vpc",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/docs/manuals/vpc/flat_vpcs_zero_dpu.md",
+      "resolved": "https://raw.githubusercontent.com/dsx-ai-factory/infra-controller/d84883cf94b632159ab74059ade50b23e4a1e1cf/docs/manuals/vpc/flat_vpcs_zero_dpu.md",
+      "status": 200,
+      "bytes": 25430,
+      "sha256": "9060e5769976e9a7c1fcf3ca94cc7220be7c9e4c32ac57e4a6dd33c24c246a77"
+    },
+    {
+      "name": "rms-tree",
+      "url": "https://api.github.com/repos/dsx-ai-factory/nv-rms/git/trees/main?recursive=1",
+      "resolved": "https://api.github.com/repos/dsx-ai-factory/nv-rms/git/trees/main?recursive=1",
+      "status": 200,
+      "bytes": 112700,
+      "sha256": "fa3867414b147c66df3bb9a53695b130e3bef8ea9ebb000fdc493db08a317dc7"
+    },
+    {
+      "name": "bf-interfaces",
+      "url": "https://networking-docs.nvidia.com/bf3dpu/supported-interfaces",
+      "resolved": "https://networking-docs.nvidia.com/bf3dpu/supported-interfaces",
+      "status": 200,
+      "bytes": 101048,
+      "sha256": "597a36e42759528ce5733429d08fa407542988b77f4edd0138cb0dec7e518187"
+    },
+    {
+      "name": "bf-ports",
+      "url": "https://docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/networking-hardware.html",
+      "resolved": "https://docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/networking-hardware.html",
+      "status": 200,
+      "bytes": 23059,
+      "sha256": "fb41f01cf63155c3bad0022bf3016802594323583fc234e1faed9fd5ee52489e"
+    },
+    {
+      "name": "gb-hardware",
+      "url": "https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html",
+      "resolved": "https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html",
+      "status": 200,
+      "bytes": 33529,
+      "sha256": "97dbc45676abec7422faf8573335a6795bc46931759efce45269f9b4c418957b"
+    },
+    {
+      "name": "rms-power-implementation",
+      "url": "https://raw.githubusercontent.com/dsx-ai-factory/nv-rms/98896358b96f6ebc7a684b9e549e2fad3a3830d6/crates/rackmanagementservice/src/api/grpc/power_handlers.rs",
+      "sha256": "fd8402a821f69229b3e95b5e127dfad53cad2a07db5fb76c0513583c8a86de1d"
+    }
+  ],
+  "validation": {
+    "result": "PASS",
+    "guidedRequestBodies": 14,
+    "crudRequestBodies": 43,
+    "simulatedRequestResponseSchemaChecks": 247,
+    "aiSkillArchives": 12,
+    "aiSkillModelBodies": 360,
+    "componentReferenceLinks": 22,
+    "browserCourseSteps": 12,
+    "cloudTreeViews": 9,
+    "liveLabRequests": 0,
+    "video": {
+      "result": "PASS",
+      "chapters": 15,
+      "workflowPoints": 65,
+      "overviewSelections": 10,
+      "captionPauseSeconds": 4,
+      "matchingNumberPairs": 65,
+      "connectors": 140,
+      "straightConnectors": true,
+      "endpointCircles": true,
+      "titleHighlightSeconds": 4,
+      "titleTransitions": 12,
+      "openingScreen": true,
+      "openingHoldSeconds": 4,
+      "noCompletionMessage": true,
+      "closingScreen": true,
+      "closingHoldSeconds": 4.001484915999981,
+      "apiExecutions": 0,
+      "unchangedLab": true,
+      "minimumReadingPause": 4.002083458000001,
+      "normalSpeedExport": true,
+      "highContrastCaptions": true,
+      "musicBpm": 124,
+      "musicLufs": "-22.02",
+      "playerPlayback": true,
+      "chapterSeeking": true,
+      "mobileFits": true
+    }
+  },
+  "courseFileDigests": {
+    "curriculum.js": "10e89b379e53ffe3015d340d8fbd3fadc676b8d3f094285524db740fa5071a39",
+    "component-reference.js": "10a41fc6517244ab84d2e708b0af22bc3300e94c45d3a44bf280de213e6a504f",
+    "lab-networking.js": "769b71ca4fce1ffcae0baa39ae2d057d6e1601135e4773697224cf43f140a4fc",
+    "host-onboarding.js": "e7034ca8684af1f3f85000b77440340ac8f58e6182bbc9e092cec5f2a94bf6b1",
+    "lesson-diagrams.js": "30272d82135b1153b713c153a562ae7966b487b02cc4d12b7962bc63b866217b",
+    "cloud-diagram.js": "0ab085fdfdbcf88f9b7745b115d21aed1aec8333c5fc5f0e4e343f8450b8f158",
+    "crud-workbench.js": "3b582e6a3211a82fe7a0ffd73801307c6fc35861a64e0d417e65091dd36cac37",
+    "simulation-api.js": "b493fbc07d9b0d9a242962994e5d4d70230c180414da66bdda647c901b6dd1f4",
+    "app.js": "f43f3c01d7ad2b0664d7b27f4f87050750eed1c30e5c8cad79cc75377de7a9de",
+    "scripts/build-ai-skills.cjs": "29fbc288daf0bafe279c8aec82df9819109a7fba268c6fcac749d2d646db412d"
+  },
+  "localWalkthrough": {
+    "path": "recordings/course-walkthrough/dsx-workshop-walkthrough.mp4",
+    "bytes": 45270672,
+    "sha256": "d999d40a588ef474ee67de3e7462f709065b3489e4ad92e6107d4a4d2b5b78aa",
+    "courseCommit": "ed52b56d425716de30a6d6a82c41ebe36073e1b1",
+    "recordedAt": "2026-10-24T15:11:57.850Z",
+    "interfaceFollowupNote": "Re-recorded after the interface-source corrections at the user request; validated with 75 selections and zero API executions."
+  },
+  "interfaceSourceFollowup": {
+    "report": "INTERFACE_SOURCE_AUDIT.md",
+    "evidence": "assets/interface-source-audit.json",
+    "date": "2026-10-24",
+    "findings": [
+      "Shared Flat HostInband segments may be unbound; any existing binding must match the requested VPC",
+      "Current NICo and RMS pin different RMS protobuf revisions; newer SDK APIs/fields cannot be assumed supported"
+    ]
+  }
+}

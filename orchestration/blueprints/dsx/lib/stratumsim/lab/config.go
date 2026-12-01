@@ -9,12 +9,16 @@ import (
 	"fmt"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/lab/config"
+	"strconv"
 )
 
 type Config = config.Config
 
 //go:embed stress_resources.py
 var initialStressResources string
+
+//go:embed workshop-rack-profile.toml
+var workshopRackProfile string
 
 func Apply(req nico_lab.LabConfigRequest, conf Config) (nico_lab.LabConfigRequest, error) {
 	host := conf.StratumSIMHostLifecycle != nil && *conf.StratumSIMHostLifecycle
@@ -25,6 +29,23 @@ func Apply(req nico_lab.LabConfigRequest, conf Config) (nico_lab.LabConfigReques
 	}
 	if stress && (!host || !proxy) {
 		return req, fmt.Errorf("StratumSIM stress resources require the dedicated host lifecycle and BMC proxy options")
+	}
+	if conf.WorkshopRackProfile != nil && *conf.WorkshopRackProfile {
+		// Add the workshop profile to the generated Helm values before the shared Core starts.
+		req.AdditionalPatches = append(req.AdditionalPatches, "workshop_profile = "+strconv.Quote(workshopRackProfile)+`
+values = root / 'helm-prereqs/values/nico-core.yaml'
+lines = values.read_text().splitlines(keepends=True)
+markers = [i for i, line in enumerate(lines) if line.strip() == 'nicoApiSiteConfig: |']
+if len(markers) != 1:
+    raise RuntimeError('expected one NICo site TOML block for the workshop rack profile')
+start = markers[0] + 1
+indent = len(lines[start - 1]) - len(lines[start - 1].lstrip()) + 2
+end = next((i for i in range(start, len(lines)) if lines[i].strip() and len(lines[i]) - len(lines[i].lstrip()) < indent), len(lines))
+if '[rack_profiles.WORKSHOP_3_1_1_NVIDIA]' in ''.join(lines[start:end]):
+    raise RuntimeError('workshop rack profile is already defined in the supplied Helm values')
+lines.insert(end, '\n' + ''.join(' ' * indent + line + '\n' for line in workshop_profile.splitlines()))
+values.write_text(''.join(lines))
+`)
 	}
 	if !host && !proxy {
 		return req, nil

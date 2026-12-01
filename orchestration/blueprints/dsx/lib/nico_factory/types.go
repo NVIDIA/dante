@@ -24,17 +24,24 @@ type Kubernetes interface {
 }
 
 type Client struct {
-	Kube   Kubernetes
-	HTTP   *http.Client
-	RPC    nico.SimulatorRPC
-	DryRun bool
+	AlignDPUCredential      func(context.Context, string, string, int) error
+	ReconcileBMCCredentials func(context.Context, []nico.BMCRootCredential) error
+	Kube                    Kubernetes
+	HTTP                    *http.Client
+	RPC                     nico.SimulatorRPC
+	WithFreshRPC            func(context.Context, func(nico.SimulatorRPC) error) error
+	DryRun                  bool
 }
 
 type device struct {
+	ProductName                                   string
 	Label, Kind, Serial, MAC, IP, HostMAC, HostIP string
 	Port                                          int
+	NVOSMAC, NVOSIP                               string
+	NVUEPort, SSHPort, NMXCPort                   int
 	Current                                       map[string]any
 	Update                                        string
+	Parent                                        string
 }
 
 type plan struct {
@@ -51,3 +58,12 @@ func obj(x any) map[string]any {
 }
 func array(x any) []any { a, _ := x.([]any); return a }
 func str(x any) string  { s, _ := x.(string); return s }
+
+func (p plan) bmcAddress(label string) string {
+	for _, endpoint := range p.Simulator.Devices {
+		if endpoint.Label == label && endpoint.BMC != nil {
+			return endpoint.BMC.Address
+		}
+	}
+	return ""
+}

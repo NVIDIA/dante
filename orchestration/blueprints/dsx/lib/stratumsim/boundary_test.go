@@ -22,6 +22,7 @@ func TestPluginDependencyBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	wiring := map[string]bool{
+		"cmd/dsx-scout/simulator.go":                                           true,
 		"pkg/report_visualizer/blueprint_dsx_handlers.go":                      true,
 		"scripts/prepare_rms_stratumsim/main.go":                               true,
 		"tasks/dsx/deploy_stratum_sim/lib.go":                                  true,
@@ -40,12 +41,20 @@ func TestPluginDependencyBoundary(t *testing.T) {
 		"pkg/report_visualizer/stratumsim_proxy_test.go":                       true,
 		// nico_factory predates this integration and owns a separate,
 		// simulator-aware managed-host factory; not part of the removable plugin.
-		"pkg/dsx/nico_factory/factory_test.go":               true,
-		"pkg/dsx/nico_factory/inventory.go":                  true,
-		"pkg/dsx/nico_factory/plan.go":                       true,
-		"pkg/dsx/nico_factory/scout.go":                      true,
-		"pkg/dsx/nico_factory/types.go":                      true,
-		"tasks/dsx/connect_nico_simulator_fleet/lib_test.go": true,
+		"pkg/dsx/nico_factory/expected_wait.go":            true,
+		"pkg/dsx/nico_factory/go_scout.go":                 true,
+		"pkg/dsx/nico_factory/go_scout_test.go":            true,
+		"pkg/dsx/nico_factory/factory_credentials_test.go": true,
+		"pkg/dsx/nico_factory/nvos_test.go":                true,
+		"pkg/dsx/nico_factory/source_identity_test.go":     true,
+		"pkg/dsx/nico_factory/workshop_test.go":            true,
+		"pkg/dsx/nico_factory/factory_test.go":             true,
+		"pkg/dsx/nico_factory/inventory.go":                true,
+		"pkg/dsx/nico_factory/plan.go":                     true,
+		"pkg/dsx/nico_factory/scout.go":                    true,
+		"pkg/dsx/nico_factory/types.go":                    true,
+
+		"tasks/dsx/deploy_mirage/stages/fleet_test.go": true,
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -73,7 +82,8 @@ func TestPluginDependencyBoundary(t *testing.T) {
 			if plugin && !own && !wiring[rel] {
 				t.Errorf("undocumented plugin dependency: %s imports %s", rel, dependency)
 			}
-			if own && (strings.Contains(dependency, "/nico_vm") || strings.Contains(dependency, "/vmctl")) {
+			simulatorOnly := own || strings.HasPrefix(rel, "pkg/dsx/mirage/") || strings.HasPrefix(rel, "tasks/dsx/deploy_mirage/") || strings.HasPrefix(rel, "pkg/dsx/nico_factory/")
+			if simulatorOnly && (strings.Contains(dependency, "/nico_vm") || strings.Contains(dependency, "/vmctl")) {
 				t.Errorf("plugin must not own VM lifecycle: %s imports %s", rel, dependency)
 			}
 		}

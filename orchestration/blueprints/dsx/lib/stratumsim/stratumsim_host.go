@@ -696,3 +696,23 @@ func (c Client) GetForgeMachineSnapshot(ctx context.Context, certificate *Client
 	})
 	return result, err
 }
+
+// SimulatedScoutDiscovery builds the established synthetic Scout identity for a
+// source-owned interface. The sidecar retains the returned machine credential.
+func SimulatedScoutDiscovery(identity StratumSIMNICoIdentity, interfaceID string) (map[string]any, error) {
+	payload, err := stratumSIMScoutDiscovery(identity, interfaceID)
+	if err != nil {
+		return nil, err
+	}
+	// The in-process sidecar validator consumes the same JSON-native map
+	// shape as HTTP admission. Preserve the legacy builder's typed maps.
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var normalized map[string]any
+	if err := json.Unmarshal(encoded, &normalized); err != nil {
+		return nil, err
+	}
+	return normalized, nil
+}

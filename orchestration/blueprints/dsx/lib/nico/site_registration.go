@@ -98,3 +98,43 @@ func (s *MachineFlowSession) EnsureSimulatorSite(ctx context.Context, name, depl
 	}
 	return observed.MachineFlowSite, operations, nil
 }
+
+// EnableSimulatorFlow supports deployments where providers explicitly enable
+// Flow. Newer deployments report this capability through site-agent inventory;
+// operators opt in only for a REST contract that admits provider updates.
+func (s *MachineFlowSession) EnableSimulatorFlow(ctx context.Context, siteID, name, deploymentID string) ([]LifecycleOperationResult, error) {
+	if s.dryRun {
+		return []LifecycleOperationResult{dryRunMachineFlowOperation("enable-simulator-flow", http.MethodPatch, "/v2/org/{org}/nico/site/{siteId}", "site", siteID)}, nil
+	}
+	type record struct {
+		ID, Name, Description string
+		Capabilities          struct{ Flow bool }
+	}
+	var site record
+	path := "/site/" + url.PathEscape(siteID)
+	op, err := s.doJSON(ctx, "verify-flow-site-owner", http.MethodGet, path, "/v2/org/{org}/nico/site/{siteId}", nil, []int{http.StatusOK}, &site)
+	ops := []LifecycleOperationResult{op}
+	if err != nil {
+		return ops, err
+	}
+	if site.ID != siteID || site.Name != name || site.Description != "DANTE simulator deployment: "+deploymentID {
+		return ops, fmt.Errorf("site ownership for Flow capability does not match")
+	}
+	if site.Capabilities.Flow {
+		return ops, nil
+	}
+	op, err = s.doJSON(ctx, "enable-simulator-flow", http.MethodPatch, path, "/v2/org/{org}/nico/site/{siteId}", map[string]any{"capabilities": map[string]any{"flow": true}}, []int{http.StatusOK}, nil)
+	ops = append(ops, op)
+	if err != nil {
+		return ops, err
+	}
+	op, err = s.doJSON(ctx, "verify-simulator-flow", http.MethodGet, path, "/v2/org/{org}/nico/site/{siteId}", nil, []int{http.StatusOK}, &site)
+	ops = append(ops, op)
+	if err != nil {
+		return ops, err
+	}
+	if !site.Capabilities.Flow {
+		return ops, fmt.Errorf("unconfirmed Flow capability update")
+	}
+	return ops, nil
+}

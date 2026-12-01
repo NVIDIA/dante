@@ -339,6 +339,7 @@ tasks:
     validate-nico-hardware:
       skip: true
   deploy-stratum-sim:
+    runtime_binary: '@STRATUM_RUNTIME_BINARY@'
     namespace: stratumsim
     name: stratumsim
     image: nico-host-1:5000/nico/stratumsim-arm64:@STRATUM_TAG@

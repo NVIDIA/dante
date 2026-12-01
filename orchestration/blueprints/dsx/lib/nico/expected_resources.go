@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -56,7 +57,7 @@ var expectedResourceDefinitions = map[ExpectedResourceKind]expectedResourceDefin
 		collectionRoute:       "/v2/org/{org}/nico/expected-switch",
 		detailRoute:           "/v2/org/{org}/nico/expected-switch/{expectedSwitchId}",
 		lookupField:           "bmcMacAddress",
-		requiredDesiredFields: []string{"switchSerialNumber", "nvosMacAddresses"},
+		requiredDesiredFields: []string{"switchSerialNumber"},
 	},
 	ExpectedPowerShelfResource: {
 		kind:                  ExpectedPowerShelfResource,
@@ -81,6 +82,11 @@ func (s *MachineFlowSession) ReconcileExpectedResource(
 	definition, err := normalizeExpectedResourceSpec(&spec)
 	if err != nil {
 		return ExpectedResourceResult{}, nil, err
+	}
+	if spec.Kind == ExpectedSwitchResource && !s.dryRun {
+		if err := adaptExpectedSwitchInterfaces(s.req.OpenAPISpec, spec.Desired); err != nil {
+			return ExpectedResourceResult{}, nil, err
+		}
 	}
 
 	if s.dryRun {
@@ -469,6 +475,9 @@ func normalizeExpectedResourceSpec(spec *ExpectedResourceSpec) (expectedResource
 			)
 		}
 	}
+	if spec.Kind == ExpectedSwitchResource && !expectedResourceFieldIsPresent(normalized["nvosInterfaces"]) && !expectedResourceFieldIsPresent(normalized["nvosMacAddresses"]) {
+		return expectedResourceDefinition{}, fmt.Errorf("Expected Switch reconciliation requires nvosInterfaces or nvosMacAddresses")
+	}
 
 	for _, field := range []string{"chassisSerialNumber", "switchSerialNumber", "shelfSerialNumber"} {
 		if value, exists := normalized[field]; exists {
@@ -610,6 +619,12 @@ func verifyExpectedResource(
 func expectedResourceChanges(resource, desired map[string]any) map[string]any {
 	changes := make(map[string]any)
 	for field, value := range desired {
+		if field == "nvosInterfaces" && equivalentExpectedNVOSInterfaces(resource[field], value) {
+			continue
+		}
+		if field == "nvosMacAddresses" && equivalentExpectedMACLists(resource[field], value) {
+			continue
+		}
 		if !expectedResourceFieldMatches(resource[field], value) {
 			changes[field] = value
 		}
@@ -759,4 +774,40 @@ func expectedResourceDisplayName(kind ExpectedResourceKind) string {
 	default:
 		return "Expected Resource"
 	}
+}
+
+// Core inventory may canonicalize MAC letter case after REST accepts a write.
+// Preserve empty versus omitted and list ordering; compare valid MAC bytes.
+func equivalentExpectedMACLists(a, b any) bool {
+	if a == nil || b == nil {
+		return reflect.DeepEqual(a, b)
+	}
+	decode := func(v any) ([]string, error) {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		var values []string
+		err = json.Unmarshal(raw, &values)
+		return values, err
+	}
+	x, err := decode(a)
+	if err != nil {
+		return false
+	}
+	y, err := decode(b)
+	if err != nil || len(x) != len(y) {
+		return false
+	}
+	for i, mac := range x {
+		left, err := net.ParseMAC(mac)
+		if err != nil {
+			return false
+		}
+		right, err := net.ParseMAC(y[i])
+		if err != nil || left.String() != right.String() {
+			return false
+		}
+	}
+	return true
 }

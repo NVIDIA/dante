@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	simruntime "github.com/nvidia/dante/src/dante/pkg/dsx/simulatorruntime"
 	"net"
 	"regexp"
 	"sort"
@@ -18,12 +19,13 @@ import (
 )
 
 const (
-	managedByKey = "app.kubernetes.io/managed-by"
-	managedBy    = "DANTE"
-	instanceKey  = "dante.nvidia.com/stratumsim"
-	datasetKey   = "dante.nvidia.com/dataset-sha256"
-	selectionKey = "dante.nvidia.com/selection-sha256"
-	apiPort      = 8088
+	storageClassKey = "dante.nvidia.com/database-storage-class"
+	managedByKey    = "app.kubernetes.io/managed-by"
+	managedBy       = "DANTE"
+	instanceKey     = "dante.nvidia.com/stratumsim"
+	datasetKey      = "dante.nvidia.com/dataset-sha256"
+	selectionKey    = "dante.nvidia.com/selection-sha256"
+	apiPort         = 8088
 )
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -75,6 +77,28 @@ func validateIdentity(namespace, name string) error {
 }
 
 func validate(req Request) error {
+	if req.DatabaseStorageClass != "" {
+		if len(req.DatabaseStorageClass) > 253 {
+			return fmt.Errorf("invalid database_storage_class")
+		}
+		for _, label := range strings.Split(req.DatabaseStorageClass, ".") {
+			if len(label) > 63 || !dnsLabel.MatchString(label) {
+				return fmt.Errorf("invalid database_storage_class")
+			}
+		}
+	}
+	if (req.DatabaseStorageClass == "") != (req.RestoreImage == "") || (req.RestoreImage != "" && !imageReference.MatchString(req.RestoreImage)) {
+		return fmt.Errorf("persistent simulator storage requires database_storage_class and a compatible restore_image")
+	}
+	if err := simruntime.Validate(req.RuntimeBinary); err != nil {
+		return err
+	}
+	if req.BootReceiptAuthSecret != "" && (len(req.BootReceiptAuthSecret) > 63 || !dnsLabel.MatchString(req.BootReceiptAuthSecret)) {
+		return fmt.Errorf("boot_receipt_auth_secret must be a Kubernetes Secret name")
+	}
+	if req.InitialUEFIPasswordSecret != "" && (len(req.InitialUEFIPasswordSecret) > 63 || !dnsLabel.MatchString(req.InitialUEFIPasswordSecret)) {
+		return fmt.Errorf("initial_uefi_password_secret must be a Kubernetes Secret name")
+	}
 	if req.RedfishSerialFormat != "legacy" && req.RedfishSerialFormat != "compact32" {
 		return fmt.Errorf("redfish_serial_format must be legacy or compact32")
 	}
@@ -164,10 +188,14 @@ func metadata(req Request, name, dataset, selection string) map[string]any {
 }
 
 func configMap(req Request, dataset, selection string) map[string]any {
+	meta := metadata(req, req.Name+"-config", dataset, selection)
+	if req.DatabaseStorageClass != "" {
+		objectMap(meta["annotations"])[storageClassKey] = req.DatabaseStorageClass
+	}
 	return map[string]any{
 		"apiVersion": "v1", "kind": "ConfigMap",
-		"metadata": metadata(req, req.Name+"-config", dataset, selection),
-		"data":     map[string]any{"SIMULATOR_API_PORT": strconv.Itoa(apiPort), "RUST_LOG": "info", "STRATUMSIM_REDFISH_SERIAL_FORMAT": req.RedfishSerialFormat},
+		"metadata": meta,
+		"data":     map[string]any{"SIMULATOR_API_PORT": strconv.Itoa(apiPort), "RUST_LOG": "info", simruntime.Env(req.RuntimeBinary, "REDFISH_SERIAL_FORMAT"): req.RedfishSerialFormat},
 	}
 }
 
@@ -182,6 +210,20 @@ func stateMap(req Request, dataset, selection string, serviceNames []string, res
 }
 
 func deployment(req Request, dataset, selection string) map[string]any {
+	env := []any{map[string]any{"name": simruntime.Env(req.RuntimeBinary, "REDFISH_SERIAL_FORMAT"), "value": req.RedfishSerialFormat}}
+	volumes := []any{map[string]any{"name": "traces", "emptyDir": map[string]any{}}}
+	mounts := []any{map[string]any{"name": "traces", "mountPath": "/app/traces"}}
+	if req.BootReceiptAuthSecret != "" {
+		volumes = append(volumes, map[string]any{"name": "boot-receipt-auth", "secret": map[string]any{"secretName": req.BootReceiptAuthSecret, "defaultMode": 0440, "items": []any{map[string]any{"key": "token", "path": "token"}}}})
+		mounts = append(mounts, map[string]any{"name": "boot-receipt-auth", "mountPath": "/run/stratumsim-boot-receipts", "readOnly": true})
+		env = append(env,
+			map[string]any{"name": simruntime.Env(req.RuntimeBinary, "BOOT_RECEIPT_TOKEN_FILE"), "value": "/run/stratumsim-boot-receipts/token"},
+			map[string]any{"name": simruntime.Env(req.RuntimeBinary, "BOOT_RECEIPT_SOURCE_ID"), "valueFrom": map[string]any{"fieldRef": map[string]any{"apiVersion": "v1", "fieldPath": "metadata.uid"}}},
+		)
+	}
+	if req.InitialUEFIPasswordSecret != "" {
+		env = append(env, map[string]any{"name": simruntime.Env(req.RuntimeBinary, "INITIAL_UEFI_PASSWORD"), "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": req.InitialUEFIPasswordSecret, "key": "password"}}})
+	}
 	pullSecrets := make([]any, 0, len(req.ImagePullSecrets))
 	for _, name := range req.ImagePullSecrets {
 		pullSecrets = append(pullSecrets, map[string]any{"name": name})
@@ -191,7 +233,7 @@ func deployment(req Request, dataset, selection string) map[string]any {
 	}
 	startup := probe()
 	startup["failureThreshold"] = 60
-	return map[string]any{
+	object := map[string]any{
 		"apiVersion": "apps/v1", "kind": "Deployment",
 		"metadata": metadata(req, req.Name, dataset, selection),
 		"spec": map[string]any{
@@ -205,13 +247,14 @@ func deployment(req Request, dataset, selection string) map[string]any {
 					// The published runtime is non-root and seeds synthetic traces
 					// at startup. Keep its writable data separate from the image.
 					"securityContext": map[string]any{"fsGroup": 65532},
-					"volumes":         []any{map[string]any{"name": "traces", "emptyDir": map[string]any{}}},
+					"volumes":         volumes,
 					"containers": []any{map[string]any{
 						"name": "stratumsim", "image": req.Image, "imagePullPolicy": "IfNotPresent",
+						"command":      []string{simruntime.Binary(req.RuntimeBinary)},
 						"args":         []string{"--db-mode", "memory"},
-						"env":          []any{map[string]any{"name": "STRATUMSIM_REDFISH_SERIAL_FORMAT", "value": req.RedfishSerialFormat}},
+						"env":          env,
 						"envFrom":      []any{map[string]any{"configMapRef": map[string]any{"name": req.Name + "-config"}}},
-						"volumeMounts": []any{map[string]any{"name": "traces", "mountPath": "/app/traces"}},
+						"volumeMounts": mounts,
 						"ports":        []any{map[string]any{"name": "api", "containerPort": apiPort}},
 						"resources": map[string]any{
 							"requests": map[string]any{"cpu": req.CPURequest, "memory": req.MemoryRequest},
@@ -223,6 +266,10 @@ func deployment(req Request, dataset, selection string) map[string]any {
 			},
 		},
 	}
+	if req.DatabaseStorageClass != "" {
+		configurePersistentPod(object, req, dataset)
+	}
+	return object
 }
 
 func service(req Request, name, dataset, selection string, ports []Port) map[string]any {

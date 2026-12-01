@@ -135,7 +135,15 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 		if err != nil {
 			log.Fatal(err)
 		}
-		go svr.Listen()
+		host, err := newWebHost(c, svr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			if err := host.Listen(); err != nil {
+				log.Error(fmt.Sprintf("HTTP host stopped: %s", err))
+			}
+		}()
 	}
 	if err := startBlueprintServices(c); err != nil {
 		log.Fatal(err)

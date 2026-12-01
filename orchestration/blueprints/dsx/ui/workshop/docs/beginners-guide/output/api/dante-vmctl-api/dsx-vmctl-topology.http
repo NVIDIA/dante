@@ -1,0 +1,267 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Run requests individually. This file does not create virtual wiring.
+# Replace values with the existing deployment. Obtain an OIDC token separately.
+@dsxOrigin = https://dsx-rest.example.invalid
+@org = test-org
+@dsxRoot = {{dsxOrigin}}/v2/org/{{org}}/nico
+@accessToken = REPLACE_WITH_ACCESS_TOKEN
+@siteId = 11111111-1111-4111-8111-111111111111
+@expectedMachineId = REPLACE_WITH_RETURNED_EXPECTED_MACHINE_UUID
+@machineId = REPLACE_WITH_RETURNED_MACHINE_ID
+@hostPassword = REPLACE_WITH_CURRENT_HOST_BMC_PASSWORD
+@dpuPassword = REPLACE_WITH_CURRENT_DPU_BMC_PASSWORD
+@hostUefiPassword = REPLACE_WITH_HOST_UEFI_PASSWORD
+@dpuUefiPassword = REPLACE_WITH_DPU_UEFI_PASSWORD
+
+### 0a - Confirm service-account context
+GET {{dsxRoot}}/service-account/current
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 0b - Confirm provider context
+GET {{dsxRoot}}/infrastructure-provider/current
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 1a - Select the existing Site by exact name; paginate if necessary
+GET {{dsxRoot}}/site?pageSize=100
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 1b - Wait for the selected Site to be Registered
+GET {{dsxRoot}}/site/{{siteId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 2 - CONDITIONAL current host BMC credential 1; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:01:00:04",
+  "password": "{{hostPassword}}"
+}
+
+### 2 - CONDITIONAL current DPU BMC credential 1; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:01:00:01",
+  "password": "{{dpuPassword}}"
+}
+
+### 2 - CONDITIONAL current host BMC credential 2; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:02:00:04",
+  "password": "{{hostPassword}}"
+}
+
+### 2 - CONDITIONAL current DPU BMC credential 2; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:02:00:01",
+  "password": "{{dpuPassword}}"
+}
+
+### 2 - CONDITIONAL current host BMC credential 3; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:03:00:04",
+  "password": "{{hostPassword}}"
+}
+
+### 2 - CONDITIONAL current DPU BMC credential 3; preserve existing credentials
+PUT {{dsxRoot}}/credential/bmc
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "BMCRoot",
+  "username": "root",
+  "macAddress": "02:00:00:03:00:01",
+  "password": "{{dpuPassword}}"
+}
+
+### 3 - CONDITIONAL missing Host UEFI default; do not replay after 409
+POST {{dsxRoot}}/credential/uefi
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "Host",
+  "password": "{{hostUefiPassword}}"
+}
+
+### 3 - CONDITIONAL missing DPU UEFI default; do not replay after 409
+POST {{dsxRoot}}/credential/uefi
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "kind": "DPU",
+  "password": "{{dpuUefiPassword}}"
+}
+
+### 4 - Reconcile existing Expected identities before any create
+GET {{dsxRoot}}/expected-machine?siteId={{siteId}}&pageSize=100
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 5 - Create host 1 only when its exact identity is absent
+POST {{dsxRoot}}/expected-machine
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "name": "nico-local-dpf-host-1",
+  "bmcMacAddress": "02:00:00:01:00:04",
+  "defaultBmcUsername": "root",
+  "defaultBmcPassword": "{{hostPassword}}",
+  "chassisSerialNumber": "020000010004",
+  "fallbackDPUSerialNumbers": [
+    "MT020000010003"
+  ],
+  "isDpfEnabled": true,
+  "hostLifecycleProfile": {
+    "disableLockdown": true
+  },
+  "description": "DSX vmctl three-host DPF lab"
+}
+
+### 5 - Create host 2 only when its exact identity is absent
+POST {{dsxRoot}}/expected-machine
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "name": "nico-local-dpf-host-2",
+  "bmcMacAddress": "02:00:00:02:00:04",
+  "defaultBmcUsername": "root",
+  "defaultBmcPassword": "{{hostPassword}}",
+  "chassisSerialNumber": "020000020004",
+  "fallbackDPUSerialNumbers": [
+    "MT020000020003"
+  ],
+  "isDpfEnabled": true,
+  "hostLifecycleProfile": {
+    "disableLockdown": true
+  },
+  "description": "DSX vmctl three-host DPF lab"
+}
+
+### 5 - Create host 3 only when its exact identity is absent
+POST {{dsxRoot}}/expected-machine
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "name": "nico-local-dpf-host-3",
+  "bmcMacAddress": "02:00:00:03:00:04",
+  "defaultBmcUsername": "root",
+  "defaultBmcPassword": "{{hostPassword}}",
+  "chassisSerialNumber": "020000030004",
+  "fallbackDPUSerialNumbers": [
+    "MT020000030003"
+  ],
+  "isDpfEnabled": true,
+  "hostLifecycleProfile": {
+    "disableLockdown": true
+  },
+  "description": "DSX vmctl three-host DPF lab"
+}
+
+# 6 - Let DANTE persist and enable Site Explorer creation, then observe DPF.
+# Do not use direct discovery or fabricate DPU agent reports.
+
+### 7a - Poll association using a returned Expected Machine ID
+GET {{dsxRoot}}/expected-machine/{{expectedMachineId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 7b - Poll the actual host lifecycle to Ready
+GET {{dsxRoot}}/machine/{{machineId}}?includeMetadata=true
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### 8 - Inspect DPU interfaces, network configuration, state and health
+GET {{dsxRoot}}/machine/{{machineId}}/dpu
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### OPTIONAL read explored endpoints before a targeted recovery
+GET {{dsxRoot}}/site-explorer/endpoint?siteId={{siteId}}&pageSize=100
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### OPTIONAL recovery - replace endpointIds with actual BMC addresses
+POST {{dsxRoot}}/site-explorer/endpoint/action
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "siteId": "{{siteId}}",
+  "action": "ReExplore",
+  "target": "EndpointIds",
+  "endpointIds": [
+    "192.168.50.10"
+  ]
+}
+
+### OPTIONAL disruptive reset of a Ready, unallocated training host
+PATCH {{dsxRoot}}/machine/{{machineId}}/power
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+Content-Type: application/json
+
+{
+  "action": "ForceRestart",
+  "acknowledgeAttachedInstance": false
+}

@@ -79,3 +79,13 @@ func (c Client) RemoteScriptCapture(script string, env map[string]string) (strin
 func (c Client) WithRemoteKubeconfig(script string) string { return c.withRemoteKubeconfig(script) }
 
 func RemoteMarker(output, key string) string { return remoteMarker(output, key) }
+
+// ReflectForgeService loads the selected endpoint's schema without issuing an
+// administrative operation. Scout callers retain their own machine credentials.
+func ReflectForgeService(ctx context.Context, connection grpc.ClientConnInterface) (protoreflect.ServiceDescriptor, error) {
+	files, err := loadReflectionFiles(ctx, connection, "forge.Forge")
+	if err != nil {
+		return nil, err
+	}
+	return reflectedService(files, "forge.Forge")
+}

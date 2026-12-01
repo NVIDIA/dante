@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/NVIDIA/dante.git",
+  "ref": "REPLACE_WITH_WORKSHOP_SOURCE_REF",
+  "target": "REPLACE_WITH_ARM64_TARGET",
+  "user": "REPLACE_WITH_TARGET_USER",
+  "workspace": "REPLACE_WITH_NEW_WORKSPACE_PATH",
+  "name": "gtc-dsx-lab",
+  "key": "REPLACE_WITH_LOCAL_SSH_PRIVATE_KEY_PATH",
+  "nicoSource": "https://github.com/dsx-ai-factory/infra-controller.git",
+  "nicoCommit": "d7f1b5b675cbad7c7630389ea555d3e214b1ee1e",
+  "stratumCommit": "REPLACE_WITH_STRATUM_COMMIT",
+  "rmsCommit": "REPLACE_WITH_RMS_COMMIT",
+  "dataset": "orchestration/blueprints/dsx/examples/nico-simulator-factory/workshop-equipment.yaml",
+  "port": "8888"
+}

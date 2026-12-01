@@ -67,6 +67,7 @@ type RegistryValidationResult struct {
 type BuildImagesRequest struct {
 	// SinglePlatform publishes runnable containers only for Architecture. Guest payloads retain their target architecture.
 	SinglePlatform       bool
+	ReuseRetainedImages  bool
 	SourceRevision       string
 	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
@@ -169,29 +170,31 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
-	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
-	RMSAPIURL     string
-	RMSEnforceTLS bool
+	LocalRegistryEndpoint string
+	ChartRegistry         charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
+	RMSAPIURL             string
+	RMSEnforceTLS         bool
 	// AdditionalPatches are trusted in-process extensions applied to the lab
 	// copy, never to the authoritative source checkout.
-	AdditionalPatches    []string
-	DPFEnabled           bool
-	DPFServiceRegistry   string
-	DPFHelmRepository    string
-	DPFImageTag          string
-	DPFChartVersion      string
-	DPFBFBURL            string
-	SourcePath           string
-	OutputPath           string
-	ReplaceExisting      bool
-	SiteName             string
-	MetalLBInternalRange string
-	MetalLBExternalRange string
-	LabAdminCIDR         string
-	LabOOBCIDR           string
-	SchedulableNodes     int
-	PostgresReplicas     int
-	VaultReplicas        int
+	AdditionalPatches       []string
+	DPFEnabled              bool
+	DPFServiceRegistry      string
+	DPFHelmRepository       string
+	DPFBootstrapCAConfigMap string
+	DPFImageTag             string
+	DPFChartVersion         string
+	DPFBFBURL               string
+	SourcePath              string
+	OutputPath              string
+	ReplaceExisting         bool
+	SiteName                string
+	MetalLBInternalRange    string
+	MetalLBExternalRange    string
+	LabAdminCIDR            string
+	LabOOBCIDR              string
+	SchedulableNodes        int
+	PostgresReplicas        int
+	VaultReplicas           int
 }
 
 type LabConfigResult struct {

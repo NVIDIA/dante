@@ -27,20 +27,26 @@ type Kubernetes interface {
 }
 
 type Request struct {
-	Workspace           string
-	Namespace           string
-	Name                string
-	Image               string
-	DatasetFile         string
-	Racks               []string
-	ImagePullSecrets    []string
-	CPURequest          string
-	CPULimit            string
-	MemoryRequest       string
-	MemoryLimit         string
-	TimeoutSeconds      int
-	RedfishSerialFormat string
-	EndpointMode        string
+	DatabaseStorageClass      string
+	RestoreImage              string
+	RedfishCompatibilityProxy bool
+	RuntimeBinary             string
+	Workspace                 string
+	Namespace                 string
+	Name                      string
+	Image                     string
+	DatasetFile               string
+	Racks                     []string
+	ImagePullSecrets          []string
+	CPURequest                string
+	CPULimit                  string
+	MemoryRequest             string
+	MemoryLimit               string
+	TimeoutSeconds            int
+	InitialUEFIPasswordSecret string
+	BootReceiptAuthSecret     string
+	RedfishSerialFormat       string
+	EndpointMode              string
 }
 
 type DestroyRequest struct {

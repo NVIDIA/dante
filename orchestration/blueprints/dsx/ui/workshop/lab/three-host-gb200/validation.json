@@ -1,0 +1,66 @@
+{
+  "status": "pass",
+  "equipment_count": 11,
+  "type_counts": {
+    "power-distribution-unit": 1,
+    "gb200-nvl72-rack": 1,
+    "gb200-power-shelf-33kw": 1,
+    "gb200-rack-busbar-1400a": 1,
+    "gb200-compute-tray": 3,
+    "bluefield-dpu": 3,
+    "gb200-nvl-switch-tray": 1
+  },
+  "redfish_endpoints": 8,
+  "nvos_runtimes": 1,
+  "tcp_listener_count": 11,
+  "unique_interface_macs": 15,
+  "equipment_sha256": "1de3c64c70dae6a1867c9c268f124a5222124abd3e426cbbf2f577dd11bab453",
+  "schema_sha256": "1689d18bf3e8ef378e4607d9a0c288ee5f5702e8145f147bba0e6353e502b6f2",
+  "checks": [
+    "StratumSIM JSON Schema",
+    "training cardinality",
+    "reference/cycle checks",
+    "power and physical containment",
+    "three explicit host/DPU attachments",
+    "boot-interface references",
+    "unique MAC/IP/port identities",
+    "NICo profile counts and RMS role/vendor selection"
+  ],
+  "not_established": [
+    "native Rust semantic validation",
+    "runtime listener startup",
+    "image availability",
+    "Site Explorer discovery",
+    "Scout/DPU enrollment and Ready",
+    "RMS operation completion",
+    "guest/application readiness"
+  ],
+  "created_date": "2026-10-20",
+  "source_revisions": {
+    "stratum": "ad4203328b946fdeaffda3c047dcc52a4f4d2d0d",
+    "dante": "afb02ad4a7dd260495ca7974c3fa3ee9a4a8be9b",
+    "nico_reference": "956544eb66ab86b60df9452d9ec649a711f82304",
+    "rms_reference": "ec04289a8d9271ae1d0ab276aeb543b273a00bf3"
+  },
+  "dante_equipment_loader": {
+    "status": "pass",
+    "reader": "api.ReadDataset and api.SelectRacks from the current DANTE source",
+    "selected_equipment_count": 10,
+    "redfish_endpoints": 8,
+    "nvos_runtimes": 1,
+    "canonical_dataset_sha256": "58c5c77d395a02a29102f7948a008db700a3be9ef7deb9b6c30c96f4b7e86e83",
+    "checks": [
+      "workspace-contained file",
+      "all three DPUs included in rack selection",
+      "NVOS named ports preserved",
+      "management networks, PCIe and boot/serial bindings preserved",
+      "unknown rack rejected"
+    ],
+    "network_calls": 0
+  },
+  "dante_source_file_sha256": {
+    "src/dante/pkg/dsx/stratumsim/api/dataset.go": "2bd346c28d551c63e0af4ecf7c9c2cb5904f41833e4eaa953ef7da11d971d1c9",
+    "src/dante/pkg/dsx/stratumsim/api/types.go": "dc9408142587949992715846ba5bfaed2f045e0bbe13a39a9fcdeaebae9da01d",
+    "src/dante/pkg/dsx/stratumsim/resources.go": "b94acff6cc79cf4c8283a36b572254586f627f7937a3ad3cdbd69599347d6fe2"
+  }
+}

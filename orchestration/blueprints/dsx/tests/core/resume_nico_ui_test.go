@@ -5,6 +5,7 @@ package core
 
 import (
 	"fmt"
+	mirage "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_mirage/types"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	factorytypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_factory/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	ssh_types "github.com/nvidia/dante/src/dante/pkg/ssh/types"
@@ -319,4 +321,20 @@ func TestResumeNICoUIDryRunRecordsIntentWithoutTouchingLiveOwnership(t *testing.
 	assert.Equal(t, *calls, 0)
 	assert.Equal(t, cleanupCalls, 0)
 	assert.Assert(t, nico.HasRetainedEndpointTunnelCleanup(resumedNICoUITunnels))
+}
+
+func TestResumeWorkshopFleetRestoresEnabledEndpoints(t *testing.T) {
+	conf, _, _ := resumeUIFixture(t)
+	fleet := &factorytypes.Result{SiteID: "workshop-site", Registered: 6}
+	results := tasks.WorkflowResults{DeployMirage: &mirage.Result{Fleet: fleet}}
+	endpoints, err := resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 5)
+	for _, e := range endpoints {
+		assert.Equal(t, e.RemoteHost, "127.0.0.1")
+	}
+	fleet.Planned = true
+	endpoints, err = resumedNICoEndpointPlan(conf, results)
+	assert.NilError(t, err)
+	assert.Equal(t, len(endpoints), 0)
 }

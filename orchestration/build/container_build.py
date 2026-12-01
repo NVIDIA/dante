@@ -50,6 +50,8 @@ def build_container(stage, declaration, platform):
     command = ['docker', 'buildx', 'build', '--file', str(recipe), '--platform', platform,
                '--provenance=mode=max', '--metadata-file', str(metadata),
                '--output', 'type=oci,dest=' + str(archive)]
+    if declaration.get('target'):
+        command.extend(['--target', declaration['target']])
     if os.environ.get('ACTIONS_RUNTIME_TOKEN'):
         scope = json.loads((stage / 'build-manifest.json').read_text())['blueprint'] + '-' + platform.split('/')[1]
         command.extend(['--cache-from', 'type=gha,scope=' + scope])

@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop",
+  "commit": "c1d6f9894bba60618d69d37fd3435e8e1d84ca55",
+  "originalMaterialLicense": "Apache-2.0",
+  "apiMetadata": "See LICENSE.api-metadata and NOTICE",
+  "modifications": "DANTE embedding, deployment configuration, portable authoring tools and desktop launch paths.",
+  "snapshotWarning": "Captured API observations are historical snapshots, not live deployment evidence."
+}
