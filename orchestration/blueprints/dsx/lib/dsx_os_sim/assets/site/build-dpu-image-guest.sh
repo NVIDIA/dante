@@ -8,7 +8,7 @@
 set -eu
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 # Ubuntu 24.04 (kernel 6.8, iproute2 6.1): the fabric router's EVPN needs VXLAN vnifilter and VRFs.
-# Mirrors (UBUNTU_PORTS_URL, DEBIAN_URL) from build-vmctl-images.sh.
+# Mirrors (UBUNTU_PORTS_URL, DEBIAN_SNAPSHOT_URL) and DEBIAN_TRIXIE_SNAPSHOT from build-vmctl-images.sh.
 . /tmp/dsx-site-mirrors.env
 cat >/etc/apt/sources.list.d/ubuntu.sources <<APT
 Types: deb
@@ -48,15 +48,15 @@ kernel=$(sed -n 's/^linux-image-\([^=]*\)=.*/\1/p' /tmp/ubuntu-packages.lock)
 [ "$VERSION_CODENAME" = noble ] || { echo "DPU image is $VERSION_CODENAME, not noble" >&2; exit 1; }
 printf '%s\n' vrf >/etc/modules-load.d/dsx-vrf.conf
 
-# DANTE's router image (router/Dockerfile) from the Debian mirror, verified by the Debian archive keyring;
-# the fabric router guest runs it.
+# DANTE's router image (router/Dockerfile) from the dated Debian snapshot (<url>/<timestamp>/), verified by the
+# Debian archive keyring; the fabric router guest runs it.
 set --
 while IFS= read -r package; do set -- "$@" "$package"; done </tmp/router-packages.lock
 work=$(mktemp -d)
 mmdebstrap --variant=apt --include="$(IFS=,; printf '%s' "$*")" \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
   --aptopt='Acquire::Retries "5"' --aptopt='Acquire::https::Timeout "120"' \
-  trixie "$work/rootfs.tar" "$DEBIAN_URL"
+  trixie "$work/rootfs.tar" "$DEBIAN_SNAPSHOT_URL/$DEBIAN_TRIXIE_SNAPSHOT/"
 podman import --change 'CMD ["/bin/sh"]' "$work/rootfs.tar" localhost/nico/nico-local-router:nico-local
 rm -rf -- "$work"
 podman run --rm --network none localhost/nico/nico-local-router:nico-local dpkg-query -W frr iproute2 nftables

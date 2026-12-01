@@ -26,10 +26,13 @@ readonly rshim_deb_url=${DSX_SITE_RSHIM_DEB_URL:-https://linux.mellanox.com/publ
 # ubuntu-bmc.packages pins that snapshot's versions; move both together.
 readonly ubuntu_noble_snapshot=20261022T000000Z
 readonly ubuntu_snapshot_url=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
-# Package mirrors for the guests: Ubuntu (amd64 guests), Ubuntu ports (arm64 guests) and Debian (the router image).
+# The router image is Debian trixie from this dated Debian snapshot, not the live archive: a point release can no
+# longer replace a version that debian-router.packages pins. Move both together.
+readonly debian_trixie_snapshot=20261120T000000Z
+readonly debian_snapshot_url=${DSX_SITE_DEBIAN_SNAPSHOT_URL:-https://snapshot.debian.org/archive/debian}
+# Package mirrors for the guests: Ubuntu (amd64 guests) and Ubuntu ports (arm64 guests).
 readonly ubuntu_archive_url=${DSX_SITE_UBUNTU_ARCHIVE_URL:-http://archive.ubuntu.com/ubuntu}
 readonly ubuntu_ports_url=${DSX_SITE_UBUNTU_PORTS_URL:-http://ports.ubuntu.com/ubuntu-ports}
-readonly debian_url=${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 readonly build_root="$state_dir/image-build"
 readonly base_root="$state_dir/base-images"
@@ -117,7 +120,7 @@ fi
 if builds dpu; then
   [[ $host_arch == arm64 ]] || fail "the DPU image is built for arm64 only"
 fi
-for mirror in "$ubuntu_archive_url" "$ubuntu_ports_url" "$debian_url" "$ubuntu_snapshot_url" "$rshim_deb_url"; do
+for mirror in "$ubuntu_archive_url" "$ubuntu_ports_url" "$debian_snapshot_url" "$ubuntu_snapshot_url" "$rshim_deb_url"; do
   [[ $mirror =~ ^https?://[A-Za-z0-9._:@%+~/-]+$ ]] || fail "invalid package mirror URL: $mirror"
 done
 mkdir -p "$build_root" "$base_root"
@@ -204,9 +207,11 @@ guest_ubuntu_mirror() {
   if [[ $1 == x86_64 ]]; then printf '%s' "$ubuntu_archive_url"; else printf '%s' "$ubuntu_ports_url"; fi
 }
 
-# The mirrors for a guest build script that runs as a systemd unit (no inherited environment); sourced by sh.
+# The mirrors and the Debian snapshot for a guest build script that runs as a systemd unit (no inherited
+# environment); sourced by sh.
 guest_mirrors() {
-  printf "UBUNTU_PORTS_URL='%s'\nDEBIAN_URL='%s'\n" "$ubuntu_ports_url" "$debian_url" >"$1"
+  printf "UBUNTU_PORTS_URL='%s'\nDEBIAN_SNAPSHOT_URL='%s'\nDEBIAN_TRIXIE_SNAPSHOT='%s'\n" \
+    "$ubuntu_ports_url" "$debian_snapshot_url" "$debian_trixie_snapshot" >"$1"
 }
 
 validate_package_lock() {
