@@ -18,4 +18,3 @@ orchestration/blueprints/dsx/assets/vm/devices/mlx5/cmd/mlx5-device-uefi/patches
 orchestration/blueprints/dsx/lib/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
 orchestration/blueprints/dsx/assets/vm/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
 orchestration/blueprints/dsx/lib/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol
-orchestration/blueprints/dsx/lib/dsx_os_sim/assets/site/vm-bmc-shim-bmc-mock-forms.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

@@ -38,7 +38,8 @@ type machineStates interface {
 type vmCLI string
 
 func (v vmCLI) states(ctx context.Context) (map[string]string, error) {
-	out, err := exec.CommandContext(ctx, string(v), "ps", "--format", "json").Output()
+	// --all: vm ps lists only running and frozen machines by default, and the follower must see a stopped host or DPU.
+	out, err := exec.CommandContext(ctx, string(v), "ps", "--all", "--format", "json").Output()
 	if err != nil {
 		return nil, fmt.Errorf("vm ps: %w", err)
 	}
