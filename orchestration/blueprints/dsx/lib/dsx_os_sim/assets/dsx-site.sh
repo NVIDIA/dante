@@ -13,9 +13,11 @@ readonly TYPE_NAME=dsx-site
 readonly OUTER_ARCH=arm64
 # The outer host's packages come from one Ubuntu snapshot per release, not the live archive: a security push can no
 # longer move an unpinned dependency out from under the exact pins in the release's package locks
-# (ubuntu-outer*.packages on 22.04, ubuntu-outer*-noble.packages on 24.04).
+# (ubuntu-outer*.packages on 22.04, ubuntu-outer*-noble.packages on 24.04). apt installs a lock only when the host has
+# no package newer than the snapshot that a pinned package depends on exactly, so a snapshot must be newer than the
+# host's packages. To take newer packages, move a snapshot and update its locks to that snapshot's versions.
 readonly UBUNTU_JAMMY_SNAPSHOT=20261022T000000Z
-readonly UBUNTU_NOBLE_SNAPSHOT=20261101T000000Z
+readonly UBUNTU_NOBLE_SNAPSHOT=20261201T000000Z
 readonly UBUNTU_SNAPSHOT_URL=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
 # Package and source mirrors; every one is a DSX_SITE_* setting with a public default.

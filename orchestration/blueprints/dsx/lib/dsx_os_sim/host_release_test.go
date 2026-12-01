@@ -25,7 +25,7 @@ func TestOuterReleaseSelectsSnapshotAndLocks(t *testing.T) {
 		codename, snapshot, lock, baremetalLock string
 	}{
 		{"jammy", "20261022T000000Z", "ubuntu-outer.packages", "ubuntu-outer-baremetal.packages"},
-		{"noble", "20261101T000000Z", "ubuntu-outer-noble.packages", "ubuntu-outer-baremetal-noble.packages"},
+		{"noble", "20261201T000000Z", "ubuntu-outer-noble.packages", "ubuntu-outer-baremetal-noble.packages"},
 	} {
 		snippet := `select_outer_release "$1"; printf '%s\n' "$OUTER_SNAPSHOT" "$OUTER_PACKAGE_LOCK" "$OUTER_BAREMETAL_LOCK"; ` +
 			`outer_apt_sources "$1"`
