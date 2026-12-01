@@ -19,7 +19,7 @@ Without the host container, the host must run Ubuntu 22.04 (jammy) or 24.04
 | Release | Snapshot | Package locks |
 | --- | --- | --- |
 | jammy | `20261022T000000Z` | `ubuntu-outer.packages`, `ubuntu-outer-baremetal.packages` |
-| noble | `20261101T000000Z` | `ubuntu-outer-noble.packages`, `ubuntu-outer-baremetal-noble.packages` |
+| noble | `20261201T000000Z` | `ubuntu-outer-noble.packages`, `ubuntu-outer-baremetal-noble.packages` |
 
 The two releases have locks for the same packages. On noble, `libcurl4` is
 `libcurl4t64`, and the lock adds `apparmor` for the AppArmor 4.0 policy ABI.
