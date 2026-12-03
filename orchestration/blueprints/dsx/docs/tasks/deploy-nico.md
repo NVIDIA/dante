@@ -973,6 +973,7 @@ use in its place.
 | `working_directory` | string | — | Absolute remote directory that owns the vm executable, embedded stack assets, build outputs, and runtime state |
 | `local_vm_binary_path` | string | — | Optional controller-local vm executable overriding the DANTE-container-bundled binary; configure only one override source |
 | `remote_vm_binary_path` | string | — | Optional existing remote vm executable overriding the DANTE-container-bundled binary; configure only one override source |
+| `vm_source_revision` | string | — | Full 40-character commit SHA from `https://github.com/dsx-ai-factory/vmctl.git`. In install mode DANTE fetches and verifies this commit, builds `./cmd/vm` on the target, and installs the result at `working_directory/bin/vm` for the client and user daemon. Select only one binary or source override. The host needs Git, Go and access to the public source and Go dependencies. |
 | `remote_vm_source_path` | string | — | Optional remote vm source checkout overriding the DANTE-container-bundled binary; configure only one override source |
 | `vm_binary_sha256` | string | — | Optional expected SHA-256 digest verified after staging or building the workspace-local vm executable |
 | `runtime_user_id` | integer | `0` | Non-root UID granted KVM and vhost-vsock access; zero selects the SSH user UID |

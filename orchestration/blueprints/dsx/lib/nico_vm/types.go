@@ -14,6 +14,7 @@ type InstallRequest struct {
 	LocalVMBinaryPath  string
 	RemoteVMBinaryPath string
 	RemoteVMSourcePath string
+	VMSourceRevision   string
 	VMBinarySHA256     string
 	RuntimeUserID      int
 	SudoPassword       string
