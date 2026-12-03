@@ -358,3 +358,20 @@ func TestDefaultImageTagsIgnoreNVKEAssets(t *testing.T) {
 		t.Error("build-vmctl-images.sh, an input of every default image tag, mentions NVKE")
 	}
 }
+
+// A missing NVKE input stops the topology-images stage: the image resolution runs in the stage's own shell, not in a
+// command substitution that would hide a failure inside it.
+func TestNVKEImageResolutionFailsOnAMissingInput(t *testing.T) {
+	h, library := revisionHarness(t)
+	for _, name := range []string{nvkeLock, "site/nvke/nvke-lock.py", "site/nvke/build-nvke-os-image.sh",
+		"site/nvke/build-nvke-vmctl-image.sh", "site/vm-nico-node-bootstrap.service", "site/create-vmctl-image-artifact.py"} {
+		writeAsset(t, filepath.Join(h.root, "assets"), name)
+	}
+	// nvke-node-first-boot.sh is missing.
+	out, err := runFunctions(t, h, library, `catalog_get() { echo catalog ran; }; resolve_nvke_vmctl_image; echo resolved`,
+		"DSX_SITE_CSC_HOST_OS=nvke")
+	if err == nil || strings.Contains(out, "resolved") || strings.Contains(out, "catalog ran") ||
+		!strings.Contains(out, "missing input for the NVKE image: nvke/nvke-node-first-boot.sh") {
+		t.Errorf("a missing NVKE input did not stop the resolution: %v\n%s", err, out)
+	}
+}
