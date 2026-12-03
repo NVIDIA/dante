@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const (
+	rotatedPassword = "test-only-rotated"
+	resetPath       = "/redfish/v1/Managers/Bluefield_BMC/Actions/Manager.ResetToDefaults"
+	rootAccountPath = "/redfish/v1/AccountService/Accounts/root"
+	// NICo's request to a BlueField BMC (libredfish's nvidia_dpu).
+	resetBody = `{"ResetToDefaultsType":"ResetAll"}`
+)
+
+type baseRequest struct{ method, path, password string }
+
+// baseBMC is the BMC behind the proxy, as bmc-mock is at DANTE's pin: one root account, a factory password that only
+// the account service accepts, and a ResetToDefaults that restores the factory account.
+type baseBMC struct {
+	mu       sync.Mutex
+	password string
+	// keepsAccounts is an older bmc-mock: ResetToDefaults leaves the account's password as it is.
+	keepsAccounts bool
+	// restart is how many requests after a reset get 503, as from a BMC that is restarting.
+	restart, offline int
+	resets           int
+	requests         []baseRequest
+	// answered runs after a request passed authentication and before its reply is written.
+	answered func(path string)
+}
+
+func (f *baseBMC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSuffix(r.URL.Path, "/")
+	if path == "/redfish/v1" {
+		_, _ = w.Write([]byte(`{}`))
+		return
+	}
+	user, password, ok := r.BasicAuth()
+	status := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.requests = append(f.requests, baseRequest{r.Method, path, password})
+		if f.offline > 0 {
+			f.offline--
+			return http.StatusServiceUnavailable
+		}
+		if !ok || user != "root" || password != f.password {
+			return http.StatusUnauthorized
+		}
+		if password == factoryPassword && !strings.HasPrefix(path, "/redfish/v1/AccountService") {
+			return http.StatusForbidden
+		}
+		switch {
+		case r.Method == http.MethodPost && resetDefaults.MatchString(path):
+			if !f.keepsAccounts {
+				f.password = factoryPassword
+			}
+			f.offline = f.restart
+			f.resets++
+		case r.Method == http.MethodPatch && accountPath.MatchString(path):
+			var change struct{ Password string }
+			if json.NewDecoder(r.Body).Decode(&change) != nil || change.Password == "" {
+				return http.StatusBadRequest
+			}
+			f.password = change.Password
+		}
+		return http.StatusOK
+	}()
+	if status == http.StatusOK && f.answered != nil {
+		f.answered(path)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(`{}`))
+}
+
+func (f *baseBMC) current() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.password
+}
+
+// sentAfterReset lists the requests that reached the BMC after its first ResetToDefaults.
+func (f *baseBMC) sentAfterReset() []baseRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for index, request := range f.requests {
+		if request.method == http.MethodPost && resetDefaults.MatchString(request.path) {
+			return f.requests[index+1:]
+		}
+	}
+	return nil
+}
+
+// resetProxy is a proxy for base, with the log captured: no test may find a password in it.
+func resetProxy(t *testing.T, base *baseBMC) (*bmc, *bytes.Buffer) {
+	t.Helper()
+	server := httptest.NewTLSServer(base)
+	t.Cleanup(server.Close)
+	state, err := loadState(t.TempDir(), "10.45.1.31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delay := factoryAccountDelay
+	factoryAccountDelay = time.Millisecond
+	logged := &bytes.Buffer{}
+	log.SetOutput(logged)
+	t.Cleanup(func() {
+		factoryAccountDelay = delay
+		log.SetOutput(os.Stderr)
+		for _, secret := range []string{rotatedPassword, factoryPassword} {
+			if strings.Contains(logged.String(), secret) {
+				t.Errorf("the log has a password: %s", logged.String())
+			}
+		}
+	})
+	return &bmc{config: bmcConfig{Name: "dh-dpu-bmc", Address: strings.TrimPrefix(server.URL, "https://")},
+		state: state, upstream: server.Client()}, logged
+}
+
+func send(b *bmc, method, path, body, password string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.SetBasicAuth("root", password)
+	recorder := httptest.NewRecorder()
+	b.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// rotate changes the factory password through the proxy, as NICo's ingest does.
+func rotate(t *testing.T, b *bmc, password string) {
+	t.Helper()
+	if reply := send(b, http.MethodPatch, rootAccountPath, `{"Password":"`+password+`"}`, factoryPassword); reply.Code != http.StatusOK {
+		t.Fatalf("rotate: %d %s", reply.Code, reply.Body)
+	}
+	if _, current := b.state.credentials(); current != password {
+		t.Fatal("the proxy did not follow the rotation")
+	}
+}
+
+func expectFactory(t *testing.T, b *bmc, base *baseBMC) {
+	t.Helper()
+	if user, password := b.state.credentials(); user != "root" || password != factoryPassword {
+		t.Error("the proxy is not on the factory credentials")
+	}
+	if base.current() != factoryPassword {
+		t.Error("the BMC is not on the factory credentials")
+	}
+	if b.state.data.TLSAuth || len(b.state.data.Truststore) != 0 {
+		t.Error("the truststore or TLS authentication survived the reset")
+	}
+}
+
+// NICo's reset, sent with the rotated credentials it holds, succeeds; afterwards the proxy and the BMC accept the
+// factory credentials (to change the password, as a factory BlueField does) and nothing reaches the BMC with the
+// rotated ones.
+func TestResetToDefaultsFromRotatedCredentials(t *testing.T) {
+	base := &baseBMC{password: factoryPassword}
+	b, logged := resetProxy(t, base)
+	rotate(t, b, rotatedPassword)
+	if reply := send(b, http.MethodGet, "/redfish/v1/Managers/Bluefield_BMC", "", rotatedPassword); reply.Code != http.StatusOK {
+		t.Fatalf("a request with the rotated credentials before the reset: %d", reply.Code)
+	}
+	b.state.data.TLSAuth, b.state.data.Truststore["1"] = true, "certificate"
+	certificate := b.state.data.ServerCert
+
+	reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword)
+	if reply.Code != http.StatusOK || !strings.Contains(reply.Body.String(), "Base.1.13.0.Success") {
+		t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+	}
+	expectFactory(t, b, base)
+	if b.state.data.ServerCert == certificate {
+		t.Error("the HTTPS certificate survived the reset")
+	}
+	if base.resets != 1 {
+		t.Errorf("the BMC was reset %d times", base.resets)
+	}
+	after := base.sentAfterReset()
+	if len(after) != 1 || after[0].path != "/redfish/v1/AccountService/Accounts" {
+		t.Errorf("after the reset the BMC got %+v, want one read of its accounts", after)
+	}
+	for _, request := range after {
+		if request.password != factoryPassword {
+			t.Errorf("%s %s reached the BMC without the factory credentials", request.method, request.path)
+		}
+	}
+	if !strings.Contains(logged.String(), "the BMC restored its factory account") {
+		t.Errorf("log: %s", logged.String())
+	}
+
+	// The rotated credentials are gone on both sides; the factory ones only change the password.
+	if reply := send(b, http.MethodGet, "/redfish/v1/Managers/Bluefield_BMC", "", rotatedPassword); reply.Code != http.StatusUnauthorized {
+		t.Errorf("the rotated credentials after the reset: %d", reply.Code)
+	}
+	if _, password := b.state.credentials(); password != factoryPassword {
+		t.Error("a refused request changed the proxy's credentials")
+	}
+	if reply := send(b, http.MethodGet, "/redfish/v1/Managers/Bluefield_BMC", "", factoryPassword); reply.Code != http.StatusForbidden ||
+		!strings.Contains(reply.Body.String(), "PasswordChangeRequired") {
+		t.Errorf("the factory credentials after the reset: %d %s", reply.Code, reply.Body)
+	}
+	rotate(t, b, "test-only-next")
+	if reply := send(b, http.MethodGet, "/redfish/v1/Managers/Bluefield_BMC", "", "test-only-next"); reply.Code != http.StatusOK {
+		t.Errorf("a request after the next rotation: %d", reply.Code)
+	}
+}
+
+// After the reset the rotated credentials no longer open the proxy's own endpoints either, as on a factory BlueField:
+// a second reset sent with them is refused and the BMC is not reset again.
+func TestResetToDefaultsRepeatedWithTheRotatedCredentials(t *testing.T) {
+	base := &baseBMC{password: factoryPassword}
+	b, _ := resetProxy(t, base)
+	rotate(t, b, rotatedPassword)
+	if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusOK {
+		t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+	}
+	if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusUnauthorized {
+		t.Fatalf("the rotated credentials opened the proxy's reset after the reset: %d", reply.Code)
+	}
+	expectFactory(t, b, base)
+	if base.resets != 1 {
+		t.Errorf("the BMC was reset %d times", base.resets)
+	}
+}
+
+// The proxy stopped after the BMC's reset and before its own: its state still has the rotated credentials. The
+// caller's next reset finishes the proxy's part.
+func TestResetToDefaultsFinishesAResetTheBMCAlreadyApplied(t *testing.T) {
+	base := &baseBMC{password: factoryPassword}
+	b, logged := resetProxy(t, base)
+	b.state.keepCredentials(b.state.credentialEpoch(), "root", rotatedPassword)
+	if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusOK {
+		t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+	}
+	expectFactory(t, b, base)
+	if base.resets != 0 {
+		t.Errorf("the BMC was reset %d times", base.resets)
+	}
+	if !strings.Contains(logged.String(), "the BMC was on its factory account already") {
+		t.Errorf("log: %s", logged.String())
+	}
+}
+
+// A BMC that refuses the reset and is not on its factory account is reported as it answered, and nothing changes.
+func TestResetToDefaultsRefusedByTheBMC(t *testing.T) {
+	base := &baseBMC{password: "test-only-other"}
+	b, _ := resetProxy(t, base)
+	b.state.keepCredentials(b.state.credentialEpoch(), "root", rotatedPassword)
+	if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusUnauthorized {
+		t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+	}
+	if _, password := b.state.credentials(); password != rotatedPassword || base.current() != "test-only-other" {
+		t.Error("a refused reset changed credentials")
+	}
+}
+
+// An older bmc-mock keeps its account across the reset: the proxy sets its password back, with the credentials the
+// BMC still accepts.
+func TestResetToDefaultsOnABMCThatKeepsItsAccounts(t *testing.T) {
+	base := &baseBMC{password: factoryPassword, keepsAccounts: true}
+	b, logged := resetProxy(t, base)
+	rotate(t, b, rotatedPassword)
+	if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusOK {
+		t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+	}
+	expectFactory(t, b, base)
+	if !strings.Contains(logged.String(), "the BMC kept its accounts") {
+		t.Errorf("log: %s", logged.String())
+	}
+}
+
+// A BMC that restarts after the reset answers nothing for a while: the proxy waits for its factory account, and
+// resets itself even when the BMC stays silent, because the BMC accepted the reset.
+func TestResetToDefaultsWhileTheBMCRestarts(t *testing.T) {
+	for name, check := range map[string]struct {
+		restart int
+		logged  string
+	}{
+		"back in time": {factoryAccountAttempts - 1, "the BMC restored its factory account"},
+		"still away":   {factoryAccountAttempts + 5, "did not confirm its factory account"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := &baseBMC{password: factoryPassword, restart: check.restart}
+			b, logged := resetProxy(t, base)
+			rotate(t, b, rotatedPassword)
+			if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusOK {
+				t.Fatalf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+			}
+			expectFactory(t, b, base)
+			for _, request := range base.sentAfterReset() {
+				if request.password != factoryPassword {
+					t.Errorf("%s %s reached the BMC without the factory credentials", request.method, request.path)
+				}
+			}
+			if !strings.Contains(logged.String(), check.logged) {
+				t.Errorf("log: %s", logged.String())
+			}
+		})
+	}
+}
+
+// DPF's client certificate identity is forwarded with the BMC's current credentials; its reset ends the same way.
+func TestResetToDefaultsWithAClientCertificate(t *testing.T) {
+	base := &baseBMC{password: factoryPassword}
+	b, _ := resetProxy(t, base)
+	rotate(t, b, rotatedPassword)
+	user, password := b.state.credentials()
+	status, _ := b.resetToDefaults(http.Header{"Content-Type": {"application/json"}}, resetPath, []byte(resetBody),
+		identity{user: user, password: password, certificate: true})
+	if status != http.StatusNoContent {
+		t.Fatalf("ResetToDefaults: %d", status)
+	}
+	expectFactory(t, b, base)
+}
+
+// A request the BMC answered with the rotated credentials just before a reset, and that the proxy finishes after it,
+// does not bring those credentials back.
+func TestCredentialsInFlightAcrossAResetAreNotKept(t *testing.T) {
+	base := &baseBMC{password: factoryPassword}
+	b, _ := resetProxy(t, base)
+	rotate(t, b, rotatedPassword)
+	base.answered = func(path string) {
+		if path != "/redfish/v1/Chassis" {
+			return
+		}
+		if reply := send(b, http.MethodPost, resetPath, resetBody, rotatedPassword); reply.Code != http.StatusOK {
+			t.Errorf("ResetToDefaults: %d %s", reply.Code, reply.Body)
+		}
+	}
+	if reply := send(b, http.MethodGet, "/redfish/v1/Chassis", "", rotatedPassword); reply.Code != http.StatusOK {
+		t.Fatalf("the request in flight: %d", reply.Code)
+	}
+	expectFactory(t, b, base)
+
+	state, err := loadState(t.TempDir(), "10.45.1.31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := state.credentialEpoch()
+	if err := state.factoryReset("root"); err != nil {
+		t.Fatal(err)
+	}
+	state.keepCredentials(epoch, "root", rotatedPassword)
+	if _, password := state.credentials(); password != factoryPassword {
+		t.Error("credentials from before the reset were kept")
+	}
+	state.keepCredentials(state.credentialEpoch(), "root", rotatedPassword)
+	if _, password := state.credentials(); password != rotatedPassword {
+		t.Error("credentials from after the reset were not kept")
+	}
+}

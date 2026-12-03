@@ -56,6 +56,8 @@ type bmcState struct {
 	address string
 	data    persisted
 	server  *tls.Certificate
+	// epoch counts factory resets since the proxy started (credentialEpoch, keepCredentials).
+	epoch uint64
 }
 
 func loadState(dir, address string) (*bmcState, error) {
@@ -229,10 +231,20 @@ func (s *bmcState) credentials() (string, string) {
 	return s.data.User, s.data.Password
 }
 
-func (s *bmcState) setCredentials(user, password string) {
+// credentialEpoch is taken before a request goes to the BMC; keepCredentials drops the credentials that request used
+// if a factory reset completed in between.
+func (s *bmcState) credentialEpoch() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.data.User == user && s.data.Password == password {
+	return s.epoch
+}
+
+// keepCredentials records the credentials of a request the BMC answered as its current ones. It keeps nothing from
+// before a factory reset, so the credentials that reset retired never come back.
+func (s *bmcState) keepCredentials(epoch uint64, user, password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.epoch != epoch || (s.data.User == user && s.data.Password == password) {
 		return
 	}
 	s.data.User, s.data.Password = user, password
@@ -522,5 +534,6 @@ func (s *bmcState) factoryReset(user string) error {
 	if err := s.factoryDefaults(user); err != nil {
 		return err
 	}
+	s.epoch++
 	return s.loadServer()
 }
