@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"testing"
+)
+
+func TestFirmwareTrialImage(t *testing.T) {
+	e, err := newEEPROM("DANTE-FRU-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(e.data)); got != "18d190eef6be3667642866840814d02371ad68b0f4331434afce2da201c096cc" {
+		t.Fatalf("unexpected FRU image digest %s", got)
+	}
+}
+
+func TestPerDeviceSerial(t *testing.T) {
+	e, err := newEEPROM("LAB-UNIT-002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(e.data, []byte("LAB-UNIT-002")) != 2 {
+		t.Fatal("serial missing from board or product area")
+	}
+	for _, offset := range []byte{e.data[3], e.data[4]} {
+		start := 8 * int(offset)
+		var sum byte
+		for _, b := range e.data[start : start+8*int(e.data[start+1])] {
+			sum += b
+		}
+		if sum != 0 {
+			t.Fatal("invalid area checksum")
+		}
+	}
+}
