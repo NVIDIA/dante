@@ -4,7 +4,8 @@
 #
 # Grow csc-host's root disk online to DSX_CSC_ROOT_GIB (default 256): NKE and NICo boot staging fill the
 # image's 8 GiB root. Resizes the running disk through QEMU's QMP socket, then growpart + resize2fs in
-# the guest; no reboot. Idempotent. Runs as the operator on the outer host.
+# the guest; no reboot. Idempotent. Runs as the operator on the outer host. DSX_CSC_ROOT_LAYOUT=lvm grows the NVKE
+# node image's LVM root instead of the first partition.
 set -Eeuo pipefail
 readonly guest=csc-host
 readonly vm=${VM_BIN:-${DSX_SITE_OPERATOR_HOME:-$HOME}/vm}
@@ -48,5 +49,15 @@ if ((size < target)); then
   size=$(root_size)
   [[ $size =~ ^[0-9]+$ ]] && ((size >= target)) || { echo "$guest's root disk did not grow" >&2; exit 1; }
 fi
-"$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
+if [[ ${DSX_CSC_ROOT_LAYOUT:-partition} == lvm ]]; then
+  # The NVKE node image (csc_host_os: nvke): root is the LVM volume ubuntu-vg/ubuntu-lv on the third partition.
+  "$vm" shell "$guest" -- sudo sh -c 'set -e; udevadm settle; growpart /dev/vda 3 >/dev/null || true
+    pvresize /dev/vda3 >/dev/null
+    if [ "$(vgs --noheadings -o vg_free_count ubuntu-vg | tr -d " ")" != 0 ]; then
+      lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv >/dev/null
+    fi
+    resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv >/dev/null' </dev/null
+else
+  "$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
+fi
 echo "$guest root: $("$vm" shell "$guest" -- df -h --output=size / </dev/null | tail -1 | tr -d ' ')"

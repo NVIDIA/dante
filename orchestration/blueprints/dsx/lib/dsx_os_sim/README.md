@@ -26,7 +26,7 @@ these trees:
 | --- | --- | --- |
 | `dsx-site.sh`, `catalog.sh`, `validate-host.sh` | `assets/` | Stage runner, artifact catalog, host check |
 | `host-container/` | `assets/host-container/` | `Containerfile` and `host-container.sh` for host container mode |
-| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/` |
+| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/`, `nvke/` (csc-host on the NVKE node OS) |
 | `dante/nico-local/` | `pkg/dsx/nico_vm` (`NICoLocalAssets()`) | DANTE's in-tree nico-local tree: the BMC runtime and the `vm-bmc-mock` adapter |
 
 The archive gives mode `0755` to `*.sh`, `*.py` and extension-less files that
@@ -118,6 +118,7 @@ paths to the input files.
 | `DSX_SITE_VMCTL_REPOSITORY`, `DSX_SITE_VMCTL_LIBRARY_REPOSITORY` | vmctl source repositories |
 | `DSX_SITE_VMCTL_REVISION`, `DSX_SITE_VMCTL_LIBRARY_REVISION`, `DSX_SITE_INFRASIM_COMMIT` | `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit`; set only when the setting is not empty |
 | `DSX_SITE_HOST_KSM` | `true` when `host_ksm` is on; not set otherwise |
+| `DSX_SITE_CSC_HOST_OS`, `DSX_SITE_NVKE_REPOSITORY` | `csc_host_os` and `nvke_repository`; set only when `csc_host_os` is `nvke` (and, for the repository, when it is set) |
 
 The tasks add these variables for single scripts:
 

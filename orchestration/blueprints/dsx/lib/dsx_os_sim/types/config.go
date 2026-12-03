@@ -7,6 +7,7 @@ package types
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
@@ -41,6 +42,8 @@ type Site struct {
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
+	CSCHostOS                 string        `yaml:"csc_host_os" default:"ubuntu" helptext:"OS image of csc-host: ubuntu (the site's node image) or nvke (the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap)"`
+	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
 }
 
@@ -64,6 +67,20 @@ func (s Site) ContainerEnabled() bool {
 	return s.HostContainer.Enabled != nil && *s.HostContainer.Enabled
 }
 
+// CSC host OS images.
+const (
+	CSCHostOSUbuntu = "ubuntu"
+	CSCHostOSNVKE   = "nvke"
+)
+
+// CSCHostOSOrDefault returns csc_host_os, or ubuntu when it is empty.
+func (s Site) CSCHostOSOrDefault() string {
+	if s.CSCHostOS == "" {
+		return CSCHostOSUbuntu
+	}
+	return s.CSCHostOS
+}
+
 var (
 	operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 	commitSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -80,6 +97,18 @@ func (s Site) Validate() error {
 		if revision.value != "" && !commitSHA.MatchString(revision.value) {
 			return fmt.Errorf("%s %q is not a full 40-character lowercase commit SHA", revision.name, revision.value)
 		}
+	}
+	switch s.CSCHostOSOrDefault() {
+	case CSCHostOSUbuntu:
+		if s.NVKERepository != "" {
+			return fmt.Errorf("nvke_repository is set, but csc_host_os is %q; it applies only to csc_host_os %q", CSCHostOSUbuntu, CSCHostOSNVKE)
+		}
+	case CSCHostOSNVKE:
+		if s.NVKERepository != "" && !strings.HasPrefix(s.NVKERepository, "https://") {
+			return fmt.Errorf("nvke_repository %q is not an HTTPS URL", s.NVKERepository)
+		}
+	default:
+		return fmt.Errorf("csc_host_os %q is not %q or %q", s.CSCHostOS, CSCHostOSUbuntu, CSCHostOSNVKE)
 	}
 	operator := s.Operator
 	if operator == "" {
