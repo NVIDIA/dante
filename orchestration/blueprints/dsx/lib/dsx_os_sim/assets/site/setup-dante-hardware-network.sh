@@ -51,6 +51,14 @@ seed_ssh_host_keys() {
     [[ $key == ssh-ed25519\ * ]]
     printf 'vm-* %s\n' "$key" >>"$pending"
   fi
+  # csc-host's NVKE node image (csc_host_os: nvke); import-vmctl-images.sh writes its key only for that site.
+  local nvke_key_file="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub"
+  if [[ -f $nvke_key_file && ! -L $nvke_key_file ]]; then
+    local nvke_key
+    nvke_key=$(<"$nvke_key_file")
+    [[ $nvke_key == ssh-ed25519\ * ]] || { echo "invalid NVKE node image SSH host key: $nvke_key_file" >&2; exit 1; }
+    printf 'vm-* %s\n' "$nvke_key" >>"$pending"
+  fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
   trap - RETURN
