@@ -177,11 +177,22 @@ timeout 60s sh -c 'until test -c /dev/rshim0/boot; do sleep 1; done'
 systemctl enable --now vm-nico-rshim-proxy.service
 '''
     first_boot.write_text(text)
+    board_config = config.get('dpu_bmc')
+    board = None
+    if board_config is not None:
+        board = load(source / 'dante/stock_dpu_bmc.py')
     for number in range(1, 4):
         name = f'rshim-{number}'
         network = f'nico-local-dpf-tmfifo-{number}'
-        stack['devices'][name] = {'build': str(source / 'devices/rshim')}
         stack['networks'][network] = {'mtu': 1500}
+        dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
+        dpu['devices']['rshim'] = {'source': name, 'port': 'chip'}
+        dpu['nics'].append({'network': network, 'mac': '02:00:00:00:00:01'})
+        dpu['memory_mib'] = dpu_memory
+        if board:
+            board.attach(stack, runtime, board_config, number, network)
+            continue
+        stack['devices'][name] = {'build': str(source / 'devices/rshim')}
         bmc_vm = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
         if bmc_vm.get('arch', 'host') not in ('aarch64', 'arm64', 'host'):
             raise ValueError('stock BFB provisioning requires native ARM64 KVM')
@@ -194,10 +205,6 @@ systemctl enable --now vm-nico-rshim-proxy.service
             'BMC_DPU_BSP_FIRMWARE': pin['versions']['bsp'],
             'BMC_DPU_UEFI_FIRMWARE': pin['versions']['uefi'],
         }.items()})
-        dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
-        dpu['devices']['rshim'] = {'source': name, 'port': 'chip'}
-        dpu['nics'].append({'network': network, 'mac': '02:00:00:00:00:01'})
-        dpu['memory_mib'] = dpu_memory
 
 
 def authorize(runtime):

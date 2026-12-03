@@ -77,4 +77,5 @@ type UninstallResult struct {
 	WorkspaceRemoved bool
 }
 
+type DPUBMCConfig = vmtypes.DPUBMCConfig
 type BMCSourceConfig = vmtypes.BMCSourceConfig

@@ -98,6 +98,9 @@ func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildR
 		chartVersion = "1.0.0"
 	}
 	config := map[string]any{"working_directory": req.WorkingDirectory, "source_path": req.SourcePath, "scout_binary_path": req.ScoutBinaryPath, "registry": req.Registry, "image_tag": req.ImageTag, "chart_version": chartVersion, "pod_cidr": "10.1.0.0/16", "pxe_artifact_base_image": req.Registry + "/nico:" + req.ImageTag, "host_pxe_artifact_image": req.Registry + "/boot-artifacts-x86_64:" + req.ImageTag, "cni_artifacts_directory": "", "kubectl_path": "/snap/microk8s/current/kubectl", "kubeconfig_path": filepath.Join(req.WorkingDirectory, "unused-kubeconfig")}
+	if req.DPUBMC != nil {
+		config["dpu_bmc"] = req.DPUBMC
+	}
 	config["dpu_boot_diagnostics"] = bootDiagnostics
 	if req.DPUMemoryMiB != 0 {
 		config["dpu_memory_mib"] = req.DPUMemoryMiB

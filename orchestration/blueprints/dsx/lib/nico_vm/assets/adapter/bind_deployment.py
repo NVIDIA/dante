@@ -15,6 +15,8 @@ def bind(runtime, requested):
                 'scout_binary_path', 'pxe_artifact_base_image', 'pod_cidr'):
         if recorded[key] != requested[key]:
             raise ValueError(f'{key} differs from the VM artifact build; prepare matching artifacts first')
+    if requested.get("dpu_bmc") != recorded.get("dpu_bmc"):
+        raise ValueError("dpu_bmc differs from the VM artifact build")
     diagnostics = requested.get('dpu_boot_diagnostics', False)
     recorded_diagnostics = recorded.get('dpu_boot_diagnostics', False)
     if type(diagnostics) is not bool or type(recorded_diagnostics) is not bool:

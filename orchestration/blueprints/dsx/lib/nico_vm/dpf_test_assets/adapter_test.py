@@ -625,6 +625,54 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
 
+    def test_vendor_bmc_stack_variants(self):
+        ref = 'registry.example/rshim@sha256:' + 'a' * 64
+        for large in (False, True):
+            runtime = self.runtime.parent / ('large' if large else 'stock')
+            runtime.mkdir()
+            config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
+                                               'rshim_image': ref, 'large_writes': large})
+            with mock.patch("platform.machine", return_value="aarch64"):
+                module("configure").prepare(runtime, SNAPSHOT, config)
+            stack = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/vm.yaml').read_text())
+            for number in range(1, 4):
+                name = f'rshim-{number}'
+                bmc = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
+                host = stack['vms'][f'nico-local-dpf-host-bmc-{number}']
+                dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
+                self.assertEqual(bmc['board']['type'], 'bluefield3-bmc')
+                self.assertNotIn('env', bmc)
+                self.assertNotIn('board', host)
+                self.assertEqual(bmc['firmware'], str(runtime / 'stock-dpu-bmc/firmware.mtd'))
+                self.assertEqual(bmc['image']['build']['path'], str(runtime / 'stock-dpu-bmc' / str(number)))
+                network = f'nico-local-dpf-tmfifo-{number}'
+                self.assertEqual(bmc['devices']['rshim'],
+                                 {'source': name, 'port': 'host', 'network': network})
+                self.assertEqual(dpu['devices']['rshim'], {'source': name, 'port': 'chip'})
+                params = {'usb_only': 'true'}
+                if large:
+                    params['usb_boot_fifo_kib'] = '128'
+                self.assertEqual(stack['devices'][name], {'image': ref, 'parameters': params})
+
+            restored = module('restore-vm-images').prepared_stack(stack)
+            self.assertEqual(restored['vms']['nico-local-dpf-dpu-bmc-1']['image'],
+                             stack['vms']['nico-local-dpf-dpu-bmc-1']['image'])
+
+    def test_vendor_firmware_package_padding(self):
+        helper = module('stock_dpu_bmc')
+        payload = b'firmware'
+        package = bytes(1209) + payload
+        padded = payload.ljust(4096, b'\xff')
+        firmware = self.runtime / 'firmware'
+        with mock.patch.multiple(helper, MIB=64, PACKAGE_SHA=hashlib.sha256(package).hexdigest(),
+                                 FLASH_SHA=hashlib.sha256(padded).hexdigest()):
+            for data in (package, padded):
+                firmware.write_bytes(data)
+                self.assertEqual(helper.payload(firmware), padded)
+            firmware.write_bytes(package[:-1])
+            with self.assertRaisesRegex(ValueError, 'BF-26.04-8'):
+                helper.payload(firmware)
+
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
         self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):

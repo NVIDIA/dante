@@ -5,7 +5,14 @@ package types
 
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
+// DPUBMCConfig selects the BF-26.04-8 virtual management controller.
+type DPUBMCConfig struct {
+	Firmware    string `yaml:"firmware" json:"firmware" path:"true" helptext:"BF-26.04-8 vendor .fwpkg or verified boot flash image on the build host"`
+	RShimImage  string `yaml:"rshim_image" json:"rshim_image" helptext:"USB-capable RShim device OCI reference pinned by digest"`
+	LargeWrites bool   `yaml:"large_writes" json:"large_writes" helptext:"Prepare the optional 128 KiB vendor daemon for simulation"`
+}
 type ImageBuildConfig struct {
+	DPUBMC             *DPUBMCConfig     `yaml:"dpu_bmc" helptext:"Optional stock BlueField-3 DPU BMC configuration"`
 	DPUBootDiagnostics *bool             `yaml:"dpu_boot_diagnostics" default:"false" helptext:"Enable stock-BFB initramfs debug shell, block-event capture, libblkid logging, and udev syscall tracing; changes boot timing"`
 	DPUMemoryMiB       int               `yaml:"dpu_memory_mib" default:"12288" helptext:"Memory per stock-BFB DPU in MiB; must be positive"`
 	Architecture       string            `yaml:"architecture" helptext:"ARM64 host architecture; defaults to the build host"`
