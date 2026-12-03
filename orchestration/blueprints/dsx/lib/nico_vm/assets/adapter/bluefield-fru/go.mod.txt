@@ -2,4 +2,4 @@ module github.com/NVIDIA/vmctl/devices/bluefield-fru
 
 go 1.26.10
 
-require github.com/NVIDIA/vmctl v0.0.0-20261203183026-fd0a9ec103d8
+require github.com/NVIDIA/vmctl v0.0.0
