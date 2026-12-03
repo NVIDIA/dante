@@ -144,7 +144,7 @@ func (s *bmcState) registry() (*http.Client, error) {
 // simpleUpdate answers a DPU_OS install with a task and installs in the background: the proxy checks that the BFB DPF
 // named is the pinned stock BFB (NICo's bfb_url names the site's copy), the DPU's BMC installs it with DPF's bf.cfg and
 // the virtual-board suffix over RShim (installStock), and the proxy reports that BFB's firmware versions. NICo's native
-// install has no bf.cfg and no registry (nativeUpdate).
+// install has no bf.cfg and no registry, and its BFB need not be the pinned one (nativeUpdate).
 func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
 	if sel.native {
 		return b.nativeUpdate(sel, header)
@@ -385,11 +385,20 @@ func inspectBFB(client *http.Client, location string) (map[string]string, string
 	if _, err := io.Copy(io.Discard, reader); err != nil {
 		return nil, "", fmt.Errorf("read %s: %w", location, err)
 	}
+	versions, err := inventoryVersions(lines, location)
+	if err != nil {
+		return nil, "", err
+	}
+	return versions, hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// inventoryVersions decodes the software inventory lines of a BFB (inspectBFB) into the BMC's DPU_* entries.
+func inventoryVersions(lines []string, location string) (map[string]string, error) {
 	var inventory struct {
 		Members []struct{ Name, Version string }
 	}
 	if json.Unmarshal([]byte(strings.Join(lines, "\n")), &inventory) != nil {
-		return nil, "", fmt.Errorf("%s carries no software inventory", location)
+		return nil, fmt.Errorf("%s carries no software inventory", location)
 	}
 	versions := map[string]string{}
 	for _, member := range inventory.Members {
@@ -405,9 +414,9 @@ func inspectBFB(client *http.Client, location string) (map[string]string, string
 		}
 	}
 	if versions["DPU_UEFI"] == "" || versions["DPU_BSP"] == "" {
-		return nil, "", fmt.Errorf("%s inventory lacks BF3_UEFI or BF3_BSP", location)
+		return nil, fmt.Errorf("%s inventory lacks BF3_UEFI or BF3_BSP", location)
 	}
-	return versions, hex.EncodeToString(digest.Sum(nil)), nil
+	return versions, nil
 }
 
 func (s *bmcState) setInstalled(versions map[string]string) error {

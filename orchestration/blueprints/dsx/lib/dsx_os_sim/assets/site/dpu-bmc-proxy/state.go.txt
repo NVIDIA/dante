@@ -46,6 +46,8 @@ type persisted struct {
 	// NativeBoot is when the DPU reported ready after the last native install (RFC 3339); empty after any other
 	// install (native.go, mergeNativeBoot).
 	NativeBoot string `json:"nativeBoot,omitempty"`
+	// NativeBFB is the BFB NICo named for the last native install, as the proxy fetched and checked it (native.go).
+	NativeBFB *nativeBFB `json:"nativeBfb,omitempty"`
 }
 
 type bmcState struct {
@@ -92,10 +94,10 @@ func (s *bmcState) factoryDefaults(user string) error {
 	if err != nil {
 		return err
 	}
-	installed, tasks, next, nativeBoot := s.data.Installed, s.data.Tasks, s.data.NextTask, s.data.NativeBoot
+	installed, tasks, next, nativeBoot, named := s.data.Installed, s.data.Tasks, s.data.NextTask, s.data.NativeBoot, s.data.NativeBFB
 	s.data = persisted{User: user, Password: factoryPassword, ServerKey: key, ServerCert: certPEM,
 		Truststore: map[string]string{}, NextTrust: 1, Installed: installed, Tasks: tasks, NextTask: next,
-		NativeBoot: nativeBoot}
+		NativeBoot: nativeBoot, NativeBFB: named}
 	if s.data.Installed == nil {
 		s.data.Installed = map[string]string{}
 	}
@@ -512,8 +514,8 @@ func (s *bmcState) mergeInstalledVersion(component string, reply []byte) []byte 
 	return mergeJSON(reply, func(document map[string]any) { document["Version"] = version })
 }
 
-// factoryReset restores what Manager.ResetToDefaults resets; installed firmware versions and the DPU's boot record
-// stay.
+// factoryReset restores what Manager.ResetToDefaults resets; installed firmware versions, the DPU's boot record and
+// the record of the BFB NICo last named stay.
 func (s *bmcState) factoryReset(user string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

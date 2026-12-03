@@ -11,7 +11,8 @@
 # NICo's native install (the vanilla preingestion.bfb it installs to decommission a DPU, with no bf.cfg) is accepted
 # next to DPF's: the proxy resolves the server NICo names with the DNS of the BMC's own OOB gateway (the area's relay
 # DNS, handoff-dsx-dhcp.sh), fetches the BFB from the site's networks only, and installs the pinned BFB with the suffix
-# alone when the fetched one has the pinned digest (dpu-bmc-proxy/native.go).
+# alone when the fetched one is a well-formed BlueField-3 BFB, whose digest it records: which build NICo publishes is
+# NICo's choice (dpu-bmc-proxy/native.go).
 set -Eeuo pipefail
 
 readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
