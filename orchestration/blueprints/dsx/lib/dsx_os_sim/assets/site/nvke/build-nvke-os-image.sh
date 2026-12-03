@@ -57,6 +57,9 @@ chmod 0755 "$work/bin/packer"
 # Podman runs the OVN image build. Its default seccomp profile can predate syscalls that the build's newer userland
 # uses (fchmodat2), so the build containers run without a seccomp filter, as the InfraSim build does.
 printf '[containers]\nseccomp_profile = "unconfined"\n' >"$work/containers.conf"
+# The NVKE recipes name Docker Hub images by short names (golang@sha256:..., as Docker does). The build's own
+# registries configuration resolves short names on Docker Hub; the host's configuration is left alone.
+printf 'unqualified-search-registries = ["docker.io"]\nshort-name-mode = "permissive"\n' >"$work/registries.conf"
 
 log "building the NVKE node OS image from $commit (Ubuntu $release, $variant); this takes a while"
 env \
@@ -69,6 +72,7 @@ env \
   CHECKPOINT_DISABLE=1 \
   TMPDIR="$tmp" \
   CONTAINERS_CONF="$work/containers.conf" \
+  CONTAINERS_REGISTRIES_CONF="$work/registries.conf" \
   OCI_BIN=podman \
   make -C "$source/os-image/packer" "os-image-$variant" \
     ARCH="$arch" \
