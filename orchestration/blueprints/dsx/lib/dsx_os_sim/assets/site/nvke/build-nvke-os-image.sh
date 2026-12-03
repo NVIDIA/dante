@@ -38,8 +38,10 @@ podman_major=$(podman version --format '{{.Client.Version}}' 2>/dev/null | cut -
 [[ $podman_major =~ ^[0-9]+$ ]] && ((podman_major >= 4)) ||
   fail "the NVKE image build needs Podman 4 or newer (found ${podman_major:-none}); build it on an Ubuntu 24.04 host, or pull the artifact from the registry"
 
-work=$(mktemp -d)
-mkdir -m 0700 "$work/home"
+# Beside the checkout, on the work disk: the Go caches and Packer's scratch are gigabytes, and a container host's root
+# file system can be small.
+work=$(mktemp -d -p "$(dirname -- "$source")" .nvke-build.XXXXXX)
+mkdir -m 0700 "$work/home" "$work/tmp"
 trap 'rm -rf -- "$work"' EXIT
 # Packer, pinned by the lock.
 curl --fail --silent --show-error --location --retry 3 --output "$work/packer.zip" "$(field packer-url)"
@@ -61,6 +63,7 @@ env \
   GOCACHE="$work/go-cache" \
   GOPROXY="${DSX_SITE_GOPROXY:-https://proxy.golang.org}" \
   CHECKPOINT_DISABLE=1 \
+  TMPDIR="$work/tmp" \
   CONTAINERS_CONF="$work/containers.conf" \
   OCI_BIN=podman \
   make -C "$source/os-image/packer" "os-image-$variant" \
