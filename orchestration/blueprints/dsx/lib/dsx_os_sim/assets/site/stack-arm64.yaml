@@ -89,11 +89,13 @@ vms:
     image: nico-local/node-arm64
     arch: aarch64
     firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
-    # DPF + VMaaS, lean: 48 GiB against a measured floor of 37.6 GiB, the CSC's peak pod requests (19.6 GiB) plus
-    # NKE's reserve (16 GiB systemReserved, 1 GiB kubeReserved, eviction headroom: about 18 GiB below capacity). Its
-    # peak working set was 25.2 GiB.
+    # DPF + VMaaS with the SBOM's observability components (otel, the observability stack, obs-gateway) and its MCP
+    # components (agent-gateway, NICo MCP): 64 GiB. NKE reserves about 18 GiB below capacity (16 GiB systemReserved,
+    # 1 GiB kubeReserved, eviction headroom), so about 46 GiB is allocatable. The CSC's peak pod memory requests are
+    # 36.9 GiB with those components (19.6 GiB without them), which leaves 9 GiB for test pods and rollouts. Its
+    # working set was 23-25 GiB.
     cpus: 24
-    memory_mib: 49152
+    memory_mib: 65536
     volumes: [{source: csc-host-data}]
     smbios: {manufacturer: DSX, product: Common Services Host, serial: DSX-CSC-0001}
     nics:
