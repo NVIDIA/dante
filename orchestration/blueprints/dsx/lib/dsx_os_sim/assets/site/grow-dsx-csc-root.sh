@@ -51,12 +51,24 @@ if ((size < target)); then
 fi
 if [[ ${DSX_CSC_ROOT_LAYOUT:-partition} == lvm ]]; then
   # The NVKE node image (csc_host_os: nvke): root is the LVM volume ubuntu-vg/ubuntu-lv on the third partition.
-  "$vm" shell "$guest" -- sudo sh -c 'set -e; udevadm settle; growpart /dev/vda 3 >/dev/null || true
-    pvresize /dev/vda3 >/dev/null
-    if [ "$(vgs --noheadings -o vg_free_count ubuntu-vg | tr -d " ")" != 0 ]; then
-      lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv >/dev/null
-    fi
-    resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv >/dev/null' </dev/null
+  # The image's own tools (sgdisk, parted, LVM), as its first-boot growth uses. The root must then fill all but the
+  # EFI and boot partitions (under 3 GiB) of the disk.
+  "$vm" shell "$guest" -- sudo bash -s "$size_gib" <<'GUEST'
+set -Eeuo pipefail
+size_gib=$1
+udevadm settle
+sgdisk -e /dev/vda >/dev/null
+parted -s /dev/vda resizepart 3 100%
+partprobe /dev/vda 2>/dev/null || true
+udevadm settle
+pvresize /dev/vda3 >/dev/null
+if [[ $(vgs --noheadings -o vg_free_count ubuntu-vg | tr -d ' ') != 0 ]]; then
+  lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv >/dev/null
+fi
+resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv >/dev/null 2>&1
+root_gib=$(($(df -B1 --output=size / | tail -1 | tr -d ' ') / 1024 / 1024 / 1024))
+((root_gib >= size_gib * 9 / 10)) || { echo "csc-host's LVM root is ${root_gib} GiB, not about ${size_gib} GiB" >&2; exit 1; }
+GUEST
 else
   "$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
 fi
