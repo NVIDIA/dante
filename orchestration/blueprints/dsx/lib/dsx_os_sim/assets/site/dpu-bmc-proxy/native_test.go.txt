@@ -478,7 +478,7 @@ func TestNativeSimpleUpdateReachesTaskAndBootCompletion(t *testing.T) {
 	image := bfbImage("pinned")
 	b, _ := nativeBMC(t, image)
 	_, sel := nicoServer(t, image)
-	b.state.setCredentials("root", "site-password")
+	b.state.keepCredentials(b.state.credentialEpoch(), "root", "site-password")
 	body := `{"ImageURI":"` + sel.host + `/` + nativeBFBPath + `","TransferProtocol":"HTTP",` + dpuOSTargets + `}`
 	request := httptest.NewRequest(http.MethodPost, simpleUpdatePath, strings.NewReader(body))
 	request.SetBasicAuth("root", "site-password")
