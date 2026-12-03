@@ -344,7 +344,7 @@ vms:
     # model's default of 64 CQs failed CREATE_CQ at 24 vCPUs.
     cpus: 24
     memory_mib: 49152
-    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0001}
+    smbios: {manufacturer: NVIDIA, product: Data Hall Host, serial: DSX-DH-0001}
     # Like a BlueField host, its only NIC is the DPU's host PF (MAC 02:00:00:03:00:02); it network boots through it.
     nics: []
     devices:
@@ -470,7 +470,7 @@ vms:
     # 8 vCPUs: NVKE reserves one CPU for Kubernetes on tenant nodes; at 2, OVN-Kubernetes could not schedule.
     cpus: 8
     memory_mib: 16384
-    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0002}
+    smbios: {manufacturer: NVIDIA, product: Data Hall Host, serial: DSX-DH-0002}
     nics: []
     devices:
       board_power: {source: dh2-board-power, port: host, lifecycle: [observe]}
@@ -589,7 +589,7 @@ vms:
     # 8 vCPUs: NVKE reserves one CPU for Kubernetes on tenant nodes; at 2, OVN-Kubernetes could not schedule.
     cpus: 8
     memory_mib: 16384
-    smbios: {manufacturer: DSX, product: Data Hall Host, serial: DSX-DH-0003}
+    smbios: {manufacturer: NVIDIA, product: Data Hall Host, serial: DSX-DH-0003}
     nics: []
     devices:
       board_power: {source: dh3-board-power, port: host, lifecycle: [observe]}
