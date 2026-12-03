@@ -647,8 +647,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual(bmc['image']['build']['path'], str(runtime / 'stock-dpu-bmc' / str(number)))
                 fru = f"bluefield-fru-{number}"
                 self.assertEqual(bmc["devices"]["fru"], {"source": fru, "port": "fru"})
+                self.assertEqual(bmc["devices"]["ipmb"], {"source": fru, "port": "ipmb"})
                 declaration = stack["devices"][fru]
-                self.assertEqual(declaration["parameters"]["serial_number"], "BF3-" + bmc["nics"][0]["mac"].replace(":", "").upper())
+                self.assertEqual(declaration["parameters"]["pf0_mac"], stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"])
+                self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
+                self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
                 self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
                 network = f'nico-local-dpf-tmfifo-{number}'
                 self.assertEqual(bmc['devices']['rshim'],

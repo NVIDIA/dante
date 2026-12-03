@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"log"
+	"net"
 	"os"
 
 	"github.com/NVIDIA/vmctl/pkg/device/native"
@@ -43,17 +44,25 @@ type eeprom struct {
 	addressBytes int
 }
 
-func newEEPROM(serial string) (*eeprom, error) {
+func validateSerial(serial string) error {
 	// A one-byte text field would encode as 0xc1, the end-of-fields marker.
 	if len(serial) < 2 || len(serial) > 63 {
-		return nil, fmt.Errorf("serial_number must contain 2 to 63 printable ASCII characters")
+		return fmt.Errorf("serial_number must contain 2 to 63 printable ASCII characters")
 	}
 	for _, c := range serial {
 		if c < 32 || c > 126 {
-			return nil, fmt.Errorf("serial_number must be printable ASCII")
+			return fmt.Errorf("serial_number must be printable ASCII")
 		}
 	}
-	board := area([]byte{1, 0, 0, 0, 0, 0}, "NVIDIA", "BlueField-3 BMC", serial, "LAB-BF3-BMC", "")
+	return nil
+}
+
+func newEEPROM(serial string) (*eeprom, error) {
+	if err := validateSerial(serial); err != nil {
+		return nil, err
+	}
+	// Fixed lab manufacturing date: 2026-10-03 UTC, in minutes since 1996-01-01.
+	board := area([]byte{1, 0, 0, 0xa0, 0xd1, 0xf6}, "Nvidia", "BlueField-3 DPU", serial, "LAB-BF3-BMC", "")
 	product := area([]byte{1, 0, 0}, "NVIDIA", "BlueField-3 DPU", "LAB-BF3", "01", serial, "", "")
 	data := bytes.Repeat([]byte{0xff}, capacity)
 	header := checksum([]byte{1, 0, 0, 1, byte(1 + len(board)/8), 0, 0})
@@ -61,6 +70,27 @@ func newEEPROM(serial string) (*eeprom, error) {
 	copy(data[8:], board)
 	copy(data[8+len(board):], product)
 	return &eeprom{data: data}, nil
+}
+
+// The BF-26.04-8 bootloader reads its management MAC at EEPROM offset 0x79.
+func (e *eeprom) setManagementMAC(text string) error {
+	mac, err := net.ParseMAC(text)
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
+		return fmt.Errorf("invalid management MAC %q", text)
+	}
+	const boardStart = 0x100
+	oldBoard := int(e.data[3]) * 8
+	oldProduct := int(e.data[4]) * 8
+	end := oldProduct + int(e.data[oldProduct+1])*8
+	copy(e.data[boardStart:], e.data[oldBoard:end])
+	for i := oldBoard; i < boardStart; i++ {
+		e.data[i] = 0xff
+	}
+	e.data[3] = boardStart / 8
+	e.data[4] = byte((boardStart + oldProduct - oldBoard) / 8)
+	e.data[7] = checksum(e.data[:7])[7]
+	copy(e.data[0x79:], mac)
+	return nil
 }
 
 func (e *eeprom) Start(read bool) bool {
@@ -96,9 +126,31 @@ func setup(s *native.Setup) error {
 	if !set {
 		serial = "DANTE-FRU-01"
 	}
+	if s.Port() == "ipmb" {
+		handler := &inventoryIPMB{}
+		if err := s.OnAttach(func() error {
+			mac, _ := s.Parameter("pf0_mac")
+			inventory, err := newInventoryIPMB(mac, serial)
+			if err == nil {
+				*handler = *inventory
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := s.I2CTarget(9, ipmbAddress, handler); err != nil {
+			return err
+		}
+		return s.Attach()
+	}
 	e, err := newEEPROM(serial)
 	if err != nil {
 		return err
+	}
+	if mac, set := s.Parameter("management_mac"); set {
+		if err := e.setManagementMAC(mac); err != nil {
+			return err
+		}
 	}
 	if err := s.I2CTarget(2, 0x50, e); err != nil {
 		return err
@@ -107,7 +159,7 @@ func setup(s *native.Setup) error {
 }
 
 func init() {
-	if err := native.RegisterSetup("bluefield-fru", []string{"fru"}, setup); err != nil {
+	if err := native.RegisterSetup("bluefield-fru", []string{"fru", "ipmb"}, setup); err != nil {
 		log.Fatal(err)
 	}
 }
