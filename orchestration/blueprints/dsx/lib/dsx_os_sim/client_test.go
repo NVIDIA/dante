@@ -306,3 +306,45 @@ func TestEnvPassesSourceRevisionsOnlyWhenSet(t *testing.T) {
 		}
 	}
 }
+
+// The scripts get DSX_SITE_HOST_KSM only when host_ksm is on: without the setting, and with it off, their environment
+// is the one they had before the setting existed, and dsx-site.sh leaves the host's KSM and the stack alone.
+func TestEnvPassesHostKSMOnlyWhenOn(t *testing.T) {
+	off, on := false, true
+	plain := NewClient(nil, types.Site{}).env("digest")
+	for name, site := range map[string]types.Site{"unset": {}, "false": {HostKSM: &off}} {
+		env := NewClient(nil, site).env("digest")
+		if value, ok := env["DSX_SITE_HOST_KSM"]; ok {
+			t.Errorf("host_ksm %s: env has DSX_SITE_HOST_KSM=%q", name, value)
+		}
+		if len(env) != len(plain) {
+			t.Errorf("host_ksm %s: env has %d variables, want %d", name, len(env), len(plain))
+		}
+		for key, value := range plain {
+			if env[key] != value {
+				t.Errorf("host_ksm %s: env %s = %q, want %q", name, key, env[key], value)
+			}
+		}
+	}
+	env := NewClient(nil, types.Site{HostKSM: &on}).env("digest")
+	if env["DSX_SITE_HOST_KSM"] != "true" {
+		t.Errorf("host_ksm true: DSX_SITE_HOST_KSM = %q, want true", env["DSX_SITE_HOST_KSM"])
+	}
+	if len(env) != len(plain)+1 {
+		t.Errorf("host_ksm true: env has %d variables, want %d", len(env), len(plain)+1)
+	}
+}
+
+// host_ksm is off unless the configuration turns it on.
+func TestHostKSMDefaultsToOff(t *testing.T) {
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	if site.HostKSM == nil || *site.HostKSM || site.KSMEnabled() {
+		t.Fatalf("host_ksm default = %v, want false", site.HostKSM)
+	}
+	if (types.Site{}).KSMEnabled() {
+		t.Fatal("KSMEnabled is true without the setting")
+	}
+}
