@@ -661,6 +661,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
+| `dpf.dpu_bmc` | mapping | omitted | Selects the [stock BlueField-3 DPU BMC](#stock-bluefield-3-dpu-bmc). Supply matching settings for standalone image builds. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result. Must equal `build-nico-vm-images.chart_version`, which the VM artifacts record. |
@@ -1276,8 +1277,14 @@ use `dpkg-deb -x bf3-bmc-fw-signed_4.15.0_all.deb firmware` and select
 The build checks SHA-256, restores erased flash padding, and uses mkfs.jffs2 (mtd-utils),
 qemu-img, and Packer to prepare a separate 128 MiB writable flash disk for
 each BMC. The writable flash seeds the U-Boot management MAC and enables the
-vendor RShim service on first boot. Use vmctl with the
-bluefield3-bmc board and USB endpoint support. Each DPU receives its own BMC,
+vendor RShim service on first boot. Install `mtd-utils` on the stock firmware build host.
+The bundled vmctl lacks the required board and I²C target support. Select a
+`vm_source_revision` or supply a vmctl binary that supports the
+`bluefield3-bmc` board, custom I²C targets and USB RShim attachment.
+For source builds, install the Go version declared in the selected commit's
+`go.mod`, or use Go 1.21+ with automatic toolchain downloads enabled.
+The stock firmware VM omits the simulator's `power_target` link, so a BMC
+power request has no simulator-backed path to switch the paired DPU VM on or off. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
 
 With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes.
