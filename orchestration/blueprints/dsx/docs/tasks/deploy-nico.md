@@ -1251,3 +1251,34 @@ the resulting per-MAC root credential. Onboarding does not pre-populate that
 per-MAC store with factory passwords: Core treats a populated entry as an
 already-ingested BMC. Authentication and persistent self-signed certificates
 remain enabled throughout discovery.
+
+### Stock BlueField-3 DPU BMC
+
+To use the vendor DPU BMC in the DPF VM stack, set the following fields under
+`prepare-nico-dpf.dpf`. A standalone `build-nico-vm-images` accepts the same
+`dpu_bmc` mapping. Omit the mapping to use the existing BMC simulator.
+
+```yaml
+dpu_bmc:
+  firmware: /srv/firmware/bf3-bmc-fw.fwpkg
+  rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
+  large_writes: false
+```
+
+Supply BF-26.04-8 as the vendor firmware package or its 64 MiB boot flash
+image on the build host. To extract the package from the NVIDIA Debian archive,
+use `dpkg-deb -x bf3-bmc-fw-signed_4.15.0_all.deb firmware` and select
+`firmware/lib/firmware/mellanox/bmc/bf3-bmc-fw.fwpkg`.
+[NVIDIA DOCA 3.4.0 package](https://linux.mellanox.com/public/repo/doca/3.4.0/ubuntu24.04/dpu-arm64/bf3-bmc-fw-signed_4.15.0_all.deb)
+
+The build checks SHA-256, restores erased flash padding, and uses mkfs.jffs2 (mtd-utils),
+qemu-img, and Packer to prepare a separate 128 MiB writable flash disk for
+each BMC. The writable flash seeds the U-Boot management MAC and enables the
+vendor RShim service on first boot. Use vmctl with the
+bluefield3-bmc board and USB endpoint support. Each DPU receives its own BMC,
+writable disk and paired USB RShim endpoint on its existing management network.
+
+The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
+requires squashfs-tools on the build host and a RShim device package supporting
+`usb_boot_fifo_kib`. It installs the patched daemon in the writable overlay and
+sets that device parameter to 128 KiB.
