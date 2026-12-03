@@ -375,3 +375,21 @@ func TestNVKEImageResolutionFailsOnAMissingInput(t *testing.T) {
 		t.Errorf("a missing NVKE input did not stop the resolution: %v\n%s", err, out)
 	}
 }
+
+// The NVKE package builds run gpg in a mktemp home under TMPDIR, and gpg-agent's socket there must fit a Unix socket
+// address (108 bytes). The build's TMPDIR is a short directory under /var/tmp, not the long work-disk path.
+func TestNVKEBuildTmpdirFitsAGPGAgentSocket(t *testing.T) {
+	script, err := assets.ReadFile("assets/site/nvke/build-nvke-os-image.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(script)
+	if !strings.Contains(text, `tmp=$(mktemp -d -p /var/tmp nvke.XXXXXX)`) || !strings.Contains(text, `  TMPDIR="$tmp" \`) {
+		t.Fatal("the NVKE build no longer sets TMPDIR to a short /var/tmp directory")
+	}
+	// mktemp -d under TMPDIR, then gpg-agent's longest socket name.
+	socket := "/var/tmp/nvke.XXXXXX" + "/tmp.XXXXXXXXXX" + "/S.gpg-agent.browser"
+	if len(socket) >= 108 {
+		t.Errorf("gpg-agent socket path %q is %d bytes", socket, len(socket))
+	}
+}

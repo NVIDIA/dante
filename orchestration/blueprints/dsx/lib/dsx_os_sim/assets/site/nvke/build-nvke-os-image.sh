@@ -42,8 +42,11 @@ podman_major=$(podman version --format '{{.Client.Version}}' 2>/dev/null | cut -
 # Beside the checkout, on the work disk: the Go caches and Packer's scratch are gigabytes, and a container host's root
 # file system can be small.
 work=$(mktemp -d -p "$(dirname -- "$source")" .nvke-build.XXXXXX)
-mkdir -m 0700 "$work/home" "$work/tmp"
-trap 'rm -rf -- "$work"' EXIT
+mkdir -m 0700 "$work/home"
+# TMPDIR must be a short path: the NVKE package builds verify signatures with gpg in a mktemp home, and gpg-agent's
+# socket path there must fit a Unix socket address (108 bytes). /var/tmp is on the work disk of a container host too.
+tmp=$(mktemp -d -p /var/tmp nvke.XXXXXX)
+trap 'rm -rf -- "$work" "$tmp"' EXIT
 # Packer, pinned by the lock.
 curl --fail --silent --show-error --location --retry 3 --output "$work/packer.zip" "$(field packer-url)"
 printf '%s  %s\n' "$(field packer-sha256)" "$work/packer.zip" | sha256sum --check --status || fail "Packer checksum mismatch"
@@ -64,7 +67,7 @@ env \
   GOCACHE="$work/go-cache" \
   GOPROXY="${DSX_SITE_GOPROXY:-https://proxy.golang.org}" \
   CHECKPOINT_DISABLE=1 \
-  TMPDIR="$work/tmp" \
+  TMPDIR="$tmp" \
   CONTAINERS_CONF="$work/containers.conf" \
   OCI_BIN=podman \
   make -C "$source/os-image/packer" "os-image-$variant" \
