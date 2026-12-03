@@ -9,6 +9,7 @@ import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 type DPUBMCConfig struct {
 	Firmware    string `yaml:"firmware" json:"firmware" path:"true" helptext:"BF-26.04-8 vendor .fwpkg or verified boot flash image on the build host"`
 	RShimImage  string `yaml:"rshim_image" json:"rshim_image" helptext:"USB-capable RShim device OCI reference pinned by digest"`
+	EnableProxy bool   `yaml:"enable_proxy" json:"enable_proxy" helptext:"Route DPF pod Redfish traffic through the compatibility proxy"`
 	LargeWrites bool   `yaml:"large_writes" json:"large_writes" helptext:"Prepare the optional 128 KiB vendor daemon for simulation"`
 }
 type ImageBuildConfig struct {

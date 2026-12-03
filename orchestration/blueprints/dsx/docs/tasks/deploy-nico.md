@@ -1264,6 +1264,7 @@ dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
   rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
   large_writes: false
+  enable_proxy: false
 ```
 
 Supply BF-26.04-8 as the vendor firmware package or its 64 MiB boot flash
@@ -1278,6 +1279,8 @@ each BMC. The writable flash seeds the U-Boot management MAC and enables the
 vendor RShim service on first boot. Use vmctl with the
 bluefield3-bmc board and USB endpoint support. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
+
+With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes.
 
 The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
 requires squashfs-tools on the build host and a RShim device package supporting
