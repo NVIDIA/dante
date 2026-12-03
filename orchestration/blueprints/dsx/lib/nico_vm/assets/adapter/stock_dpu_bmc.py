@@ -102,13 +102,20 @@ def attach(stack, runtime, config, number, network):
     if large:
         params["usb_boot_fifo_kib"] = "128"
     stack["devices"][name] = {"image": reference, "parameters": params}
+    fru = f"bluefield-fru-{number}"
+    fru_source = directory.parent / "bluefield-fru"
+    fru_source.mkdir(parents=True, exist_ok=True)
+    for filename in ("go.mod", "main.go", "main_test.go", "LICENSE"):
+        shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
+    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"serial_number": "BF3-" + mac.replace(":", "").upper()}}
     mac_tag = mac.replace(":", "-")
     tag = f"nico-local/bf3-rw-flash:{mac_tag}-{128 if large else 8}"
     stack["vms"][key] = {
         "board": {"type": "bluefield3-bmc", "options": {"fmc-model": "mx66u51235f"}},
         "firmware": str(directory.parent / "firmware.mtd"),
         "image": {"tag": tag, "build": {"path": str(directory)}},
-        "devices": {"rshim": {"source": name, "port": "host", "network": network}},
+        "devices": {"rshim": {"source": name, "port": "host", "network": network},
+                    "fru": {"source": fru, "port": "fru"}},
         "nics": old["nics"], "allow_egress": False,
     }
 
