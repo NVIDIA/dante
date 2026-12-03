@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"net"
+	"strings"
+
+	"github.com/NVIDIA/vmctl/pkg/device"
+)
+
+const ipmbAddress = 0x30
+const dmiID = 20
+const fruID = 18 // BlueField bf_fru inventory
+var _ device.I2CResponder = (*inventoryIPMB)(nil)
+
+type inventoryIPMB struct {
+	areas          map[byte][]byte
+	locators       [][]byte
+	request, reply []byte
+	dest           byte
+	receiving      bool
+}
+
+func newInventoryIPMB(address, serial string) (*inventoryIPMB, error) {
+	mac, err := net.ParseMAC(address)
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
+		return nil, fmt.Errorf("invalid pf0_mac %q", address)
+	}
+	if err := validateSerial(serial); err != nil {
+		return nil, err
+	}
+	fru := make([]byte, 1280)
+	// The Ethernet-only mlx5 model reserves 256 MACs and advertises no GUIDs.
+	const identityTable = "Description:           UID                GuidsNumber\n" +
+		"Base GUID:             0000000000000000        0\n" +
+		"Base MAC:              %s            256\n"
+	copy(fru, fmt.Sprintf(identityTable, strings.ReplaceAll(mac.String(), ":", "")))
+	dmi := make([]byte, 1310)
+	const cardIdentity = "Chassis Serial : %[1]s\n" +
+		"Board Mfg : NVIDIA\nBoard Product : BlueField-3 DPU\nBoard Serial : %[1]s\n" +
+		"Product Manufacturer : NVIDIA\nProduct Name : BlueField-3 DPU\nProduct Serial : %[1]s\n"
+	copy(dmi, fmt.Sprintf(cardIdentity, serial))
+	return &inventoryIPMB{
+		areas: map[byte][]byte{fruID: fru, dmiID: dmi},
+		locators: [][]byte{
+			fruLocator(1, fruID, "bf_fru"),
+			fruLocator(2, dmiID, "dmidecode_info"),
+		},
+	}, nil
+}
+
+func fruLocator(record, id byte, name string) []byte {
+	locator := []byte{record, 0, 0x51, 0x11, byte(11 + len(name)), ipmbAddress << 1, id, 0x80, 0, 0, 0x10, 0, 1, 3, 0, 0xc0 | byte(len(name))}
+	return append(locator, name...)
+}
+
+func (p *inventoryIPMB) Start(read bool) bool {
+	p.request = p.request[:0]
+	p.receiving = !read
+	return !read
+}
+func (p *inventoryIPMB) Write(v byte) bool {
+	if !p.receiving || len(p.request) >= 255 {
+		p.receiving = false
+		return false
+	}
+	p.request = append(p.request, v)
+	return true
+}
+func (*inventoryIPMB) Read() byte { return 0xff }
+func (*inventoryIPMB) NACK()      {}
+func validSum(b []byte, initial byte) bool {
+	for _, v := range b {
+		initial += v
+	}
+	return initial == 0
+}
+func (p *inventoryIPMB) Stop() {
+	r := p.request
+	if !p.receiving {
+		return
+	}
+	p.receiving = false
+	if len(r) < 6 || r[0]&4 != 0 || r[2] != 0x40 || !validSum(r[:2], ipmbAddress<<1) || !validSum(r[2:], 0) {
+		return
+	}
+	cc, data := p.command(r[0]>>2, r[4], r[5:len(r)-1])
+	header := checksum([]byte{r[2], (r[0] & 0xfc) + 4 | r[3]&3})
+	body := []byte{ipmbAddress << 1, r[3]&0xfc | r[0]&3, r[4], cc}
+	body = append(body, data...)
+	p.dest = r[2] >> 1
+	p.reply = append(header[1:], checksum(body)...)
+}
+func (p *inventoryIPMB) I2CReply() (byte, []byte) {
+	data := p.reply
+	p.reply = nil
+	return p.dest, data
+}
+func (p *inventoryIPMB) command(netfn, cmd byte, d []byte) (byte, []byte) {
+	switch {
+	case netfn == 6 && cmd == 1: // Get Device ID
+		return 0, []byte{1, 0x80, 1, 0, 0x51, 0x0b, 0x19, 0x81, 0, 0, 0}
+	case netfn == 0x0a && cmd == 0x20: // Get SDR Repository Info
+		return 0, []byte{0x51, byte(len(p.locators)), 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 2}
+	case netfn == 4 && cmd == 0x20: // Get Device SDR Info
+		return 0, []byte{byte(len(p.locators)), 1}
+	case (netfn == 4 || netfn == 0x0a) && cmd == 0x22:
+		return 0, []byte{1, 0}
+	case netfn == 0x0a && cmd == 0x23 || netfn == 4 && cmd == 0x21:
+		if len(d) != 6 {
+			return 0xc7, nil
+		}
+		record := max(1, int(binary.LittleEndian.Uint16(d[2:4])))
+		if record > len(p.locators) {
+			return 0xcb, nil
+		}
+		locator := p.locators[record-1]
+		next := []byte{0xff, 0xff}
+		if record < len(p.locators) {
+			next = []byte{byte(record + 1), 0}
+		}
+		start := int(d[4])
+		if start >= len(locator) {
+			return 0xc9, nil
+		}
+		end := min(start+int(d[5]), len(locator))
+		return 0, append(next, locator[start:end]...)
+	case netfn == 0x0a && cmd == 0x10:
+		if len(d) != 1 {
+			return 0xc7, nil
+		}
+		area, ok := p.areas[d[0]]
+		if !ok {
+			return 0xcb, nil
+		}
+		return 0, []byte{byte(len(area)), byte(len(area) >> 8), 0}
+	case netfn == 0x0a && cmd == 0x11:
+		if len(d) != 4 {
+			return 0xc7, nil
+		}
+		area, ok := p.areas[d[0]]
+		if !ok {
+			return 0xcb, nil
+		}
+		start := int(binary.LittleEndian.Uint16(d[1:3]))
+		if start >= len(area) {
+			return 0xc9, nil
+		}
+		end := min(start+int(d[3]), len(area))
+		return 0, append([]byte{byte(end - start)}, area[start:end]...)
+	}
+	return 0xc1, nil
+}

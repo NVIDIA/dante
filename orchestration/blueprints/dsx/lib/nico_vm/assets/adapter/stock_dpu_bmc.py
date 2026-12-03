@@ -105,9 +105,9 @@ def attach(stack, runtime, config, number, network):
     fru = f"bluefield-fru-{number}"
     fru_source = directory.parent / "bluefield-fru"
     fru_source.mkdir(parents=True, exist_ok=True)
-    for filename in ("go.mod", "main.go", "main_test.go", "LICENSE"):
+    for filename in ("go.mod", "main.go", "ipmb.go", "main_test.go", "LICENSE"):
         shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
-    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"serial_number": "BF3-" + mac.replace(":", "").upper()}}
+    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"], "serial_number": stack["vms"][f"nico-local-dpf-dpu-{number}"]["smbios"]["serial"]}}
     mac_tag = mac.replace(":", "-")
     tag = f"nico-local/bf3-rw-flash:{mac_tag}-{128 if large else 8}"
     stack["vms"][key] = {
@@ -115,7 +115,8 @@ def attach(stack, runtime, config, number, network):
         "firmware": str(directory.parent / "firmware.mtd"),
         "image": {"tag": tag, "build": {"path": str(directory)}},
         "devices": {"rshim": {"source": name, "port": "host", "network": network},
-                    "fru": {"source": fru, "port": "fru"}},
+                    "fru": {"source": fru, "port": "fru"},
+                    "ipmb": {"source": fru, "port": "ipmb"}},
         "nics": old["nics"], "allow_egress": False,
     }
 

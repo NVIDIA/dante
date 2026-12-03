@@ -52,7 +52,7 @@ class ArtifactCacheTest(unittest.TestCase):
         self.assertEqual((state / ".vm.cfg").stat().st_mode & 0o777, 0o600)
         with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="", DANTE_VM_ARTIFACT_PUBLISH="false", DANTE_VM_ARTIFACT_TAG=""):
             module("configure-vm-cache").configure_project(state)
-        self.assertFalse(yaml.safe_load((state / ".vm.cfg").read_text())["artifact-publish"])
+        self.assertEqual(yaml.safe_load((state / ".vm.cfg").read_text()), {"log-level": "debug", "timeouts": {"image-build": "2h"}})
 
     def test_bundle_tag_is_preserved_and_cleared_without_overwriting_project_policy(self):
         state = self.root / "state"
