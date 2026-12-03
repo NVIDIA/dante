@@ -627,13 +627,17 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
 
     def test_vendor_bmc_stack_variants(self):
         ref = 'registry.example/rshim@sha256:' + 'a' * 64
-        for large in (False, True):
-            runtime = self.runtime.parent / ('large' if large else 'stock')
+        for large, proxy in ((False, None), (False, False), (True, True)):
+            runtime = self.runtime.parent / f'stock-{proxy}'
             runtime.mkdir()
             config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
                                                'rshim_image': ref, 'large_writes': large})
+            if proxy is not None:
+                config['dpu_bmc']['enable_proxy'] = proxy
             with mock.patch("platform.machine", return_value="aarch64"):
                 module("configure").prepare(runtime, SNAPSHOT, config)
+            expected = "true" if proxy else "false"
+            self.assertIn(f"export DANTE_DPF_ENABLE_PROXY={expected}\n", (runtime / "environment").read_text())
             stack = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/vm.yaml').read_text())
             for number in range(1, 4):
                 name = f'rshim-{number}'

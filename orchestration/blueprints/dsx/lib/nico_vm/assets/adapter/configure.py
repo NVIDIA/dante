@@ -426,7 +426,12 @@ def prepare(runtime, snapshot, config):
     if pxe_repository.rfind(":") > pxe_repository.rfind("/"):
         pxe_repository = pxe_repository.rsplit(":", 1)[0]
     bmc = config.get("bmc", {})
+    stock_bmc = config.get("dpu_bmc")
+    enable_proxy = True if stock_bmc is None else stock_bmc.get("enable_proxy", False)
+    if type(enable_proxy) is not bool:
+        raise ValueError("dpu_bmc.enable_proxy must be a boolean")
     environment.update({
+        "DANTE_DPF_ENABLE_PROXY": "true" if enable_proxy else "false",
         "NICO_BMC_SOURCE_PATH":bmc.get("source_path", ""),
         "NICO_BMC_SOURCE_REPOSITORY":bmc.get("repository", ""),
         "NICO_BMC_SOURCE_REVISION":bmc.get("revision", ""),
@@ -473,6 +478,8 @@ def prepare(runtime, snapshot, config):
     shutil.copyfile(lab/"k8s/dhcp-relay-dpf.yaml", lab/"k8s/dhcp-relay.yaml")
     replace_checked(lab/"k8s/dhcp-relay.yaml", "/usr/local/libexec/nico-local-dhcp-relay", str(runtime/"bin/dhcp-relay"))
     compatibility = lab/"enable-dpf-compatibility.sh"
+    replace_checked(compatibility, "create_certificate redfish 192.168.50.250",
+                    '[ "${1:-}" != --registry-only ] || exit 0\ncreate_certificate redfish 192.168.50.250')
     replace_checked(compatibility,"state_dir=/var/lib/nico-local/dpf-compatibility","state_dir="+shlex.quote(str(runtime/"dpf-compatibility")))
     replace_checked(compatibility,"redfish_chain=NICO_LOCAL_DPF_REDFISH","redfish_chain="+environment["DANTE_DPF_REDFISH_CHAIN"])
     replace_checked(compatibility,"10.1.0.0/16",config["pod_cidr"],2)
