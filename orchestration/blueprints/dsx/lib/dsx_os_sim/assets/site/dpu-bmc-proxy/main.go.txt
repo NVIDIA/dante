@@ -73,6 +73,8 @@ type bmc struct {
 	native    *nativeInstall
 	stateDir  string
 	installMu sync.Mutex
+	// resetMu serializes factory resets: a second request waits for the first and then finds the factory account.
+	resetMu sync.Mutex
 }
 
 func main() {
@@ -316,6 +318,8 @@ func (b *bmc) handleLocal(response http.ResponseWriter, request *http.Request, p
 // versions) and the one NICo reads after a native install (the system's BootProgress), and keeps the credentials of
 // each successful basic-auth request, or the new password it sets.
 func (b *bmc) forward(response http.ResponseWriter, request *http.Request, path string, body []byte, id identity) {
+	// A factory reset that completes while this request is with the BMC makes its credentials stale: they are not kept.
+	epoch := b.state.credentialEpoch()
 	upstream, err := b.call(request.Method, request.URL.RequestURI(), body, id, request.Header)
 	if err != nil {
 		log.Printf("%s: %s %s: %v", b.config.Name, request.Method, path, err)
@@ -333,10 +337,10 @@ func (b *bmc) forward(response http.ResponseWriter, request *http.Request, path 
 		if matches := accountPath.FindStringSubmatch(path); matches != nil && request.Method == http.MethodPatch {
 			var change struct{ Password string }
 			if json.Unmarshal(body, &change) == nil && change.Password != "" && matches[1] == id.user {
-				b.state.setCredentials(id.user, change.Password)
+				b.state.keepCredentials(epoch, id.user, change.Password)
 			}
 		} else {
-			b.state.setCredentials(id.user, id.password)
+			b.state.keepCredentials(epoch, id.user, id.password)
 		}
 	}
 	if request.Method == http.MethodGet && managerOemPath.MatchString(path) &&
@@ -388,27 +392,85 @@ func (b *bmc) call(method, requestURI string, body []byte, id identity, headers 
 	return b.upstream.Do(request)
 }
 
-// resetToDefaults is Manager.ResetToDefaults: bmc-mock resets its own settings; the proxy restores the factory
-// password, certificate, truststore and authentication methods, as a BlueField BMC factory reset does.
+// resetToDefaults is Manager.ResetToDefaults. The BMC (bmc-mock) restores its own factory account, so the credentials
+// of the request stop working there once it accepts the reset: the proxy sends nothing more with them, confirms the
+// factory account with the factory credentials, and restores what it owns (the factory password, certificate,
+// truststore and authentication methods), as a BlueField BMC factory reset does. A BMC that keeps its accounts across
+// the reset (an older bmc-mock) still has its password set back with the request's credentials, which it still
+// accepts. A request the BMC refuses as unauthenticated while it is already on its factory account finishes a reset
+// the proxy did not (it stopped between the BMC's reset and its own), so a caller that repeats the reset with the
+// credentials it holds is not refused forever.
 func (b *bmc) resetToDefaults(header http.Header, path string, body []byte, id identity) (int, any) {
+	b.resetMu.Lock()
+	defer b.resetMu.Unlock()
+	user, _ := b.state.credentials()
 	upstream, err := b.call(http.MethodPost, path, body, id, header)
 	if err != nil {
 		return http.StatusBadGateway, redfishError("Base.1.13.0.GeneralError", err.Error())
 	}
 	upstream.Body.Close()
-	if upstream.StatusCode >= 300 {
+	outcome := "the BMC restored its factory account"
+	switch {
+	case upstream.StatusCode == http.StatusUnauthorized && b.factoryAccount(user, 1) == accountFactory:
+		outcome = "the BMC was on its factory account already"
+	case upstream.StatusCode >= 300:
 		return upstream.StatusCode, redfishError("Base.1.13.0.GeneralError", "the BMC refused ResetToDefaults: "+upstream.Status)
-	}
-	user, _ := b.state.credentials()
-	change, _ := json.Marshal(map[string]string{"Password": factoryPassword})
-	if err := b.expect(http.MethodPatch, "/redfish/v1/AccountService/Accounts/"+user, change, id); err != nil {
-		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", "restore the factory password: "+err.Error())
+	default:
+		switch b.factoryAccount(user, factoryAccountAttempts) {
+		case accountKept:
+			change, _ := json.Marshal(map[string]string{"Password": factoryPassword})
+			if err := b.expect(http.MethodPatch, "/redfish/v1/AccountService/Accounts/"+user, change, id); err != nil {
+				return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", "restore the factory password: "+err.Error())
+			}
+			outcome = "the BMC kept its accounts and its password was set back"
+		case accountUnknown:
+			// The BMC accepted the reset: the old credentials are not to be used again, whatever it answers now.
+			outcome = "the BMC accepted the reset and did not confirm its factory account"
+		}
 	}
 	if err := b.state.factoryReset(user); err != nil {
 		return http.StatusInternalServerError, redfishError("Base.1.13.0.GeneralError", err.Error())
 	}
-	log.Printf("%s: factory reset (password, certificate, truststore, authentication methods)", b.config.Name)
+	log.Printf("%s: factory reset (password, certificate, truststore, authentication methods): %s", b.config.Name, outcome)
 	return http.StatusNoContent, nil
+}
+
+type accountState int
+
+const (
+	// accountUnknown: the BMC did not answer the question (it is restarting, or unreachable).
+	accountUnknown accountState = iota
+	// accountFactory: the BMC accepts the factory credentials.
+	accountFactory
+	// accountKept: the BMC refuses the factory credentials, so its account still has another password.
+	accountKept
+)
+
+const factoryAccountAttempts = 5
+
+// factoryAccountDelay is the wait between two questions to a BMC that does not answer; tests shorten it.
+var factoryAccountDelay = 2 * time.Second
+
+// factoryAccount asks the BMC, with the factory credentials, for its accounts: a factory BMC serves them and nothing
+// else until the password changes (as the proxy does, ServeHTTP).
+func (b *bmc) factoryAccount(user string, attempts int) accountState {
+	factory := identity{user: user, password: factoryPassword}
+	for attempt := 1; ; attempt++ {
+		response, err := b.call(http.MethodGet, "/redfish/v1/AccountService/Accounts", nil, factory, nil)
+		if err == nil {
+			response.Body.Close()
+			switch {
+			case response.StatusCode >= 200 && response.StatusCode < 300:
+				return accountFactory
+			case response.StatusCode == http.StatusUnauthorized:
+				return accountKept
+			}
+		}
+		if attempt >= attempts {
+			return accountUnknown
+		}
+		time.Sleep(factoryAccountDelay)
+	}
 }
 
 func redfishError(messageID, message string) map[string]any {

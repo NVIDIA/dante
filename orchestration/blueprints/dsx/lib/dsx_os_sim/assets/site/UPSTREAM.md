@@ -80,6 +80,27 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   DPF-only install step for a native install, the normalization of DPF's
   cloud-init seed; the DPF pieces it writes (kubelet node IP, HBN AppArmor,
   the nl2doca heal timer) stay inert until DPF provisions the DPU again.
+- `dpu-bmc-proxy` answers `Manager.ResetToDefaults`, the request NICo sends
+  to factory-reset a BMC when it decommissions a managed host, with the
+  credentials NICo rotated the BMC to. bmc-mock restores its own factory
+  account when it accepts the reset, so those credentials stop working there
+  at once. The proxy sends nothing more with them: it reads the BMC's
+  accounts with the factory credentials to confirm the reset, then resets
+  what it owns (its record of the BMC's credentials, the HTTPS certificate,
+  the truststore and the authentication methods). Afterwards the proxy and
+  the BMC accept the factory credentials only to change the password, as a
+  factory BlueField BMC does, and refuse the rotated ones.
+
+  | The BMC, once the reset reached it | The proxy |
+  | --- | --- |
+  | Serves its accounts to the factory credentials | Resets its own state |
+  | Refuses the factory credentials: it kept its account (an older bmc-mock) | Sets the password back with the request's credentials, which the BMC still accepts, then resets its own state |
+  | Does not answer in five tries, two seconds apart (it is restarting) | Resets its own state, because the BMC accepted the reset, and logs that the factory account was not confirmed |
+  | Refused the reset as unauthenticated and is on its factory account already | Resets its own state: an earlier reset reached the BMC and the proxy stopped before its own |
+
+  Credentials of a request that was with the BMC while a reset completed are
+  not kept, so the rotated credentials never come back as the BMC's current
+  ones. The proxy logs which row applied and never logs a password.
 - The lock files have no URLs or registry names. Catalog tags come from build
   inputs. `import-vmctl-images.sh` imports from the artifact catalog.
 - Package and source mirrors are `DSX_SITE_*` settings with public defaults.
