@@ -21,7 +21,7 @@ import (
 
 var runtimePackages = []string{
 	"qemu-system-x86", "qemu-system-arm", "qemu-efi-aarch64", "qemu-utils", "ipxe-qemu", "iproute2", "openssh-client",
-	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
+	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso", "mtd-utils", "squashfs-tools",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
 	"python3-yaml", "python3-tomli", "ripgrep", "openssl", "iptables", "skopeo",

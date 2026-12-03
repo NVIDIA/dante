@@ -177,6 +177,7 @@ func (t Task) deploy(sr *stages.Results) error {
 			}
 			// Keep the generated flavor and deployment selection consistent.
 			images := c.BuildNicoVmImages
+			images.DPUBMC = c.PrepareNicoDpf.DPF.DPUBMC
 			images.DPUBootDiagnostics = c.PrepareNicoDpf.DPF.DPUBootDiagnostics
 			if _, err := timedStage("build-nico-vm-images", build_nico_vm_images.Run, w, images, sr); err != nil {
 				return err
