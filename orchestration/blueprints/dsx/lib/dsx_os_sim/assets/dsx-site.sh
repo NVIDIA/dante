@@ -294,11 +294,12 @@ build_nvke_os_image() {
   # The image build's host tools, from the host's pinned snapshot: QEMU and AAVMF for the installer, the ISO tools,
   # cloud-localds, swtpm, and a C toolchain for the cgo agent build.
   local -a tools=(build-essential make git unzip curl ca-certificates python3 qemu-system-arm qemu-utils
-    qemu-efi-aarch64 cloud-image-utils swtpm swtpm-tools xorriso p7zip-full dpkg-dev fakeroot socat openssh-client podman)
+    qemu-efi-aarch64 cloud-image-utils swtpm swtpm-tools xorriso p7zip-full dpkg-dev fakeroot socat openssh-client podman
+    gnupg)
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${tools[@]}" >&2 ||
     { apt-get update -q >&2 && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${tools[@]}" >&2; } ||
     return 1
-  work=$(mktemp -d -p "$STATE" .nvke-os-image.XXXXXX)
+  work=$(mktemp -d -p "$STATE" .nvke-os-image.XXXXXX) || return 1
   catalog_git clone --quiet "$repository" "$work/nvke" && fetch_commit "$work/nvke" "$commit" &&
     git -C "$work/nvke" checkout --quiet --detach "$commit" || { rm -rf -- "$work"; return 1; }
   DSX_SITE_GOPROXY="$GOPROXY_URL" DSX_SITE_GO_ROOT="$OPERATOR_HOME/.local/go" \
@@ -315,7 +316,7 @@ build_nvke_vmctl_image() {
   base="$CATALOG/nvke-os-image-$os_tag.qcow2"
   catalog_get nvke-os-image "$os_tag" "$base" build_nvke_os_image
   chmod 0644 "$base"
-  work=$(as_operator mktemp -d -p "$STATE" .image-build.XXXXXX)
+  work=$(as_operator mktemp -d -p "$STATE" .image-build.XXXXXX) || return 1
   as_operator env \
     VM_STATE_DIR="$STATE" \
     DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
@@ -333,38 +334,44 @@ build_nvke_vmctl_image() {
 # Catalog tags of the two NVKE artifacts: digests of every input their builds read. The OS image's tag names the
 # source pin, the build settings and the recipe; the vmctl image's tag adds the guest contract and the tools.
 nvke_os_image_tag() {
-  local key
-  {
-    printf '%s\n' "schema=dsx-site-nvke-os-image/v1" "arch=$OUTER_ARCH" "repository=${NVKE_REPOSITORY:-default}"
-    for key in commit variant ubuntu-release k8s-versions cpus guest-memory-mib packer-version packer-sha256; do
-      printf '%s=%s\n' "$key" "$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field "$key")"
-    done
-    printf 'build-nvke-os-image.sh %s\n' "$(sha256sum <"$ASSETS/nvke/build-nvke-os-image.sh" | cut -c1-64)"
-  } | sha256sum | cut -c1-32
+  local key value
+  local -a values=("schema=dsx-site-nvke-os-image/v1" "arch=$OUTER_ARCH" "repository=${NVKE_REPOSITORY:-default}")
+  for key in commit variant ubuntu-release k8s-versions cpus guest-memory-mib packer-version packer-sha256; do
+    value=$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field "$key") || fail "cannot read $key from the NVKE lock"
+    values+=("$key=$value")
+  done
+  [[ -f $ASSETS/nvke/build-nvke-os-image.sh ]] || fail "missing input for the NVKE image: nvke/build-nvke-os-image.sh"
+  values+=("build-nvke-os-image.sh $(sha256sum <"$ASSETS/nvke/build-nvke-os-image.sh" | cut -c1-64)")
+  printf '%s\n' "${values[@]}" | sha256sum | cut -c1-32
 }
 
 nvke_vmctl_image_tag() {
   local os_tag=$1 file
+  for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
+    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
+    [[ -f $ASSETS/$file ]] || fail "missing input for the NVKE image: $file"
+  done
   {
     printf '%s\n' "schema=dsx-site-nvke-vmctl-image/v1" "arch=$OUTER_ARCH" "os-image=$os_tag"
     for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
       nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
-      [[ -f $ASSETS/$file ]] || fail "missing input for the NVKE image: $file"
       printf '%s %s\n' "$file" "$(sha256sum <"$ASSETS/$file" | cut -c1-64)"
     done
   } | sha256sum | cut -c1-32
 }
 
-# The NVKE vmctl image for csc-host from the catalog, or built here. Prints its catalog tag and artifact path.
+# The NVKE vmctl image for csc-host from the catalog, or built here. Sets NVKE_VMCTL_TAG and NVKE_VMCTL_ARTIFACT. It
+# runs in the stage's own shell, so any failure stops the stage.
 resolve_nvke_vmctl_image() {
-  local os_tag vmctl_tag artifact
+  local os_tag vmctl_tag
   python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" check || fail "invalid NVKE node image lock"
-  os_tag=$(nvke_os_image_tag)
-  vmctl_tag=$(nvke_vmctl_image_tag "$os_tag")
-  artifact="$CATALOG/vmctl-image-nvke-$vmctl_tag.tar"
-  catalog_get vmctl-image-nvke "$vmctl_tag" "$artifact" build_nvke_vmctl_image "$os_tag"
-  chmod 0644 "$artifact"
-  printf '%s\t%s\n' "$vmctl_tag" "$artifact"
+  os_tag=$(nvke_os_image_tag) || fail "could not compute the NVKE OS image tag"
+  vmctl_tag=$(nvke_vmctl_image_tag "$os_tag") || fail "could not compute the NVKE vmctl image tag"
+  [[ $os_tag =~ ^[0-9a-f]{32}$ && $vmctl_tag =~ ^[0-9a-f]{32}$ ]] || fail "invalid NVKE image catalog tags"
+  NVKE_VMCTL_TAG=$vmctl_tag
+  NVKE_VMCTL_ARTIFACT="$CATALOG/vmctl-image-nvke-$vmctl_tag.tar"
+  catalog_get vmctl-image-nvke "$NVKE_VMCTL_TAG" "$NVKE_VMCTL_ARTIFACT" build_nvke_vmctl_image "$os_tag"
+  chmod 0644 "$NVKE_VMCTL_ARTIFACT"
 }
 
 # The catalog name for an image archive pinned by a lock file.
@@ -881,9 +888,8 @@ PY
   done
   # csc_host_os: nvke adds csc-host's NVKE node image.
   if [[ $CSC_HOST_OS == nvke ]]; then
-    entry=$(resolve_nvke_vmctl_image) || fail "could not resolve the NVKE node image"
-    IFS=$'\t' read -r tag artifact <<<"$entry"
-    entries+="nvke"$'\t'"nvke/node-$OUTER_ARCH"$'\t'"$tag"$'\t'"$artifact"$'\n'
+    resolve_nvke_vmctl_image
+    entries+="nvke"$'\t'"nvke/node-$OUTER_ARCH"$'\t'"$NVKE_VMCTL_TAG"$'\t'"$NVKE_VMCTL_ARTIFACT"$'\n'
   fi
   printf '%s' "$entries" | python3 -c '
 import json, sys

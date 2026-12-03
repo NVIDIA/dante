@@ -16,7 +16,8 @@ readonly source=${1:?usage: build-nvke-os-image.sh SOURCE LOCK OUTPUT}
 readonly lock=${2:?usage: build-nvke-os-image.sh SOURCE LOCK OUTPUT}
 readonly output=${3:?usage: build-nvke-os-image.sh SOURCE LOCK OUTPUT}
 readonly arch=arm64
-readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+readonly script_dir
 readonly go_root=${DSX_SITE_GO_ROOT:?DSX_SITE_GO_ROOT is required}
 
 log() { printf '[nvke-os-image] %s\n' "$*" >&2; }

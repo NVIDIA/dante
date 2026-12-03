@@ -20,8 +20,10 @@ readonly base_image=${DSX_SITE_NVKE_BASE_IMAGE:?DSX_SITE_NVKE_BASE_IMAGE is requ
 readonly lock=${DSX_SITE_NVKE_LOCK:?DSX_SITE_NVKE_LOCK is required}
 readonly export_dir=${DSX_SITE_IMAGE_EXPORT_DIR:?DSX_SITE_IMAGE_EXPORT_DIR is required}
 readonly host_arch=${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required}
-readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-readonly site_dir=$(dirname -- "$script_dir")
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+readonly script_dir
+site_dir=$(dirname -- "$script_dir")
+readonly site_dir
 readonly guest_arch=aarch64
 readonly port=22224
 # Above the image's 12 GiB root: the tools and the first boot's logs need room.
@@ -201,8 +203,6 @@ systemctl mask apt-daily.service apt-daily-upgrade.service apt-daily.timer apt-d
 chmod 0600 /etc/ssh/ssh_host_ed25519_key
 chmod 0644 /etc/ssh/ssh_host_ed25519_key.pub
 printf 'ssh_deletekeys: false\n' >/etc/cloud/cloud.cfg.d/99-preserve-ssh-host-keys.cfg
-# The image grows its root volume on its first boot; this builder boot must not use that up.
-rm -f /root/.lvm-growth-firstboot-done
 hostnamectl set-hostname nvke-node
 sed -i '/^127\.0\.1\.1[[:space:]]/d' /etc/hosts
 cloud-init clean --logs

@@ -83,15 +83,19 @@ if [ -n "${ENDPOINT_MANAGEMENT_MAC:-}" ]; then
     ip link set dev "$management_interface" name admin0
   fi
   ip link set dev admin0 up
-  if [ -z "${ENDPOINT_MANAGEMENT_ADDRESS:-}" ]; then
+  if [ -e /sys/class/net/admin0/master ]; then
+    # A later boot after the CSC bootstrap: NKE has moved admin0 and its address onto an OVS bridge, which keeps them.
+    :
+  elif [ -z "${ENDPOINT_MANAGEMENT_ADDRESS:-}" ]; then
     # The NVKE node image has no DHCP client outside netplan: csc-host's management address is static.
     echo "ENDPOINT_MANAGEMENT_ADDRESS is required" >&2
     exit 1
-  fi
-  ip address flush dev admin0
-  ip address add "$ENDPOINT_MANAGEMENT_ADDRESS" dev admin0
-  if [ -n "${ENDPOINT_MANAGEMENT_GATEWAY:-}" ]; then
-    ip route replace default via "$ENDPOINT_MANAGEMENT_GATEWAY" dev admin0
+  else
+    ip address flush dev admin0
+    ip address add "$ENDPOINT_MANAGEMENT_ADDRESS" dev admin0
+    if [ -n "${ENDPOINT_MANAGEMENT_GATEWAY:-}" ]; then
+      ip route replace default via "$ENDPOINT_MANAGEMENT_GATEWAY" dev admin0
+    fi
   fi
 fi
 
