@@ -6,6 +6,8 @@
 # Accounts persist across BMC restarts (vm-bmc-mock's --state-file). NICo's ingest rotates the DHS and DH BMCs to the
 # site credential, so this only checks them. The CSC is not ingested: its BMCs get the site credential here, once, and
 # again only after a factory reset (check-dsx-new-hardware-contracts.sh resets the DPU BMCs). Rerunning is safe.
+# A stock DPU BMC (stock_dpu_bmc.units) is checked the same way; its certificate names no host, so curl pins the
+# public key that capture-dsx-bmc-certificates.sh recorded.
 set -Eeuo pipefail
 
 readonly secrets=${DSX_SITE_SECRETS_DIR:?DSX_SITE_SECRETS_DIR is required}
@@ -28,6 +30,10 @@ readonly bmcs=(
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
 readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
 selected() { [[ $roles == *" ${1%%-*} "* ]]; }
+# stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware, which no vm shell reaches.
+readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
+stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
+readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
 
 [[ -s "$redfish_password" && -s "$client_config" ]]
 password=$(<"$redfish_password")
@@ -47,10 +53,27 @@ for entry in "${bmcs[@]}"; do
   esac
   printf 'user = "root:%s"\n' "$factory" >"$factory_config"
   certificate="$certificates/$bmc.pem"
-  url="https://library-bmc/redfish/v1"
+  if stock_bmc "$bmc"; then
+    pin=$(openssl x509 -in "$certificate" -pubkey -noout | openssl pkey -pubin -outform DER |
+      openssl dgst -sha256 -binary | base64)
+    [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "no pinned certificate for the stock DPU BMC: $bmc" >&2; exit 1; }
+    # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over.
+    address=$("$stock_address" "$bmc")
+    origin="https://$address"
+    identity=(--insecure --pinnedpubkey "sha256//$pin" --noproxy "$address")
+  else
+    origin=https://library-bmc
+    identity=(--cacert "$certificate" --noproxy library-bmc --resolve "library-bmc:443:$address")
+  fi
+  url="$origin/redfish/v1"
   status() {
-    curl --cacert "$certificate" --noproxy library-bmc --resolve "library-bmc:443:$address" \
+    curl "${identity[@]}" \
       --silent --output /dev/null --write-out '%{http_code}' "$@"
+  }
+  factory_accepted() {
+    [[ $(status --config "$factory_config" "$url/AccountService/Accounts") == 200 ]] && return 0
+    # Stock firmware that still demands a password change serves the factory account only its own resource.
+    stock_bmc "$bmc" && [[ $(status --config "$factory_config" "$url/AccountService/Accounts/root") == 200 ]]
   }
 
   ready=0
@@ -71,7 +94,7 @@ for entry in "${bmcs[@]}"; do
     continue
   fi
   # Factory credentials are accepted at least by AccountService on every BMC.
-  [[ $(status --config "$factory_config" "$url/AccountService/Accounts") == 200 ]] || {
+  factory_accepted || {
     echo "BMC accepts neither the site credential nor its factory credential: $bmc" >&2
     exit 1
   }
@@ -79,19 +102,17 @@ for entry in "${bmcs[@]}"; do
     echo "PASS $bmc: factory credential (NICo's ingest rotates it)"
     continue
   fi
-  account=$(curl --config "$factory_config" --cacert "$certificate" \
-    --noproxy library-bmc --resolve "library-bmc:443:$address" \
+  account=$(curl --config "$factory_config" "${identity[@]}" \
     --fail --silent "$url/AccountService/Accounts" |
     python3 -c 'import json,sys; members=json.load(sys.stdin).get("Members", []); print(members[0]["@odata.id"] if len(members) == 1 else "")')
   [[ $account =~ ^/redfish/v1/AccountService/Accounts/[A-Za-z0-9._-]+$ ]] || {
     echo "BMC did not expose exactly one rotatable Redfish account: $bmc" >&2
     exit 1
   }
-  code=$(curl --config "$factory_config" --cacert "$certificate" \
-    --noproxy library-bmc --resolve "library-bmc:443:$address" \
+  code=$(curl --config "$factory_config" "${identity[@]}" \
     --request PATCH --header 'Content-Type: application/json' \
     --data-binary @"$payload" --silent --show-error --output /dev/null \
-    --write-out '%{http_code}' "https://library-bmc$account")
+    --write-out '%{http_code}' "$origin$account")
   [[ $code = 200 || $code = 204 ]] || {
     echo "Redfish factory password rotation failed: $bmc (HTTP $code)" >&2
     exit 1

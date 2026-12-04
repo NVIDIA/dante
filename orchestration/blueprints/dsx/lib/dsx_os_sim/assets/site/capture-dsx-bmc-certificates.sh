@@ -16,6 +16,10 @@ readonly bmcs=(
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
 readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
 selected() { [[ $roles == *" ${1%%-*} "* ]]; }
+# stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware, which no vm shell reaches.
+readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
+stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
+readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
 declare -A fingerprints=()
 
 sudo -n install -d -m 0755 -o root -g root "$destination"
@@ -25,6 +29,37 @@ for entry in "${bmcs[@]}"; do
   authoritative=$(mktemp)
   presented=$(mktemp)
   trap 'rm -f -- "$authoritative" "$presented"' EXIT
+
+  if stock_bmc "$bmc"; then
+    # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over.
+    address=$("$stock_address" "$bmc")
+    # Stock firmware has no guest channel. Its certificate is taken on first use from the simulated OOB network,
+    # which only this host and the site's own machines are on, and pinned by its public key from then on
+    # (dsx-redfish-curl.sh): the firmware's certificate names no host that could be verified.
+    for attempt in {1..30}; do
+      if timeout 5s openssl s_client -connect "$address:443" -showcerts </dev/null 2>/dev/null |
+          openssl x509 -out "$presented" 2>/dev/null && [[ -s $presented ]]; then
+        break
+      fi
+      sleep 2
+    done
+    [[ -s $presented ]] || {
+      echo "BMC TLS endpoint did not become ready: $bmc ($address)" >&2
+      exit 1
+    }
+    openssl x509 -in "$presented" -noout -checkend 3600 >/dev/null
+    presented_digest=$(openssl x509 -in "$presented" -outform DER | sha256sum | awk '{print $1}')
+    [[ -z ${fingerprints[$presented_digest]:-} ]] || {
+      echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$presented_digest]}" >&2
+      exit 1
+    }
+    fingerprints[$presented_digest]=$bmc
+    sudo -n install -m 0644 -o root -g root "$presented" "$destination/$bmc.pem"
+    rm -f -- "$authoritative" "$presented"
+    trap - EXIT
+    printf 'PASS %s stock firmware certificate pinned on first use\n' "$bmc"
+    continue
+  fi
 
   # Establish identity through vmctl's host-key-verified guest channel before
   # accepting the certificate presented on the shared OOB network.
