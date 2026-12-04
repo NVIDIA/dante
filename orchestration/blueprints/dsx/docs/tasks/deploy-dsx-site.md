@@ -245,6 +245,32 @@ differently from a simulated one:
 | SSH host key rotation | Rotated over `vm shell` | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
 
+A stock BMC answers for itself. The site's DPU BMC proxy gives such a unit no
+listener, address translation, address follower or power follower, so DPF and
+NICo reach the BMC at its own address and nothing on the simulator host is in
+its TLS path. The proxy keeps serving the pinned BFB to DPF.
+
+The BMC installs the BFB that DPF's registry serves with DPF's `bf.cfg`
+unchanged. The settings the virtual DPU board needs, which the proxy appends for
+a simulated BMC, must therefore be in that `bf.cfg` already. Deploy writes them
+as NICo's `[dpf]` `extra_bfcfg_parameters` to
+`state/dpf-bfcfg-extra-parameters.toml` under the site root. Put that line into
+the `[dpf]` table of the site config of each NICo before NICo starts:
+
+```bash
+python3 dpf-bfcfg/site-config-bfcfg.py apply carbide-api-site-config.toml \
+  state/dpu-bmc-proxy-bfcfg-suffix.sh
+```
+
+The value holds the public SSH keys of this deployment's vmctl stacks, so it
+exists only after the hardware stacks are up. One value serves every DPF unit
+of both NICos, and a simulated unit installs correctly with it.
+
+The site holds no credential for a stock BMC, because its factory account must
+stay untouched for NICo's ingest. For such a unit the health and hardware
+contract checks confirm that a Redfish service answers at the BMC's address and
+MAC, and skip the checks that log in or reset the BMC.
+
 The stock BMC has no power link to its DPU, and the stages after the hardware
 stacks still assume a simulated BMC in every unit. Until they support stock
 units, bring-up stops after it has rewritten the site manifest and built the
