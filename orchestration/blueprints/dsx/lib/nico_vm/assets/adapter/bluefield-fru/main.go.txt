@@ -134,8 +134,17 @@ func setup(s *native.Setup) error {
 			if err == nil {
 				err = inventory.addFirmwareInfo(s.Parameter)
 			}
-			if address, set := s.Parameter("oob_mac"); set && err == nil {
-				err = inventory.addOOBInterface(address)
+			for _, port := range []struct {
+				parameter, locator, name string
+				id                       byte
+			}{
+				{"port0_mac", "eth0", "p0", 13},
+				{"port1_mac", "eth1", "p1", 14},
+				{"oob_mac", "oob0", "oob_net0", 17},
+			} {
+				if address, set := s.Parameter(port.parameter); set && err == nil {
+					err = inventory.addNetworkInterface(port.parameter, port.id, port.locator, port.name, address)
+				}
 			}
 			if err == nil {
 				*handler = *inventory

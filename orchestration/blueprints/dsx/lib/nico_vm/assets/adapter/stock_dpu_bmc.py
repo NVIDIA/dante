@@ -109,11 +109,10 @@ def attach(stack, runtime, config, number, network, versions):
         shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
     stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"], "serial_number": stack["vms"][f"nico-local-dpf-dpu-{number}"]["smbios"]["serial"]}}
     inventory = stack["devices"][fru]["parameters"]
-    dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]
-    oob_nics = [nic for nic in dpu["nics"] if nic["network"] == "nico-local-dpf-oob-underlay"]
-    if len(oob_nics) != 1 or not oob_nics[0].get("mac"):
-        raise ValueError(f"DPU {number} requires one OOB underlay NIC with a MAC")
-    inventory["oob_mac"] = oob_nics[0]["mac"]
+    # The mlx5 model reserves offsets 255 and 254 for dpu and dpu-b.
+    base = int.from_bytes(bytes.fromhex(inventory["pf0_mac"].replace(":", "")), "big")
+    for port, offset in enumerate((255, 254)):
+        inventory[f"port{port}_mac"] = (base + offset).to_bytes(6, "big").hex(":")
     inventory.update({key + "_version": versions[key] for key in ("uefi", "bsp")})
     for component in ("atf", "os", "ofed", "nic"):
         if component in versions:

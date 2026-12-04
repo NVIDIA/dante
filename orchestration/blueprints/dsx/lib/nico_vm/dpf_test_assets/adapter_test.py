@@ -659,7 +659,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 for field in ("uefi", "bsp", "atf", "os", "ofed"):
                     self.assertEqual(declaration["parameters"][field + "_version"], versions[field])
                 self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
-                self.assertEqual(declaration["parameters"]["oob_mac"], next(nic["mac"] for nic in dpu["nics"] if nic["network"] == "nico-local-dpf-oob-underlay"))
+                self.assertEqual(declaration["parameters"]["port0_mac"], f"02:00:00:{number:02x}:01:01")
+                self.assertEqual(declaration["parameters"]["port1_mac"], f"02:00:00:{number:02x}:01:00")
+                self.assertNotIn("oob_mac", declaration["parameters"])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
                 self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
                 network = f'nico-local-dpf-tmfifo-{number}'
