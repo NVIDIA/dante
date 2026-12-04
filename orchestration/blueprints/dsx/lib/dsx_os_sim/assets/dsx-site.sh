@@ -1041,6 +1041,10 @@ stage_topology() {
     touch "$MARKERS/topology-$PAYLOAD_SHA256"
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
+  # A stock DPU BMC comes up at its firmware's build date; the host serves its clock on the site gateways so that the
+  # BMC has a time source once NICo names it. Sites with simulated BMCs only do not install it.
+  [[ -z $STOCK_DPU_BMC_UNITS ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
+    fail "the site NTP server did not start"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
   as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
   as_operator bash "$ASSETS/capture-dsx-bmc-certificates.sh"
@@ -1466,6 +1470,13 @@ stage_destroy() {
       failed=1
     fi
   done
+  # The site NTP server exists only on a host where a stock DPU BMC was deployed.
+  if [[ -e ${DSX_SITE_NTP_UNIT_DIR:-/etc/systemd/system}/dsx-site-ntp@.service ]]; then
+    if ! bash "$ASSETS/configure-dsx-site-ntp.sh" remove; then
+      log "ERROR: the site NTP server is still running"
+      failed=1
+    fi
+  fi
   if [[ -x "$ROOT/bin/vm" ]]; then
     for manifest in "$DANTE_HARDWARE"/nico-local/dsx-site-roles/stack-*.yaml; do
       [[ -f $manifest ]] || continue

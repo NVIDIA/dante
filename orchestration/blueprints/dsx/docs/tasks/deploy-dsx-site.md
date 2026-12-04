@@ -224,6 +224,13 @@ The setting needs the following:
   verifies `stock_dpu_bmc.firmware_sha256` before it builds anything.
 - `mkfs.jffs2`, `unsquashfs` and `qemu-img` on the simulator host
   (`mtd-utils`, `squashfs-tools`, `qemu-utils`).
+- `chronyd` on the simulator host (`chrony`). The stock firmware has no
+  clock of its own at boot and comes up at its build date. With a stock unit,
+  the host serves its own clock over NTP on the site's admin and OOB gateways
+  (`10.44.0.1`, `10.44.1.1`, `10.45.0.1`, `10.45.1.1`), to the site's
+  networks only and without adjusting the host's clock. NICo's `ntp_servers`
+  in the site configuration must name the admin gateways so that NICo sets
+  them on each BMC. `destroy-dsx-site` removes the server.
 
 The stock BMC has no power link to its DPU, and the stages after the hardware
 stacks still assume a simulated BMC in every unit. Until they support stock
