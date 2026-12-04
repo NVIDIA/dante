@@ -28,13 +28,14 @@ tasks:
     # vmctl_revision: REPLACE_WITH_VMCTL_COMMIT
     # vmctl_library_revision: REPLACE_WITH_VMCTL_LIBRARY_COMMIT
     # infrasim_commit: REPLACE_WITH_INFRASIM_COMMIT
-    # csc-host on the NVKE node OS image, built from source, for an nkectl CSC spec (default: ubuntu):
-    # csc_host_os: nvke
+    # csc-host boots the NVKE node OS image, built from source, for an nkectl CSC spec (default: nvke).
+    # ubuntu boots it on the site's node image:
+    # csc_host_os: ubuntu
     # Set DSX_SITE_REGISTRY_USER and DSX_SITE_REGISTRY_TOKEN in the environment for a private registry.
     artifact_publish: false
     # Linux KSM on the host: merges identical guest memory pages for some scanner CPU time. See deploy-dsx-site.
     # host_ksm: true
-    # Run the Ubuntu 22.04 userland in a container. On an Ubuntu 22.04 or 24.04 host, dsx-site can also run on the host.
+    # Run the Ubuntu 24.04 userland in a container. On an Ubuntu 24.04 host, dsx-site can also run on the host.
     host_container:
       enabled: true
   validate-dsx-site-host:

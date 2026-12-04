@@ -106,7 +106,7 @@ printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit' | \
 printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit 1' | \
   sudo -n tee "$pxe_root/boot-arm64.ipxe" >/dev/null
 if [[ ${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required} == arm64 ]]; then
-  # Debian's ipxe package (architecture all) carries the arm64 EFI build; jammy's does not.
+  # Debian's ipxe package (architecture all) carries the arm64 EFI build; Ubuntu 24.04's does not.
   ipxe_work=$(mktemp -d)
   curl --fail --silent --show-error --location --retry 3 --output "$ipxe_work/ipxe.deb" \
     "${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}/pool/main/i/ipxe/ipxe_1.21.1+git20250501.dad20602+dfsg-1_all.deb"

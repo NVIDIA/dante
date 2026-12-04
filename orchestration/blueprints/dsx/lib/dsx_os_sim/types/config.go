@@ -42,19 +42,19 @@ type Site struct {
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
-	CSCHostOS                 string        `yaml:"csc_host_os" default:"ubuntu" helptext:"OS image of csc-host: ubuntu (the site's node image) or nvke (the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap)"`
-	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock"`
-	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
+	CSCHostOS                 string        `yaml:"csc_host_os" default:"nvke" helptext:"OS image of csc-host: nvke (the default: the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap) or ubuntu (the site's node image)"`
+	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. Not valid with csc_host_os ubuntu"`
+	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 24.04) in a privileged systemd container on the host"`
 }
 
-// HostContainer runs dsx-site's Ubuntu 22.04 userland in a privileged systemd container on the SSH target host.
-// Use it on another Ubuntu release from 22.04 on; dsx-site.sh runs directly on 22.04 and 24.04.
+// HostContainer runs dsx-site's Ubuntu 24.04 userland in a privileged systemd container on the SSH target host.
+// Use it on a later Ubuntu release, or to keep the site's packages off the host; dsx-site.sh runs directly on 24.04.
 // work_dir is bind-mounted into the container at the same path, so staged assets and state live on the host disk.
 type HostContainer struct {
 	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"Run every dsx-site stage inside the host container"`
 	Name      string `yaml:"name" default:"dsx-site-host" helptext:"Container name on the host"`
-	Image     string `yaml:"image" default:"localhost/dsx-site-host:22.04" helptext:"Image tag the host builds from the embedded Containerfile"`
-	BaseImage string `yaml:"base_image" default:"docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11" helptext:"Ubuntu 22.04 base image for the build, pinned by digest (the multi-architecture index of docker.io/library/ubuntu:22.04 on 2026-11-04)"`
+	Image     string `yaml:"image" default:"localhost/dsx-site-host:24.04" helptext:"Image tag the host builds from the embedded Containerfile"`
+	BaseImage string `yaml:"base_image" default:"docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391" helptext:"Ubuntu 24.04 base image for the build, pinned by digest (the multi-architecture index of docker.io/library/ubuntu:24.04 on 2026-12-04)"`
 }
 
 // KSMEnabled reports whether the deploy turns KSM on for the host.
@@ -73,10 +73,10 @@ const (
 	CSCHostOSNVKE   = "nvke"
 )
 
-// CSCHostOSOrDefault returns csc_host_os, or ubuntu when it is empty.
+// CSCHostOSOrDefault returns csc_host_os, or nvke when it is empty.
 func (s Site) CSCHostOSOrDefault() string {
 	if s.CSCHostOS == "" {
-		return CSCHostOSUbuntu
+		return CSCHostOSNVKE
 	}
 	return s.CSCHostOS
 }
