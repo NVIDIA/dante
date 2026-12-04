@@ -141,6 +141,9 @@ func TestDMIInventory(t *testing.T) {
 		}
 		data = append(data, chunk[1:]...)
 	}
+	if !bytes.Contains(data, []byte("\nProduct Part Number : 900-9D3B6-00CV-AA0\n")) {
+		t.Fatal("missing DPU product part number in dmidecode_info")
+	}
 	if len(data) != 1310 || !bytes.Contains(data, []byte("Product Serial : "+serial+"\n")) {
 		t.Fatal("missing DPU product serial")
 	}
