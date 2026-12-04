@@ -761,7 +761,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             for path in root.rglob('*'):
                 if path.is_file():
                     stream.add(path, arcname=str(path.relative_to(root)))
-        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=gzip.decompress(archive.read_bytes()))
+        gzip_archive = archive.read_bytes()
+        tar_bytes = gzip.decompress(gzip_archive)
+        # Built before subprocess.run is replaced below; None where the host has no zstd program.
+        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=tar_bytes) if shutil.which("zstd") else None
+        real_popen = subprocess.Popen
         metadata = self.runtime/'install-images'
         def append(command, **kwargs):
             layer = Path(command[command.index('--layer-dir')+1])
@@ -774,8 +778,27 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
             self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
             self.assertEqual((metadata/'host/top-hash').read_text().strip(), host_top)
-            archive.write_bytes(zstd_archive)
-            stock.publish(self.runtime, bfb)
+            # A newer vmctl exports the host image as a zstd tar archive.
+            archive.write_bytes(bytes.fromhex('28 b5 2f fd') + b'zstd frame fixture')
+            with mock.patch.object(stock.shutil, 'which', return_value=None), \
+                 self.assertRaisesRegex(ValueError, 'install the zstd package'):
+                stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 1)
+            if zstd_archive is not None:
+                archive.write_bytes(zstd_archive)
+                stock.publish(self.runtime, bfb)
+            else:
+                # Without the zstd program, stand in for its decoder so the
+                # conversion to the publisher's gzip archive is still checked.
+                tar_fixture = self.runtime/'host-image.tar'
+                tar_fixture.write_bytes(tar_bytes)
+                def decoder(command, **kwargs):
+                    self.assertEqual(command, ['zstd', '-dc', '--', str(archive)])
+                    return real_popen(['cat', str(tar_fixture)], **kwargs)
+                with mock.patch.object(stock.shutil, 'which', return_value='/usr/bin/zstd'), \
+                     mock.patch.object(stock.subprocess, 'Popen', side_effect=decoder):
+                    stock.publish(self.runtime, bfb)
+                archive.write_bytes(gzip_archive)
             self.assertEqual(run.call_count, 2)
             bfb.write_bytes(b'tampered BFB')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
