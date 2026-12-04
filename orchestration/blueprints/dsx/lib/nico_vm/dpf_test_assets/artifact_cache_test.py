@@ -290,6 +290,10 @@ else:
             self.assertEqual((self.root / "events").read_text().splitlines().count("build"), count)
         self.assertNotEqual(run({"FIXTURE_LIST_ERROR": "1"}).returncode, 0)
         self.assertEqual((self.root / "events").read_text().splitlines().count("build"), 7)
+        (self.root / "events").unlink()
+        result = run({"DANTE_VM_ARTIFACT_REGISTRY": "", "VM_BIN": str(tools / "missing-vm")})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "events").read_text().splitlines(), ["build"])
 
 
 
