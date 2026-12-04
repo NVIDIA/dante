@@ -655,6 +655,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual(bmc["devices"]["ipmb"], {"source": fru, "port": "ipmb"})
                 declaration = stack["devices"][fru]
                 self.assertEqual(declaration["parameters"]["pf0_mac"], stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"])
+                versions = json.loads((runtime / "source" / "stock/examples/rshim/stock-bfb.json").read_text())["versions"]
+                for field in ("uefi", "bsp", "atf", "os", "ofed"):
+                    self.assertEqual(declaration["parameters"][field + "_version"], versions[field])
                 self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
                 self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())

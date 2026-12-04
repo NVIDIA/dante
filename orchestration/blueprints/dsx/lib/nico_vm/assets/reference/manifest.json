@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "477167011e95e5a1f7600077435787d5ac25c4b7c3732973191a8d421e4dd5a2",
+  "snapshot_sha256": "00d6b19e7dd8951bfc30a0a11069c921f9db35db556d024572188a75ae8cc252",
   "files": [
     {
       "path": "devices/mlx5/cmd/mlx5-backend/main.go",
@@ -3305,7 +3305,7 @@
     {
       "path": "stock/examples/rshim/stock-bfb.json",
       "storage": "stock/examples/rshim/stock-bfb.json",
-      "sha256": "d0523a7bf5c7c65e3a4a5fd11104009d51c23fca9b9eed44b8e25cf2bb767299"
+      "sha256": "819a473192f6d6f2fe31d3a0d5ceb8ae3af2a8fbb55b27ef8c0f2a87aa1844d8"
     },
     {
       "path": "stock/examples/rshim/stock-bfb.py",

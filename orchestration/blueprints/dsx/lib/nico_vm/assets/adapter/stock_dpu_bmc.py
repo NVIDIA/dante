@@ -84,7 +84,7 @@ def prepare(directory, firmware, large_writes, mac):
 
 
 
-def attach(stack, runtime, config, number, network):
+def attach(stack, runtime, config, number, network, versions):
     reference = config.get("rshim_image", "")
     if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
         raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
@@ -108,6 +108,11 @@ def attach(stack, runtime, config, number, network):
     for filename in ("go.mod", "main.go", "ipmb.go", "main_test.go", "LICENSE"):
         shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
     stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"], "serial_number": stack["vms"][f"nico-local-dpf-dpu-{number}"]["smbios"]["serial"]}}
+    inventory = stack["devices"][fru]["parameters"]
+    inventory.update({key + "_version": versions[key] for key in ("uefi", "bsp")})
+    for component in ("atf", "os", "ofed", "nic"):
+        if component in versions:
+            inventory[component + "_version"] = versions[component]
     mac_tag = mac.replace(":", "-")
     tag = f"nico-local/bf3-rw-flash:{mac_tag}-{128 if large else 8}"
     stack["vms"][key] = {
