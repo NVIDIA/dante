@@ -120,7 +120,8 @@ func TestArchiveCarriesTheStockDPUBMCBuild(t *testing.T) {
 		have[entry.name] = true
 	}
 	for _, name := range []string{"dante/stock-dpu-bmc/stock_dpu_bmc.py", "dante/stock-dpu-bmc/patch-bf3-usb.py",
-		"dante/stock-dpu-bmc/stock-dpu-bmc.pkr.hcl", "site/stock-dpu-bmc-stack.py", "site/build-stock-dpu-bmc-flash.py"} {
+		"dante/stock-dpu-bmc/stock-dpu-bmc.pkr.hcl", "site/stock-dpu-bmc-stack.py", "site/build-stock-dpu-bmc-flash.py",
+		"site/dpu-power-follow.py", "site/configure-dsx-dpu-power-follow.sh"} {
 		if !have[name] {
 			t.Errorf("the staged assets lack %s", name)
 		}
@@ -134,7 +135,8 @@ func TestStockDPUBMCScripts(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 is unavailable")
 	}
-	for _, name := range []string{"stock_dpu_bmc_stack_test.py", "build_stock_dpu_bmc_flash_test.py"} {
+	for _, name := range []string{"stock_dpu_bmc_stack_test.py", "build_stock_dpu_bmc_flash_test.py",
+		"dpu_power_follow_test.py"} {
 		command := exec.Command(python, "-B", filepath.Join("testdata", name))
 		command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 		if output, err := command.CombinedOutput(); err != nil {
