@@ -10,8 +10,8 @@
 set -Eeuo pipefail
 
 readonly NAME=${DSX_SITE_HOST_CONTAINER_NAME:-dsx-site-host}
-readonly IMAGE=${DSX_SITE_HOST_CONTAINER_IMAGE:-localhost/dsx-site-host:22.04}
-readonly BASE_IMAGE=${DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11}
+readonly IMAGE=${DSX_SITE_HOST_CONTAINER_IMAGE:-localhost/dsx-site-host:24.04}
+readonly BASE_IMAGE=${DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391}
 readonly WORK_DIR=${DSX_SITE_WORK_DIR:-/var/lib/dsx-site}
 readonly HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Modules the site opens or needs early. The container's own kmod cannot always read the host kernel's module

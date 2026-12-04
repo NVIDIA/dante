@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # dsx-site: a simulated DSX site (Common Services, Data Hall Services and two data hall units with DPF-managed
-# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 or 24.04 host.
+# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 24.04 host.
 # DANTE's deploy-dsx-site task stages this directory on the host and runs it as root, one stage at a time:
 #   dsx-site.sh STAGE [STAGE...]      dsx-site.sh all
 # Inputs come from the environment (DSX_SITE_*); nothing here assumes how the host was provisioned.
@@ -11,12 +11,11 @@ set -Eeuo pipefail
 
 readonly TYPE_NAME=dsx-site
 readonly OUTER_ARCH=arm64
-# The outer host's packages come from one Ubuntu snapshot per release, not the live archive: a security push can no
-# longer move an unpinned dependency out from under the exact pins in the release's package locks
-# (ubuntu-outer*.packages on 22.04, ubuntu-outer*-noble.packages on 24.04). apt installs a lock only when the host has
-# no package newer than the snapshot that a pinned package depends on exactly, so a snapshot must be newer than the
-# host's packages. To take newer packages, move a snapshot and update its locks to that snapshot's versions.
-readonly UBUNTU_JAMMY_SNAPSHOT=20261022T000000Z
+# The outer host's packages come from one dated Ubuntu snapshot, not the live archive: a security push can no longer
+# move an unpinned dependency out from under the exact pins in the package locks (ubuntu-outer*-noble.packages). apt
+# installs a lock only when the host has no package newer than the snapshot that a pinned package depends on exactly,
+# so the snapshot must be newer than the host's packages. To take newer packages, move the snapshot and update the
+# locks to that snapshot's versions.
 readonly UBUNTU_NOBLE_SNAPSHOT=20261201T000000Z
 readonly UBUNTU_SNAPSHOT_URL=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
@@ -60,8 +59,9 @@ readonly ASSETS="$ASSETS_ROOT/site"
 readonly DANTE_ASSETS="$ASSETS_ROOT/dante"
 readonly NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH.lock.json"
 readonly VMCTL_IMAGE_LOCK="$ASSETS/vmctl-images-$OUTER_ARCH.lock.json"
-# csc-host's OS (the csc_host_os setting): ubuntu, the site's node image, or nvke, the NVKE node OS image that
-# stage_dante_topology_images builds from source (site/nvke).
+# csc-host's OS (the csc_host_os setting): nvke, the NVKE node OS image that stage_dante_topology_images builds from
+# source (site/nvke), or ubuntu, the site's node image. The tasks set DSX_SITE_CSC_HOST_OS=nvke for the task default
+# and leave it unset for csc_host_os: ubuntu.
 readonly CSC_HOST_OS=${DSX_SITE_CSC_HOST_OS:-ubuntu}
 readonly NVKE_LOCK="$ASSETS/nvke/nvke-node-$OUTER_ARCH.lock.json"
 readonly NVKE_REPOSITORY=${DSX_SITE_NVKE_REPOSITORY:-}
@@ -375,7 +375,7 @@ lock_artifact_name() {
   esac
 }
 
-# The BareMetal host is a privileged Ubuntu 22.04 systemd container on its own metal node, not a VM. Its root file
+# The BareMetal host is a privileged Ubuntu 24.04 systemd container on its own metal node, not a VM. Its root file
 # system counts against the Pod's ephemeral-storage limit, and going over it evicts the Pod, which deletes the
 # simulator. So everything large goes on the work disk: the vmctl state already does, and these bind mounts take
 # the Go and podman caches, the container images and apt's large temporary files. They last as long as the
@@ -481,22 +481,18 @@ outer_packages_installed() {
 }
 
 # Selects the outer host's snapshot and package locks from its os-release ID and VERSION_CODENAME: OUTER_SNAPSHOT,
-# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. Only Ubuntu qualifies: a derivative can share Ubuntu's codename, but
-# not its apt sources. Both locks name the same packages; on noble, libcurl4 is libcurl4t64, and apparmor provides the
-# AppArmor 4.0 policy ABI that vm host setup requires while unprivileged user namespaces are restricted.
+# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. dsx-site runs on Ubuntu 24.04 (noble) only. Only Ubuntu qualifies: a
+# derivative can share Ubuntu's codename, but not its apt sources. The lock's apparmor provides the AppArmor 4.0 policy
+# ABI that vm host setup requires while unprivileged user namespaces are restricted.
 select_outer_release() {
   local id=$1 codename=$2
   [[ $id == ubuntu ]] || codename=
   case $codename in
-    jammy)
-      OUTER_SNAPSHOT=$UBUNTU_JAMMY_SNAPSHOT
-      OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer.packages"
-      OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal.packages" ;;
     noble)
       OUTER_SNAPSHOT=$UBUNTU_NOBLE_SNAPSHOT
       OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer-noble.packages"
       OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal-noble.packages" ;;
-    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)" ;;
+    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 24.04 (noble)" ;;
   esac
 }
 
@@ -1103,9 +1099,7 @@ build_stratumsim() {
       mkdir -p "$source/rust-builder-publish"
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
-    # Podman 3.4 on Ubuntu 22.04 has a seccomp profile older than fchmodat2 (Linux 6.6), so the builder's newer tar and
-    # glibc get EPERM from chmod. The build and the Bazel run use no seccomp filter for this reason.
-    podman build --quiet --security-opt seccomp=unconfined --platform linux/arm64 \
+    podman build --quiet --platform linux/arm64 \
       --build-arg "STRATUMSIM_BUILDER_REVISION=$commit" \
       -t "$builder" -f "$source/Dockerfile.stratumsim-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
       { tail -n 40 "$STATE/stratumsim-builder.log" >&2; rm -rf -- "$work"
@@ -1115,7 +1109,7 @@ build_stratumsim() {
   local -a mounts=(-v "$source:/workspace" -v "$cache:/bazel-cache")
   [[ -s $work/credentials/token ]] && mounts+=(-v "$work/credentials/token:/run/dsx-stratum/token:ro")
   # The same build-user wrapper as DANTE (stratumBuildUserScript): Bazel runs as the operator's UID and GID.
-  podman run --rm --security-opt seccomp=unconfined --platform linux/arm64 --user 0:0 -w /workspace "${mounts[@]}" \
+  podman run --rm --platform linux/arm64 --user 0:0 -w /workspace "${mounts[@]}" \
     -e GIT_TERMINAL_PROMPT=0 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=credential.helper -e "GIT_CONFIG_VALUE_0=$helper" \
     "$builder" bash -c '
       set -e
@@ -1266,8 +1260,9 @@ stage_acceptance() {
 
 # Nested KVM for the VMaaS tenant worker (dh-host, the only guest whose stack asks for virtualization=on): KVM on
 # these nodes gives a guest only the VHE form of EL2, which needs QEMU >= 10.1 (stage_native_el2: the worker runs on
-# vmctl's native QEMU) and edk2 >= stable202502. jammy has edk2 2022.02, so the worker boots Ubuntu's edk2 2025.11
-# (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps jammy's firmware.
+# vmctl's native QEMU) and edk2 >= stable202502. The host's edk2 (Ubuntu 24.04) is 2024.02, so the worker boots
+# Ubuntu's edk2 2025.11 (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps the host's
+# firmware.
 stage_baremetal_el2() {
   local lock edk2_version edk2_sha firmware_sha temporary
   lock="$ASSETS/vmaas-worker-kvm.lock.json"
@@ -1278,12 +1273,6 @@ d = json.load(open(sys.argv[1]))["edk2"]
 print(d["version"], d["sha256"], d["firmware_sha256"])' "$lock")
   [[ $edk2_version =~ ^[0-9A-Za-z.+~-]+$ ]] || fail "invalid VMaaS worker edk2 version"
   [[ $edk2_sha =~ ^[0-9a-f]{64}$ && $firmware_sha =~ ^[0-9a-f]{64}$ ]] || fail "invalid VMaaS worker edk2 SHA-256"
-  # Earlier dsx-site versions diverted jammy's qemu-system-aarch64 to a QEMU 11 wrapper; restore it.
-  if dpkg-divert --list /usr/bin/qemu-system-aarch64 | grep -q qemu-system-aarch64.dsx-real; then
-    rm -f -- /usr/bin/qemu-system-aarch64
-    dpkg-divert --local --rename --divert /usr/bin/qemu-system-aarch64.dsx-real --remove /usr/bin/qemu-system-aarch64 >/dev/null
-    rm -rf -- /opt/dsx-vmaas-qemu
-  fi
   if [[ ! -f "$MARKERS/el2-edk2-$edk2_sha" ]]; then
     temporary=$(mktemp -d)
     catalog_get vmaas-worker-edk2 "$edk2_version" "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" build_vmaas_edk2 \
