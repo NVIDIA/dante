@@ -134,6 +134,9 @@ func setup(s *native.Setup) error {
 			if err == nil {
 				err = inventory.addFirmwareInfo(s.Parameter)
 			}
+			if address, set := s.Parameter("oob_mac"); set && err == nil {
+				err = inventory.addOOBInterface(address)
+			}
 			if err == nil {
 				*handler = *inventory
 			}
