@@ -232,6 +232,19 @@ The setting needs the following:
   in the site configuration must name the admin gateways so that NICo sets
   them on each BMC. `destroy-dsx-site` removes the server.
 
+No `vm shell` reaches stock firmware, so the host treats a stock unit's DPU BMC
+differently from a simulated one:
+
+| Step | Simulated DPU BMC | Stock DPU BMC |
+| --- | --- | --- |
+| Bootstrap address | Written into the guest over `vm shell` | Leased from the site's bootstrap DHCP by the BMC's MAC, on a 5 minute lease |
+| Redfish service | Started over `vm shell` | Started by the firmware. The host waits for its TLS endpoint, up to `DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS` (default 1200) |
+| TLS identity | Certificate read from the guest and compared with the endpoint | Certificate taken from the endpoint on first use, then pinned by its public key |
+| DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
+| Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
+| SSH host key rotation | Rotated over `vm shell` | Not touched |
+| DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
+
 The stock BMC has no power link to its DPU, and the stages after the hardware
 stacks still assume a simulated BMC in every unit. Until they support stock
 units, bring-up stops after it has rewritten the site manifest and built the
