@@ -12,6 +12,14 @@ type DPUBMCConfig struct {
 	EnableProxy *bool  `yaml:"enable_proxy" json:"enable_proxy,omitempty" default:"false" helptext:"Route DPF pod Redfish traffic through the compatibility proxy"`
 	LargeWrites *bool  `yaml:"large_writes" json:"large_writes,omitempty" default:"false" helptext:"Prepare the optional 128 KiB vendor daemon for simulation"`
 }
+
+// Selected reports whether a stock DPU BMC was chosen. Configuration loading
+// allocates the mapping even when the workspace omits it, so a mapping with
+// neither firmware nor an RShim image means the BMC simulator.
+func (c *DPUBMCConfig) Selected() bool {
+	return c != nil && (c.Firmware != "" || c.RShimImage != "")
+}
+
 type ImageBuildConfig struct {
 	DPUBMC             *DPUBMCConfig     `yaml:"dpu_bmc" helptext:"Optional stock BlueField-3 DPU BMC configuration"`
 	DPUBootDiagnostics *bool             `yaml:"dpu_boot_diagnostics" default:"false" helptext:"Enable stock-BFB initramfs debug shell, block-event capture, libblkid logging, and udev syscall tracing; changes boot timing"`
