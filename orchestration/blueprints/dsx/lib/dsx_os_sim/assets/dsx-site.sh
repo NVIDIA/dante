@@ -119,6 +119,7 @@ as_operator() {
     DSX_SITE_WORK_DIR="$WORK_DIR" \
     DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" \
     DSX_SITE_ROOT="$ROOT" \
+    DSX_SITE_STOCK_DPU_BMC_UNITS="$STOCK_DPU_BMC_UNITS" \
     GOPROXY="$GOPROXY_URL" \
     DSX_SITE_GOPROXY="$GOPROXY_URL" \
     DSX_SITE_UBUNTU_ARCHIVE_URL="$UBUNTU_ARCHIVE_URL" \
@@ -1053,6 +1054,8 @@ stage_topology() {
   as_operator bash "$ASSETS/configure-dsx-site-egress.sh"
   as_operator bash "$ASSETS/configure-dsx-fabric-router.sh"
   as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
+  # The DPUs behind stock DPU BMC firmware are installed by that firmware; a timer trusts their new host keys.
+  as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
   as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
