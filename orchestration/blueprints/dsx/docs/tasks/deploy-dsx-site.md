@@ -96,6 +96,65 @@ this case. The `source` stage does not patch the VM source. It stops when
 the source lacks a vmctl feature that the site uses, for example the BMC shim
 forms of vmctl #330.
 
+## Host KSM
+
+`host_ksm: true` turns Linux KSM (kernel same-page merging) on for the host.
+The guests of the site hold many identical memory pages. QEMU marks guest
+memory as mergeable, and KSM keeps one copy of each identical page. The host
+gets memory back and spends CPU time on the KSM scanner. The default is
+`false`: the deploy then changes neither the KSM settings of the host nor the
+stack of the site.
+
+With `host_ksm: true`, the deploy does these steps:
+
+1. The `topology` stage adds `mem-merge=off` to the machine type of each
+   guest that asks for `virtualization=on`. In the site this is `dh-host`,
+   the VMaaS worker. The stack is otherwise the same.
+2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
+   5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
+   `run` to 1.
+
+A guest with nested virtualization must stay out of KSM. Each page that KSM
+merges in such a guest makes KVM unmap the nested stage-2 tables of the
+guest. The scanner then stalls while it holds the KSM lock, and a later
+write to `run` blocks behind it. The memory of an excluded guest is not
+merged.
+
+The KSM step does not fail the deploy. It leaves KSM as it was, and logs the
+reason, in these cases:
+
+- The kernel of the host has no KSM (`/sys/kernel/mm/ksm` is missing).
+- A running QEMU asks for `virtualization=on` without `mem-merge=off`. The
+  check covers every QEMU process that the step can see, also guests that
+  do not belong to the site.
+- The step finds no running QEMU to check.
+- KSM is already on. The step then does not change its settings.
+- A write to `/sys/kernel/mm/ksm` fails.
+
+A guest takes `mem-merge=off` when its stack starts. On a host where the
+site already runs, a deploy with a changed `host_ksm` does not restart the
+guests: run `destroy-dsx-site`, then deploy again. KSM is a setting of the
+whole host. `destroy-dsx-site` sets `run` to 0 when this simulator turned
+KSM on.
+
+These results come from an earlier build of this site on one arm64 host with
+a Linux 7.0 kernel, with the site software deployed and its test suites run:
+
+- KSM merged about 74 GiB to 81 GiB of guest memory into about 11 GiB.
+  Without KSM, the guests held about 193 GiB.
+- Two full runs with KSM on passed with the same test results as runs
+  without KSM.
+- With `dh-host` mergeable, the scanner stalled, and a write to `run` blocked
+  for more than 20 minutes.
+
+These points are not measured:
+
+- A site that this DANTE version deploys with `host_ksm: true`.
+- The CPU time of the scanner during a full run.
+- A run with KSM and a run without KSM on the same host at the same time.
+- A host that is short of memory.
+- `host_ksm` together with `host_container.enabled`.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -130,6 +189,7 @@ forms of vmctl #330.
 | `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
+| `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 22.04 systemd container on the host |
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |
@@ -168,6 +228,8 @@ workflows:
   deploy-dsx-site:
     - deploy-dsx-site
 ```
+
+To turn KSM on for the host, add `host_ksm: true` to the task settings.
 
 To run only some stages, set `stages`, for example `stages: [topology,
 acceptance]`.
