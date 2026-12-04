@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Write the virtual-board suffix the DPU BMC proxy appends to DPF's bf.cfg before bfb-install. It follows DANTE's
-stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
+"""Write the virtual-board suffix the DPU BMC proxy appends to DPF's bf.cfg before bfb-install. On a site with a
+stock DPU BMC the same text is part of DPF's bf.cfg instead, as bfcfgParameters of NICo's flavor (site-config-bfcfg.py),
+where it precedes DPF's own lines: it is written to work in either position. Its first line is the marker the proxy
+looks for (install.go, suffixMarker). It follows DANTE's stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
 
 - the install target is the virtio disk, and no firmware is updated;
 - an install hook writes the platform files the prebuilt DPF DPU image used to carry (port names by MAC, the board
@@ -192,7 +194,7 @@ def suffix(stack, public_keys):
     payload = base64.b64encode(gzip.compress(install_script(platform_files(stack, public_keys)).encode(),
                                              mtime=0)).decode()
     text = f"""
-# dsx-site: the virtual board, appended by the DPU BMC proxy.
+# dsx-site: the virtual board (appended by the DPU BMC proxy, or part of DPF's bf.cfg through NICo's flavor).
 device=/dev/vda
 FSTAB_USE_DEV_NAME=no
 ADDON_KERNEL_MODULES="virtio_pci virtio_blk virtio_net"
