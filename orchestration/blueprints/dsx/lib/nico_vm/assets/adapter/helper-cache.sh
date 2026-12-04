@@ -13,6 +13,12 @@ dante_vm_build_helper() {
   local build_directory=$package build_package=. go_environment
   local -a inputs=() compiler_inputs=()
   if [[ -f $package ]]; then build_directory=$(dirname "$package"); build_package=$(basename "$package"); fi
+  if [[ ${DANTE_VM_ARTIFACT_REGISTRY+x} && -z $DANTE_VM_ARTIFACT_REGISTRY ]]; then
+    mkdir -p "$(dirname "$output")" || return 1
+    (cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" CC="$compiler" \
+      go build -trimpath -buildvcs=false "$@" -o "$output" "$build_package")
+    return $?
+  fi
   go_binary=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOROOT) || return 1
   go_binary=$go_binary/bin/go
   tool_directory=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOTOOLDIR) || return 1
