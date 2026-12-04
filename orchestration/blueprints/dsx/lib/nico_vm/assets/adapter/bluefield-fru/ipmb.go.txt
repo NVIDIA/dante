@@ -42,7 +42,7 @@ func newInventoryIPMB(address, serial string) (*inventoryIPMB, error) {
 	dmi := make([]byte, 1310)
 	const cardIdentity = "Chassis Serial : %[1]s\n" +
 		"Board Mfg : NVIDIA\nBoard Product : BlueField-3 DPU\nBoard Serial : %[1]s\n" +
-		"Product Manufacturer : NVIDIA\nProduct Name : BlueField-3 DPU\nProduct Serial : %[1]s\n"
+		"Product Manufacturer : NVIDIA\nProduct Name : BlueField-3 DPU\nProduct Part Number : 900-9D3B6-00CV-AA0\nProduct Serial : %[1]s\n"
 	copy(dmi, fmt.Sprintf(cardIdentity, serial))
 	return &inventoryIPMB{
 		areas: map[byte][]byte{fruID: fru, dmiID: dmi},
