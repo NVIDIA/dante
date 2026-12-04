@@ -20,7 +20,7 @@ the time configuration already baked into that image.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `dpu_bmc` | omitted | Stock firmware, RShim image and optional Redfish proxy and large writes. See [Stock BlueField-3 DPU BMC](deploy-nico.md#stock-bluefield-3-dpu-bmc). |
+| `dpu_bmc` | omitted | Stock firmware, RShim image and optional Redfish proxy and large writes. See [Stock BlueField-3 DPU BMC](deploy-nico.md#stock-bluefield-3-dpu-bmc). Inside `deploy-nico`, set `prepare-nico-dpf.dpf.dpu_bmc` instead: that selection replaces this one. |
 | `dpu_memory_mib` | `12288` | Memory per stock-BFB DPU in MiB; must be positive |
 | `architecture` | `unset` | Native host architecture, amd64 or arm64; defaults to the build host |
 | `registry_insecure` | `false` | Allow plain HTTP manifest lookup only for the selected image_registry repository host; Docker daemon trust must already be configured |

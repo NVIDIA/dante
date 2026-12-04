@@ -664,7 +664,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
-| `dpf.dpu_bmc` | mapping | omitted | Selects the [stock BlueField-3 DPU BMC](#stock-bluefield-3-dpu-bmc). Supply matching settings for standalone image builds. |
+| `dpf.dpu_bmc` | mapping | omitted | Selects the [stock BlueField-3 DPU BMC](#stock-bluefield-3-dpu-bmc). `deploy-nico` passes this selection to its `build-nico-vm-images` stage, so set it here, under `prepare-nico-dpf`. It requires `dpf_lifecycle.enabled`. `deploy-nico` rejects a `build-nico-vm-images.dpu_bmc` that differs from it, and a selection made while the DPF stages are off. Supply matching settings for standalone image builds. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result. Must equal `build-nico-vm-images.chart_version`, which the VM artifacts record. |
@@ -1262,6 +1262,14 @@ remain enabled throughout discovery.
 To use the vendor DPU BMC in the DPF VM stack, set the following fields under
 `prepare-nico-dpf.dpf`. A standalone `build-nico-vm-images` accepts the same
 `dpu_bmc` mapping. Omit the mapping to use the existing BMC simulator.
+
+The selection takes effect only in the DPF lifecycle: `deploy-nico` needs
+`dpf_lifecycle.enabled: true`, and `vm_lifecycle: true` to build and start the
+VMs. It stops at configuration time when `dpu_bmc` is set while the DPF stages
+are off, or when `build-nico-vm-images.dpu_bmc` inside `deploy-nico` differs
+from `prepare-nico-dpf.dpf.dpu_bmc`, because either would start the BMC
+simulator instead. A mapping with neither `firmware` nor `rshim_image` selects
+the simulator; setting only `enable_proxy` or `large_writes` is rejected.
 
 ```yaml
 dpu_bmc:

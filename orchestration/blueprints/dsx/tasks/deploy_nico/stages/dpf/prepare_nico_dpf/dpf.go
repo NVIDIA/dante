@@ -90,6 +90,10 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 		DPUBootDiagnostics: dpf.DPUBootDiagnostics != nil && *dpf.DPUBootDiagnostics,
 		ServiceImageTag:    dpf.ServiceImageTag, Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
+	if !req.DPUBMC.Selected() {
+		// An omitted mapping is loaded as an empty one; it selects the simulator.
+		req.DPUBMC = nil
+	}
 	if install := prior.InstallNicoVmPrereqs; install != nil {
 		if req.WorkingDirectory == "" {
 			req.WorkingDirectory = install.WorkingDirectory
