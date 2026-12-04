@@ -168,14 +168,36 @@ func TestOOBInterfaceFRU(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = p.addOOBInterface("ff:ff:ff:ff:ff:ff"); err == nil || len(p.locators) != 2 {
+	if err = p.addNetworkInterface("oob_mac", 17, "oob0", "oob_net0", "ff:ff:ff:ff:ff:ff"); err == nil || len(p.locators) != 2 {
 		t.Fatal("invalid OOB MAC accepted or inventory changed")
 	}
-	if err = p.addOOBInterface("02:00:00:01:00:03"); err != nil {
+	if err = p.addNetworkInterface("oob_mac", 17, "oob0", "oob_net0", "02:00:00:01:00:03"); err != nil {
 		t.Fatal(err)
 	}
 	area := p.areas[17]
 	if len(area) != 3200 || !bytes.Contains(area, []byte("ether 02:00:00:01:00:03")) || !bytes.HasSuffix(p.locators[2], []byte("oob0")) || p.locators[2][0] != 3 {
 		t.Fatal("incorrect oob0 FRU")
+	}
+}
+
+func TestUplinkFRUs(t *testing.T) {
+	p, err := newInventoryIPMB("02:00:00:01:00:02", "DANTE-FRU-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, mac := range []string{"02:00:00:01:01:01", "02:00:00:01:01:00"} {
+		id := byte(13 + i)
+		name := fmt.Sprintf("eth%d", i)
+		iface := fmt.Sprintf("p%d", i)
+		if err := p.addNetworkInterface(fmt.Sprintf("port%d_mac", i), id, name, iface, mac); err != nil {
+			t.Fatal(err)
+		}
+		area := p.areas[id]
+		if !bytes.Contains(area, []byte("\n\tSpeed: 1000Mb/s\n")) {
+			t.Fatalf("missing speed in %s inventory", name)
+		}
+		if len(area) != 3200 || !bytes.HasPrefix(area, []byte("LAN Interface:\n"+iface+":")) || !bytes.Contains(area, []byte("link/ether "+mac+" ")) || !bytes.HasSuffix(p.locators[2+i], []byte(name)) {
+			t.Fatalf("incorrect %s inventory", name)
+		}
 	}
 }
