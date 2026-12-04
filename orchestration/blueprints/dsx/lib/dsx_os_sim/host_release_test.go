@@ -119,7 +119,7 @@ func TestOuterLocksDoNotOverlap(t *testing.T) {
 
 // The noble locks pin the jammy locks' packages under their noble names, plus apparmor (the AppArmor 4.0 policy ABI).
 func TestNobleLocksPinTheJammyPackages(t *testing.T) {
-	renamed := map[string]string{"libcurl4": "libcurl4t64"}
+	renamed := map[string]string{"libcurl4": "libcurl4t64", "libusbredirparser1": "libusbredirparser1t64"}
 	added := map[string]bool{"apparmor": true}
 	for jammyName, nobleName := range map[string]string{"ubuntu-outer.packages": "ubuntu-outer-noble.packages",
 		"ubuntu-outer-baremetal.packages": "ubuntu-outer-baremetal-noble.packages"} {
