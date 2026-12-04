@@ -156,6 +156,8 @@ def payload(path):
 def prepare(directory, firmware, large_writes, mac):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "built").write_text(f"{firmware.read_bytes().decode()} {large_writes} {mac}\n")
+    (directory / "inputs").mkdir(exist_ok=True)
+    (directory / "inputs/flash.qcow2").write_bytes(b"flash " + mac.encode())
 `
 
 // stockDPUBMCStage runs dsx-site.sh's stage_stock_dpu_bmc on a copy of the site manifest, with a VM source that has
@@ -177,7 +179,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 	for _, tool := range []string{"mkfs.jffs2", "unsquashfs", "qemu-img"} {
 		h.write(filepath.Join(h.stubs, tool), "#!/bin/sh\nexit 0\n")
 	}
-	for _, name := range []string{"stock-dpu-bmc-stack.py", "build-stock-dpu-bmc-flash.py", "stack-arm64.yaml"} {
+	for _, name := range []string{"stock-dpu-bmc-stack.py", "build-stock-dpu-bmc-flash.py", "stack-arm64.yaml",
+		"create-vmctl-image-artifact.py"} {
 		content, err := assets.ReadFile("assets/site/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -189,6 +192,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 		filepath.Join(h.root, "assets/dante/stock-dpu-bmc/stock_dpu_bmc.py"): fakeStockDPUBMCBuild,
 		filepath.Join(h.root, "inputs/stock-dpu-bmc-firmware.fwpkg"):         "fw",
 		filepath.Join(source, "go.mod"):                                      "module github.com/NVIDIA/vmctl\n",
+		// vm records the image imports the stage asks for.
+		filepath.Join(h.root, "work/dsx-site/bin/vm"): "#!/bin/sh\necho \"$@\" >>\"$(dirname \"$0\")/vm.calls\"\n",
 	}
 	for _, feature := range features {
 		switch feature {
@@ -238,6 +243,19 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 		t.Fatalf("the manifest has %d stock BMCs, want 2 (dh3, dhs)\n%s", got, output)
 	}
 	directory := filepath.Join(h.state, "stock-dpu-bmc")
+	// Each unit's writable flash is imported as the vm image its BMC names.
+	calls, err := os.ReadFile(filepath.Join(h.root, "work/dsx-site/bin/vm.calls"))
+	if err != nil {
+		t.Fatalf("vm was not called: %v\n%s", err, output)
+	}
+	for _, want := range []string{
+		"image import " + directory + "/dh3/image.tar.gz --tag nico-local/bf3-rw-flash:02-00-00-05-00-01-128 --replace",
+		"image import " + directory + "/dhs/image.tar.gz --tag nico-local/bf3-rw-flash:02-00-00-02-00-01-128 --replace",
+	} {
+		if !strings.Contains(string(calls), want) {
+			t.Errorf("vm calls lack %q:\n%s", want, calls)
+		}
+	}
 	for name, want := range map[string]string{
 		"firmware.mtd": "boot flash",
 		"dh3/built":    "boot flash True 02:00:00:05:00:01\n",
@@ -248,7 +266,7 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 			t.Errorf("%s = %q (%v), want %q", name, content, err, want)
 		}
 	}
-	for _, want := range []string{"firmware: " + directory + "/firmware.mtd", "build: {path: " + directory + "/dh3}",
+	for _, want := range []string{"firmware: " + directory + "/firmware.mtd", `image: "nico-local/bf3-rw-flash:02-00-00-05-00-01-128"`,
 		`usb_boot_fifo_kib: "128"`, `uefi_version: "4.15.0-19-g37c6f5adb2"`, `os_version: "Ubuntu 24.04.4 LTS"`,
 		"build: ../../../dante-vm/devices/bluefield-fru"} {
 		if !strings.Contains(manifest, want) {
