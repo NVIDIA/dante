@@ -276,6 +276,8 @@ def publish(runtime, bfb):
 
     # The pinned publisher consumes gzip tar archives. Preserve the exported
     # manifest and disk bytes when adapting newer vmctl exports.
+    if shutil.which('zstd') is None:
+        raise ValueError('the vmctl host image export is zstd-compressed; install the zstd package on this host')
     with tempfile.TemporaryDirectory(dir=runtime / 'inputs') as temporary:
         legacy = Path(temporary) / 'host-image.tar.gz'
         with subprocess.Popen(['zstd', '-dc', '--', str(host)], stdout=subprocess.PIPE) as decoder:
