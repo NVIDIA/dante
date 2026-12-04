@@ -38,8 +38,13 @@ complete in 4 minutes, for example when the host waits at its UEFI shell
 after a failed network boot. The DPU BMCs do not.
 
 Some stages write a marker keyed by the asset SHA-256. A later run with the
-same assets skips the work of these stages. The `acceptance` stage marks the
-bring-up as complete.
+same assets skips the work of these stages. The `acceptance` stage runs the
+site checks and the new hardware contracts, and then marks the bring-up as
+complete.
+
+The hardware contracts reset every DPU BMC to its factory defaults. Do not run
+the `acceptance` stage again after NICo ingests the site: the reset removes the
+credentials that NICo set on the DHS and DH DPU BMCs.
 
 The default stage list `all` runs these stages in order:
 

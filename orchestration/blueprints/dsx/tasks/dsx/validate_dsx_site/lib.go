@@ -15,7 +15,7 @@ import (
 
 const (
 	TaskName    = "validate-dsx-site"
-	Description = "Runs the dsx-site acceptance checks on the SSH target host"
+	Description = "Runs the dsx-site health checks on the SSH target host"
 )
 
 type Task struct {
