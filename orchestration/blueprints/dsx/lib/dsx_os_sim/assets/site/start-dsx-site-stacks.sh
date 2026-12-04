@@ -40,12 +40,13 @@ done
 [[ -x $image_builder && ! -L $image_builder ]] || fail "image builder is missing or not executable: $image_builder"
 [[ -f $image_input && ! -L $image_input ]] || fail "resolved image list is missing or unsafe: $image_input"
 
-# Every image a stack names must be present before stack up: the node and BMC images, then each manifest's.
+# Every image a stack names must be present before stack up: the node and BMC images, then each manifest's. An image
+# given as a mapping ({tag: ..., build: ...}, a stock DPU BMC's writable flash) is built by stack up itself.
 missing_image() {
   local present required
   present=$("$vm" --state-dir "$state_dir" image list | awk 'NR > 1 && $NF == "yes" { print $2 }')
   for required in "$node_image" nico-local/bmc \
-    $(sed -n "s/^[[:space:]]*image:[[:space:]]*[\"']\{0,1\}\([^\"'[:space:]]*\).*/\1/p" "${stacks[@]}" | sort -u); do
+    $(sed -n "/^[[:space:]]*image:[[:space:]]*{/d; s/^[[:space:]]*image:[[:space:]]*[\"']\{0,1\}\([^\"'[:space:]]*\).*/\1/p" "${stacks[@]}" | sort -u); do
     grep -Fqx -- "$required" <<<"$present" || { printf '%s\n' "$required"; return 0; }
   done
   return 1
