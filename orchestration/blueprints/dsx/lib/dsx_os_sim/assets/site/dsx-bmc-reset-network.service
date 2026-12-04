@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[Unit]
+Description=Restart the BMC NIC and its DHCP client after a BMC factory reset
+After=network.target
+
+[Service]
+EnvironmentFile=-/etc/default/dsx-bmc-reset-network
+ExecStart=/usr/local/libexec/dsx-bmc-reset-network
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
