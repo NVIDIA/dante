@@ -82,6 +82,14 @@ readonly OPERATOR_UID=$(id -u "$OPERATOR")
 # container: the host is a privileged systemd container whose large data lives on a separate work disk (bind mounts).
 # host: an ordinary machine.
 readonly HOST_KIND=${DSX_SITE_HOST_KIND:-host}
+# host_ksm: true turns Linux KSM (kernel same-page merging) on for the host once the site is accepted, and keeps the
+# guests with nested virtualization out of it (ksm_stack, enable_host_ksm). false, the default, changes neither the
+# host's KSM settings nor the stack.
+readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
+readonly KSM_DIR=/sys/kernel/mm/ksm
+readonly KSM_PROC=/proc
+readonly KSM_PAGES_TO_SCAN=5000
+readonly KSM_SLEEP_MILLISECS=20
 
 log() { printf '[%s] %s\n' "$TYPE_NAME" "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
@@ -881,6 +889,33 @@ stage_tpm_ca() {
   log "staged the supplied TPM CA"
 }
 
+# Prints the stack manifest $1 with mem-merge=off added to the machine type of every guest that asks for
+# virtualization=on (dh-host, the VMaaS worker). QEMU marks a guest's memory mergeable by default; mem-merge=off keeps
+# this guest's memory out of the host's KSM. Each page KSM merges in a guest with nested virtualization makes KVM unmap
+# that guest's nested stage-2 tables, which stalls the scanner while it holds the KSM lock.
+ksm_stack() {
+  sed -E '/^[[:space:]]*machine_type:.*virtualization=on/{/mem-merge=/!s/^([[:space:]]*machine_type:[[:space:]]*"?[^"#[:space:]]+)/\1,mem-merge=off/;}' "$1"
+}
+
+# Installs the site's stack manifest $1 as $2 for the operator: unchanged, or through ksm_stack with host_ksm.
+install_site_stack() {
+  local stack=$1 target=$2 temporary
+  if [[ $HOST_KSM != true ]]; then
+    install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$stack" "$target"
+    return
+  fi
+  temporary=$(mktemp)
+  ksm_stack "$stack" >"$temporary" &&
+    awk '/^[[:space:]]*#/ { next }
+      /virtualization=on/ && ($0 !~ /^[[:space:]]*machine_type:[[:space:]]*"?[A-Za-z0-9.,=_-]+"?[[:space:]]*(#.*)?$/ ||
+        $0 !~ /,mem-merge=off([,"[:space:]]|$)/) { bad = 1 }
+      END { exit bad }' "$temporary" ||
+    { rm -f -- "$temporary"; fail "host_ksm: could not set mem-merge=off on every guest with virtualization=on in $stack"; }
+  install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$temporary" "$target"
+  rm -f -- "$temporary"
+  log "host_ksm: guests with virtualization=on start with mem-merge=off"
+}
+
 stage_topology() {
   local image_lock stack node_image role_dir role_manifests
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
@@ -892,8 +927,7 @@ stage_topology() {
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
-    install -m 0644 -o "$OPERATOR" -g "$OPERATOR" \
-      "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
+    install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
@@ -1150,6 +1184,92 @@ stage_acceptance() {
     DSX_SITE_OPERATOR="$OPERATOR" DSX_SITE_OPERATOR_HOME="$OPERATOR_HOME" \
     bash "$ASSETS/publish-dsx-site-access.sh"
   printf '%s\n' "$PAYLOAD_SHA256" >"$MARKERS/bringup-complete"
+  # After acceptance: every guest is up and checked by then, so the check in enable_host_ksm sees them all.
+  [[ $HOST_KSM != true ]] || enable_host_ksm || log "KSM not enabled: unexpected error"
+}
+
+# Prints "NAME (pid PID)" for each running QEMU whose -machine value asks for virtualization=on without mem-merge=off.
+# Fails when it finds no QEMU at all.
+ksm_unsafe_guests() {
+  local cmdline pid name machine previous argument found=0
+  local -a arguments
+  for cmdline in "$KSM_PROC"/[0-9]*/cmdline; do
+    # A process may exit between the glob and the read.
+    arguments=()
+    { mapfile -d '' -t arguments <"$cmdline"; } 2>/dev/null || continue
+    name='' machine='' previous=''
+    for argument in "${arguments[@]}"; do
+      case $previous in
+        -name) name=$argument ;;
+        -machine | -M) machine=$argument ;;
+      esac
+      previous=$argument
+    done
+    [[ -n $machine ]] || continue
+    found=1
+    if [[ $machine == *virtualization=on* && ,$machine, != *,mem-merge=off,* ]]; then
+      pid=${cmdline%/cmdline}
+      printf '%s (pid %s)\n' "${name:-unnamed}" "${pid##*/}"
+    fi
+  done
+  ((found))
+}
+
+# host_ksm: Linux KSM on the host, once the site's guests are up. The guests' memory is largely identical pages, and
+# QEMU marks it mergeable by default, so KSM returns a large part of it to the host for some scanner CPU time. A guest
+# with nested virtualization must stay out (ksm_stack): KSM stays off unless every running QEMU that asks for
+# virtualization=on has mem-merge=off, because a stalled scanner also blocks every later write to "run". KSM is a
+# setting of the whole host. Nothing here fails the deploy: a kernel without KSM, a guest that would stall the scanner
+# and a failed write are reported, and KSM stays as it was.
+enable_host_ksm() {
+  local unsafe setting
+  if [[ ! -d $KSM_DIR ]]; then
+    log "KSM not enabled: this kernel has no KSM ($KSM_DIR is missing)"
+    return 0
+  fi
+  unsafe=$(ksm_unsafe_guests) || {
+    log "KSM not enabled: found no running QEMU to check for virtualization=on"
+    return 0
+  }
+  if [[ -n $unsafe ]]; then
+    log "KSM not enabled: a guest with virtualization=on runs without mem-merge=off and would stall the scanner:" \
+      "${unsafe//$'\n'/, }. A guest takes the setting when its stack starts: run destroy-dsx-site, then deploy again"
+    return 0
+  fi
+  # A rerun never writes to a running KSM.
+  if [[ $(cat "$KSM_DIR/run" 2>/dev/null) == 1 ]]; then
+    log "KSM already on: pages_to_scan=$(cat "$KSM_DIR/pages_to_scan" 2>/dev/null)" \
+      "sleep_millisecs=$(cat "$KSM_DIR/sleep_millisecs" 2>/dev/null) run=1"
+    return 0
+  fi
+  for setting in "pages_to_scan=$KSM_PAGES_TO_SCAN" "sleep_millisecs=$KSM_SLEEP_MILLISECS" run=1; do
+    { printf '%s\n' "${setting#*=}" >"$KSM_DIR/${setting%%=*}"; } 2>/dev/null || {
+      log "KSM not enabled: cannot write ${setting#*=} to $KSM_DIR/${setting%%=*}"
+      return 0
+    }
+  done
+  # destroy turns off the KSM that this simulator turned on.
+  touch "$MARKERS/host-ksm"
+  log "KSM enabled on the host: pages_to_scan=$(cat "$KSM_DIR/pages_to_scan" 2>/dev/null)" \
+    "sleep_millisecs=$(cat "$KSM_DIR/sleep_millisecs" 2>/dev/null) run=$(cat "$KSM_DIR/run" 2>/dev/null)"
+}
+
+# Teardown of host_ksm: stop the scanner that enable_host_ksm started. The simulator's guests are gone by now. KSM
+# stays on when another QEMU on the host would stall the scanner, because the write to "run" would block behind it.
+disable_host_ksm() {
+  local unsafe
+  [[ -f "$MARKERS/host-ksm" ]] || return 0
+  if [[ -d $KSM_DIR && $(cat "$KSM_DIR/run" 2>/dev/null) == 1 ]]; then
+    unsafe=$(ksm_unsafe_guests) || unsafe=
+    if [[ -n $unsafe ]]; then
+      log "KSM left on: a guest with virtualization=on still runs without mem-merge=off: ${unsafe//$'\n'/, }"
+    elif { printf '0\n' >"$KSM_DIR/run"; } 2>/dev/null; then
+      log "KSM turned off on the host (this simulator had turned it on)"
+    else
+      log "KSM left on: cannot write 0 to $KSM_DIR/run"
+    fi
+  fi
+  rm -f -- "$MARKERS/host-ksm"
 }
 
 # Nested KVM for the VMaaS tenant worker (dh-host, the only guest whose stack asks for virtualization=on): KVM on
@@ -1299,6 +1419,7 @@ stage_destroy() {
     fi
   fi
   [[ $failed == 0 ]] || fail "teardown did not finish; the stage markers and $ROOT are kept, repeat destroy after fixing the cause"
+  disable_host_ksm || log "could not turn off the host's KSM"
   rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
@@ -1336,6 +1457,7 @@ main() {
   [[ $VMCTL_REVISION =~ ^[0-9a-f]{40}$ && $VMCTL_LIBRARY_REVISION =~ ^[0-9a-f]{40}$ &&
     ${DSX_SITE_INFRASIM_COMMIT:-} =~ ^([0-9a-f]{40})?$ ]] ||
     fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
+  [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
   [[ -d "$INPUTS_DIR" && ! -L "$INPUTS_DIR" ]] || fail "invalid DSX_SITE_INPUTS_DIR"
   mkdir -p "$WORK_DIR" "$ROOT" "$MARKERS" "$CATALOG" "$OUTPUTS"

@@ -117,6 +117,7 @@ paths to the input files.
 | `DSX_SITE_CLOUD_IMAGE_URL`, `DSX_SITE_CLOUD_IMAGE_SHA256` | Ubuntu 22.04 arm64 cloud image for the guest images |
 | `DSX_SITE_VMCTL_REPOSITORY`, `DSX_SITE_VMCTL_LIBRARY_REPOSITORY` | vmctl source repositories |
 | `DSX_SITE_VMCTL_REVISION`, `DSX_SITE_VMCTL_LIBRARY_REVISION`, `DSX_SITE_INFRASIM_COMMIT` | `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit`; set only when the setting is not empty |
+| `DSX_SITE_HOST_KSM` | `true` when `host_ksm` is on; not set otherwise |
 
 The tasks add these variables for single scripts:
 
