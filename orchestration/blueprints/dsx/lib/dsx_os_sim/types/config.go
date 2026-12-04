@@ -40,6 +40,7 @@ type Site struct {
 	RedfishPassword           string        `yaml:"redfish_password" envalias:"DSX_SITE_REDFISH_PASSWORD" secret:"true" helptext:"64 hexadecimal characters for the site BMCs; empty generates one per simulator"`
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
+	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
 }
 
@@ -51,6 +52,11 @@ type HostContainer struct {
 	Name      string `yaml:"name" default:"dsx-site-host" helptext:"Container name on the host"`
 	Image     string `yaml:"image" default:"localhost/dsx-site-host:22.04" helptext:"Image tag the host builds from the embedded Containerfile"`
 	BaseImage string `yaml:"base_image" default:"docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11" helptext:"Ubuntu 22.04 base image for the build, pinned by digest (the multi-architecture index of docker.io/library/ubuntu:22.04 on 2026-11-04)"`
+}
+
+// KSMEnabled reports whether the deploy turns KSM on for the host.
+func (s Site) KSMEnabled() bool {
+	return s.HostKSM != nil && *s.HostKSM
 }
 
 // ContainerEnabled reports whether stages run inside the host container.

@@ -326,6 +326,10 @@ func (c Client) env(digest string) map[string]string {
 			env[name] = value
 		}
 	}
+	// host_ksm reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's KSM and the stack alone.
+	if c.site.KSMEnabled() {
+		env["DSX_SITE_HOST_KSM"] = "true"
+	}
 	return env
 }
 
@@ -348,10 +352,15 @@ func (c Client) run(prefix, digest, script string, extra map[string]string, args
 	inContainer := strings.HasPrefix(prefix, "sudo -n docker exec")
 	log.Info("running dsx-site script", "script", script, "args", args, "assets_sha256", digest, "host_container", inContainer)
 	if c.dryRun() {
-		return "", dante_exec.RecordActionEvent("run dsx-site script", map[string]any{
+		payload := map[string]any{
 			"assets_sha256": digest, "script": script, "args": args, "extra_env": extra,
 			"host_container": inContainer,
-		})
+		}
+		// Recorded only when on, as the scripts' environment has it only then.
+		if c.site.KSMEnabled() {
+			payload["host_ksm"] = true
+		}
+		return "", dante_exec.RecordActionEvent("run dsx-site script", payload)
 	}
 	env := c.env(digest)
 	for k, v := range extra {
