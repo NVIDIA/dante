@@ -291,6 +291,15 @@ else:
         self.assertNotEqual(run({"FIXTURE_LIST_ERROR": "1"}).returncode, 0)
         self.assertEqual((self.root / "events").read_text().splitlines().count("build"), 7)
         (self.root / "events").unlink()
+        # A vmctl built from public source has no artifacts command. With the
+        # cache enabled that is reported before any package is inspected or built.
+        (tools / "oss-vm").write_text("#!/bin/sh\necho 'unknown command \"artifacts\"' >&2\nexit 2\n")
+        (tools / "oss-vm").chmod(0o755)
+        result = run({"VM_BIN": str(tools / "oss-vm"), "FIXTURE_LIST_ERROR": "1"})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('unknown command "artifacts"', result.stderr)
+        self.assertIn("set artifact_cache: false", result.stderr)
+        self.assertFalse((self.root / "events").exists())
         result = run({"DANTE_VM_ARTIFACT_REGISTRY": "", "VM_BIN": str(tools / "missing-vm")})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "events").read_text().splitlines(), ["build"])

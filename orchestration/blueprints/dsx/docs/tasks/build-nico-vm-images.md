@@ -35,7 +35,7 @@ the time configuration already baked into that image.
 | `chart_version` | `1.0.0` | DPF service chart version recorded with the VM artifacts; must match `prepare-nico-dpf.dpf.chart_version` |
 | `image_registry` | `unset` | Published container source; inherits global image_registry |
 | `accelerator` | `auto` | Packer VM accelerator: auto selects usable KVM or software TCG; kvm and tcg require the selected mode |
-| `artifact_cache` | `false` | Reuse and optionally publish input-addressed VM artifacts using image_registry settings |
+| `artifact_cache` | `false` | Reuse and optionally publish input-addressed VM artifacts using image_registry settings. Requires a `vm` with the `artifacts` command; a vmctl built from public source has none, so keep this `false` with `vm_source_revision`. |
 | `setup_daemon` | `false` | Install and restart the user VM daemon using the selected DANTE binary before building |
 | `rebuild` | `true` | Rebuild VM disks even when their recipe inputs match |
 
