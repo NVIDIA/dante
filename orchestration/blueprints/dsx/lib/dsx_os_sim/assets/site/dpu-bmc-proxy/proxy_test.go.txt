@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -377,5 +378,113 @@ func TestInstallStockAppendsTheSuffixWithinTheLimit(t *testing.T) {
 	}
 	if err := b.installStock(bytes.Repeat([]byte("#"), maxInstallCfgBytes), nonce); err == nil {
 		t.Fatal("a bf.cfg over the installer limit was staged")
+	}
+}
+
+// On a site with a stock DPU BMC, DPF's bf.cfg carries the virtual-board suffix already (NICo's
+// extra_bfcfg_parameters): the proxy adds the install nonce and no second copy of the suffix.
+func TestInstallStockLeavesABfCfgThatCarriesTheSuffix(t *testing.T) {
+	dir := t.TempDir()
+	suffix := filepath.Join(dir, "suffix")
+	suffixText := "\n" + suffixMarker + " (appended by the DPU BMC proxy).\ndevice=/dev/vda\n"
+	if err := os.WriteFile(suffix, []byte(suffixText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vm := filepath.Join(dir, "vm")
+	if err := os.WriteFile(vm, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newMediaStore(filepath.Join(dir, "media"), "http://10.45.1.1:18600", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{config: bmcConfig{Name: "dh-dpu-bmc"}, media: store, stateDir: dir,
+		stock: &stockInstall{BFB: "x", BFBSHA256: strings.Repeat("a", 64), Suffix: suffix, VM: vm}}
+	nonce := strings.Repeat("1", 32)
+	dpf := "UPDATE_ATF_UEFI=yes" + suffixText + "bfb_modify_os()\n{\n}\n"
+	if err := b.installStock([]byte(dpf), nonce); err != nil {
+		t.Fatal(err)
+	}
+	staged, _ := filepath.Glob(filepath.Join(dir, "media", "*.cfg"))
+	if len(staged) != 1 {
+		t.Fatalf("%d staged bf.cfg files, want 1", len(staged))
+	}
+	body, _ := os.ReadFile(staged[0])
+	if string(body) != dpf+"DSX_SITE_INSTALL_NONCE="+nonce+"\n" {
+		t.Fatalf("staged bf.cfg %q", body)
+	}
+	if strings.Count(string(body), suffixMarker) != 1 {
+		t.Fatal("the suffix is in the staged bf.cfg twice")
+	}
+}
+
+func TestCarriesSuffixMatchesTheMarkerAtALineStart(t *testing.T) {
+	for _, test := range []struct {
+		text string
+		want bool
+	}{
+		{suffixMarker + " (appended).\ndevice=/dev/vda\n", true},
+		{"UPDATE_DPU_OS=yes\n" + suffixMarker + ".\n", true},
+		{"UPDATE_DPU_OS=yes\n", false},
+		{"echo '" + suffixMarker + "'\n", false},
+		{"UPDATE_DPU_OS=yes\n  " + suffixMarker + " indented\n", false},
+		{"", false},
+	} {
+		if got := carriesSuffix([]byte(test.text)); got != test.want {
+			t.Errorf("carriesSuffix(%q) = %v, want %v", test.text, got, test.want)
+		}
+	}
+}
+
+// A site whose DPF units all have stock BMCs configures no BMC: the proxy still serves the pinned BFB to DPF.
+func TestRunServesTheBFBWithoutAnyBMC(t *testing.T) {
+	dir := t.TempDir()
+	bfb := filepath.Join(dir, "stock.bfb")
+	if err := os.WriteFile(bfb, []byte("bfb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	suffix := filepath.Join(dir, "suffix")
+	if err := os.WriteFile(suffix, []byte("device=/dev/vda\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := probe.Addr().String()
+	probe.Close()
+	digest := strings.Repeat("a", 64)
+	cfg := config{StateDir: filepath.Join(dir, "state"), MediaListen: address, BFBClients: []string{"127.0.0.0/8"},
+		BFBName: "stock.bfb", Stock: &stockInstall{BFB: bfb, BFBSHA256: digest, Suffix: suffix, VM: "/bin/false"}}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- run(path) }()
+	url := "http://" + address + "/bfb/" + digest + "/stock.bfb"
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		select {
+		case err := <-failed:
+			t.Fatalf("run ended: %v", err)
+		default:
+		}
+		response, err := http.Get(url)
+		if err == nil {
+			response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s: HTTP %d", url, response.StatusCode)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the media server did not answer: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

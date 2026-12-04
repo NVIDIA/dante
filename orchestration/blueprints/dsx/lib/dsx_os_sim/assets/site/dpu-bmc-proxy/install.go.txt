@@ -235,6 +235,14 @@ failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 
 echo "DSX-BFB-INSTALL: ready"
 `
 
+// suffixMarker is the first line of the virtual-board suffix (dpf-bfcfg/make-bfcfg-suffix.py).
+const suffixMarker = "# dsx-site: the virtual board"
+
+// carriesSuffix reports whether a bf.cfg already holds the virtual-board suffix, at the start of a line.
+func carriesSuffix(bfCfg []byte) bool {
+	return bytes.HasPrefix(bfCfg, []byte(suffixMarker)) || bytes.Contains(bfCfg, []byte("\n"+suffixMarker))
+}
+
 // installStock stages DPF's bf.cfg with the suffix on the media server and runs bmcInstallScript in the BMC guest
 // through vm shell, with the install's output kept in the BMC's state directory.
 func (b *bmc) installStock(bfCfg []byte, nonce string) error {
@@ -247,9 +255,14 @@ func (b *bmc) installStock(bfCfg []byte, nonce string) error {
 		return fmt.Errorf("read the bf.cfg suffix: %w", err)
 	}
 	config := append(bytes.TrimRight(bytes.Clone(bfCfg), "\n"), '\n')
-	// The suffix prints the installed OS's new SSH host key with this nonce on the DPU's console (D3).
+	// The suffix prints the installed OS's new SSH host key with this nonce on the DPU's console (D3). The nonce is
+	// read when the installer calls the suffix's hook, so it may follow the suffix.
 	config = append(config, "DSX_SITE_INSTALL_NONCE="+nonce+"\n"...)
-	config = append(config, suffix...)
+	// A site with a stock DPU BMC puts the suffix in DPF's own bf.cfg (NICo's extra_bfcfg_parameters), because
+	// nothing appends it for that BMC. The same flavor serves this BMC's DPU: do not add the suffix a second time.
+	if !carriesSuffix(bfCfg) {
+		config = append(config, suffix...)
+	}
 	if len(config) > maxInstallCfgBytes {
 		return fmt.Errorf("bf.cfg with the virtual-board suffix is %d bytes, over %d", len(config), maxInstallCfgBytes)
 	}
