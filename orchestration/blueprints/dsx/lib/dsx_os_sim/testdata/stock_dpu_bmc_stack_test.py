@@ -51,8 +51,7 @@ class StockDpuBmcStack(unittest.TestCase):
         bmc = block(convert(["dh"]), "vms", "dh-dpu-bmc")
         self.assertIn("board: {type: bluefield3-bmc, options: {fmc-model: mx66u51235f}}", bmc)
         self.assertIn(f"firmware: {DIRECTORY}/firmware.mtd", bmc)
-        self.assertIn(f'image: {{tag: "nico-local/bf3-rw-flash:02-00-00-03-00-01-8", build: {{path: {DIRECTORY}/dh}}}}',
-                      bmc)
+        self.assertIn('image: "nico-local/bf3-rw-flash:02-00-00-03-00-01-8"', bmc)
         self.assertIn('- {network: dh-oob, mac: "02:00:00:03:00:01"}', bmc)
         self.assertIn("rshim: {source: dh-rshim, port: host, network: dh-tmfifo}", bmc)
         self.assertIn("fru: {source: dh-bluefield-fru, port: fru}", bmc)

@@ -87,7 +87,7 @@ def stock_bmc(unit: str, block: list[str], directory: str, large_writes: bool) -
         "    # flash carries this BMC's management MAC; the DPU's RShim is its USB RShim. No power_target.\n",
         "    board: {type: bluefield3-bmc, options: {fmc-model: mx66u51235f}}\n",
         f"    firmware: {directory}/firmware.mtd\n",
-        f"    image: {{tag: \"{tag}\", build: {{path: {directory}/{unit}}}}}\n",
+        f"    image: \"{tag}\"\n",
         "    devices:\n",
         f"      rshim: {{source: {unit}-rshim, port: host, network: {network}}}\n",
         f"      fru: {{source: {unit}-bluefield-fru, port: fru}}\n",
