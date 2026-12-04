@@ -63,6 +63,8 @@ type StockDPUBMC struct {
 	FirmwareURL    string   `yaml:"firmware_url" helptext:"HTTPS URL of the BlueField-3 BMC firmware package (bf3-bmc-fw.fwpkg) that the simulator host downloads; used when firmware_file is empty"`
 	FirmwareSHA256 string   `yaml:"firmware_sha256" default:"b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee" helptext:"SHA-256 of the firmware package"`
 	FirmwareFile   string   `yaml:"firmware_file" path:"true" helptext:"Firmware package on the DANTE host, staged to the simulator host; takes precedence over firmware_url"`
+	// TRIAL ONLY: lets bring-up continue past the hardware stacks while the later stages still assume a simulated BMC.
+	AllowUnfinished *bool `yaml:"allow_unfinished" default:"false" helptext:"Trial only: continue bring-up past the hardware stacks although the later stages do not support stock DPU BMCs yet"`
 }
 
 // Enabled reports whether any unit runs stock DPU BMC firmware.

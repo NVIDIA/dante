@@ -358,6 +358,9 @@ func (c Client) env(digest string) map[string]string {
 	if bmc := c.site.StockDPUBMC; bmc.Enabled() {
 		env["DSX_SITE_STOCK_DPU_BMC_UNITS"] = strings.Join(bmc.Units, " ")
 		env["DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES"] = strconv.FormatBool(bmc.LargeWritesEnabled())
+		if bmc.AllowUnfinished != nil && *bmc.AllowUnfinished {
+			env["DSX_SITE_STOCK_DPU_BMC_UNFINISHED"] = "allow"
+		}
 		sha256 := bmc.FirmwareSHA256
 		if sha256 == "" {
 			sha256 = types.StockDPUBMCFirmwareSHA256
