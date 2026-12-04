@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
@@ -92,6 +93,15 @@ func archiveEntries() ([]archiveEntry, error) {
 	}
 	if entries, err = appendTree(entries, nicoLocal, ".", "dante/nico-local"); err != nil {
 		return nil, fmt.Errorf("add DANTE's nico-local assets: %w", err)
+	}
+	// The stock DPU BMC flash build of DANTE's nico-local-dpf stack; build-stock-dpu-bmc-flash.py runs it for the
+	// units stock_dpu_bmc.units names.
+	stockBMC, err := nico_vm.StockDPUBMCAssets()
+	if err != nil {
+		return nil, fmt.Errorf("open DANTE's stock DPU BMC assets: %w", err)
+	}
+	for name, content := range stockBMC {
+		entries = append(entries, archiveEntry{name: path.Join("dante/stock-dpu-bmc", name), content: content})
 	}
 	return entries, nil
 }
@@ -169,6 +179,9 @@ func (c Client) inputNames() []string {
 	if c.site.TPMCACertFile != "" {
 		names = append(names, "tpm-ca-cert")
 	}
+	if c.site.StockDPUBMC.Enabled() && c.site.StockDPUBMC.FirmwareFile != "" {
+		names = append(names, stockDPUBMCFirmwareInput)
+	}
 	if strings.TrimSpace(c.site.GitToken) != "" {
 		names = append(names, "git-token")
 	}
@@ -187,6 +200,9 @@ func (c Client) assetsDir(digest string) string {
 }
 
 func (c Client) inputsDir() string { return path.Join(c.site.WorkDir, "inputs") }
+
+// stockDPUBMCFirmwareInput is the staged name of stock_dpu_bmc.firmware_file in the inputs directory.
+const stockDPUBMCFirmwareInput = "stock-dpu-bmc-firmware.fwpkg"
 
 // Stage copies the embedded assets and the inputs to the host. It returns the asset digest.
 func (c Client) Stage() (string, error) {
@@ -259,6 +275,13 @@ func (c Client) inputFiles() (map[string][]byte, error) {
 		}
 		files[name] = content
 	}
+	if bmc := c.site.StockDPUBMC; bmc.Enabled() && bmc.FirmwareFile != "" {
+		content, err := os.ReadFile(bmc.FirmwareFile)
+		if err != nil {
+			return nil, fmt.Errorf("read the stock DPU BMC firmware: %w", err)
+		}
+		files[stockDPUBMCFirmwareInput] = content
+	}
 	if t := strings.TrimSpace(c.site.GitToken); t != "" {
 		files["git-token"] = []byte(t)
 	}
@@ -329,6 +352,22 @@ func (c Client) env(digest string) map[string]string {
 	// host_ksm reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's KSM and the stack alone.
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
+	}
+	// The stock DPU BMC settings reach the scripts only with a unit named; without one the environment is the same
+	// as before the setting existed.
+	if bmc := c.site.StockDPUBMC; bmc.Enabled() {
+		env["DSX_SITE_STOCK_DPU_BMC_UNITS"] = strings.Join(bmc.Units, " ")
+		env["DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES"] = strconv.FormatBool(bmc.LargeWritesEnabled())
+		sha256 := bmc.FirmwareSHA256
+		if sha256 == "" {
+			sha256 = types.StockDPUBMCFirmwareSHA256
+		}
+		env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256"] = sha256
+		if bmc.FirmwareFile != "" {
+			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE"] = path.Join(c.inputsDir(), stockDPUBMCFirmwareInput)
+		} else {
+			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL"] = bmc.FirmwareURL
+		}
 	}
 	return env
 }

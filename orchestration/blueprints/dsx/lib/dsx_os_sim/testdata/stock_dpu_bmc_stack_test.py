@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for stock-dpu-bmc-stack.py against the site's own stack manifest."""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+# The scripts under test are staged site assets; the tests stay out of the staged archive.
+HERE = Path(__file__).resolve().parent.parent / "assets" / "site"
+SPEC = importlib.util.spec_from_file_location("stock_dpu_bmc_stack", HERE / "stock-dpu-bmc-stack.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+STACK = (HERE / "stack-arm64.yaml").read_text()
+DIRECTORY = "/var/lib/site/stock-dpu-bmc"
+FRU = "../../../dante-vm/devices/bluefield-fru"
+
+
+def convert(units, large=False, source=STACK, versions=None):
+    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions)
+
+
+def block(text, section, name):
+    lines = text.splitlines(keepends=True)
+    start, end = MODULE.sections(lines)[section]
+    first, last = MODULE.entries(lines, start, end)[name]
+    return "".join(lines[first:last])
+
+
+class StockDpuBmcStack(unittest.TestCase):
+    def test_no_unit_leaves_the_manifest_alone(self):
+        self.assertEqual(convert([]), STACK)
+
+    def test_one_unit_changes_only_its_bmc_and_devices(self):
+        text = convert(["dh3"])
+        before = STACK.splitlines(keepends=True)
+        vms = MODULE.entries(before, *MODULE.sections(before)["vms"])
+        for name in vms:
+            if name != "dh3-dpu-bmc":
+                self.assertEqual(block(text, "vms", name), block(STACK, "vms", name), name)
+        devices = MODULE.entries(before, *MODULE.sections(before)["devices"])
+        for name in devices:
+            if name != "dh3-rshim":
+                self.assertEqual(block(text, "devices", name), block(STACK, "devices", name), name)
+        self.assertIn("networks:\n", text)
+        self.assertEqual(text.split("networks:\n", 1)[1].split("vms:\n", 1)[0],
+                         STACK.split("networks:\n", 1)[1].split("vms:\n", 1)[0])
+
+    def test_bmc_is_the_vendor_board_with_the_same_nic(self):
+        bmc = block(convert(["dh"]), "vms", "dh-dpu-bmc")
+        self.assertIn("board: {type: bluefield3-bmc, options: {fmc-model: mx66u51235f}}", bmc)
+        self.assertIn(f"firmware: {DIRECTORY}/firmware.mtd", bmc)
+        self.assertIn(f'image: {{tag: "nico-local/bf3-rw-flash:02-00-00-03-00-01-8", build: {{path: {DIRECTORY}/dh}}}}',
+                      bmc)
+        self.assertIn('- {network: dh-oob, mac: "02:00:00:03:00:01"}', bmc)
+        self.assertIn("rshim: {source: dh-rshim, port: host, network: dh-tmfifo}", bmc)
+        self.assertIn("fru: {source: dh-bluefield-fru, port: fru}", bmc)
+        self.assertIn("ipmb: {source: dh-bluefield-fru, port: ipmb}", bmc)
+        self.assertIn("depends_on: [dh-host-bmc]", bmc)
+        for gone in ("power_target:", "nico-local/bmc\n", "pci_address", "machine_type", "BMC_", "wait_ready"):
+            self.assertNotIn(gone, bmc)
+
+    def test_rshim_is_usb_only_and_fru_carries_the_card_identity(self):
+        text = convert(["dhs"])
+        self.assertEqual(block(text, "devices", "dhs-rshim"),
+                         '  dhs-rshim:\n    parameters:\n      usb_only: "true"\n'
+                         "    build: ../../../dante-vm/devices/rshim\n")
+        self.assertEqual(block(text, "devices", "dhs-bluefield-fru"),
+                         '  dhs-bluefield-fru:\n    parameters:\n      management_mac: "02:00:00:02:00:01"\n'
+                         '      pf0_mac: "02:00:00:02:00:02"\n      serial_number: "MT020000020003"\n'
+                         f"    build: {FRU}\n")
+
+    def test_large_writes_sets_the_fifo_and_the_image_tag(self):
+        text = convert(["dh2"], large=True)
+        self.assertIn('      usb_boot_fifo_kib: "128"\n', block(text, "devices", "dh2-rshim"))
+        self.assertIn("nico-local/bf3-rw-flash:02-00-00-04-00-01-128", block(text, "vms", "dh2-dpu-bmc"))
+        self.assertNotIn("usb_boot_fifo_kib", convert(["dh2"]))
+
+    def test_all_units_convert_and_the_csc_bmc_stays_simulated(self):
+        text = convert(list(MODULE.UNITS))
+        for unit in MODULE.UNITS:
+            self.assertIn("bluefield3-bmc", block(text, "vms", f"{unit}-dpu-bmc"))
+        self.assertEqual(block(text, "vms", "csc-dpu-bmc"), block(STACK, "vms", "csc-dpu-bmc"))
+        self.assertEqual(text.count("usb_only"), 4)
+
+    def test_converting_twice_is_refused(self):
+        with self.assertRaises(SystemExit):
+            convert(["dh"], source=convert(["dh"]))
+
+    def test_unknown_units_are_refused(self):
+        for units in (["csc"], ["dh4"], ["dh", "dh"]):
+            with self.assertRaises(SystemExit):
+                convert(units)
+
+    def test_versions_reach_the_fru_inventory_in_a_fixed_order(self):
+        versions = {"ofed": "MLNX_OFED_LINUX-26.4", "uefi": "4.15.0-19-g37c6f5adb2", "bsp": "4.15.0.13977"}
+        fru = block(convert(["dh3"], versions=versions), "devices", "dh3-bluefield-fru")
+        self.assertIn('      serial_number: "MT020000050003"\n      uefi_version: "4.15.0-19-g37c6f5adb2"\n'
+                      '      bsp_version: "4.15.0.13977"\n      ofed_version: "MLNX_OFED_LINUX-26.4"\n'
+                      "    build: ", fru)
+        for absent in ("atf_version", "os_version", "nic_version"):
+            self.assertNotIn(absent, fru)
+        self.assertNotIn("_version", block(convert(["dh3"]), "devices", "dh3-bluefield-fru"))
+
+    def test_bad_versions_are_refused(self):
+        for versions in ({"cec": "1"}, {"uefi": ""}, {"uefi": 'a"b'}, {"uefi": "a\nb"}, {"os": "a\\b"}):
+            with self.assertRaises(SystemExit):
+                convert(["dh3"], versions=versions)
+
+    def test_the_stock_bmc_has_nothing_the_board_refuses(self):
+        # vmctl's bluefield3-bmc board supplies the machine and rejects these keys (wait_ready included: the
+        # firmware has no guest agent, so the BMC is started and not waited for).
+        bmc = block(convert(list(MODULE.UNITS), large=True), "vms", "dhs-dpu-bmc")
+        for refused in ("wait_ready", "machine_type", "cpu_model", "smbios", "tpm", "netboot", "memory_mib",
+                        "cpus", "allow_egress: true"):
+            self.assertNotIn(refused, bmc)
+        self.assertEqual(bmc.count("      - {network:"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

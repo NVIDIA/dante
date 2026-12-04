@@ -66,6 +66,11 @@ host. A scheduler can run the task again at any time.
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |
 | `host_container.base_image` | string | `docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | No | Ubuntu 22.04 base image for the container build, pinned by digest |
+| `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
+| `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO and the patched vendor RShim daemon for faster BFB installs. `false` keeps the vendor daemon unchanged |
+| `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
+| `stock_dpu_bmc.firmware_sha256` | string | `b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee` | No | SHA-256 of the firmware package |
+| `stock_dpu_bmc.firmware_file` | path | `""` | With `units`, unless `firmware_url` is set | Firmware package on the DANTE host, staged to the simulator host. Takes precedence over `firmware_url` |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of

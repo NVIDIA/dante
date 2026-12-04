@@ -7,6 +7,7 @@ package types
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
@@ -42,6 +43,67 @@ type Site struct {
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
+	StockDPUBMC               StockDPUBMC   `yaml:"stock_dpu_bmc" helptext:"Run chosen DPF units' DPU BMCs on stock BlueField-3 BMC firmware instead of the simulated BMC"`
+}
+
+// StockDPUBMCUnits are the DPF units whose DPU BMC can run stock firmware. The CSC's own DPU is not DPF-provisioned
+// and keeps the simulated BMC.
+var StockDPUBMCUnits = []string{"dhs", "dh", "dh2", "dh3"}
+
+// StockDPUBMCFirmwareSHA256 is the BF-26.04-8 firmware package (bf3-bmc-fw.fwpkg of bf3-bmc-fw-signed 4.15.0) that
+// DANTE's stock DPU BMC build accepts.
+const StockDPUBMCFirmwareSHA256 = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
+
+// StockDPUBMC replaces the simulated DPU BMC of the named DPF units with vmctl's BlueField-3 BMC board booting the
+// vendor firmware. No unit keeps every DPU BMC simulated, which is the default. The firmware comes from firmware_file
+// on the DANTE host, or from firmware_url on the simulator host; both must have firmware_sha256.
+type StockDPUBMC struct {
+	Units          []string `yaml:"units" helptext:"DPF units (dhs, dh, dh2, dh3) whose DPU BMC runs stock BlueField-3 BMC firmware; empty keeps every DPU BMC simulated"`
+	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO and the patched vendor RShim daemon for faster BFB installs; false keeps the vendor daemon unchanged"`
+	FirmwareURL    string   `yaml:"firmware_url" helptext:"HTTPS URL of the BlueField-3 BMC firmware package (bf3-bmc-fw.fwpkg) that the simulator host downloads; used when firmware_file is empty"`
+	FirmwareSHA256 string   `yaml:"firmware_sha256" default:"b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee" helptext:"SHA-256 of the firmware package"`
+	FirmwareFile   string   `yaml:"firmware_file" path:"true" helptext:"Firmware package on the DANTE host, staged to the simulator host; takes precedence over firmware_url"`
+}
+
+// Enabled reports whether any unit runs stock DPU BMC firmware.
+func (s StockDPUBMC) Enabled() bool { return len(s.Units) > 0 }
+
+// LargeWritesEnabled reports whether the stock BMCs use the large USB RShim boot FIFO. It is on unless set to false.
+func (s StockDPUBMC) LargeWritesEnabled() bool { return s.LargeWrites == nil || *s.LargeWrites }
+
+// Validate rejects unit names the site does not have, repeats, and an enabled setting without a pinned firmware.
+func (s StockDPUBMC) Validate() error {
+	seen := map[string]bool{}
+	for _, unit := range s.Units {
+		known := false
+		for _, candidate := range StockDPUBMCUnits {
+			known = known || unit == candidate
+		}
+		if !known {
+			return fmt.Errorf("stock_dpu_bmc.units: %q is not a DPF unit (dhs, dh, dh2, dh3)", unit)
+		}
+		if seen[unit] {
+			return fmt.Errorf("stock_dpu_bmc.units: %q is named twice", unit)
+		}
+		seen[unit] = true
+	}
+	if !s.Enabled() {
+		return nil
+	}
+	sha256 := s.FirmwareSHA256
+	if sha256 == "" {
+		sha256 = StockDPUBMCFirmwareSHA256
+	}
+	if !firmwareSHA256.MatchString(sha256) {
+		return fmt.Errorf("stock_dpu_bmc.firmware_sha256 %q is not 64 lowercase hexadecimal characters", s.FirmwareSHA256)
+	}
+	if s.FirmwareFile == "" && s.FirmwareURL == "" {
+		return fmt.Errorf("stock_dpu_bmc.units needs stock_dpu_bmc.firmware_file or stock_dpu_bmc.firmware_url")
+	}
+	if s.FirmwareFile == "" && !strings.HasPrefix(s.FirmwareURL, "https://") {
+		return fmt.Errorf("stock_dpu_bmc.firmware_url %q is not an https URL", s.FirmwareURL)
+	}
+	return nil
 }
 
 // HostContainer runs dsx-site's Ubuntu 22.04 userland in a privileged systemd container on the SSH target host.
@@ -67,6 +129,8 @@ func (s Site) ContainerEnabled() bool {
 var (
 	operatorName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 	commitSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// firmwareSHA256 matches a SHA-256 digest as sha256sum prints it.
+	firmwareSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Validate rejects settings the simulator cannot honor. The host container image creates one user, ubuntu, so the
@@ -87,6 +151,9 @@ func (s Site) Validate() error {
 	}
 	if operator == "root" || !operatorName.MatchString(operator) {
 		return fmt.Errorf("operator %q is not a non-root user name", s.Operator)
+	}
+	if err := s.StockDPUBMC.Validate(); err != nil {
+		return err
 	}
 	if s.ContainerEnabled() && operator != "ubuntu" {
 		return fmt.Errorf("operator %q is not supported with host_container.enabled: the host container provides only the user ubuntu", s.Operator)
