@@ -159,6 +159,9 @@ if ! cmp -s "$vm_source" "$working/bin/vm"; then
 fi
 test -x %s
 %s
+vm_metadata=$(go version -m "$working/bin/vm" 2>/dev/null || true)
+DANTE_VM_SDK_MODULE=$(awk '$1 == "mod" {print $2; exit}' <<<"$vm_metadata")
+export DANTE_VM_SDK_MODULE
 python3 "$snapshot/dante/configure.py" "$runtime" "$snapshot" </dev/null
 source "$runtime/environment"
 export DANTE_DPF_RUNTIME="$runtime"

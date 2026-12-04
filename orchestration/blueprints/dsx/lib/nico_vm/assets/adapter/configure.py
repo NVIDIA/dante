@@ -84,10 +84,15 @@ def configure_native_device_image(source, stack):
 
 def configure_device_modules(source):
     """Match device imports to the SDK embedded in DANTE's vm executable."""
+    bundled = b"github.com/nvidia/dante/src/vm"
+    oss = b"github.com/NVIDIA/vmctl"
+    oss_devices = os.environ.get("DANTE_VM_SDK_MODULE") == oss.decode()
     for path in source.rglob("*"):
         if path.is_file() and (path.suffix == ".go" or path.name == "go.mod"):
             content = path.read_bytes()
-            rewritten = content.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm")
+            rewritten = content.replace(b"github.com/nvidia-dev/vmctl", bundled)
+            if oss_devices and path.is_relative_to(source / "devices"):
+                rewritten = rewritten.replace(bundled, oss)
             if rewritten != content:
                 path.write_bytes(rewritten)
 

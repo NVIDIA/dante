@@ -639,6 +639,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             expected = "true" if proxy else "false"
             self.assertIn(f"export DANTE_DPF_ENABLE_PROXY={expected}\n", (runtime / "environment").read_text())
             stack = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/vm.yaml').read_text())
+            self.assertNotIn('max_nic_slots', stack['vms']['nico-local-dpf-tor'])
             for number in range(1, 4):
                 name = f'rshim-{number}'
                 bmc = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
@@ -754,6 +755,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             for path in root.rglob('*'):
                 if path.is_file():
                     stream.add(path, arcname=str(path.relative_to(root)))
+        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=gzip.decompress(archive.read_bytes()))
         metadata = self.runtime/'install-images'
         def append(command, **kwargs):
             layer = Path(command[command.index('--layer-dir')+1])
@@ -766,10 +768,32 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
             self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
             self.assertEqual((metadata/'host/top-hash').read_text().strip(), host_top)
+            archive.write_bytes(zstd_archive)
+            stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 2)
             bfb.write_bytes(b'tampered BFB')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 stock.publish(self.runtime, bfb)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
+
+    def test_stock_bfb_uses_registered_stack_public_key(self):
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        state = self.runtime / "state"
+        (state / "ssh").mkdir(parents=True)
+        (state / "ssh/identity.pub").write_text("wrong workspace identity")
+        vm = self.runtime / "vm"
+        registration = {"registration": {"name": "nico-local-dpf", "source": str(self.runtime / "launch-vm.yaml")}}
+        stock = module("stock_bfb")
+        with mock.patch.object(subprocess, "check_output", side_effect=[
+                "   identity   print a stack key", json.dumps([registration]), "stack public key"]) as call:
+            self.assertEqual(stock.installed_dpu_public_key(self.runtime, state, vm), "stack public key")
+            self.assertEqual(call.call_args.args[0][-4:], ["stack", "identity", "--public", "nico-local-dpf"])
+        registration["registration"]["source"] = "/another/workspace/launch-vm.yaml"
+        with mock.patch.object(subprocess, "check_output", side_effect=[
+                "   identity   print a stack key", json.dumps([registration])]):
+            with self.assertRaisesRegex(ValueError, "unrelated stack"):
+                stock.installed_dpu_public_key(self.runtime, state, vm)
 
     def test_stock_bfb_installed_os_access_requires_only_managed_public_key(self):
         self.config['dpu_boot_diagnostics'] = True
@@ -778,6 +802,10 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         stock = module('stock_bfb')
         spec = self.runtime/'native-doca-spec.json'
         original = spec.read_bytes()
+        vm = Path(self.config['working_directory'])/'bin/vm'
+        vm.parent.mkdir(parents=True, exist_ok=True)
+        vm.write_text('#!/bin/sh\necho "stack commands: build up"\n')
+        vm.chmod(0o755)
         with self.assertRaisesRegex(ValueError, 'managed image'):
             stock.authorize(self.runtime)
         self.assertEqual(spec.read_bytes(), original)
