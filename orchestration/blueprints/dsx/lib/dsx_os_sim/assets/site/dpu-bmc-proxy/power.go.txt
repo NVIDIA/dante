@@ -21,8 +21,11 @@ import (
 // RShim keeps running, so bring-up and installs are unaffected. A reboot inside a running host does not stop it, as on
 // hardware.
 
+// The poll is slow on purpose. Every vm command is a foreground request to the VM daemon, and a foreground request
+// cancels the daemon's background work for the whole state directory, which is where a BMC's accepted power-on is
+// carried out. A host launch takes about three seconds; a listing every two seconds never left it that long.
 const (
-	powerPollInterval  = 2 * time.Second
+	powerPollInterval  = 15 * time.Second
 	powerRetryInterval = 30 * time.Second
 	powerCommandTime   = 2 * time.Minute
 )
