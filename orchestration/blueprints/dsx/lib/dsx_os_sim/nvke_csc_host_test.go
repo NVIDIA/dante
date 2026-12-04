@@ -14,24 +14,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/creasty/defaults"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 )
 
 const nvkeLock = "site/nvke/nvke-node-arm64.lock.json"
 
+// csc_host_os defaults to nvke; ubuntu is opt-in, and nvke_repository is not valid with it.
 func TestSiteValidateCSCHostOS(t *testing.T) {
 	for name, test := range map[string]struct {
 		site  types.Site
 		valid bool
 	}{
-		"unset":                  {types.Site{}, true},
-		"ubuntu":                 {types.Site{CSCHostOS: "ubuntu"}, true},
-		"nvke":                   {types.Site{CSCHostOS: "nvke"}, true},
-		"nvke with a repository": {types.Site{CSCHostOS: "nvke", NVKERepository: "https://example.com/nvke.git"}, true},
-		"nvke over plain HTTP":   {types.Site{CSCHostOS: "nvke", NVKERepository: "http://example.com/nvke.git"}, false},
-		"repository on ubuntu":   {types.Site{NVKERepository: "https://example.com/nvke.git"}, false},
-		"upper case":             {types.Site{CSCHostOS: "NVKE"}, false},
-		"other OS":               {types.Site{CSCHostOS: "rhel"}, false},
+		"unset":                     {types.Site{}, true},
+		"ubuntu":                    {types.Site{CSCHostOS: "ubuntu"}, true},
+		"nvke":                      {types.Site{CSCHostOS: "nvke"}, true},
+		"nvke with a repository":    {types.Site{CSCHostOS: "nvke", NVKERepository: "https://example.com/nvke.git"}, true},
+		"default with a repository": {types.Site{NVKERepository: "https://example.com/nvke.git"}, true},
+		"nvke over plain HTTP":      {types.Site{CSCHostOS: "nvke", NVKERepository: "http://example.com/nvke.git"}, false},
+		"default over plain HTTP":   {types.Site{NVKERepository: "http://example.com/nvke.git"}, false},
+		"repository on ubuntu":      {types.Site{CSCHostOS: "ubuntu", NVKERepository: "https://example.com/nvke.git"}, false},
+		"upper case":                {types.Site{CSCHostOS: "NVKE"}, false},
+		"other OS":                  {types.Site{CSCHostOS: "rhel"}, false},
 	} {
 		if err := test.site.Validate(); (err == nil) != test.valid {
 			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
@@ -39,23 +43,38 @@ func TestSiteValidateCSCHostOS(t *testing.T) {
 	}
 }
 
-// A default site's scripts get no csc-host variable, so their environment is the one they had before the setting.
+// The task default for csc_host_os is nvke, in the struct tag and for an empty value.
+func TestCSCHostOSDefaultsToNVKE(t *testing.T) {
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	if site.CSCHostOS != types.CSCHostOSNVKE {
+		t.Errorf("csc_host_os default = %q, want nvke", site.CSCHostOS)
+	}
+	if got := (types.Site{}).CSCHostOSOrDefault(); got != types.CSCHostOSNVKE {
+		t.Errorf("CSCHostOSOrDefault() of an empty value = %q, want nvke", got)
+	}
+}
+
+// The scripts get DSX_SITE_CSC_HOST_OS=nvke for the default and for nvke. An ubuntu site's scripts get no csc-host
+// variable, so their environment is the one they had before the setting.
 func TestEnvPassesCSCHostOSOnlyForNVKE(t *testing.T) {
 	names := []string{"DSX_SITE_CSC_HOST_OS", "DSX_SITE_NVKE_REPOSITORY"}
-	for _, site := range []types.Site{{}, {CSCHostOS: "ubuntu"}} {
-		env := NewClient(nil, site).env("digest")
-		for _, name := range names {
-			if value, ok := env[name]; ok {
-				t.Errorf("csc_host_os %q: env has %s=%q", site.CSCHostOS, name, value)
-			}
+	env := NewClient(nil, types.Site{CSCHostOS: "ubuntu"}).env("digest")
+	for _, name := range names {
+		if value, ok := env[name]; ok {
+			t.Errorf("csc_host_os ubuntu: env has %s=%q", name, value)
 		}
 	}
-	env := NewClient(nil, types.Site{CSCHostOS: "nvke"}).env("digest")
-	if env["DSX_SITE_CSC_HOST_OS"] != "nvke" {
-		t.Errorf("DSX_SITE_CSC_HOST_OS = %q, want nvke", env["DSX_SITE_CSC_HOST_OS"])
-	}
-	if _, ok := env["DSX_SITE_NVKE_REPOSITORY"]; ok {
-		t.Error("env has DSX_SITE_NVKE_REPOSITORY without nvke_repository")
+	for _, site := range []types.Site{{}, {CSCHostOS: "nvke"}} {
+		env := NewClient(nil, site).env("digest")
+		if env["DSX_SITE_CSC_HOST_OS"] != "nvke" {
+			t.Errorf("csc_host_os %q: DSX_SITE_CSC_HOST_OS = %q, want nvke", site.CSCHostOS, env["DSX_SITE_CSC_HOST_OS"])
+		}
+		if _, ok := env["DSX_SITE_NVKE_REPOSITORY"]; ok {
+			t.Errorf("csc_host_os %q: env has DSX_SITE_NVKE_REPOSITORY without nvke_repository", site.CSCHostOS)
+		}
 	}
 	env = NewClient(nil, types.Site{CSCHostOS: "nvke", NVKERepository: "https://example.com/nvke.git"}).env("digest")
 	if env["DSX_SITE_NVKE_REPOSITORY"] != "https://example.com/nvke.git" {

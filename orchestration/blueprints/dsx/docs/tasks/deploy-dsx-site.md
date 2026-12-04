@@ -11,19 +11,15 @@ SPDX-License-Identifier: Apache-2.0
 simulator has a VM topology, BMCs, DPF DPUs and InfraSim racks. The host
 must be arm64. Run `validate-dsx-site-host` first.
 
-Without the host container, the host must run Ubuntu 22.04 (jammy) or 24.04
-(noble). The `host_prerequisites` stage reads `ID` and `VERSION_CODENAME`
-from `/etc/os-release` and installs the package lock for that release from a dated
-`ubuntu_snapshot_url` snapshot:
-
-| Release | Snapshot | Package locks |
-| --- | --- | --- |
-| jammy | `20261022T000000Z` | `ubuntu-outer.packages`, `ubuntu-outer-baremetal.packages` |
-| noble | `20261201T000000Z` | `ubuntu-outer-noble.packages`, `ubuntu-outer-baremetal-noble.packages` |
-
-The two releases have locks for the same packages. On noble, `libcurl4` is
-`libcurl4t64`, and the lock adds `apparmor` for the AppArmor 4.0 policy ABI.
-The stage fails on other releases, and on other distributions with an Ubuntu
+dsx-site runs on Ubuntu 24.04 (noble) only. Without the host container, the
+host must run Ubuntu 24.04. With `host_container.enabled: true`, dsx-site runs
+in an Ubuntu 24.04 container on an Ubuntu 24.04 or later host. The
+`host_prerequisites` stage reads `ID` and `VERSION_CODENAME` from
+`/etc/os-release` and installs the package locks `ubuntu-outer-noble.packages`
+and `ubuntu-outer-baremetal-noble.packages` from the dated
+`ubuntu_snapshot_url` snapshot `20261201T000000Z`. The `apparmor` package in
+the lock provides the AppArmor 4.0 policy ABI. The stage fails on other
+releases, Ubuntu 22.04 included, and on other distributions with an Ubuntu
 codename, before it changes the apt sources.
 
 The task does these steps:
@@ -157,9 +153,10 @@ These points are not measured:
 
 ## csc-host on the NVKE node OS
 
-By default csc-host boots the site's node image, as the other hosts do. Set
-`csc_host_os: nvke` to boot csc-host on the NVKE node OS image instead, for a
-CSC spec that bootstraps Kubernetes with nkectl. Every other VM is unchanged.
+By default (`csc_host_os: nvke`) csc-host boots the NVKE node OS image, for a
+CSC spec that bootstraps Kubernetes with nkectl. Every other VM boots the
+site's node image. Set `csc_host_os: ubuntu` to boot csc-host on the site's
+node image too.
 
 The `dante_topology_images` stage gets two more catalog artifacts. Each is
 pulled from `registry` when it is there, and built on the host when it is not:
@@ -169,8 +166,8 @@ pulled from `registry` when it is there, and built on the host when it is not:
 | `nvke-os-image` | The NVKE repository's own Packer recipe (`make -C os-image/packer os-image-non-fde`) at the commit, Ubuntu release, Kubernetes version and Packer release that `site/nvke/nvke-node-arm64.lock.json` pins. Packer runs the Ubuntu Server installer under KVM, and the node packages are built on the host first |
 | `vmctl-image-nvke` | The `nvke-os-image` qcow2, booted once to add the vmctl guest contract (the first-boot hook, vsock SSH, the `vm` user and a baked SSH host key) and the CSC bootstrap tools that the lock pins by SHA-256: nerdctl (full archive, under `/opt/nkectl/nerdctl`), kind, kubectl, helm, clusterctl and oras (in `/usr/local/bin`) |
 
-The NVKE image build needs Podman 4 or later, so it runs on a native Ubuntu
-24.04 host. On other hosts, `registry` must have the artifacts.
+The NVKE image build needs Podman 4 or later. The host package lock installs
+Podman 4.9 on Ubuntu 24.04, on the host and in the host container.
 
 With the image, csc-host gets:
 
@@ -228,12 +225,12 @@ simulator run, the deploy stops before its first stage. Run
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
-| `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu` is the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
-| `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. Only valid with `csc_host_os: nvke` |
-| `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 22.04 systemd container on the host |
+| `csc_host_os` | string | `nvke` | No | OS image of csc-host. `nvke`, the default, builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. `ubuntu` boots csc-host on the site's node image. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
+| `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. Not valid with `csc_host_os: ubuntu` |
+| `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 24.04 systemd container on the host |
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
-| `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |
-| `host_container.base_image` | string | `docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | No | Ubuntu 22.04 base image for the container build, pinned by digest |
+| `host_container.image` | string | `localhost/dsx-site-host:24.04` | No | Image tag that the host builds from the embedded `Containerfile` |
+| `host_container.base_image` | string | `docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` | No | Ubuntu 24.04 base image for the container build, pinned by digest |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
