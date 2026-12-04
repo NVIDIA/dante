@@ -231,7 +231,9 @@ def main(argv=None):
     parser.add_argument("--vm", required=True, help="the vm binary")
     parser.add_argument("--unit", action="append", type=parse_unit, required=True, metavar="HOST:DPU")
     parser.add_argument("--mode", choices=("enforce", "observe"), default="enforce")
-    parser.add_argument("--poll", type=positive, default=2.0, help="seconds between passes")
+    parser.add_argument("--poll", type=positive, default=15.0,
+                        help="seconds between passes; each pass is a foreground vm request, which cancels the VM "
+                             "daemon's background work (a BMC's accepted power-on), so leave it longer than a launch")
     parser.add_argument("--off-debounce", type=positive, default=5.0,
                         help="seconds the host must stay powered off before its DPU is stopped")
     parser.add_argument("--restore", choices=("with-host", "early"), default="with-host")
