@@ -625,6 +625,39 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
 
+    def test_registry_only_activation_reuses_its_certificate(self):
+        # With dpu_bmc.enable_proxy false, every activation runs the
+        # compatibility script with --registry-only. DPF controllers trust the
+        # registry certificate, so a valid one must survive a second activation.
+        if not shutil.which("openssl"):
+            self.skipTest("openssl is required for registry certificate tests")
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        script = self.runtime / "source/library/nico/lab/enable-dpf-compatibility.sh"
+        tools = self.runtime / "fixture-tools"
+        tools.mkdir()
+        (tools / "ip").write_text("#!/bin/sh\nexit 0\n")
+        (tools / "ip").chmod(0o755)
+        (tools / "iptables").write_text("#!/bin/sh\necho 'registry-only must not change iptables' >&2\nexit 1\n")
+        (tools / "iptables").chmod(0o755)
+        env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+        state = self.runtime / "dpf-compatibility"
+
+        def activate():
+            result = subprocess.run(["sh", str(script), "--registry-only"], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return (state / "registry.crt").read_bytes(), (state / "registry.key").read_bytes()
+
+        first = activate()
+        self.assertIn(b"BEGIN CERTIFICATE", first[0])
+        self.assertEqual(activate(), first)
+        self.assertFalse((state / "redfish.crt").exists())
+        # A certificate that is missing its key is issued again.
+        (state / "registry.key").write_bytes(b"")
+        replaced = activate()
+        self.assertNotEqual(replaced, first)
+        self.assertEqual(activate(), replaced)
+
     def test_vendor_bmc_stack_variants(self):
         ref = 'registry.example/rshim@sha256:' + 'a' * 64
         for large, proxy in ((False, None), (False, False), (True, True)):
