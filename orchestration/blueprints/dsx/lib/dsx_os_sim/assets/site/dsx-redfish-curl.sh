@@ -30,25 +30,39 @@ case "$bmc" in
   dh3-dpu-bmc) factory=0penBmc ;;
   *) factory= ;;
 esac
+# A stock DPU BMC's certificate (stock_dpu_bmc.units) names no host: curl pins the public key that
+# capture-dsx-bmc-certificates.sh recorded on first use. Every other BMC's certificate names library-bmc.
+readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
+if [[ $bmc == *-dpu-bmc && $stock_units == *" ${bmc%-dpu-bmc} "* ]]; then
+  certificate="$certificates/$bmc.pem"
+  pin=$(sudo -n cat "$certificate" | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER |
+    openssl dgst -sha256 -binary | base64)
+  [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "no pinned certificate for the stock DPU BMC: $bmc" >&2; exit 2; }
+  # IP names the unit's bootstrap address; the firmware may hold a NICo lease by now (dsx-stock-dpu-bmc-address.sh).
+  current=$("$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh" "$bmc")
+  origin="https://$current"
+  identity=(--insecure --pinnedpubkey "sha256//$pin" --noproxy "$current")
+else
+  origin=https://library-bmc
+  identity=(--cacert "$certificates/$bmc.pem" --noproxy library-bmc --resolve "library-bmc:443:$address")
+fi
+readonly origin identity
 bmc_curl() {
-  sudo -n curl --cacert "$certificates/$bmc.pem" --noproxy library-bmc \
-    --resolve "library-bmc:443:$address" "$@"
+  sudo -n curl "${identity[@]}" "$@"
 }
 # DSX_REDFISH_CONFIG names another curl config with the credential to use (check-dsx-new-hardware-contracts.sh's
 # one-time DPU BMC password).
 if [[ -n ${DSX_REDFISH_CONFIG:-} ]]; then
   [[ -f $DSX_REDFISH_CONFIG && ! -L $DSX_REDFISH_CONFIG ]] || { echo "invalid DSX_REDFISH_CONFIG" >&2; exit 2; }
-  bmc_curl --config "$DSX_REDFISH_CONFIG" "$@" "https://library-bmc$resource"
+  bmc_curl --config "$DSX_REDFISH_CONFIG" "$@" "$origin$resource"
   exit
 fi
 if [[ -n $factory ]] && [[ $(bmc_curl --config "$config" --silent --output /dev/null \
-    --write-out '%{http_code}' https://library-bmc/redfish/v1/Systems) == 401 ]]; then
-  printf 'user = "root:%s"\n' "$factory" | bmc_curl --config - "$@" "https://library-bmc$resource"
+    --write-out '%{http_code}' "$origin/redfish/v1/Systems") == 401 ]]; then
+  printf 'user = "root:%s"\n' "$factory" | bmc_curl --config - "$@" "$origin$resource"
   exit
 fi
 exec sudo -n curl \
   --config "$config" \
-  --cacert "$certificates/$bmc.pem" \
-  --noproxy library-bmc \
-  --resolve "library-bmc:443:$address" \
-  "$@" "https://library-bmc$resource"
+  "${identity[@]}" \
+  "$@" "$origin$resource"
