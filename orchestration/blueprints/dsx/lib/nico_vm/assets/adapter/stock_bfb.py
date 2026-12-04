@@ -196,7 +196,7 @@ systemctl enable --now vm-nico-rshim-proxy.service
         dpu['nics'].append({'network': network, 'mac': '02:00:00:00:00:01'})
         dpu['memory_mib'] = dpu_memory
         if board:
-            board.attach(stack, runtime, board_config, number, network)
+            board.attach(stack, runtime, board_config, number, network, pin["versions"])
             continue
         stack['devices'][name] = {'build': str(source / 'devices/rshim')}
         bmc_vm = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']

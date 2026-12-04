@@ -132,6 +132,9 @@ func setup(s *native.Setup) error {
 			mac, _ := s.Parameter("pf0_mac")
 			inventory, err := newInventoryIPMB(mac, serial)
 			if err == nil {
+				err = inventory.addFirmwareInfo(s.Parameter)
+			}
+			if err == nil {
 				*handler = *inventory
 			}
 			return err
