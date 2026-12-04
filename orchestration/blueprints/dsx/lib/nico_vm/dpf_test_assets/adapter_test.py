@@ -2238,6 +2238,16 @@ preserved = "yes"
         self.assertNotIn("docker_image_pull_secret",result["dpf"])
         self.assertFalse(result["allow_insecure_discovery"])
         self.assertEqual(rendered,core.modeled_site(rendered,self.config,"a"*64))
+        self.assertNotIn("ntp_servers", result)
+        timed = core.modeled_site(self.site(), self.config, "a"*64, ["192.0.2.123", "192.0.2.124"])
+        self.assertEqual(tomllib.loads(timed)["ntp_servers"], ["192.0.2.123", "192.0.2.124"])
+        self.assertEqual(timed, core.modeled_site(timed, self.config, "a"*64, ["192.0.2.123", "192.0.2.124"]))
+        self.assertEqual(core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":{"ntpServer":"192.0.2.123, 192.0.2.124"}}}}}), ["192.0.2.123", "192.0.2.124"])
+        for value in [{}, {"ntpServer": ""}]:
+            with self.assertRaisesRegex(ValueError, "ntpServer"):
+                core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":value}}}})
+        with self.assertRaises(ValueError):
+            core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":{"ntpServer":"nico-ntp.forge"}}}}})
         selected = dict(self.config, service_chart_versions={"nico-fmds": "0.1.0-bundle-2.0.0-source.1234"})
         selected_site = tomllib.loads(core.modeled_site(self.site(), selected, "a"*64))
         self.assertEqual(selected_site["dpf"]["services"]["fmds"]["helm_version"], "0.1.0-bundle-2.0.0-source.1234")
@@ -2263,6 +2273,7 @@ preserved = "yes"
         self.assertEqual(actual["unrelated"],"keep")
         self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["nameservers"],"192.168.50.206")
         self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["ntpServer"],"192.0.2.123")
+        self.assertEqual(tomllib.loads(actual["nico-api"]["nicoApiSiteConfig"])["ntp_servers"],["192.0.2.123"])
         self.assertEqual((self.runtime/"backups/nico-core-values.yaml").read_text(),original)
 
     def test_kubernetes_restoration_preserves_other_edits(self):
