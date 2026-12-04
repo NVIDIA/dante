@@ -48,8 +48,8 @@ func dryRunSite() types.Site {
 		Registry: "registry.example.com/dsx-site", RegistryUser: "robot", RegistryToken: "registry-secret-value",
 		GitToken: "git-secret-value", RedfishPassword: strings.Repeat("ab", 32),
 		TPMCAKeyFile: "/nonexistent/tpm-ca.key", TPMCACertFile: "/nonexistent/tpm-ca.crt"}
-	site.HostContainer = types.HostContainer{Enabled: &enabled, Name: "dsx-site-host", Image: "localhost/dsx-site-host:22.04",
-		BaseImage: "docker.io/library/ubuntu:22.04"}
+	site.HostContainer = types.HostContainer{Enabled: &enabled, Name: "dsx-site-host", Image: "localhost/dsx-site-host:24.04",
+		BaseImage: "docker.io/library/ubuntu:24.04"}
 	return site
 }
 

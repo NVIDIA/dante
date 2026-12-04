@@ -12,8 +12,9 @@ readonly WORK_DIR=${DSX_SITE_WORK_DIR:-/var/lib/dsx-site}
 readonly MIN_CPUS=${DSX_SITE_MIN_CPUS:-72}
 readonly MIN_MEMORY_GIB=${DSX_SITE_MIN_MEMORY_GIB:-350}
 readonly MIN_DISK_GIB=${DSX_SITE_MIN_DISK_GIB:-1000}
-# true: dsx-site runs in a 22.04 host container (host-container.sh); this host only needs Docker and the kernel.
-# false: dsx-site runs on this host, which must be Ubuntu 22.04 or 24.04.
+# true: dsx-site runs in an Ubuntu 24.04 host container (host-container.sh); this host needs Ubuntu 24.04 or later,
+# Docker and the kernel.
+# false: dsx-site runs on this host, which must be Ubuntu 24.04.
 readonly CONTAINER=${DSX_SITE_CONTAINER:-false}
 failed=0
 
@@ -24,8 +25,8 @@ fixed() { printf 'FIX  %-22s %s\n' "$1" "$2"; }
 # OS and architecture
 . /etc/os-release
 if [[ $CONTAINER == true ]]; then
-  [[ ${ID:-} == ubuntu ]] && dpkg --compare-versions "${VERSION_ID:-0}" ge 22.04 &&
-    pass os "$PRETTY_NAME (dsx-site runs in an Ubuntu 22.04 container)" || bad os "need Ubuntu 22.04 or later, found ${PRETTY_NAME:-unknown}"
+  [[ ${ID:-} == ubuntu ]] && dpkg --compare-versions "${VERSION_ID:-0}" ge 24.04 &&
+    pass os "$PRETTY_NAME (dsx-site runs in an Ubuntu 24.04 container)" || bad os "need Ubuntu 24.04 or later, found ${PRETTY_NAME:-unknown}"
   if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
     pass docker "$(docker version --format '{{.Server.Version}}' 2>/dev/null)"
   elif [[ $FIX == true ]]; then
@@ -35,9 +36,9 @@ if [[ $CONTAINER == true ]]; then
     bad docker "Docker is required on the host"
   fi
 else
-  # dsx-site.sh has a package lock for each of these releases.
-  [[ ${ID:-} == ubuntu && ${VERSION_CODENAME:-} =~ ^(jammy|noble)$ ]] && pass os "$PRETTY_NAME" ||
-    bad os "need Ubuntu 22.04 or 24.04, found ${PRETTY_NAME:-unknown} (or enable host_container)"
+  # dsx-site.sh has package locks for this release only.
+  [[ ${ID:-} == ubuntu && ${VERSION_CODENAME:-} == noble ]] && pass os "$PRETTY_NAME" ||
+    bad os "need Ubuntu 24.04 (noble), found ${PRETTY_NAME:-unknown} (on a later Ubuntu release, enable host_container)"
 fi
 arch=$(dpkg --print-architecture)
 [[ $arch == arm64 ]] && pass architecture "$arch" || bad architecture "need arm64, found $arch"
@@ -86,8 +87,8 @@ else
 fi
 
 # Nested virtualization (the EL2 VMaaS worker)
-# arm64 nested KVM needs Linux 6.16 or later and kvm-arm.mode=nested. Ubuntu 22.04's kernels are older: install a
-# newer kernel. Both changes need a reboot, which this check never does.
+# arm64 nested KVM needs Linux 6.16 or later and kvm-arm.mode=nested. Ubuntu 24.04's GA kernel (6.8) is older: install
+# a newer kernel. Both changes need a reboot, which this check never does.
 kernel=$(uname -r)
 IFS=. read -r kmajor kminor _ <<<"$kernel"
 if (( kmajor > 6 || (kmajor == 6 && kminor >= 16) )); then

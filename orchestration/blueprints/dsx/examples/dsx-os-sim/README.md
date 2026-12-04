@@ -17,8 +17,8 @@ global environment is `noop`: DANTE makes no infrastructure.
   CPUs, 350 GiB of memory and 1000 GiB of free disk under `work_dir`.
 - For arm64 nested KVM, Linux 6.16 or later and `kvm-arm.mode=nested` on the
   kernel command line. The task does not install a kernel or reboot the host.
-- Without the host container, Ubuntu 22.04 or 24.04. With
-  `host_container.enabled: true`, Ubuntu 22.04 or later and Docker on the
+- Without the host container, Ubuntu 24.04. With
+  `host_container.enabled: true`, Ubuntu 24.04 or later and Docker on the
   host.
 
 ## Configure
@@ -29,8 +29,8 @@ global environment is `noop`: DANTE makes no infrastructure.
    Set it to `""` to build every artifact on the host.
 4. If the registry is private, set `DSX_SITE_REGISTRY_USER` and
    `DSX_SITE_REGISTRY_TOKEN` in the environment of the DANTE process.
-5. If the host runs Ubuntu 22.04 or 24.04, you can set
-   `host_container.enabled` to `false`.
+5. If the host runs Ubuntu 24.04, you can set `host_container.enabled` to
+   `false`.
 
 The site settings are in `tasks.validate-dsx-site` under the YAML anchor
 `&dsx-site`. The other tasks merge them with `<<: *dsx-site`. Change them in
