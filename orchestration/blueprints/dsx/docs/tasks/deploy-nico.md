@@ -565,6 +565,9 @@ with an instruction to run the explicit build task.
 The modeled resolver publishes API, PXE and NTP service names on the lab
 networks. `carbide-ntp.forge` and `nico-ntp.forge` resolve to the published NICo
 NTP service VIPs so DPU agents can advertise time servers through DHCP.
+Preparation also sets the site's `ntp_servers` in Core values to the NTP
+addresses that DHCP advertises. NICo configures those servers on each BMC
+before it compares the BMC clock with its own.
 
 The native flavor is `nico-local-doca-on-v1`, with stock HBN 3.4.0 and vendor
 CNI. The ToR uses a `10.125.0.0/30` provisioning transit to the MicroK8s host.
@@ -1286,6 +1289,9 @@ For source builds, install the Go version declared in the selected commit's
 The stock firmware VM omits the simulator's `power_target` link, so a BMC
 power request has no simulator-backed path to switch the paired DPU VM on or off. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
+Stock firmware starts at its build date and has no clock source of its own in
+the lab. It takes its time from the site's `ntp_servers`, which preparation sets
+to the NICo NTP service addresses; they must be reachable from the OOB network.
 
 With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes.
 
