@@ -1094,7 +1094,9 @@ responses. Allocation, instance, and VPC detail reads run when resources exist;
 otherwise they are explicitly recorded as skipped. Validation creates no tenant
 workloads. Empty collection evidence does not certify resource detail coverage.
 
-For DPF labs, the upstream hardware-health probe checks `/livez`. When the lab
+For DPF labs, preparation expects exactly one hardware-health HTTP probe in the
+NICo source's `helm-prereqs/health-check.sh`. A probe of the service root is
+changed to `/livez`; a probe of `/livez` or `/metrics` is left as is. When the lab
 explicitly uses a plaintext RMS URL, the upstream validator calls the read-only
 RMS `GetVersion` RPC from the NICo API pod and requires gRPC status 0. TLS
 deployments retain the RMS certificate check. The RMS database credential
