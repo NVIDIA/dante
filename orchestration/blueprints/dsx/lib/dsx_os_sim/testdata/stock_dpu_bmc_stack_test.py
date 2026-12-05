@@ -47,6 +47,14 @@ class StockDpuBmcStack(unittest.TestCase):
         self.assertEqual(text.split("networks:\n", 1)[1].split("vms:\n", 1)[0],
                          STACK.split("networks:\n", 1)[1].split("vms:\n", 1)[0])
 
+    def test_system_image_guid_carries_the_pf0_mac_the_way_nico_reads_it(self):
+        fru = block(convert(["dh3"]), "devices", "dh3-bluefield-fru")
+        self.assertIn('pf0_mac: "02:00:00:05:00:02"', fru)
+        self.assertIn('system_image_guid: "0200:0003:0005:0002"', fru)
+        # NICo: remove the colons, drop digits 7 to 10, and the remaining twelve are the MAC.
+        digits = "0200:0003:0005:0002".replace(":", "")
+        self.assertEqual(digits[:6] + digits[10:], "020000050002")
+
     def test_uplink_macs_are_offsets_of_pf0_and_only_on_request(self):
         fru = block(convert(["dh3"], uplinks=True), "devices", "dh3-bluefield-fru")
         self.assertIn('pf0_mac: "02:00:00:05:00:02"', fru)
@@ -76,6 +84,7 @@ class StockDpuBmcStack(unittest.TestCase):
         self.assertEqual(block(text, "devices", "dhs-bluefield-fru"),
                          '  dhs-bluefield-fru:\n    parameters:\n      management_mac: "02:00:00:02:00:01"\n'
                          '      pf0_mac: "02:00:00:02:00:02"\n      serial_number: "MT020000020003"\n'
+                         '      system_image_guid: "0200:0003:0002:0002"\n'
                          f"    build: {FRU}\n")
 
     def test_large_writes_sets_the_fifo_and_the_image_tag(self):
@@ -103,7 +112,8 @@ class StockDpuBmcStack(unittest.TestCase):
     def test_versions_reach_the_fru_inventory_in_a_fixed_order(self):
         versions = {"ofed": "MLNX_OFED_LINUX-26.4", "uefi": "4.15.0-19-g37c6f5adb2", "bsp": "4.15.0.13977"}
         fru = block(convert(["dh3"], versions=versions), "devices", "dh3-bluefield-fru")
-        self.assertIn('      serial_number: "MT020000050003"\n      uefi_version: "4.15.0-19-g37c6f5adb2"\n'
+        self.assertIn('      serial_number: "MT020000050003"\n      system_image_guid: "0200:0003:0005:0002"\n'
+                      '      uefi_version: "4.15.0-19-g37c6f5adb2"\n'
                       '      bsp_version: "4.15.0.13977"\n      ofed_version: "MLNX_OFED_LINUX-26.4"\n'
                       "    build: ", fru)
         for absent in ("atf_version", "os_version", "nic_version"):

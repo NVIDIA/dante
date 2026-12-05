@@ -109,6 +109,14 @@ def version_parameters(versions: dict[str, str]) -> list[str]:
     return [f'      {name}_version: "{versions[name]}"\n' for name in VERSIONS if name in versions]
 
 
+def system_image_guid(pf0: str) -> str:
+    """The FRU device's system_image_guid, which the BMC reports as the version of its DPU_SYS_IMAGE firmware
+    inventory entry. NICo reads the DPU's host-facing (PF0) MAC out of it: of the 16 hexadecimal digits it drops
+    digits 7 to 10 and takes the rest as the MAC. A BlueField-3 has 0300 there."""
+    digits = pf0.replace(":", "")
+    return f"{digits[0:4]}:{digits[4:6]}03:00{digits[6:8]}:{digits[8:12]}"
+
+
 def port_macs(pf0: str) -> list[str]:
     """The FRU device's port0_mac and port1_mac: the DPU's two physical uplinks, which the BMC reports as its eth0 and
     eth1 FRUs. The mlx5 model reserves offsets 255 and 254 from the PF0 MAC for them."""
@@ -164,6 +172,7 @@ def convert(source: str, units: list[str], directory: str, fru_build: str, large
             f'      management_mac: "{mac}"\n',
             f'      pf0_mac: "{pf0}"\n',
             f'      serial_number: "{serial}"\n',
+            f'      system_image_guid: "{system_image_guid(pf0)}"\n',
             *(port_macs(pf0) if uplinks else []),
             *inventory,
             f"    build: {fru_build}\n",
