@@ -7,6 +7,19 @@
 # BMC: DPF and NICo reach it at its own address, nothing on the outer host answers for it, and no site script holds
 # its credentials. With the setting empty, the default, every function here says "not stock".
 
+# A caller outside the deploy, such as a bring-up hook that runs one of these scripts by itself, does not pass the
+# setting. It then comes from what the deploy recorded beside the VM state (dsx-site.sh, stage_stock_dpu_bmc), found
+# through the operator's vm, which is a link into the site.
+if [[ -z ${DSX_SITE_STOCK_DPU_BMC_UNITS+set} ]]; then
+  stock_dpu_bmc_vm=$(readlink -f "${VM_BIN:-${DSX_SITE_OPERATOR_HOME:-$HOME}/vm}" 2>/dev/null) || stock_dpu_bmc_vm=
+  DSX_SITE_STOCK_DPU_BMC_UNITS=
+  if [[ $stock_dpu_bmc_vm == */bin/vm && -r ${stock_dpu_bmc_vm%/bin/vm}/state/stock-dpu-bmc/units ]]; then
+    DSX_SITE_STOCK_DPU_BMC_UNITS=$(<"${stock_dpu_bmc_vm%/bin/vm}/state/stock-dpu-bmc/units")
+  fi
+  export DSX_SITE_STOCK_DPU_BMC_UNITS
+  unset stock_dpu_bmc_vm
+fi
+
 # stock_dpu_bmc_units: print the configured units, one per line; fail on a name that is not a DPF unit.
 stock_dpu_bmc_units() {
   local unit

@@ -25,6 +25,9 @@ readonly ipv4='[0-9]+(\.[0-9]+){3}'
 readonly name='[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?'
 
 readonly vm=${VM_BIN:-${DSX_SITE_OPERATOR_HOME:-$HOME}/vm}
+# The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
+# shellcheck source=stock-dpu-bmc-units.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stock-dpu-bmc-units.sh"
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
 stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
 case $area in

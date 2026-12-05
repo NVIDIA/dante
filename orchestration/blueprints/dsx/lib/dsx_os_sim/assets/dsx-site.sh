@@ -1011,6 +1011,8 @@ stage_stock_dpu_bmc() {
     fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in the site manifest"
   install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$manifest.stock" "$manifest"
   rm -f -- "$manifest.stock"
+  # For the site scripts that a bring-up hook runs by itself, without the deploy's settings (stock-dpu-bmc-units.sh).
+  printf '%s\n' "$STOCK_DPU_BMC_UNITS" | as_operator tee "$directory/units" >/dev/null
   log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES)"
   # The stages after the hardware stacks (BMC services, credentials, the DPU BMC proxy, health checks) still assume
   # a simulated BMC in every unit. Until they skip the stock units, bring-up stops here unless a trial asks for more.
@@ -1030,6 +1032,7 @@ stage_topology() {
   node_image=nico-local/node-arm64
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
     install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
+    rm -f -- "$STATE/stock-dpu-bmc/units"
     [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
