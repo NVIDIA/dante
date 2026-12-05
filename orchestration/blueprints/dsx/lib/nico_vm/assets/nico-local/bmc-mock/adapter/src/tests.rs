@@ -461,13 +461,13 @@ async fn dpu_firmware_and_media_follow_the_machine_role() {
             ("Bluefield_FW_ERoT", "test-cec"),
             ("DPU_NIC", "test-nic"),
         ] {
-            let inventory = bmc
+            let version = bmc
                 .bmc
                 .state
                 .update_service_state
-                .find_firmware_inventory(id)
+                .firmware_version(id)
                 .unwrap();
-            assert_eq!(inventory["Version"], expected, "{role} {id}");
+            assert_eq!(version, expected, "{role} {id}");
         }
         let (status, media) = bmc
             .request(
@@ -526,4 +526,177 @@ async fn state_file_loads_a_legacy_account_snapshot() {
     let _directory = bmc.stop().await;
     let saved = serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["accounts"], legacy["accounts"], "{saved}");
+}
+
+const HPE_PROFILE: [&str; 2] = ["--hardware-profile", "hpe_proliant_dl380a_gen11"];
+const HPE_AUX_CYCLE: &str = "Actions/Oem/Hpe/HpeComputerSystemExt.SystemReset";
+
+/// Forces the host off, as iLO's clients do before an `AuxCycle`, and returns
+/// the system's path.
+async fn force_off(bmc: &Fixture) -> String {
+    let system = bmc.system().await;
+    std::fs::write(bmc.directory.path().join("power"), "shut off\n").unwrap();
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType": "ForceOff"}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    for _ in 0..500 {
+        let (_, body) = bmc.request("GET", &system, json!({})).await;
+        if body["PowerState"] == "Off" {
+            return system;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the host did not power off");
+}
+
+async fn aux_cycle(bmc: &Fixture, system: &str) -> StatusCode {
+    bmc.request(
+        "POST",
+        &format!("{system}/{HPE_AUX_CYCLE}"),
+        json!({"ResetType": "AuxCycle"}),
+    )
+    .await
+    .0
+}
+
+/// Without a settle time an HPE host BMC rejects iLO's AC power cycle: the
+/// shim reaches only the host, and powering it off alone is not that cycle.
+#[tokio::test]
+async fn hpe_aux_cycle_is_rejected_without_a_settle_time() {
+    let bmc = Fixture::start(&HPE_PROFILE).await;
+    let system = force_off(&bmc).await;
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::BAD_REQUEST);
+    bmc.stop().await;
+}
+
+/// iLO refuses an AC power cycle while the system is on. The BMC then sends
+/// the host no power command and answers at once, not after the settle time.
+#[tokio::test]
+async fn hpe_aux_cycle_is_refused_while_the_host_is_on() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "5"];
+    let bmc = Fixture::start(&options).await;
+    let system = bmc.system().await;
+    let (_, body) = bmc.request("GET", &system, json!({})).await;
+    assert_eq!(body["PowerState"], "On");
+    let before = bmc.log().len();
+    let started = std::time::Instant::now();
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::BAD_REQUEST);
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    let commands = bmc.log()[before..].to_vec();
+    assert!(
+        !commands
+            .iter()
+            .any(|command| ["destroy", "shutdown", "reset", "reboot", "start"]
+                .contains(&command.as_str())),
+        "a refused cycle must not change the host's power: {commands:?}"
+    );
+    let (_, body) = bmc.request("GET", &system, json!({})).await;
+    assert_eq!(body["PowerState"], "On");
+    bmc.stop().await;
+}
+
+/// With a settle time, an accepted AC power cycle is answered only after the
+/// host has been off that long, and leaves the host off for the client's
+/// power-on. Sent again, it gives the same result.
+#[tokio::test]
+async fn hpe_aux_cycle_keeps_the_host_off_for_the_settle_time_and_can_be_repeated() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "1"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let before = bmc.log().len();
+    for attempt in 1..=2 {
+        let started = std::time::Instant::now();
+        assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK, "attempt {attempt}");
+        assert!(
+            started.elapsed() >= Duration::from_secs(1),
+            "attempt {attempt} answered after {:?}",
+            started.elapsed()
+        );
+        let (_, body) = bmc.request("GET", &system, json!({})).await;
+        assert_eq!(body["PowerState"], "Off", "attempt {attempt}");
+    }
+    let commands = bmc.log()[before..].to_vec();
+    assert!(
+        !commands
+            .iter()
+            .any(|command| ["start", "reset", "reboot"].contains(&command.as_str())),
+        "the BMC must leave the power-on to its client: {commands:?}"
+    );
+    bmc.stop().await;
+}
+
+#[test]
+fn a_tray_power_settle_time_is_for_host_bmcs_and_stays_below_a_client_timeout() {
+    let directory = tempfile::tempdir().unwrap();
+    let parse = |options: &[&str]| args(options, directory.path()).validate();
+    assert!(parse(&["--tray-power-settle-seconds", "30"]).is_ok());
+    assert!(parse(&["--tray-power-settle-seconds", "45"]).is_ok());
+    assert!(parse(&["--tray-power-settle-seconds", "0"]).is_err());
+    assert!(parse(&["--tray-power-settle-seconds", "46"]).is_err());
+    assert!(
+        parse(&["--machine-role", "dpu", "--tray-power-settle-seconds", "30"]).is_err(),
+        "a DPU BMC has no tray to cycle"
+    );
+}
+
+/// iLO's factory reset action has the effect of the standard one on a VM BMC:
+/// the rotated account is back at its factory password, and the saved state's
+/// factory reset count rises by one. A BMC guest can read that count from the
+/// state file to tell a factory reset from an ordinary restart.
+#[tokio::test]
+async fn hpe_factory_reset_restores_the_account_and_raises_the_saved_reset_count() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.json");
+    let rotated = json!({"version":1,"accounts":[{"id":"2","username":"previously-renamed","password":"test-only-rotated","factory_default_password":"factory_password","role_id":"Administrator"}]});
+    std::fs::write(&path, rotated.to_string()).unwrap();
+    let options = [
+        HPE_PROFILE[0],
+        HPE_PROFILE[1],
+        "--state-file",
+        path.to_str().unwrap(),
+    ];
+    let bmc = Fixture::start_in(directory, &options).await;
+    let before = serde_json::to_value(bmc.bmc.state.persisted()).unwrap();
+    assert_eq!(before["accounts"][0]["password"], "test-only-rotated");
+    let count = before["factory_reset_generation"].as_u64().unwrap();
+    let (_, managers) = bmc.request("GET", "/redfish/v1/Managers", json!({})).await;
+    let manager = managers["Members"][0]["@odata.id"].as_str().unwrap();
+    let (_, advertised) = bmc.request("GET", manager, json!({})).await;
+    let target = advertised["Oem"]["Hpe"]["Actions"]["#HpeiLO.ResetToFactoryDefaults"]["target"]
+        .as_str()
+        .expect("the HPE manager advertises its factory reset action")
+        .to_owned();
+    assert_eq!(
+        target,
+        format!("{manager}/Actions/Oem/Hpe/HpeiLO.ResetToFactoryDefaults")
+    );
+    // The body libredfish sends.
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &target,
+            json!({"Action": "HpeiLO.ResetToFactoryDefaults", "ResetType": "Default"}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    let after = serde_json::to_value(bmc.bmc.state.persisted()).unwrap();
+    assert_eq!(after["factory_reset_generation"], count + 1, "{after}");
+    let account = &after["accounts"][0];
+    assert_eq!(
+        account["password"], account["factory_default_password"],
+        "the account is back at its factory password: {after}"
+    );
+    assert_ne!(account["password"], "test-only-rotated");
+    let _directory = bmc.stop().await;
+    let saved = serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        saved["factory_reset_generation"],
+        count + 1,
+        "the reset count must reach the state file: {saved}"
+    );
 }

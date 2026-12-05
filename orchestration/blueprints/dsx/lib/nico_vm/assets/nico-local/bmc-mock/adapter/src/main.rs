@@ -11,6 +11,7 @@
 
 mod media;
 mod redfish;
+mod tray;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bmc_mock::libvirt::{Config, LibvirtActor, LibvirtCallbacks};
 use bmc_mock::mac_address_pool::{
@@ -106,7 +108,20 @@ struct Args {
     /// behavior. BMCs of other vendors are unaffected.
     #[clap(long)]
     hpe_ilo5_legacy_graceful_restart: bool,
+    /// Serve a host BMC's AC power cycle (HPE `AuxCycle`) by keeping the host
+    /// off for this many seconds before answering; see `tray.rs`. Without it
+    /// the BMC rejects an AC power cycle, because the shim reaches only the
+    /// host itself. Set it only where something else powers the tray's DPUs
+    /// off while their host is off: the BMC cannot check that it did. A
+    /// Redfish client gives up on the request after its own timeout
+    /// (libredfish: 60 seconds), so the value must stay well below that.
+    #[clap(long)]
+    tray_power_settle_seconds: Option<u64>,
 }
+
+/// The longest settle time that still answers before a Redfish client with a
+/// 60-second request timeout gives up.
+const MAX_TRAY_POWER_SETTLE_SECONDS: u64 = 45;
 
 impl Args {
     fn dpu_count(&self) -> u8 {
@@ -151,6 +166,16 @@ impl Args {
         }
         if self.has_dpu_firmware() && dpu_count == 0 {
             eyre::bail!("DPU firmware options require at least one DPU");
+        }
+        if let Some(seconds) = self.tray_power_settle_seconds {
+            if self.machine_role != MachineRole::Host {
+                eyre::bail!("a tray power settle time must be specified only for host machine role");
+            }
+            if !(1..=MAX_TRAY_POWER_SETTLE_SECONDS).contains(&seconds) {
+                eyre::bail!(
+                    "the tray power settle time must be 1 to {MAX_TRAY_POWER_SETTLE_SECONDS} seconds"
+                );
+            }
         }
         Ok(())
     }
@@ -253,6 +278,16 @@ async fn start(
         },
         stop.clone().drop_guard(),
     );
+    let callbacks = match args.tray_power_settle_seconds {
+        Some(seconds) => {
+            let tray = Arc::new(tray::TraySettle::new(Duration::from_secs(seconds)));
+            callbacks.with_tray_power_cycle(move || {
+                let tray = tray.clone();
+                async move { tray.cycle().await }
+            })
+        }
+        None => callbacks,
+    };
     let callbacks = Arc::new(callbacks);
     let vm = Arc::new(redfish::VmMedia {
         callbacks: callbacks.clone(),
