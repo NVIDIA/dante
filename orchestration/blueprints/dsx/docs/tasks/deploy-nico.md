@@ -1303,7 +1303,7 @@ Stock firmware starts at its build date and has no clock source of its own in
 the lab. It takes its time from the site's `ntp_servers`, which preparation sets
 to the NICo NTP service addresses; they must be reachable from the OOB network.
 
-With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes.
+With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes. Without the proxy, activation starts no host compatibility service, and `deploy-nico-vms` neither requires nor updates one; it removes the topology setting that an earlier deployment of the same working directory with the proxy left for that service.
 
 The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
 requires squashfs-tools on the build host and a RShim device package supporting
