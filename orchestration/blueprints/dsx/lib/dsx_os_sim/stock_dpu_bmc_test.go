@@ -256,6 +256,17 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 			t.Errorf("vm calls lack %q:\n%s", want, calls)
 		}
 	}
+	// The imported archive records the 128 MiB virtual size that vm requires of a board's writable flash.
+	artifact, err := exec.Command("tar", "-xzOf", filepath.Join(directory, "dh3/image.tar.gz"), "manifest.json").Output()
+	if err != nil {
+		t.Fatalf("read the dh3 image archive: %v", err)
+	}
+	for _, want := range []string{`"schema":"vm.image/v2"`, `"identityVersion":3`, `"virtualSizeBytes":134217728`,
+		`"sshUser":"vm"`} {
+		if !strings.Contains(string(artifact), want) {
+			t.Errorf("the dh3 image manifest lacks %s:\n%s", want, artifact)
+		}
+	}
 	for name, want := range map[string]string{
 		"firmware.mtd": "boot flash",
 		"dh3/built":    "boot flash True 02:00:00:05:00:01\n",
