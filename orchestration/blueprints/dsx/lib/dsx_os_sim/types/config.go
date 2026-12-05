@@ -168,6 +168,10 @@ func (s Site) Validate() error {
 	if operator == "root" || !operatorName.MatchString(operator) {
 		return fmt.Errorf("operator %q is not a non-root user name", s.Operator)
 	}
+	// Both settings put a DPU BMC on stock firmware, each with its own preparation of the stack: one site uses one.
+	if s.DHBMCFirmware != "" && s.StockDPUBMC.Enabled() {
+		return fmt.Errorf("dh_bmc_firmware and stock_dpu_bmc.units cannot both be set")
+	}
 	if err := s.StockDPUBMC.Validate(); err != nil {
 		return err
 	}

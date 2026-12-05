@@ -336,3 +336,21 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// dh_bmc_firmware and stock_dpu_bmc.units each prepare stock firmware for a DPU BMC in their own way: a site takes one.
+func TestStockDPUBMCSettingsAreExclusive(t *testing.T) {
+	units := types.StockDPUBMC{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg"}
+	for name, site := range map[string]types.Site{
+		"dh_bmc_firmware alone":       {DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", DHBMCRShimImage: "r@sha256:" + strings.Repeat("a", 64)},
+		"stock_dpu_bmc.units alone":   {StockDPUBMC: units},
+		"dh_bmc versions without one": {DHBMCUEFIVersion: "1", DHBMCBSPVersion: "2", StockDPUBMC: units},
+	} {
+		if err := site.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	err := types.Site{DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", StockDPUBMC: units}.Validate()
+	if err == nil || !strings.Contains(err.Error(), "dh_bmc_firmware and stock_dpu_bmc.units cannot both be set") {
+		t.Errorf("both settings together: %v", err)
+	}
+}
