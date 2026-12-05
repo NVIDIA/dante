@@ -25,6 +25,17 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   then forces the restart after 4 minutes. The value stays below the vm
   daemon's 5-minute graceful shutdown timeout, so the shim forces the restart
   while the graceful one still runs. The DPU BMCs do not set it.
+- The host BMCs of the four units the DPU BMC proxy follows (`dhs`, `dh`,
+  `dh2`, `dh3`) set `BMC_TRAY_POWER_SETTLE_SECONDS: 30`, which `run-bmc.sh`
+  passes to the `vm-bmc-mock` adapter. NICo's full power cycle of an HPE host
+  forces the host off and then sends iLO's `AuxCycle`. A host BMC reaches only
+  its host, so it can neither stop the DPU nor see its power state. The
+  proxy's power follower stops the DPU when it sees the host stopped. The BMC
+  therefore answers the cycle 30 seconds after the host is off and leaves
+  the host off for NICo's power-on. The 30 seconds are an assumption about
+  the follower, not a check: it needs the follower to have seen the host
+  running before, and to list the machines within that time. The pinned
+  bmc-mock source below has the HPE actions and the tray power cycle hook.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
@@ -51,7 +62,7 @@ repository root gives the license notice for these files.
 | VM layer | `vmctl` | `875e656b22c99690d3af74df815bdec0f24e05fd` (main, #350) | `dsx-site.sh`; reference archive SHA-256 `bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0` |
 | Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh`; built against the vmctl pin above |
 | Native QEMU | `vmctl`'s own recipe | QEMU 11.1.0, build ID `c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390` (arm64) | `native-devices-arm64.lock.json`; `dsx-site.sh` `build_native_qemu` |
-| bmc-mock | `dsx-ai-factory/infra-controller` | `25655bd505236315190b5019dae3f826048e2042` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `a5e816cffff9af103302c942695ab3bfcbea95eb6b00c9651684b13e0a2ce9df` |
+| bmc-mock | `dsx-ai-factory/infra-controller` | `018bb3322d3c9cb58622e1cf01f0515e149f506e` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `2d8f67d810ff5b0b424e12d6771cc770c2de67c1ff92f291884661f4509954ed` |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
 | InfraSim | InfraSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |

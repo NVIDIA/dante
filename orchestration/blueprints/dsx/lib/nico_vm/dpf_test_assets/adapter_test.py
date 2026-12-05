@@ -1887,7 +1887,7 @@ elif tool=='vm':
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_shared_bmc_source_overrides_reach_builder(self):
-        self.config["bmc"] = {"source_path":"/home/test/bmc sources", "revision":"25655bd505236315190b5019dae3f826048e2042"}
+        self.config["bmc"] = {"source_path":"/home/test/bmc sources", "revision":"018bb3322d3c9cb58622e1cf01f0515e149f506e"}
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         values = subprocess.check_output(["bash","-c",'. "$1"; printf "%s\\n" "$NICO_BMC_SOURCE_PATH" "$NICO_BMC_SOURCE_REVISION" "$NICO_BMC_SOURCE_REPOSITORY"',"bash",str(self.runtime/"environment")],text=True).splitlines()
         self.assertEqual(values,[self.config["bmc"]["source_path"], self.config["bmc"]["revision"], ""])
