@@ -986,7 +986,8 @@ stage_stock_dpu_bmc() {
     "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
   # Each unit's writable flash becomes a vm image under the tag the manifest names (stock-dpu-bmc-stack.py computes
   # the same tag). The site imports its images as archives and has no image build tooling on the host, so the flash
-  # is wrapped the way the site's other disks are (create-vmctl-image-artifact.py) and imported.
+  # is wrapped the way the site's other disks are (create-vmctl-image-artifact.py) and imported. vm accepts a board's
+  # writable flash only at 128 MiB, which the artifact records.
   local fifo=128 tag
   [[ $STOCK_DPU_BMC_LARGE_WRITES == true ]] || fifo=8
   local argument
@@ -996,7 +997,8 @@ stage_stock_dpu_bmc() {
     tag="nico-local/bf3-rw-flash:${mac//:/-}-$fifo"
     [[ -f "$directory/$unit/inputs/flash.qcow2" ]] || fail "stock_dpu_bmc.units: no writable flash was built for $unit"
     as_operator python3 "$ASSETS/create-vmctl-image-artifact.py" --disk "$directory/$unit/inputs/flash.qcow2" \
-      --output "$directory/$unit/image.tar.gz" --name "bf3-rw-flash-$unit" --arch aarch64 --cpus 2 --memory-mib 1024 ||
+      --output "$directory/$unit/image.tar.gz" --name "bf3-rw-flash-$unit" --arch aarch64 --cpus 2 --memory-mib 1024 \
+      --virtual-size-bytes 134217728 ||
       fail "could not wrap the writable flash of $unit as a vm image"
     as_operator "$ROOT/bin/vm" --state-dir "$STATE" image import "$directory/$unit/image.tar.gz" --tag "$tag" --replace \
       </dev/null >"$directory/$unit/import.log" 2>&1 ||
