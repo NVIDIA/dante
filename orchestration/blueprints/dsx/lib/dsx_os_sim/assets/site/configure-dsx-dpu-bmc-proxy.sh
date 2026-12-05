@@ -97,7 +97,6 @@ install -d -m 0700 "$state"
 entries=()
 for entry in ${bmcs[@]+"${bmcs[@]}"}; do
   read -r name address listen mac <<<"$entry"
-  [[ $name != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] || continue
   [[ -s $root/certificates/$name.pem ]] || fail "no captured certificate for $name"
   entries+=("$name" "$address" "$listen" "$root/certificates/$name.pem" "$mac")
 done
@@ -175,18 +174,8 @@ for entry in ${stock[@]+"${stock[@]}"}; do
   done < <(sudo iptables -t nat -S PREROUTING | grep -F -- "--to-destination $listen" || true)
   echo "$name: stock BlueField-3 BMC firmware; DPF and NICo reach it directly at its own address"
 done
-if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-  # Remove a previous mock unit's redirect, including an address learned by the follower.
-  rules=$(sudo iptables -t nat -S PREROUTING)
-  while read -r -a rule; do
-    [[ ${rule[-1]} == "$gateway:18443" ]] || continue
-    sudo iptables -t nat -D "${rule[@]:1}"
-  done < <(printf '%s\n' "$rules" | grep -F -- "--to-destination $gateway:18443" || true)
-fi
-
 for entry in ${bmcs[@]+"${bmcs[@]}"}; do
   read -r name address listen mac <<<"$entry"
-  [[ $name != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] || continue
   rule=(-d "$address/32" -p tcp --dport 443 -j DNAT --to-destination "$listen")
   sudo iptables -t nat -C PREROUTING "${rule[@]}" 2>/dev/null || sudo iptables -t nat -A PREROUTING "${rule[@]}"
   # The service root is unauthenticated; it answers once the proxy reaches the BMC.

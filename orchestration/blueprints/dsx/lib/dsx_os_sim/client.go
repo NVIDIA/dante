@@ -103,18 +103,7 @@ func archiveEntries() ([]archiveEntry, error) {
 	for name, content := range stockBMC {
 		entries = append(entries, archiveEntry{name: path.Join("dante/stock-dpu-bmc", name), content: content})
 	}
-	firmware, err := nico_vm.DPUFirmwareAssets()
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range []string{"stock_dpu_bmc.py", "stock-dpu-bmc.pkr.hcl", "patch-bf3-usb.py"} {
-		content, err := fs.ReadFile(firmware, name)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, archiveEntry{name: "dante/firmware/" + name, content: content})
-	}
-	return appendTree(entries, firmware, "bluefield-fru", "dante/firmware/bluefield-fru")
+	return entries, nil
 }
 
 // executable reports whether a staged file gets mode 0755: shell and Python scripts, and extension-less files that
@@ -190,7 +179,7 @@ func (c Client) inputNames() []string {
 	if c.site.TPMCACertFile != "" {
 		names = append(names, "tpm-ca-cert")
 	}
-	if c.site.StockDPUBMC.Enabled() && c.site.StockDPUBMC.FirmwareFile != "" {
+	if bmc, _ := c.site.StockDPUBMCSetting(); bmc.Enabled() && bmc.FirmwareFile != "" {
 		names = append(names, stockDPUBMCFirmwareInput)
 	}
 	if strings.TrimSpace(c.site.GitToken) != "" {
@@ -286,7 +275,7 @@ func (c Client) inputFiles() (map[string][]byte, error) {
 		}
 		files[name] = content
 	}
-	if bmc := c.site.StockDPUBMC; bmc.Enabled() && bmc.FirmwareFile != "" {
+	if bmc, _ := c.site.StockDPUBMCSetting(); bmc.Enabled() && bmc.FirmwareFile != "" {
 		content, err := os.ReadFile(bmc.FirmwareFile)
 		if err != nil {
 			return nil, fmt.Errorf("read the stock DPU BMC firmware: %w", err)
@@ -350,13 +339,17 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
 	}
-	// Optional settings reach the scripts only when set so dsx-site.sh can use its defaults.
+	// The stock DPU BMC setting in effect: stock_dpu_bmc, or what the deprecated dh_bmc_* aliases stand for. The
+	// scripts see one setting either way.
+	bmc, alias := c.site.StockDPUBMCSetting()
+	vmctlRevision := c.site.VmctlRevision
+	if alias && vmctlRevision == "" {
+		// The alias chose this vmctl commit before it was an alias; stock_dpu_bmc itself chooses none.
+		vmctlRevision = types.StockDPUBMCAliasVmctlRevision
+	}
+	// The source revisions reach the scripts only when set; without them, dsx-site.sh uses its pins.
 	for name, value := range map[string]string{
-		"DSX_SITE_DH_BMC_RSHIM":           c.site.DHBMCRShimImage,
-		"DSX_SITE_DH_BMC_FIRMWARE":        c.site.DHBMCFirmware,
-		"DSX_SITE_DH_BMC_UEFI_VERSION":    c.site.DHBMCUEFIVersion,
-		"DSX_SITE_DH_BMC_BSP_VERSION":     c.site.DHBMCBSPVersion,
-		"DSX_SITE_VMCTL_REVISION":         c.site.VmctlRevision,
+		"DSX_SITE_VMCTL_REVISION":         vmctlRevision,
 		"DSX_SITE_VMCTL_LIBRARY_REVISION": c.site.VmctlLibraryRevision,
 		"DSX_SITE_INFRASIM_COMMIT":        c.site.InfraSimCommit,
 	} {
@@ -370,10 +363,11 @@ func (c Client) env(digest string) map[string]string {
 	}
 	// The stock DPU BMC settings reach the scripts only with a unit named; without one the environment is the same
 	// as before the setting existed.
-	if bmc := c.site.StockDPUBMC; bmc.Enabled() {
+	if bmc.Enabled() {
 		env["DSX_SITE_STOCK_DPU_BMC_UNITS"] = strings.Join(bmc.Units, " ")
 		env["DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES"] = strconv.FormatBool(bmc.LargeWritesEnabled())
-		if bmc.AllowUnfinished != nil && *bmc.AllowUnfinished {
+		// The alias never had the trial's stop after the hardware stacks.
+		if alias || (bmc.AllowUnfinished != nil && *bmc.AllowUnfinished) {
 			env["DSX_SITE_STOCK_DPU_BMC_UNFINISHED"] = "allow"
 		}
 		sha256 := bmc.FirmwareSHA256
@@ -381,10 +375,22 @@ func (c Client) env(digest string) map[string]string {
 			sha256 = types.StockDPUBMCFirmwareSHA256
 		}
 		env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256"] = sha256
-		if bmc.FirmwareFile != "" {
+		switch {
+		case bmc.FirmwareFile != "":
 			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE"] = path.Join(c.inputsDir(), stockDPUBMCFirmwareInput)
-		} else {
+		case bmc.FirmwareHostFile != "":
+			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE"] = bmc.FirmwareHostFile
+		default:
 			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL"] = bmc.FirmwareURL
+		}
+		for name, value := range map[string]string{
+			"DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE":  bmc.RShimImage,
+			"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION": bmc.UEFIVersion,
+			"DSX_SITE_STOCK_DPU_BMC_BSP_VERSION":  bmc.BSPVersion,
+		} {
+			if value != "" {
+				env[name] = value
+			}
 		}
 	}
 	return env

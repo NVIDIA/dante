@@ -24,7 +24,6 @@ candidates=(
 )
 for guest in "${candidates[@]}"; do
   stock_bmc "$guest" && continue
-  [[ $guest != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] || continue
   image=$("$vm" inspect "$guest" 2>/dev/null |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' 2>/dev/null) || continue
   # Blank hosts (DANTE topology) run no OS until NICo installs one; blank DPF DPUs none until DPF installs the stock

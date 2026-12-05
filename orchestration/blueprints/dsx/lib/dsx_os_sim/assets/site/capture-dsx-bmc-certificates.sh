@@ -63,11 +63,7 @@ for entry in "${bmcs[@]}"; do
 
   # Establish identity through vmctl's host-key-verified guest channel before
   # accepting the certificate presented on the shared OOB network.
-  if [[ $bmc == dh-dpu-bmc && -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-    cp "$root/state/stock-dpu-bmc/dh/certificate.pem" "$authoritative"
-  else
-    "$vm" shell "$bmc" -- sudo cat /var/lib/nico-bmc/tls/tls.crt >"$authoritative"
-  fi
+  "$vm" shell "$bmc" -- sudo cat /var/lib/nico-bmc/tls/tls.crt >"$authoritative"
   openssl x509 -in "$authoritative" -noout -checkend 3600 >/dev/null
   openssl x509 -in "$authoritative" -noout -ext subjectAltName |
     grep -q 'DNS:library-bmc'

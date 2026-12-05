@@ -206,9 +206,17 @@ These points are not measured:
 | `host_container.base_image` | string | `docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | No | Ubuntu 22.04 base image for the container build, pinned by digest |
 | `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
 | `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO and the patched vendor RShim daemon for faster BFB installs. `false` keeps the vendor daemon unchanged |
-| `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
+| `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` or `firmware_host_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
 | `stock_dpu_bmc.firmware_sha256` | string | `b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee` | No | SHA-256 of the firmware package |
-| `stock_dpu_bmc.firmware_file` | path | `""` | With `units`, unless `firmware_url` is set | Firmware package on the DANTE host, staged to the simulator host. Takes precedence over `firmware_url` |
+| `stock_dpu_bmc.firmware_file` | path | `""` | With `units`, unless `firmware_host_file` or `firmware_url` is set | Firmware package on the DANTE host, staged to the simulator host. Takes precedence over `firmware_url` |
+| `stock_dpu_bmc.firmware_host_file` | string | `""` | With `units`, unless `firmware_file` or `firmware_url` is set | Firmware package that is already on the simulator host, as an absolute path there. Used when `firmware_file` is empty, before `firmware_url` |
+| `stock_dpu_bmc.rshim_image` | string | `""` | No | Digest-pinned USB-capable RShim device package (`name@sha256:...`) for the stock units. Empty builds the RShim device from vmctl-library |
+| `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
+| `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
+| `dh_bmc_firmware` | string | `""` | No | Deprecated alias: `stock_dpu_bmc.units: [dh]` with this path as `firmware_host_file` and `large_writes: false`. Not with `stock_dpu_bmc.units` |
+| `dh_bmc_rshim_image` | string | `""` | No | Deprecated alias of `stock_dpu_bmc.rshim_image`, used with `dh_bmc_firmware` |
+| `dh_bmc_uefi_version` | string | `""` | No | Deprecated alias of `stock_dpu_bmc.uefi_version`, used with `dh_bmc_firmware` |
+| `dh_bmc_bsp_version` | string | `""` | No | Deprecated alias of `stock_dpu_bmc.bsp_version`, used with `dh_bmc_firmware` |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
@@ -230,7 +238,8 @@ The setting needs the following:
   `bluefield-fru` device. The dsx-site pins predate them; select newer commits
   with `vmctl_revision` and `vmctl_library_revision`.
 - The firmware package `bf3-bmc-fw.fwpkg` of BF-26.04-8, from
-  `stock_dpu_bmc.firmware_file` or `stock_dpu_bmc.firmware_url`. The host
+  `stock_dpu_bmc.firmware_file`, `stock_dpu_bmc.firmware_host_file` or
+  `stock_dpu_bmc.firmware_url`. The host
   verifies `stock_dpu_bmc.firmware_sha256` before it builds anything.
 - `mkfs.jffs2`, `unsquashfs` and `qemu-img` on the simulator host
   (`mtd-utils`, `squashfs-tools`, `qemu-utils`).

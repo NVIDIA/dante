@@ -177,9 +177,11 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 		"  case $1 in -o|-g) [[ $2 == operator ]] || exit 1; shift 2 ;; *) args+=(\"$1\"); shift ;; esac\n"+
 		"done\nexec "+install+" \"${args[@]}\"\n")
 	h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\n[ \"$1\" = operator:operator ]\n")
-	for _, tool := range []string{"mkfs.jffs2", "unsquashfs", "qemu-img"} {
+	for _, tool := range []string{"mkfs.jffs2", "unsquashfs"} {
 		h.write(filepath.Join(h.stubs, tool), "#!/bin/sh\nexit 0\n")
 	}
+	// qemu-img describes every flash as the 128 MiB QCOW2 that the board takes.
+	h.write(filepath.Join(h.stubs, "qemu-img"), "#!/bin/sh\necho '{\"format\": \"qcow2\", \"virtual-size\": 134217728}'\n")
 	for _, name := range []string{"stock-dpu-bmc-stack.py", "build-stock-dpu-bmc-flash.py", "stack-arm64.yaml",
 		"create-vmctl-image-artifact.py"} {
 		content, err := assets.ReadFile("assets/site/" + name)
@@ -337,20 +339,175 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 	}
 }
 
-// dh_bmc_firmware and stock_dpu_bmc.units each prepare stock firmware for a DPU BMC in their own way: a site takes one.
-func TestStockDPUBMCSettingsAreExclusive(t *testing.T) {
+// dh_bmc_firmware is a deprecated alias of a stock_dpu_bmc setting for the dh unit: a site sets one of the two, and
+// the other dh_bmc_* settings belong to the alias.
+func TestStockDPUBMCAliasIsExclusive(t *testing.T) {
+	image := "registry.example/rshim@sha256:" + strings.Repeat("a", 64)
 	units := types.StockDPUBMC{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg"}
 	for name, site := range map[string]types.Site{
-		"dh_bmc_firmware alone":       {DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", DHBMCRShimImage: "r@sha256:" + strings.Repeat("a", 64)},
-		"stock_dpu_bmc.units alone":   {StockDPUBMC: units},
-		"dh_bmc versions without one": {DHBMCUEFIVersion: "1", DHBMCBSPVersion: "2", StockDPUBMC: units},
+		"the alias alone":           {DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", DHBMCRShimImage: image, DHBMCUEFIVersion: "1", DHBMCBSPVersion: "2"},
+		"the alias without options": {DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg"},
+		"stock_dpu_bmc.units alone": {StockDPUBMC: units},
 	} {
 		if err := site.Validate(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	err := types.Site{DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", StockDPUBMC: units}.Validate()
-	if err == nil || !strings.Contains(err.Error(), "dh_bmc_firmware and stock_dpu_bmc.units cannot both be set") {
-		t.Errorf("both settings together: %v", err)
+	for name, test := range map[string]struct {
+		site types.Site
+		want string
+	}{
+		"both":                    {types.Site{DHBMCFirmware: "/srv/fw.fwpkg", StockDPUBMC: units}, "dh_bmc_firmware and stock_dpu_bmc.units cannot both be set"},
+		"a version without alias": {types.Site{DHBMCUEFIVersion: "1", StockDPUBMC: units}, "need dh_bmc_firmware"},
+		"an image without alias":  {types.Site{DHBMCRShimImage: image}, "need dh_bmc_firmware"},
+		"a relative alias path":   {types.Site{DHBMCFirmware: "fw.fwpkg"}, "dh_bmc_firmware (deprecated alias of stock_dpu_bmc)"},
+		"an unpinned alias image": {types.Site{DHBMCFirmware: "/srv/fw.fwpkg", DHBMCRShimImage: "registry.example/rshim:latest"}, "is not a digest-pinned image reference"},
+	} {
+		if err := test.site.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want an error with %q", name, err, test.want)
+		}
+	}
+}
+
+// The alias reaches the scripts as the stock_dpu_bmc setting it stands for, so they have one path. It keeps the
+// vmctl commit it used to select unless vmctl_revision is set; stock_dpu_bmc selects none.
+func TestStockDPUBMCAliasReachesTheScriptsAsOneSetting(t *testing.T) {
+	image := "registry.example/rshim@sha256:" + strings.Repeat("a", 64)
+	site := types.Site{WorkDir: "/var/lib/dsx-site", DHBMCFirmware: "/srv/bf3-bmc-fw.fwpkg", DHBMCRShimImage: image,
+		DHBMCUEFIVersion: "4.16.0-1", DHBMCBSPVersion: "4.16.0.1"}
+	client := NewClient(nil, site)
+	env := client.env("digest")
+	for name, want := range map[string]string{
+		"DSX_SITE_STOCK_DPU_BMC_UNITS":           "dh",
+		"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES":    "false",
+		"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256": types.StockDPUBMCFirmwareSHA256,
+		"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE":   "/srv/bf3-bmc-fw.fwpkg",
+		"DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE":     image,
+		"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION":    "4.16.0-1",
+		"DSX_SITE_STOCK_DPU_BMC_BSP_VERSION":     "4.16.0.1",
+		"DSX_SITE_STOCK_DPU_BMC_UNFINISHED":      "allow",
+		"DSX_SITE_VMCTL_REVISION":                types.StockDPUBMCAliasVmctlRevision,
+	} {
+		if env[name] != want {
+			t.Errorf("%s = %q, want %q", name, env[name], want)
+		}
+	}
+	for name := range env {
+		if strings.Contains(name, "DH_BMC") {
+			t.Errorf("%s reaches the scripts: the alias must arrive as stock_dpu_bmc", name)
+		}
+	}
+	// The file is already on the simulator host: nothing is staged for it.
+	if names := client.inputNames(); len(names) != 0 {
+		t.Errorf("inputs = %v, want none", names)
+	}
+	site.VmctlRevision = strings.Repeat("b", 40)
+	if got := NewClient(nil, site).env("digest")["DSX_SITE_VMCTL_REVISION"]; got != site.VmctlRevision {
+		t.Errorf("DSX_SITE_VMCTL_REVISION = %q with vmctl_revision set, want it", got)
+	}
+
+	// stock_dpu_bmc with the same options, and no vmctl commit of its own.
+	own := NewClient(nil, types.Site{WorkDir: "/var/lib/dsx-site", StockDPUBMC: types.StockDPUBMC{
+		Units: []string{"dh3"}, FirmwareHostFile: "/srv/fw.fwpkg", RShimImage: image, UEFIVersion: "u", BSPVersion: "b"}}).env("digest")
+	for name, want := range map[string]string{
+		"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE": "/srv/fw.fwpkg", "DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE": image,
+		"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION": "u", "DSX_SITE_STOCK_DPU_BMC_BSP_VERSION": "b",
+		"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES": "true",
+	} {
+		if own[name] != want {
+			t.Errorf("%s = %q, want %q", name, own[name], want)
+		}
+	}
+	for _, name := range []string{"DSX_SITE_VMCTL_REVISION", "DSX_SITE_STOCK_DPU_BMC_UNFINISHED", "DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL"} {
+		if value, set := own[name]; set {
+			t.Errorf("%s = %q, want it unset", name, value)
+		}
+	}
+}
+
+// The new stock_dpu_bmc options are checked before any task runs.
+func TestStockDPUBMCOptionsValidate(t *testing.T) {
+	base := types.StockDPUBMC{Units: []string{"dh3"}}
+	for name, test := range map[string]struct {
+		change func(*types.StockDPUBMC)
+		want   string
+	}{
+		"no firmware source":      {func(s *types.StockDPUBMC) {}, "firmware_host_file"},
+		"a relative host file":    {func(s *types.StockDPUBMC) { s.FirmwareHostFile = "srv/fw" }, "is not an absolute path"},
+		"a host file with spaces": {func(s *types.StockDPUBMC) { s.FirmwareHostFile = "/srv/my fw" }, "is not an absolute path"},
+		"an unpinned image":       {func(s *types.StockDPUBMC) { s.FirmwareHostFile = "/srv/fw"; s.RShimImage = "r:latest" }, "digest-pinned"},
+		"a quoted version":        {func(s *types.StockDPUBMC) { s.FirmwareHostFile = "/srv/fw"; s.UEFIVersion = `4"1` }, "uefi_version must be printable ASCII"},
+		"a non-ASCII version":     {func(s *types.StockDPUBMC) { s.FirmwareHostFile = "/srv/fw"; s.BSPVersion = "4.1\n" }, "bsp_version must be printable ASCII"},
+	} {
+		setting := base
+		test.change(&setting)
+		if err := (types.Site{StockDPUBMC: setting}).Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want an error with %q", name, err, test.want)
+		}
+	}
+	ok := base
+	ok.FirmwareHostFile, ok.UEFIVersion, ok.BSPVersion = "/srv/fw.fwpkg", "4.15.0-19-g37c6f5adb2", "4.15.0.13977"
+	if err := (types.Site{StockDPUBMC: ok}).Validate(); err != nil {
+		t.Errorf("valid options: %v", err)
+	}
+}
+
+// On an existing topology the stage brings the reported UEFI and BSP versions of each stock unit in line with the
+// settings: it rewrites the unit's role manifest and applies it, and leaves a unit alone that already reports them.
+func TestStockDPUBMCReportedVersionsFollowTheSettings(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is unavailable")
+	}
+	h := newDestroyHarness(t, "exit 0\n")
+	roles := filepath.Join(h.root, "roles")
+	state := filepath.Join(h.root, "work/dsx-site/state")
+	for _, d := range []string{roles, state, filepath.Join(h.root, "work/dsx-site/bin")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.write(filepath.Join(state, "bmc-image-reference"), "registry.example/bmc@sha256:"+strings.Repeat("c", 64)+"\n")
+	manifest := func(unit string) string {
+		return "devices:\n  " + unit + "-bluefield-fru:\n    parameters:\n      serial_number: \"MT1\"\n" +
+			"      uefi_version: \"old-uefi\"\n      bsp_version: \"old-bsp\"\n      atf_version: \"keep\"\n    build: x\n"
+	}
+	h.write(filepath.Join(roles, "stack-dh3.yaml"), manifest("dh3"))
+	h.write(filepath.Join(roles, "stack-dh.yaml"), manifest("dh"))
+	// dh3's device still reports the old versions; dh's already reports the wanted ones.
+	h.write(filepath.Join(h.root, "work/dsx-site/bin/vm"), `#!/bin/bash
+echo "$*" >>"$(dirname "$0")/vm.calls"
+case "$*" in
+  *"device inspect dsx-site-dh3/dh3-bluefield-fru") echo '{"parameters": {"uefi_version": "old-uefi", "bsp_version": "old-bsp"}}' ;;
+  *"device inspect dsx-site-dh/dh-bluefield-fru") echo '{"parameters": {"uefi_version": "new-uefi", "bsp_version": "new-bsp"}}' ;;
+esac
+`)
+	command := exec.Command("bash", "-c", `set -euo pipefail; source "$1"; update_stock_dpu_bmc_versions "$2"`, "test",
+		functionsLibrary(t, h), roles)
+	command.Env = functionsEnv(h, "DSX_SITE_STOCK_DPU_BMC_UNITS=dh3 dh", "DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION=new-uefi",
+		"DSX_SITE_STOCK_DPU_BMC_BSP_VERSION=new-bsp")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("update_stock_dpu_bmc_versions: %v\n%s", err, output)
+	}
+	updated, err := os.ReadFile(filepath.Join(roles, "stack-dh3.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"      uefi_version: \"new-uefi\"\n", "      bsp_version: \"new-bsp\"\n", "      atf_version: \"keep\"\n"} {
+		if !strings.Contains(string(updated), want) {
+			t.Errorf("stack-dh3.yaml lacks %q:\n%s", want, updated)
+		}
+	}
+	if untouched, _ := os.ReadFile(filepath.Join(roles, "stack-dh.yaml")); string(untouched) != manifest("dh") {
+		t.Errorf("stack-dh.yaml was rewritten although dh already reports the versions:\n%s", untouched)
+	}
+	calls, err := os.ReadFile(filepath.Join(h.root, "work/dsx-site/bin/vm.calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "stack up --force -f " + filepath.Join(roles, "stack-dh3.yaml"); !strings.Contains(string(calls), want) {
+		t.Errorf("vm calls lack %q:\n%s", want, calls)
+	}
+	if strings.Contains(string(calls), "stack-dh.yaml") {
+		t.Errorf("dh was applied although it needed no change:\n%s", calls)
 	}
 }

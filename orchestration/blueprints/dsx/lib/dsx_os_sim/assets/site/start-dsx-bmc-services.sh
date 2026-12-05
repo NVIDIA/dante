@@ -24,7 +24,7 @@ readonly bmcs=(
 )
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
 readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
-selected() { [[ $1 != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] && [[ $roles == *" ${1%%-*} "* ]]; }
+selected() { [[ $roles == *" ${1%%-*} "* ]]; }
 # stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware, which no vm shell reaches.
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
 stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }

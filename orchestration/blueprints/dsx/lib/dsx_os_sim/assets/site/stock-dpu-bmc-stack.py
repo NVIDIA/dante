@@ -126,7 +126,7 @@ def port_macs(pf0: str) -> list[str]:
 
 
 def convert(source: str, units: list[str], directory: str, fru_build: str, large_writes: bool,
-            versions: dict[str, str] | None = None, uplinks: bool = False) -> str:
+            versions: dict[str, str] | None = None, uplinks: bool = False, rshim_image: str = "") -> str:
     if not units:
         return source
     inventory = version_parameters(versions or {})
@@ -177,7 +177,14 @@ def convert(source: str, units: list[str], directory: str, fru_build: str, large
             *inventory,
             f"    build: {fru_build}\n",
         ]
-        replacements[first] = (last, [rshim[0], *parameters, *rshim[1:], *fru])
+        source_lines = rshim[1:]
+        if rshim_image:
+            # A prebuilt device package instead of the vmctl-library build.
+            if not any(line.startswith("    build:") for line in source_lines):
+                fail(f"{unit}-rshim has no build to replace with the RShim image")
+            source_lines = [f'    image: "{rshim_image}"\n' if line.startswith("    build:") else line
+                            for line in source_lines]
+        replacements[first] = (last, [rshim[0], *parameters, *source_lines, *fru])
 
     output: list[str] = []
     index = 0
@@ -203,6 +210,8 @@ def main() -> None:
                         help=f"use the {LARGE_FIFO_KIB} KiB USB boot FIFO (needs the patched vendor RShim daemon)")
     parser.add_argument("--port-macs", action="store_true",
                         help="give the FRU device the DPU's uplink MACs (a vmctl-library whose device takes port0_mac)")
+    parser.add_argument("--rshim-image", default="",
+                        help="digest-pinned USB-capable RShim device package to use instead of the library build")
     parser.add_argument("--version", action="append", default=[], metavar="COMPONENT=VALUE",
                         help=f"a firmware version of the stock BFB for the BMC's inventory ({', '.join(VERSIONS)}); "
                              "repeat for more")
@@ -213,11 +222,14 @@ def main() -> None:
         if not separator or name in versions:
             fail(f"--version wants COMPONENT=VALUE once for each component, got {item!r}")
         versions[name] = value
+    if arguments.rshim_image and not re.fullmatch(r"[A-Za-z0-9_./:-]+@sha256:[0-9a-f]{64}", arguments.rshim_image):
+        fail("--rshim-image wants a digest-pinned image reference (name@sha256:...)")
     for value in (arguments.directory, arguments.fru_build):
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", value):
             fail(f"unsupported path {value!r}")
     sys.stdout.write(convert(arguments.stack.read_text(), arguments.unit, arguments.directory,
-                             arguments.fru_build, arguments.large_writes, versions, arguments.port_macs))
+                             arguments.fru_build, arguments.large_writes, versions, arguments.port_macs,
+                             arguments.rshim_image))
 
 
 if __name__ == "__main__":

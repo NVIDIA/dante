@@ -17,8 +17,8 @@ DIRECTORY = "/var/lib/site/stock-dpu-bmc"
 FRU = "../../../dante-vm/devices/bluefield-fru"
 
 
-def convert(units, large=False, source=STACK, versions=None, uplinks=False):
-    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions, uplinks)
+def convert(units, large=False, source=STACK, versions=None, uplinks=False, rshim_image=""):
+    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions, uplinks, rshim_image)
 
 
 def block(text, section, name):
@@ -54,6 +54,16 @@ class StockDpuBmcStack(unittest.TestCase):
         # NICo: remove the colons, drop digits 7 to 10, and the remaining twelve are the MAC.
         digits = "0200:0003:0005:0002".replace(":", "")
         self.assertEqual(digits[:6] + digits[10:], "020000050002")
+
+    def test_rshim_image_replaces_the_library_build_only_on_request(self):
+        image = "registry.example/rshim@sha256:" + "a" * 64
+        rshim = block(convert(["dh"], rshim_image=image), "devices", "dh-rshim")
+        self.assertIn(f'    image: "{image}"\n', rshim)
+        self.assertNotIn("build:", rshim)
+        self.assertIn('usb_only: "true"', rshim)
+        self.assertIn("build: ../../../dante-vm/devices/rshim", block(convert(["dh"]), "devices", "dh-rshim"))
+        # A unit that stays simulated keeps its build.
+        self.assertIn("build:", block(convert(["dh"], rshim_image=image), "devices", "dh2-rshim"))
 
     def test_uplink_macs_are_offsets_of_pf0_and_only_on_request(self):
         fru = block(convert(["dh3"], uplinks=True), "devices", "dh3-bluefield-fru")

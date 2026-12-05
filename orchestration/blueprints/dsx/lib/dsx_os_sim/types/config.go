@@ -13,10 +13,10 @@ import (
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
 // The target host itself comes from the workflow's ssh settings.
 type Site struct {
-	DHBMCRShimImage           string        `yaml:"dh_bmc_rshim_image" helptext:"Digest-pinned USB-capable device package for dh_bmc_firmware"`
-	DHBMCFirmware             string        `yaml:"dh_bmc_firmware" helptext:"Vendor BF-26.04-8 firmware path on the site host for direct dh-dpu-bmc Redfish"`
-	DHBMCUEFIVersion          string        `yaml:"dh_bmc_uefi_version" helptext:"UEFI version reported by the stock DH BMC; empty uses 4.15.0-19-g37c6f5adb2"`
-	DHBMCBSPVersion           string        `yaml:"dh_bmc_bsp_version" helptext:"BSP version reported by the stock DH BMC; empty uses 4.15.0.13977"`
+	DHBMCRShimImage           string        `yaml:"dh_bmc_rshim_image" helptext:"Deprecated alias of stock_dpu_bmc.rshim_image, used with dh_bmc_firmware"`
+	DHBMCFirmware             string        `yaml:"dh_bmc_firmware" helptext:"Deprecated alias: stock_dpu_bmc with units [dh], this path as firmware_host_file and large_writes false. Not with stock_dpu_bmc.units"`
+	DHBMCUEFIVersion          string        `yaml:"dh_bmc_uefi_version" helptext:"Deprecated alias of stock_dpu_bmc.uefi_version, used with dh_bmc_firmware"`
+	DHBMCBSPVersion           string        `yaml:"dh_bmc_bsp_version" helptext:"Deprecated alias of stock_dpu_bmc.bsp_version, used with dh_bmc_firmware"`
 	WorkDir                   string        `yaml:"work_dir" default:"/var/lib/dsx-site" helptext:"Directory on the host for the simulator's state, catalog cache and outputs"`
 	Operator                  string        `yaml:"operator" default:"ubuntu" helptext:"Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true"`
 	HostKind                  string        `yaml:"host_kind" default:"host" helptext:"host for an ordinary machine; container for a privileged systemd container whose large data must live under work_dir"`
@@ -60,13 +60,19 @@ const StockDPUBMCFirmwareSHA256 = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab
 
 // StockDPUBMC replaces the simulated DPU BMC of the named DPF units with vmctl's BlueField-3 BMC board booting the
 // vendor firmware. No unit keeps every DPU BMC simulated, which is the default. The firmware comes from firmware_file
-// on the DANTE host, or from firmware_url on the simulator host; both must have firmware_sha256.
+// on the DANTE host, from firmware_host_file on the simulator host, or from firmware_url, which the simulator host
+// downloads; whichever it is must have firmware_sha256.
 type StockDPUBMC struct {
 	Units          []string `yaml:"units" helptext:"DPF units (dhs, dh, dh2, dh3) whose DPU BMC runs stock BlueField-3 BMC firmware; empty keeps every DPU BMC simulated"`
 	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO and the patched vendor RShim daemon for faster BFB installs; false keeps the vendor daemon unchanged"`
 	FirmwareURL    string   `yaml:"firmware_url" helptext:"HTTPS URL of the BlueField-3 BMC firmware package (bf3-bmc-fw.fwpkg) that the simulator host downloads; used when firmware_file is empty"`
 	FirmwareSHA256 string   `yaml:"firmware_sha256" default:"b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee" helptext:"SHA-256 of the firmware package"`
 	FirmwareFile   string   `yaml:"firmware_file" path:"true" helptext:"Firmware package on the DANTE host, staged to the simulator host; takes precedence over firmware_url"`
+	// FirmwareHostFile is the third source of the firmware: a file that is already on the simulator host.
+	FirmwareHostFile string `yaml:"firmware_host_file" helptext:"Firmware package that is already on the simulator host, as an absolute path there; used when firmware_file is empty, before firmware_url"`
+	RShimImage       string `yaml:"rshim_image" helptext:"Digest-pinned USB-capable RShim device package for the stock units; empty builds the RShim device from vmctl-library"`
+	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
+	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	// TRIAL ONLY: lets bring-up continue past the hardware stacks while the later stages still assume a simulated BMC.
 	AllowUnfinished *bool `yaml:"allow_unfinished" default:"false" helptext:"Trial only: continue bring-up past the hardware stacks although the later stages do not support stock DPU BMCs yet"`
 }
@@ -103,13 +109,53 @@ func (s StockDPUBMC) Validate() error {
 	if !firmwareSHA256.MatchString(sha256) {
 		return fmt.Errorf("stock_dpu_bmc.firmware_sha256 %q is not 64 lowercase hexadecimal characters", s.FirmwareSHA256)
 	}
-	if s.FirmwareFile == "" && s.FirmwareURL == "" {
-		return fmt.Errorf("stock_dpu_bmc.units needs stock_dpu_bmc.firmware_file or stock_dpu_bmc.firmware_url")
+	if s.FirmwareFile == "" && s.FirmwareHostFile == "" && s.FirmwareURL == "" {
+		return fmt.Errorf("stock_dpu_bmc.units needs stock_dpu_bmc.firmware_file, stock_dpu_bmc.firmware_host_file or stock_dpu_bmc.firmware_url")
 	}
-	if s.FirmwareFile == "" && !strings.HasPrefix(s.FirmwareURL, "https://") {
+	if s.FirmwareHostFile != "" && !hostFilePath.MatchString(s.FirmwareHostFile) {
+		return fmt.Errorf("stock_dpu_bmc.firmware_host_file %q is not an absolute path of letters, digits and ._/-", s.FirmwareHostFile)
+	}
+	if s.FirmwareFile == "" && s.FirmwareHostFile == "" && !strings.HasPrefix(s.FirmwareURL, "https://") {
 		return fmt.Errorf("stock_dpu_bmc.firmware_url %q is not an https URL", s.FirmwareURL)
 	}
+	if s.RShimImage != "" && !digestPinnedImage.MatchString(s.RShimImage) {
+		return fmt.Errorf("stock_dpu_bmc.rshim_image %q is not a digest-pinned image reference (name@sha256:...)", s.RShimImage)
+	}
+	for _, version := range []struct{ name, value string }{
+		{"stock_dpu_bmc.uefi_version", s.UEFIVersion},
+		{"stock_dpu_bmc.bsp_version", s.BSPVersion},
+	} {
+		// The value becomes a quoted YAML string in the site manifest and a line of the BMC's inventory.
+		if !reportedVersion.MatchString(version.value) {
+			return fmt.Errorf("%s must be printable ASCII without quotes or backslashes", version.name)
+		}
+	}
 	return nil
+}
+
+var (
+	hostFilePath      = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
+	digestPinnedImage = regexp.MustCompile(`^[^\s@]+@sha256:[0-9a-f]{64}$`)
+	reportedVersion   = regexp.MustCompile(`^[ !#-\[\]-~]*$`)
+)
+
+// StockDPUBMCAliasVmctlRevision is the vmctl commit that the deprecated dh_bmc_firmware alias selects when
+// vmctl_revision is empty, as the alias did before it became one. stock_dpu_bmc itself selects no commit.
+const StockDPUBMCAliasVmctlRevision = "aa17965e287c62dd830d7acba62c423b5ce93118"
+
+// StockDPUBMCSetting is the stock DPU BMC setting in effect: stock_dpu_bmc, or what the deprecated dh_bmc_* aliases
+// stand for when dh_bmc_firmware is set. The second result reports that the aliases are in use.
+func (s Site) StockDPUBMCSetting() (StockDPUBMC, bool) {
+	if s.DHBMCFirmware == "" {
+		return s.StockDPUBMC, false
+	}
+	small := false
+	return StockDPUBMC{
+		Units: []string{"dh"}, LargeWrites: &small, FirmwareHostFile: s.DHBMCFirmware,
+		FirmwareSHA256: s.StockDPUBMC.FirmwareSHA256, RShimImage: s.DHBMCRShimImage,
+		UEFIVersion: s.DHBMCUEFIVersion, BSPVersion: s.DHBMCBSPVersion,
+		AllowUnfinished: s.StockDPUBMC.AllowUnfinished,
+	}, true
 }
 
 // HostContainer runs dsx-site's Ubuntu 22.04 userland in a privileged systemd container on the SSH target host.
@@ -151,16 +197,6 @@ func (s Site) Validate() error {
 			return fmt.Errorf("%s %q is not a full 40-character lowercase commit SHA", revision.name, revision.value)
 		}
 	}
-	for _, version := range []struct{ name, value string }{
-		{"dh_bmc_uefi_version", s.DHBMCUEFIVersion},
-		{"dh_bmc_bsp_version", s.DHBMCBSPVersion},
-	} {
-		for _, ch := range version.value {
-			if ch < ' ' || ch > '~' {
-				return fmt.Errorf("%s must contain only printable ASCII", version.name)
-			}
-		}
-	}
 	operator := s.Operator
 	if operator == "" {
 		operator = "ubuntu"
@@ -168,11 +204,18 @@ func (s Site) Validate() error {
 	if operator == "root" || !operatorName.MatchString(operator) {
 		return fmt.Errorf("operator %q is not a non-root user name", s.Operator)
 	}
-	// Both settings put a DPU BMC on stock firmware, each with its own preparation of the stack: one site uses one.
+	// dh_bmc_firmware is a deprecated alias of a stock_dpu_bmc setting: a site sets one of the two.
 	if s.DHBMCFirmware != "" && s.StockDPUBMC.Enabled() {
 		return fmt.Errorf("dh_bmc_firmware and stock_dpu_bmc.units cannot both be set")
 	}
-	if err := s.StockDPUBMC.Validate(); err != nil {
+	if s.DHBMCFirmware == "" && (s.DHBMCRShimImage != "" || s.DHBMCUEFIVersion != "" || s.DHBMCBSPVersion != "") {
+		return fmt.Errorf("dh_bmc_rshim_image, dh_bmc_uefi_version and dh_bmc_bsp_version need dh_bmc_firmware; with stock_dpu_bmc.units use stock_dpu_bmc.rshim_image, uefi_version and bsp_version")
+	}
+	stock, alias := s.StockDPUBMCSetting()
+	if err := stock.Validate(); err != nil {
+		if alias {
+			return fmt.Errorf("dh_bmc_firmware (deprecated alias of stock_dpu_bmc): %w", err)
+		}
 		return err
 	}
 	if s.ContainerEnabled() && operator != "ubuntu" {

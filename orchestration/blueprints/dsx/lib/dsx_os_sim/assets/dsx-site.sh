@@ -37,12 +37,7 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-# The firmware board and FRU require the I2C device SDK.
-default_vmctl_revision=$VMCTL_PIN
-if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-  default_vmctl_revision=aa17965e287c62dd830d7acba62c423b5ce93118
-fi
-readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$default_vmctl_revision}
+readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
 readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
 # Catalog tags name a pin by its first 12 characters, and another commit in full.
 VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
@@ -62,7 +57,12 @@ readonly STOCK_DPU_BMC_FIRMWARE_FILE=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE:-}
 readonly STOCK_DPU_BMC_POWER_FOLLOW=${DSX_SITE_STOCK_DPU_BMC_POWER_FOLLOW:-observe}
 # What a stock DPU BMC reports for its DPU's firmware: the versions of the stock BFB the site installs
 # (configure-dsx-dpu-bmc-proxy.sh pins the same bundle; DANTE's stock-bfb.json names its versions).
-readonly STOCK_BFB_VERSIONS=("uefi=4.15.0-19-g37c6f5adb2" "bsp=4.15.0.13977" "atf=4.15.0-4-g419fbf393"
+# stock_dpu_bmc.uefi_version and bsp_version replace the first two, for a BFB whose DPF expects other values.
+readonly STOCK_DPU_BMC_UEFI_VERSION=${DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION:-4.15.0-19-g37c6f5adb2}
+readonly STOCK_DPU_BMC_BSP_VERSION=${DSX_SITE_STOCK_DPU_BMC_BSP_VERSION:-4.15.0.13977}
+# stock_dpu_bmc.rshim_image: a digest-pinned RShim device package instead of the vmctl-library build.
+readonly STOCK_DPU_BMC_RSHIM_IMAGE=${DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE:-}
+readonly STOCK_BFB_VERSIONS=("uefi=$STOCK_DPU_BMC_UEFI_VERSION" "bsp=$STOCK_DPU_BMC_BSP_VERSION" "atf=4.15.0-4-g419fbf393"
   "os=Ubuntu 24.04.4 LTS")
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
@@ -126,7 +126,6 @@ as_operator() {
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$OPERATOR_UID/bus" \
     DSX_SITE_WORK_DIR="$WORK_DIR" \
     DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" \
-    DSX_SITE_DH_BMC_FIRMWARE="${DSX_SITE_DH_BMC_FIRMWARE:-}" \
     DSX_SITE_ROOT="$ROOT" \
     DSX_SITE_STOCK_DPU_BMC_UNITS="$STOCK_DPU_BMC_UNITS" \
     GOPROXY="$GOPROXY_URL" \
@@ -987,6 +986,7 @@ stage_stock_dpu_bmc() {
     stack_arguments+=(--version "$version")
   done
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
+  [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || stack_arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
   # A vmctl-library whose FRU device reports the DPU's uplinks gets their MACs; an older one rejects the parameters.
   ! grep -qs 'port0_mac' "$SOURCE/devices/bluefield-fru/main.go" || stack_arguments+=(--port-macs)
   as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
@@ -995,7 +995,7 @@ stage_stock_dpu_bmc() {
   # Each unit's writable flash becomes a vm image under the tag the manifest names (stock-dpu-bmc-stack.py computes
   # the same tag). The site imports its images as archives and has no image build tooling on the host, so the flash
   # is wrapped the way the site's other disks are (create-vmctl-image-artifact.py) and imported. vm accepts a board's
-  # writable flash only at 128 MiB, which the artifact records.
+  # writable flash only at 128 MiB, which --board-flash checks and records.
   local fifo=128 tag
   [[ $STOCK_DPU_BMC_LARGE_WRITES == true ]] || fifo=8
   local argument
@@ -1005,8 +1005,7 @@ stage_stock_dpu_bmc() {
     tag="nico-local/bf3-rw-flash:${mac//:/-}-$fifo"
     [[ -f "$directory/$unit/inputs/flash.qcow2" ]] || fail "stock_dpu_bmc.units: no writable flash was built for $unit"
     as_operator python3 "$ASSETS/create-vmctl-image-artifact.py" --disk "$directory/$unit/inputs/flash.qcow2" \
-      --output "$directory/$unit/image.tar.gz" --name "bf3-rw-flash-$unit" --arch aarch64 --cpus 2 --memory-mib 1024 \
-      --virtual-size-bytes 134217728 ||
+      --output "$directory/$unit/image.tar.gz" --name "bf3-rw-flash-$unit" --arch aarch64 --cpus 2 --memory-mib 1024 --board-flash ||
       fail "could not wrap the writable flash of $unit as a vm image"
     as_operator "$ROOT/bin/vm" --state-dir "$STATE" image import "$directory/$unit/image.tar.gz" --tag "$tag" --replace \
       </dev/null >"$directory/$unit/import.log" 2>&1 ||
@@ -1026,10 +1025,44 @@ stage_stock_dpu_bmc() {
     fail "stock_dpu_bmc.units: the site manifest is ready ($manifest), but bring-up past the hardware stacks does not support stock DPU BMCs yet"
 }
 
+# Bring the UEFI and BSP versions that the stock units' BMCs report for their DPU in line with the settings on a
+# topology that already exists: rewrite them in the unit's role manifest $1/stack-<unit>.yaml and apply it, which
+# restarts that unit's DPU BMC. A unit that already reports the wanted versions is left alone.
+update_stock_dpu_bmc_versions() {
+  local role_dir=$1 unit manifest inventory bmc_image
+  for unit in $STOCK_DPU_BMC_UNITS; do
+    manifest="$role_dir/stack-$unit.yaml"
+    [[ -f $manifest ]] || fail "stock_dpu_bmc.units: no role manifest for $unit"
+    inventory=$(as_operator "$ROOT/bin/vm" --state-dir "$STATE" device inspect "dsx-site-$unit/$unit-bluefield-fru") ||
+      fail "stock_dpu_bmc.units: the topology has no $unit-bluefield-fru device; it was deployed without $unit on stock firmware"
+    if python3 -c 'import json, sys
+parameters = json.load(sys.stdin).get("parameters", {})
+sys.exit(0 if (parameters.get("uefi_version"), parameters.get("bsp_version")) == tuple(sys.argv[1:3]) else 1)' \
+      "$STOCK_DPU_BMC_UEFI_VERSION" "$STOCK_DPU_BMC_BSP_VERSION" <<<"$inventory"; then
+      continue
+    fi
+    as_operator python3 - "$manifest" "$STOCK_DPU_BMC_UEFI_VERSION" "$STOCK_DPU_BMC_BSP_VERSION" <<'PY' ||
+import os, re, sys
+path, uefi, bsp = sys.argv[1:]
+text = open(path).read()
+for name, value in (("uefi_version", uefi), ("bsp_version", bsp)):
+    text, count = re.subn(rf'^(      {name}: )"[^"\n]*"$', lambda match: f'{match.group(1)}"{value}"', text, flags=re.M)
+    if count != 1:
+        sys.exit(f"{path}: expected one {name}, found {count}")
+with open(path + ".pending", "w") as output:
+    output.write(text)
+os.replace(path + ".pending", path)
+PY
+      fail "could not update the reported firmware versions of $unit"
+    bmc_image=$(<"$STATE/bmc-image-reference")
+    as_operator env NICO_LOCAL_BMC_IMAGE="$bmc_image" "$ROOT/bin/vm" --state-dir "$STATE" \
+      stack up --force -f "$manifest" || fail "could not apply the reported firmware versions of $unit"
+    log "stock DPU BMC of $unit now reports UEFI $STOCK_DPU_BMC_UEFI_VERSION and BSP $STOCK_DPU_BMC_BSP_VERSION"
+  done
+}
+
 stage_topology() {
   local image_lock stack node_image role_dir role_manifests bmc_image
-  local uefi_version=${DSX_SITE_DH_BMC_UEFI_VERSION:-4.15.0-19-g37c6f5adb2}
-  local bsp_version=${DSX_SITE_DH_BMC_BSP_VERSION:-4.15.0.13977}
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
@@ -1038,23 +1071,13 @@ stage_topology() {
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
-  local topology_marker="$MARKERS/topology-$PAYLOAD_SHA256"
-  if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-    test -r "$DSX_SITE_DH_BMC_FIRMWARE" || fail "cannot read dh_bmc_firmware on the site host"
-    command -v mkfs.jffs2 >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mtd-utils
-    topology_marker+=".firmware"
-  fi
   role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
-  if [[ ! -f "$topology_marker" ]]; then
+  if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
     install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     rm -f -- "$STATE/stock-dpu-bmc/units"
     [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
-    if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-      as_operator python3 "$ASSETS/prepare-dh-firmware.py" "$DANTE_ASSETS/firmware" "$role_dir/stack-dh.yaml" "$STATE" "$DSX_SITE_DH_BMC_FIRMWARE" "${DSX_SITE_DH_BMC_RSHIM:?dh_bmc_rshim_image is required}" \
-        "$uefi_version" "$bsp_version"
-    fi
     role_manifests="$role_dir/stack-csc.yaml:$role_dir/stack-dhs.yaml:$role_dir/stack-dh.yaml"
     if [[ -f "$role_dir/stack-dh2.yaml" ]]; then
       role_manifests+=":$role_dir/stack-dh2.yaml"
@@ -1084,19 +1107,9 @@ stage_topology() {
     as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
     as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"
-    rm -f "$MARKERS/topology-$PAYLOAD_SHA256" "$MARKERS/topology-$PAYLOAD_SHA256.firmware"
-    touch "$topology_marker"
-  elif [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
-    local inventory
-    inventory=$(as_operator "$ROOT/bin/vm" --state-dir "$STATE" device inspect dsx-site-dh/dh-bluefield-fru)
-    if ! jq -e --arg uefi "$uefi_version" --arg bsp "$bsp_version" \
-      '.parameters.uefi_version == $uefi and .parameters.bsp_version == $bsp' <<<"$inventory" >/dev/null; then
-      as_operator python3 "$ASSETS/prepare-dh-firmware.py" --update-inventory "$role_dir/stack-dh.yaml" \
-        "$uefi_version" "$bsp_version"
-      bmc_image=$(<"$STATE/bmc-image-reference")
-      as_operator env NICO_LOCAL_BMC_IMAGE="$bmc_image" "$ROOT/bin/vm" --state-dir "$STATE" \
-        stack up --force -f "$role_dir/stack-dh.yaml"
-    fi
+    touch "$MARKERS/topology-$PAYLOAD_SHA256"
+  elif [[ -n $STOCK_DPU_BMC_UNITS ]]; then
+    update_stock_dpu_bmc_versions "$role_dir"
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
   # A stock DPU BMC comes up at its firmware's build date; the host serves its clock on the site gateways so that the
