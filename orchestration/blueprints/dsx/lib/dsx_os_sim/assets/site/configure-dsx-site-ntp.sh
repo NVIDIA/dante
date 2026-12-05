@@ -89,11 +89,13 @@ UNIT
     as_root systemctl enable --now "dsx-site-ntp@$address.service" >/dev/null ||
       fail "could not start dsx-site-ntp@$address.service"
   done
-  local deadline=$((SECONDS + ${DSX_SITE_NTP_WAIT_SECONDS:-20})) missing
+  local deadline=$((SECONDS + ${DSX_SITE_NTP_WAIT_SECONDS:-20})) missing listening
   while :; do
     missing=()
+    # Read the listing once: grep -q closing a pipe from ss early would fail the pipeline under pipefail.
+    listening=$(ss -H -uln "sport = :123") || listening=
     for address in "${gateways[@]}"; do
-      ss -H -uln "sport = :123" | grep -qF "$address:123" || missing+=("$address")
+      grep -qF "$address:123" <<<"$listening" || missing+=("$address")
     done
     ((${#missing[@]} == 0)) && break
     ((SECONDS < deadline)) || fail "nothing answers NTP on: ${missing[*]}"
