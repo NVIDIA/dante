@@ -19,11 +19,17 @@ dante_vm_build_helper() {
       go build -trimpath -buildvcs=false "$@" -o "$output" "$build_package")
     return $?
   fi
+  # The cache needs vm's artifacts command, which a vmctl built from public
+  # source does not have. Say so before inspecting the package.
+  mkdir -p "$state" || return 1
+  if ! "$VM_BIN" --state-dir "$state" artifacts key --input "$source_root/dante/helper-cache.sh" >/dev/null; then
+    echo "artifact_cache is enabled, but '$VM_BIN artifacts key' failed. A vmctl built from public source has no artifacts command: set artifact_cache: false for build-nico-vm-images and build-nico-vm-runtime, or use a vm that provides it." >&2
+    return 1
+  fi
   go_binary=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOROOT) || return 1
   go_binary=$go_binary/bin/go
   tool_directory=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOTOOLDIR) || return 1
   go_environment=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env -json GOVERSION GOAMD64 GOARM64 GOEXPERIMENT GOFLAGS CGO_CFLAGS CGO_CPPFLAGS CGO_CXXFLAGS CGO_LDFLAGS) || return 1
-  mkdir -p "$state" || return 1
   inventory=$(mktemp "$state/.helper-packages.XXXXXXXX") || return 1
   names=$(mktemp "$state/.helper-inputs.XXXXXXXX") || { rm -f -- "$inventory"; return 1; }
   # Inspect the same package/target/flags that build will use, including local

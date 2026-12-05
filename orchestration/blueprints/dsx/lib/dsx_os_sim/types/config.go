@@ -13,6 +13,10 @@ import (
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
 // The target host itself comes from the workflow's ssh settings.
 type Site struct {
+	DHBMCRShimImage           string        `yaml:"dh_bmc_rshim_image" helptext:"Digest-pinned USB-capable device package for dh_bmc_firmware"`
+	DHBMCFirmware             string        `yaml:"dh_bmc_firmware" helptext:"Vendor BF-26.04-8 firmware path on the site host for direct dh-dpu-bmc Redfish"`
+	DHBMCUEFIVersion          string        `yaml:"dh_bmc_uefi_version" helptext:"UEFI version reported by the stock DH BMC; empty uses 4.15.0-19-g37c6f5adb2"`
+	DHBMCBSPVersion           string        `yaml:"dh_bmc_bsp_version" helptext:"BSP version reported by the stock DH BMC; empty uses 4.15.0.13977"`
 	WorkDir                   string        `yaml:"work_dir" default:"/var/lib/dsx-site" helptext:"Directory on the host for the simulator's state, catalog cache and outputs"`
 	Operator                  string        `yaml:"operator" default:"ubuntu" helptext:"Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true"`
 	HostKind                  string        `yaml:"host_kind" default:"host" helptext:"host for an ordinary machine; container for a privileged systemd container whose large data must live under work_dir"`
@@ -145,6 +149,16 @@ func (s Site) Validate() error {
 	} {
 		if revision.value != "" && !commitSHA.MatchString(revision.value) {
 			return fmt.Errorf("%s %q is not a full 40-character lowercase commit SHA", revision.name, revision.value)
+		}
+	}
+	for _, version := range []struct{ name, value string }{
+		{"dh_bmc_uefi_version", s.DHBMCUEFIVersion},
+		{"dh_bmc_bsp_version", s.DHBMCBSPVersion},
+	} {
+		for _, ch := range version.value {
+			if ch < ' ' || ch > '~' {
+				return fmt.Errorf("%s must contain only printable ASCII", version.name)
+			}
 		}
 	}
 	operator := s.Operator

@@ -625,6 +625,39 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
 
+    def test_registry_only_activation_reuses_its_certificate(self):
+        # With dpu_bmc.enable_proxy false, every activation runs the
+        # compatibility script with --registry-only. DPF controllers trust the
+        # registry certificate, so a valid one must survive a second activation.
+        if not shutil.which("openssl"):
+            self.skipTest("openssl is required for registry certificate tests")
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        script = self.runtime / "source/library/nico/lab/enable-dpf-compatibility.sh"
+        tools = self.runtime / "fixture-tools"
+        tools.mkdir()
+        (tools / "ip").write_text("#!/bin/sh\nexit 0\n")
+        (tools / "ip").chmod(0o755)
+        (tools / "iptables").write_text("#!/bin/sh\necho 'registry-only must not change iptables' >&2\nexit 1\n")
+        (tools / "iptables").chmod(0o755)
+        env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+        state = self.runtime / "dpf-compatibility"
+
+        def activate():
+            result = subprocess.run(["sh", str(script), "--registry-only"], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return (state / "registry.crt").read_bytes(), (state / "registry.key").read_bytes()
+
+        first = activate()
+        self.assertIn(b"BEGIN CERTIFICATE", first[0])
+        self.assertEqual(activate(), first)
+        self.assertFalse((state / "redfish.crt").exists())
+        # A certificate that is missing its key is issued again.
+        (state / "registry.key").write_bytes(b"")
+        replaced = activate()
+        self.assertNotEqual(replaced, first)
+        self.assertEqual(activate(), replaced)
+
     def test_vendor_bmc_stack_variants(self):
         ref = 'registry.example/rshim@sha256:' + 'a' * 64
         for large, proxy in ((False, None), (False, False), (True, True)):
@@ -659,6 +692,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 for field in ("uefi", "bsp", "atf", "os", "ofed"):
                     self.assertEqual(declaration["parameters"][field + "_version"], versions[field])
                 self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
+                self.assertEqual(declaration["parameters"]["port0_mac"], f"02:00:00:{number:02x}:01:01")
+                self.assertEqual(declaration["parameters"]["port1_mac"], f"02:00:00:{number:02x}:01:00")
+                self.assertEqual(declaration["parameters"]["pf0_mac"], f"02:00:00:{number:02x}:00:02")
+                self.assertEqual(declaration["parameters"]["system_image_guid"], f"0200:0003:00{number:02x}:0002")
+                self.assertNotIn("oob_mac", declaration["parameters"])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
                 self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
                 network = f'nico-local-dpf-tmfifo-{number}'
@@ -758,7 +796,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             for path in root.rglob('*'):
                 if path.is_file():
                     stream.add(path, arcname=str(path.relative_to(root)))
-        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=gzip.decompress(archive.read_bytes()))
+        gzip_archive = archive.read_bytes()
+        tar_bytes = gzip.decompress(gzip_archive)
+        # Built before subprocess.run is replaced below; None where the host has no zstd program.
+        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=tar_bytes) if shutil.which("zstd") else None
+        real_popen = subprocess.Popen
         metadata = self.runtime/'install-images'
         def append(command, **kwargs):
             layer = Path(command[command.index('--layer-dir')+1])
@@ -771,8 +813,27 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
             self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
             self.assertEqual((metadata/'host/top-hash').read_text().strip(), host_top)
-            archive.write_bytes(zstd_archive)
-            stock.publish(self.runtime, bfb)
+            # A newer vmctl exports the host image as a zstd tar archive.
+            archive.write_bytes(bytes.fromhex('28 b5 2f fd') + b'zstd frame fixture')
+            with mock.patch.object(stock.shutil, 'which', return_value=None), \
+                 self.assertRaisesRegex(ValueError, 'install the zstd package'):
+                stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 1)
+            if zstd_archive is not None:
+                archive.write_bytes(zstd_archive)
+                stock.publish(self.runtime, bfb)
+            else:
+                # Without the zstd program, stand in for its decoder so the
+                # conversion to the publisher's gzip archive is still checked.
+                tar_fixture = self.runtime/'host-image.tar'
+                tar_fixture.write_bytes(tar_bytes)
+                def decoder(command, **kwargs):
+                    self.assertEqual(command, ['zstd', '-dc', '--', str(archive)])
+                    return real_popen(['cat', str(tar_fixture)], **kwargs)
+                with mock.patch.object(stock.shutil, 'which', return_value='/usr/bin/zstd'), \
+                     mock.patch.object(stock.subprocess, 'Popen', side_effect=decoder):
+                    stock.publish(self.runtime, bfb)
+                archive.write_bytes(gzip_archive)
             self.assertEqual(run.call_count, 2)
             bfb.write_bytes(b'tampered BFB')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):

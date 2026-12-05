@@ -52,13 +52,15 @@ arch_matches() {
   esac
 }
 
-ps_output=$("$vm" ps)
 for role in "${roles[@]}"; do
   echo "CHECK: $role"
   for suffix in host host-bmc dpu dpu-bmc; do
     guest="$role-$suffix"
-    awk -v guest="$guest" '$2 == guest && $5 == "Up" { found = 1 } END { exit !found }' \
-      <<<"$ps_output" || { echo "FAIL: $guest is not running" >&2; exit 1; }
+    state=$("$vm" inspect "$guest" | jq -er '.state | strings')
+    if [[ $state != running ]]; then
+      printf 'FAIL: %s state is %s, expected running\n' "$guest" "$state" >&2
+      exit 1
+    fi
   done
 
   host_details=$("$vm" inspect "$role-host")
@@ -119,8 +121,21 @@ for role in "${roles[@]}"; do
   dpu_system=$("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
     /redfish/v1/Systems/Bluefield --silent --show-error --write-out '\n%{http_code}')
   dpu_code=${dpu_system##*$'\n'}
-  if [[ $role != csc && $dpu_code == 403 ]] && [[ $("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
-      /redfish/v1/AccountService/Accounts --silent --output /dev/null --write-out '%{http_code}') == 200 ]]; then
+  if [[ $role != csc && $dpu_code == 403 ]]; then
+    collection=$("$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" \
+      /redfish/v1/AccountService/Accounts --silent --show-error --write-out '\n%{http_code}')
+    if [[ ${collection##*$'\n'} != 200 ]]; then
+      account=/redfish/v1/AccountService/Accounts/root
+      [[ ${collection##*$'\n'} == 403 ]] &&
+        jq -e --arg id "$account" 'any((.error["@Message.ExtendedInfo"] // .["@Message.ExtendedInfo"] // [])[];
+          ((.MessageId // "") | test("^Base\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?\\.PasswordChangeRequired$")) and
+          .MessageArgs == [$id])' <<<"${collection%$'\n'*}" >/dev/null &&
+        "$redfish_curl" "$role-dpu-bmc" "${dpu_bmc_ip[$role]}" "$account" --fail --silent --show-error |
+          jq -e --arg id "$account" '.["@odata.id"] == $id and .PasswordChangeRequired == true' >/dev/null || {
+        echo "FAIL: $role-dpu-bmc factory password state could not be verified" >&2
+        exit 1
+      }
+    fi
     echo "PASS: $role-dpu-bmc is on its factory password (NICo's ingest rotates it)"
   else
     [[ $dpu_code == 200 && $dpu_system == *'"PowerState":"On"'* ]] || {

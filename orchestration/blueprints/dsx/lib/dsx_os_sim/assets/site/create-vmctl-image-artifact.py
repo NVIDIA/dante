@@ -17,6 +17,7 @@ import io
 import json
 from pathlib import Path
 import shlex
+import subprocess
 import tarfile
 
 
@@ -60,6 +61,12 @@ def build_manifest(args: argparse.Namespace) -> dict[str, object]:
         "bootOnceNetwork": args.boot_once_network,
         "sshUser": "vm",
     }
+    if args.board_flash:
+        info = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", disk]))
+        if info["format"] != "qcow2" or info["virtual-size"] != 128 << 20:
+            raise ValueError("BlueField writable flash must be a 128 MiB QCOW2 disk")
+        identity = {"version": 3, "contentDigest": content_digest, "virtualSizeBytes": info["virtual-size"],
+                    **{key: value for key, value in identity.items() if key not in ("version", "contentDigest")}}
     # vmctl omits absent probes from the identity it hashes (omitempty).
     if probes is not None:
         identity["probes"] = probes
@@ -89,6 +96,13 @@ def build_manifest(args: argparse.Namespace) -> dict[str, object]:
     }
     if probes is not None:
         manifest["probes"] = probes
+    if args.board_flash:
+        layer = {key: manifest[key] for key in ("hash", "hardware", "disk", "sshUser")}
+        layer.update(identityVersion=3, virtualSizeBytes=identity["virtualSizeBytes"])
+        if probes is not None:
+            layer["probes"] = probes
+        layer["disk"]["name"] = f"layers/{image_hash.removeprefix('sha256:')}/disk.qcow2"
+        return {"schema": "vm.image/v2", "source": manifest["source"], "topHash": image_hash, "layers": [layer]}
     return manifest
 
 
@@ -137,6 +151,8 @@ def write_artifact(disk: Path, output: Path, manifest: dict[str, object], disk_n
                 manifest_info.mode = 0o600
                 manifest_info.mtime = 0
                 archive.addfile(manifest_info, io.BytesIO(encoded))
+                if "layers" in manifest:
+                    disk_name = manifest["layers"][0]["disk"]["name"]
                 disk_info = archive.gettarinfo(str(disk), arcname=disk_name)
                 disk_info.uid = disk_info.gid = 0
                 disk_info.uname = disk_info.gname = "root"
@@ -148,6 +164,7 @@ def write_artifact(disk: Path, output: Path, manifest: dict[str, object], disk_n
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--board-flash", action="store_true")
     parser.add_argument("--disk", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--name", required=True)

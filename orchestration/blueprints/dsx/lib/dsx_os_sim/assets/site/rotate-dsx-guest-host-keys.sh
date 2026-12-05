@@ -24,6 +24,7 @@ candidates=(
 )
 for guest in "${candidates[@]}"; do
   stock_bmc "$guest" && continue
+  [[ $guest != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] || continue
   image=$("$vm" inspect "$guest" 2>/dev/null |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' 2>/dev/null) || continue
   # Blank hosts (DANTE topology) run no OS until NICo installs one; blank DPF DPUs none until DPF installs the stock
@@ -59,7 +60,7 @@ if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
     selected "$guest" || continue
     "$vm" inspect "$guest" | python3 -c 'import json, sys; print("vm-" + json.load(sys.stdin)["id"] + " ")'
   done >"$pending.ids"
-  grep -v -F -f "$pending.ids" "$known_hosts" | grep -v '^vm-\* ' >"$pending" || true
+  grep -v -F -f "$pending.ids" "$known_hosts" | awk '$1 ~ /^vm-[0-9a-f-]+$/' >"$pending" || true
   rm -f -- "$pending.ids"
 fi
 

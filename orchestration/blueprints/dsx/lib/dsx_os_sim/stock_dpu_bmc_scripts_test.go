@@ -304,7 +304,7 @@ func TestStockDPUBMCRedfishPinsPublicKey(t *testing.T) {
 // A stock DPU BMC on its factory password passes the credential check through its own account resource, over the
 // pinned connection; the simulated host BMC beside it is checked as before.
 func TestStockDPUBMCFactoryCredentialCheck(t *testing.T) {
-	s := newSiteScripts(t, "openssl")
+	s := newSiteScripts(t, "openssl", "jq")
 	stockCertificate, pin := selfSigned(t)
 	hostCertificate, _ := selfSigned(t, "library-bmc")
 	if err := os.MkdirAll(filepath.Join(s.dir, "certificates"), 0o755); err != nil {
@@ -318,12 +318,19 @@ func TestStockDPUBMCFactoryCredentialCheck(t *testing.T) {
 	log := filepath.Join(s.dir, "curl")
 	// Neither BMC has the site credential yet. The stock firmware refuses its factory account everything but that
 	// account's own resource; the simulated BMC serves it the account collection.
+	// The check reads the firmware's own words for that state from the response bodies.
 	s.stub("curl", `#!/bin/bash
 printf '%s\n' "$*" >>`+log+`
+body=/dev/null
+for ((i = 1; i <= $#; i++)); do [[ ${!i} != --output ]] || { j=$((i + 1)); body=${!j}; }; done
+account=/redfish/v1/AccountService/Accounts/root
 case "$*" in
   *redfish.curl*) printf 401 ;;
-  *pinnedpubkey*"--config "*/AccountService/Accounts/root) printf 200 ;;
-  *pinnedpubkey*"--config "*/AccountService/Accounts) printf 403 ;;
+  *pinnedpubkey*"--config "*/AccountService/Accounts/root)
+    printf '{"@odata.id":"%s","PasswordChangeRequired":true}' "$account" >"$body"; printf 200 ;;
+  *pinnedpubkey*"--config "*/AccountService/Accounts)
+    printf '{"error":{"@Message.ExtendedInfo":[{"MessageId":"Base.1.18.1.PasswordChangeRequired","MessageArgs":["%s"]}]}}' \
+      "$account" >"$body"; printf 403 ;;
   *"--config "*/AccountService/Accounts) printf 200 ;;
   *) printf 401 ;;
 esac

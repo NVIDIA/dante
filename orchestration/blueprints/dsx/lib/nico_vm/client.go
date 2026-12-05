@@ -29,6 +29,8 @@ var runtimePackages = []string{
 	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
 	// clang and lld-link build the RShim EFI loader (devices/rshim/bootmedia/loader/build.sh).
 	"clang", "lld",
+	// zstd decompresses the host image export of newer vmctl for the stock BFB publisher (adapter/stock_bfb.py).
+	"zstd",
 }
 
 var retainedRuntimePackages = map[string]struct{}{

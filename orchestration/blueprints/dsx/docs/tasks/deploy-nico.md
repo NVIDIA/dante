@@ -664,7 +664,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `dpf.registry` | string | — | Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result |
 | `dpf.image_tag` | string | — | Published NICo and DPF image tag; defaults to the DPF image build result |
 | `dpf.bridge_policy` | string | `reject` | Use `adopt-empty` only to claim existing unowned lab bridges with MTU 1500, no ports, and no global addresses; active or owned bridges are rejected. |
-| `dpf.dpu_bmc` | mapping | omitted | Selects the [stock BlueField-3 DPU BMC](#stock-bluefield-3-dpu-bmc). Supply matching settings for standalone image builds. |
+| `dpf.dpu_bmc` | mapping | omitted | Selects the [stock BlueField-3 DPU BMC](#stock-bluefield-3-dpu-bmc). `deploy-nico` passes this selection to its `build-nico-vm-images` stage, so set it here, under `prepare-nico-dpf`. It requires `dpf_lifecycle.enabled`. `deploy-nico` rejects a `build-nico-vm-images.dpu_bmc` that differs from it, and a selection made while the DPF stages are off. Supply matching settings for standalone image builds. |
 | `dpf.dpu_memory_mib` | integer | `12288` | Memory per stock-BFB DPU in MiB; must be positive and match `build-nico-vm-images.dpu_memory_mib`. |
 | `dpf.service_image_tag` | string | `dpf.image_tag` | DPF service container tag, independently of the NICo/PXE base image revision; use `v1` for internal services. |
 | `dpf.chart_version` | string | — | Published DPF chart SemVer version; defaults to the DPF image build result. Must equal `build-nico-vm-images.chart_version`, which the VM artifacts record. |
@@ -1094,7 +1094,9 @@ responses. Allocation, instance, and VPC detail reads run when resources exist;
 otherwise they are explicitly recorded as skipped. Validation creates no tenant
 workloads. Empty collection evidence does not certify resource detail coverage.
 
-For DPF labs, the upstream hardware-health probe checks `/livez`. When the lab
+For DPF labs, preparation expects exactly one hardware-health HTTP probe in the
+NICo source's `helm-prereqs/health-check.sh`. A probe of the service root is
+changed to `/livez`; a probe of `/livez` or `/metrics` is left as is. When the lab
 explicitly uses a plaintext RMS URL, the upstream validator calls the read-only
 RMS `GetVersion` RPC from the NICo API pod and requires gRPC status 0. TLS
 deployments retain the RMS certificate check. The RMS database credential
@@ -1263,6 +1265,14 @@ To use the vendor DPU BMC in the DPF VM stack, set the following fields under
 `prepare-nico-dpf.dpf`. A standalone `build-nico-vm-images` accepts the same
 `dpu_bmc` mapping. Omit the mapping to use the existing BMC simulator.
 
+The selection takes effect only in the DPF lifecycle: `deploy-nico` needs
+`dpf_lifecycle.enabled: true`, and `vm_lifecycle: true` to build and start the
+VMs. It stops at configuration time when `dpu_bmc` is set while the DPF stages
+are off, or when `build-nico-vm-images.dpu_bmc` inside `deploy-nico` differs
+from `prepare-nico-dpf.dpf.dpu_bmc`, because either would start the BMC
+simulator instead. A mapping with neither `firmware` nor `rshim_image` selects
+the simulator; setting only `enable_proxy` or `large_writes` is rejected.
+
 ```yaml
 dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
@@ -1289,11 +1299,14 @@ For source builds, install the Go version declared in the selected commit's
 The stock firmware VM omits the simulator's `power_target` link, so a BMC
 power request has no simulator-backed path to switch the paired DPU VM on or off. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
+The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
+a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
+its host.
 Stock firmware starts at its build date and has no clock source of its own in
 the lab. It takes its time from the site's `ntp_servers`, which preparation sets
 to the NICo NTP service addresses; they must be reachable from the OOB network.
 
-With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes.
+With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes. Without the proxy, activation starts no host compatibility service, and `deploy-nico-vms` neither requires nor updates one; it removes the topology setting that an earlier deployment of the same working directory with the proxy left for that service.
 
 The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
 requires squashfs-tools on the build host and a RShim device package supporting

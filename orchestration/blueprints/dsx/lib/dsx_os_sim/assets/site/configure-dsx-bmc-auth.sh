@@ -40,7 +40,8 @@ password=$(<"$redfish_password")
 [[ $password =~ ^[0-9A-Fa-f]{64}$ ]]
 factory_config=$(mktemp)
 payload=$(mktemp)
-trap 'rm -f -- "$factory_config" "$payload"' EXIT
+response=$(mktemp)
+trap 'rm -f -- "$factory_config" "$payload" "$response"' EXIT
 chmod 0600 "$factory_config" "$payload"
 printf '{"Password":"%s"}\n' "$password" >"$payload"
 
@@ -68,12 +69,7 @@ for entry in "${bmcs[@]}"; do
   url="$origin/redfish/v1"
   status() {
     curl "${identity[@]}" \
-      --silent --output /dev/null --write-out '%{http_code}' "$@"
-  }
-  factory_accepted() {
-    [[ $(status --config "$factory_config" "$url/AccountService/Accounts") == 200 ]] && return 0
-    # Stock firmware that still demands a password change serves the factory account only its own resource.
-    stock_bmc "$bmc" && [[ $(status --config "$factory_config" "$url/AccountService/Accounts/root") == 200 ]]
+      --silent --output "$response" --write-out '%{http_code}' "$@"
   }
 
   ready=0
@@ -93,9 +89,22 @@ for entry in "${bmcs[@]}"; do
     echo "PASS $bmc: site credential"
     continue
   fi
-  # Factory credentials are accepted at least by AccountService on every BMC.
-  factory_accepted || {
-    echo "BMC accepts neither the site credential nor its factory credential: $bmc" >&2
+  collection_status=$(status --config "$factory_config" "$url/AccountService/Accounts")
+  if [[ $bmc == *-dpu-bmc && $bmc != csc-* && $collection_status == 403 ]]; then
+    # Stock firmware restricts the collection until NICo rotates the factory password.
+    account=/redfish/v1/AccountService/Accounts/root
+    if jq -e --arg account "$account" '
+      any((.["@Message.ExtendedInfo"] // .error["@Message.ExtendedInfo"] // [])[];
+          ((.MessageId // "") | test("^Base\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?\\.PasswordChangeRequired$")) and
+          (.MessageArgs == [$account]))' "$response" >/dev/null &&
+      [[ $(status --config "$factory_config" "$origin$account") == 200 ]] &&
+      jq -e --arg account "$account" '.["@odata.id"] == $account and .PasswordChangeRequired == true' "$response" >/dev/null; then
+      echo "PASS $bmc: factory credential confirmed, password change required at ingest"
+      continue
+    fi
+  fi
+  [[ $collection_status == 200 ]] || {
+    echo "Factory authentication check failed for $bmc (accounts collection HTTP $collection_status)" >&2
     exit 1
   }
   if [[ $bmc != csc-* ]]; then

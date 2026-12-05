@@ -46,7 +46,7 @@ def boot_environment(mac):
     return struct.pack("<I", zlib.crc32(data)) + data
 
 
-def prepare(directory, firmware, large_writes, mac):
+def prepare(directory, firmware, large_writes, mac, overlay=None):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         tmp = Path(staging)
@@ -62,6 +62,8 @@ def prepare(directory, firmware, large_writes, mac):
                                stdout=out, check=True)
             subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", tmp / "vendor", daemon], check=True)
         # Build-host umask must not restrict guest access to /etc or /usr.
+        if overlay is not None:
+            shutil.copytree(overlay, cow, dirs_exist_ok=True)
         for directory_path, _, _ in os.walk(tmp / "rwfs"):
             Path(directory_path).chmod(0o755)
         subprocess.run(["mkfs.jffs2", "--little-endian", "--faketime", "--squash-uids",
@@ -85,30 +87,40 @@ def prepare(directory, firmware, large_writes, mac):
 
 
 def attach(stack, runtime, config, number, network, versions):
+    attach_unit(stack, runtime, config, f"nico-local-dpf-dpu-bmc-{number}", f"nico-local-dpf-dpu-{number}",
+                f"mlx5nic-{number}", f"rshim-{number}", f"bluefield-fru-{number}", str(number), network, versions)
+
+
+def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network, versions):
     reference = config.get("rshim_image", "")
     if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
         raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
     large = config.get("large_writes", False)
     if type(large) is not bool:
         raise ValueError("dpu_bmc.large_writes must be a boolean")
-    key = f"nico-local-dpf-dpu-bmc-{number}"
     old = stack["vms"][key]
     mac = old["nics"][0]["mac"]
-    directory = runtime / "stock-dpu-bmc" / str(number)
+    directory = runtime / "stock-dpu-bmc" / unit
     if not config.get("firmware"):
         raise ValueError("dpu_bmc.firmware must name the vendor firmware on the build host")
-    name = f"rshim-{number}"
     params = {"usb_only": "true"}
     if large:
         params["usb_boot_fifo_kib"] = "128"
     stack["devices"][name] = {"image": reference, "parameters": params}
-    fru = f"bluefield-fru-{number}"
     fru_source = directory.parent / "bluefield-fru"
     fru_source.mkdir(parents=True, exist_ok=True)
     for filename in ("go.mod", "main.go", "ipmb.go", "main_test.go", "LICENSE"):
         shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
-    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"], "serial_number": stack["vms"][f"nico-local-dpf-dpu-{number}"]["smbios"]["serial"]}}
+    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][nic]["parameters"]["mac"], "serial_number": stack["vms"][dpu]["smbios"]["serial"]}}
     inventory = stack["devices"][fru]["parameters"]
+    # The mlx5 model reserves offsets 255 and 254 for dpu and dpu-b.
+    base = int.from_bytes(bytes.fromhex(inventory["pf0_mac"].replace(":", "")), "big")
+    for port, offset in enumerate((255, 254)):
+        inventory[f"port{port}_mac"] = (base + offset).to_bytes(6, "big").hex(":")
+    # NICo pairs the DPU with its host by the PF0 MAC, which it reads back from this GUID: a BlueField-3 puts 0300
+    # after the first six hexadecimal digits of the MAC.
+    digits = inventory["pf0_mac"].replace(":", "").lower()
+    inventory["system_image_guid"] = f"{digits[:4]}:{digits[4:6]}03:00{digits[6:8]}:{digits[8:]}"
     inventory.update({key + "_version": versions[key] for key in ("uefi", "bsp")})
     for component in ("atf", "os", "ofed", "nic"):
         if component in versions:

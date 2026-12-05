@@ -86,6 +86,26 @@ func (p *inventoryIPMB) addFirmwareInfo(parameter func(string) (string, bool)) e
 	return nil
 }
 
+// BlueField's set_emu_param.sh exports network inventory as a 3200-byte ifconfig/ip-link report.
+func (p *inventoryIPMB) addNetworkInterface(parameter string, id byte, locatorName, interfaceName, address string) error {
+	mac, err := net.ParseMAC(address)
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
+		return fmt.Errorf("invalid %s %q", parameter, address)
+	}
+	record := byte(len(p.locators) + 1)
+	locator := fruLocator(record, id, locatorName)
+	area := make([]byte, 3200)
+	const report = "LAN Interface:\n%[2]s: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500\n        ether %[1]s  txqueuelen 1000  (Ethernet)\n%[2]s: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP\n    link/ether %[1]s brd ff:ff:ff:ff:ff:ff\n"
+	rendered := fmt.Sprintf(report, mac.String(), interfaceName)
+	if id == 13 || id == 14 {
+		rendered += "\tSpeed: 1000Mb/s\n"
+	}
+	copy(area, rendered)
+	p.areas[id] = area
+	p.locators = append(p.locators, locator)
+	return nil
+}
+
 func fruLocator(record, id byte, name string) []byte {
 	locator := []byte{record, 0, 0x51, 0x11, byte(11 + len(name)), ipmbAddress << 1, id, 0x80, 0, 0, 0x10, 0, 1, 3, 0, 0xc0 | byte(len(name))}
 	return append(locator, name...)
