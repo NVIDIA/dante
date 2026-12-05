@@ -1085,6 +1085,9 @@ stage_topology() {
   # shellcheck disable=SC2086 # the unit names are separate arguments
   [[ -z $STOCK_DPU_BMC_UNITS ]] ||
     as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
+  # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
+  # has not executed. Installs nothing with a vmctl that does so itself.
+  as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
   as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
