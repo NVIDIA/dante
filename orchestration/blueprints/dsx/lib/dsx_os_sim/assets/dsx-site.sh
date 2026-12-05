@@ -37,7 +37,12 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
+# The firmware board and FRU require the I2C device SDK.
+default_vmctl_revision=$VMCTL_PIN
+if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
+  default_vmctl_revision=aa17965e287c62dd830d7acba62c423b5ce93118
+fi
+readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$default_vmctl_revision}
 readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
 # Catalog tags name a pin by its first 12 characters, and another commit in full.
 VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
@@ -99,6 +104,7 @@ as_operator() {
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$OPERATOR_UID/bus" \
     DSX_SITE_WORK_DIR="$WORK_DIR" \
     DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" \
+    DSX_SITE_DH_BMC_FIRMWARE="${DSX_SITE_DH_BMC_FIRMWARE:-}" \
     DSX_SITE_ROOT="$ROOT" \
     GOPROXY="$GOPROXY_URL" \
     DSX_SITE_GOPROXY="$GOPROXY_URL" \
@@ -882,7 +888,9 @@ stage_tpm_ca() {
 }
 
 stage_topology() {
-  local image_lock stack node_image role_dir role_manifests
+  local image_lock stack node_image role_dir role_manifests bmc_image
+  local uefi_version=${DSX_SITE_DH_BMC_UEFI_VERSION:-4.15.0-19-g37c6f5adb2}
+  local bsp_version=${DSX_SITE_DH_BMC_BSP_VERSION:-4.15.0.13977}
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
@@ -891,12 +899,22 @@ stage_topology() {
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
-  if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
+  local topology_marker="$MARKERS/topology-$PAYLOAD_SHA256"
+  if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
+    test -r "$DSX_SITE_DH_BMC_FIRMWARE" || fail "cannot read dh_bmc_firmware on the site host"
+    command -v mkfs.jffs2 >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mtd-utils
+    topology_marker+=".firmware"
+  fi
+  role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
+  if [[ ! -f "$topology_marker" ]]; then
     install -m 0644 -o "$OPERATOR" -g "$OPERATOR" \
       "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
-    role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
+    if [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
+      as_operator python3 "$ASSETS/prepare-dh-firmware.py" "$DANTE_ASSETS/firmware" "$role_dir/stack-dh.yaml" "$STATE" "$DSX_SITE_DH_BMC_FIRMWARE" "${DSX_SITE_DH_BMC_RSHIM:?dh_bmc_rshim_image is required}" \
+        "$uefi_version" "$bsp_version"
+    fi
     role_manifests="$role_dir/stack-csc.yaml:$role_dir/stack-dhs.yaml:$role_dir/stack-dh.yaml"
     if [[ -f "$role_dir/stack-dh2.yaml" ]]; then
       role_manifests+=":$role_dir/stack-dh2.yaml"
@@ -907,7 +925,6 @@ stage_topology() {
     if [[ -f "$role_dir/stack-fabric.yaml" ]]; then
       role_manifests+=":$role_dir/stack-fabric.yaml"
     fi
-    local bmc_image
     bmc_image=$(<"$STATE/bmc-image-reference")
     as_operator env \
       VM_BIN="$ROOT/bin/vm" \
@@ -927,7 +944,19 @@ stage_topology() {
     as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
     as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"
-    touch "$MARKERS/topology-$PAYLOAD_SHA256"
+    rm -f "$MARKERS/topology-$PAYLOAD_SHA256" "$MARKERS/topology-$PAYLOAD_SHA256.firmware"
+    touch "$topology_marker"
+  elif [[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]]; then
+    local inventory
+    inventory=$(as_operator "$ROOT/bin/vm" --state-dir "$STATE" device inspect dsx-site-dh/dh-bluefield-fru)
+    if ! jq -e --arg uefi "$uefi_version" --arg bsp "$bsp_version" \
+      '.parameters.uefi_version == $uefi and .parameters.bsp_version == $bsp' <<<"$inventory" >/dev/null; then
+      as_operator python3 "$ASSETS/prepare-dh-firmware.py" --update-inventory "$role_dir/stack-dh.yaml" \
+        "$uefi_version" "$bsp_version"
+      bmc_image=$(<"$STATE/bmc-image-reference")
+      as_operator env NICO_LOCAL_BMC_IMAGE="$bmc_image" "$ROOT/bin/vm" --state-dir "$STATE" \
+        stack up --force -f "$role_dir/stack-dh.yaml"
+    fi
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
