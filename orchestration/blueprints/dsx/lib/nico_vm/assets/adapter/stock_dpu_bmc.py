@@ -1,0 +1,157 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Build a BF-26.04-8 flash pair for the vmctl BlueField-3 board."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
+PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
+MIB = 1024 * 1024
+ROOTFS = 10 * MIB
+
+
+def payload(path):
+    data = Path(path).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest == FLASH_SHA:
+        return data
+    if digest == PACKAGE_SHA:
+        # The signed release has a 1,209-byte prefix and omits the last
+        # erased 4 KiB of the emulated 64 MiB boot flash.
+        flash = data[1209:].ljust(64 * MIB, b"\xff")
+        if hashlib.sha256(flash).hexdigest() == FLASH_SHA:
+            return flash
+    raise ValueError("expected the BF-26.04-8 .fwpkg or its verified 64 MiB flash image")
+
+
+def boot_environment(mac):
+    # BF-26.04-8 compiled-in defaults plus the modeled management MAC.
+    variables = ["baudrate=115200", "bootargs=console=ttyS4,115200n8 mem.devmem=y root=/dev/ram rw loglevel=4",
+                 "bootcmd=bootm 20100000#conf-aspeed-bmc-nvidia-moonraker.dtb", "bootdelay=2",
+                 "stderr=serial@1e784000", "stdin=serial@1e784000", "stdout=serial@1e784000",
+                 "verify=yes", "eth2addr=" + mac]
+    data = ("\0".join(variables) + "\0\0").encode("ascii").ljust(0x40000 - 4, b"\0")
+    return struct.pack("<I", zlib.crc32(data)) + data
+
+
+def prepare(directory, firmware, large_writes, mac):
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        tmp = Path(staging)
+        cow = tmp / "rwfs/cow"
+        wants = cow / "etc/systemd/system/multi-user.target.wants"
+        wants.mkdir(parents=True)
+        (wants / "rshim.service").symlink_to("/usr/lib/systemd/system/rshim.service")
+        if large_writes:
+            daemon = cow / "usr/sbin/rshim"
+            daemon.parent.mkdir(parents=True)
+            with (tmp / "vendor").open("wb") as out:
+                subprocess.run(["unsquashfs", "-o", str(ROOTFS), "-cat", firmware, "usr/sbin/rshim"],
+                               stdout=out, check=True)
+            subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", tmp / "vendor", daemon], check=True)
+        # Build-host umask must not restrict guest access to /etc or /usr.
+        for directory_path, _, _ in os.walk(tmp / "rwfs"):
+            Path(directory_path).chmod(0o755)
+        subprocess.run(["mkfs.jffs2", "--little-endian", "--faketime", "--squash-uids",
+                        "--eraseblock=65536", "--root", tmp / "rwfs", "--output", tmp / "rw.jffs2"], check=True)
+        rwfs = (tmp / "rw.jffs2").read_bytes()
+        if len(rwfs) > 16 * MIB:
+            raise ValueError("writable overlay exceeds the BF3 rwfs partition")
+        raw = tmp / "rw.raw"
+        with raw.open("wb") as out:
+            for _ in range(128):
+                out.write(b"\xff" * MIB)
+            out.seek(0)
+            out.write(boot_environment(mac))
+            out.write(rwfs)
+        subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", "-c",
+                        raw, tmp / "flash.qcow2"], check=True)
+        (directory / "inputs").mkdir(exist_ok=True)
+        (tmp / "flash.qcow2").replace(directory / "inputs/flash.qcow2")
+        shutil.copyfile(HERE / "stock-dpu-bmc.pkr.hcl", directory / "Image.pkr.hcl")
+
+
+
+def attach(stack, runtime, config, number, network, versions):
+    reference = config.get("rshim_image", "")
+    if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
+        raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
+    large = config.get("large_writes", False)
+    if type(large) is not bool:
+        raise ValueError("dpu_bmc.large_writes must be a boolean")
+    key = f"nico-local-dpf-dpu-bmc-{number}"
+    old = stack["vms"][key]
+    mac = old["nics"][0]["mac"]
+    directory = runtime / "stock-dpu-bmc" / str(number)
+    if not config.get("firmware"):
+        raise ValueError("dpu_bmc.firmware must name the vendor firmware on the build host")
+    name = f"rshim-{number}"
+    params = {"usb_only": "true"}
+    if large:
+        params["usb_boot_fifo_kib"] = "128"
+    stack["devices"][name] = {"image": reference, "parameters": params}
+    fru = f"bluefield-fru-{number}"
+    fru_source = directory.parent / "bluefield-fru"
+    fru_source.mkdir(parents=True, exist_ok=True)
+    for filename in ("go.mod", "main.go", "ipmb.go", "main_test.go", "LICENSE"):
+        shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
+    stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"], "serial_number": stack["vms"][f"nico-local-dpf-dpu-{number}"]["smbios"]["serial"]}}
+    inventory = stack["devices"][fru]["parameters"]
+    # The mlx5 model reserves offsets 255 and 254 for dpu and dpu-b.
+    base = int.from_bytes(bytes.fromhex(inventory["pf0_mac"].replace(":", "")), "big")
+    for port, offset in enumerate((255, 254)):
+        inventory[f"port{port}_mac"] = (base + offset).to_bytes(6, "big").hex(":")
+    # NICo pairs the DPU with its host by the PF0 MAC, which it reads back from this GUID: a BlueField-3 puts 0300
+    # after the first six hexadecimal digits of the MAC.
+    digits = inventory["pf0_mac"].replace(":", "").lower()
+    inventory["system_image_guid"] = f"{digits[:4]}:{digits[4:6]}03:00{digits[6:8]}:{digits[8:]}"
+    inventory.update({key + "_version": versions[key] for key in ("uefi", "bsp")})
+    for component in ("atf", "os", "ofed", "nic"):
+        if component in versions:
+            inventory[component + "_version"] = versions[component]
+    mac_tag = mac.replace(":", "-")
+    tag = f"nico-local/bf3-rw-flash:{mac_tag}-{128 if large else 8}"
+    stack["vms"][key] = {
+        "board": {"type": "bluefield3-bmc", "options": {"fmc-model": "mx66u51235f"}},
+        "firmware": str(directory.parent / "firmware.mtd"),
+        "image": {"tag": tag, "build": {"path": str(directory)}},
+        "devices": {"rshim": {"source": name, "port": "host", "network": network},
+                    "fru": {"source": fru, "port": "fru"},
+                    "ipmb": {"source": fru, "port": "ipmb"}},
+        "nics": old["nics"], "allow_egress": False,
+    }
+
+
+def build(runtime):
+    config = json.loads((runtime / "config.json").read_text()).get("dpu_bmc")
+    if config is None:
+        return
+    stack = yaml.safe_load((runtime / "source/examples/nico-local-dpf/vm.yaml").read_text())
+    directory = runtime / "stock-dpu-bmc"
+    directory.mkdir(exist_ok=True)
+    firmware = directory / "firmware.mtd"
+    flash = payload(config["firmware"])
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        staged = Path(staging) / firmware.name
+        staged.write_bytes(flash)
+        staged.replace(firmware)
+    for vm in stack["vms"].values():
+        if vm.get("board", {}).get("type") == "bluefield3-bmc":
+            prepare(Path(vm["image"]["build"]["path"]), firmware,
+                    config.get("large_writes", False), vm["nics"][0]["mac"])
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]))

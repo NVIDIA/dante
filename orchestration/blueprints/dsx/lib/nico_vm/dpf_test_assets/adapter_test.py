@@ -625,6 +625,108 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     self.assertNotIn(' neighbor dpu16', config.read_text())
 
 
+    def test_registry_only_activation_reuses_its_certificate(self):
+        # With dpu_bmc.enable_proxy false, every activation runs the
+        # compatibility script with --registry-only. DPF controllers trust the
+        # registry certificate, so a valid one must survive a second activation.
+        if not shutil.which("openssl"):
+            self.skipTest("openssl is required for registry certificate tests")
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        script = self.runtime / "source/library/nico/lab/enable-dpf-compatibility.sh"
+        tools = self.runtime / "fixture-tools"
+        tools.mkdir()
+        (tools / "ip").write_text("#!/bin/sh\nexit 0\n")
+        (tools / "ip").chmod(0o755)
+        (tools / "iptables").write_text("#!/bin/sh\necho 'registry-only must not change iptables' >&2\nexit 1\n")
+        (tools / "iptables").chmod(0o755)
+        env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+        state = self.runtime / "dpf-compatibility"
+
+        def activate():
+            result = subprocess.run(["sh", str(script), "--registry-only"], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return (state / "registry.crt").read_bytes(), (state / "registry.key").read_bytes()
+
+        first = activate()
+        self.assertIn(b"BEGIN CERTIFICATE", first[0])
+        self.assertEqual(activate(), first)
+        self.assertFalse((state / "redfish.crt").exists())
+        # A certificate that is missing its key is issued again.
+        (state / "registry.key").write_bytes(b"")
+        replaced = activate()
+        self.assertNotEqual(replaced, first)
+        self.assertEqual(activate(), replaced)
+
+    def test_vendor_bmc_stack_variants(self):
+        ref = 'registry.example/rshim@sha256:' + 'a' * 64
+        for large, proxy in ((False, None), (False, False), (True, True)):
+            runtime = self.runtime.parent / f'stock-{proxy}'
+            runtime.mkdir()
+            config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
+                                               'rshim_image': ref, 'large_writes': large})
+            if proxy is not None:
+                config['dpu_bmc']['enable_proxy'] = proxy
+            with mock.patch("platform.machine", return_value="aarch64"):
+                module("configure").prepare(runtime, SNAPSHOT, config)
+            expected = "true" if proxy else "false"
+            self.assertIn(f"export DANTE_DPF_ENABLE_PROXY={expected}\n", (runtime / "environment").read_text())
+            stack = yaml.safe_load((runtime / 'source/examples/nico-local-dpf/vm.yaml').read_text())
+            self.assertNotIn('max_nic_slots', stack['vms']['nico-local-dpf-tor'])
+            for number in range(1, 4):
+                name = f'rshim-{number}'
+                bmc = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
+                host = stack['vms'][f'nico-local-dpf-host-bmc-{number}']
+                dpu = stack['vms'][f'nico-local-dpf-dpu-{number}']
+                self.assertEqual(bmc['board']['type'], 'bluefield3-bmc')
+                self.assertNotIn('env', bmc)
+                self.assertNotIn('board', host)
+                self.assertEqual(bmc['firmware'], str(runtime / 'stock-dpu-bmc/firmware.mtd'))
+                self.assertEqual(bmc['image']['build']['path'], str(runtime / 'stock-dpu-bmc' / str(number)))
+                fru = f"bluefield-fru-{number}"
+                self.assertEqual(bmc["devices"]["fru"], {"source": fru, "port": "fru"})
+                self.assertEqual(bmc["devices"]["ipmb"], {"source": fru, "port": "ipmb"})
+                declaration = stack["devices"][fru]
+                self.assertEqual(declaration["parameters"]["pf0_mac"], stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"])
+                versions = json.loads((runtime / "source" / "stock/examples/rshim/stock-bfb.json").read_text())["versions"]
+                for field in ("uefi", "bsp", "atf", "os", "ofed"):
+                    self.assertEqual(declaration["parameters"][field + "_version"], versions[field])
+                self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
+                self.assertEqual(declaration["parameters"]["port0_mac"], f"02:00:00:{number:02x}:01:01")
+                self.assertEqual(declaration["parameters"]["port1_mac"], f"02:00:00:{number:02x}:01:00")
+                self.assertEqual(declaration["parameters"]["pf0_mac"], f"02:00:00:{number:02x}:00:02")
+                self.assertEqual(declaration["parameters"]["system_image_guid"], f"0200:0003:00{number:02x}:0002")
+                self.assertNotIn("oob_mac", declaration["parameters"])
+                self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
+                self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
+                network = f'nico-local-dpf-tmfifo-{number}'
+                self.assertEqual(bmc['devices']['rshim'],
+                                 {'source': name, 'port': 'host', 'network': network})
+                self.assertEqual(dpu['devices']['rshim'], {'source': name, 'port': 'chip'})
+                params = {'usb_only': 'true'}
+                if large:
+                    params['usb_boot_fifo_kib'] = '128'
+                self.assertEqual(stack['devices'][name], {'image': ref, 'parameters': params})
+
+            restored = module('restore-vm-images').prepared_stack(stack)
+            self.assertEqual(restored['vms']['nico-local-dpf-dpu-bmc-1']['image'],
+                             stack['vms']['nico-local-dpf-dpu-bmc-1']['image'])
+
+    def test_vendor_firmware_package_padding(self):
+        helper = module('stock_dpu_bmc')
+        payload = b'firmware'
+        package = bytes(1209) + payload
+        padded = payload.ljust(4096, b'\xff')
+        firmware = self.runtime / 'firmware'
+        with mock.patch.multiple(helper, MIB=64, PACKAGE_SHA=hashlib.sha256(package).hexdigest(),
+                                 FLASH_SHA=hashlib.sha256(padded).hexdigest()):
+            for data in (package, padded):
+                firmware.write_bytes(data)
+                self.assertEqual(helper.payload(firmware), padded)
+            firmware.write_bytes(package[:-1])
+            with self.assertRaisesRegex(ValueError, 'BF-26.04-8'):
+                helper.payload(firmware)
+
     def test_stock_bfb_uses_paired_guest_rshim_and_vendor_inventory(self):
         self.config['dpu_boot_diagnostics'] = True
         with mock.patch("platform.machine", return_value="aarch64"):
@@ -694,6 +796,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             for path in root.rglob('*'):
                 if path.is_file():
                     stream.add(path, arcname=str(path.relative_to(root)))
+        gzip_archive = archive.read_bytes()
+        tar_bytes = gzip.decompress(gzip_archive)
+        # Built before subprocess.run is replaced below; None where the host has no zstd program.
+        zstd_archive = subprocess.check_output(["zstd", "-q", "-c"], input=tar_bytes) if shutil.which("zstd") else None
+        real_popen = subprocess.Popen
         metadata = self.runtime/'install-images'
         def append(command, **kwargs):
             layer = Path(command[command.index('--layer-dir')+1])
@@ -706,10 +813,51 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(run.call_count, 1)
             self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
             self.assertEqual((metadata/'host/top-hash').read_text().strip(), host_top)
+            # A newer vmctl exports the host image as a zstd tar archive.
+            archive.write_bytes(bytes.fromhex('28 b5 2f fd') + b'zstd frame fixture')
+            with mock.patch.object(stock.shutil, 'which', return_value=None), \
+                 self.assertRaisesRegex(ValueError, 'install the zstd package'):
+                stock.publish(self.runtime, bfb)
+            self.assertEqual(run.call_count, 1)
+            if zstd_archive is not None:
+                archive.write_bytes(zstd_archive)
+                stock.publish(self.runtime, bfb)
+            else:
+                # Without the zstd program, stand in for its decoder so the
+                # conversion to the publisher's gzip archive is still checked.
+                tar_fixture = self.runtime/'host-image.tar'
+                tar_fixture.write_bytes(tar_bytes)
+                def decoder(command, **kwargs):
+                    self.assertEqual(command, ['zstd', '-dc', '--', str(archive)])
+                    return real_popen(['cat', str(tar_fixture)], **kwargs)
+                with mock.patch.object(stock.shutil, 'which', return_value='/usr/bin/zstd'), \
+                     mock.patch.object(stock.subprocess, 'Popen', side_effect=decoder):
+                    stock.publish(self.runtime, bfb)
+                archive.write_bytes(gzip_archive)
+            self.assertEqual(run.call_count, 2)
             bfb.write_bytes(b'tampered BFB')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 stock.publish(self.runtime, bfb)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
+
+    def test_stock_bfb_uses_registered_stack_public_key(self):
+        with mock.patch("platform.machine", return_value="aarch64"):
+            module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        state = self.runtime / "state"
+        (state / "ssh").mkdir(parents=True)
+        (state / "ssh/identity.pub").write_text("wrong workspace identity")
+        vm = self.runtime / "vm"
+        registration = {"registration": {"name": "nico-local-dpf", "source": str(self.runtime / "launch-vm.yaml")}}
+        stock = module("stock_bfb")
+        with mock.patch.object(subprocess, "check_output", side_effect=[
+                "   identity   print a stack key", json.dumps([registration]), "stack public key"]) as call:
+            self.assertEqual(stock.installed_dpu_public_key(self.runtime, state, vm), "stack public key")
+            self.assertEqual(call.call_args.args[0][-4:], ["stack", "identity", "--public", "nico-local-dpf"])
+        registration["registration"]["source"] = "/another/workspace/launch-vm.yaml"
+        with mock.patch.object(subprocess, "check_output", side_effect=[
+                "   identity   print a stack key", json.dumps([registration])]):
+            with self.assertRaisesRegex(ValueError, "unrelated stack"):
+                stock.installed_dpu_public_key(self.runtime, state, vm)
 
     def test_stock_bfb_installed_os_access_requires_only_managed_public_key(self):
         self.config['dpu_boot_diagnostics'] = True
@@ -718,6 +866,10 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         stock = module('stock_bfb')
         spec = self.runtime/'native-doca-spec.json'
         original = spec.read_bytes()
+        vm = Path(self.config['working_directory'])/'bin/vm'
+        vm.parent.mkdir(parents=True, exist_ok=True)
+        vm.write_text('#!/bin/sh\necho "stack commands: build up"\n')
+        vm.chmod(0o755)
         with self.assertRaisesRegex(ValueError, 'managed image'):
             stock.authorize(self.runtime)
         self.assertEqual(spec.read_bytes(), original)
@@ -2150,6 +2302,16 @@ preserved = "yes"
         self.assertNotIn("docker_image_pull_secret",result["dpf"])
         self.assertFalse(result["allow_insecure_discovery"])
         self.assertEqual(rendered,core.modeled_site(rendered,self.config,"a"*64))
+        self.assertNotIn("ntp_servers", result)
+        timed = core.modeled_site(self.site(), self.config, "a"*64, ["192.0.2.123", "192.0.2.124"])
+        self.assertEqual(tomllib.loads(timed)["ntp_servers"], ["192.0.2.123", "192.0.2.124"])
+        self.assertEqual(timed, core.modeled_site(timed, self.config, "a"*64, ["192.0.2.123", "192.0.2.124"]))
+        self.assertEqual(core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":{"ntpServer":"192.0.2.123, 192.0.2.124"}}}}}), ["192.0.2.123", "192.0.2.124"])
+        for value in [{}, {"ntpServer": ""}]:
+            with self.assertRaisesRegex(ValueError, "ntpServer"):
+                core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":value}}}})
+        with self.assertRaises(ValueError):
+            core.site_ntp_servers({"nico-dhcp":{"config":{"kea":{"hookParameters":{"ntpServer":"nico-ntp.forge"}}}}})
         selected = dict(self.config, service_chart_versions={"nico-fmds": "0.1.0-bundle-2.0.0-source.1234"})
         selected_site = tomllib.loads(core.modeled_site(self.site(), selected, "a"*64))
         self.assertEqual(selected_site["dpf"]["services"]["fmds"]["helm_version"], "0.1.0-bundle-2.0.0-source.1234")
@@ -2175,6 +2337,7 @@ preserved = "yes"
         self.assertEqual(actual["unrelated"],"keep")
         self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["nameservers"],"192.168.50.206")
         self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["ntpServer"],"192.0.2.123")
+        self.assertEqual(tomllib.loads(actual["nico-api"]["nicoApiSiteConfig"])["ntp_servers"],["192.0.2.123"])
         self.assertEqual((self.runtime/"backups/nico-core-values.yaml").read_text(),original)
 
     def test_kubernetes_restoration_preserves_other_edits(self):
