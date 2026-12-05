@@ -14,7 +14,10 @@
 set -Eeuo pipefail
 
 readonly action=${1:-install}
-readonly etc=${DSX_SITE_NTP_ETC:-/etc/dsx-site/ntp}
+# Ubuntu confines chronyd with AppArmor (/etc/apparmor.d/usr.sbin.chronyd): it may read /etc/chrony/** and write
+# /run/chrony/*, and nothing of the site's own. The configuration and the PID files therefore live there.
+readonly etc=${DSX_SITE_NTP_ETC:-/etc/chrony/dsx-site}
+readonly run=${DSX_SITE_NTP_RUN:-/run/chrony}
 readonly units=${DSX_SITE_NTP_UNIT_DIR:-/etc/systemd/system}
 readonly chronyd=${DSX_SITE_NTP_CHRONYD:-/usr/sbin/chronyd}
 readonly template=dsx-site-ntp@.service
@@ -52,7 +55,8 @@ install_server() {
   as_root systemctl disable --now chrony.service chronyd.service >/dev/null 2>&1 || true
   as_root install -d -m 0755 "$etc"
   for address in "${gateways[@]}"; do
-    # Clients that are not allowed get no answer. cmdport 0: no control socket on the network.
+    # Clients that are not allowed get no answer. cmdport 0 and bindcmdaddress /: no control socket, on the network
+    # or as a Unix socket (the four servers would share its default path).
     as_root install -m 0644 /dev/stdin "$etc/$address.conf" <<CONF
 # The DSX site's NTP server on $address: the simulator host's clock for the site's own networks.
 local stratum 10
@@ -60,7 +64,8 @@ bindaddress $address
 allow 10.44.0.0/15
 allow 10.46.0.0/16
 cmdport 0
-pidfile /run/dsx-site-ntp-$address.pid
+bindcmdaddress /
+pidfile $run/dsx-site-ntp-$address.pid
 CONF
   done
   as_root install -m 0644 /dev/stdin "$units/$template" <<UNIT
@@ -69,6 +74,9 @@ Description=DSX site NTP server on %i (the simulator host's clock)
 After=network-online.target
 
 [Service]
+# The servers share the directory, so one that stops must not remove it.
+RuntimeDirectory=$(basename "$run")
+RuntimeDirectoryPreserve=yes
 ExecStart=$chronyd -d -x -f $etc/%i.conf
 Restart=always
 RestartSec=5
