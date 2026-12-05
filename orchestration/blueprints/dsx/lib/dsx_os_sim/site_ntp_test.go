@@ -103,7 +103,7 @@ func TestSiteNTPServesTheHostClockOnTheSiteGatewaysOnly(t *testing.T) {
 	for _, address := range siteNTPGateways {
 		conf := n.read(filepath.Join(n.etc, address+".conf"))
 		for _, want := range []string{"bindaddress " + address + "\n", "local stratum 10\n", "allow 10.44.0.0/15\n", "cmdport 0\n",
-			"pidfile /run/dsx-site-ntp-" + address + ".pid\n"} {
+			"bindcmdaddress /\n", "pidfile /run/chrony/dsx-site-ntp-" + address + ".pid\n"} {
 			if !strings.Contains(conf, want) {
 				t.Errorf("%s.conf lacks %q:\n%s", address, want, conf)
 			}
