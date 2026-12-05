@@ -104,6 +104,10 @@ func (s *siteScripts) address(answer string) {
 
 func (s *siteScripts) run(env []string, name string, args ...string) (string, error) {
 	s.t.Helper()
+	// The scripts source this helper from their own directory.
+	if name != "stock-dpu-bmc-units.sh" {
+		s.script("stock-dpu-bmc-units.sh")
+	}
 	command := exec.Command("bash", append([]string{s.script(name)}, args...)...)
 	command.Env = []string{
 		"PATH=" + s.bin + ":" + os.Getenv("PATH"), "HOME=" + s.home, "DSX_SITE_OPERATOR_HOME=" + s.home,
@@ -603,5 +607,50 @@ func TestPendingBootReplayOnlyForAVmctlThatNeedsIt(t *testing.T) {
 	}
 	if out, err := s.run(nil, "configure-dsx-pending-boot-replay.sh", "sometimes"); err == nil {
 		t.Fatalf("an unknown action was accepted:\n%s", out)
+	}
+}
+
+// A bring-up hook runs site scripts by themselves, without the deploy's settings: the stock units then come from
+// what the deploy recorded beside the VM state, found through the operator's vm link. A setting that is passed,
+// even an empty one, wins.
+func TestStockUnitsComeFromTheDeployRecordWhenNoSettingIsPassed(t *testing.T) {
+	s := newSiteScripts(t)
+	root := filepath.Join(s.dir, "root")
+	for _, d := range []string{filepath.Join(root, "bin"), filepath.Join(root, "state/stock-dpu-bmc")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.write(filepath.Join(root, "bin/vm"), "#!/bin/sh\n", 0o755)
+	s.write(filepath.Join(root, "state/stock-dpu-bmc/units"), "dh3 dh\n", 0o644)
+	link := filepath.Join(s.home, "vm")
+	if err := os.Symlink(filepath.Join(root, "bin/vm"), link); err != nil {
+		t.Fatal(err)
+	}
+	helper := s.script("stock-dpu-bmc-units.sh")
+	read := func(env ...string) string {
+		command := exec.Command("bash", "-c", `. "$1"; printf '[%s]' "$DSX_SITE_STOCK_DPU_BMC_UNITS"; `+
+			`if stock_dpu_bmc_unit dh3; then printf ' dh3 is stock'; fi`, "test", helper)
+		command.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + s.home}, env...)
+		out, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return string(out)
+	}
+	if got := read(); got != "[dh3 dh] dh3 is stock" {
+		t.Errorf("without a setting: %q", got)
+	}
+	if got := read("DSX_SITE_STOCK_DPU_BMC_UNITS="); got != "[]" {
+		t.Errorf("with an empty setting: %q", got)
+	}
+	if got := read("DSX_SITE_STOCK_DPU_BMC_UNITS=dhs"); got != "[dhs]" {
+		t.Errorf("with a setting: %q", got)
+	}
+	if err := os.Remove(filepath.Join(root, "state/stock-dpu-bmc/units")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "[]" {
+		t.Errorf("without a record: %q", got)
 	}
 }

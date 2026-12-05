@@ -269,6 +269,7 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
+		"units":        "dh3 dhs\n",
 		"firmware.mtd": "boot flash",
 		"dh3/built":    "boot flash True 02:00:00:05:00:01\n",
 		"dhs/built":    "boot flash True 02:00:00:02:00:01\n",
