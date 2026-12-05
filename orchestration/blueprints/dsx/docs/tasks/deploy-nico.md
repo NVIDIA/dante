@@ -1299,6 +1299,9 @@ For source builds, install the Go version declared in the selected commit's
 The stock firmware VM omits the simulator's `power_target` link, so a BMC
 power request has no simulator-backed path to switch the paired DPU VM on or off. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
+The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
+a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
+its host.
 Stock firmware starts at its build date and has no clock source of its own in
 the lab. It takes its time from the site's `ntp_servers`, which preparation sets
 to the NICo NTP service addresses; they must be reachable from the OOB network.
