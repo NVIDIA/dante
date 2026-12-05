@@ -17,8 +17,8 @@ DIRECTORY = "/var/lib/site/stock-dpu-bmc"
 FRU = "../../../dante-vm/devices/bluefield-fru"
 
 
-def convert(units, large=False, source=STACK, versions=None):
-    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions)
+def convert(units, large=False, source=STACK, versions=None, uplinks=False):
+    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions, uplinks)
 
 
 def block(text, section, name):
@@ -46,6 +46,14 @@ class StockDpuBmcStack(unittest.TestCase):
         self.assertIn("networks:\n", text)
         self.assertEqual(text.split("networks:\n", 1)[1].split("vms:\n", 1)[0],
                          STACK.split("networks:\n", 1)[1].split("vms:\n", 1)[0])
+
+    def test_uplink_macs_are_offsets_of_pf0_and_only_on_request(self):
+        fru = block(convert(["dh3"], uplinks=True), "devices", "dh3-bluefield-fru")
+        self.assertIn('pf0_mac: "02:00:00:05:00:02"', fru)
+        self.assertIn('port0_mac: "02:00:00:05:01:01"', fru)
+        self.assertIn('port1_mac: "02:00:00:05:01:00"', fru)
+        self.assertNotIn("oob_mac", fru)
+        self.assertNotIn("port0_mac", convert(["dh3"]))
 
     def test_bmc_is_the_vendor_board_with_the_same_nic(self):
         bmc = block(convert(["dh"]), "vms", "dh-dpu-bmc")
