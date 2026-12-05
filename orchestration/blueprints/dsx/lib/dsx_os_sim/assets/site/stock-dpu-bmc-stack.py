@@ -109,8 +109,16 @@ def version_parameters(versions: dict[str, str]) -> list[str]:
     return [f'      {name}_version: "{versions[name]}"\n' for name in VERSIONS if name in versions]
 
 
+def port_macs(pf0: str) -> list[str]:
+    """The FRU device's port0_mac and port1_mac: the DPU's two physical uplinks, which the BMC reports as its eth0 and
+    eth1 FRUs. The mlx5 model reserves offsets 255 and 254 from the PF0 MAC for them."""
+    base = int.from_bytes(bytes.fromhex(pf0.replace(":", "")), "big")
+    return [f'      port{port}_mac: "{(base + offset).to_bytes(6, "big").hex(":")}"\n'
+            for port, offset in enumerate((255, 254))]
+
+
 def convert(source: str, units: list[str], directory: str, fru_build: str, large_writes: bool,
-            versions: dict[str, str] | None = None) -> str:
+            versions: dict[str, str] | None = None, uplinks: bool = False) -> str:
     if not units:
         return source
     inventory = version_parameters(versions or {})
@@ -156,6 +164,7 @@ def convert(source: str, units: list[str], directory: str, fru_build: str, large
             f'      management_mac: "{mac}"\n',
             f'      pf0_mac: "{pf0}"\n',
             f'      serial_number: "{serial}"\n',
+            *(port_macs(pf0) if uplinks else []),
             *inventory,
             f"    build: {fru_build}\n",
         ]
@@ -183,6 +192,8 @@ def main() -> None:
     parser.add_argument("--fru-build", required=True, help="source directory of the BlueField FRU device")
     parser.add_argument("--large-writes", action="store_true",
                         help=f"use the {LARGE_FIFO_KIB} KiB USB boot FIFO (needs the patched vendor RShim daemon)")
+    parser.add_argument("--port-macs", action="store_true",
+                        help="give the FRU device the DPU's uplink MACs (a vmctl-library whose device takes port0_mac)")
     parser.add_argument("--version", action="append", default=[], metavar="COMPONENT=VALUE",
                         help=f"a firmware version of the stock BFB for the BMC's inventory ({', '.join(VERSIONS)}); "
                              "repeat for more")
@@ -197,7 +208,7 @@ def main() -> None:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", value):
             fail(f"unsupported path {value!r}")
     sys.stdout.write(convert(arguments.stack.read_text(), arguments.unit, arguments.directory,
-                             arguments.fru_build, arguments.large_writes, versions))
+                             arguments.fru_build, arguments.large_writes, versions, arguments.port_macs))
 
 
 if __name__ == "__main__":
