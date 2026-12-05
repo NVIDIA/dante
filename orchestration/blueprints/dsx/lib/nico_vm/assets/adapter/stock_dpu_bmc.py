@@ -113,6 +113,10 @@ def attach(stack, runtime, config, number, network, versions):
     base = int.from_bytes(bytes.fromhex(inventory["pf0_mac"].replace(":", "")), "big")
     for port, offset in enumerate((255, 254)):
         inventory[f"port{port}_mac"] = (base + offset).to_bytes(6, "big").hex(":")
+    # NICo pairs the DPU with its host by the PF0 MAC, which it reads back from this GUID: a BlueField-3 puts 0300
+    # after the first six hexadecimal digits of the MAC.
+    digits = inventory["pf0_mac"].replace(":", "").lower()
+    inventory["system_image_guid"] = f"{digits[:4]}:{digits[4:6]}03:00{digits[6:8]}:{digits[8:]}"
     inventory.update({key + "_version": versions[key] for key in ("uefi", "bsp")})
     for component in ("atf", "os", "ofed", "nic"):
         if component in versions:
