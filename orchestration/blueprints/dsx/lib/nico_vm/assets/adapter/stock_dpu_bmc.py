@@ -89,6 +89,12 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
 def attach(stack, runtime, config, number, network, versions):
     attach_unit(stack, runtime, config, f"nico-local-dpf-dpu-bmc-{number}", f"nico-local-dpf-dpu-{number}",
                 f"mlx5nic-{number}", f"rshim-{number}", f"bluefield-fru-{number}", str(number), network, versions)
+    # NICo learns the DPU's OOB interface from the BMC and accepts the DPU agent only from that interface.
+    management = stack["vms"][f"nico-local-dpf-dpu-bmc-{number}"]["nics"][0]["network"]
+    oob = [nic["mac"] for nic in stack["vms"][f"nico-local-dpf-dpu-{number}"]["nics"] if nic["network"] == management]
+    if len(oob) != 1:
+        raise ValueError(f"DPU {number} must have one NIC on the DPU BMC network")
+    stack["devices"][f"bluefield-fru-{number}"]["parameters"]["oob_mac"] = oob[0]
 
 
 def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network, versions):
