@@ -228,9 +228,9 @@ func TestStockDPUBMCServicesWaitForTLS(t *testing.T) {
 	mustContain(t, "the failure", out, "stock DPU BMC did not answer TLS within 1s: dh3-dpu-bmc")
 }
 
-// A stock DPU BMC's certificate is taken from its TLS endpoint, not over vm shell; a simulated BMC's still comes from
-// the guest and must match what the endpoint presents.
-func TestStockDPUBMCCertificatePinnedOnFirstUse(t *testing.T) {
+// A stock DPU BMC must present the certificate the site put into its flash, which is then what the site pins; nothing
+// is asked over vm shell. A simulated BMC's certificate still comes from the guest and must match the endpoint's.
+func TestStockDPUBMCMustPresentTheSiteCertificate(t *testing.T) {
 	s := newSiteScripts(t, "openssl", "timeout")
 	hostCertificate, _ := selfSigned(t, "library-bmc")
 	stockCertificate, _ := selfSigned(t)
@@ -238,6 +238,12 @@ func TestStockDPUBMCCertificatePinnedOnFirstUse(t *testing.T) {
 	stock := s.write(filepath.Join(s.dir, "stock.pem"), stockCertificate, 0o644)
 	s.vm(`case "$*" in "shell dh3-host-bmc -- sudo cat "*) cat ` + host + ` ;; *) exit 1 ;; esac` + "\n")
 	s.address("echo 10.45.1.77")
+	// The certificate the flash build made for dh3's BMC.
+	siteCertificate := filepath.Join(s.dir, "state/stock-dpu-bmc/dh3/certificate.pem")
+	if err := os.MkdirAll(filepath.Dir(siteCertificate), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.write(siteCertificate, stockCertificate, 0o644)
 	openssl, _ := exec.LookPath("openssl")
 	s.stub("openssl", `#!/bin/bash
 if [[ $1 == s_client ]]; then
@@ -246,11 +252,29 @@ if [[ $1 == s_client ]]; then
 fi
 exec `+openssl+` "$@"
 `)
+	// A BMC that presents another certificate, here the host BMC's, is refused and nothing is pinned for it.
+	s.write(siteCertificate, hostCertificate, 0o644)
+	if out, err := s.run([]string{"DSX_SITE_ROLES=dh3", stockDH3}, "capture-dsx-bmc-certificates.sh"); err == nil ||
+		!strings.Contains(out, "stock DPU BMC does not present the certificate the site gave it: dh3-dpu-bmc") {
+		t.Fatalf("a stock DPU BMC with another certificate: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "certificates/dh3-dpu-bmc.pem")); !os.IsNotExist(err) {
+		t.Fatalf("a certificate was pinned for a BMC that presented the wrong one: %v", err)
+	}
+	// Without a site certificate nothing is taken on trust.
+	if err := os.Remove(siteCertificate); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.run([]string{"DSX_SITE_ROLES=dh3", stockDH3}, "capture-dsx-bmc-certificates.sh"); err == nil ||
+		!strings.Contains(out, "no site certificate for the stock DPU BMC: dh3-dpu-bmc") {
+		t.Fatalf("a stock DPU BMC without a site certificate: %v\n%s", err, out)
+	}
+	s.write(siteCertificate, stockCertificate, 0o644)
 	out, err := s.run([]string{"DSX_SITE_ROLES=dh3", stockDH3}, "capture-dsx-bmc-certificates.sh")
 	if err != nil {
 		t.Fatalf("capture-dsx-bmc-certificates.sh: %v\n%s", err, out)
 	}
-	mustContain(t, "the output", out, "PASS dh3-dpu-bmc stock firmware certificate pinned on first use")
+	mustContain(t, "the output", out, "PASS dh3-dpu-bmc stock firmware presents the certificate the site gave it")
 	for name, want := range map[string]string{"dh3-dpu-bmc.pem": stockCertificate, "dh3-host-bmc.pem": hostCertificate} {
 		got, err := os.ReadFile(filepath.Join(s.dir, "certificates", name))
 		if err != nil || string(got) != want {

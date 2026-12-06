@@ -6,11 +6,18 @@
 The build itself is DANTE's stock_dpu_bmc.py (the nico-local-dpf stack's adapter, staged under dante/stock-dpu-bmc):
 it verifies the vendor firmware by its pinned digests, writes the shared 64 MiB boot flash, and for each BMC a
 128 MiB writable flash with that BMC's management MAC in the U-Boot environment and the vendor RShim service enabled.
-This script only gives it the site's layout:
+This script gives it the site's layout and each BMC's TLS identity:
 
   <directory>/firmware.mtd                the verified boot flash, shared by every stock BMC
   <directory>/<unit>/inputs/flash.qcow2   the unit's writable flash
   <directory>/<unit>/Image.pkr.hcl        its vmctl image build
+  <directory>/<unit>/identity.pem         the BMC's HTTPS certificate and private key (0600), made once per unit
+  <directory>/<unit>/certificate.pem      that certificate alone, which the site pins
+
+The identity goes into the writable flash as the firmware's HTTPS certificate. Left to itself the firmware issues
+itself a new certificate and key when its host name changes, which happens when the BMC is reset after it has leased
+an address; a certificate it was given, under another name, it keeps. So the site knows the BMC's key before the BMC
+first boots and the pin stays valid.
 
 stock-dpu-bmc-stack.py points the units' BMCs at these paths. The firmware file must also match --sha256, the
 digest the site configuration pins, so a wrong or changed download fails here and not in a guest.
@@ -21,7 +28,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import types
@@ -49,6 +58,28 @@ def adapter(directory: Path) -> types.ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def identity(directory: Path) -> Path:
+    """The unit's HTTPS identity (certificate, then key) under directory, made on first use. Returns its path."""
+    combined, certificate = directory / "identity.pem", directory / "certificate.pem"
+    directory.mkdir(parents=True, exist_ok=True)
+    if not combined.is_file():
+        with tempfile.TemporaryDirectory(dir=directory) as staging:
+            key, cert, pending = Path(staging) / "key", Path(staging) / "cert", Path(staging) / "identity"
+            # The name is the one the site's simulated BMCs carry; the site reaches this BMC by address and checks
+            # the key, not the name.
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650",
+                            "-subj", "/CN=library-bmc", "-addext", "subjectAltName=DNS:library-bmc",
+                            "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+            descriptor = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(cert.read_bytes() + key.read_bytes())
+            pending.replace(combined)
+    subprocess.run(["openssl", "x509", "-in", str(combined), "-out", str(certificate)], check=True,
+                   capture_output=True)
+    certificate.chmod(0o644)
+    return combined
 
 
 def build(module: types.ModuleType, firmware: Path, sha256: str, directory: Path, units: dict[str, str],
@@ -79,7 +110,15 @@ def build(module: types.ModuleType, firmware: Path, sha256: str, directory: Path
         staged.write_bytes(flash)
         staged.replace(boot)
     for unit, mac in units.items():
-        module.prepare(directory / unit, boot, large_writes, mac)
+        combined = identity(directory / unit)
+        with tempfile.TemporaryDirectory(dir=directory) as staging:
+            # Where the firmware's web server reads its certificate and key.
+            server = Path(staging) / "etc/ssl/certs/https/server.pem"
+            server.parent.mkdir(parents=True)
+            descriptor = os.open(server, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(combined.read_bytes())
+            module.prepare(directory / unit, boot, large_writes, mac, Path(staging))
 
 
 def main() -> None:

@@ -154,7 +154,7 @@ def payload(path):
     if Path(path).read_bytes() != b"fw":
         raise ValueError("expected the BF-26.04-8 .fwpkg or its verified 64 MiB flash image")
     return b"boot flash"
-def prepare(directory, firmware, large_writes, mac):
+def prepare(directory, firmware, large_writes, mac, overlay=None):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "built").write_text(f"{firmware.read_bytes().decode()} {large_writes} {mac}\n")
     (directory / "inputs").mkdir(exist_ok=True)

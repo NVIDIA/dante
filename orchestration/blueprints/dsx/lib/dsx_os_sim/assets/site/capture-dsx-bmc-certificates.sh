@@ -33,9 +33,15 @@ for entry in "${bmcs[@]}"; do
   if stock_bmc "$bmc"; then
     # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over.
     address=$("$stock_address" "$bmc")
-    # Stock firmware has no guest channel. Its certificate is taken on first use from the simulated OOB network,
-    # which only this host and the site's own machines are on, and pinned by its public key from then on
-    # (dsx-redfish-curl.sh): the firmware's certificate names no host that could be verified.
+    # Stock firmware has no guest channel, but the site made this BMC's certificate and key itself and put them in
+    # its flash before it first booted (build-stock-dpu-bmc-flash.py). That certificate is the authority; the BMC
+    # must present exactly it, and dsx-redfish-curl.sh pins its public key from then on.
+    site_certificate="$root/state/stock-dpu-bmc/${bmc%-dpu-bmc}/certificate.pem"
+    [[ -f $site_certificate && ! -L $site_certificate ]] || {
+      echo "no site certificate for the stock DPU BMC: $bmc ($site_certificate)" >&2
+      exit 1
+    }
+    openssl x509 -in "$site_certificate" -out "$authoritative"
     for attempt in {1..30}; do
       if timeout 5s openssl s_client -connect "$address:443" -showcerts </dev/null 2>/dev/null |
           openssl x509 -out "$presented" 2>/dev/null && [[ -s $presented ]]; then
@@ -49,6 +55,10 @@ for entry in "${bmcs[@]}"; do
     }
     openssl x509 -in "$presented" -noout -checkend 3600 >/dev/null
     presented_digest=$(openssl x509 -in "$presented" -outform DER | sha256sum | awk '{print $1}')
+    [[ $presented_digest == "$(openssl x509 -in "$authoritative" -outform DER | sha256sum | awk '{print $1}')" ]] || {
+      echo "stock DPU BMC does not present the certificate the site gave it: $bmc ($address)" >&2
+      exit 1
+    }
     [[ -z ${fingerprints[$presented_digest]:-} ]] || {
       echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$presented_digest]}" >&2
       exit 1
@@ -57,7 +67,7 @@ for entry in "${bmcs[@]}"; do
     sudo -n install -m 0644 -o root -g root "$presented" "$destination/$bmc.pem"
     rm -f -- "$authoritative" "$presented"
     trap - EXIT
-    printf 'PASS %s stock firmware certificate pinned on first use\n' "$bmc"
+    printf 'PASS %s stock firmware presents the certificate the site gave it\n' "$bmc"
     continue
   fi
 
