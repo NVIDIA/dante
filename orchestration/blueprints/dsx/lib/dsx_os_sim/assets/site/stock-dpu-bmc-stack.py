@@ -117,6 +117,13 @@ def system_image_guid(pf0: str) -> str:
     return f"{digits[0:4]}:{digits[4:6]}03:00{digits[6:8]}:{digits[8:12]}"
 
 
+def oob_mac(unit: str, dpu: list[str]) -> str:
+    """The FRU device's oob_mac: the MAC of the DPU's own out-of-band interface, the DPU VM's NIC on the OOB network.
+    The BMC reports it as the system's oob_net0 interface. NICo takes a DPU's OOB interface from there, ties the
+    DPU's lease on that MAC to the DPU, and authorizes the DPU's agent by it."""
+    return one(rf'^      - \{{network: [a-z0-9]+-oob, mac: "{MAC}"\}}', dpu, f"{unit}-dpu OOB NIC")
+
+
 def port_macs(pf0: str) -> list[str]:
     """The FRU device's port0_mac and port1_mac: the DPU's two physical uplinks, which the BMC reports as its eth0 and
     eth1 FRUs. The mlx5 model reserves offsets 255 and 254 from the PF0 MAC for them."""
@@ -126,7 +133,8 @@ def port_macs(pf0: str) -> list[str]:
 
 
 def convert(source: str, units: list[str], directory: str, fru_build: str, large_writes: bool,
-            versions: dict[str, str] | None = None, uplinks: bool = False, rshim_image: str = "") -> str:
+            versions: dict[str, str] | None = None, uplinks: bool = False, rshim_image: str = "",
+            oob: bool = False) -> str:
     if not units:
         return source
     inventory = version_parameters(versions or {})
@@ -174,6 +182,7 @@ def convert(source: str, units: list[str], directory: str, fru_build: str, large
             f'      serial_number: "{serial}"\n',
             f'      system_image_guid: "{system_image_guid(pf0)}"\n',
             *(port_macs(pf0) if uplinks else []),
+            *([f'      oob_mac: "{oob_mac(unit, dpu)}"\n'] if oob else []),
             *inventory,
             f"    build: {fru_build}\n",
         ]
@@ -212,6 +221,8 @@ def main() -> None:
                         help="give the FRU device the DPU's uplink MACs (a vmctl-library whose device takes port0_mac)")
     parser.add_argument("--rshim-image", default="",
                         help="digest-pinned USB-capable RShim device package to use instead of the library build")
+    parser.add_argument("--oob-mac", action="store_true",
+                        help="give the FRU device the DPU's OOB interface MAC (a vmctl-library whose device takes oob_mac)")
     parser.add_argument("--version", action="append", default=[], metavar="COMPONENT=VALUE",
                         help=f"a firmware version of the stock BFB for the BMC's inventory ({', '.join(VERSIONS)}); "
                              "repeat for more")
@@ -229,7 +240,7 @@ def main() -> None:
             fail(f"unsupported path {value!r}")
     sys.stdout.write(convert(arguments.stack.read_text(), arguments.unit, arguments.directory,
                              arguments.fru_build, arguments.large_writes, versions, arguments.port_macs,
-                             arguments.rshim_image))
+                             arguments.rshim_image, arguments.oob_mac))
 
 
 if __name__ == "__main__":

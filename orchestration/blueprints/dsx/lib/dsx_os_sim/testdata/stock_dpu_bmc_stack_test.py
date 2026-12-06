@@ -17,8 +17,8 @@ DIRECTORY = "/var/lib/site/stock-dpu-bmc"
 FRU = "../../../dante-vm/devices/bluefield-fru"
 
 
-def convert(units, large=False, source=STACK, versions=None, uplinks=False, rshim_image=""):
-    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions, uplinks, rshim_image)
+def convert(units, large=False, source=STACK, versions=None, uplinks=False, rshim_image="", oob=False):
+    return MODULE.convert(source, units, DIRECTORY, FRU, large, versions, uplinks, rshim_image, oob)
 
 
 def block(text, section, name):
@@ -72,6 +72,15 @@ class StockDpuBmcStack(unittest.TestCase):
         self.assertIn('port1_mac: "02:00:00:05:01:00"', fru)
         self.assertNotIn("oob_mac", fru)
         self.assertNotIn("port0_mac", convert(["dh3"]))
+
+    def test_oob_mac_is_the_dpus_oob_nic_and_only_on_request(self):
+        fru = block(convert(["dh3"], oob=True), "devices", "dh3-bluefield-fru")
+        self.assertIn('oob_mac: "02:00:00:05:00:03"', fru)
+        self.assertIn('- {network: dh-oob, mac: "02:00:00:05:00:03"}', block(STACK, "vms", "dh3-dpu"))
+        # The site-area unit's DPU is on the site OOB network.
+        self.assertIn('oob_mac: "02:00:00:02:00:03"', block(convert(["dhs"], oob=True), "devices", "dhs-bluefield-fru"))
+        self.assertNotIn("oob_mac", convert(["dh3"]))
+        self.assertNotIn("oob_mac", convert(["dh3"], uplinks=True))
 
     def test_bmc_is_the_vendor_board_with_the_same_nic(self):
         bmc = block(convert(["dh"]), "vms", "dh-dpu-bmc")
