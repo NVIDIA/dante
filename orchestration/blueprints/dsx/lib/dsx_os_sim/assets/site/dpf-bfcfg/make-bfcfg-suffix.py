@@ -227,13 +227,16 @@ bfb_custom_action1() {{
   chroot /mnt python3 /usr/local/libexec/rshim-cloud-config || return
   chroot /mnt /usr/local/libexec/nico-local-configure-hbn-apparmor || return
   # A fresh host key per install: the BFB's image keys are shared by every DPU. Its public half goes to the DPU's
-  # console with the proxy's install nonce, where the proxy reads it into vm's managed known_hosts.
+  # console, which belongs to this machine alone, with a nonce: the DPU BMC proxy's install nonce, which the proxy
+  # then looks for, or, for an install the proxy does not front (a stock DPU BMC), one made here, for the site's
+  # host-key follower, which takes the last key on the console. Either reads it into vm's managed known_hosts.
   rm -f /mnt/etc/ssh/ssh_host_* || return
   chroot /mnt ssh-keygen -A || return
-  if [ -n "${{DSX_SITE_INSTALL_NONCE:-}}" ]; then
+  dsx_site_nonce=${{DSX_SITE_INSTALL_NONCE:-$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')}}
+  if [ "${{#dsx_site_nonce}}" -eq 32 ]; then
     read -r dsx_site_key_type dsx_site_key_data _ </mnt/etc/ssh/ssh_host_ed25519_key.pub || return
     for dsx_site_console in /dev/ttyAMA0 /dev/console; do
-      printf 'DSX-HOSTKEY %s %s %s\\n' "$DSX_SITE_INSTALL_NONCE" "$dsx_site_key_type" "$dsx_site_key_data" \\
+      printf 'DSX-HOSTKEY %s %s %s\\n' "$dsx_site_nonce" "$dsx_site_key_type" "$dsx_site_key_data" \\
         >"$dsx_site_console" 2>/dev/null || true
     done
   fi
