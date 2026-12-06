@@ -94,8 +94,9 @@ func archiveEntries() ([]archiveEntry, error) {
 	if entries, err = appendTree(entries, nicoLocal, ".", "dante/nico-local"); err != nil {
 		return nil, fmt.Errorf("add DANTE's nico-local assets: %w", err)
 	}
-	// The stock DPU BMC flash build of DANTE's nico-local-dpf stack; build-stock-dpu-bmc-flash.py runs it for the
-	// units stock_dpu_bmc.units names.
+	// The stock DPU BMC adapter of DANTE's nico-local-dpf stack with its FRU device; build-stock-dpu-bmc-flash.py and
+	// stock-dpu-bmc-roles.py run it for the units stock_dpu_bmc.units names. The device's Go sources keep their
+	// .txt names here: the adapter copies them out under their real names.
 	stockBMC, err := nico_vm.StockDPUBMCAssets()
 	if err != nil {
 		return nil, fmt.Errorf("open DANTE's stock DPU BMC assets: %w", err)
@@ -387,6 +388,7 @@ func (c Client) env(digest string) map[string]string {
 			"DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE":  bmc.RShimImage,
 			"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION": bmc.UEFIVersion,
 			"DSX_SITE_STOCK_DPU_BMC_BSP_VERSION":  bmc.BSPVersion,
+			"DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE":   bmc.FRUDevice,
 		} {
 			if value != "" {
 				env[name] = value

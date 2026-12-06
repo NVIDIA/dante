@@ -31,6 +31,7 @@ func TestStockDPUBMCValidate(t *testing.T) {
 	}
 	invalid := map[string]types.StockDPUBMC{
 		"is not a DPF unit":  {Units: []string{"csc"}, FirmwareFile: "/srv/fw"},
+		"is not embedded or": {Units: []string{"dh3"}, FirmwareFile: "/srv/fw", FRUDevice: "vendor"},
 		`"" is not a DPF`:    {Units: []string{""}, FirmwareFile: "/srv/fw"},
 		"is named twice":     {Units: []string{"dh", "dh"}, FirmwareFile: "/srv/fw"},
 		"needs stock_dpu":    {Units: []string{"dh3"}},
@@ -120,7 +121,8 @@ func TestArchiveCarriesTheStockDPUBMCBuild(t *testing.T) {
 		have[entry.name] = true
 	}
 	for _, name := range []string{"dante/stock-dpu-bmc/stock_dpu_bmc.py", "dante/stock-dpu-bmc/patch-bf3-usb.py",
-		"dante/stock-dpu-bmc/stock-dpu-bmc.pkr.hcl", "site/stock-dpu-bmc-stack.py", "site/build-stock-dpu-bmc-flash.py",
+		"dante/stock-dpu-bmc/stock-dpu-bmc.pkr.hcl", "dante/stock-dpu-bmc/bluefield-fru/main.go.txt",
+		"dante/stock-dpu-bmc/bluefield-fru/go.mod.txt", "site/stock-dpu-bmc-roles.py", "site/build-stock-dpu-bmc-flash.py",
 		"site/dpu-power-follow.py", "site/configure-dsx-dpu-power-follow.sh", "site/replay-dsx-pending-boot.py",
 		"site/configure-dsx-pending-boot-replay.sh"} {
 		if !have[name] {
@@ -129,27 +131,54 @@ func TestArchiveCarriesTheStockDPUBMCBuild(t *testing.T) {
 	}
 }
 
-// TestStockDPUBMCScripts runs the Python tests of the two stock DPU BMC site scripts: the stack manifest transform
-// against the site's own manifest, and the flash build's layout and checks.
+// TestStockDPUBMCScripts runs the Python tests of the stock DPU BMC site scripts: the role manifest rewrite against
+// the site's own manifest with DANTE's adapter, and the flash build's layout and checks.
 func TestStockDPUBMCScripts(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is unavailable")
 	}
-	for _, name := range []string{"stock_dpu_bmc_stack_test.py", "build_stock_dpu_bmc_flash_test.py",
+	for _, name := range []string{"stock_dpu_bmc_roles_test.py", "build_stock_dpu_bmc_flash_test.py",
 		"dpu_power_follow_test.py", "replay_pending_boot_test.py"} {
 		command := exec.Command(python, "-B", filepath.Join("testdata", name))
 		command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+		if name == "stock_dpu_bmc_roles_test.py" {
+			// The rewrite is DANTE's adapter: the test runs the embedded one.
+			command.Env = append(command.Env, "STOCK_DPU_BMC_ADAPTER="+stockDPUBMCAdapter(t, ""))
+		}
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", name, err, output)
 		}
 	}
 }
 
-// fakeStockDPUBMCBuild stands in for DANTE's stock_dpu_bmc.py: it accepts the firmware "fw" and records each unit's
-// writable flash build.
+// stockDPUBMCAdapter writes DANTE's stock DPU BMC adapter, as the site stages it, to a directory and returns it.
+// override is appended to stock_dpu_bmc.py and so replaces the functions it defines.
+func stockDPUBMCAdapter(t *testing.T, override string) string {
+	t.Helper()
+	files, err := nico_vm.StockDPUBMCAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	for name, content := range files {
+		if name == "stock_dpu_bmc.py" {
+			content = append(append(content, '\n'), override...)
+		}
+		target := filepath.Join(directory, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return directory
+}
+
+// fakeStockDPUBMCBuild replaces the flash build of DANTE's stock_dpu_bmc.py: it accepts the firmware "fw" and records
+// each unit's writable flash build. The attach stays DANTE's.
 const fakeStockDPUBMCBuild = `FLASH_SHA = PACKAGE_SHA = "0" * 64
-from pathlib import Path
 def payload(path):
     if Path(path).read_bytes() != b"fw":
         raise ValueError("expected the BF-26.04-8 .fwpkg or its verified 64 MiB flash image")
@@ -162,7 +191,9 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
 `
 
 // stockDPUBMCStage runs dsx-site.sh's stage_stock_dpu_bmc on a copy of the site manifest, with a VM source that has
-// the named features, and returns the output, the error and the manifest afterwards.
+// the named features, then splits the manifest and runs attach_stock_dpu_bmc on the role manifests, as the topology
+// stage does. It returns the output, the error and the stock units' role manifests afterwards (empty when the run
+// stopped before the split).
 func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, error, string, *destroyHarness) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
@@ -182,8 +213,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 	}
 	// qemu-img describes every flash as the 128 MiB QCOW2 that the board takes.
 	h.write(filepath.Join(h.stubs, "qemu-img"), "#!/bin/sh\necho '{\"format\": \"qcow2\", \"virtual-size\": 134217728}'\n")
-	for _, name := range []string{"stock-dpu-bmc-stack.py", "build-stock-dpu-bmc-flash.py", "stack-arm64.yaml",
-		"create-vmctl-image-artifact.py"} {
+	for _, name := range []string{"stock-dpu-bmc-roles.py", "build-stock-dpu-bmc-flash.py", "stack-arm64.yaml",
+		"create-vmctl-image-artifact.py", "split-dsx-site-stack.py"} {
 		content, err := assets.ReadFile("assets/site/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -192,9 +223,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 	}
 	source := filepath.Join(h.root, "work/dsx-site/source/dante-vm")
 	files := map[string]string{
-		filepath.Join(h.root, "assets/dante/stock-dpu-bmc/stock_dpu_bmc.py"): fakeStockDPUBMCBuild,
-		filepath.Join(h.root, "inputs/stock-dpu-bmc-firmware.fwpkg"):         "fw",
-		filepath.Join(source, "go.mod"):                                      "module github.com/NVIDIA/vmctl\n",
+		filepath.Join(h.root, "inputs/stock-dpu-bmc-firmware.fwpkg"): "fw",
+		filepath.Join(source, "go.mod"):                              "module github.com/NVIDIA/vmctl\n",
 		// vm records the image imports the stage asks for.
 		filepath.Join(h.root, "work/dsx-site/bin/vm"): "#!/bin/sh\necho \"$@\" >>\"$(dirname \"$0\")/vm.calls\"\n",
 	}
@@ -206,6 +236,7 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 			files[filepath.Join(source, "devices/rshim/usb.go")] = "// usb_only\n"
 		case "fru":
 			files[filepath.Join(source, "devices/bluefield-fru/go.mod")] = "module x\n"
+			files[filepath.Join(source, "devices/bluefield-fru/main.go")] = "// port0_mac port1_mac oob_mac\n"
 		}
 	}
 	for name, content := range files {
@@ -220,8 +251,17 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 	}
 	manifest := filepath.Join(h.root, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site.yaml")
 	h.write(manifest, string(stack))
-	command := exec.Command("bash", "-c", `set -euo pipefail; source "$1"; stage_stock_dpu_bmc "$2"`, "test",
-		functionsLibrary(t, h), manifest)
+	adapter := filepath.Join(h.root, "assets/dante/stock-dpu-bmc")
+	if err := os.MkdirAll(filepath.Dir(adapter), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(stockDPUBMCAdapter(t, fakeStockDPUBMCBuild), adapter); err != nil {
+		t.Fatal(err)
+	}
+	roles := filepath.Join(filepath.Dir(manifest), "dsx-site-roles")
+	command := exec.Command("bash", "-c", `set -euo pipefail; source "$1"; stage_stock_dpu_bmc "$2"
+python3 "$ASSETS/split-dsx-site-stack.py" "$2" "$3"; attach_stock_dpu_bmc "$3"`, "test",
+		functionsLibrary(t, h), manifest, roles)
 	command.Env = functionsEnv(h, append([]string{
 		"DSX_SITE_STOCK_DPU_BMC_UNITS=dh3 dhs",
 		// SHA-256 of "fw".
@@ -233,7 +273,17 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, e
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	return string(output), err, string(after), h
+	if string(after) != string(stack) {
+		t.Error("the site manifest changed: only the role manifests are rewritten")
+	}
+	var written strings.Builder
+	for _, unit := range []string{"dh3", "dhs"} {
+		content, readErr := os.ReadFile(filepath.Join(roles, "stack-"+unit+".yaml"))
+		if readErr == nil {
+			written.Write(content)
+		}
+	}
+	return string(output), err, written.String(), h
 }
 
 func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
@@ -242,8 +292,8 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
 	}
-	if got := strings.Count(manifest, "board: {type: bluefield3-bmc"); got != 2 {
-		t.Fatalf("the manifest has %d stock BMCs, want 2 (dh3, dhs)\n%s", got, output)
+	if got := strings.Count(manifest, "type: bluefield3-bmc"); got != 2 {
+		t.Fatalf("the role manifests have %d stock BMCs, want 2 (dh3, dhs)\n%s", got, output)
 	}
 	directory := filepath.Join(h.state, "stock-dpu-bmc")
 	// Each unit's writable flash is imported as the vm image its BMC names.
@@ -281,12 +331,27 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 			t.Errorf("%s = %q (%v), want %q", name, content, err, want)
 		}
 	}
-	for _, want := range []string{"firmware: " + directory + "/firmware.mtd", `image: "nico-local/bf3-rw-flash:02-00-00-05-00-01-128"`,
-		`usb_boot_fifo_kib: "128"`, `uefi_version: "4.15.0-19-g37c6f5adb2"`, `os_version: "Ubuntu 24.04.4 LTS"`,
-		"build: ../../../dante-vm/devices/bluefield-fru"} {
+	// The default FRU device is DANTE's embedded copy, built against the site's VM source.
+	for _, want := range []string{"firmware: " + directory + "/firmware.mtd", "image: nico-local/bf3-rw-flash:02-00-00-05-00-01-128\n",
+		"usb_boot_fifo_kib: '128'", "uefi_version: 4.15.0-19-g37c6f5adb2\n", "os_version: Ubuntu 24.04.4 LTS\n",
+		"oob_mac: 02:00:00:05:00:03\n", "build: " + directory + "/bluefield-fru\n", "build: ../../../dante-vm/devices/rshim\n"} {
 		if !strings.Contains(manifest, want) {
-			t.Errorf("the manifest lacks %q", want)
+			t.Errorf("the role manifests lack %q", want)
 		}
+	}
+	module, err := os.ReadFile(filepath.Join(directory, "bluefield-fru/go.mod"))
+	if err != nil || !strings.Contains(string(module), `replace github.com/NVIDIA/vmctl => "`+filepath.Join(h.root, "work/dsx-site/source/dante-vm")+`"`) {
+		t.Errorf("the embedded FRU device does not build against the site's VM source: %v\n%s", err, module)
+	}
+
+	// The vmctl-library's FRU device on request.
+	output, err, manifest, _ = stockDPUBMCStage(t, all, "DSX_SITE_STOCK_DPU_BMC_UNFINISHED=allow",
+		"DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE=library")
+	if err != nil {
+		t.Fatalf("stage_stock_dpu_bmc with the library FRU device: %v\n%s", err, output)
+	}
+	if got := strings.Count(manifest, "build: ../../../dante-vm/devices/bluefield-fru\n"); got != 2 {
+		t.Errorf("%d units build the vmctl-library FRU device, want 2", got)
 	}
 
 	// Large writes off: the vendor daemon and the default FIFO.
@@ -304,17 +369,13 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 }
 
 func TestStockDPUBMCStageFailsClosed(t *testing.T) {
-	stack, err := assets.ReadFile("assets/site/stack-arm64.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Without the trial override the stage stops after the manifest: later stages do not support stock BMCs yet.
+	// Without the trial override the stage stops after the role manifests: later stages do not support stock BMCs yet.
 	output, err, manifest, _ := stockDPUBMCStage(t, []string{"board", "usb", "fru"})
 	if err == nil || !strings.Contains(output, "does not support stock DPU BMCs yet") {
 		t.Fatalf("the stage went on without the trial override: %v\n%s", err, output)
 	}
 	if !strings.Contains(manifest, "bluefield3-bmc") {
-		t.Error("the manifest was not rewritten before the stop")
+		t.Error("the role manifests were not rewritten before the stop")
 	}
 	for _, test := range []struct {
 		features []string
@@ -323,7 +384,8 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 	}{
 		{[]string{"usb", "fru"}, nil, "vmctl_revision"},
 		{[]string{"board", "fru"}, nil, "no USB RShim"},
-		{[]string{"board", "usb"}, nil, "no bluefield-fru device"},
+		{[]string{"board", "usb"}, []string{"DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE=library"}, "no bluefield-fru device"},
+		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE=other"}, "must be embedded or library"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256=" + strings.Repeat("0", 64)},
 			"does not have stock_dpu_bmc.firmware_sha256"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=yes"}, "must be true or false"},
@@ -333,8 +395,8 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		if err == nil || !strings.Contains(output, test.want) {
 			t.Errorf("%v %v: error %v, want output with %q\n%s", test.features, test.env, err, test.want, output)
 		}
-		if manifest != string(stack) {
-			t.Errorf("%v %v: the manifest changed although the stage failed early", test.features, test.env)
+		if manifest != "" {
+			t.Errorf("%v %v: role manifests were written although the stage failed early", test.features, test.env)
 		}
 	}
 }
@@ -453,7 +515,8 @@ func TestStockDPUBMCOptionsValidate(t *testing.T) {
 }
 
 // On an existing topology the stage brings the reported UEFI and BSP versions of each stock unit in line with the
-// settings: it rewrites the unit's role manifest and applies it, and leaves a unit alone that already reports them.
+// settings, and adds the DPU's OOB interface where the device does not report it yet: it rewrites the unit's role
+// manifest and applies it, and leaves a unit alone that already reports them.
 func TestStockDPUBMCReportedVersionsFollowTheSettings(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is unavailable")
@@ -469,8 +532,16 @@ func TestStockDPUBMCReportedVersionsFollowTheSettings(t *testing.T) {
 	h.write(filepath.Join(state, "bmc-image-reference"), "registry.example/bmc@sha256:"+strings.Repeat("c", 64)+"\n")
 	manifest := func(unit string) string {
 		return "devices:\n  " + unit + "-bluefield-fru:\n    parameters:\n      serial_number: \"MT1\"\n" +
-			"      uefi_version: \"old-uefi\"\n      bsp_version: \"old-bsp\"\n      atf_version: \"keep\"\n    build: x\n"
+			"      uefi_version: \"old-uefi\"\n      bsp_version: \"old-bsp\"\n      atf_version: \"keep\"\n    build: x\n" +
+			"vms:\n  " + unit + "-dpu-bmc:\n    board: {type: bluefield3-bmc}\n" +
+			"  " + unit + "-dpu:\n    nics:\n      - {network: dh-oob, mac: \"02:00:00:05:00:03\"}\n" +
+			"    env:\n      DPU_OOB_MAC: {value: \"02:00:00:05:00:03\"}\n"
 	}
+	script, err := assets.ReadFile("assets/site/stock-dpu-bmc-roles.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(filepath.Join(h.root, "assets/site/stock-dpu-bmc-roles.py"), string(script))
 	h.write(filepath.Join(roles, "stack-dh3.yaml"), manifest("dh3"))
 	h.write(filepath.Join(roles, "stack-dh.yaml"), manifest("dh"))
 	// dh3's device still reports the old versions; dh's already reports the wanted ones.
@@ -478,7 +549,7 @@ func TestStockDPUBMCReportedVersionsFollowTheSettings(t *testing.T) {
 echo "$*" >>"$(dirname "$0")/vm.calls"
 case "$*" in
   *"device inspect dsx-site-dh3/dh3-bluefield-fru") echo '{"parameters": {"uefi_version": "old-uefi", "bsp_version": "old-bsp"}}' ;;
-  *"device inspect dsx-site-dh/dh-bluefield-fru") echo '{"parameters": {"uefi_version": "new-uefi", "bsp_version": "new-bsp"}}' ;;
+  *"device inspect dsx-site-dh/dh-bluefield-fru") echo '{"parameters": {"uefi_version": "new-uefi", "bsp_version": "new-bsp", "oob_mac": "02:00:00:05:00:03"}}' ;;
 esac
 `)
 	command := exec.Command("bash", "-c", `set -euo pipefail; source "$1"; update_stock_dpu_bmc_versions "$2"`, "test",
@@ -492,7 +563,8 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"      uefi_version: \"new-uefi\"\n", "      bsp_version: \"new-bsp\"\n", "      atf_version: \"keep\"\n"} {
+	for _, want := range []string{"      uefi_version: new-uefi\n", "      bsp_version: new-bsp\n", "      atf_version: keep\n",
+		"      serial_number: MT1\n", "      oob_mac: 02:00:00:05:00:03\n", "type: bluefield3-bmc\n"} {
 		if !strings.Contains(string(updated), want) {
 			t.Errorf("stack-dh3.yaml lacks %q:\n%s", want, updated)
 		}

@@ -73,6 +73,7 @@ type StockDPUBMC struct {
 	RShimImage       string `yaml:"rshim_image" helptext:"Digest-pinned USB-capable RShim device package for the stock units; empty builds the RShim device from vmctl-library"`
 	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
+	FRUDevice        string `yaml:"fru_device" default:"embedded" helptext:"FRU device behind the stock units' DPU inventory: embedded builds DANTE's own copy, library builds the one in vmctl-library (vmctl_library_revision must have it)"`
 	// TRIAL ONLY: lets bring-up continue past the hardware stacks while the later stages still assume a simulated BMC.
 	AllowUnfinished *bool `yaml:"allow_unfinished" default:"false" helptext:"Trial only: continue bring-up past the hardware stacks although the later stages do not support stock DPU BMCs yet"`
 }
@@ -121,6 +122,9 @@ func (s StockDPUBMC) Validate() error {
 	if s.RShimImage != "" && !digestPinnedImage.MatchString(s.RShimImage) {
 		return fmt.Errorf("stock_dpu_bmc.rshim_image %q is not a digest-pinned image reference (name@sha256:...)", s.RShimImage)
 	}
+	if s.FRUDevice != "" && s.FRUDevice != "embedded" && s.FRUDevice != "library" {
+		return fmt.Errorf("stock_dpu_bmc.fru_device %q is not embedded or library", s.FRUDevice)
+	}
 	for _, version := range []struct{ name, value string }{
 		{"stock_dpu_bmc.uefi_version", s.UEFIVersion},
 		{"stock_dpu_bmc.bsp_version", s.BSPVersion},
@@ -153,7 +157,7 @@ func (s Site) StockDPUBMCSetting() (StockDPUBMC, bool) {
 	return StockDPUBMC{
 		Units: []string{"dh"}, LargeWrites: &small, FirmwareHostFile: s.DHBMCFirmware,
 		FirmwareSHA256: s.StockDPUBMC.FirmwareSHA256, RShimImage: s.DHBMCRShimImage,
-		UEFIVersion: s.DHBMCUEFIVersion, BSPVersion: s.DHBMCBSPVersion,
+		UEFIVersion: s.DHBMCUEFIVersion, BSPVersion: s.DHBMCBSPVersion, FRUDevice: s.StockDPUBMC.FRUDevice,
 		AllowUnfinished: s.StockDPUBMC.AllowUnfinished,
 	}, true
 }

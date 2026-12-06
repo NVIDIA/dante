@@ -106,11 +106,15 @@ func DPFArchive() ([]byte, string, error) {
 	return buffer.Bytes(), hex.EncodeToString(sum[:]), nil
 }
 
-// stockDPUBMCAssetNames are the adapter files that build a stock BlueField-3 DPU BMC's flash pair.
-var stockDPUBMCAssetNames = []string{"patch-bf3-usb.py", "stock-dpu-bmc.pkr.hcl", "stock_dpu_bmc.py"}
+// stockDPUBMCAssetNames are the adapter files that build a stock BlueField-3 DPU BMC's flash pair and attach it to a
+// stack, with the FRU device the attach copies out.
+var stockDPUBMCAssetNames = []string{"patch-bf3-usb.py", "stock-dpu-bmc.pkr.hcl", "stock_dpu_bmc.py",
+	"bluefield-fru/LICENSE.txt", "bluefield-fru/go.mod.txt", "bluefield-fru/ipmb.go.txt", "bluefield-fru/main.go.txt",
+	"bluefield-fru/main_test.go.txt"}
 
-// StockDPUBMCAssets returns the stock DPU BMC flash build (stock_dpu_bmc.py, its vendor RShim daemon patch and the
-// writable flash's image build), keyed by file name, for another simulator that runs the same firmware.
+// StockDPUBMCAssets returns the stock DPU BMC adapter (stock_dpu_bmc.py, its vendor RShim daemon patch, the writable
+// flash's image build and the FRU device's sources), keyed by file name, for another simulator that runs the same
+// firmware.
 func StockDPUBMCAssets() (map[string][]byte, error) {
 	files := make(map[string][]byte, len(stockDPUBMCAssetNames))
 	for _, name := range stockDPUBMCAssetNames {

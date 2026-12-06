@@ -19,7 +19,7 @@ itself a new certificate and key when its host name changes, which happens when 
 an address; a certificate it was given, under another name, it keeps. So the site knows the BMC's key before the BMC
 first boots and the pin stays valid.
 
-stock-dpu-bmc-stack.py points the units' BMCs at these paths. The firmware file must also match --sha256, the
+stock-dpu-bmc-roles.py points the units' BMCs at these paths. The firmware file must also match --sha256, the
 digest the site configuration pins, so a wrong or changed download fails here and not in a guest.
 """
 

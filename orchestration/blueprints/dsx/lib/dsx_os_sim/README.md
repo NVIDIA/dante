@@ -62,6 +62,14 @@ their DPU by default, the versions of the BFB the site installs. Set
 expects other values, and rerun the topology stage: on an existing topology
 the stage rewrites the values and restarts the unit's DPU BMC.
 
+The stock units' entries in the role manifests are written by the same
+`attach_unit` as the `nico-local-dpf` stack's (`stock_dpu_bmc.py`), through
+`stock-dpu-bmc-roles.py`. The FRU device that answers the firmware's inventory
+is DANTE's embedded copy by default; `stock_dpu_bmc.fru_device: library` builds
+the vmctl-library device instead. Either way the device reports the DPU's two
+uplink MACs and the MAC of its own OOB interface, which NICo requires before
+it lets the DPU's agent register.
+
 ### Deprecated `dh_bmc_*` settings
 
 `dh_bmc_firmware`, `dh_bmc_rshim_image`, `dh_bmc_uefi_version` and

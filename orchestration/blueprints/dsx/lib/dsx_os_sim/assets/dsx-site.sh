@@ -62,6 +62,8 @@ readonly STOCK_DPU_BMC_UEFI_VERSION=${DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION:-4.15.
 readonly STOCK_DPU_BMC_BSP_VERSION=${DSX_SITE_STOCK_DPU_BMC_BSP_VERSION:-4.15.0.13977}
 # stock_dpu_bmc.rshim_image: a digest-pinned RShim device package instead of the vmctl-library build.
 readonly STOCK_DPU_BMC_RSHIM_IMAGE=${DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE:-}
+# stock_dpu_bmc.fru_device: the FRU device behind the stock BMCs' inventory, DANTE's embedded copy or vmctl-library's.
+readonly STOCK_DPU_BMC_FRU_DEVICE=${DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE:-embedded}
 readonly STOCK_BFB_VERSIONS=("uefi=$STOCK_DPU_BMC_UEFI_VERSION" "bsp=$STOCK_DPU_BMC_BSP_VERSION" "atf=4.15.0-4-g419fbf393"
   "os=Ubuntu 24.04.4 LTS")
 readonly GO_VERSION=1.26.10
@@ -936,12 +938,13 @@ install_site_stack() {
   log "host_ksm: guests with virtualization=on start with mem-merge=off"
 }
 
-# Put the named units' DPU BMCs on stock BlueField-3 BMC firmware in the site manifest $1: verify the vendor firmware,
-# build its boot flash and each unit's writable flash (DANTE's stock_dpu_bmc.py), and rewrite the units' BMC, RShim
-# and FRU entries (stock-dpu-bmc-stack.py). Runs only with stock_dpu_bmc.units set.
+# Prepare stock BlueField-3 BMC firmware for the named units' DPU BMCs, whose simulated BMCs the site manifest $1
+# names: verify the vendor firmware, build its boot flash and each unit's writable flash (DANTE's stock_dpu_bmc.py)
+# and import the writable flashes as vm images. attach_stock_dpu_bmc then rewrites the units' role manifests. Runs
+# only with stock_dpu_bmc.units set.
 stage_stock_dpu_bmc() {
   local manifest=$1 directory="$STATE/stock-dpu-bmc" firmware="$STATE/stock-dpu-bmc/bf3-bmc-fw.fwpkg"
-  local unit mac tool version units=() unit_arguments=() stack_arguments=() large=()
+  local unit mac tool units=() unit_arguments=() large=()
   read -r -a units <<<"$STOCK_DPU_BMC_UNITS"
   [[ $STOCK_DPU_BMC_FIRMWARE_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail "stock_dpu_bmc.firmware_sha256 is not a SHA-256"
   [[ $STOCK_DPU_BMC_LARGE_WRITES == true || $STOCK_DPU_BMC_LARGE_WRITES == false ]] ||
@@ -952,11 +955,21 @@ stage_stock_dpu_bmc() {
     fail "stock_dpu_bmc.units: this vmctl has no bluefield3-bmc board; set vmctl_revision to a commit that has it"
   grep -rqs 'usb_only' "$SOURCE/devices/rshim" ||
     fail "stock_dpu_bmc.units: this vmctl-library has no USB RShim; set vmctl_library_revision to a commit that has it"
-  [[ -f "$SOURCE/devices/bluefield-fru/go.mod" ]] ||
-    fail "stock_dpu_bmc.units: this vmctl-library has no bluefield-fru device; set vmctl_library_revision to a commit that has it"
+  case $STOCK_DPU_BMC_FRU_DEVICE in
+    embedded)
+      [[ -f "$DANTE_ASSETS/stock-dpu-bmc/bluefield-fru/main.go.txt" ]] ||
+        fail "stock_dpu_bmc.units: DANTE's embedded bluefield-fru device is not staged"
+      ;;
+    library)
+      [[ -f "$SOURCE/devices/bluefield-fru/go.mod" ]] ||
+        fail "stock_dpu_bmc.units: this vmctl-library has no bluefield-fru device; set vmctl_library_revision to a commit that has it, or stock_dpu_bmc.fru_device to embedded"
+      ;;
+    *) fail "stock_dpu_bmc.fru_device must be embedded or library" ;;
+  esac
   for tool in mkfs.jffs2 unsquashfs qemu-img; do
     command -v "$tool" >/dev/null || fail "stock_dpu_bmc.units: $tool is not installed (mtd-utils, squashfs-tools, qemu-utils)"
   done
+  python3 -c 'import yaml' 2>/dev/null || fail "stock_dpu_bmc.units: PyYAML is not installed (python3-yaml)"
   install -d -m 0755 -o "$OPERATOR" -g "$OPERATOR" "$directory"
   if ! printf '%s  %s\n' "$STOCK_DPU_BMC_FIRMWARE_SHA256" "$firmware" | sha256sum --check --status 2>/dev/null; then
     rm -f -- "$firmware" "$firmware.pending"
@@ -980,22 +993,13 @@ stage_stock_dpu_bmc() {
       found && match($0, /mac: "[0-9a-f:]+"/) {print substr($0, RSTART + 6, 17); exit}' "$manifest")
     [[ $mac =~ ^[0-9a-f]{2}(:[0-9a-f]{2}){5}$ ]] || fail "stock_dpu_bmc.units: the site manifest has no $unit-dpu-bmc NIC"
     unit_arguments+=(--unit "$unit=$mac")
-    stack_arguments+=(--unit "$unit")
-  done
-  for version in "${STOCK_BFB_VERSIONS[@]}"; do
-    stack_arguments+=(--version "$version")
   done
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
-  [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || stack_arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
-  # A vmctl-library whose FRU device reports the DPU's uplinks gets their MACs; an older one rejects the parameters.
-  ! grep -qs 'port0_mac' "$SOURCE/devices/bluefield-fru/main.go" || stack_arguments+=(--port-macs)
-  # Likewise the DPU's own OOB interface, by which NICo knows the DPU's lease and authorizes its agent.
-  ! grep -qs 'oob_mac' "$SOURCE/devices/bluefield-fru/main.go" || stack_arguments+=(--oob-mac)
   as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --firmware "$firmware" --sha256 "$STOCK_DPU_BMC_FIRMWARE_SHA256" --directory "$directory" \
     "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
-  # Each unit's writable flash becomes a vm image under the tag the manifest names (stock-dpu-bmc-stack.py computes
-  # the same tag). The site imports its images as archives and has no image build tooling on the host, so the flash
+  # Each unit's writable flash becomes a vm image under the tag the unit's role manifest will name (DANTE's
+  # attach_unit computes the same tag). The site imports its images as archives and has no image build tooling on the host, so the flash
   # is wrapped the way the site's other disks are (create-vmctl-image-artifact.py) and imported. vm accepts a board's
   # writable flash only at 128 MiB, which --board-flash checks and records.
   local fifo=128 tag
@@ -1013,25 +1017,43 @@ stage_stock_dpu_bmc() {
       </dev/null >"$directory/$unit/import.log" 2>&1 ||
       { cat -- "$directory/$unit/import.log" >&2; fail "vm image import of the writable flash of $unit failed"; }
   done
-  as_operator python3 "$ASSETS/stock-dpu-bmc-stack.py" "$manifest" --directory "$directory" \
-    --fru-build ../../../dante-vm/devices/bluefield-fru "${stack_arguments[@]}" "${large[@]}" >"$manifest.stock" ||
-    fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in the site manifest"
-  install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$manifest.stock" "$manifest"
-  rm -f -- "$manifest.stock"
+}
+
+# Put the named units' DPU BMCs on the stock firmware stage_stock_dpu_bmc prepared, in their role manifests
+# $1/stack-<unit>.yaml: DANTE's attach_unit rewrites each unit's BMC, RShim and FRU entries (stock-dpu-bmc-roles.py).
+attach_stock_dpu_bmc() {
+  local role_dir=$1 directory="$STATE/stock-dpu-bmc" unit version arguments=()
+  for unit in $STOCK_DPU_BMC_UNITS; do
+    arguments+=(--unit "$unit")
+  done
+  for version in "${STOCK_BFB_VERSIONS[@]}"; do
+    arguments+=(--version "$version")
+  done
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || arguments+=(--large-writes)
+  [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
+  as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" attach --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
+    --state "$STATE" --role-dir "$role_dir" --vmctl-source "$SOURCE" --fru-device "$STOCK_DPU_BMC_FRU_DEVICE" \
+    "${arguments[@]}" ||
+    fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in their role manifests"
   # For the site scripts that a bring-up hook runs by itself, without the deploy's settings (stock-dpu-bmc-units.sh).
   printf '%s\n' "$STOCK_DPU_BMC_UNITS" | as_operator tee "$directory/units" >/dev/null
-  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES)"
+  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, FRU device: $STOCK_DPU_BMC_FRU_DEVICE)"
   # The stages after the hardware stacks (BMC services, credentials, the DPU BMC proxy, health checks) still assume
   # a simulated BMC in every unit. Until they skip the stock units, bring-up stops here unless a trial asks for more.
   [[ ${DSX_SITE_STOCK_DPU_BMC_UNFINISHED:-} == allow ]] ||
-    fail "stock_dpu_bmc.units: the site manifest is ready ($manifest), but bring-up past the hardware stacks does not support stock DPU BMCs yet"
+    fail "stock_dpu_bmc.units: the role manifests are ready ($role_dir), but bring-up past the hardware stacks does not support stock DPU BMCs yet"
 }
 
-# Bring the UEFI and BSP versions that the stock units' BMCs report for their DPU in line with the settings on a
-# topology that already exists: rewrite them in the unit's role manifest $1/stack-<unit>.yaml and apply it, which
-# restarts that unit's DPU BMC. A unit that already reports the wanted versions is left alone.
+# Bring what the stock units' BMCs report for their DPU in line with the settings on a topology that already exists:
+# the UEFI and BSP versions, and the DPU's OOB interface on a topology deployed before the FRU device reported it.
+# The unit's role manifest $1/stack-<unit>.yaml is rewritten and applied, which restarts that unit's DPU BMC. A unit
+# that already reports them is left alone.
 update_stock_dpu_bmc_versions() {
-  local role_dir=$1 unit manifest inventory bmc_image
+  local role_dir=$1 unit manifest inventory bmc_image oob=()
+  # The embedded FRU device reports the OOB interface; a vmctl-library device only if its source names the parameter.
+  if [[ $STOCK_DPU_BMC_FRU_DEVICE == embedded ]] || grep -qs 'oob_mac' "$SOURCE/devices/bluefield-fru/main.go"; then
+    oob=(--oob-mac)
+  fi
   for unit in $STOCK_DPU_BMC_UNITS; do
     manifest="$role_dir/stack-$unit.yaml"
     [[ -f $manifest ]] || fail "stock_dpu_bmc.units: no role manifest for $unit"
@@ -1039,27 +1061,18 @@ update_stock_dpu_bmc_versions() {
       fail "stock_dpu_bmc.units: the topology has no $unit-bluefield-fru device; it was deployed without $unit on stock firmware"
     if python3 -c 'import json, sys
 parameters = json.load(sys.stdin).get("parameters", {})
-sys.exit(0 if (parameters.get("uefi_version"), parameters.get("bsp_version")) == tuple(sys.argv[1:3]) else 1)' \
-      "$STOCK_DPU_BMC_UEFI_VERSION" "$STOCK_DPU_BMC_BSP_VERSION" <<<"$inventory"; then
+versions = (parameters.get("uefi_version"), parameters.get("bsp_version")) == tuple(sys.argv[1:3])
+sys.exit(0 if versions and (sys.argv[3] != "--oob-mac" or parameters.get("oob_mac")) else 1)' \
+      "$STOCK_DPU_BMC_UEFI_VERSION" "$STOCK_DPU_BMC_BSP_VERSION" "${oob[0]:-}" <<<"$inventory"; then
       continue
     fi
-    as_operator python3 - "$manifest" "$STOCK_DPU_BMC_UEFI_VERSION" "$STOCK_DPU_BMC_BSP_VERSION" <<'PY' ||
-import os, re, sys
-path, uefi, bsp = sys.argv[1:]
-text = open(path).read()
-for name, value in (("uefi_version", uefi), ("bsp_version", bsp)):
-    text, count = re.subn(rf'^(      {name}: )"[^"\n]*"$', lambda match: f'{match.group(1)}"{value}"', text, flags=re.M)
-    if count != 1:
-        sys.exit(f"{path}: expected one {name}, found {count}")
-with open(path + ".pending", "w") as output:
-    output.write(text)
-os.replace(path + ".pending", path)
-PY
-      fail "could not update the reported firmware versions of $unit"
+    as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" inventory --role-dir "$role_dir" --unit "$unit" \
+      --version "uefi=$STOCK_DPU_BMC_UEFI_VERSION" --version "bsp=$STOCK_DPU_BMC_BSP_VERSION" "${oob[@]}" ||
+      fail "could not update the reported firmware inventory of $unit"
     bmc_image=$(<"$STATE/bmc-image-reference")
     as_operator env NICO_LOCAL_BMC_IMAGE="$bmc_image" "$ROOT/bin/vm" --state-dir "$STATE" \
       stack up --force -f "$manifest" || fail "could not apply the reported firmware versions of $unit"
-    log "stock DPU BMC of $unit now reports UEFI $STOCK_DPU_BMC_UEFI_VERSION and BSP $STOCK_DPU_BMC_BSP_VERSION"
+    log "stock DPU BMC of $unit now reports UEFI $STOCK_DPU_BMC_UEFI_VERSION, BSP $STOCK_DPU_BMC_BSP_VERSION${oob:+ and the DPU OOB interface}"
   done
 }
 
@@ -1080,6 +1093,7 @@ stage_topology() {
     [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
+    [[ -z $STOCK_DPU_BMC_UNITS ]] || attach_stock_dpu_bmc "$role_dir"
     role_manifests="$role_dir/stack-csc.yaml:$role_dir/stack-dhs.yaml:$role_dir/stack-dh.yaml"
     if [[ -f "$role_dir/stack-dh2.yaml" ]]; then
       role_manifests+=":$role_dir/stack-dh2.yaml"

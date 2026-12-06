@@ -213,6 +213,7 @@ These points are not measured:
 | `stock_dpu_bmc.rshim_image` | string | `""` | No | Digest-pinned USB-capable RShim device package (`name@sha256:...`) for the stock units. Empty builds the RShim device from vmctl-library |
 | `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
+| `stock_dpu_bmc.fru_device` | string | `embedded` | No | FRU device behind the stock units' DPU inventory. `embedded` builds DANTE's own copy against the site's VM source; `library` builds the one in vmctl-library, which `vmctl_library_revision` must then have |
 | `dh_bmc_firmware` | string | `""` | No | Deprecated alias: `stock_dpu_bmc.units: [dh]` with this path as `firmware_host_file` and `large_writes: false`. Not with `stock_dpu_bmc.units` |
 | `dh_bmc_rshim_image` | string | `""` | No | Deprecated alias of `stock_dpu_bmc.rshim_image`, used with `dh_bmc_firmware` |
 | `dh_bmc_uefi_version` | string | `""` | No | Deprecated alias of `stock_dpu_bmc.uefi_version`, used with `dh_bmc_firmware` |
@@ -234,15 +235,17 @@ simulated BMC. With no unit, the site is built exactly as without the setting.
 
 The setting needs the following:
 
-- A VM source with the `bluefield3-bmc` board, the USB RShim and the
-  `bluefield-fru` device. The dsx-site pins predate them; select newer commits
-  with `vmctl_revision` and `vmctl_library_revision`.
+- A VM source with the `bluefield3-bmc` board and the USB RShim. The dsx-site
+  pins predate them; select newer commits with `vmctl_revision` and
+  `vmctl_library_revision`. The FRU device is DANTE's own copy unless
+  `stock_dpu_bmc.fru_device` is `library`; the vmctl-library commit must then
+  have the `bluefield-fru` device as well.
 - The firmware package `bf3-bmc-fw.fwpkg` of BF-26.04-8, from
   `stock_dpu_bmc.firmware_file`, `stock_dpu_bmc.firmware_host_file` or
   `stock_dpu_bmc.firmware_url`. The host
   verifies `stock_dpu_bmc.firmware_sha256` before it builds anything.
-- `mkfs.jffs2`, `unsquashfs` and `qemu-img` on the simulator host
-  (`mtd-utils`, `squashfs-tools`, `qemu-utils`).
+- `mkfs.jffs2`, `unsquashfs`, `qemu-img` and PyYAML on the simulator host
+  (`mtd-utils`, `squashfs-tools`, `qemu-utils`, `python3-yaml`).
 - `chronyd` on the simulator host (`chrony`). The stock firmware has no
   clock of its own at boot and comes up at its build date. With a stock unit,
   the host serves its own clock over NTP on the site's admin and OOB gateways
