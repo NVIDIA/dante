@@ -1516,8 +1516,8 @@ else: sys.exit(99)
                     self.assertEqual([call[0] for call in calls],["get","get","wait","get","get"])
                 if scenario=="timeout": self.assertEqual(result.returncode,17)
 
-    def test_bfb_registry_service_reaches_the_port_its_client_uses(self):
-        for proxy, patches in [(None, []), ("true", []), ("false", [
+    def test_bfb_registry_service_and_address_match_its_clients(self):
+        for proxy, scheme, patches in [(None, "http", []), ("true", "http", []), ("false", "https", [
                 ["patch", "service/nico-local-dpf-bfb-registry", "-n", "dpf-operator-system", "--type=json",
                  "-p", '[{"op":"replace","path":"/spec/ports/0/targetPort","value":8443}]']])]:
             with self.subTest(proxy=proxy):
@@ -1539,7 +1539,7 @@ with open("{work}/calls", "a") as out: out.write(json.dumps(sys.argv[3:]) + "\\n
                 result = subprocess.run(["bash", str(SNAPSHOT / "dante/bfb-registry.sh")], env=environment,
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, "http://192.168.50.250:30085\n")
+                self.assertEqual(result.stdout, scheme + "://192.168.50.250:30085\n")
                 calls = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
                 service = str(SNAPSHOT / "library/nico/lab/k8s/dpf-bfb-registry-service.yaml")
                 self.assertEqual(calls, [["apply", "-f", service], *patches])
