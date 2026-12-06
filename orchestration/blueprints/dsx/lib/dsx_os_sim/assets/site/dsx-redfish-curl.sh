@@ -30,26 +30,20 @@ case "$bmc" in
   dh3-dpu-bmc) factory=0penBmc ;;
   *) factory= ;;
 esac
-# A stock DPU BMC's certificate (stock_dpu_bmc.units) names no host: curl pins the public key that
-# capture-dsx-bmc-certificates.sh recorded: the certificate the site put into the BMC's flash. Every other BMC's certificate names library-bmc.
-# The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
+# Every BMC's certificate names library-bmc and is verified against the copy capture-dsx-bmc-certificates.sh recorded;
+# a stock DPU BMC (stock_dpu_bmc.units) carries the certificate the site put into its flash. Only its address
+# differs: IP names the unit's bootstrap address, and the firmware may hold a NICo lease by now
+# (dsx-stock-dpu-bmc-address.sh). The units are the setting, or what the deploy recorded when a hook calls this
+# script by itself (stock-dpu-bmc-units.sh).
 # shellcheck source=stock-dpu-bmc-units.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stock-dpu-bmc-units.sh"
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
+current=$address
 if [[ $bmc == *-dpu-bmc && $stock_units == *" ${bmc%-dpu-bmc} "* ]]; then
-  certificate="$certificates/$bmc.pem"
-  pin=$(sudo -n cat "$certificate" | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER |
-    openssl dgst -sha256 -binary | base64)
-  [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "no pinned certificate for the stock DPU BMC: $bmc" >&2; exit 2; }
-  # IP names the unit's bootstrap address; the firmware may hold a NICo lease by now (dsx-stock-dpu-bmc-address.sh).
   current=$("$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh" "$bmc")
-  origin="https://$current"
-  identity=(--insecure --pinnedpubkey "sha256//$pin" --noproxy "$current")
-else
-  origin=https://library-bmc
-  identity=(--cacert "$certificates/$bmc.pem" --noproxy library-bmc --resolve "library-bmc:443:$address")
 fi
-readonly origin identity
+readonly origin=https://library-bmc
+readonly identity=(--cacert "$certificates/$bmc.pem" --noproxy library-bmc --resolve "library-bmc:443:$current")
 bmc_curl() {
   sudo -n curl "${identity[@]}" "$@"
 }

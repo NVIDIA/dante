@@ -233,7 +233,7 @@ func TestStockDPUBMCServicesWaitForTLS(t *testing.T) {
 func TestStockDPUBMCMustPresentTheSiteCertificate(t *testing.T) {
 	s := newSiteScripts(t, "openssl", "timeout")
 	hostCertificate, _ := selfSigned(t, "library-bmc")
-	stockCertificate, _ := selfSigned(t)
+	stockCertificate, _ := selfSigned(t, "library-bmc")
 	host := s.write(filepath.Join(s.dir, "host.pem"), hostCertificate, 0o644)
 	stock := s.write(filepath.Join(s.dir, "stock.pem"), stockCertificate, 0o644)
 	s.vm(`case "$*" in "shell dh3-host-bmc -- sudo cat "*) cat ` + host + ` ;; *) exit 1 ;; esac` + "\n")
@@ -284,11 +284,11 @@ exec `+openssl+` "$@"
 	mustNotContain(t, "the vm calls", s.calls(), "dh3-dpu-bmc")
 }
 
-// curl reaches a stock DPU BMC at the address it holds now and pins its public key; a simulated BMC is still verified
-// against its certificate under the name library-bmc.
-func TestStockDPUBMCRedfishPinsPublicKey(t *testing.T) {
+// curl reaches a stock DPU BMC at the address it holds now and verifies it as it does a simulated BMC: against its
+// recorded certificate, under the name library-bmc.
+func TestStockDPUBMCRedfishFollowsItsAddress(t *testing.T) {
 	s := newSiteScripts(t, "openssl")
-	certificate, pin := selfSigned(t)
+	certificate, _ := selfSigned(t, "library-bmc")
 	if err := os.MkdirAll(filepath.Join(s.dir, "certificates"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -311,9 +311,10 @@ func TestStockDPUBMCRedfishPinsPublicKey(t *testing.T) {
 		t.Fatalf("dsx-redfish-curl.sh: %v\n%s", err, out)
 	}
 	stock := read()
-	mustContain(t, "curl for the stock BMC", stock, "--insecure --pinnedpubkey sha256//"+pin+" --noproxy 10.45.1.77",
-		"--fail https://10.45.1.77/redfish/v1/Systems")
-	mustNotContain(t, "curl for the stock BMC", stock, "library-bmc", "--cacert")
+	mustContain(t, "curl for the stock BMC", stock,
+		"--cacert "+filepath.Join(s.dir, "certificates/dh3-dpu-bmc.pem")+" --noproxy library-bmc --resolve library-bmc:443:10.45.1.77",
+		"--fail https://library-bmc/redfish/v1/Systems")
+	mustNotContain(t, "curl for the stock BMC", stock, "pinnedpubkey", "--insecure", "10.45.1.51")
 
 	if out, err := s.run(nil, "dsx-redfish-curl.sh", "dh3-dpu-bmc", "10.45.1.51", "/redfish/v1/Systems", "--fail"); err != nil {
 		t.Fatalf("without a stock unit: %v\n%s", err, out)
@@ -325,11 +326,11 @@ func TestStockDPUBMCRedfishPinsPublicKey(t *testing.T) {
 	mustNotContain(t, "curl for the simulated BMC", simulated, "pinnedpubkey", "--insecure")
 }
 
-// A stock DPU BMC on its factory password passes the credential check through its own account resource, over the
-// pinned connection; the simulated host BMC beside it is checked as before.
+// A stock DPU BMC on its factory password passes the credential check through its own account resource, at the
+// address it holds now; the simulated host BMC beside it is checked as before.
 func TestStockDPUBMCFactoryCredentialCheck(t *testing.T) {
 	s := newSiteScripts(t, "openssl", "jq")
-	stockCertificate, pin := selfSigned(t)
+	stockCertificate, _ := selfSigned(t, "library-bmc")
 	hostCertificate, _ := selfSigned(t, "library-bmc")
 	if err := os.MkdirAll(filepath.Join(s.dir, "certificates"), 0o755); err != nil {
 		t.Fatal(err)
@@ -350,9 +351,9 @@ for ((i = 1; i <= $#; i++)); do [[ ${!i} != --output ]] || { j=$((i + 1)); body=
 account=/redfish/v1/AccountService/Accounts/root
 case "$*" in
   *redfish.curl*) printf 401 ;;
-  *pinnedpubkey*"--config "*/AccountService/Accounts/root)
+  *library-bmc:443:10.45.1.77*"--config "*/AccountService/Accounts/root)
     printf '{"@odata.id":"%s","PasswordChangeRequired":true}' "$account" >"$body"; printf 200 ;;
-  *pinnedpubkey*"--config "*/AccountService/Accounts)
+  *library-bmc:443:10.45.1.77*"--config "*/AccountService/Accounts)
     printf '{"error":{"@Message.ExtendedInfo":[{"MessageId":"Base.1.18.1.PasswordChangeRequired","MessageArgs":["%s"]}]}}' \
       "$account" >"$body"; printf 403 ;;
   *"--config "*/AccountService/Accounts) printf 200 ;;
@@ -369,9 +370,10 @@ esac
 		t.Fatal(err)
 	}
 	mustContain(t, "the curl calls", string(content),
-		"--insecure --pinnedpubkey sha256//"+pin+" --noproxy 10.45.1.77",
-		"https://10.45.1.77/redfish/v1/AccountService/Accounts/root",
+		"--cacert "+filepath.Join(s.dir, "certificates/dh3-dpu-bmc.pem")+" --noproxy library-bmc --resolve library-bmc:443:10.45.1.77",
+		"https://library-bmc/redfish/v1/AccountService/Accounts/root",
 		"--resolve library-bmc:443:10.45.1.54")
+	mustNotContain(t, "the curl calls", string(content), "pinnedpubkey", "--insecure")
 }
 
 // The bootstrap addressing writes no address file into a stock DPU BMC; it waits for the firmware's DHCP lease.

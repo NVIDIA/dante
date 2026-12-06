@@ -35,13 +35,18 @@ for entry in "${bmcs[@]}"; do
     address=$("$stock_address" "$bmc")
     # Stock firmware has no guest channel, but the site made this BMC's certificate and key itself and put them in
     # its flash before it first booted (build-stock-dpu-bmc-flash.py). That certificate is the authority; the BMC
-    # must present exactly it, and dsx-redfish-curl.sh pins its public key from then on.
+    # must present exactly it, and the site's Redfish clients verify it from then on, under the name every BMC's
+    # certificate carries.
     site_certificate="$root/state/stock-dpu-bmc/${bmc%-dpu-bmc}/certificate.pem"
     [[ -f $site_certificate && ! -L $site_certificate ]] || {
       echo "no site certificate for the stock DPU BMC: $bmc ($site_certificate)" >&2
       exit 1
     }
     openssl x509 -in "$site_certificate" -out "$authoritative"
+    openssl x509 -in "$authoritative" -noout -ext subjectAltName | grep -q 'DNS:library-bmc' || {
+      echo "the site certificate of the stock DPU BMC does not name library-bmc: $bmc" >&2
+      exit 1
+    }
     for attempt in {1..30}; do
       if timeout 5s openssl s_client -connect "$address:443" -showcerts </dev/null 2>/dev/null |
           openssl x509 -out "$presented" 2>/dev/null && [[ -s $presented ]]; then

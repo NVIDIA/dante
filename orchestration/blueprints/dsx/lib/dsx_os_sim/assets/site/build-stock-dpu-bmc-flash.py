@@ -12,12 +12,12 @@ This script gives it the site's layout and each BMC's TLS identity:
   <directory>/<unit>/inputs/flash.qcow2   the unit's writable flash
   <directory>/<unit>/Image.pkr.hcl        its vmctl image build
   <directory>/<unit>/identity.pem         the BMC's HTTPS certificate and private key (0600), made once per unit
-  <directory>/<unit>/certificate.pem      that certificate alone, which the site pins
+  <directory>/<unit>/certificate.pem      that certificate alone, which the site's Redfish clients verify
 
 The identity goes into the writable flash as the firmware's HTTPS certificate. Left to itself the firmware issues
 itself a new certificate and key when its host name changes, which happens when the BMC is reset after it has leased
-an address; a certificate it was given, under another name, it keeps. So the site knows the BMC's key before the BMC
-first boots and the pin stays valid.
+an address; a certificate it was given, under another name, it keeps. So the site knows the BMC's certificate before
+the BMC first boots and it stays valid.
 
 stock-dpu-bmc-roles.py points the units' BMCs at these paths. The firmware file must also match --sha256, the
 digest the site configuration pins, so a wrong or changed download fails here and not in a guest.
@@ -67,8 +67,8 @@ def identity(directory: Path) -> Path:
     if not combined.is_file():
         with tempfile.TemporaryDirectory(dir=directory) as staging:
             key, cert, pending = Path(staging) / "key", Path(staging) / "cert", Path(staging) / "identity"
-            # The name is the one the site's simulated BMCs carry; the site reaches this BMC by address and checks
-            # the key, not the name.
+            # The name is the one the site's simulated BMCs carry: every Redfish client of the site verifies a BMC's
+            # certificate under it, at the address the BMC holds.
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650",
                             "-subj", "/CN=library-bmc", "-addext", "subjectAltName=DNS:library-bmc",
                             "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)

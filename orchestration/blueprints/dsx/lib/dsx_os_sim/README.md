@@ -87,7 +87,7 @@ alias and no `vmctl_revision`, the site still builds vmctl
 `aa17965e287c62dd830d7acba62c423b5ce93118`, as the alias did before;
 `stock_dpu_bmc` selects no vmctl commit. The `dh` unit prepared through the
 alias follows the same path as any stock unit: its BMC leases its address by
-DHCP and keeps the firmware's own certificate.
+DHCP and carries a certificate the site made for it.
 
 ## Stages
 

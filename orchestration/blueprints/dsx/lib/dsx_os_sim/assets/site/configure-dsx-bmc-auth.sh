@@ -55,17 +55,12 @@ for entry in "${bmcs[@]}"; do
   printf 'user = "root:%s"\n' "$factory" >"$factory_config"
   certificate="$certificates/$bmc.pem"
   if stock_bmc "$bmc"; then
-    pin=$(openssl x509 -in "$certificate" -pubkey -noout | openssl pkey -pubin -outform DER |
-      openssl dgst -sha256 -binary | base64)
-    [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "no pinned certificate for the stock DPU BMC: $bmc" >&2; exit 1; }
-    # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over.
+    # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over. Its certificate is the
+    # one the site put into its flash, under the same name as every other BMC's.
     address=$("$stock_address" "$bmc")
-    origin="https://$address"
-    identity=(--insecure --pinnedpubkey "sha256//$pin" --noproxy "$address")
-  else
-    origin=https://library-bmc
-    identity=(--cacert "$certificate" --noproxy library-bmc --resolve "library-bmc:443:$address")
   fi
+  origin=https://library-bmc
+  identity=(--cacert "$certificate" --noproxy library-bmc --resolve "library-bmc:443:$address")
   url="$origin/redfish/v1"
   status() {
     curl "${identity[@]}" \
