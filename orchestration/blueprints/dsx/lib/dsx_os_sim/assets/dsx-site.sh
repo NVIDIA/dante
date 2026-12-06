@@ -984,7 +984,8 @@ stage_topology() {
     local inventory
     inventory=$(as_operator "$ROOT/bin/vm" --state-dir "$STATE" device inspect dsx-site-dh/dh-bluefield-fru)
     if ! jq -e --arg uefi "$uefi_version" --arg bsp "$bsp_version" \
-      '.parameters.uefi_version == $uefi and .parameters.bsp_version == $bsp' <<<"$inventory" >/dev/null; then
+      '.parameters.uefi_version == $uefi and .parameters.bsp_version == $bsp and
+       (.parameters.oob_mac | type == "string" and length > 0)' <<<"$inventory" >/dev/null; then
       as_operator python3 "$ASSETS/prepare-dh-firmware.py" --update-inventory "$role_dir/stack-dh.yaml" \
         "$uefi_version" "$bsp_version"
       bmc_image=$(<"$STATE/bmc-image-reference")
