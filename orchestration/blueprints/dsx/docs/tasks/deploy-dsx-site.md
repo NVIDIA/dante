@@ -155,6 +155,39 @@ These points are not measured:
 - A host that is short of memory.
 - `host_ksm` together with `host_container.enabled`.
 
+## Site NTP server
+
+`site_ntp_server: true` serves the simulator host's clock to the site over NTP.
+It is for machines of the site that have no clock of their own at boot, such
+as a BMC that runs vendor firmware and comes up at its firmware's build date.
+The site's simulated BMCs take their time from the host and do not need it.
+
+With `site_ntp_server: true`, the topology stage does these steps after the
+host has its gateway addresses and before the BMC services start:
+
+1. Stop and disable the distribution's `chrony.service`, which would take the
+   NTP port on every address.
+2. Start one `chronyd` for each gateway address the host owns on the site's
+   admin and OOB networks (`10.44.0.1`, `10.44.1.1`, `10.45.0.1`,
+   `10.45.1.1`), as `dsx-site-ntp@<address>.service`.
+3. Wait until each address answers on UDP port 123, and fail the stage
+   otherwise.
+
+Each server runs with `chronyd -x`, so it answers requests and never adjusts
+the host's clock. It answers the site's own networks only (`10.44.0.0/15` and
+`10.46.0.0/16`) and has no control socket. Its configuration is under
+`/etc/chrony/dsx-site` and its PID files are under `/run/chrony`, the paths
+that Ubuntu's AppArmor profile for `chronyd` allows.
+
+The setting needs `chronyd` on the host. The host's package locks install
+`chrony` on every host, with or without the setting.
+
+The server does not configure its clients. A machine uses it only when
+something names the gateways as its NTP servers. For BMCs that NICo manages,
+set NICo's `ntp_servers` in the site configuration to the admin gateways.
+
+`destroy-dsx-site` stops and removes the server.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -190,6 +223,7 @@ These points are not measured:
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
+| `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 22.04 systemd container on the host |
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |
@@ -230,6 +264,9 @@ workflows:
 ```
 
 To turn KSM on for the host, add `host_ksm: true` to the task settings.
+
+To serve the host's clock to the site over NTP, add `site_ntp_server: true`
+to the task settings.
 
 To run only some stages, set `stages`, for example `stages: [topology,
 acceptance]`.
