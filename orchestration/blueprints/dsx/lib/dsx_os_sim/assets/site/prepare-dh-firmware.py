@@ -17,10 +17,15 @@ def write_manifest(manifest, stack):
     os.replace(pending, manifest)
 
 
+def configure_inventory(stack, uefi, bsp):
+    inventory = stack["devices"]["dh-bluefield-fru"]["parameters"]
+    oob_mac = stack["vms"]["dh-dpu"]["env"]["DPU_OOB_MAC"]["value"]
+    inventory.update(uefi_version=uefi, bsp_version=bsp, oob_mac=oob_mac)
+
+
 def update_inventory(manifest, uefi, bsp):
     stack = yaml.safe_load(manifest.read_text())
-    inventory = stack["devices"]["dh-bluefield-fru"]["parameters"]
-    inventory.update(uefi_version=uefi, bsp_version=bsp)
+    configure_inventory(stack, uefi, bsp)
     write_manifest(manifest, stack)
 
 
@@ -33,6 +38,7 @@ def prepare(adapter, manifest, state, package, rshim, uefi, bsp):
     versions = {"uefi": uefi, "bsp": bsp, "nic": old["env"]["BMC_DPU_NIC_FIRMWARE"]["value"]}
     bmc.attach_unit(stack, state, {"firmware": str(package), "rshim_image": rshim}, "dh-dpu-bmc", "dh-dpu", "dh-mlx5",
                     "dh-rshim", "dh-bluefield-fru", "dh", "dh-tmfifo", versions)
+    configure_inventory(stack, uefi, bsp)
     # Build the device against the same SDK as the site daemon.
     module = Path(stack["devices"]["dh-bluefield-fru"]["build"]) / "go.mod"
     with module.open("a") as output:
