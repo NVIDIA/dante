@@ -46,7 +46,7 @@ def boot_environment(mac):
     return struct.pack("<I", zlib.crc32(data)) + data
 
 
-def prepare(directory, firmware, large_writes, mac):
+def prepare(directory, firmware, large_writes, mac, overlay=None):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         tmp = Path(staging)
@@ -62,6 +62,8 @@ def prepare(directory, firmware, large_writes, mac):
                                stdout=out, check=True)
             subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", tmp / "vendor", daemon], check=True)
         # Build-host umask must not restrict guest access to /etc or /usr.
+        if overlay is not None:
+            shutil.copytree(overlay, cow, dirs_exist_ok=True)
         for directory_path, _, _ in os.walk(tmp / "rwfs"):
             Path(directory_path).chmod(0o755)
         subprocess.run(["mkfs.jffs2", "--little-endian", "--faketime", "--squash-uids",
