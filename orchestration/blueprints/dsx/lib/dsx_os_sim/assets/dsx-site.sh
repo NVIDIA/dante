@@ -983,6 +983,8 @@ stage_stock_dpu_bmc() {
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
   # A vmctl-library whose FRU device reports the DPU's uplinks gets their MACs; an older one rejects the parameters.
   ! grep -qs 'port0_mac' "$SOURCE/devices/bluefield-fru/main.go" || stack_arguments+=(--port-macs)
+  # Likewise the DPU's own OOB interface, by which NICo knows the DPU's lease and authorizes its agent.
+  ! grep -qs 'oob_mac' "$SOURCE/devices/bluefield-fru/main.go" || stack_arguments+=(--oob-mac)
   as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --firmware "$firmware" --sha256 "$STOCK_DPU_BMC_FIRMWARE_SHA256" --directory "$directory" \
     "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
