@@ -6,6 +6,7 @@
 import hashlib
 import importlib.util
 import struct
+import shutil
 import tempfile
 import types
 import unittest
@@ -25,7 +26,7 @@ class FakeAdapter(types.SimpleNamespace):
     """Stands in for stock_dpu_bmc.py: records what the site asks it to build."""
 
     def __init__(self, accepted: bytes):
-        super().__init__(prepared=[])
+        super().__init__(prepared=[], overlays={})
         self.accepted = accepted
 
     def payload(self, path):
@@ -33,8 +34,12 @@ class FakeAdapter(types.SimpleNamespace):
             raise ValueError("expected the BF-26.04-8 .fwpkg or its verified 64 MiB flash image")
         return b"flash:" + self.accepted
 
-    def prepare(self, directory, firmware, large_writes, mac):
+    def prepare(self, directory, firmware, large_writes, mac, overlay=None):
         self.prepared.append((directory.name, firmware.read_bytes(), large_writes, mac))
+        # What the build put into the writable flash for this unit: path -> (mode, content).
+        self.overlays[directory.name] = {
+            str(path.relative_to(overlay)): (path.stat().st_mode & 0o777, path.read_bytes())
+            for path in sorted(overlay.rglob("*")) if path.is_file()}
 
 
 class BuildStockDpuBmcFlash(unittest.TestCase):
@@ -55,7 +60,36 @@ class BuildStockDpuBmcFlash(unittest.TestCase):
         self.assertEqual((self.work / "out/firmware.mtd").read_bytes(), b"flash:vendor package")
         self.assertEqual(self.fake.prepared, [("dh3", b"flash:vendor package", True, "02:00:00:05:00:01"),
                                               ("dhs", b"flash:vendor package", True, "02:00:00:02:00:01")])
-        self.assertEqual(sorted(path.name for path in (self.work / "out").iterdir()), ["firmware.mtd"])
+        # Beside the boot flash, one directory per unit (its identity; the fake adapter writes no flash), and no
+        # staging left behind.
+        self.assertEqual(sorted(path.name for path in (self.work / "out").iterdir()), ["dh3", "dhs", "firmware.mtd"])
+        self.assertEqual(sorted(path.name for path in (self.work / "out/dh3").iterdir()),
+                         ["certificate.pem", "identity.pem"])
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl is unavailable")
+    def test_each_unit_gets_its_own_https_identity_in_the_flash_and_keeps_it(self):
+        directory = self.work / "out"
+        self.build({"dh3": "02:00:00:05:00:01", "dh": "02:00:00:03:00:01"}, large=True)
+        identities = {}
+        for unit in ("dh3", "dh"):
+            mode, server = self.fake.overlays[unit]["etc/ssl/certs/https/server.pem"]
+            self.assertEqual(mode, 0o600)
+            self.assertEqual(list(self.fake.overlays[unit]), ["etc/ssl/certs/https/server.pem"])
+            combined = (directory / unit / "identity.pem").read_bytes()
+            self.assertEqual(server, combined)
+            self.assertEqual((directory / unit / "identity.pem").stat().st_mode & 0o777, 0o600)
+            self.assertIn(b"BEGIN CERTIFICATE", combined)
+            self.assertIn(b"PRIVATE KEY", combined)
+            certificate = (directory / unit / "certificate.pem").read_bytes()
+            self.assertIn(b"BEGIN CERTIFICATE", certificate)
+            self.assertNotIn(b"PRIVATE KEY", certificate)
+            self.assertTrue(combined.startswith(certificate.strip()[:64]))
+            identities[unit] = combined
+        self.assertNotEqual(identities["dh3"], identities["dh"])
+        # A rebuild keeps each unit's identity: the BMC's key does not change under a topology that exists.
+        self.build({"dh3": "02:00:00:05:00:01"}, large=True)
+        self.assertEqual((directory / "dh3/identity.pem").read_bytes(), identities["dh3"])
+        self.assertEqual(self.fake.overlays["dh3"]["etc/ssl/certs/https/server.pem"][1], identities["dh3"])
 
     def test_a_firmware_other_than_the_pinned_one_builds_nothing(self):
         with self.assertRaises(SystemExit) as raised:

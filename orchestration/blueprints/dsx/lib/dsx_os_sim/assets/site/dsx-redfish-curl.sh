@@ -31,7 +31,7 @@ case "$bmc" in
   *) factory= ;;
 esac
 # A stock DPU BMC's certificate (stock_dpu_bmc.units) names no host: curl pins the public key that
-# capture-dsx-bmc-certificates.sh recorded on first use. Every other BMC's certificate names library-bmc.
+# capture-dsx-bmc-certificates.sh recorded: the certificate the site put into the BMC's flash. Every other BMC's certificate names library-bmc.
 # The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
 # shellcheck source=stock-dpu-bmc-units.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stock-dpu-bmc-units.sh"
