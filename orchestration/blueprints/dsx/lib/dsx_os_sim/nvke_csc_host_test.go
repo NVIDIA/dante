@@ -7,6 +7,7 @@ package dsx_os_sim
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -417,4 +418,136 @@ func TestNVKEBuildTmpdirFitsAGPGAgentSocket(t *testing.T) {
 	if len(socket) >= 108 {
 		t.Errorf("gpg-agent socket path %q is %d bytes", socket, len(socket))
 	}
+}
+
+// configure-nvke-csc-host.sh in the guest, against stubbed disk tools: a blank data disk is formatted and mounted; a
+// disk that blkid cannot probe is never formatted; an earlier csc-host's data is removed only after every directory
+// was checked, so a refusal removes nothing.
+func TestNVKECSCHostDataVolume(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	script, err := assets.ReadFile("assets/site/nvke/configure-nvke-csc-host.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(script), "<<'GUEST'\n")
+	end := strings.LastIndex(string(script), "\nGUEST\n")
+	if start < 0 || end < start {
+		t.Fatal("configure-nvke-csc-host.sh has no GUEST script")
+	}
+	guest := string(script)[start+len("<<'GUEST'\n") : end+1]
+	write := func(name, content string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type setup struct {
+		blkidExit    int  // blkid -p's exit status for the data disk: 2 is "no signature"
+		volumeLabel  bool // the disk already holds the nvke-data file system
+		volumeIsUp   bool // the data volume is already mounted
+		earlierOwner bool // the volume holds data of another csc-host
+		kubeletBound bool // /var/lib/kubelet is already a mount
+	}
+	run := func(t *testing.T, s setup) (root string, out []byte, err error) {
+		root = t.TempDir()
+		state, stubs := filepath.Join(root, "state"), filepath.Join(root, "stubs")
+		// The guest's paths, under root.
+		body := strings.NewReplacer("/var/lib/", root+"/var/lib/", "/etc/", root+"/etc/").Replace(guest)
+		write(filepath.Join(root, "guest.sh"), body, 0o755)
+		write(filepath.Join(root, "etc/machine-id"), "0123456789abcdef0123456789abcdef\n", 0o644)
+		write(filepath.Join(root, "etc/fstab"), "", 0o644)
+		if err := os.MkdirAll(state, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mounted := func(path string) string { return filepath.Join(state, strings.ReplaceAll(path, "/", "_")) }
+		if s.volumeLabel {
+			write(filepath.Join(state, "label"), "nvke-data", 0o644)
+		}
+		if s.volumeIsUp {
+			write(mounted(root+"/var/lib/nvke-data"), "", 0o644)
+		}
+		if s.earlierOwner {
+			write(filepath.Join(root, "var/lib/nvke-data/.dsx-machine-id"), "ffffffffffffffffffffffffffffffff\n", 0o644)
+			for _, dir := range []string{"containerd", "kubelet", "etcd"} {
+				write(filepath.Join(root, "var/lib/nvke-data", dir, "data"), "old", 0o644)
+			}
+		}
+		if s.kubeletBound {
+			write(mounted(root+"/var/lib/kubelet"), "", 0o644)
+		}
+		key := `"$(printf %s "$1" | tr / _)"`
+		stub := func(name, body string) { write(filepath.Join(stubs, name), "#!/bin/bash\n"+body+"\n", 0o755) }
+		stub("findmnt", `case "$*" in
+  "-no SOURCE /") echo /dev/mapper/root ;;
+  -no\ SOURCE,TARGET*) echo "/dev/vdb $3" ;;
+  *) shift $(($# - 1)); [[ -f "`+state+`/"`+key+` ]] ;;
+esac`)
+		stub("lsblk", `case "$*" in
+  "-srno NAME,TYPE /dev/mapper/root") printf 'root lvm\nvda3 part\nvda disk\n' ;;
+  "-bdno NAME,SIZE,TYPE,LABEL") printf 'vda 300000000000 disk\nvdb 214748364800 disk\nvdc 1048576 disk cidata\n' ;;
+  "-no NAME /dev/vdb") echo vdb ;;
+  *) echo "unexpected lsblk $*" >&2; exit 1 ;;
+esac`)
+		stub("blkid", `if [[ $1 == -p ]]; then
+  [[ ${@: -2:1} == TYPE && -f `+state+`/label ]] && { echo ext4; exit 0; }
+  exit `+fmt.Sprint(s.blkidExit)+`
+fi
+cat `+state+`/label 2>/dev/null`)
+		stub("mkfs.ext4", `echo "$*" >>`+state+`/mkfs; echo nvke-data >`+state+`/label`)
+		stub("mount", `shift $(($# - 1)); : >"`+state+`/"`+key)
+		for _, name := range []string{"chown", "systemctl", "df"} {
+			stub(name, "exit 0")
+		}
+		command := exec.Command(bash, filepath.Join(root, "guest.sh"))
+		command.Env = []string{"PATH=" + stubs + ":" + os.Getenv("PATH")}
+		out, err = command.CombinedOutput()
+		return root, out, err
+	}
+	formatted := func(root string) bool { _, err := os.Stat(filepath.Join(root, "state/mkfs")); return err == nil }
+
+	t.Run("blank disk", func(t *testing.T) {
+		root, out, err := run(t, setup{blkidExit: 2})
+		if err != nil || !formatted(root) {
+			t.Fatalf("a blank data disk was not formatted and mounted: %v\n%s", err, out)
+		}
+		for _, dir := range []string{"containerd", "kubelet", "etcd"} {
+			if _, err := os.Stat(filepath.Join(root, "var/lib/nvke-data", dir)); err != nil {
+				t.Errorf("%s is not on the data volume: %v", dir, err)
+			}
+		}
+	})
+	t.Run("probe error", func(t *testing.T) {
+		root, out, err := run(t, setup{blkidExit: 4})
+		if err == nil || formatted(root) || !strings.Contains(string(out), "cannot probe /dev/vdb (blkid exit 4)") {
+			t.Fatalf("a disk that blkid could not probe was formatted or accepted: %v\n%s", err, out)
+		}
+	})
+	t.Run("earlier csc-host with a bound directory", func(t *testing.T) {
+		root, out, err := run(t, setup{volumeLabel: true, volumeIsUp: true, earlierOwner: true, kubeletBound: true})
+		if err == nil || !strings.Contains(string(out), "is mounted from a volume of another machine") {
+			t.Fatalf("a bound directory with another owner's data was accepted: %v\n%s", err, out)
+		}
+		for _, dir := range []string{"containerd", "kubelet", "etcd"} {
+			if _, err := os.Stat(filepath.Join(root, "var/lib/nvke-data", dir, "data")); err != nil {
+				t.Errorf("the refusal removed %s: %v", dir, err)
+			}
+		}
+	})
+	t.Run("earlier csc-host", func(t *testing.T) {
+		root, out, err := run(t, setup{volumeLabel: true, volumeIsUp: true, earlierOwner: true})
+		if err != nil || formatted(root) {
+			t.Fatalf("the volume of an earlier csc-host was not reused: %v\n%s", err, out)
+		}
+		for _, dir := range []string{"containerd", "kubelet", "etcd"} {
+			if _, err := os.Stat(filepath.Join(root, "var/lib/nvke-data", dir, "data")); err == nil {
+				t.Errorf("the earlier csc-host's %s data is still on the volume", dir)
+			}
+		}
+	})
 }
