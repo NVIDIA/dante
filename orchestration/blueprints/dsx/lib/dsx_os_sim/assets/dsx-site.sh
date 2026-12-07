@@ -64,8 +64,9 @@ readonly STOCK_DPU_BMC_BSP_VERSION=${DSX_SITE_STOCK_DPU_BMC_BSP_VERSION:-4.15.0.
 readonly STOCK_DPU_BMC_RSHIM_IMAGE=${DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE:-}
 # stock_dpu_bmc.fru_device: the FRU device behind the stock BMCs' inventory, DANTE's embedded copy or vmctl-library's.
 readonly STOCK_DPU_BMC_FRU_DEVICE=${DSX_SITE_STOCK_DPU_BMC_FRU_DEVICE:-embedded}
+# The NIC version matches the modeled NIC inventory in the simulated BMC stack.
 readonly STOCK_BFB_VERSIONS=("uefi=$STOCK_DPU_BMC_UEFI_VERSION" "bsp=$STOCK_DPU_BMC_BSP_VERSION" "atf=4.15.0-4-g419fbf393"
-  "os=Ubuntu 24.04.4 LTS")
+  "os=Ubuntu 24.04.4 LTS" "nic=32.47.3576")
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
 # vmctl's own QEMU build and device Go, which the emulated BlueFields (native mlx5 device) run on.

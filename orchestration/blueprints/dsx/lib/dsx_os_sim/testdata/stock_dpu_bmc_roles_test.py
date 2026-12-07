@@ -108,7 +108,8 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.assertEqual(role["vms"]["dh3-dpu-bmc"]["image"], "nico-local/bf3-rw-flash:02-00-00-05-00-01-128")
 
     def test_fru_carries_the_card_identity_and_the_interfaces_nico_reads(self):
-        self.attach(["dh3"], versions=VERSIONS + ["atf=4.15.0-4-g419fbf393", "os=Ubuntu 24.04.4 LTS"])
+        self.attach(["dh3"], versions=VERSIONS + ["atf=4.15.0-4-g419fbf393", "os=Ubuntu 24.04.4 LTS",
+                                                 "nic=32.47.3576"])
         fru = self.role("dh3")["devices"]["dh3-bluefield-fru"]
         self.assertEqual(fru["parameters"], {
             "management_mac": "02:00:00:05:00:01", "pf0_mac": "02:00:00:05:00:02", "serial_number": "MT020000050003",
@@ -117,6 +118,8 @@ class StockDpuBmcRoles(unittest.TestCase):
             "system_image_guid": "0200:0003:0005:0002",
             "uefi_version": "4.15.0-19-g37c6f5adb2", "bsp_version": "4.15.0.13977",
             "atf_version": "4.15.0-4-g419fbf393", "os_version": "Ubuntu 24.04.4 LTS",
+            # The modeled NIC's firmware version, as the simulated BMCs report it.
+            "nic_version": "32.47.3576",
             # The DPU VM's NIC on the OOB network.
             "oob_mac": "02:00:00:05:00:03"})
         # NICo: remove the colons, drop digits 7 to 10, and the remaining twelve are the PF0 MAC.
