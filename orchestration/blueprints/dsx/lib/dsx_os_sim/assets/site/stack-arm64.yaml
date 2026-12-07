@@ -337,13 +337,13 @@ vms:
     firmware: /opt/dsx-vmaas-edk2/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     machine_type: "virt,virtualization=on,gic-version=3"
     cpu_model: "host,sve=off"
-    # VMaaS tenant worker (K2): KubeVirt, OVN-Kubernetes and the customer VMs. 48 GiB is twice the worker's measured
-    # need (pod requests 4.4 GiB plus four 4 GiB VMaaS test guests). 24 vCPUs: its NIC is
-    # the emulated mlx5 host PF, and mlx5e opens one channel per CPU with 5 CQs each plus a drop CQ (24 vCPUs: 121, 241
-    # during an MTU change). vm-mlx5-host-pf-limits.patch scales the host PF's limits with its MSI-X vectors; the
-    # model's default of 64 CQs failed CREATE_CQ at 24 vCPUs.
-    cpus: 24
-    memory_mib: 49152
+    # VMaaS tenant worker (K2): KubeVirt, OVN-Kubernetes and the customer VMs. 24 GiB covers pod requests (4.4 GiB)
+    # plus four 4 GiB VMaaS test guests. 16 vCPUs: a nested-KVM guest's EL2 traps cost KVM more with every vCPU and
+    # every GiB, and at 24 vCPUs / 48 GiB the worker spent most of its time in KVM and stalled for up to a minute during
+    # its install. Its NIC is the emulated mlx5 host PF: mlx5e opens 5 CQs per CPU plus a drop CQ (81 at 16 vCPUs),
+    # within vm-mlx5-host-pf-limits.patch's limits.
+    cpus: 16
+    memory_mib: 24576
     smbios: {manufacturer: NVIDIA, product: Data Hall Host, serial: DSX-DH-0001}
     # Like a BlueField host, its only NIC is the DPU's host PF (MAC 02:00:00:03:00:02); it network boots through it.
     nics: []
