@@ -232,6 +232,11 @@ bfb_custom_action1() {{
   # host-key follower, which takes the last key on the console. Either reads it into vm's managed known_hosts.
   rm -f /mnt/etc/ssh/ssh_host_* || return
   chroot /mnt ssh-keygen -A || return
+  # cloud-init replaces the host keys on an instance's first boot unless it is told to keep them (as the site's own
+  # images are, build-vmctl-images.sh): the key printed
+  # below must be the one the DPU runs with.
+  mkdir -p /mnt/etc/cloud/cloud.cfg.d || return
+  printf 'ssh_deletekeys: false\\n' >/mnt/etc/cloud/cloud.cfg.d/99-preserve-ssh-host-keys.cfg || return
   dsx_site_nonce=${{DSX_SITE_INSTALL_NONCE:-$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')}}
   if [ "${{#dsx_site_nonce}}" -eq 32 ]; then
     read -r dsx_site_key_type dsx_site_key_data _ </mnt/etc/ssh/ssh_host_ed25519_key.pub || return

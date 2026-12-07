@@ -294,6 +294,14 @@ func TestProxyConfigureLeavesAStockUnitToItsOwnBMC(t *testing.T) {
 	if !strings.Contains(string(suffix), "bfb_custom_action1()") || strings.Contains(string(suffix), "{{") {
 		t.Fatal("the suffix is not usable as a NICo bf.cfg parameter")
 	}
+	// The host key the suffix prints is the one the DPU keeps: cloud-init is told not to replace it on first boot,
+	// after the key is made and before it is printed.
+	made := strings.Index(string(suffix), "chroot /mnt ssh-keygen -A")
+	kept := strings.Index(string(suffix), "printf 'ssh_deletekeys: false\\n' >/mnt/etc/cloud/cloud.cfg.d/99-preserve-ssh-host-keys.cfg")
+	printed := strings.Index(string(suffix), "printf 'DSX-HOSTKEY %s %s %s\\n'")
+	if made < 0 || kept < made || printed < kept {
+		t.Fatalf("the suffix does not keep the installed host key through cloud-init's first boot (made %d, kept %d, printed %d)", made, kept, printed)
+	}
 	keys, err := os.ReadFile(filepath.Join(root, "state", "dpu-stack-keys.pub"))
 	if err != nil {
 		t.Fatal(err)
