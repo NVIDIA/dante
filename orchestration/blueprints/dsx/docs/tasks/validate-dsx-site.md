@@ -16,6 +16,10 @@ The `health` stage runs these checks:
 - The site health check (`dsx-site-health-check.sh`).
 - The new hardware contracts (`check-dsx-new-hardware-contracts.sh`).
 - The host SSH authentication (`check-dsx-host-ssh-auth.sh`).
+- csc-host on the NVKE node OS, when the site was deployed with
+  `csc_host_os: nvke` (`check-dsx-nvke-csc-host.sh`): its image, node name,
+  management address and default route, root size, data volume, kubelet pod
+  limit, TPM and the NVKE agent package.
 - The data hall rack, when the `rack` stage ran on the host: the
   `dsx-site-rack` service is running and the rack inventory is complete.
 - The DS9 racks, when the `ds9` stage ran on the host: the `dsx-site-ds9`
