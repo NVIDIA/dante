@@ -1271,12 +1271,13 @@ VMs. It stops at configuration time when `dpu_bmc` is set while the DPF stages
 are off, or when `build-nico-vm-images.dpu_bmc` inside `deploy-nico` differs
 from `prepare-nico-dpf.dpf.dpu_bmc`, because either would start the BMC
 simulator instead. A mapping with neither `firmware` nor `rshim_image` selects
-the simulator; setting only `enable_proxy` or `large_writes` is rejected.
+the simulator. Stock BMC options require both fields.
 
 ```yaml
 dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
   rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
+  vmctl_library_revision: "26b623dda122ff8298502df5f36c9d456ddc2333"
   large_writes: false
   enable_proxy: false
 ```
@@ -1299,8 +1300,10 @@ For source builds, install the Go version declared in the selected commit's
 The stock firmware VM omits the simulator's `power_target` link, so a BMC
 power request has no simulator-backed path to switch the paired DPU VM on or off. Each DPU receives its own BMC,
 writable disk and paired USB RShim endpoint on its existing management network.
-The stock firmware build fetches the SHA-256-verified BlueField FRU device
-from vmctl-library commit `26b623dda122ff8298502df5f36c9d456ddc2333`.
+Omit `dpu_bmc.vmctl_library_revision` to use the SHA-256-verified archive for
+the commit shown above. To use another revision, supply its full 40-character
+lowercase commit SHA. The build fetches that commit with Git and uses its
+`devices/bluefield-fru` directory.
 The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
 a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
 its host.

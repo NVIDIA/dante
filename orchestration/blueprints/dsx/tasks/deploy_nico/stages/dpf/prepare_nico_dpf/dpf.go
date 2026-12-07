@@ -84,8 +84,12 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 		return prepareConfig{}, fmt.Errorf("dpf.bridge_policy must be reject or adopt-empty")
 	}
 	dpf := conf.DPF
+	bmc, err := dpf.DPUBMC.NormalizeFRURevision()
+	if err != nil {
+		return prepareConfig{}, err
+	}
 	req := prepareConfig{BMC: conf.BMC, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
-		DPUBMC:             dpf.DPUBMC,
+		DPUBMC:             bmc,
 		DPUMemoryMiB:       dpf.DPUMemoryMiB,
 		DPUBootDiagnostics: dpf.DPUBootDiagnostics != nil && *dpf.DPUBootDiagnostics,
 		ServiceImageTag:    dpf.ServiceImageTag, Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,

@@ -20,6 +20,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 FRU_LIBRARY_REVISION = "26b623dda122ff8298502df5f36c9d456ddc2333"
 FRU_LIBRARY_ARCHIVE_SHA256 = "affa178482ff262396a99bc34ebdb23de5a94550cc0504cd6a6403419dcbb269"
+FRU_LIBRARY_REPOSITORY = "https://github.com/dsx-ai-factory/vmctl-library.git"
 FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
 MIB = 1024 * 1024
@@ -126,25 +127,50 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
 
 
 
-def fru_checkout(runtime):
-    return runtime / "stock-dpu-bmc" / f"bluefield-fru-{FRU_LIBRARY_REVISION}"
+def fru_revision(config):
+    revision = config.get("vmctl_library_revision", "")
+    if revision == "":
+        return FRU_LIBRARY_REVISION
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("dpu_bmc.vmctl_library_revision must be a full 40-character lowercase commit SHA")
+    return revision
 
 
-def prepare_fru(runtime):
-    destination = fru_checkout(runtime)
-    if destination.is_dir() and not destination.is_symlink():
-        return destination
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    revision = FRU_LIBRARY_REVISION
-    url = f"https://codeload.github.com/dsx-ai-factory/vmctl-library/tar.gz/{revision}"
-    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
-        tmp = Path(staging)
-        archive = tmp / "library.tar.gz"
+def fru_checkout(runtime, revision=FRU_LIBRARY_REVISION):
+    return runtime / "stock-dpu-bmc" / f"bluefield-fru-{revision}"
+
+
+def fetch_fru_archive(archive, revision, prefix):
+    if revision == FRU_LIBRARY_REVISION:
+        url = f"https://codeload.github.com/dsx-ai-factory/vmctl-library/tar.gz/{revision}"
         with urlopen(url, timeout=60) as response, archive.open("wb") as output:
             shutil.copyfileobj(response, output)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != FRU_LIBRARY_ARCHIVE_SHA256:
             raise ValueError(f"vmctl-library archive checksum does not match {revision}")
-        prefix = f"vmctl-library-{revision}/devices/bluefield-fru/"
+        return
+    checkout = archive.parent / "library"
+    subprocess.run(["git", "init", "--quiet", checkout], check=True)
+    git = ["git", "-C", checkout]
+    subprocess.run(git + ["fetch", "--quiet", "--depth=1", "--no-tags", FRU_LIBRARY_REPOSITORY, revision],
+                   env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), check=True, timeout=120)
+    resolved = subprocess.check_output(git + ["rev-parse", "FETCH_HEAD^{commit}"], text=True).strip()
+    if resolved != revision:
+        raise ValueError(f"vmctl-library fetch did not resolve to {revision}")
+    subprocess.run(git + ["archive", "--format=tar.gz", f"--prefix={prefix}", f"--output={archive}",
+                          resolved, "devices/bluefield-fru"], check=True)
+
+
+def prepare_fru(runtime, revision=FRU_LIBRARY_REVISION):
+    destination = fru_checkout(runtime, revision)
+    if destination.is_dir() and not destination.is_symlink():
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+        tmp = Path(staging)
+        archive = tmp / "library.tar.gz"
+        root = f"vmctl-library-{revision}/"
+        fetch_fru_archive(archive, revision, root)
+        prefix = root + "devices/bluefield-fru/"
         device = tmp / "bluefield-fru"
         device.mkdir()
         with tarfile.open(archive, "r:gz") as bundle:
@@ -166,7 +192,7 @@ def prepare_fru(runtime):
 def attach(stack, runtime, config, number, network, versions):
     attach_unit(stack, runtime, config, f"nico-local-dpf-dpu-bmc-{number}", f"nico-local-dpf-dpu-{number}",
                 f"mlx5nic-{number}", f"rshim-{number}", f"bluefield-fru-{number}", str(number), network,
-                versions, fru_checkout(runtime))
+                versions, fru_checkout(runtime, fru_revision(config)))
     # NICo learns the DPU's OOB interface from the BMC and accepts the DPU agent only from that interface.
     management = stack["vms"][f"nico-local-dpf-dpu-bmc-{number}"]["nics"][0]["network"]
     oob = [nic["mac"] for nic in stack["vms"][f"nico-local-dpf-dpu-{number}"]["nics"] if nic["network"] == management]
@@ -188,7 +214,7 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
     if not config.get("firmware"):
         raise ValueError("dpu_bmc.firmware must name the vendor firmware on the build host")
     if fru_source is None:
-        fru_source = prepare_fru(runtime)
+        fru_source = prepare_fru(runtime, fru_revision(config))
     params = {"usb_only": "true"}
     if large:
         params["usb_boot_fifo_kib"] = "128"
@@ -224,7 +250,7 @@ def build(runtime):
     config = json.loads((runtime / "config.json").read_text()).get("dpu_bmc")
     if config is None:
         return
-    prepare_fru(runtime)
+    prepare_fru(runtime, fru_revision(config))
     stack = yaml.safe_load((runtime / "source/examples/nico-local-dpf/vm.yaml").read_text())
     directory = runtime / "stock-dpu-bmc"
     directory.mkdir(exist_ok=True)

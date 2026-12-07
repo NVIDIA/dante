@@ -123,7 +123,14 @@ func validateArtifactBuildStages(conf types.Config) error {
 // validateStockDPUBMC rejects a stock DPU BMC selection that this task would
 // accept and then not apply, which would start the simulated BMC instead.
 func validateStockDPUBMC(conf types.Config) error {
-	selected, images := conf.PrepareNicoDpf.DPF.DPUBMC, conf.BuildNicoVmImages.DPUBMC
+	selected, err := conf.PrepareNicoDpf.DPF.DPUBMC.NormalizeFRURevision()
+	if err != nil {
+		return fmt.Errorf("%s prepare-nico-dpf.dpf: %w", TaskName, err)
+	}
+	images, err := conf.BuildNicoVmImages.DPUBMC.NormalizeFRURevision()
+	if err != nil {
+		return fmt.Errorf("%s build-nico-vm-images: %w", TaskName, err)
+	}
 	for _, mapping := range []struct {
 		name string
 		bmc  *vmtypes.DPUBMCConfig

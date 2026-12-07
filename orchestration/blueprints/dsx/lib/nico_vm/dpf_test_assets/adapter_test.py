@@ -661,6 +661,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
 
     def test_vendor_bmc_stack_variants(self):
         ref = 'registry.example/rshim@sha256:' + 'a' * 64
+        helper = module("stock_dpu_bmc")
         for large, proxy in ((False, None), (False, False), (True, True)):
             runtime = self.runtime.parent / f'stock-{proxy}'
             runtime.mkdir()
@@ -668,6 +669,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                                                'rshim_image': ref, 'large_writes': large})
             if proxy is not None:
                 config['dpu_bmc']['enable_proxy'] = proxy
+            revision = "a" * 40 if large else helper.FRU_LIBRARY_REVISION
+            if large:
+                config['dpu_bmc']['vmctl_library_revision'] = revision
             with mock.patch("platform.machine", return_value="aarch64"):
                 module("configure").prepare(runtime, SNAPSHOT, config)
             expected = "true" if proxy else "false"
@@ -701,7 +705,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual([nic["mac"] for nic in dpu["nics"] if nic["network"] == bmc["nics"][0]["network"]],
                                  [declaration["parameters"]["oob_mac"]])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
-                self.assertEqual(Path(declaration["build"]), module("stock_dpu_bmc").fru_checkout(runtime))
+                self.assertEqual(Path(declaration["build"]), runtime / "stock-dpu-bmc" / f"bluefield-fru-{revision}")
                 network = f'nico-local-dpf-tmfifo-{number}'
                 self.assertEqual(bmc['devices']['rshim'],
                                  {'source': name, 'port': 'host', 'network': network})

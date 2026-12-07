@@ -24,6 +24,11 @@ func BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, erro
 
 func (c Client) BuildVMImages(req vmtypes.ImageBuildConfig) (vmtypes.ImageBuildResult, error) {
 	result := vmtypes.ImageBuildResult{}
+	bmc, err := req.DPUBMC.NormalizeFRURevision()
+	if err != nil {
+		return result, err
+	}
+	req.DPUBMC = bmc
 	if err := ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
 		return result, err
 	}

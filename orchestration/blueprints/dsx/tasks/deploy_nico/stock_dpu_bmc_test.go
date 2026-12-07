@@ -4,6 +4,7 @@
 package deploy_nico
 
 import (
+	"strings"
 	"testing"
 
 	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
@@ -17,6 +18,27 @@ func stockDPUBMC() *vmtypes.DPUBMCConfig {
 		RShimImage:  "registry.example.invalid/rshim@sha256:0000000000000000000000000000000000000000000000000000000000000000",
 		EnableProxy: boolPtr(false), LargeWrites: boolPtr(false),
 	}
+}
+
+func TestStockDPUBMCLibraryRevision(t *testing.T) {
+	conf := types.Config{}
+	conf.DPFLifecycle.Enabled, conf.VMLifecycle = boolPtr(true), boolPtr(true)
+	prepare, images := stockDPUBMC(), stockDPUBMC()
+	conf.PrepareNicoDpf.DPF.DPUBMC, conf.BuildNicoVmImages.DPUBMC = prepare, images
+
+	prepare.VmctlLibraryRevision = "26b623dda122ff8298502df5f36c9d456ddc2333"
+	assert.NilError(t, validateStockDPUBMC(conf))
+
+	prepare.VmctlLibraryRevision = "26b623d"
+	assert.ErrorContains(t, validateStockDPUBMC(conf), "dpu_bmc.vmctl_library_revision must be a full")
+
+	prepare.VmctlLibraryRevision = strings.Repeat("a", 40)
+	assert.ErrorContains(t, validateStockDPUBMC(conf), "differs")
+	images.VmctlLibraryRevision = prepare.VmctlLibraryRevision
+	assert.NilError(t, validateStockDPUBMC(conf))
+
+	prepare.Firmware = ""
+	assert.ErrorContains(t, validateStockDPUBMC(conf), "vmctl_library_revision requires firmware and rshim_image")
 }
 
 // deploy passes prepare-nico-dpf's selection to its VM image build, so a
