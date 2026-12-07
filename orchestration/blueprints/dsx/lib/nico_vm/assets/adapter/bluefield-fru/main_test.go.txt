@@ -175,7 +175,7 @@ func TestOOBInterfaceFRU(t *testing.T) {
 		t.Fatal(err)
 	}
 	area := p.areas[17]
-	if len(area) != 3200 || !bytes.Contains(area, []byte("ether 02:00:00:01:00:03")) || !bytes.HasSuffix(p.locators[2], []byte("oob0")) || p.locators[2][0] != 3 {
+	if len(area) >= 3200 || len(area)%25 != 0 || area[len(area)-1] != 0 || !bytes.Contains(area, []byte("ether 02:00:00:01:00:03")) || !bytes.HasSuffix(p.locators[2], []byte("oob0")) || p.locators[2][0] != 3 {
 		t.Fatal("incorrect oob0 FRU")
 	}
 }
@@ -196,7 +196,7 @@ func TestUplinkFRUs(t *testing.T) {
 		if !bytes.Contains(area, []byte("\n\tSpeed: 1000Mb/s\n")) {
 			t.Fatalf("missing speed in %s inventory", name)
 		}
-		if len(area) != 3200 || !bytes.HasPrefix(area, []byte("LAN Interface:\n"+iface+":")) || !bytes.Contains(area, []byte("link/ether "+mac+" ")) || !bytes.HasSuffix(p.locators[2+i], []byte(name)) {
+		if len(area) >= 3200 || len(area)%25 != 0 || area[len(area)-1] != 0 || !bytes.HasPrefix(area, []byte("LAN Interface:\n"+iface+":")) || !bytes.Contains(area, []byte("link/ether "+mac+" ")) || !bytes.HasSuffix(p.locators[2+i], []byte(name)) {
 			t.Fatalf("incorrect %s inventory", name)
 		}
 	}
