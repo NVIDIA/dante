@@ -206,4 +206,26 @@ func TestValidateHostOSCheck(t *testing.T) {
 			t.Errorf("%q container=%s: os line %q, want %q\n%s", test.release, test.container, line, test.want, out)
 		}
 	}
+	// With fix: true, a host whose OS dsx-site does not support is not changed: no package, user, group or device
+	// setting is applied after the failed os check.
+	changes := filepath.Join(dir, "changes")
+	for _, name := range []string{"apt-get", "useradd", "usermod", "chgrp", "chmod", "systemctl", "aa-complain"} {
+		write(filepath.Join(stubs, name), "#!/bin/sh\necho \"$0 $*\" >>"+changes+"\nexit 0\n")
+	}
+	for _, container := range []string{"false", "true"} {
+		write(osRelease, release("ubuntu", "22.04", "jammy"))
+		command := exec.Command(bash, filepath.Join(dir, "validate-host.sh"))
+		command.Env = []string{"PATH=" + stubs + ":" + os.Getenv("PATH"), "DSX_SITE_CONTAINER=" + container, "DSX_SITE_FIX=true",
+			"DSX_SITE_WORK_DIR=" + filepath.Join(dir, "work"), "DSX_SITE_OPERATOR=dsx-site-test-operator"}
+		out, err := command.CombinedOutput()
+		if err == nil {
+			t.Errorf("container=%s: an Ubuntu 22.04 host passed with fix: true\n%s", container, out)
+		}
+		if !strings.Contains(string(out), "the host OS is not supported: no setting is changed") {
+			t.Errorf("container=%s: no note that the fixes were skipped\n%s", container, out)
+		}
+		if made, err := os.ReadFile(changes); err == nil && len(made) > 0 {
+			t.Errorf("container=%s: fix: true changed an unsupported host:\n%s", container, made)
+		}
+	}
 }
