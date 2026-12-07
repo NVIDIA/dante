@@ -29,10 +29,19 @@ if ! findmnt -n "$mount_root" >/dev/null; then
     disk=$name
   done < <(lsblk -bdno NAME,SIZE,TYPE,LABEL)
   [[ -n $disk ]] || { echo "no data disk found" >&2; exit 1; }
-  if [[ -z $(blkid -p -o value -s TYPE "/dev/$disk" </dev/null || true) ]]; then
+  # blkid -p exits 2 when the disk has no signature of that kind; any other failure is a probe error, and a disk
+  # that could not be read is never formatted.
+  probe() {
+    local value rc=0
+    value=$(blkid -p -o value -s "$1" "/dev/$disk" </dev/null) || rc=$?
+    ((rc == 0 || rc == 2)) || { echo "cannot probe /dev/$disk (blkid exit $rc)" >&2; exit 1; }
+    printf '%s' "$value"
+  }
+  fs_type=$(probe TYPE)
+  if [[ -z $fs_type ]]; then
     # Format only a blank disk: one with a partition table is someone else's.
-    [[ -z $(blkid -p -o value -s PTTYPE "/dev/$disk" </dev/null || true) ]] ||
-      { echo "/dev/$disk has a partition table" >&2; exit 1; }
+    pt_type=$(probe PTTYPE)
+    [[ -z $pt_type ]] || { echo "/dev/$disk has a partition table" >&2; exit 1; }
     mkfs.ext4 -q -F -L nvke-data "/dev/$disk" </dev/null
   fi
   [[ $(blkid -o value -s LABEL "/dev/$disk") == nvke-data ]] || { echo "/dev/$disk holds another file system" >&2; exit 1; }
@@ -47,8 +56,11 @@ owner_file=$mount_root/.dsx-machine-id
 machine_id=$(</etc/machine-id)
 [[ $machine_id =~ ^[0-9a-f]{32}$ ]] || { echo "invalid machine-id" >&2; exit 1; }
 if [[ ! -f $owner_file || $(<"$owner_file") != "$machine_id" ]]; then
+  # Every directory is checked before any data is removed.
   for dir in "${dirs[@]}"; do
     findmnt -n "/var/lib/$dir" >/dev/null && { echo "/var/lib/$dir is mounted from a volume of another machine" >&2; exit 1; }
+  done
+  for dir in "${dirs[@]}"; do
     if [[ -d $mount_root/$dir && -n $(ls -A "$mount_root/$dir") ]]; then
       echo "removing an earlier csc-host's data from the data volume: $dir" >&2
       rm -rf -- "${mount_root:?}/$dir"
