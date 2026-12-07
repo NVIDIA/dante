@@ -551,3 +551,66 @@ cat `+state+`/label 2>/dev/null`)
 		}
 	})
 }
+
+// import-vmctl-images.sh imports nothing when the resolved list's nvke entry is invalid: the node, BMC and DPU images
+// before it are not imported on their own.
+func TestImportVmctlImagesRejectsABadNVKEEntry(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	dir := t.TempDir()
+	script, err := assets.ReadFile("assets/site/import-vmctl-images.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "import.sh"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// One valid artifact: a tar of an image archive and an SSH host public key.
+	content := filepath.Join(dir, "content")
+	if err := os.MkdirAll(content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"image.tar.gz": "image", "ssh_host_ed25519_key.pub": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBase64Key test\n"} {
+		if err := os.WriteFile(filepath.Join(content, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	artifact := filepath.Join(dir, "artifact.tar")
+	if out, err := exec.Command("tar", "-cf", artifact, "-C", content, "image.tar.gz", "ssh_host_ed25519_key.pub").CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+	imports := filepath.Join(dir, "imports")
+	vm := filepath.Join(dir, "vm")
+	if err := os.WriteFile(vm, []byte("#!/bin/sh\necho \"$*\" >>"+imports+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := func(tag string) map[string]string { return map[string]string{"tag": tag, "artifact": artifact} }
+	list, err := json.Marshal(map[string]any{
+		"schema": "dsx-site-vmctl-images-resolved/v1", "architecture": "arm64",
+		"images": map[string]any{"node": entry("nico-local/node-arm64"), "bmc": entry("nico-local/bmc"),
+			"dpu": entry("nico-local/dpu-arm64"), "nvke": entry("nvke/node-amd64")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := filepath.Join(dir, "resolved.json")
+	if err := os.WriteFile(resolved, list, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(bash, filepath.Join(dir, "import.sh"))
+	command.Env = append(os.Environ(), "VM_BIN="+vm, "VM_STATE_DIR="+state, "DSX_SITE_HOST_ARCH=arm64",
+		"DSX_SITE_VMCTL_IMAGE_LOCK="+resolved, "DSX_DANTE_HARDWARE_DIR="+filepath.Join(dir, "hardware"))
+	out, err := command.CombinedOutput()
+	if err == nil {
+		t.Errorf("a resolved list with a bad nvke tag was imported\n%s", out)
+	}
+	if made, err := os.ReadFile(imports); err == nil {
+		t.Errorf("images were imported before the bad nvke entry was rejected:\n%s", made)
+	}
+}
