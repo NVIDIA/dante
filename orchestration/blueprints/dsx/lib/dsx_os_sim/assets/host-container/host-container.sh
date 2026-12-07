@@ -13,6 +13,7 @@ readonly NAME=${DSX_SITE_HOST_CONTAINER_NAME:-dsx-site-host}
 readonly IMAGE=${DSX_SITE_HOST_CONTAINER_IMAGE:-localhost/dsx-site-host:24.04}
 readonly BASE_IMAGE=${DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391}
 readonly WORK_DIR=${DSX_SITE_WORK_DIR:-/var/lib/dsx-site}
+readonly OS_RELEASE=/etc/os-release
 readonly HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Modules the site opens or needs early. The container's own kmod cannot always read the host kernel's module
 # index, so the host loads them; the kernel loads anything else on demand through the host's modprobe.
@@ -45,7 +46,22 @@ wait_for_systemd() {
   fail "container systemd did not come up (last state: ${state:-unknown})"
 }
 
+# The host runs the Ubuntu 24.04 container on its own kernel: it needs Ubuntu 24.04 or later, as validate-host.sh
+# checks. A deploy checks it too, before the container exists, because the container would report its own release.
+check_host_release() {
+  local id version pretty
+  # shellcheck source=/dev/null
+  {
+    id=$(. "$OS_RELEASE" && echo "${ID:-}")
+    version=$(. "$OS_RELEASE" && echo "${VERSION_ID:-0}")
+    pretty=$(. "$OS_RELEASE" && echo "${PRETTY_NAME:-unknown}")
+  }
+  [[ $id == ubuntu ]] && dpkg --compare-versions "$version" ge 24.04 ||
+    fail "the host container needs an Ubuntu 24.04 or later host, found $pretty"
+}
+
 start() {
+  check_host_release
   command -v docker >/dev/null || fail "Docker is required on the host (validate-dsx-site-host with fix: true installs it)"
   load_modules
   install -d -m 0755 "$WORK_DIR"

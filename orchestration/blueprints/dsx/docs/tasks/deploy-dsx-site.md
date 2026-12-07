@@ -13,7 +13,8 @@ must be arm64. Run `validate-dsx-site-host` first.
 
 dsx-site runs on Ubuntu 24.04 (noble) only. Without the host container, the
 host must run Ubuntu 24.04. With `host_container.enabled: true`, dsx-site runs
-in an Ubuntu 24.04 container on an Ubuntu 24.04 or later host. The
+in an Ubuntu 24.04 container on an Ubuntu 24.04 or later host, and the deploy
+refuses an older host before it starts the container. The
 `host_prerequisites` stage reads `ID` and `VERSION_CODENAME` from
 `/etc/os-release` and installs the package locks `ubuntu-outer-noble.packages`
 and `ubuntu-outer-baremetal-noble.packages` from the dated

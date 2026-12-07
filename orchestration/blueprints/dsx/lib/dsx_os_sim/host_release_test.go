@@ -229,3 +229,63 @@ func TestValidateHostOSCheck(t *testing.T) {
 		}
 	}
 }
+
+// host-container.sh start refuses a host older than Ubuntu 24.04 before it touches Docker: in the container,
+// host_prerequisites would see the container's Ubuntu 24.04, not the host's release.
+func TestHostContainerChecksTheHostRelease(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	if _, err := exec.LookPath("dpkg"); err != nil {
+		t.Skip("dpkg is unavailable")
+	}
+	dir := t.TempDir()
+	stubs := filepath.Join(dir, "stubs")
+	if err := os.MkdirAll(stubs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	osRelease := filepath.Join(dir, "os-release")
+	script, err := assets.ReadFile("assets/host-container/host-container.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "readonly OS_RELEASE=/etc/os-release\n"
+	if !bytes.Contains(script, []byte(line)) {
+		t.Fatal("host-container.sh no longer reads /etc/os-release")
+	}
+	script = bytes.Replace(script, []byte(line), []byte("readonly OS_RELEASE="+osRelease+"\n"), 1)
+	if err := os.WriteFile(filepath.Join(dir, "host-container.sh"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(dir, "docker-calls")
+	for name, body := range map[string]string{"docker": "echo \"$*\" >>" + calls + "\nexit 1", "modprobe": "exit 0"} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct {
+		id, version string
+		allowed     bool
+	}{
+		{"ubuntu", "22.04", false},
+		{"ubuntu", "20.04", false},
+		{"debian", "12", false},
+		{"ubuntu", "24.04", true},
+		{"ubuntu", "25.04", true},
+	} {
+		_ = os.Remove(calls)
+		release := "ID=" + test.id + "\nVERSION_ID=\"" + test.version + "\"\nPRETTY_NAME=\"" + test.id + " " + test.version + "\"\n"
+		if err := os.WriteFile(osRelease, []byte(release), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command(bash, filepath.Join(dir, "host-container.sh"), "start")
+		command.Env = []string{"PATH=" + stubs + ":" + os.Getenv("PATH"), "DSX_SITE_WORK_DIR=" + filepath.Join(dir, "work")}
+		out, _ := command.CombinedOutput()
+		refused := strings.Contains(string(out), "the host container needs an Ubuntu 24.04 or later host")
+		_, err := os.Stat(calls)
+		if refused == test.allowed || (err == nil) != test.allowed {
+			t.Errorf("%s %s: refused=%t, Docker called=%t, want allowed=%t\n%s", test.id, test.version, refused, err == nil, test.allowed, out)
+		}
+	}
+}
