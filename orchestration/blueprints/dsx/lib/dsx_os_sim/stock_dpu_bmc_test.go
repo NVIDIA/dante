@@ -120,7 +120,7 @@ func TestArchiveCarriesTheStockDPUBMCBuild(t *testing.T) {
 	for _, entry := range entries {
 		have[entry.name] = true
 	}
-	for _, name := range []string{"dante/stock-dpu-bmc/stock_dpu_bmc.py", "dante/stock-dpu-bmc/patch-bf3-usb.py",
+	for _, name := range []string{"dante/stock-dpu-bmc/stock_dpu_bmc.py", "dante/stock-dpu-bmc/patch-bf3-usb.py", "dante/stock-dpu-bmc/bf3-bfb-writer.go",
 		"dante/stock-dpu-bmc/stock-dpu-bmc.pkr.hcl", "dante/stock-dpu-bmc/bluefield-fru/main.go.txt",
 		"dante/stock-dpu-bmc/bluefield-fru/go.mod.txt", "site/stock-dpu-bmc-roles.py", "site/build-stock-dpu-bmc-flash.py",
 		"site/dpu-power-follow.py", "site/configure-dsx-dpu-power-follow.sh", "site/replay-dsx-pending-boot.py",

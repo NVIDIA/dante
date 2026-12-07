@@ -65,7 +65,7 @@ const StockDPUBMCFirmwareSHA256 = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab
 // downloads; whichever it is must have firmware_sha256.
 type StockDPUBMC struct {
 	Units          []string `yaml:"units" helptext:"DPF units (dhs, dh, dh2, dh3) whose DPU BMC runs stock BlueField-3 BMC firmware; empty keeps every DPU BMC simulated"`
-	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO and the patched vendor RShim daemon for faster BFB installs; false keeps the vendor daemon unchanged"`
+	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs; false keeps the vendor daemon unchanged"`
 	FirmwareURL    string   `yaml:"firmware_url" helptext:"HTTPS URL of the BlueField-3 BMC firmware package (bf3-bmc-fw.fwpkg) that the simulator host downloads; used when firmware_file is empty"`
 	FirmwareSHA256 string   `yaml:"firmware_sha256" default:"b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee" helptext:"SHA-256 of the firmware package"`
 	FirmwareFile   string   `yaml:"firmware_file" path:"true" helptext:"Firmware package on the DANTE host, staged to the simulator host; takes precedence over firmware_url"`

@@ -974,6 +974,9 @@ stage_stock_dpu_bmc() {
     command -v "$tool" >/dev/null || fail "stock_dpu_bmc.units: $tool is not installed (mtd-utils, squashfs-tools, qemu-utils)"
   done
   python3 -c 'import yaml' 2>/dev/null || fail "stock_dpu_bmc.units: PyYAML is not installed (python3-yaml)"
+  # Large writes build DANTE's batching BFB writer for the BMC with the staged Go toolchain.
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false || -f "$DANTE_ASSETS/stock-dpu-bmc/bf3-bfb-writer.go" ]] ||
+    fail "stock_dpu_bmc.large_writes: DANTE's BFB writer is not staged"
   install -d -m 0755 -o "$OPERATOR" -g "$OPERATOR" "$directory"
   if ! printf '%s  %s\n' "$STOCK_DPU_BMC_FIRMWARE_SHA256" "$firmware" | sha256sum --check --status 2>/dev/null; then
     rm -f -- "$firmware" "$firmware.pending"
