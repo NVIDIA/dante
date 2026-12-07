@@ -20,6 +20,23 @@ FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
 MIB = 1024 * 1024
 ROOTFS = 10 * MIB
+VENDOR_DOWNLOAD_SHA = "5f7f0e4e3f252658fdbd44501f9000200797e1e6a6b8a92fd60a36f6a6f66719"
+VENDOR_CURL = b'curl "${curl_options[@]}" -o "$outputPath" "$url" >>"$LOG_FILE" 2>&1 < /dev/null &'
+BATCHED_CURL = rb'''if [[ "$outputPath" =~ ^/dev/rshim[0-9]+/boot$ && -c "$outputPath" ]]; then
+    (
+        set -o pipefail
+        batch_dir=$(mktemp -d /tmp/bfb-batch.XXXXXX) || exit 1
+        trap 'rm -rf -- "$batch_dir"' EXIT
+        {
+            curl_rc=0
+            curl "${curl_options[@]}" -w '%{stderr}%{json}\n' -o - "$url" 2>>"$LOG_FILE" < /dev/null || curl_rc=$?
+            printf '%s\n' "$curl_rc" > "$batch_dir/status"
+            exit "$curl_rc"
+        } | /usr/local/libexec/bf3-bfb-writer "$outputPath" "$batch_dir/status" 2>>"$LOG_FILE"
+    ) &
+else
+    ''' + VENDOR_CURL + b'''
+fi'''
 
 
 def payload(path):
@@ -46,6 +63,12 @@ def boot_environment(mac):
     return struct.pack("<I", zlib.crc32(data)) + data
 
 
+def patch_http_download(vendor):
+    if hashlib.sha256(vendor).hexdigest() != VENDOR_DOWNLOAD_SHA or vendor.count(VENDOR_CURL) != 1:
+        raise ValueError("unexpected BF-26.04-8 http-download script")
+    return vendor.replace(VENDOR_CURL, BATCHED_CURL)
+
+
 def prepare(directory, firmware, large_writes, mac, overlay=None):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
@@ -61,6 +84,19 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
                 subprocess.run(["unsquashfs", "-o", str(ROOTFS), "-cat", firmware, "usr/sbin/rshim"],
                                stdout=out, check=True)
             subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", tmp / "vendor", daemon], check=True)
+            downloader = cow / "usr/bin/http-download"
+            downloader.parent.mkdir(parents=True)
+            vendor = subprocess.check_output(
+                ["unsquashfs", "-o", str(ROOTFS), "-cat", firmware, "usr/bin/http-download"])
+            downloader.write_bytes(patch_http_download(vendor))
+            downloader.chmod(0o755)
+            writer = cow / "usr/local/libexec/bf3-bfb-writer"
+            writer.parent.mkdir(parents=True)
+            subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
+                            "-o", writer, HERE / "bf3-bfb-writer.go"],
+                           env=dict(os.environ, GOOS="linux", GOARCH="arm", GOARM="7", CGO_ENABLED="0"),
+                           check=True)
+            writer.chmod(0o755)
         # Build-host umask must not restrict guest access to /etc or /usr.
         if overlay is not None:
             shutil.copytree(overlay, cow, dirs_exist_ok=True)

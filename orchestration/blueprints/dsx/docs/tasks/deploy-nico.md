@@ -1311,4 +1311,5 @@ With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint b
 The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
 requires squashfs-tools on the build host and a RShim device package supporting
 `usb_boot_fifo_kib`. It installs the patched daemon in the writable overlay and
-sets that device parameter to 128 KiB.
+sets that device parameter to 128 KiB. The overlay also batches Redfish HTTP
+and HTTPS BFB downloads into 128 KiB writes to the RShim boot device.
