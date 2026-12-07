@@ -4,7 +4,8 @@
 #
 # Grow csc-host's root disk online to DSX_CSC_ROOT_GIB (default 256): NKE and NICo boot staging fill the
 # image's 8 GiB root. Resizes the running disk through QEMU's QMP socket, then growpart + resize2fs in
-# the guest; no reboot. Idempotent. Runs as the operator on the outer host.
+# the guest; no reboot. Idempotent. Runs as the operator on the outer host. DSX_CSC_ROOT_LAYOUT=lvm grows the NVKE
+# node image's LVM root instead of the first partition.
 set -Eeuo pipefail
 readonly guest=csc-host
 readonly vm=${VM_BIN:-${DSX_SITE_OPERATOR_HOME:-$HOME}/vm}
@@ -48,5 +49,27 @@ if ((size < target)); then
   size=$(root_size)
   [[ $size =~ ^[0-9]+$ ]] && ((size >= target)) || { echo "$guest's root disk did not grow" >&2; exit 1; }
 fi
-"$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
+if [[ ${DSX_CSC_ROOT_LAYOUT:-partition} == lvm ]]; then
+  # The NVKE node image (csc_host_os: nvke): root is the LVM volume ubuntu-vg/ubuntu-lv on the third partition.
+  # The image's own tools (sgdisk, parted, LVM), as its first-boot growth uses. The root must then fill all but the
+  # EFI and boot partitions (under 3 GiB) of the disk.
+  "$vm" shell "$guest" -- sudo bash -s "$size_gib" <<'GUEST'
+set -Eeuo pipefail
+size_gib=$1
+udevadm settle
+sgdisk -e /dev/vda >/dev/null
+parted -s /dev/vda resizepart 3 100%
+partprobe /dev/vda 2>/dev/null || true
+udevadm settle
+pvresize /dev/vda3 >/dev/null
+if [[ $(vgs --noheadings -o vg_free_count ubuntu-vg | tr -d ' ') != 0 ]]; then
+  lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv >/dev/null
+fi
+resize2fs /dev/mapper/ubuntu--vg-ubuntu--lv >/dev/null 2>&1
+root_gib=$(($(df -B1 --output=size / | tail -1 | tr -d ' ') / 1024 / 1024 / 1024))
+((root_gib >= size_gib * 9 / 10)) || { echo "csc-host's LVM root is ${root_gib} GiB, not about ${size_gib} GiB" >&2; exit 1; }
+GUEST
+else
+  "$vm" shell "$guest" -- sudo sh -c 'udevadm settle; growpart /dev/vda 1 >/dev/null || true; resize2fs /dev/vda1 >/dev/null' </dev/null
+fi
 echo "$guest root: $("$vm" shell "$guest" -- df -h --output=size / </dev/null | tail -1 | tr -d ' ')"

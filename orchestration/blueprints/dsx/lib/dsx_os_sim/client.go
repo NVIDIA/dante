@@ -348,6 +348,14 @@ func (c Client) env(digest string) map[string]string {
 		// The alias chose this vmctl commit before it was an alias; stock_dpu_bmc itself chooses none.
 		vmctlRevision = types.StockDPUBMCAliasVmctlRevision
 	}
+	// csc_host_os reaches the scripts only when it is nvke; without the variable, the scripts boot csc-host on the
+	// site's node image (csc_host_os: ubuntu, the default).
+	if c.site.CSCHostOSOrDefault() == types.CSCHostOSNVKE {
+		env["DSX_SITE_CSC_HOST_OS"] = types.CSCHostOSNVKE
+		if c.site.NVKERepository != "" {
+			env["DSX_SITE_NVKE_REPOSITORY"] = c.site.NVKERepository
+		}
+	}
 	// The source revisions reach the scripts only when set; without them, dsx-site.sh uses its pins.
 	for name, value := range map[string]string{
 		"DSX_SITE_VMCTL_REVISION":         vmctlRevision,

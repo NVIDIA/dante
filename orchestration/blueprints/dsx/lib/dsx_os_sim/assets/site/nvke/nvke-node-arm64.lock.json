@@ -1,0 +1,67 @@
+{
+  "schema": "dsx-site-nvke-node-image/v1",
+  "architecture": "arm64",
+  "tag": "nvke/node-arm64",
+  "nodeName": "dsx-sim-csc",
+  "source": {
+    "repository": "https://github.com/dsx-ai-factory/nvke.git",
+    "commit": "400c24fb6465b042be883d6b62472528520d6291",
+    "ref": "os-image/v0.2.0"
+  },
+  "build": {
+    "variant": "non-fde",
+    "ubuntuRelease": "24.04.5",
+    "k8sVersions": "v1.36.3",
+    "cpus": 4,
+    "guestMemoryMiB": 8192
+  },
+  "packer": {
+    "version": "1.15.4",
+    "url": "https://releases.hashicorp.com/packer/1.15.4/packer_1.15.4_linux_arm64.zip",
+    "sha256": "23e6d2e596dd9e2527e0f7bea9aedd26059729375a0d17c462c2621f1b97b82d"
+  },
+  "tools": [
+    {
+      "name": "nerdctl-full",
+      "version": "2.3.5",
+      "url": "https://github.com/containerd/nerdctl/releases/download/v2.3.5/nerdctl-full-2.3.5-linux-arm64.tar.gz",
+      "sha256": "6e4b687f1d138e750a3c8372abc0f81d3d7490b6359c48c0562fc7dfe98859b2",
+      "install": "nerdctl-full"
+    },
+    {
+      "name": "kind",
+      "version": "v0.32.0",
+      "url": "https://github.com/kubernetes-sigs/kind/releases/download/v0.32.0/kind-linux-arm64",
+      "sha256": "b92cd615e97585de8ddade28ed5cd7feb4248d717c233eea5b03c37298900f5d",
+      "install": "binary"
+    },
+    {
+      "name": "kubectl",
+      "version": "v1.36.0",
+      "url": "https://dl.k8s.io/release/v1.36.0/bin/linux/arm64/kubectl",
+      "sha256": "9f9d9c44a7b5264515ac9da5991584e2395bd50662e651132337e7b4d0c56f8f",
+      "install": "binary"
+    },
+    {
+      "name": "helm",
+      "version": "v4.2.4",
+      "url": "https://get.helm.sh/helm-v4.2.4-linux-arm64.tar.gz",
+      "sha256": "564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1",
+      "install": "tar:linux-arm64/helm"
+    },
+    {
+      "name": "clusterctl",
+      "version": "v1.12.3",
+      "url": "https://github.com/kubernetes-sigs/cluster-api/releases/download/v1.12.3/clusterctl-linux-arm64",
+      "sha256": "974bdf47fc58864df3d87766f4bdc72164171655c54b759e73596efc98f5e3e1",
+      "install": "binary"
+    },
+    {
+      "name": "oras",
+      "version": "1.3.0",
+      "url": "https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_arm64.tar.gz",
+      "sha256": "7649738b48fde10542bcc8b0e9b460ba83936c75fb5be01ee6d4443764a14352",
+      "install": "tar:oras"
+    }
+  ]
+}

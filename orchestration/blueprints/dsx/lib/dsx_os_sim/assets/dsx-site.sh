@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # dsx-site: a simulated DSX site (Common Services, Data Hall Services and two data hall units with DPF-managed
-# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 22.04 or 24.04 host.
+# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 24.04 host.
 # DANTE's deploy-dsx-site task stages this directory on the host and runs it as root, one stage at a time:
 #   dsx-site.sh STAGE [STAGE...]      dsx-site.sh all
 # Inputs come from the environment (DSX_SITE_*); nothing here assumes how the host was provisioned.
@@ -11,12 +11,11 @@ set -Eeuo pipefail
 
 readonly TYPE_NAME=dsx-site
 readonly OUTER_ARCH=arm64
-# The outer host's packages come from one Ubuntu snapshot per release, not the live archive: a security push can no
-# longer move an unpinned dependency out from under the exact pins in the release's package locks
-# (ubuntu-outer*.packages on 22.04, ubuntu-outer*-noble.packages on 24.04). apt installs a lock only when the host has
-# no package newer than the snapshot that a pinned package depends on exactly, so a snapshot must be newer than the
-# host's packages. To take newer packages, move a snapshot and update its locks to that snapshot's versions.
-readonly UBUNTU_JAMMY_SNAPSHOT=20261022T000000Z
+# The outer host's packages come from one dated Ubuntu snapshot, not the live archive: a security push can no longer
+# move an unpinned dependency out from under the exact pins in the package locks (ubuntu-outer*-noble.packages). apt
+# installs a lock only when the host has no package newer than the snapshot that a pinned package depends on exactly,
+# so the snapshot must be newer than the host's packages. To take newer packages, move the snapshot and update the
+# locks to that snapshot's versions.
 readonly UBUNTU_NOBLE_SNAPSHOT=20261201T000000Z
 readonly UBUNTU_SNAPSHOT_URL=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
@@ -82,6 +81,12 @@ readonly ASSETS="$ASSETS_ROOT/site"
 readonly DANTE_ASSETS="$ASSETS_ROOT/dante"
 readonly NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH.lock.json"
 readonly VMCTL_IMAGE_LOCK="$ASSETS/vmctl-images-$OUTER_ARCH.lock.json"
+# csc-host's OS (the csc_host_os setting): nvke, the NVKE node OS image that stage_dante_topology_images builds from
+# source (site/nvke), or ubuntu, the site's node image. The tasks set DSX_SITE_CSC_HOST_OS=nvke for the task default
+# and leave it unset for csc_host_os: ubuntu.
+readonly CSC_HOST_OS=${DSX_SITE_CSC_HOST_OS:-ubuntu}
+readonly NVKE_LOCK="$ASSETS/nvke/nvke-node-$OUTER_ARCH.lock.json"
+readonly NVKE_REPOSITORY=${DSX_SITE_NVKE_REPOSITORY:-}
 readonly SOURCE="$ROOT/source/dante-vm"
 readonly DANTE_HARDWARE="$ROOT/source/dante-nico-vm"
 readonly STATE="$ROOT/state"
@@ -305,6 +310,99 @@ build_vmctl_image() {
   mv -f -- "$output.pending" "$output"
 }
 
+# The NVKE node OS image (csc_host_os: nvke) from its pinned source: the NVKE repository's Packer recipe
+# (site/nvke/build-nvke-os-image.sh). The artifact is the installer-built qcow2.
+build_nvke_os_image() {
+  local output=$1 work repository commit
+  # An interrupted build leaves its scratch (the clone, the installer ISO and the image) in the state directory; a new
+  # build removes it first.
+  find "$STATE" -mindepth 1 -maxdepth 1 -type d -name '.nvke-os-image.*' -exec rm -rf -- {} +
+  repository=${NVKE_REPOSITORY:-$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field repository)}
+  commit=$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field commit) || return 1
+  [[ $repository == https://* ]] || { log "nvke_repository must be an HTTPS URL"; return 1; }
+  # The image build's host tools, from the host's pinned snapshot: QEMU and AAVMF for the installer, the ISO tools,
+  # cloud-localds, swtpm, and a C toolchain for the cgo agent build.
+  local -a tools=(build-essential make git unzip curl ca-certificates python3 qemu-system-arm qemu-utils
+    qemu-efi-aarch64 cloud-image-utils swtpm swtpm-tools xorriso p7zip-full dpkg-dev fakeroot socat openssh-client podman
+    gnupg)
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${tools[@]}" >&2 ||
+    { apt-get update -q >&2 && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${tools[@]}" >&2; } ||
+    return 1
+  work=$(mktemp -d -p "$STATE" .nvke-os-image.XXXXXX) || return 1
+  catalog_git clone --quiet "$repository" "$work/nvke" && fetch_commit "$work/nvke" "$commit" &&
+    git -C "$work/nvke" checkout --quiet --detach "$commit" || { rm -rf -- "$work"; return 1; }
+  DSX_SITE_GOPROXY="$GOPROXY_URL" DSX_SITE_GO_ROOT="$OPERATOR_HOME/.local/go" \
+    bash "$ASSETS/nvke/build-nvke-os-image.sh" "$work/nvke" "$NVKE_LOCK" "$output" >&2 ||
+    { rm -rf -- "$work"; return 1; }
+  rm -rf -- "$work"
+}
+
+# The vmctl image nvke/node-arm64: the NVKE node OS image (from the catalog, or built from source) with the vmctl
+# guest contract and the bootstrap tools (site/nvke/build-nvke-vmctl-image.sh). The artifact is a tar of the image
+# archive and its SSH host public key, as build_vmctl_image writes for the other images.
+build_nvke_vmctl_image() {
+  local output=$1 os_tag=$2 base work
+  base="$CATALOG/nvke-os-image-$os_tag.qcow2"
+  catalog_get nvke-os-image "$os_tag" "$base" build_nvke_os_image
+  chmod 0644 "$base"
+  work=$(as_operator mktemp -d -p "$STATE" .image-build.XXXXXX) || return 1
+  as_operator env \
+    VM_STATE_DIR="$STATE" \
+    DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
+    DSX_SITE_NVKE_BASE_IMAGE="$base" \
+    DSX_SITE_NVKE_LOCK="$NVKE_LOCK" \
+    DSX_SITE_IMAGE_EXPORT_DIR="$work" \
+    bash "$ASSETS/nvke/build-nvke-vmctl-image.sh" >&2 || { rm -rf -- "$work"; return 1; }
+  as_operator mv -- "$work/nvke-aarch64-image.tar.gz" "$work/image.tar.gz" &&
+    as_operator mv -- "$work/nvke-aarch64-ssh_host_ed25519_key.pub" "$work/ssh_host_ed25519_key.pub" &&
+    tar -cf "$output.pending" -C "$work" image.tar.gz ssh_host_ed25519_key.pub || { rm -rf -- "$work"; return 1; }
+  rm -rf -- "$work"
+  mv -f -- "$output.pending" "$output"
+}
+
+# Catalog tags of the two NVKE artifacts: digests of every input their builds read. The OS image's tag names the
+# source pin, the build settings and the recipe; the vmctl image's tag adds the guest contract and the tools.
+nvke_os_image_tag() {
+  local key value
+  local -a values=("schema=dsx-site-nvke-os-image/v1" "arch=$OUTER_ARCH" "repository=${NVKE_REPOSITORY:-default}")
+  for key in commit variant ubuntu-release k8s-versions cpus guest-memory-mib packer-version packer-sha256; do
+    value=$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field "$key") || fail "cannot read $key from the NVKE lock"
+    values+=("$key=$value")
+  done
+  [[ -f $ASSETS/nvke/build-nvke-os-image.sh ]] || fail "missing input for the NVKE image: nvke/build-nvke-os-image.sh"
+  values+=("build-nvke-os-image.sh $(sha256sum <"$ASSETS/nvke/build-nvke-os-image.sh" | cut -c1-64)")
+  printf '%s\n' "${values[@]}" | sha256sum | cut -c1-32
+}
+
+nvke_vmctl_image_tag() {
+  local os_tag=$1 file
+  for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
+    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
+    [[ -f $ASSETS/$file ]] || fail "missing input for the NVKE image: $file"
+  done
+  {
+    printf '%s\n' "schema=dsx-site-nvke-vmctl-image/v1" "arch=$OUTER_ARCH" "os-image=$os_tag"
+    for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
+      nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
+      printf '%s %s\n' "$file" "$(sha256sum <"$ASSETS/$file" | cut -c1-64)"
+    done
+  } | sha256sum | cut -c1-32
+}
+
+# The NVKE vmctl image for csc-host from the catalog, or built here. Sets NVKE_VMCTL_TAG and NVKE_VMCTL_ARTIFACT. It
+# runs in the stage's own shell, so any failure stops the stage.
+resolve_nvke_vmctl_image() {
+  local os_tag vmctl_tag
+  python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" check || fail "invalid NVKE node image lock"
+  os_tag=$(nvke_os_image_tag) || fail "could not compute the NVKE OS image tag"
+  vmctl_tag=$(nvke_vmctl_image_tag "$os_tag") || fail "could not compute the NVKE vmctl image tag"
+  [[ $os_tag =~ ^[0-9a-f]{32}$ && $vmctl_tag =~ ^[0-9a-f]{32}$ ]] || fail "invalid NVKE image catalog tags"
+  NVKE_VMCTL_TAG=$vmctl_tag
+  NVKE_VMCTL_ARTIFACT="$CATALOG/vmctl-image-nvke-$vmctl_tag.tar"
+  catalog_get vmctl-image-nvke "$NVKE_VMCTL_TAG" "$NVKE_VMCTL_ARTIFACT" build_nvke_vmctl_image "$os_tag"
+  chmod 0644 "$NVKE_VMCTL_ARTIFACT"
+}
+
 # The catalog name for an image archive pinned by a lock file.
 lock_artifact_name() {
   case $1 in
@@ -314,7 +412,7 @@ lock_artifact_name() {
   esac
 }
 
-# The BareMetal host is a privileged Ubuntu 22.04 systemd container on its own metal node, not a VM. Its root file
+# The BareMetal host is a privileged Ubuntu 24.04 systemd container on its own metal node, not a VM. Its root file
 # system counts against the Pod's ephemeral-storage limit, and going over it evicts the Pod, which deletes the
 # simulator. So everything large goes on the work disk: the vmctl state already does, and these bind mounts take
 # the Go and podman caches, the container images and apt's large temporary files. They last as long as the
@@ -420,22 +518,18 @@ outer_packages_installed() {
 }
 
 # Selects the outer host's snapshot and package locks from its os-release ID and VERSION_CODENAME: OUTER_SNAPSHOT,
-# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. Only Ubuntu qualifies: a derivative can share Ubuntu's codename, but
-# not its apt sources. Both locks name the same packages; on noble, libcurl4 is libcurl4t64, and apparmor provides the
-# AppArmor 4.0 policy ABI that vm host setup requires while unprivileged user namespaces are restricted.
+# OUTER_PACKAGE_LOCK and OUTER_BAREMETAL_LOCK. dsx-site runs on Ubuntu 24.04 (noble) only. Only Ubuntu qualifies: a
+# derivative can share Ubuntu's codename, but not its apt sources. The lock's apparmor provides the AppArmor 4.0 policy
+# ABI that vm host setup requires while unprivileged user namespaces are restricted.
 select_outer_release() {
   local id=$1 codename=$2
   [[ $id == ubuntu ]] || codename=
   case $codename in
-    jammy)
-      OUTER_SNAPSHOT=$UBUNTU_JAMMY_SNAPSHOT
-      OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer.packages"
-      OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal.packages" ;;
     noble)
       OUTER_SNAPSHOT=$UBUNTU_NOBLE_SNAPSHOT
       OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer-noble.packages"
       OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal-noble.packages" ;;
-    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 22.04 (jammy) or 24.04 (noble)" ;;
+    *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 24.04 (noble)" ;;
   esac
 }
 
@@ -817,6 +911,11 @@ PY
     chmod 0644 "$artifact"
     entries+="$name"$'\t'"$vmctl_tag"$'\t'"$tag"$'\t'"$artifact"$'\n'
   done
+  # csc_host_os: nvke adds csc-host's NVKE node image.
+  if [[ $CSC_HOST_OS == nvke ]]; then
+    resolve_nvke_vmctl_image
+    entries+="nvke"$'\t'"nvke/node-$OUTER_ARCH"$'\t'"$NVKE_VMCTL_TAG"$'\t'"$NVKE_VMCTL_ARTIFACT"$'\n'
+  fi
   printf '%s' "$entries" | python3 -c '
 import json, sys
 images = {}
@@ -1095,6 +1194,12 @@ stage_topology() {
   node_image=nico-local/node-arm64
   role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
+    if [[ $CSC_HOST_OS == nvke ]]; then
+      # csc-host on the NVKE node image, with a static management address and its node name.
+      python3 "$ASSETS/nvke/nvke-csc-stack.py" "$stack" "$ROOT/dsx-site-nvke.yaml" \
+        "nvke/node-$OUTER_ARCH" "$(nvke_node_name)"
+      stack="$ROOT/dsx-site-nvke.yaml"
+    fi
     install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     rm -f -- "$STATE/stock-dpu-bmc/units"
     [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
@@ -1216,9 +1321,7 @@ build_stratumsim() {
       mkdir -p "$source/rust-builder-publish"
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
-    # Podman 3.4 on Ubuntu 22.04 has a seccomp profile older than fchmodat2 (Linux 6.6), so the builder's newer tar and
-    # glibc get EPERM from chmod. The build and the Bazel run use no seccomp filter for this reason.
-    podman build --quiet --security-opt seccomp=unconfined --platform linux/arm64 \
+    podman build --quiet --platform linux/arm64 \
       --build-arg "STRATUMSIM_BUILDER_REVISION=$commit" \
       -t "$builder" -f "$source/Dockerfile.stratumsim-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
       { tail -n 40 "$STATE/stratumsim-builder.log" >&2; rm -rf -- "$work"
@@ -1228,7 +1331,7 @@ build_stratumsim() {
   local -a mounts=(-v "$source:/workspace" -v "$cache:/bazel-cache")
   [[ -s $work/credentials/token ]] && mounts+=(-v "$work/credentials/token:/run/dsx-stratum/token:ro")
   # The same build-user wrapper as DANTE (stratumBuildUserScript): Bazel runs as the operator's UID and GID.
-  podman run --rm --security-opt seccomp=unconfined --platform linux/arm64 --user 0:0 -w /workspace "${mounts[@]}" \
+  podman run --rm --platform linux/arm64 --user 0:0 -w /workspace "${mounts[@]}" \
     -e GIT_TERMINAL_PROMPT=0 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=credential.helper -e "GIT_CONFIG_VALUE_0=$helper" \
     "$builder" bash -c '
       set -e
@@ -1359,9 +1462,15 @@ stage_ds9() {
   log "DS9 racks ready: 42 racks, $(dsx-site-ds9 status | wc -l) interfaces (dsx-site-ds9)"
 }
 
+# csc-host on the NVKE node image: its node name, addressing, data volume and kubelet pod limit.
+check_nvke_csc_host() {
+  as_operator bash "$ASSETS/nvke/check-dsx-nvke-csc-host.sh" "$(nvke_node_name)"
+}
+
 stage_acceptance() {
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
     bash "$ASSETS/dsx-site-health-check.sh"
+  [[ $CSC_HOST_OS != nvke ]] || check_nvke_csc_host
   as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
   as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
@@ -1459,8 +1568,9 @@ disable_host_ksm() {
 
 # Nested KVM for the VMaaS tenant worker (dh-host, the only guest whose stack asks for virtualization=on): KVM on
 # these nodes gives a guest only the VHE form of EL2, which needs QEMU >= 10.1 (stage_native_el2: the worker runs on
-# vmctl's native QEMU) and edk2 >= stable202502. jammy has edk2 2022.02, so the worker boots Ubuntu's edk2 2025.11
-# (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps jammy's firmware.
+# vmctl's native QEMU) and edk2 >= stable202502. The host's edk2 (Ubuntu 24.04) is 2024.02, so the worker boots
+# Ubuntu's edk2 2025.11 (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps the host's
+# firmware.
 stage_baremetal_el2() {
   local lock edk2_version edk2_sha firmware_sha temporary
   lock="$ASSETS/vmaas-worker-kvm.lock.json"
@@ -1471,12 +1581,6 @@ d = json.load(open(sys.argv[1]))["edk2"]
 print(d["version"], d["sha256"], d["firmware_sha256"])' "$lock")
   [[ $edk2_version =~ ^[0-9A-Za-z.+~-]+$ ]] || fail "invalid VMaaS worker edk2 version"
   [[ $edk2_sha =~ ^[0-9a-f]{64}$ && $firmware_sha =~ ^[0-9a-f]{64}$ ]] || fail "invalid VMaaS worker edk2 SHA-256"
-  # Earlier dsx-site versions diverted jammy's qemu-system-aarch64 to a QEMU 11 wrapper; restore it.
-  if dpkg-divert --list /usr/bin/qemu-system-aarch64 | grep -q qemu-system-aarch64.dsx-real; then
-    rm -f -- /usr/bin/qemu-system-aarch64
-    dpkg-divert --local --rename --divert /usr/bin/qemu-system-aarch64.dsx-real --remove /usr/bin/qemu-system-aarch64 >/dev/null
-    rm -rf -- /opt/dsx-vmaas-qemu
-  fi
   if [[ ! -f "$MARKERS/el2-edk2-$edk2_sha" ]]; then
     temporary=$(mktemp -d)
     catalog_get vmaas-worker-edk2 "$edk2_version" "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" build_vmaas_edk2 \
@@ -1515,6 +1619,11 @@ stage_health() {
   as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
   as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
   as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  # The csc-host OS the site was deployed with, not this run's setting.
+  if [[ -f "$MARKERS/csc-host-os" && $(<"$MARKERS/csc-host-os") == nvke ]]; then
+    check_nvke_csc_host
+    log "csc-host (NVKE node image): healthy"
+  fi
   if [[ -f "$MARKERS/rack-deployed" ]]; then
     check_rack
     log "data hall rack: healthy"
@@ -1638,9 +1747,37 @@ select_vm_source() {
   printf '%s\n' "$selected" >"$MARKERS/vm-source"
 }
 
+# csc_host_os selects csc-host's image, which the topology and image markers do not record. A run with another csc-host
+# OS than the previous run (ubuntu, when there is no record) removes those markers and the bring-up completion, so
+# the stages run again; the guests must be stopped first (destroy). Only csc_host_os: nvke writes a record.
+select_csc_host_os() {
+  local previous=ubuntu
+  [[ -f $MARKERS/csc-host-os ]] && previous=$(<"$MARKERS/csc-host-os")
+  if [[ $previous != "$CSC_HOST_OS" ]]; then
+    [[ -z $(operator_qemu_pids site) ]] ||
+      fail "the simulator's csc-host runs another OS ($previous); run destroy-dsx-site before this deploy"
+    rm -f -- "$MARKERS"/{dante-topology-images,topology}-* "$MARKERS/bringup-complete"
+  fi
+  if [[ $CSC_HOST_OS == nvke ]]; then
+    printf '%s\n' "$CSC_HOST_OS" >"$MARKERS/csc-host-os"
+  else
+    rm -f -- "$MARKERS/csc-host-os"
+  fi
+}
+
+nvke_node_name() {
+  python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field node-name
+}
+
 stage_topology_finish() {
   remove_tpm_ca_key
-  as_operator bash "$ASSETS/grow-dsx-csc-root.sh"
+  if [[ $CSC_HOST_OS == nvke ]]; then
+    # The NVKE node image's root is an LVM volume; its data volume holds Kubernetes' data.
+    as_operator env DSX_CSC_ROOT_LAYOUT=lvm bash "$ASSETS/grow-dsx-csc-root.sh"
+    as_operator bash "$ASSETS/nvke/configure-nvke-csc-host.sh"
+  else
+    as_operator bash "$ASSETS/grow-dsx-csc-root.sh"
+  fi
 }
 
 main() {
@@ -1650,6 +1787,8 @@ main() {
     ${DSX_SITE_INFRASIM_COMMIT:-} =~ ^([0-9a-f]{40})?$ ]] ||
     fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
   [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
+  [[ $CSC_HOST_OS == ubuntu || $CSC_HOST_OS == nvke ]] || fail "csc_host_os must be ubuntu or nvke, not '$CSC_HOST_OS'"
+  [[ $CSC_HOST_OS == ubuntu || -f $NVKE_LOCK ]] || fail "no NVKE node image lock for $OUTER_ARCH"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
   [[ -d "$INPUTS_DIR" && ! -L "$INPUTS_DIR" ]] || fail "invalid DSX_SITE_INPUTS_DIR"
   mkdir -p "$WORK_DIR" "$ROOT" "$MARKERS" "$CATALOG" "$OUTPUTS"
@@ -1662,7 +1801,10 @@ main() {
   for stage in "$@"; do
     declare -F "stage_$stage" >/dev/null || fail "unknown stage: $stage"
     # health and destroy act on what is deployed; the other stages build from the selected VM source.
-    [[ $stage == health || $stage == destroy ]] || select_vm_source
+    if [[ $stage != health && $stage != destroy ]]; then
+      select_vm_source
+      select_csc_host_os
+    fi
     log "stage $stage: start"
     "stage_$stage"
     [[ $stage == topology ]] && stage_topology_finish
