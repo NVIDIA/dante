@@ -8,6 +8,11 @@
 # gateways, the URL a site config's NICo [dpf.deployments.bf3] bfb_url names. The proxy checks that DPF's install names that BFB, each BMC installs it over RShim
 # with DPF's bf.cfg and the virtual-board suffix (dpf-bfcfg/make-bfcfg-suffix.py), and the installed OS's new SSH host
 # key goes from the DPU's console to vm's managed known_hosts.
+# NICo's native install (the vanilla preingestion.bfb it installs to decommission a DPU, with no bf.cfg) is accepted
+# next to DPF's: the proxy resolves the server NICo names with the DNS of the BMC's own OOB gateway (the area's relay
+# DNS, handoff-dsx-dhcp.sh), fetches the BFB from the site's networks only, and installs the pinned BFB with the suffix
+# alone when the fetched one is a well-formed BlueField-3 BFB, whose digest it records: which build NICo publishes is
+# NICo's choice (dpu-bmc-proxy/native.go).
 set -Eeuo pipefail
 
 readonly root=${DSX_SITE_ROOT:?DSX_SITE_ROOT is required}
@@ -27,6 +32,8 @@ readonly suffix="$root/state/dpu-bmc-proxy-bfcfg-suffix.sh"
 readonly known_hosts="$root/state/ssh/identity.known_hosts"
 # DPF's BFB download comes from the CSC and data hall clusters' networks.
 readonly bfb_clients='["10.0.0.0/8"]'
+# NICo's native install names its boot artifact server, which is in the same networks.
+readonly native_networks=$bfb_clients
 # The DPF-managed BMCs, one per DPF unit: name, bootstrap address, the proxy's listener and MAC (the follower checks
 # addresses against it). The DHS DPU's BMC is on site-oob.
 readonly bmcs=(
@@ -71,19 +78,24 @@ for entry in "${bmcs[@]}"; do
   entries+=("$name" "$address" "$listen" "$root/certificates/$name.pem" "$mac")
 done
 python3 - "$config" "$state" "$gateway:$media_port" "$site_gateway:$media_port" "$stock_bfb" "$stock_bfb_sha256" \
-  "$stock_bfb_name" "$bfb_clients" "$suffix" "$vm" "$known_hosts" "${entries[@]}" <<'PY'
+  "$stock_bfb_name" "$bfb_clients" "$native_networks" "$suffix" "$vm" "$known_hosts" "${entries[@]}" <<'PY'
 import json, os, sys
 
-path, state, media, site_media, bfb, bfb_sha256, bfb_name, bfb_clients, suffix, vm, known_hosts, *fields = sys.argv[1:]
+(path, state, media, site_media, bfb, bfb_sha256, bfb_name, bfb_clients, native_networks, suffix, vm, known_hosts,
+ *fields) = sys.argv[1:]
 # Each BMC powers and installs the DPU of the same unit (dh-dpu-bmc: dh-dpu), whose host (dh-host) powers it: the proxy
-# stops and starts the DPU with its host, as the host's slot power does on hardware (dpu-bmc-proxy/power.go).
+# stops and starts the DPU with its host, as the host's slot power does on hardware (dpu-bmc-proxy/power.go). A BMC
+# resolves names with its OOB gateway's DNS, where its listener is: the proxy asks it for the server of NICo's native
+# install.
 bmcs = [{"name": name, "dpu": name.removesuffix("-bmc"), "host": name.removesuffix("-dpu-bmc") + "-host",
-         "address": address, "listen": listen, "upstreamCA": ca, "upstreamServerName": "library-bmc", "mac": mac}
+         "address": address, "listen": listen, "upstreamCA": ca, "upstreamServerName": "library-bmc", "mac": mac,
+         "resolvers": [listen.rsplit(":", 1)[0] + ":53"]}
         for name, address, listen, ca, mac in zip(*[iter(fields)] * 5)]
 document = {"stateDir": state, "mediaListen": media, "mediaClients": ["10.45.1.0/24", "10.44.1.0/24"],
             "mediaExtraListen": [site_media], "bfbClients": json.loads(bfb_clients), "bfbName": bfb_name,
             "stockInstall": {"bfb": bfb, "bfbSha256": bfb_sha256, "bfcfgSuffix": suffix, "vm": vm,
-                             "knownHosts": known_hosts}, "bmcs": bmcs}
+                             "knownHosts": known_hosts},
+            "nativeInstall": {"networks": json.loads(native_networks)}, "bmcs": bmcs}
 pending = path + ".pending"
 with open(pending, "w", encoding="utf-8") as handle:
     json.dump(document, handle, indent=2)
