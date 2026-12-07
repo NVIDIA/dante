@@ -696,7 +696,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual(declaration["parameters"]["port1_mac"], f"02:00:00:{number:02x}:01:00")
                 self.assertEqual(declaration["parameters"]["pf0_mac"], f"02:00:00:{number:02x}:00:02")
                 self.assertEqual(declaration["parameters"]["system_image_guid"], f"0200:0003:00{number:02x}:0002")
-                self.assertNotIn("oob_mac", declaration["parameters"])
+                self.assertEqual(declaration["parameters"]["oob_mac"], f"02:00:00:{number:02x}:00:03")
+                self.assertEqual([nic["mac"] for nic in dpu["nics"] if nic["network"] == bmc["nics"][0]["network"]],
+                                 [declaration["parameters"]["oob_mac"]])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
                 self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
                 network = f'nico-local-dpf-tmfifo-{number}'
@@ -1515,6 +1517,38 @@ else: sys.exit(99)
                 if scenario=="ready":
                     self.assertEqual([call[0] for call in calls],["get","get","wait","get","get"])
                 if scenario=="timeout": self.assertEqual(result.returncode,17)
+
+    def test_bfb_registry_service_and_address_match_its_clients(self):
+        for proxy, scheme, patches in [(None, "http", []), ("true", "http", []), ("false", "https", [
+                ["patch", "service/nico-local-dpf-bfb-registry", "-n", "dpf-operator-system", "--type=json",
+                 "-p", '[{"op":"replace","path":"/spec/ports/0/targetPort","value":8443}]']])]:
+            with self.subTest(proxy=proxy):
+                work = self.runtime / f"bfb-registry-{proxy}"
+                work.mkdir()
+                fake = work / "kubectl"
+                fake.write_text(f'''#!/usr/bin/env python3
+import json, sys
+assert sys.argv[1:3] == ["--kubeconfig", "{work}/config"], sys.argv
+print("applied")
+with open("{work}/calls", "a") as out: out.write(json.dumps(sys.argv[3:]) + "\\n")
+''')
+                fake.chmod(0o755)
+                environment = {**os.environ, "KUBECTL_BIN": str(fake), "KUBECONFIG": str(work / "config"),
+                               "DANTE_DPF_SOURCE": str(SNAPSHOT), "DANTE_DPF_BFB_NODE_PORT": "30085"}
+                environment.pop("DANTE_DPF_ENABLE_PROXY", None)
+                if proxy is not None:
+                    environment["DANTE_DPF_ENABLE_PROXY"] = proxy
+                result = subprocess.run(["bash", str(SNAPSHOT / "dante/bfb-registry.sh")], env=environment,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, scheme + "://192.168.50.250:30085\n")
+                calls = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+                service = str(SNAPSHOT / "library/nico/lab/k8s/dpf-bfb-registry-service.yaml")
+                self.assertEqual(calls, [["apply", "-f", service], *patches])
+        activation = (SNAPSHOT / "dante/activate.sh").read_text()
+        self.assertIn('bfb_registry=$("$adapter/bfb-registry.sh")', activation)
+        self.assertIn('--arg bfb "$bfb_registry"', activation)
+        self.assertNotIn("dpf-bfb-registry-service.yaml", activation)
 
     def test_deploy_requires_setup_before_reporting_vms_ready(self):
         for outcome,enrolled,prepared,prepare_outcome in [

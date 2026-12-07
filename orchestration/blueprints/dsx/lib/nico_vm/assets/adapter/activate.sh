@@ -87,9 +87,9 @@ stringData:
   insecure: "true"
 EOF
 "$lab/publish-site-root.sh" --dpf-only
-kube apply -f "$lab/k8s/dpf-bfb-registry-service.yaml"
+bfb_registry=$("$adapter/bfb-registry.sh")
 node_ip=$(<"$runtime/kubernetes-api-address")
-operator_patch=$(jq -nc --arg ip "$node_ip" --arg bfb "http://192.168.50.250:$DANTE_DPF_BFB_NODE_PORT" '{spec:{overrides:{kubernetesAPIServerVIP:$ip,kubernetesAPIServerPort:16443},provisioningController:{registry:{loadBalancerAddress:$bfb}}}}')
+operator_patch=$(jq -nc --arg ip "$node_ip" --arg bfb "$bfb_registry" '{spec:{overrides:{kubernetesAPIServerVIP:$ip,kubernetesAPIServerPort:16443},provisioningController:{registry:{loadBalancerAddress:$bfb}}}}')
 kube patch dpfoperatorconfig/dpfoperatorconfig -n dpf-operator-system --type=merge -p "$operator_patch"
 KUBECTL_BIN="$example/guest-kubectl.sh" "$example/configure-ovs-cni.sh" "$(<"$runtime/cni/cni-cluster.ref")"
 
