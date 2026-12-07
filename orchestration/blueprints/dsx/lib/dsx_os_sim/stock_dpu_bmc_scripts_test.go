@@ -324,6 +324,19 @@ func TestStockDPUBMCRedfishFollowsItsAddress(t *testing.T) {
 		"--cacert "+filepath.Join(s.dir, "certificates/dh3-dpu-bmc.pem")+" --noproxy library-bmc --resolve library-bmc:443:10.45.1.51",
 		"--fail https://library-bmc/redfish/v1/Systems")
 	mustNotContain(t, "curl for the simulated BMC", simulated, "pinnedpubkey", "--insecure")
+
+	// DPF replaces a stock DPU BMC's certificate when it provisions the DPU. curl then cannot verify the BMC (60):
+	// the request stays refused, and the script says why. A simulated BMC that fails the same way gets no such words.
+	s.stub("curl", "#!/bin/bash\nexit 60\n")
+	const replaced = "DPF replaces a stock DPU BMC's certificate"
+	out, err = s.run([]string{stockDH3}, "dsx-redfish-curl.sh", "dh3-dpu-bmc", "10.45.1.51", "/redfish/v1/Systems", "--fail")
+	if err == nil || !strings.Contains(out, replaced) || !strings.Contains(out, "refused, not checked") {
+		t.Fatalf("a stock BMC with another certificate: err %v\n%s", err, out)
+	}
+	out, err = s.run(nil, "dsx-redfish-curl.sh", "dh3-dpu-bmc", "10.45.1.51", "/redfish/v1/Systems", "--fail")
+	if err == nil || strings.Contains(out, replaced) {
+		t.Fatalf("a simulated BMC with another certificate: err %v\n%s", err, out)
+	}
 }
 
 // A stock DPU BMC on its factory password passes the credential check through its own account resource, at the

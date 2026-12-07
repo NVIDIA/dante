@@ -31,6 +31,15 @@ stock_dpu_bmc_units() {
   done
 }
 
+# stock_dpu_bmc_certificate_replaced BMC: say why a stock DPU BMC that no longer presents the site's certificate is
+# refused. The certificate the site put into the BMC's flash is its identity only until DPF provisions the DPU: DPF
+# then replaces the BMC's certificate with one of its own. The site has no way to tell that certificate from an
+# impostor's, so it does not talk to the BMC after that; the BMC's state is NICo's and DPF's to read.
+stock_dpu_bmc_certificate_replaced() {
+  echo "$1: the BMC does not present the certificate the site gave it. DPF replaces a stock DPU BMC's certificate" \
+    "when it provisions the DPU, and the site does not check the BMC after that: refused, not checked." >&2
+}
+
 # stock_dpu_bmc_unit UNIT: true when UNIT's DPU BMC runs stock firmware.
 stock_dpu_bmc_unit() {
   local unit

@@ -302,6 +302,17 @@ differently from a simulated one:
 | SSH host key rotation | Rotated over `vm shell` | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
 
+The certificate the host makes is a stock BMC's identity only until DPF
+provisions the unit's DPU. DPF then replaces the BMC's certificate with one
+from its own certificate authority, named after the BMC's address. The host
+cannot tell that certificate from another party's, so from then on
+`dsx-redfish-curl.sh`, `capture-dsx-bmc-certificates.sh` and
+`configure-dsx-bmc-auth.sh` refuse the BMC and say so. They never fall back to
+an unverified connection. After provisioning, the BMC's state is NICo's and
+DPF's to read. The health checks still pass: for a stock unit they only ask
+for the Redfish service root, without a credential, and check that the
+address is at the BMC's MAC.
+
 A stock BMC answers for itself. The site's DPU BMC proxy gives such a unit no
 listener, address translation, address follower or power follower, so DPF and
 NICo reach the BMC at its own address and nothing on the simulator host is in

@@ -19,6 +19,12 @@ selected() { [[ $roles == *" ${1%%-*} "* ]]; }
 # stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware, which no vm shell reaches.
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
 stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
+# The site's certificate is a stock BMC's identity only until DPF provisions the DPU and replaces it (the same
+# words as stock-dpu-bmc-units.sh, which this script does not source).
+stock_dpu_bmc_certificate_replaced() {
+  echo "$1: the BMC does not present the certificate the site gave it. DPF replaces a stock DPU BMC's certificate" \
+    "when it provisions the DPU, and the site does not check the BMC after that: refused, not checked." >&2
+}
 readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
 declare -A fingerprints=()
 
@@ -62,6 +68,7 @@ for entry in "${bmcs[@]}"; do
     presented_digest=$(openssl x509 -in "$presented" -outform DER | sha256sum | awk '{print $1}')
     [[ $presented_digest == "$(openssl x509 -in "$authoritative" -outform DER | sha256sum | awk '{print $1}')" ]] || {
       echo "stock DPU BMC does not present the certificate the site gave it: $bmc ($address)" >&2
+      stock_dpu_bmc_certificate_replaced "$bmc"
       exit 1
     }
     [[ -z ${fingerprints[$presented_digest]:-} ]] || {
