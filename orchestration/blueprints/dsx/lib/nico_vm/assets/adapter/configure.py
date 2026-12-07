@@ -226,7 +226,8 @@ def bind_artifact_cache(runtime, snapshot, config):
     # reusable CNI package belong to exact snapshot/configuration inputs.
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
-                 "dante/stock_dpu_bmc.py", "dante/patch-bf3-usb.py", "dante/stock-dpu-bmc.pkr.hcl",
+                 "dante/stock_dpu_bmc.py", "dante/patch-bf3-usb.py", "dante/bf3-bfb-writer.go",
+                 "dante/stock-dpu-bmc.pkr.hcl",
                  "dante/install-udev-capture.sh", "dante/install-sysroot-requeue.sh",
                  "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
