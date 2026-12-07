@@ -31,11 +31,16 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   forces the host off and then sends iLO's `AuxCycle`. A host BMC reaches only
   its host, so it can neither stop the DPU nor see its power state. The
   proxy's power follower stops the DPU when it sees the host stopped. The BMC
-  therefore answers the cycle 30 seconds after the host is off and leaves
-  the host off for NICo's power-on. The 30 seconds are an assumption about
-  the follower, not a check: it needs the follower to have seen the host
-  running before, and to list the machines within that time. The pinned
-  bmc-mock source below has the HPE actions and the tray power cycle hook.
+  therefore keeps the host off for 30 seconds, then powers it on again, as a
+  server set to power on when AC power returns does, and answers the cycle.
+  The power-on is the BMC's ordinary one: the unit's board power device
+  starts the DPU with its host, and the BMC's event log records "Server
+  power restored.", which is what NICo looks for before it goes on; left
+  off, the host would get NICo's forced restart, which a powered-off host
+  refuses. The 30 seconds are an assumption about the follower, not a
+  check: it needs the follower to have seen the host running before, and to
+  list the machines within that time. The pinned bmc-mock source below has
+  the HPE actions and the tray power cycle hook.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.

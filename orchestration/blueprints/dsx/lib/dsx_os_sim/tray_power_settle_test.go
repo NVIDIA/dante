@@ -13,9 +13,9 @@ import (
 )
 
 // A host BMC serves the AC power cycle of its tray (HPE iLO AuxCycle) only where the DPU BMC proxy's power follower
-// stops the tray's DPU with its host: the units the proxy is configured for. Their host BMCs answer after a settle
-// time that is longer than two polls of the follower and below a Redfish client's 60-second request timeout. Every
-// other BMC keeps rejecting the cycle, the CSC host's included: nothing stops its DPU.
+// stops the tray's DPU with its host: the units the proxy is configured for. Their host BMCs power the host on again
+// and answer after a settle time that is longer than two polls of the follower and below a Redfish client's 60-second
+// request timeout. Every other BMC keeps rejecting the cycle, the CSC host's included: nothing stops its DPU.
 func TestOnlyTheFollowedHostBMCsServeTheACPowerCycle(t *testing.T) {
 	proxy := readAsset(t, "assets/site/configure-dsx-dpu-bmc-proxy.sh")
 	followed := map[string]bool{}
