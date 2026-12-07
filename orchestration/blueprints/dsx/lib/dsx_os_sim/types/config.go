@@ -6,8 +6,8 @@ package types
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
-	"strings"
 )
 
 // Site selects the host directories, artifact repository, mirrors and inputs for one dsx-site simulator.
@@ -43,7 +43,7 @@ type Site struct {
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
 	CSCHostOS                 string        `yaml:"csc_host_os" default:"nvke" helptext:"OS image of csc-host: nvke (the default: the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap) or ubuntu (the site's node image)"`
-	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. Not valid with csc_host_os ubuntu"`
+	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. No user name or token in the URL; use git_token. Not valid with csc_host_os ubuntu"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 24.04) in a privileged systemd container on the host"`
 }
 
@@ -104,8 +104,15 @@ func (s Site) Validate() error {
 			return fmt.Errorf("nvke_repository is set, but csc_host_os is %q; it applies only to csc_host_os %q", CSCHostOSUbuntu, CSCHostOSNVKE)
 		}
 	case CSCHostOSNVKE:
-		if s.NVKERepository != "" && !strings.HasPrefix(s.NVKERepository, "https://") {
-			return fmt.Errorf("nvke_repository %q is not an HTTPS URL", s.NVKERepository)
+		if s.NVKERepository != "" {
+			// The error never repeats the value: a URL with credentials in it must not reach the log.
+			repository, err := url.Parse(s.NVKERepository)
+			if err != nil || repository.Scheme != "https" || repository.Host == "" {
+				return fmt.Errorf("nvke_repository is not an HTTPS URL")
+			}
+			if repository.User != nil {
+				return fmt.Errorf("nvke_repository has a user name or token in its URL; give the token through git_token")
+			}
 		}
 	default:
 		return fmt.Errorf("csc_host_os %q is not %q or %q", s.CSCHostOS, CSCHostOSUbuntu, CSCHostOSNVKE)
