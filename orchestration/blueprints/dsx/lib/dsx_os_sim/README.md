@@ -26,7 +26,7 @@ these trees:
 | --- | --- | --- |
 | `dsx-site.sh`, `catalog.sh`, `validate-host.sh` | `assets/` | Stage runner, artifact catalog, host check |
 | `host-container/` | `assets/host-container/` | `Containerfile` and `host-container.sh` for host container mode |
-| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/` |
+| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/`, `nvke/` (csc-host on the NVKE node OS) |
 | `dante/nico-local/` | `pkg/dsx/nico_vm` (`NICoLocalAssets()`) | DANTE's in-tree nico-local tree: the BMC runtime and the `vm-bmc-mock` adapter |
 
 The archive gives mode `0755` to `*.sh`, `*.py` and extension-less files that
@@ -119,6 +119,7 @@ paths to the input files.
 | `DSX_SITE_VMCTL_REVISION`, `DSX_SITE_VMCTL_LIBRARY_REVISION`, `DSX_SITE_INFRASIM_COMMIT` | `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit`; set only when the setting is not empty |
 | `DSX_SITE_HOST_KSM` | `true` when `host_ksm` is on; not set otherwise |
 | `DSX_SITE_NTP_SERVER` | `true` when `site_ntp_server` is on; not set otherwise |
+| `DSX_SITE_CSC_HOST_OS`, `DSX_SITE_NVKE_REPOSITORY` | `csc_host_os` and `nvke_repository`; set only when `csc_host_os` is `nvke` (and, for the repository, when it is set). Without `DSX_SITE_CSC_HOST_OS`, the scripts use `ubuntu`, the default |
 
 The tasks add these variables for single scripts:
 
@@ -130,10 +131,11 @@ The tasks add these variables for single scripts:
 
 ## Host container mode
 
-`dsx-site.sh` runs on the host itself on Ubuntu 22.04 (jammy) and 24.04
-(noble). The host's `ID` and `VERSION_CODENAME` select the package locks in
-`site/` and the dated Ubuntu snapshot. Set `host_container.enabled: true` when the host
-runs another Ubuntu release that is 22.04 or later, for example 25.04.
+`dsx-site.sh` runs on Ubuntu 24.04 (noble) only. It checks the host's `ID`
+and `VERSION_CODENAME`, then installs the noble package locks in `site/` from
+the dated Ubuntu snapshot. Set `host_container.enabled: true` when the host
+runs a later Ubuntu release, for example 25.10: dsx-site then runs in an
+Ubuntu 24.04 container.
 
 `EnsureHostContainer` runs `host-container.sh start` on the host. The script
 loads the kernel modules, builds `host_container.image` from the embedded
@@ -141,7 +143,7 @@ loads the kernel modules, builds `host_container.image` from the embedded
 container. `work_dir` is bind-mounted at the same path. `Run` then uses
 `sudo -n docker exec <name> env`. `RunOnHost` always runs on the host itself.
 
-`host_container.base_image` defaults to `docker.io/library/ubuntu:22.04`
+`host_container.base_image` defaults to `docker.io/library/ubuntu:24.04`
 pinned by the digest of its multi-architecture index.
 `RemoveHostContainer` runs `host-container.sh remove`. The data in `work_dir`
 stays on the host.

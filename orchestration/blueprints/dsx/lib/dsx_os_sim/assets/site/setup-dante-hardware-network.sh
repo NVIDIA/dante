@@ -51,6 +51,14 @@ seed_ssh_host_keys() {
     [[ $key == ssh-ed25519\ * ]]
     printf 'vm-* %s\n' "$key" >>"$pending"
   fi
+  # csc-host's NVKE node image (csc_host_os: nvke); import-vmctl-images.sh writes its key only for that site.
+  local nvke_key_file="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub"
+  if [[ -f $nvke_key_file && ! -L $nvke_key_file ]]; then
+    local nvke_key
+    nvke_key=$(<"$nvke_key_file")
+    [[ $nvke_key == ssh-ed25519\ * ]] || { echo "invalid NVKE node image SSH host key: $nvke_key_file" >&2; exit 1; }
+    printf 'vm-* %s\n' "$nvke_key" >>"$pending"
+  fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
   trap - RETURN
@@ -98,7 +106,7 @@ printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit' | \
 printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit 1' | \
   sudo -n tee "$pxe_root/boot-arm64.ipxe" >/dev/null
 if [[ ${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required} == arm64 ]]; then
-  # Debian's ipxe package (architecture all) carries the arm64 EFI build; jammy's does not.
+  # Debian's ipxe package (architecture all) carries the arm64 EFI build; Ubuntu 24.04's does not.
   ipxe_work=$(mktemp -d)
   curl --fail --silent --show-error --location --retry 3 --output "$ipxe_work/ipxe.deb" \
     "${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}/pool/main/i/ipxe/ipxe_1.21.1+git20250501.dad20602+dfsg-1_all.deb"
