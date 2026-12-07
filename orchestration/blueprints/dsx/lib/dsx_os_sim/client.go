@@ -395,6 +395,11 @@ func (c Client) env(digest string) map[string]string {
 			}
 		}
 	}
+	// site_ntp_server reaches the scripts only when it is on; without it, dsx-site.sh starts no NTP server. A site with
+	// stock DPU BMC firmware turns it on by itself: that firmware has no clock of its own.
+	if c.site.NTPServerEnabled() || bmc.Enabled() {
+		env["DSX_SITE_NTP_SERVER"] = "true"
+	}
 	return env
 }
 

@@ -26,6 +26,10 @@ When a deploy with `host_ksm: true` turned KSM on for the host, the task sets
 that asks for `virtualization=on` without `mem-merge=off` still runs on the
 host, because the write would block.
 
+When a deploy with `site_ntp_server: true` started the site NTP server, the
+task stops its services and removes their unit and configuration with the
+other services. A host that never had the server is not touched.
+
 The task fails when a service or a guest is still running after steps 1 to 3.
 The markers and the state then stay on the host, and the task can run again.
 
@@ -75,6 +79,7 @@ stops and removes the host container. `work_dir` stays on the host.
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
+| `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 22.04 systemd container on the host |
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:22.04` | No | Image tag that the host builds from the embedded `Containerfile` |

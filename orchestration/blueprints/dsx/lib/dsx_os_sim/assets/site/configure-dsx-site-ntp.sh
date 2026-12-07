@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# The site's NTP server: the simulator host's own clock, served on the gateways the host owns on the site's admin and
-# OOB networks and nowhere else. A stock BlueField-3 DPU BMC has no clock of its own at boot and comes up at its
-# firmware's build date; NICo sets these servers on every BMC (its ntp_servers) and compares the BMC's time with its
-# own before it goes on. A simulated BMC takes its time from the host and does not need this.
+# The site's NTP server (the site_ntp_server setting): the simulator host's own clock, served on the gateways the host
+# owns on the site's admin and OOB networks and nowhere else. It is for machines of the site that have no clock of
+# their own. A stock BlueField-3 DPU BMC is one: it comes up at its firmware's build date, and NICo sets these servers
+# on every BMC (its ntp_servers) and compares the BMC's time with its own before it goes on. A simulated BMC takes its
+# time from the host and does not need this.
 #
 # One chronyd per gateway address, because chronyd binds one IPv4 address. Each runs with -x: it never adjusts the
 # host's clock (the host may be a container), it only answers. It runs after configure-dsx-site-network.sh, which

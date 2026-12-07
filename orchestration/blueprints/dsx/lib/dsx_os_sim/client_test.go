@@ -335,6 +335,35 @@ func TestEnvPassesHostKSMOnlyWhenOn(t *testing.T) {
 	}
 }
 
+// The scripts get DSX_SITE_NTP_SERVER only when site_ntp_server is on, and the setting is off by default.
+func TestEnvPassesSiteNTPServerOnlyWhenOn(t *testing.T) {
+	off, on := false, true
+	plain := NewClient(nil, types.Site{}).env("digest")
+	for name, site := range map[string]types.Site{"unset": {}, "false": {SiteNTPServer: &off}} {
+		env := NewClient(nil, site).env("digest")
+		if value, ok := env["DSX_SITE_NTP_SERVER"]; ok || len(env) != len(plain) {
+			t.Errorf("site_ntp_server %s: DSX_SITE_NTP_SERVER=%q, %d variables, want none and %d", name, value, len(env), len(plain))
+		}
+	}
+	env := NewClient(nil, types.Site{SiteNTPServer: &on}).env("digest")
+	if env["DSX_SITE_NTP_SERVER"] != "true" || len(env) != len(plain)+1 {
+		t.Errorf("site_ntp_server true: DSX_SITE_NTP_SERVER = %q with %d variables, want true and %d",
+			env["DSX_SITE_NTP_SERVER"], len(env), len(plain)+1)
+	}
+	// A stock DPU BMC unit turns the server on by itself: its firmware has no clock of its own.
+	stock := types.Site{StockDPUBMC: types.StockDPUBMC{Units: []string{"dh3"}, FirmwareHostFile: "/firmware.fwpkg"}}
+	if env := NewClient(nil, stock).env("digest"); env["DSX_SITE_NTP_SERVER"] != "true" {
+		t.Errorf("stock_dpu_bmc.units without site_ntp_server: DSX_SITE_NTP_SERVER = %q, want true", env["DSX_SITE_NTP_SERVER"])
+	}
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	if site.SiteNTPServer == nil || *site.SiteNTPServer || site.NTPServerEnabled() || (types.Site{}).NTPServerEnabled() {
+		t.Fatalf("site_ntp_server default = %v, want false", site.SiteNTPServer)
+	}
+}
+
 // host_ksm is off unless the configuration turns it on.
 func TestHostKSMDefaultsToOff(t *testing.T) {
 	var site types.Site

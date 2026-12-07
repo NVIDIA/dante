@@ -107,6 +107,9 @@ readonly HOST_KIND=${DSX_SITE_HOST_KIND:-host}
 # guests with nested virtualization out of it (ksm_stack, enable_host_ksm). false, the default, changes neither the
 # host's KSM settings nor the stack.
 readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
+# site_ntp_server: true serves the host's clock over NTP on the site's admin and OOB gateways
+# (configure-dsx-site-ntp.sh), for site machines without a clock of their own. false, the default, starts nothing.
+readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
 readonly KSM_DIR=/sys/kernel/mm/ksm
 readonly KSM_PROC=/proc
 readonly KSM_PAGES_TO_SCAN=5000
@@ -1128,9 +1131,10 @@ stage_topology() {
     update_stock_dpu_bmc_versions "$role_dir"
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
-  # A stock DPU BMC comes up at its firmware's build date; the host serves its clock on the site gateways so that the
-  # BMC has a time source once NICo names it. Sites with simulated BMCs only do not install it.
-  [[ -z $STOCK_DPU_BMC_UNITS ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
+  # site_ntp_server: the host now has its gateway addresses; serve its clock on them before the site's BMCs are
+  # brought up. A site with stock DPU BMC firmware has the setting on (client.go): that firmware comes up at its
+  # build date and needs a time source once NICo names it.
+  [[ $SITE_NTP_SERVER != true ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
     fail "the site NTP server did not start"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
   as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
@@ -1566,7 +1570,7 @@ stage_destroy() {
       failed=1
     fi
   done
-  # The site NTP server exists only on a host where a stock DPU BMC was deployed.
+  # The site NTP server exists only on a host that was deployed with site_ntp_server.
   if [[ -e ${DSX_SITE_NTP_UNIT_DIR:-/etc/systemd/system}/dsx-site-ntp@.service ]]; then
     if ! bash "$ASSETS/configure-dsx-site-ntp.sh" remove; then
       log "ERROR: the site NTP server is still running"

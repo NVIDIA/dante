@@ -46,6 +46,7 @@ type Site struct {
 	TPMCAKeyFile              string        `yaml:"tpm_ca_key_file" path:"true" helptext:"TPM manufacturer CA signing key (PEM); used only with tpm_ca_cert_file, otherwise the simulator makes its own CA"`
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
+	SiteNTPServer             *bool         `yaml:"site_ntp_server" default:"false" helptext:"Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 22.04) in a privileged systemd container on the host"`
 	StockDPUBMC               StockDPUBMC   `yaml:"stock_dpu_bmc" helptext:"Run chosen DPF units' DPU BMCs on stock BlueField-3 BMC firmware instead of the simulated BMC"`
 }
@@ -175,6 +176,11 @@ type HostContainer struct {
 // KSMEnabled reports whether the deploy turns KSM on for the host.
 func (s Site) KSMEnabled() bool {
 	return s.HostKSM != nil && *s.HostKSM
+}
+
+// NTPServerEnabled reports whether the deploy serves the host's clock to the site over NTP.
+func (s Site) NTPServerEnabled() bool {
+	return s.SiteNTPServer != nil && *s.SiteNTPServer
 }
 
 // ContainerEnabled reports whether stages run inside the host container.
