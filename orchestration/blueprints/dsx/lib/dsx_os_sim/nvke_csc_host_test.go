@@ -34,11 +34,17 @@ func TestSiteValidateCSCHostOS(t *testing.T) {
 		"nvke over plain HTTP":      {types.Site{CSCHostOS: "nvke", NVKERepository: "http://example.com/nvke.git"}, false},
 		"default over plain HTTP":   {types.Site{NVKERepository: "http://example.com/nvke.git"}, false},
 		"repository on ubuntu":      {types.Site{CSCHostOS: "ubuntu", NVKERepository: "https://example.com/nvke.git"}, false},
+		"token in the URL":          {types.Site{NVKERepository: "https://user:secret@example.com/nvke.git"}, false},
+		"user in the URL":           {types.Site{NVKERepository: "https://user@example.com/nvke.git"}, false},
+		"no host":                   {types.Site{NVKERepository: "https:///nvke.git"}, false},
 		"upper case":                {types.Site{CSCHostOS: "NVKE"}, false},
 		"other OS":                  {types.Site{CSCHostOS: "rhel"}, false},
 	} {
 		if err := test.site.Validate(); (err == nil) != test.valid {
 			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
+		}
+		if err := test.site.Validate(); err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: the error repeats a credential: %v", name, err)
 		}
 	}
 }
