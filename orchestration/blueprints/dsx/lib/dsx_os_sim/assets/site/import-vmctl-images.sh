@@ -4,7 +4,8 @@
 #
 # Import the vmctl images that dsx-site.sh resolved from its artifact catalog (stage dante_topology_images). Each
 # catalog artifact is a tar of image.tar.gz (a vmctl image archive) and ssh_host_ed25519_key.pub (the image's host
-# key, which the guests' known_hosts entries pin).
+# key, which the guests' known_hosts entries pin). With csc_host_os: nvke the list also names nvke, csc-host's NVKE
+# node image.
 set -Eeuo pipefail
 
 readonly vm=${VM_BIN:?VM_BIN is required}
@@ -16,7 +17,9 @@ readonly hardware_dir=${DSX_DANTE_HARDWARE_DIR:?DSX_DANTE_HARDWARE_DIR is requir
 fail() { printf '[vmctl-image-import] ERROR: %s\n' "$*" >&2; exit 1; }
 [[ -f $resolved && ! -L $resolved ]] || fail 'resolved image list is missing'
 
-mapfile -t images < <(python3 - "$resolved" "$architecture" <<'PY'
+# The parser prints the list only after every entry passed, and its exit status is checked: a bad nvke entry never
+# leaves a three-image list behind.
+list=$(python3 - "$resolved" "$architecture" <<'PY'
 import json
 import sys
 
@@ -26,8 +29,11 @@ if data.get("schema") != "dsx-site-vmctl-images-resolved/v1" or data.get("archit
     raise SystemExit("resolved image list schema or architecture mismatch")
 expected_tags = {"node": "nico-local/node-arm64", "bmc": "nico-local/bmc", "dpu": "nico-local/dpu-arm64"}
 images = data.get("images")
+if isinstance(images, dict) and "nvke" in images:
+    expected_tags["nvke"] = f"nvke/node-{expected_arch}"
 if not isinstance(images, dict) or set(images) != set(expected_tags):
-    raise SystemExit("resolved image list must contain node, bmc and dpu")
+    raise SystemExit("resolved image list must contain node, bmc and dpu, and optionally nvke")
+lines = []
 for name, tag in expected_tags.items():
     image = images[name]
     if image.get("tag") != tag:
@@ -35,10 +41,15 @@ for name, tag in expected_tags.items():
     artifact = image.get("artifact")
     if not isinstance(artifact, str) or not artifact.startswith("/") or "\t" in artifact:
         raise SystemExit(f"invalid {name} artifact path")
-    print(name, tag, artifact, sep="\t")
+    lines.append(f"{name}\t{tag}\t{artifact}")
+print("\n".join(lines))
 PY
-)
-((${#images[@]} == 3)) || fail 'could not read the resolved image list'
+) || fail 'could not read the resolved image list'
+mapfile -t images <<<"$list"
+((${#images[@]} == 3 || ${#images[@]} == 4)) || fail 'could not read the resolved image list'
+# Only a list with the NVKE image leaves its host key for the pre-up hook to trust.
+readonly nvke_key="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub"
+((${#images[@]} == 4)) || rm -f -- "$nvke_key"
 
 for entry in "${images[@]}"; do
   IFS=$'\t' read -r name tag artifact <<<"$entry"
@@ -61,6 +72,7 @@ for entry in "${images[@]}"; do
   case "$name" in
     node) key_dir=node-arm64 ;;
     dpu) key_dir=dpu-arm64 ;;
+    nvke) key_dir=nvke-node-arm64 ;;
     *) key_dir=bmc ;;
   esac
   install -d -m 0755 "$hardware_dir/nico-local/$key_dir"

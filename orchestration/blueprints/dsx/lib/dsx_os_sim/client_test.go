@@ -47,7 +47,7 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]int64{"dsx-site.sh": 0o755, "site/rack-sim/publish-rack.py": 0o755,
-		"host-container/Containerfile": 0o644, "site/stack-arm64.yaml": 0o644, "site/ubuntu-outer.packages.license": 0o644} {
+		"host-container/Containerfile": 0o644, "site/stack-arm64.yaml": 0o644, "site/ubuntu-outer-noble.packages.license": 0o644} {
 		if modes[name] != want {
 			t.Errorf("%s mode = %o, want %o", name, modes[name], want)
 		}
@@ -180,8 +180,8 @@ func TestHostContainerBaseImageIsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := site.HostContainer.BaseImage
-	if !regexp.MustCompile(`^docker\.io/library/ubuntu:22\.04@sha256:[0-9a-f]{64}$`).MatchString(base) {
-		t.Fatalf("base_image default %q is not an Ubuntu 22.04 digest", base)
+	if !regexp.MustCompile(`^docker\.io/library/ubuntu:24\.04@sha256:[0-9a-f]{64}$`).MatchString(base) {
+		t.Fatalf("base_image default %q is not an Ubuntu 24.04 digest", base)
 	}
 	for name, want := range map[string]string{"assets/host-container/Containerfile": "ARG BASE_IMAGE=" + base + "\n",
 		"assets/host-container/host-container.sh": "DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-" + base + "}"} {
