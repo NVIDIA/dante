@@ -10,12 +10,16 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
+from urllib.request import urlopen
 import zlib
 
 import yaml
 
 HERE = Path(__file__).resolve().parent
+FRU_LIBRARY_REVISION = "26b623dda122ff8298502df5f36c9d456ddc2333"
+FRU_LIBRARY_ARCHIVE_SHA256 = "affa178482ff262396a99bc34ebdb23de5a94550cc0504cd6a6403419dcbb269"
 FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
 MIB = 1024 * 1024
@@ -122,9 +126,47 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
 
 
 
+def fru_checkout(runtime):
+    return runtime / "stock-dpu-bmc" / f"bluefield-fru-{FRU_LIBRARY_REVISION}"
+
+
+def prepare_fru(runtime):
+    destination = fru_checkout(runtime)
+    if destination.is_dir() and not destination.is_symlink():
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    revision = FRU_LIBRARY_REVISION
+    url = f"https://codeload.github.com/dsx-ai-factory/vmctl-library/tar.gz/{revision}"
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+        tmp = Path(staging)
+        archive = tmp / "library.tar.gz"
+        with urlopen(url, timeout=60) as response, archive.open("wb") as output:
+            shutil.copyfileobj(response, output)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != FRU_LIBRARY_ARCHIVE_SHA256:
+            raise ValueError(f"vmctl-library archive checksum does not match {revision}")
+        prefix = f"vmctl-library-{revision}/devices/bluefield-fru/"
+        device = tmp / "bluefield-fru"
+        device.mkdir()
+        with tarfile.open(archive, "r:gz") as bundle:
+            for member in bundle:
+                if member.name.startswith(prefix) and not member.isdir():
+                    relative = Path(member.name.removeprefix(prefix))
+                    if not member.isfile() or relative.is_absolute() or ".." in relative.parts:
+                        raise ValueError(f"invalid vmctl-library FRU archive entry: {member.name}")
+                    target = device / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with bundle.extractfile(member) as source, target.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+        if not (device / "go.mod").is_file() or not (device / "LICENSE").is_file():
+            raise ValueError(f"vmctl-library {revision} does not contain the BlueField FRU device")
+        device.rename(destination)
+    return destination
+
+
 def attach(stack, runtime, config, number, network, versions):
     attach_unit(stack, runtime, config, f"nico-local-dpf-dpu-bmc-{number}", f"nico-local-dpf-dpu-{number}",
-                f"mlx5nic-{number}", f"rshim-{number}", f"bluefield-fru-{number}", str(number), network, versions)
+                f"mlx5nic-{number}", f"rshim-{number}", f"bluefield-fru-{number}", str(number), network,
+                versions, fru_checkout(runtime))
     # NICo learns the DPU's OOB interface from the BMC and accepts the DPU agent only from that interface.
     management = stack["vms"][f"nico-local-dpf-dpu-bmc-{number}"]["nics"][0]["network"]
     oob = [nic["mac"] for nic in stack["vms"][f"nico-local-dpf-dpu-{number}"]["nics"] if nic["network"] == management]
@@ -133,7 +175,7 @@ def attach(stack, runtime, config, number, network, versions):
     stack["devices"][f"bluefield-fru-{number}"]["parameters"]["oob_mac"] = oob[0]
 
 
-def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network, versions):
+def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network, versions, fru_source=None):
     reference = config.get("rshim_image", "")
     if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
         raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
@@ -145,14 +187,12 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
     directory = runtime / "stock-dpu-bmc" / unit
     if not config.get("firmware"):
         raise ValueError("dpu_bmc.firmware must name the vendor firmware on the build host")
+    if fru_source is None:
+        fru_source = prepare_fru(runtime)
     params = {"usb_only": "true"}
     if large:
         params["usb_boot_fifo_kib"] = "128"
     stack["devices"][name] = {"image": reference, "parameters": params}
-    fru_source = directory.parent / "bluefield-fru"
-    fru_source.mkdir(parents=True, exist_ok=True)
-    for filename in ("go.mod", "main.go", "ipmb.go", "main_test.go", "LICENSE"):
-        shutil.copyfile(HERE / "bluefield-fru" / (filename + ".txt"), fru_source / filename)
     stack["devices"][fru] = {"build": str(fru_source), "parameters": {"management_mac": mac, "pf0_mac": stack["devices"][nic]["parameters"]["mac"], "serial_number": stack["vms"][dpu]["smbios"]["serial"]}}
     inventory = stack["devices"][fru]["parameters"]
     # The mlx5 model reserves offsets 255 and 254 for dpu and dpu-b.
@@ -184,6 +224,7 @@ def build(runtime):
     config = json.loads((runtime / "config.json").read_text()).get("dpu_bmc")
     if config is None:
         return
+    prepare_fru(runtime)
     stack = yaml.safe_load((runtime / "source/examples/nico-local-dpf/vm.yaml").read_text())
     directory = runtime / "stock-dpu-bmc"
     directory.mkdir(exist_ok=True)

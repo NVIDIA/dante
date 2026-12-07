@@ -18,9 +18,6 @@ import (
 //go:embed assets/adapter/*
 var adapterAssets embed.FS
 
-// DPUFirmwareAssets exposes the embedded firmware builder and FRU device sources.
-func DPUFirmwareAssets() (fs.FS, error) { return fs.Sub(adapterAssets, "assets/adapter") }
-
 // DPFArchive packages the DPF example and its host configuration scripts.
 func DPFArchive() ([]byte, string, error) {
 	reference, _, err := referenceArchive()

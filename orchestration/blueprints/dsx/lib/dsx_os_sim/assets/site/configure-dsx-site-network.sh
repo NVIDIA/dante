@@ -78,7 +78,7 @@ configure_oob_guest dhs-dpu enp0s3 02:00:00:02:00:03 10.44.1.22/24
 configure_oob_guest dhs-host-bmc enp1s0 02:00:00:02:00:04 10.44.1.24/24
 
 configure_guest dh-host enp1s0 02:00:00:03:00:02 10.45.0.33/24 10.45.0.1 "$upstream_dns"
-[[ -n ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] || configure_oob_guest dh-dpu-bmc enp1s0 02:00:00:03:00:01 10.45.1.31/24
+configure_oob_guest dh-dpu-bmc enp1s0 02:00:00:03:00:01 10.45.1.31/24
 configure_oob_guest dh-dpu enp0s3 02:00:00:03:00:03 10.45.1.32/24
 configure_oob_guest dh-host-bmc enp1s0 02:00:00:03:00:04 10.45.1.34/24
 

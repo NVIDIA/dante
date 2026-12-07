@@ -40,19 +40,8 @@ seed_ssh_host_keys() {
   # the full stack is resolved, after this pre-up hook. Trust only the baked
   # image keys during first boot; the post-up rotation replaces these wildcard
   # entries with one unique UUID-bound key per guest.
-  # A resumed deployment already has UUID-bound keys from post-up rotation.
-  # Exclude those guests from the bootstrap wildcard.
-  local pattern='vm-*' alias rest
-  if [[ -f $known_hosts ]]; then
-    while read -r alias rest; do
-      if [[ $alias =~ ^vm-[0-9a-f-]{36}$ ]]; then
-        printf '%s %s\n' "$alias" "$rest" >>"$pending"
-        pattern="!$alias,$pattern"
-      fi
-    done <"$known_hosts"
-  fi
-  printf '%s %s\n' "$pattern" "$node_key" >>"$pending"
-  printf '%s %s\n' "$pattern" "$bmc_key" >>"$pending"
+  printf 'vm-* %s\n' "$node_key" >>"$pending"
+  printf 'vm-* %s\n' "$bmc_key" >>"$pending"
   # The DANTE-topology DPU image (the fabric router). The DPF DPUs start blank.
   if [[ $host_arch == arm64 ]]; then
     local key_file key
@@ -60,7 +49,7 @@ seed_ssh_host_keys() {
     [[ -f $key_file && ! -L $key_file ]] || { echo "missing authoritative dpu-arm64 guest SSH host key: $key_file" >&2; exit 1; }
     key=$(<"$key_file")
     [[ $key == ssh-ed25519\ * ]]
-    printf '%s %s\n' "$pattern" "$key" >>"$pending"
+    printf 'vm-* %s\n' "$key" >>"$pending"
   fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"

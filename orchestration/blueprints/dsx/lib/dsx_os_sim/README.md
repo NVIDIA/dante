@@ -49,24 +49,6 @@ archive. Tools that run site scripts after the bring-up use this stable path.
 | `stratum-git-token` | `stratum_git_token` is set |
 | `registry-auth.json` | `registry`, `registry_user` and `registry_token` are all set |
 
-## Stock firmware on the first Data Hall DPU BMC
-
-Set `dh_bmc_firmware` to the BF-26.04-8 firmware package on the site host and
-`dh_bmc_rshim_image` to a digest-pinned USB-capable RShim package available to
-the site vmctl daemon. Firmware mode selects vmctl `aa17965e287c62dd830d7acba62c423b5ce93118`
-for its BlueField board and I2C device SDK. An explicit `vmctl_revision` takes precedence.
-The topology stage prepares private writable flash for
-`dh-dpu-bmc`, provisions its site TLS identity and bootstrap OOB address, and
-attaches the FRU and IPMB endpoints using the DH unit's NIC and serial values.
-Redfish traffic to this BMC goes directly to firmware. The other units retain
-their existing provisioning paths and the site still serves the stock BFB.
-
-The FRU reports UEFI `4.15.0-19-g37c6f5adb2` and BSP `4.15.0.13977` by
-default, matching the BFB used for this site. Set `dh_bmc_uefi_version` and
-`dh_bmc_bsp_version` in the site configuration when using a BFB that expects
-different versions. Rerun the topology stage to apply the values. Updating the
-FRU on an existing topology restarts `dh-dpu-bmc`.
-
 ## Stages
 
 `dsx-site.sh STAGE [STAGE...]` runs each stage in order. `all`, or no

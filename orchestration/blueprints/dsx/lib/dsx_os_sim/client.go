@@ -93,18 +93,7 @@ func archiveEntries() ([]archiveEntry, error) {
 	if entries, err = appendTree(entries, nicoLocal, ".", "dante/nico-local"); err != nil {
 		return nil, fmt.Errorf("add DANTE's nico-local assets: %w", err)
 	}
-	firmware, err := nico_vm.DPUFirmwareAssets()
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range []string{"stock_dpu_bmc.py", "stock-dpu-bmc.pkr.hcl", "patch-bf3-usb.py"} {
-		content, err := fs.ReadFile(firmware, name)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, archiveEntry{name: "dante/firmware/" + name, content: content})
-	}
-	return appendTree(entries, firmware, "bluefield-fru", "dante/firmware/bluefield-fru")
+	return entries, nil
 }
 
 // executable reports whether a staged file gets mode 0755: shell and Python scripts, and extension-less files that
@@ -327,12 +316,8 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
 	}
-	// Optional settings reach the scripts only when set so dsx-site.sh can use its defaults.
+	// The source revisions reach the scripts only when set; without them, dsx-site.sh uses its pins.
 	for name, value := range map[string]string{
-		"DSX_SITE_DH_BMC_RSHIM":           c.site.DHBMCRShimImage,
-		"DSX_SITE_DH_BMC_FIRMWARE":        c.site.DHBMCFirmware,
-		"DSX_SITE_DH_BMC_UEFI_VERSION":    c.site.DHBMCUEFIVersion,
-		"DSX_SITE_DH_BMC_BSP_VERSION":     c.site.DHBMCBSPVersion,
 		"DSX_SITE_VMCTL_REVISION":         c.site.VmctlRevision,
 		"DSX_SITE_VMCTL_LIBRARY_REVISION": c.site.VmctlLibraryRevision,
 		"DSX_SITE_INFRASIM_COMMIT":        c.site.InfraSimCommit,

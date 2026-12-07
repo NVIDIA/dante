@@ -45,11 +45,7 @@ missing_image() {
   local present required
   present=$("$vm" --state-dir "$state_dir" image list | awk 'NR > 1 && $NF == "yes" { print $2 }')
   for required in "$node_image" nico-local/bmc \
-    $(python3 -c 'import sys, yaml
-for path in sys.argv[1:]:
-    with open(path) as stream:
-        for guest in yaml.safe_load(stream)["vms"].values():
-            print(guest["image"])' "${stacks[@]}" | sort -u); do
+    $(sed -n "s/^[[:space:]]*image:[[:space:]]*[\"']\{0,1\}\([^\"'[:space:]]*\).*/\1/p" "${stacks[@]}" | sort -u); do
     grep -Fqx -- "$required" <<<"$present" || { printf '%s\n' "$required"; return 0; }
   done
   return 1

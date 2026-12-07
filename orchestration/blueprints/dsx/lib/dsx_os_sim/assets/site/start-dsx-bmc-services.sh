@@ -20,7 +20,7 @@ readonly bmcs=(
 )
 # DSX_SITE_ROLES limits a rerun to some units (e.g. "dhs" after recreating it).
 readonly roles=" ${DSX_SITE_ROLES:-csc dhs dh dh2 dh3} "
-selected() { [[ $1 != dh-dpu-bmc || -z ${DSX_SITE_DH_BMC_FIRMWARE:-} ]] && [[ $roles == *" ${1%%-*} "* ]]; }
+selected() { [[ $roles == *" ${1%%-*} "* ]]; }
 
 for bmc in "${bmcs[@]}"; do
   selected "$bmc" || continue

@@ -231,9 +231,6 @@ def bind_artifact_cache(runtime, snapshot, config):
                  "dante/install-udev-capture.sh", "dante/install-sysroot-requeue.sh",
                  "examples/nico-local/build-bmc-mock.sh"]:
         digest.update(name.encode() + b"\0" + (snapshot/name).read_bytes())
-    if config.get("dpu_bmc") is not None:
-        for asset in sorted((snapshot / "dante/bluefield-fru").glob("*.txt")):
-            digest.update(asset.name.encode() + b"\0" + asset.read_bytes())
     for shared in sorted((snapshot / "examples/nico-local").rglob("*")):
         if shared.is_file():
             digest.update(str(shared.relative_to(snapshot)).encode() + b"\0" + shared.read_bytes())

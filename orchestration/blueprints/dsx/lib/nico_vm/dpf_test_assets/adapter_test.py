@@ -7,6 +7,7 @@ import gzip
 import importlib.util
 import http.server
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -700,7 +701,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual([nic["mac"] for nic in dpu["nics"] if nic["network"] == bmc["nics"][0]["network"]],
                                  [declaration["parameters"]["oob_mac"]])
                 self.assertEqual(declaration["parameters"]["serial_number"], dpu["smbios"]["serial"])
-                self.assertEqual((Path(declaration["build"]) / "main.go").read_bytes(), (SNAPSHOT / "dante/bluefield-fru/main.go.txt").read_bytes())
+                self.assertEqual(Path(declaration["build"]), module("stock_dpu_bmc").fru_checkout(runtime))
                 network = f'nico-local-dpf-tmfifo-{number}'
                 self.assertEqual(bmc['devices']['rshim'],
                                  {'source': name, 'port': 'host', 'network': network})
@@ -713,6 +714,34 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             restored = module('restore-vm-images').prepared_stack(stack)
             self.assertEqual(restored['vms']['nico-local-dpf-dpu-bmc-1']['image'],
                              stack['vms']['nico-local-dpf-dpu-bmc-1']['image'])
+
+    def test_vendor_bmc_fetches_the_pinned_fru(self):
+        helper = module("stock_dpu_bmc")
+        revision = helper.FRU_LIBRARY_REVISION
+        prefix = f"vmctl-library-{revision}/devices"
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+            for name, payload in (("bluefield-fru/go.mod", b"module fru\n"),
+                                  ("bluefield-fru/LICENSE", b"license\n"),
+                                  ("mlx5/go.mod", b"module mlx5\n")):
+                entry = tarfile.TarInfo(f"{prefix}/{name}")
+                entry.size = len(payload)
+                bundle.addfile(entry, io.BytesIO(payload))
+        destination = helper.fru_checkout(self.runtime)
+        with mock.patch.object(helper, "urlopen", return_value=io.BytesIO(archive.getvalue())):
+            with self.assertRaisesRegex(ValueError, "archive checksum"):
+                helper.prepare_fru(self.runtime)
+        self.assertFalse(destination.exists())
+        digest = hashlib.sha256(archive.getvalue()).hexdigest()
+        with mock.patch.object(helper, "FRU_LIBRARY_ARCHIVE_SHA256", digest), \
+                mock.patch.object(helper, "urlopen", return_value=io.BytesIO(archive.getvalue())) as fetch:
+            helper.prepare_fru(self.runtime)
+            helper.prepare_fru(self.runtime)
+        fetch.assert_called_once_with(f"https://codeload.github.com/dsx-ai-factory/vmctl-library/tar.gz/{revision}",
+                                      timeout=60)
+        self.assertEqual((destination / "go.mod").read_bytes(), b"module fru\n")
+        self.assertEqual((destination / "LICENSE").read_bytes(), b"license\n")
+        self.assertEqual(sorted(path.name for path in destination.iterdir()), ["LICENSE", "go.mod"])
 
     def test_vendor_firmware_package_padding(self):
         helper = module('stock_dpu_bmc')
