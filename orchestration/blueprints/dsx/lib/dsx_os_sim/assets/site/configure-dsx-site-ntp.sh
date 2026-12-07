@@ -28,19 +28,48 @@ readonly gateways=(10.44.0.1 10.44.1.1 10.45.0.1 10.45.1.1)
 fail() { echo "configure-dsx-site-ntp: $*" >&2; exit 1; }
 as_root() { if [[ $(id -u) == 0 ]]; then "$@"; else sudo "$@"; fi; }
 
+# Stop the servers, confirm that they are stopped, and only then remove their unit and configuration. When a stop
+# cannot be confirmed, both stay, so that a later run can try again. The unit template goes last: destroy-dsx-site
+# looks for it, so a removal that was interrupted is taken up again too.
 remove() {
-  local address failed=0
+  local address unit output listening failed=0 deadline=$((SECONDS + ${DSX_SITE_NTP_WAIT_SECONDS:-20}))
   for address in "${gateways[@]}"; do
-    as_root systemctl disable --now "dsx-site-ntp@$address.service" >/dev/null 2>&1 || true
-    if as_root systemctl is-active --quiet "dsx-site-ntp@$address.service"; then
-      echo "configure-dsx-site-ntp: dsx-site-ntp@$address.service is still running" >&2
+    unit="dsx-site-ntp@$address.service"
+    # Without the template systemd does not know the unit: an earlier run removed it, and there is nothing to stop.
+    if ! output=$(as_root systemctl disable --now "$unit" 2>&1) && [[ -e $units/$template ]]; then
+      echo "configure-dsx-site-ntp: systemctl disable --now $unit failed: ${output:-no output}" >&2
+      failed=1
+    fi
+    if as_root systemctl is-active --quiet "$unit"; then
+      echo "configure-dsx-site-ntp: $unit is still running" >&2
       failed=1
     fi
   done
-  [[ $failed == 0 ]] || return 1
-  as_root rm -f -- "$units/$template"
-  as_root rm -rf -- "$etc"
-  as_root systemctl daemon-reload
+  # A server that systemd reports as stopped must also have let go of its address.
+  while :; do
+    if ! listening=$(ss -H -uln "sport = :123"); then
+      echo "configure-dsx-site-ntp: cannot list the NTP listeners (ss failed)" >&2
+      failed=1
+      break
+    fi
+    grep -qF -f <(printf '%s:123\n' "${gateways[@]}") <<<"$listening" || break
+    if ((SECONDS >= deadline)); then
+      for address in "${gateways[@]}"; do
+        ! grep -qF "$address:123" <<<"$listening" ||
+          echo "configure-dsx-site-ntp: something still answers NTP on $address" >&2
+      done
+      failed=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ $failed != 0 ]]; then
+    echo "configure-dsx-site-ntp: the site NTP server is not confirmed stopped; its unit and configuration are kept" >&2
+    return 1
+  fi
+  as_root rm -rf -- "$etc" || fail "could not remove $etc"
+  as_root rm -f -- "$units/$template" || fail "could not remove $units/$template"
+  as_root systemctl daemon-reload || fail "systemctl daemon-reload failed after the site NTP server was removed"
   echo "removed the site NTP server"
 }
 

@@ -15,13 +15,16 @@ import (
 
 var siteNTPGateways = []string{"10.44.0.1", "10.44.1.1", "10.45.0.1", "10.45.1.1"}
 
-// siteNTP runs configure-dsx-site-ntp.sh against stubbed host commands. present are the host's addresses, listening
-// the addresses something answers NTP on, and active whether systemctl reports the units as running.
+// siteNTP runs configure-dsx-site-ntp.sh against stubbed host commands. present are the host's addresses, listens
+// the addresses something answers NTP on, active whether systemctl reports the units as running, and disableFails
+// and ssFails whether stopping a unit and listing the listeners fail.
 type siteNTP struct {
 	t                *testing.T
 	dir, etc, units  string
 	present, listens []string
 	active           bool
+	disableFails     bool
+	ssFails          bool
 }
 
 func newSiteNTP(t *testing.T) *siteNTP {
@@ -71,9 +74,16 @@ func (n *siteNTP) run(action string) (string, error) {
 	n.stub("id", "echo 1000\n")
 	n.stub("sudo", "exec \"$@\"\n")
 	n.stub("ip", addresses.String())
+	if n.ssFails {
+		sockets.WriteString("exit 1\n")
+	}
 	n.stub("ss", sockets.String())
 	n.stub("chronyd", "exit 0\n")
-	n.stub("systemctl", "echo \"$*\" >>"+filepath.Join(n.dir, "systemctl.log")+"\ncase \"$*\" in *is-active*) "+isActive+";; esac\nexit 0\n")
+	disable := "exit 0"
+	if n.disableFails {
+		disable = "echo 'Failed to disable unit: Access denied' >&2; exit 1"
+	}
+	n.stub("systemctl", "echo \"$*\" >>"+filepath.Join(n.dir, "systemctl.log")+"\ncase \"$*\" in *is-active*) "+isActive+";; *disable*dsx-site-ntp*) "+disable+";; esac\nexit 0\n")
 	command := exec.Command("bash", script, action)
 	command.Env = []string{
 		"PATH=" + filepath.Join(n.dir, "stubs") + ":" + os.Getenv("PATH"),
@@ -151,27 +161,76 @@ func TestSiteNTPFailsWhenAnAddressDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// Teardown removes the units and their configuration, and keeps both when a server is still running.
+// Teardown removes the unit and the configuration only after every server is confirmed stopped. A stop that fails or
+// cannot be confirmed is reported and keeps both, so that a second teardown can try again.
 func TestSiteNTPRemove(t *testing.T) {
-	n := newSiteNTP(t)
-	if output, err := n.run("install"); err != nil {
-		t.Fatalf("install failed: %v\n%s", err, output)
-	}
-	n.active = true
-	if output, err := n.run("remove"); err == nil || !strings.Contains(output, "is still running") {
-		t.Fatalf("remove must fail while a server runs: %v\n%s", err, output)
-	}
-	if _, err := os.Stat(filepath.Join(n.units, "dsx-site-ntp@.service")); err != nil {
-		t.Error("a failed removal deleted the unit")
-	}
-	n.active = false
-	if output, err := n.run("remove"); err != nil {
-		t.Fatalf("remove failed: %v\n%s", err, output)
-	}
-	for _, name := range []string{filepath.Join(n.units, "dsx-site-ntp@.service"), n.etc} {
-		if _, err := os.Stat(name); err == nil {
-			t.Errorf("%s is still there after removal", name)
+	kept := func(n *siteNTP) {
+		t.Helper()
+		for _, name := range []string{filepath.Join(n.units, "dsx-site-ntp@.service"), filepath.Join(n.etc, "10.44.0.1.conf")} {
+			if _, err := os.Stat(name); err != nil {
+				t.Errorf("a failed removal deleted %s", name)
+			}
 		}
+	}
+	for name, test := range map[string]struct {
+		set  func(*siteNTP)
+		want string
+	}{
+		"systemctl fails":           {func(n *siteNTP) { n.disableFails, n.listens = true, nil }, "systemctl disable --now dsx-site-ntp@10.44.0.1.service failed: Failed to disable unit: Access denied"},
+		"a unit still runs":         {func(n *siteNTP) { n.active, n.listens = true, nil }, "dsx-site-ntp@10.45.1.1.service is still running"},
+		"an address still answers":  {func(n *siteNTP) { n.listens = []string{"10.45.0.1"} }, "something still answers NTP on 10.45.0.1"},
+		"the listeners are unknown": {func(n *siteNTP) { n.ssFails, n.listens = true, nil }, "cannot list the NTP listeners"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newSiteNTP(t)
+			if output, err := n.run("install"); err != nil {
+				t.Fatalf("install failed: %v\n%s", err, output)
+			}
+			test.set(n)
+			output, err := n.run("remove")
+			if err == nil || !strings.Contains(output, test.want) || !strings.Contains(output, "its unit and configuration are kept") {
+				t.Fatalf("remove must fail and say why: %v\n%s", err, output)
+			}
+			kept(n)
+			// The next teardown, once the servers are stopped, finishes the removal.
+			n.active, n.disableFails, n.ssFails, n.listens = false, false, false, nil
+			if output, err := n.run("remove"); err != nil || !strings.Contains(output, "removed the site NTP server") {
+				t.Fatalf("the second remove failed: %v\n%s", err, output)
+			}
+			for _, name := range []string{filepath.Join(n.units, "dsx-site-ntp@.service"), n.etc} {
+				if _, err := os.Stat(name); err == nil {
+					t.Errorf("%s is still there after removal", name)
+				}
+			}
+		})
+	}
+}
+
+// A removal that was interrupted leaves the unit without the configuration, or the configuration without the unit.
+// Either is finished by the next one; without the unit systemd's complaint about the unknown unit is not an error.
+func TestSiteNTPRemoveFinishesAnInterruptedRemoval(t *testing.T) {
+	for name, leave := range map[string]func(*siteNTP) string{
+		"the unit is left":          func(n *siteNTP) string { return n.etc },
+		"the configuration is left": func(n *siteNTP) string { return filepath.Join(n.units, "dsx-site-ntp@.service") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newSiteNTP(t)
+			if output, err := n.run("install"); err != nil {
+				t.Fatalf("install failed: %v\n%s", err, output)
+			}
+			if err := os.RemoveAll(leave(n)); err != nil {
+				t.Fatal(err)
+			}
+			n.listens, n.disableFails = nil, name == "the configuration is left"
+			if output, err := n.run("remove"); err != nil || !strings.Contains(output, "removed the site NTP server") {
+				t.Fatalf("remove failed: %v\n%s", err, output)
+			}
+			for _, name := range []string{filepath.Join(n.units, "dsx-site-ntp@.service"), n.etc} {
+				if _, err := os.Stat(name); err == nil {
+					t.Errorf("%s is still there after removal", name)
+				}
+			}
+		})
 	}
 }
 
@@ -186,6 +245,7 @@ func TestDestroyRemovesTheSiteNTPServer(t *testing.T) {
 	}{
 		{"installed", true, systemctlAbsentUnits, false},
 		{"still running", true, "case \"$*\" in\n  *\"show --property LoadState\"*) echo not-found;;\n  *is-active*dsx-site-ntp*) exit 0;;\n  *is-active*) exit 3;;\nesac\nexit 0\n", true},
+		{"stop fails", true, "case \"$*\" in\n  *\"show --property LoadState\"*) echo not-found;;\n  *disable*dsx-site-ntp*) echo 'Failed to disable unit' >&2; exit 1;;\n  *is-active*) exit 3;;\nesac\nexit 0\n", true},
 		{"never installed", false, systemctlAbsentUnits, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -197,13 +257,15 @@ func TestDestroyRemovesTheSiteNTPServer(t *testing.T) {
 			h.write(filepath.Join(h.root, "assets/site/configure-dsx-site-ntp.sh"), string(content))
 			// Nothing of this simulator runs, so the stage's own stops have nothing to do.
 			h.write(filepath.Join(h.root, "work/dsx-site/bin/vm"), "#!/bin/sh\nexit 0\n")
+			h.write(filepath.Join(h.stubs, "ss"), "#!/bin/sh\nexit 0\n")
 			units, etc := filepath.Join(h.root, "units"), filepath.Join(h.root, "ntp")
-			for _, d := range []string{units, etc} {
-				if err := os.MkdirAll(d, 0o755); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.MkdirAll(units, 0o755); err != nil {
+				t.Fatal(err)
 			}
 			if test.installed {
+				if err := os.MkdirAll(etc, 0o755); err != nil {
+					t.Fatal(err)
+				}
 				h.write(filepath.Join(units, "dsx-site-ntp@.service"), "")
 			}
 			command := exec.Command("bash", filepath.Join(h.root, "assets/dsx-site.sh"), "destroy")
@@ -221,8 +283,9 @@ func TestDestroyRemovesTheSiteNTPServer(t *testing.T) {
 			_, statErr := os.Stat(filepath.Join(units, "dsx-site-ntp@.service"))
 			switch {
 			case test.wantErr:
-				if statErr != nil || !strings.Contains(string(output), "site NTP server is still running") || !h.exists("markers/bringup-complete") {
-					t.Errorf("a failed removal must keep the unit and the markers:\n%s", output)
+				_, etcErr := os.Stat(etc)
+				if statErr != nil || etcErr != nil || !strings.Contains(string(output), "the site NTP server was not removed") || !h.exists("markers/bringup-complete") {
+					t.Errorf("a failed removal must keep the unit, the configuration and the markers:\n%s", output)
 				}
 			case test.installed:
 				if statErr == nil || !strings.Contains(string(output), "removed the site NTP server") {

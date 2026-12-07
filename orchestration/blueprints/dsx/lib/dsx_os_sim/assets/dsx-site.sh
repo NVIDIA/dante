@@ -1505,10 +1505,11 @@ stage_destroy() {
       failed=1
     fi
   done
-  # The site NTP server exists only on a host that was deployed with site_ntp_server.
-  if [[ -e ${DSX_SITE_NTP_UNIT_DIR:-/etc/systemd/system}/dsx-site-ntp@.service ]]; then
+  # The site NTP server exists only on a host that was deployed with site_ntp_server. Its unit, or configuration
+  # that an interrupted removal left, marks such a host.
+  if [[ -e ${DSX_SITE_NTP_UNIT_DIR:-/etc/systemd/system}/dsx-site-ntp@.service || -d ${DSX_SITE_NTP_ETC:-/etc/chrony/dsx-site} ]]; then
     if ! bash "$ASSETS/configure-dsx-site-ntp.sh" remove; then
-      log "ERROR: the site NTP server is still running"
+      log "ERROR: the site NTP server was not removed; run destroy again once its services can be stopped"
       failed=1
     fi
   fi

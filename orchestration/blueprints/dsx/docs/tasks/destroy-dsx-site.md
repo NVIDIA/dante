@@ -27,8 +27,12 @@ that asks for `virtualization=on` without `mem-merge=off` still runs on the
 host, because the write would block.
 
 When a deploy with `site_ntp_server: true` started the site NTP server, the
-task stops its services and removes their unit and configuration with the
-other services. A host that never had the server is not touched.
+task stops its services with the other services. It removes their unit and
+configuration only after it has confirmed that every service is stopped and
+nothing answers NTP on the site's gateway addresses. When a stop fails or
+cannot be confirmed, the task reports the error, keeps the unit and the
+configuration, and fails, so that it can run again. A host that never had the
+server is not touched.
 
 The task fails when a service or a guest is still running after steps 1 to 3.
 The markers and the state then stay on the host, and the task can run again.
