@@ -57,7 +57,8 @@ repository root gives the license notice for these files.
 | InfraSim | InfraSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |
 | Base cloud image | Ubuntu 22.04 | `release-20261020` | `build-vmctl-images.sh` (`cloud_image_url`, `cloud_image_sha256`); the BMC and DPU images upgrade to Ubuntu 24.04 from snapshot `20261022T000000Z` |
 | Router image packages | Debian trixie | snapshot `20261120T000000Z` (Debian 13.7) | `build-vmctl-images.sh` (`debian_trixie_snapshot`, `debian_snapshot_url`); `debian-router.packages` pins that snapshot's versions |
-| Host container base image | `docker.io/library/ubuntu:22.04` | `sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11` | `host-container/Containerfile` (`host_container.base_image`) |
+| Host container base image | `docker.io/library/ubuntu:24.04` | `sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` (multi-architecture index, 2026-12-04) | `host-container/Containerfile` (`host_container.base_image`) |
+| NVKE node OS image (`csc_host_os: nvke`) | [dsx-ai-factory/nvke](https://github.com/dsx-ai-factory/nvke) `os-image/v0.2.0` (v0.22.0), non-FDE, Ubuntu 24.04.5, Kubernetes v1.36.3, Packer 1.15.4 | `400c24fb6465b042be883d6b62472528520d6291` | `nvke/nvke-node-arm64.lock.json`; built by `dsx-site.sh` `build_nvke_os_image` with the repository's Packer recipe, then `nvke/build-nvke-vmctl-image.sh` adds the vmctl guest contract and the CSC bootstrap tools (nerdctl 2.3.5, kind v0.32.0, kubectl v1.36.0, helm v4.2.4, clusterctl v1.12.3, oras 1.3.0), pinned by SHA-256 in the same lock |
 
 The `vmctl_revision`, `vmctl_library_revision` and `infrasim_commit` settings
 replace the vmctl, vmctl-library and InfraSim revisions for a run.
