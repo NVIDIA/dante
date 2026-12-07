@@ -316,8 +316,8 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
 	}
-	// csc_host_os reaches the scripts only when it is nvke, the default; without the variable, the scripts boot csc-host
-	// on the site's node image (csc_host_os: ubuntu).
+	// csc_host_os reaches the scripts only when it is nvke; without the variable, the scripts boot csc-host on the
+	// site's node image (csc_host_os: ubuntu, the default).
 	if c.site.CSCHostOSOrDefault() == types.CSCHostOSNVKE {
 		env["DSX_SITE_CSC_HOST_OS"] = types.CSCHostOSNVKE
 		if c.site.NVKERepository != "" {
