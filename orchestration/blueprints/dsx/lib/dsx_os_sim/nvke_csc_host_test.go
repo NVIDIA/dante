@@ -614,3 +614,31 @@ func TestImportVmctlImagesRejectsABadNVKEEntry(t *testing.T) {
 		t.Errorf("images were imported before the bad nvke entry was rejected:\n%s", made)
 	}
 }
+
+// A new NVKE OS image build removes the scratch of an interrupted build, and only that.
+func TestNVKEOSImageBuildRemovesStaleScratch(t *testing.T) {
+	h, library := revisionHarness(t)
+	for _, name := range []string{nvkeLock, "site/nvke/nvke-lock.py"} {
+		writeAsset(t, filepath.Join(h.root, "assets"), name)
+	}
+	state := filepath.Join(h.root, "work/dsx-site/state")
+	stale := filepath.Join(state, ".nvke-os-image.abc123")
+	other := filepath.Join(state, ".image-build.def456")
+	for _, dir := range []string{filepath.Join(stale, "nvke"), other} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The build stops at its first host command; the scratch is removed before it.
+	out, err := runFunctions(t, h, library, `apt-get() { return 1; }; build_nvke_os_image "$STATE/out"`,
+		"DSX_SITE_CSC_HOST_OS=nvke")
+	if err == nil {
+		t.Fatalf("the stubbed build did not stop\n%s", out)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Errorf("the interrupted build's scratch is still there\n%s", out)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another build's scratch was removed: %v", err)
+	}
+}

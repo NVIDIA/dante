@@ -288,6 +288,9 @@ build_vmctl_image() {
 # (site/nvke/build-nvke-os-image.sh). The artifact is the installer-built qcow2.
 build_nvke_os_image() {
   local output=$1 work repository commit
+  # An interrupted build leaves its scratch (the clone, the installer ISO and the image) in the state directory; a new
+  # build removes it first.
+  find "$STATE" -mindepth 1 -maxdepth 1 -type d -name '.nvke-os-image.*' -exec rm -rf -- {} +
   repository=${NVKE_REPOSITORY:-$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field repository)}
   commit=$(python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field commit) || return 1
   [[ $repository == https://* ]] || { log "nvke_repository must be an HTTPS URL"; return 1; }
