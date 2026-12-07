@@ -600,16 +600,61 @@ async fn hpe_aux_cycle_is_refused_while_the_host_is_on() {
     bmc.stop().await;
 }
 
-/// With a settle time, an accepted AC power cycle is answered only after the
-/// host has been off that long, and leaves the host off for the client's
-/// power-on. Sent again, it gives the same result.
+/// Sets the stand-in host's power state, as the shim's target would report it
+/// after a power command, and waits for the BMC to serve it.
+async fn host_power_becomes(bmc: &Fixture, system: &str, domain_state: &str, power_state: &str) {
+    std::fs::write(
+        bmc.directory.path().join("power"),
+        format!("{domain_state}\n"),
+    )
+    .unwrap();
+    for _ in 0..1000 {
+        let (_, body) = bmc.request("GET", system, json!({})).await;
+        if body["PowerState"] == power_state {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the host's power state did not become {power_state}");
+}
+
+/// The messages in the HPE BMC's integrated event log.
+async fn event_log_messages(bmc: &Fixture) -> Vec<String> {
+    let (_, managers) = bmc.request("GET", "/redfish/v1/Managers", json!({})).await;
+    let manager = managers["Members"][0]["@odata.id"].as_str().unwrap();
+    let (status, entries) = bmc
+        .request(
+            "GET",
+            &format!("{manager}/LogServices/IEL/Entries"),
+            json!({}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    entries["Members"]
+        .as_array()
+        .expect("the event log lists its entries")
+        .iter()
+        .map(|entry| entry["Message"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+fn count(commands: &[String], command: &str) -> usize {
+    commands.iter().filter(|ran| *ran == command).count()
+}
+
+/// With a settle time, an accepted AC power cycle keeps the host off that
+/// long, then powers it on the way a Redfish `On` does, and answers: one start,
+/// recorded in the event log as a server whose power came back. A forced
+/// restart after it is an ordinary restart of a running host. Forced off and
+/// cycled again, the host gets the same.
 #[tokio::test]
-async fn hpe_aux_cycle_keeps_the_host_off_for_the_settle_time_and_can_be_repeated() {
+async fn hpe_aux_cycle_keeps_the_host_off_for_the_settle_time_then_powers_it_on() {
     let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "1"];
     let bmc = Fixture::start(&options).await;
-    let system = force_off(&bmc).await;
-    let before = bmc.log().len();
     for attempt in 1..=2 {
+        let system = force_off(&bmc).await;
+        let before = bmc.log().len();
+        let restored = count(&event_log_messages(&bmc).await, "Server power restored.");
         let started = std::time::Instant::now();
         assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK, "attempt {attempt}");
         assert!(
@@ -617,16 +662,95 @@ async fn hpe_aux_cycle_keeps_the_host_off_for_the_settle_time_and_can_be_repeate
             "attempt {attempt} answered after {:?}",
             started.elapsed()
         );
-        let (_, body) = bmc.request("GET", &system, json!({})).await;
-        assert_eq!(body["PowerState"], "Off", "attempt {attempt}");
+        assert_eq!(
+            bmc.wait_for_command(before, &["start", "reset", "reboot"]).await,
+            "start",
+            "attempt {attempt}"
+        );
+        host_power_becomes(&bmc, &system, "running", "On").await;
+        for _ in 0..500 {
+            if count(&event_log_messages(&bmc).await, "Server power restored.") > restored {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            count(&event_log_messages(&bmc).await, "Server power restored."),
+            restored + 1,
+            "attempt {attempt}: the event log records the power-on"
+        );
+        let (status, _) = bmc
+            .request(
+                "POST",
+                &format!("{system}/Actions/ComputerSystem.Reset"),
+                json!({"ResetType": "ForceRestart"}),
+            )
+            .await;
+        assert!(status.is_success(), "attempt {attempt}: {status}");
+        bmc.wait_for_command(before, &["reset"]).await;
+        let commands = bmc.log()[before..].to_vec();
+        assert_eq!(count(&commands, "start"), 1, "attempt {attempt}: {commands:?}");
     }
-    let commands = bmc.log()[before..].to_vec();
-    assert!(
-        !commands
-            .iter()
-            .any(|command| ["start", "reset", "reboot"].contains(&command.as_str())),
-        "the BMC must leave the power-on to its client: {commands:?}"
+    bmc.stop().await;
+}
+
+/// A client's own power-on that arrives during the settle time is accepted
+/// and waits for the cycle: the host is not started before the settle time
+/// ends, and both requests succeed.
+#[tokio::test]
+async fn hpe_aux_cycle_holds_a_client_power_on_until_the_settle_time_ends() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "2"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let before = bmc.log().len();
+    let reset = format!("{system}/Actions/ComputerSystem.Reset");
+    let client_power_on = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let (status, _) = bmc.request("POST", &reset, json!({"ResetType": "On"})).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let early = bmc.log()[before..].to_vec();
+        (status, early)
+    };
+    let (cycle, (power_on, early)) = tokio::join!(aux_cycle(&bmc, &system), client_power_on);
+    assert_eq!(cycle, StatusCode::OK);
+    assert!(power_on.is_success(), "{power_on}");
+    assert_eq!(
+        count(&early, "start"),
+        0,
+        "the host must stay off for the settle time: {early:?}"
     );
+    assert_eq!(bmc.wait_for_command(before, &["start"]).await, "start");
+    host_power_becomes(&bmc, &system, "running", "On").await;
+    bmc.stop().await;
+}
+
+/// If the host does not start after the settle time, the cycle is still
+/// answered, the host stays off, and the BMC goes on serving: the client's
+/// own power-on works once the host can start.
+#[tokio::test]
+async fn hpe_aux_cycle_survives_a_host_that_does_not_start() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "1"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let failing = bmc.directory.path().join("start-fails");
+    std::fs::write(&failing, "").unwrap();
+    let before = bmc.log().len();
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK);
+    assert_eq!(bmc.wait_for_command(before, &["start"]).await, "start");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (_, body) = bmc.request("GET", &system, json!({})).await;
+    assert_eq!(body["PowerState"], "Off");
+    std::fs::remove_file(&failing).unwrap();
+    let after_failure = bmc.log().len();
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType": "On"}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(bmc.wait_for_command(after_failure, &["start"]).await, "start");
     bmc.stop().await;
 }
 

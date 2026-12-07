@@ -81,11 +81,12 @@ certificates.
 
 The adapter can serve a host BMC's AC power cycle (HPE iLO `AuxCycle`) with
 `--tray-power-settle-seconds`, which `nico-local/bmc/run-bmc.sh` passes only
-when `BMC_TRAY_POWER_SETTLE_SECONDS` is set. The BMC then answers the cycle
-after the host has been off for that time and leaves the host off. Its shim
-reaches only the host, so it relies on something else to power the tray's DPUs
-off meanwhile and cannot check that. Without the setting the BMC rejects the
-cycle. For this the default source moved on 2026-12-05 to commit
+when `BMC_TRAY_POWER_SETTLE_SECONDS` is set. The BMC then keeps the host off
+for that time, powers it on again the way a Redfish `On` does, and answers
+the cycle; its event log records the power-on. If the host does not start,
+the cycle is still answered and the host stays off. Its shim reaches only the
+host, so it relies on something else to power the tray's DPUs off meanwhile
+and cannot check that. Without the setting the BMC rejects the cycle. For this the default source moved on 2026-12-05 to commit
 `018bb3322d3c9cb58622e1cf01f0515e149f506e`, the first that serves the HPE
 actions and has `LibvirtCallbacks::with_tray_power_cycle`. That source builds
 with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
