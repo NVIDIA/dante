@@ -41,6 +41,9 @@ With `fix: true`, the script applies the settings that need no reboot:
 - Write the sysctl settings.
 - Set the dnsmasq AppArmor profile to complain mode.
 
+On a host whose OS fails the `os` check, `fix: true` changes nothing: the
+later checks only report.
+
 The script never installs a kernel, changes the kernel command line or
 reboots the host. Do these changes yourself, then run the task again.
 
