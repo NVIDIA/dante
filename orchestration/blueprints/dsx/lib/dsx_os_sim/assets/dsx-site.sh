@@ -1078,6 +1078,9 @@ stage_topology() {
     fail "the site NTP server did not start"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
   as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
+  # A host BMC's factory reset restarts its NIC and DHCP client once NICo leases its address
+  # (dsx-bmc-reset-network.sh).
+  as_operator bash "$ASSETS/configure-dsx-bmc-reset-network.sh"
   as_operator bash "$ASSETS/capture-dsx-bmc-certificates.sh"
   # Every BMC starts on its factory credentials; the CSC's get the site credential here, NICo's ingest rotates the rest.
   as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"

@@ -41,6 +41,22 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   check: it needs the follower to have seen the host running before, and to
   list the machines within that time. The pinned bmc-mock source below has
   the HPE actions and the tray power cycle hook.
+- A BMC factory reset also restarts the BMC's network, as a real BMC's restart
+  does. bmc-mock's VM backend restores only the BMC's own state, so the host
+  BMC guests of the four units whose BMCs lease their addresses from NICo
+  (`dhs`, `dh`, `dh2`, `dh3`) run `dsx-bmc-reset-network.service`
+  (`configure-dsx-bmc-reset-network.sh` installs it). It watches the factory
+  reset count in bmc-mock's saved state, which the standard reset action and
+  iLO's `HpeiLO.ResetToFactoryDefaults` both raise. When the count rises and
+  the BMC NIC is on DHCP (after `handoff-dsx-dhcp.sh relay`), it takes the NIC
+  down, drops its addresses and lease, brings it up and starts a new DHCP
+  client, so the next DHCP message from the BMC is a new request and never a
+  renewal. A controller that withholds DHCP from a BMC it has just reset then
+  sees that request. On the bootstrap static addresses the NIC is left as is.
+  Each reset is recorded in `/var/lib/dsx-bmc-reset-network/events.log` in the
+  guest, with the times the NIC went down and came up and the address it held
+  before and after. The DPU BMC guests do not run it, and the CSC's BMCs keep
+  static addresses.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
