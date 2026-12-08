@@ -85,8 +85,10 @@ func run(path string) error {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
-	if cfg.StateDir == "" || cfg.MediaListen == "" || len(cfg.BMCs) == 0 {
-		return errors.New("config needs stateDir, mediaListen and bmcs")
+	// No BMC is a valid site: every DPF unit's BMC runs stock firmware and answers for itself. The media listeners
+	// still serve the pinned BFB to DPF.
+	if cfg.StateDir == "" || cfg.MediaListen == "" {
+		return errors.New("config needs stateDir and mediaListen")
 	}
 	if cfg.Stock == nil || cfg.Stock.BFB == "" || cfg.Stock.BFBSHA256 == "" || cfg.Stock.Suffix == "" || cfg.Stock.VM == "" {
 		return errors.New("config needs stockInstall: bfb, bfbSha256, bfcfgSuffix and vm")
