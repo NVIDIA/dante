@@ -222,9 +222,31 @@ type stockInstall struct {
 	KnownHosts string `json:"knownHosts"`
 }
 
+// installReadyFunction is the install script's test for "this install's DPU is ready": a shell function of the
+// install log so far (bfb-install's output, then every later read of the RShim log) and of the latest read alone.
+//
+// bfb-install prints the RShim log's lines and its reading removes them from that log. On a DPU's first install its
+// output therefore holds the install's own lines, up to "Rebooting...", and "DPU is ready" arrives in a later read.
+// On a repeat install the log first holds what the previous OS wrote, "DPU is ready" included: bfb-install prints
+// those lines and returns before the DPU has started the BFB's installer. A "DPU is ready" counts only when the log
+// so far holds this install's "Ubuntu installation started" followed by "Installation finished", and the latest
+// read has it after any "Installation finished" of its own.
+const installReadyFunction = `dsx_install_ready() {
+  awk '
+    /Ubuntu installation started/ { started = 1; finished = 0 }
+    started && /Installation finished/ { finished = 1 }
+    END { exit !finished }' "$1" || return 1
+  awk '
+    /Installation finished/ { ready = 0; next }
+    /DPU is ready/ { ready = 1 }
+    END { exit !ready }' "$2"
+}
+`
+
 // bmcInstallScript runs in the DPU BMC guest as root (sh -s BFB_URL BFB_SHA256 CFG_URL CFG_SHA256): it fetches the
 // BFB (kept between installs) and bf.cfg from the proxy's media server, runs the released bfb-install over RShim and
-// waits for the installed OS's "DPU is ready". bfb-install can exit zero after a CRITICAL ERROR, so its log decides.
+// waits for the installed OS's "DPU is ready" (installReadyFunction). bfb-install can exit zero after a CRITICAL
+// ERROR, so its log decides.
 const bmcInstallScript = `set -eu
 bfb_url=$1 bfb_sha=$2 cfg_url=$3 cfg_sha=$4
 dir=/var/lib/dsx-dpf-install
@@ -247,14 +269,21 @@ status=0
 bfb-install --bfb "$dir/stock.bfb" --config "$dir/bf.cfg" --rshim rshim0 >"$log" 2>&1 || status=$?
 cat "$log"
 [ "$status" -eq 0 ] || { echo "bfb-install exited $status" >&2; exit 1; }
-ready() { grep -Eq 'INFO\[[^]]*\]: DPU is ready' "$1"; }
-failed() { grep -Eq '^ *ERR\[|CRITICAL ERROR' "$1"; }
+` + installReadyFunction + `failed() { grep -Eq '^ *ERR\[|CRITICAL ERROR' "$1"; }
+last=$dir/rshim-read.log
+cp "$log" "$last"
 deadline=$(($(date +%s) + 1800))
-until ready "$log"; do
+until dsx_install_ready "$log" "$last"; do
   failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
-  [ "$(date +%s)" -lt "$deadline" ] || { echo "the installed DPU never reported ready" >&2; exit 1; }
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "DSX-BFB-INSTALL: the RShim log as last read:"
+    cat "$last"
+    echo "the installed DPU never reported ready" >&2
+    exit 1
+  fi
   sleep 5
-  cat /dev/rshim0/misc >>"$log" 2>/dev/null || true
+  cat /dev/rshim0/misc >"$last" 2>/dev/null || : >"$last"
+  cat "$last" >>"$log"
 done
 failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
 echo "DSX-BFB-INSTALL: ready"
