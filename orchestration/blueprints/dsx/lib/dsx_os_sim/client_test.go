@@ -47,7 +47,7 @@ func TestArchiveIsDeterministicAndComplete(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]int64{"dsx-site.sh": 0o755, "site/rack-sim/publish-rack.py": 0o755,
-		"host-container/Containerfile": 0o644, "site/stack-arm64.yaml": 0o644, "site/ubuntu-outer.packages.license": 0o644} {
+		"host-container/Containerfile": 0o644, "site/stack-arm64.yaml": 0o644, "site/ubuntu-outer-noble.packages.license": 0o644} {
 		if modes[name] != want {
 			t.Errorf("%s mode = %o, want %o", name, modes[name], want)
 		}
@@ -180,8 +180,8 @@ func TestHostContainerBaseImageIsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := site.HostContainer.BaseImage
-	if !regexp.MustCompile(`^docker\.io/library/ubuntu:22\.04@sha256:[0-9a-f]{64}$`).MatchString(base) {
-		t.Fatalf("base_image default %q is not an Ubuntu 22.04 digest", base)
+	if !regexp.MustCompile(`^docker\.io/library/ubuntu:24\.04@sha256:[0-9a-f]{64}$`).MatchString(base) {
+		t.Fatalf("base_image default %q is not an Ubuntu 24.04 digest", base)
 	}
 	for name, want := range map[string]string{"assets/host-container/Containerfile": "ARG BASE_IMAGE=" + base + "\n",
 		"assets/host-container/host-container.sh": "DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-" + base + "}"} {
@@ -332,6 +332,30 @@ func TestEnvPassesHostKSMOnlyWhenOn(t *testing.T) {
 	}
 	if len(env) != len(plain)+1 {
 		t.Errorf("host_ksm true: env has %d variables, want %d", len(env), len(plain)+1)
+	}
+}
+
+// The scripts get DSX_SITE_NTP_SERVER only when site_ntp_server is on, and the setting is off by default.
+func TestEnvPassesSiteNTPServerOnlyWhenOn(t *testing.T) {
+	off, on := false, true
+	plain := NewClient(nil, types.Site{}).env("digest")
+	for name, site := range map[string]types.Site{"unset": {}, "false": {SiteNTPServer: &off}} {
+		env := NewClient(nil, site).env("digest")
+		if value, ok := env["DSX_SITE_NTP_SERVER"]; ok || len(env) != len(plain) {
+			t.Errorf("site_ntp_server %s: DSX_SITE_NTP_SERVER=%q, %d variables, want none and %d", name, value, len(env), len(plain))
+		}
+	}
+	env := NewClient(nil, types.Site{SiteNTPServer: &on}).env("digest")
+	if env["DSX_SITE_NTP_SERVER"] != "true" || len(env) != len(plain)+1 {
+		t.Errorf("site_ntp_server true: DSX_SITE_NTP_SERVER = %q with %d variables, want true and %d",
+			env["DSX_SITE_NTP_SERVER"], len(env), len(plain)+1)
+	}
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	if site.SiteNTPServer == nil || *site.SiteNTPServer || site.NTPServerEnabled() || (types.Site{}).NTPServerEnabled() {
+		t.Fatalf("site_ntp_server default = %v, want false", site.SiteNTPServer)
 	}
 }
 

@@ -316,6 +316,14 @@ func (c Client) env(digest string) map[string]string {
 		"DSX_SITE_STRATUM_REPOSITORY":           c.site.StratumRepository,
 		"DSX_SITE_STRATUM_GIT_TOKEN_FILE":       path.Join(c.inputsDir(), "stratum-git-token"),
 	}
+	// csc_host_os reaches the scripts only when it is nvke; without the variable, the scripts boot csc-host on the
+	// site's node image (csc_host_os: ubuntu, the default).
+	if c.site.CSCHostOSOrDefault() == types.CSCHostOSNVKE {
+		env["DSX_SITE_CSC_HOST_OS"] = types.CSCHostOSNVKE
+		if c.site.NVKERepository != "" {
+			env["DSX_SITE_NVKE_REPOSITORY"] = c.site.NVKERepository
+		}
+	}
 	// The source revisions reach the scripts only when set; without them, dsx-site.sh uses its pins.
 	for name, value := range map[string]string{
 		"DSX_SITE_VMCTL_REVISION":         c.site.VmctlRevision,
@@ -329,6 +337,10 @@ func (c Client) env(digest string) map[string]string {
 	// host_ksm reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's KSM and the stack alone.
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
+	}
+	// Likewise site_ntp_server: without it, dsx-site.sh starts no NTP server.
+	if c.site.NTPServerEnabled() {
+		env["DSX_SITE_NTP_SERVER"] = "true"
 	}
 	return env
 }
