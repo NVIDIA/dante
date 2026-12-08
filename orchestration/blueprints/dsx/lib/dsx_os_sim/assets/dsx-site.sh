@@ -1245,13 +1245,15 @@ stage_topology() {
 }
 
 # Build the InfraSim image from source, as DANTE's imagebuild.buildStratumSource does: clone the pinned commit, build
-# Stratum's own stratumsim-rust-builder toolchain image, then run the release Bazel build of the arm64 OCI tarball in it
-# as an unprivileged build user. Git credentials come from a token file through a credential helper (the clone and
+# the source's own rust-builder toolchain image, then run the release Bazel build of the arm64 OCI tarball in it
+# as an unprivileged build user. The build files carry the source's name: stratumsim before InfraSim's rename,
+# infrasim after it. The checkout's builder Dockerfile selects the names of the Dockerfile, its revision build
+# argument and the Bazel targets. Git credentials come from a token file through a credential helper (the clone and
 # Stratum's private Cargo git dependencies), never from argv or the image.
 # build_stratumsim OUTPUT COMMIT IMAGE   (OUTPUT: gzip'd podman archive that provides IMAGE)
 build_stratumsim() {
   local output=$1 commit=$2 image=$3 repository=${DSX_SITE_STRATUM_REPOSITORY:-} token=${DSX_SITE_STRATUM_GIT_TOKEN_FILE:-}
-  local work source builder cache loaded uid gid helper
+  local work source builder cache loaded uid gid helper name
   [[ -n $repository ]] || fail "InfraSim build: DSX_SITE_STRATUM_REPOSITORY is empty"
   [[ $repository == https://* ]] || fail "InfraSim build: stratum_repository must be an HTTPS URL"
   work=$(mktemp -d -p "$STATE" .stratumsim-build.XXXXXX)
@@ -1286,6 +1288,13 @@ build_stratumsim() {
   ) || { rm -rf -- "$work"; fail "InfraSim build: could not fetch $commit from $repository"; }
   [[ $(git -C "$source" rev-parse HEAD) == "$commit" ]] || { rm -rf -- "$work"; fail "InfraSim build: checkout is not $commit"; }
   chown -R "$uid:$gid" "$source"
+  if [[ -f $source/Dockerfile.infrasim-rust-builder ]]; then
+    name=infrasim
+  elif [[ -f $source/Dockerfile.stratumsim-rust-builder ]]; then
+    name=stratumsim
+  else
+    rm -rf -- "$work"; fail "InfraSim build: $commit has no Dockerfile.infrasim-rust-builder or Dockerfile.stratumsim-rust-builder"
+  fi
   # The lock's build names its builder by 12 characters, as its image by 8; an infrasim_commit build names both in full.
   builder="localhost/stratumsim-rust-builder:${commit:0:12}"
   [[ ${image##*:} != "$commit" ]] || builder="localhost/stratumsim-rust-builder:$commit"
@@ -1299,8 +1308,8 @@ build_stratumsim() {
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
     podman build --quiet --platform linux/arm64 \
-      --build-arg "STRATUMSIM_BUILDER_REVISION=$commit" \
-      -t "$builder" -f "$source/Dockerfile.stratumsim-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
+      --build-arg "${name^^}_BUILDER_REVISION=$commit" \
+      -t "$builder" -f "$source/Dockerfile.$name-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
       { tail -n 40 "$STATE/stratumsim-builder.log" >&2; rm -rf -- "$work"
         fail "InfraSim build: the builder image did not build (log: $STATE/stratumsim-builder.log)"; }
   fi
@@ -1318,8 +1327,8 @@ build_stratumsim() {
     dsx-stratum-build "$gid" "$uid" '
       set -e
       export DOCKER_CONFIG=$(mktemp -d); printf "{}\n" > "$DOCKER_CONFIG/config.json"
-      bazel --output_user_root=/bazel-cache build --config=release --jobs="$(nproc)" //bazel/images:stratumsim_image_oci_tarball_linux_arm64
-      cp bazel-bin/bazel/images/stratumsim_image_load_linux_arm64/tarball.tar /workspace/.stratumsim.tar' \
+      bazel --output_user_root=/bazel-cache build --config=release --jobs="$(nproc)" //bazel/images:'"$name"'_image_oci_tarball_linux_arm64
+      cp bazel-bin/bazel/images/'"$name"'_image_load_linux_arm64/tarball.tar /workspace/.stratumsim.tar' \
     >"$STATE/stratumsim-bazel.log" 2>&1 ||
     { tail -n 60 "$STATE/stratumsim-bazel.log" >&2; rm -rf -- "$work"
       fail "InfraSim build: the Bazel build failed (log: $STATE/stratumsim-bazel.log)"; }
