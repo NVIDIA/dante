@@ -44,6 +44,23 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   check: it needs the follower to have seen the host running before, and to
   list the machines within that time. The pinned bmc-mock source below has
   the HPE actions and the tray power cycle hook.
+- A BMC factory reset also restarts the BMC's network, as a real BMC's restart
+  does. bmc-mock's VM backend restores only the BMC's own state, so the BMC
+  guest image carries vmctl-library's factory reset network service
+  (DANTE's `nico-local/bmc/reset-network.sh` and
+  `vm-bmc-reset-network.service`, copied unchanged; the table below pins their
+  commit and digests) and a drop-in (`vm-nico-bmc-reset-network.conf`) that
+  makes `vm-nico-bmc.service` bring it up and record the reset count before
+  the simulator starts. The service does nothing unless a BMC's
+  environment sets `BMC_FACTORY_RESET_NETWORK=true`, which the host BMCs of
+  `dhs`, `dh`, `dh2` and `dh3` do: their addresses are leased from NICo, and
+  NICo's decommission factory resets a host BMC, withholds DHCP from it and
+  waits for it to ask again. After a factory reset the service takes each
+  interface that holds a DHCP lease down, drops the leased address, brings it
+  up and starts a new DHCP client, and records the reset in
+  `/var/lib/vm-bmc-reset-network/events.log` in the guest. On the bootstrap
+  static addresses it changes nothing. The DPU BMCs and the CSC's BMCs do not
+  set it. vmctl-library's `library/bmc/README.md` describes the service.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
@@ -74,6 +91,7 @@ repository root gives the license notice for these files.
 | Device models, with a stock DPU BMC unit only (temporary) | `vmctl-library` | `26b623dda122ff8298502df5f36c9d456ddc2333` (main, #81) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_LIBRARY_PIN`; adds `bluefield-fru` |
 | Native QEMU, with a stock DPU BMC unit only (temporary) | `vmctl`'s own recipe | QEMU 11.1.0, build ID `3eb61aad572e87c91000273c8ea6b2b248ae7a765233a8d1becc96af99932598` (arm64) | `native-devices-arm64-stock-dpu-bmc.lock.json` |
 | bmc-mock | `dsx-ai-factory/infra-controller` | `018bb3322d3c9cb58622e1cf01f0515e149f506e` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `2d8f67d810ff5b0b424e12d6771cc770c2de67c1ff92f291884661f4509954ed` |
+| BMC factory reset network service | `vmctl-library` | `ba47d51f7aeb25954fa5f1e8059082e8d937b511` (main, #85), `library/bmc/reset-network.sh` and `library/bmc/vm-bmc-reset-network.service` | DANTE's `nico-local/bmc/`, installed by `build-bmc-image-guest.sh`; SHA-256 `22e088255ea25d3ee8961257fb1d11445ff3a0b78898f5943da515192a8f7295` and `95902ca87fc59338b0dfb4e9f3194a03a5946544203c2801b17e0db69848cf33`. Independent of the two device pins above |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
 | InfraSim | InfraSim (`stratum_repository`) | `610b810fc7e0134310a8a0a55e645f94b913b2ff` | `rack-sim/` and `ds9/` image, built by `dsx-site.sh` `build_stratumsim` |

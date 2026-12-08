@@ -280,7 +280,9 @@ vmctl_image_tag() {
     node) files+=("$ASSETS/node-first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
     bmc)
       files+=("$DANTE_HARDWARE"/nico-local/bmc/{run-bmc.sh,first-boot.sh,vm-nico-bmc.service}
-        "$ASSETS/ubuntu-bmc.packages" "$ASSETS/build-dante-bmc-image.sh" "$ASSETS/build-bmc-image-guest.sh")
+        "$DANTE_HARDWARE"/nico-local/bmc/{reset-network.sh,vm-bmc-reset-network.service}
+        "$ASSETS/ubuntu-bmc.packages" "$ASSETS/build-dante-bmc-image.sh" "$ASSETS/build-bmc-image-guest.sh"
+        "$ASSETS/vm-nico-bmc-reset-network.conf")
       mapfile -t -O "${#files[@]}" files < <(find "$DANTE_HARDWARE/nico-local/bmc-mock" -type f | LC_ALL=C sort)
       values+=("vmctl=$VMCTL_REVISION" "vmctl-library=$VMCTL_LIBRARY_REVISION")
       ;;
