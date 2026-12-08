@@ -338,6 +338,10 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
 	}
+	// Likewise site_ntp_server: without it, dsx-site.sh starts no NTP server.
+	if c.site.NTPServerEnabled() {
+		env["DSX_SITE_NTP_SERVER"] = "true"
+	}
 	return env
 }
 
