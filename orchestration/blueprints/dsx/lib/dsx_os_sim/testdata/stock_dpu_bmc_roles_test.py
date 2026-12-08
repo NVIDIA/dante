@@ -60,6 +60,10 @@ class StockDpuBmcRoles(unittest.TestCase):
             self.assertEqual(self.role(unit), self.before[unit], unit)
         after, before = self.role("dh3"), self.before["dh3"]
         for name, machine in before["vms"].items():
+            if name == "dh3-host-bmc":
+                # Its one change: it no longer serves the tray's AC power cycle.
+                machine = {**machine, "env": {key: value for key, value in machine["env"].items()
+                                              if key != MODULE.TRAY_POWER_SETTLE}}
             if name != "dh3-dpu-bmc":
                 self.assertEqual(after["vms"][name], machine, name)
         for name, device in before["devices"].items():
@@ -68,6 +72,20 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.assertEqual(set(after["devices"]) - set(before["devices"]), {"dh3-bluefield-fru"})
         for section in ("version", "name", "networks", "volumes"):
             self.assertEqual(after.get(section), before.get(section), section)
+
+    def test_only_a_stock_units_host_bmc_stops_serving_the_ac_power_cycle(self):
+        # Every unit's host BMC serves the cycle on the default site: the DPU BMC proxy's power follower cuts its DPU.
+        for unit in MODULE.UNITS:
+            self.assertEqual(self.before[unit]["vms"][f"{unit}-host-bmc"]["env"][MODULE.TRAY_POWER_SETTLE],
+                             {"value": "30"}, unit)
+        self.attach(["dh3", "dhs"])
+        for unit in MODULE.UNITS:
+            environment = self.role(unit)["vms"][f"{unit}-host-bmc"]["env"]
+            if unit in ("dh3", "dhs"):
+                self.assertNotIn(MODULE.TRAY_POWER_SETTLE, environment, unit)
+                self.assertEqual(environment["BMC_MACHINE_ROLE"], {"value": "host"}, unit)
+            else:
+                self.assertEqual(environment[MODULE.TRAY_POWER_SETTLE], {"value": "30"}, unit)
 
     def test_bmc_is_the_vendor_board_with_the_same_nic(self):
         self.attach(["dh3"])

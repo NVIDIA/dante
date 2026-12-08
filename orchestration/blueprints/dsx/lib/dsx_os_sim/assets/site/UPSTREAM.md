@@ -27,7 +27,10 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   while the graceful one still runs. The DPU BMCs do not set it.
 - The host BMCs of the four units the DPU BMC proxy follows (`dhs`, `dh`,
   `dh2`, `dh3`) set `BMC_TRAY_POWER_SETTLE_SECONDS: 30`, which `run-bmc.sh`
-  passes to the `vm-bmc-mock` adapter. NICo's full power cycle of an HPE host
+  passes to the `vm-bmc-mock` adapter. A unit on stock DPU BMC firmware
+  (`stock_dpu_bmc.units`) is not behind the proxy, so nothing cuts its DPU
+  while its host is off: `stock-dpu-bmc-roles.py` removes the setting from
+  that unit's host BMC, which then rejects the cycle. NICo's full power cycle of an HPE host
   forces the host off and then sends iLO's `AuxCycle`. A host BMC reaches only
   its host, so it can neither stop the DPU nor see its power state. The
   proxy's power follower stops the DPU when it sees the host stopped. The BMC

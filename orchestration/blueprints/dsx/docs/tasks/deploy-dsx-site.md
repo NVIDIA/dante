@@ -364,6 +364,16 @@ listener, address translation, address follower or power follower, so DPF and
 NICo reach the BMC at its own address and nothing on the simulator host is in
 its TLS path. The proxy keeps serving the pinned BFB to DPF.
 
+The host BMC of a stock unit rejects the AC power cycle of the tray (HPE
+iLO's `AuxCycle`), which the host BMCs of the other units serve. A host BMC
+answers that cycle on the assumption that something else cuts the DPU's power
+while the host is off. The proxy's power follower does that for the units
+behind the proxy. A stock unit is outside it, and its own follower is installed
+in observe mode and changes nothing, so answering would report an AC power
+cycle that never reached the DPU. A NICo decommission of a stock unit's host
+therefore stops at the host power cycle. Serving the cycle there needs a real
+power cut for the unit's DPU.
+
 The BMC installs the BFB that DPF's registry serves with DPF's `bf.cfg`
 unchanged. The settings the virtual DPU board needs, which the proxy appends for
 a simulated BMC, must therefore be in that `bf.cfg` already. Deploy writes them
