@@ -26,6 +26,14 @@ When a deploy with `host_ksm: true` turned KSM on for the host, the task sets
 that asks for `virtualization=on` without `mem-merge=off` still runs on the
 host, because the write would block.
 
+When a deploy with `site_ntp_server: true` started the site NTP server, the
+task stops its services with the other services. It removes their unit and
+configuration only after it has confirmed that every service is stopped and
+nothing answers NTP on the site's gateway addresses. When a stop fails or
+cannot be confirmed, the task reports the error, keeps the unit and the
+configuration, and fails, so that it can run again. A host that never had the
+server is not touched.
+
 The task fails when a service or a guest is still running after steps 1 to 3.
 The markers and the state then stay on the host, and the task can run again.
 
@@ -75,6 +83,7 @@ stops and removes the host container. `work_dir` stays on the host.
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
+| `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 24.04 systemd container on the host |
