@@ -70,6 +70,16 @@ task of the workflow runs. When the clone of vmctl or vmctl-library does not
 have the commit, for example a pull request head, the task fetches the commit
 by its SHA. The repository must allow this, as GitHub does.
 
+A vmctl commit with request-scoped recovery can leave a power-on that a BMC
+requested accepted but not carried out: the BMCs' own power-state reads keep
+cancelling the VM daemon's background launch. For such a commit the site
+installs a workaround, the `dsx-site-pending-boot-replay` timer. Every 20
+seconds it reads the site's hosts and DPUs with one `vm inspect`. A machine
+that is stopped with the same accepted boot on two passes gets one
+`vm start`, which replays that boot; each boot gets at most three. A machine
+that was powered off without a pending boot is never started. The dsx-site
+pin does not need the timer and does not get it.
+
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
 

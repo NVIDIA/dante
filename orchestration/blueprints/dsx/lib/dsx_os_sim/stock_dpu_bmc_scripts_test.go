@@ -608,6 +608,54 @@ func TestDPUHostKeyFollowerOnlyWithStockUnits(t *testing.T) {
 	}
 }
 
+// The pending boot replay is a workaround for a VM daemon with request-scoped recovery: it is installed only for
+// that vmctl, for the site's hosts and DPUs and nothing else, and one call removes it.
+func TestPendingBootReplayOnlyForAVmctlThatNeedsIt(t *testing.T) {
+	s := newSiteScripts(t)
+	service := filepath.Join(s.dir, "etc/systemd/system/dsx-site-pending-boot-replay.service")
+	timer := filepath.Join(s.dir, "etc/systemd/system/dsx-site-pending-boot-replay.timer")
+	s.vm(`[[ $1 == ps ]] && echo '{"machines":[{"name":"dh3-dpu-bmc"},{"name":"dh3-host"},{"name":"site-router"},` +
+		`{"name":"csc-host"},{"name":"dhs-dpu"},{"name":"dhs-host-bmc"},{"name":"rack-sim"}]}'` + "\n")
+	out, err := s.run(nil, "configure-dsx-pending-boot-replay.sh", "install")
+	if err != nil {
+		t.Fatalf("with a vmctl that replays boots itself: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", out, "no pending boot replay")
+	if _, err := os.Stat(service); !os.IsNotExist(err) {
+		t.Fatalf("the replay was installed for a vmctl that does not need it: %v", err)
+	}
+	marker := filepath.Join(s.dir, "source/dante-vm/internal/app/request_reconciliation.go")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.write(marker, "package app\n", 0o644)
+	if out, err = s.run(nil, "configure-dsx-pending-boot-replay.sh", "install"); err != nil {
+		t.Fatalf("with request-scoped recovery: %v\n%s", err, out)
+	}
+	unit, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "the service", string(unit), "replay-dsx-pending-boot.py --vm "+filepath.Join(s.home, "vm")+" --state ")
+	mustContain(t, "the service", string(unit), ".json csc-host dh3-host dhs-dpu\n")
+	period, err := os.ReadFile(timer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "the timer", string(period), "OnUnitInactiveSec=20s\n")
+	if out, err := s.run(nil, "configure-dsx-pending-boot-replay.sh", "remove"); err != nil {
+		t.Fatalf("removing the replay: %v\n%s", err, out)
+	}
+	for _, name := range []string{service, timer} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("%s was not removed: %v", name, err)
+		}
+	}
+	if out, err := s.run(nil, "configure-dsx-pending-boot-replay.sh", "sometimes"); err == nil {
+		t.Fatalf("an unknown action was accepted:\n%s", out)
+	}
+}
+
 // A bring-up hook runs site scripts by themselves, without the deploy's settings: the stock units then come from
 // what the deploy recorded beside the VM state, found through the operator's vm link. A setting that is passed,
 // even an empty one, wins.

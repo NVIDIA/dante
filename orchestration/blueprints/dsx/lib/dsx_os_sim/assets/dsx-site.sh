@@ -51,6 +51,9 @@ readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
 readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
 readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
 readonly STOCK_DPU_BMC_FIRMWARE_FILE=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE:-}
+# Slot power for those units (site/dpu-power-follow.py): observe logs when a unit's host is powered off and changes
+# nothing, enforce stops the unit's DPU with its host and starts it again, off installs nothing.
+readonly STOCK_DPU_BMC_POWER_FOLLOW=${DSX_SITE_STOCK_DPU_BMC_POWER_FOLLOW:-observe}
 # What a stock DPU BMC reports for its DPU's firmware: the versions of the stock BFB the site installs
 # (configure-dsx-dpu-bmc-proxy.sh pins the same bundle; DANTE's stock-bfb.json names its versions).
 # stock_dpu_bmc.uefi_version and bsp_version replace the first two, for a BFB whose DPF expects other values.
@@ -1207,6 +1210,13 @@ stage_topology() {
   as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
   # The DPUs behind stock DPU BMC firmware are installed by that firmware; a timer trusts their new host keys.
   as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
+  # The units on stock DPU BMC firmware are outside the proxy's power follower.
+  # shellcheck disable=SC2086 # the unit names are separate arguments
+  [[ -z $STOCK_DPU_BMC_UNITS ]] ||
+    as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
+  # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
+  # has not executed. Installs nothing with a vmctl that does so itself.
+  as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
   as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
