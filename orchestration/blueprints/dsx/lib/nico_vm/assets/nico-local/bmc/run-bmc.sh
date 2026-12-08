@@ -80,6 +80,16 @@ restart_force_after=${VM_BMC_GRACEFUL_RESTART_FORCE_AFTER:-}
 case "$restart_force_after" in
   *[!0-9a-z.]*) echo "invalid VM_BMC_GRACEFUL_RESTART_FORCE_AFTER" >&2; exit 2 ;;
 esac
+# The serial a host BMC reports for its host (Redfish system and chassis
+# SerialNumber), for example the serial in the VM's SMBIOS. The adapter accepts
+# it only for a host BMC with the hpe_proliant_dl380a_gen11 profile. Unset or
+# empty passes nothing, which keeps bmc-mock's serial derived from the BMC's
+# MAC address; a site's expected machines may name that serial. Set it in
+# /etc/vm/environment for the BMCs that should report another one.
+chassis_serial=${BMC_CHASSIS_SERIAL:-}
+case "$chassis_serial" in
+  *[!A-Za-z0-9._-]*|-*) echo "invalid BMC_CHASSIS_SERIAL" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -183,6 +193,9 @@ if [ "$BMC_DPU_COUNT" -gt 0 ]; then
 fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
+fi
+if [ -n "$chassis_serial" ]; then
+  set -- "$@" --chassis-serial "$chassis_serial"
 fi
 if [ "$hpe_legacy_restart" = true ]; then
   set -- "$@" --hpe-ilo5-legacy-graceful-restart

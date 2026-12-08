@@ -321,6 +321,26 @@ elif args[0]=="wait": print("0")
         self.assertGreater(args.index(option), args.index("nico/bmc:test"), "the setting is a bmc-mock argument")
         self.assertEqual([arg for arg in args if arg not in (option, "30")], host, "nothing else changes")
 
+    def test_guest_launcher_passes_chassis_serial_only_when_set(self):
+        # Unset or empty keeps bmc-mock's MAC-derived serial, which expected
+        # machines may name; a set serial reaches the adapter as its option.
+        launcher, _ = self.guest_launcher()
+        _, _, default = self.run_launcher(launcher)
+        self.assertNotIn("--chassis-serial", default)
+        _, _, empty = self.run_launcher(launcher, BMC_CHASSIS_SERIAL="")
+        self.assertEqual(empty, default)
+        _, _, args = self.run_launcher(launcher, BMC_CHASSIS_SERIAL="DSX-CSC-0001")
+        serial = args.index("--chassis-serial")
+        self.assertEqual(args[serial+1], "DSX-CSC-0001")
+        self.assertGreater(serial, args.index("nico/bmc:test"), "the serial is a bmc-mock argument")
+        # An unsafe value fails before anything starts.
+        for invalid in ("DSX CSC", "DSX;true", "-x"):
+            result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_CHASSIS_SERIAL": invalid},
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, invalid)
+            self.assertIn("invalid BMC_CHASSIS_SERIAL", result.stderr)
+            self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
     def test_guest_launcher_runs_the_adapter_entrypoint(self):
         # An image without the adapter (a stale or upstream-only bmc-mock under
         # the same tag) must fail to start, not serve without the VM extensions.
