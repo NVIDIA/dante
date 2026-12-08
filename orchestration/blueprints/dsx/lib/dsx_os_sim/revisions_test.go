@@ -17,7 +17,7 @@ import (
 const (
 	pinnedVmctl       = "875e656b22c99690d3af74df815bdec0f24e05fd"
 	pinnedLibrary     = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
-	pinnedInfraSim    = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
+	pinnedInfraSim    = "9b3e6d37c06410d3756544c3df2a18e88bc13695"
 	pinnedQemuBuildID = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
 	otherVmctl        = "238470b4dae2e52416ffab948fcaef27b1196938"
 	otherLibrary      = "87b00865735ab000a77629afb03ece0ce37744ed"
@@ -115,17 +115,17 @@ cat "$STATE/vm-source-arguments"
 		infraSim, infraSimImage    string
 	}{
 		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID,
-			pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedInfraSim, "localhost/stratumsim:9b3e6d37"},
 		{"settings that name the pins keep the pins' tags",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
-			pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:9b3e6d37"},
 		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
-			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:9b3e6d37"},
 		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
-			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:9b3e6d37"},
 		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
-			pinnedVmctl, otherLibrary, "875e656b22c9", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, otherLibrary, "875e656b22c9", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:9b3e6d37"},
 		{"all settings",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim},
@@ -189,7 +189,7 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 			state := filepath.Join(h.root, "git-")
 			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\ncase $* in\n"+
 				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
-				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; touch Dockerfile.stratumsim-rust-builder ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; touch Dockerfile.infrasim-rust-builder ;;\n"+
 				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
 			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\nexit 1\n")
 			// The test user cannot hand files to another user.
@@ -414,13 +414,13 @@ func TestInfraSimCommitSkipsTheReferenceComparison(t *testing.T) {
 		image, marker string
 		logs          bool
 	}{
-		"lock": {nil, "localhost/stratumsim:610b810f",
-			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+		"lock": {nil, "localhost/stratumsim:9b3e6d37",
+			"stratumsim-" + pinnedInfraSim + "-7d17e10786a21ddf9f17f6aebb558fe48520d1d3e15bff75eb40d7906b7d8bde", true},
 		"infrasim_commit": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "localhost/stratumsim:" + otherInfraSim,
 			"stratumsim-" + otherInfraSim, false},
 		// The lock's commit as a setting is the lock's build: the same image name and the same checks.
-		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:610b810f",
-			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:9b3e6d37",
+			"stratumsim-" + pinnedInfraSim + "-7d17e10786a21ddf9f17f6aebb558fe48520d1d3e15bff75eb40d7906b7d8bde", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, library := revisionHarness(t)
