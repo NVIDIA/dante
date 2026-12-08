@@ -44,6 +44,23 @@ VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
 [[ $VMCTL_LIBRARY_TAG != "$VMCTL_LIBRARY_PIN" ]] || VMCTL_LIBRARY_TAG=${VMCTL_LIBRARY_PIN:0:12}
 readonly VMCTL_TAG VMCTL_LIBRARY_TAG
 readonly VM_SOURCE_SHA256=bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0
+# stock_dpu_bmc: the DPF units whose DPU BMC runs stock BlueField-3 BMC firmware. Empty, the default, keeps every
+# DPU BMC simulated and none of the settings below is read.
+readonly STOCK_DPU_BMC_UNITS=${DSX_SITE_STOCK_DPU_BMC_UNITS:-}
+readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
+readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
+readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
+readonly STOCK_DPU_BMC_FIRMWARE_FILE=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE:-}
+# What a stock DPU BMC reports for its DPU's firmware: the versions of the stock BFB the site installs
+# (configure-dsx-dpu-bmc-proxy.sh pins the same bundle; DANTE's stock-bfb.json names its versions).
+# stock_dpu_bmc.uefi_version and bsp_version replace the first two, for a BFB whose DPF expects other values.
+readonly STOCK_DPU_BMC_UEFI_VERSION=${DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION:-4.15.0-19-g37c6f5adb2}
+readonly STOCK_DPU_BMC_BSP_VERSION=${DSX_SITE_STOCK_DPU_BMC_BSP_VERSION:-4.15.0.13977}
+# stock_dpu_bmc.rshim_image: a digest-pinned RShim device package instead of the vmctl-library build.
+readonly STOCK_DPU_BMC_RSHIM_IMAGE=${DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE:-}
+# The NIC version matches the modeled NIC inventory in the simulated BMC stack.
+readonly STOCK_BFB_VERSIONS=("uefi=$STOCK_DPU_BMC_UEFI_VERSION" "bsp=$STOCK_DPU_BMC_BSP_VERSION" "atf=4.15.0-4-g419fbf393"
+  "os=Ubuntu 24.04.4 LTS" "nic=32.47.3576")
 readonly GO_VERSION=1.26.10
 readonly GO_SHA256=195f18be92553fb272b9c4f9fca6e67b6a04d8831bf6c4b918ac70982fadb444
 # vmctl's own QEMU build and device Go, which the emulated BlueFields (native mlx5 device) run on.
@@ -116,6 +133,7 @@ as_operator() {
     DSX_SITE_WORK_DIR="$WORK_DIR" \
     DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" \
     DSX_SITE_ROOT="$ROOT" \
+    DSX_SITE_STOCK_DPU_BMC_UNITS="$STOCK_DPU_BMC_UNITS" \
     GOPROXY="$GOPROXY_URL" \
     DSX_SITE_GOPROXY="$GOPROXY_URL" \
     DSX_SITE_UBUNTU_ARCHIVE_URL="$UBUNTU_ARCHIVE_URL" \
@@ -1018,8 +1036,108 @@ install_site_stack() {
   log "host_ksm: guests with virtualization=on start with mem-merge=off"
 }
 
+# Prepare stock BlueField-3 BMC firmware for the named units' DPU BMCs, whose simulated BMCs the site manifest $1
+# names: verify the vendor firmware, build its boot flash and each unit's writable flash (DANTE's stock_dpu_bmc.py)
+# and import the writable flashes as vm images. attach_stock_dpu_bmc then rewrites the units' role manifests. Runs
+# only with stock_dpu_bmc.units set.
+stage_stock_dpu_bmc() {
+  local manifest=$1 directory="$STATE/stock-dpu-bmc" firmware="$STATE/stock-dpu-bmc/bf3-bmc-fw.fwpkg"
+  local unit mac tool units=() unit_arguments=() large=()
+  read -r -a units <<<"$STOCK_DPU_BMC_UNITS"
+  [[ $STOCK_DPU_BMC_FIRMWARE_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail "stock_dpu_bmc.firmware_sha256 is not a SHA-256"
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == true || $STOCK_DPU_BMC_LARGE_WRITES == false ]] ||
+    fail "stock_dpu_bmc.large_writes must be true or false"
+  # The VM source must have what the stock BMC runs on. The dsx-site pins predate all three; vmctl_revision and
+  # vmctl_library_revision select newer commits.
+  grep -q '"bluefield3-bmc"' "$SOURCE/internal/domain/platform.go" 2>/dev/null ||
+    fail "stock_dpu_bmc.units: this vmctl has no bluefield3-bmc board; set vmctl_revision to a commit that has it"
+  grep -rqs 'usb_only' "$SOURCE/devices/rshim" ||
+    fail "stock_dpu_bmc.units: this vmctl-library has no USB RShim; set vmctl_library_revision to a commit that has it"
+  # The FRU device behind the stock BMCs' inventory is vmctl-library's. The firmware reads its network inventory in
+  # 25-byte requests and does not retry one that fails, so the device must serve areas sized to their text.
+  [[ -f "$SOURCE/devices/bluefield-fru/go.mod" ]] ||
+    fail "stock_dpu_bmc.units: this vmctl-library has no bluefield-fru device; set vmctl_library_revision to a commit that has it"
+  ! grep -qs 'make(\[\]byte, 3200)' "$SOURCE/devices/bluefield-fru/ipmb.go" ||
+    fail "stock_dpu_bmc.units: this vmctl-library's bluefield-fru device serves fixed 3200-byte network areas, which the stock firmware does not read reliably; set vmctl_library_revision to a commit whose device sizes them to their text"
+  for tool in mkfs.jffs2 unsquashfs qemu-img; do
+    command -v "$tool" >/dev/null || fail "stock_dpu_bmc.units: $tool is not installed (mtd-utils, squashfs-tools, qemu-utils)"
+  done
+  python3 -c 'import yaml' 2>/dev/null || fail "stock_dpu_bmc.units: PyYAML is not installed (python3-yaml)"
+  # Large writes build DANTE's batching BFB writer for the BMC with the staged Go toolchain.
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false || -f "$DANTE_ASSETS/stock-dpu-bmc/bf3-bfb-writer.go" ]] ||
+    fail "stock_dpu_bmc.large_writes: DANTE's BFB writer is not staged"
+  install -d -m 0755 -o "$OPERATOR" -g "$OPERATOR" "$directory"
+  if ! printf '%s  %s\n' "$STOCK_DPU_BMC_FIRMWARE_SHA256" "$firmware" | sha256sum --check --status 2>/dev/null; then
+    rm -f -- "$firmware" "$firmware.pending"
+    if [[ -n $STOCK_DPU_BMC_FIRMWARE_FILE ]]; then
+      [[ -f $STOCK_DPU_BMC_FIRMWARE_FILE && ! -L $STOCK_DPU_BMC_FIRMWARE_FILE ]] ||
+        fail "invalid stock DPU BMC firmware input"
+      install -m 0644 "$STOCK_DPU_BMC_FIRMWARE_FILE" "$firmware.pending"
+    else
+      [[ $STOCK_DPU_BMC_FIRMWARE_URL == https://* ]] || fail "stock_dpu_bmc.firmware_url is not an https URL"
+      curl --fail --silent --show-error --location --retry 3 --output "$firmware.pending" \
+        "$STOCK_DPU_BMC_FIRMWARE_URL" || fail "could not download the stock DPU BMC firmware"
+    fi
+    printf '%s  %s\n' "$STOCK_DPU_BMC_FIRMWARE_SHA256" "$firmware.pending" | sha256sum --check --status ||
+      fail "the stock DPU BMC firmware does not have stock_dpu_bmc.firmware_sha256"
+    chown "$OPERATOR:$OPERATOR" "$firmware.pending"
+    mv -f -- "$firmware.pending" "$firmware"
+  fi
+  for unit in "${units[@]}"; do
+    # The unit's BMC keeps the management MAC of the simulated BMC it replaces.
+    mac=$(awk -v entry="  $unit-dpu-bmc:" '$0 == entry {found = 1; next} found && /^  [a-z0-9-]+:$/ {exit}
+      found && match($0, /mac: "[0-9a-f:]+"/) {print substr($0, RSTART + 6, 17); exit}' "$manifest")
+    [[ $mac =~ ^[0-9a-f]{2}(:[0-9a-f]{2}){5}$ ]] || fail "stock_dpu_bmc.units: the site manifest has no $unit-dpu-bmc NIC"
+    unit_arguments+=(--unit "$unit=$mac")
+  done
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
+  as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
+    --firmware "$firmware" --sha256 "$STOCK_DPU_BMC_FIRMWARE_SHA256" --directory "$directory" \
+    "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
+  # Each unit's writable flash becomes a vm image under the tag the unit's role manifest will name (DANTE's
+  # attach_unit computes the same tag). The site imports its images as archives and has no image build tooling on the host, so the flash
+  # is wrapped the way the site's other disks are (create-vmctl-image-artifact.py) and imported. vm accepts a board's
+  # writable flash only at 128 MiB, which --board-flash checks and records.
+  local fifo=128 tag
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == true ]] || fifo=8
+  local argument
+  for argument in "${unit_arguments[@]}"; do
+    [[ $argument != --unit ]] || continue
+    unit=${argument%%=*} mac=${argument#*=}
+    tag="nico-local/bf3-rw-flash:${mac//:/-}-$fifo"
+    [[ -f "$directory/$unit/inputs/flash.qcow2" ]] || fail "stock_dpu_bmc.units: no writable flash was built for $unit"
+    as_operator python3 "$ASSETS/create-vmctl-image-artifact.py" --disk "$directory/$unit/inputs/flash.qcow2" \
+      --output "$directory/$unit/image.tar.gz" --name "bf3-rw-flash-$unit" --arch aarch64 --cpus 2 --memory-mib 1024 --board-flash ||
+      fail "could not wrap the writable flash of $unit as a vm image"
+    as_operator "$ROOT/bin/vm" --state-dir "$STATE" image import "$directory/$unit/image.tar.gz" --tag "$tag" --replace \
+      </dev/null >"$directory/$unit/import.log" 2>&1 ||
+      { cat -- "$directory/$unit/import.log" >&2; fail "vm image import of the writable flash of $unit failed"; }
+  done
+}
+
+# Put the named units' DPU BMCs on the stock firmware stage_stock_dpu_bmc prepared, in their role manifests
+# $1/stack-<unit>.yaml: DANTE's attach_unit rewrites each unit's BMC, RShim and FRU entries (stock-dpu-bmc-roles.py).
+attach_stock_dpu_bmc() {
+  local role_dir=$1 directory="$STATE/stock-dpu-bmc" unit version arguments=()
+  for unit in $STOCK_DPU_BMC_UNITS; do
+    arguments+=(--unit "$unit")
+  done
+  for version in "${STOCK_BFB_VERSIONS[@]}"; do
+    arguments+=(--version "$version")
+  done
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || arguments+=(--large-writes)
+  [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
+  as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" attach --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
+    --state "$STATE" --role-dir "$role_dir" --vmctl-source "$SOURCE" \
+    "${arguments[@]}" ||
+    fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in their role manifests"
+  # For the site scripts that a bring-up hook runs by itself, without the deploy's settings (stock-dpu-bmc-units.sh).
+  printf '%s\n' "$STOCK_DPU_BMC_UNITS" | as_operator tee "$directory/units" >/dev/null
+  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, FRU device: vmctl-library)"
+}
+
 stage_topology() {
-  local image_lock stack node_image role_dir role_manifests
+  local image_lock stack node_image role_dir role_manifests bmc_image
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
@@ -1028,6 +1146,7 @@ stage_topology() {
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
   node_image=nico-local/node-arm64
+  role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
   if [[ ! -f "$MARKERS/topology-$PAYLOAD_SHA256" ]]; then
     if [[ $CSC_HOST_OS == nvke ]]; then
       # csc-host on the NVKE node image, with a static management address and its node name.
@@ -1036,9 +1155,11 @@ stage_topology() {
       stack="$ROOT/dsx-site-nvke.yaml"
     fi
     install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
-    role_dir="$DANTE_HARDWARE/nico-local/dsx-site-roles"
+    rm -f -- "$STATE/stock-dpu-bmc/units"
+    [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
       "$DANTE_HARDWARE/nico-local/dsx-site.yaml" "$role_dir"
+    [[ -z $STOCK_DPU_BMC_UNITS ]] || attach_stock_dpu_bmc "$role_dir"
     role_manifests="$role_dir/stack-csc.yaml:$role_dir/stack-dhs.yaml:$role_dir/stack-dh.yaml"
     if [[ -f "$role_dir/stack-dh2.yaml" ]]; then
       role_manifests+=":$role_dir/stack-dh2.yaml"
@@ -1049,7 +1170,6 @@ stage_topology() {
     if [[ -f "$role_dir/stack-fabric.yaml" ]]; then
       role_manifests+=":$role_dir/stack-fabric.yaml"
     fi
-    local bmc_image
     bmc_image=$(<"$STATE/bmc-image-reference")
     as_operator env \
       VM_BIN="$ROOT/bin/vm" \
@@ -1073,7 +1193,8 @@ stage_topology() {
   fi
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
   # site_ntp_server: the host now has its gateway addresses; serve its clock on them before the site's BMCs are
-  # brought up.
+  # brought up. A site with stock DPU BMC firmware has the setting on (client.go): that firmware comes up at its
+  # build date and needs a time source once NICo names it.
   [[ $SITE_NTP_SERVER != true ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
     fail "the site NTP server did not start"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
@@ -1588,6 +1709,28 @@ select_csc_host_os() {
   fi
 }
 
+# stock_dpu_bmc selects the units whose DPU BMC runs stock firmware and what their flash is built from, which the
+# topology marker does not record. A run with other stock DPU BMC settings than the previous run (none, when there is
+# no record) removes that marker and the bring-up completion, so the stages run again; the guests must be stopped
+# first (destroy). Only a site with a stock unit writes a record. The VM source that a stock unit selects is
+# select_vm_source's to record.
+select_stock_dpu_bmc() {
+  local previous=none selected=none
+  [[ -z $STOCK_DPU_BMC_UNITS ]] ||
+    selected="units=${STOCK_DPU_BMC_UNITS// /,} large_writes=$STOCK_DPU_BMC_LARGE_WRITES firmware_sha256=$STOCK_DPU_BMC_FIRMWARE_SHA256 uefi_version=$STOCK_DPU_BMC_UEFI_VERSION bsp_version=$STOCK_DPU_BMC_BSP_VERSION"
+  [[ -f $MARKERS/stock-dpu-bmc ]] && previous=$(<"$MARKERS/stock-dpu-bmc")
+  if [[ $previous != "$selected" ]]; then
+    [[ -z $(operator_qemu_pids site) ]] ||
+      fail "the simulator's DPU BMCs run with other stock_dpu_bmc settings ($previous); run destroy-dsx-site before this deploy"
+    rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete"
+  fi
+  if [[ $selected != none ]]; then
+    printf '%s\n' "$selected" >"$MARKERS/stock-dpu-bmc"
+  else
+    rm -f -- "$MARKERS/stock-dpu-bmc"
+  fi
+}
+
 nvke_node_name() {
   python3 "$ASSETS/nvke/nvke-lock.py" "$NVKE_LOCK" "$OUTER_ARCH" field node-name
 }
@@ -1627,6 +1770,7 @@ main() {
     if [[ $stage != health && $stage != destroy ]]; then
       select_vm_source
       select_csc_host_os
+      select_stock_dpu_bmc
     fi
     log "stage $stage: start"
     "stage_$stage"

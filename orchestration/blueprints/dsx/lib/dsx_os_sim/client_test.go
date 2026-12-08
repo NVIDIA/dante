@@ -350,6 +350,11 @@ func TestEnvPassesSiteNTPServerOnlyWhenOn(t *testing.T) {
 		t.Errorf("site_ntp_server true: DSX_SITE_NTP_SERVER = %q with %d variables, want true and %d",
 			env["DSX_SITE_NTP_SERVER"], len(env), len(plain)+1)
 	}
+	// A stock DPU BMC unit turns the server on by itself: its firmware has no clock of its own.
+	stock := types.Site{StockDPUBMC: types.StockDPUBMC{Units: []string{"dh3"}, FirmwareHostFile: "/firmware.fwpkg"}}
+	if env := NewClient(nil, stock).env("digest"); env["DSX_SITE_NTP_SERVER"] != "true" {
+		t.Errorf("stock_dpu_bmc.units without site_ntp_server: DSX_SITE_NTP_SERVER = %q, want true", env["DSX_SITE_NTP_SERVER"])
+	}
 	var site types.Site
 	if err := defaults.Set(&site); err != nil {
 		t.Fatal(err)
