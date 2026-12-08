@@ -189,7 +189,7 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 			state := filepath.Join(h.root, "git-")
 			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\ncase $* in\n"+
 				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
-				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; touch Dockerfile.stratumsim-rust-builder ;;\n"+
 				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
 			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\nexit 1\n")
 			// The test user cannot hand files to another user.
@@ -211,6 +211,68 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 			}
 			for _, want := range []string{"fetch -q --depth 1 origin " + test.commit + "\n",
 				"-t localhost/stratumsim-rust-builder:" + test.builder + " "} {
+				if !strings.Contains(string(recorded), want) {
+					t.Errorf("no call with %q:\n%s", want, recorded)
+				}
+			}
+		})
+	}
+}
+
+// The InfraSim source names its builder Dockerfile, the Dockerfile's revision argument and the Bazel image targets
+// after itself: stratumsim before InfraSim's rename, infrasim after it. build_stratumsim uses the names of the checkout
+// and fails before any build when the checkout has neither builder Dockerfile.
+func TestInfraSimBuildUsesTheSourceNames(t *testing.T) {
+	for _, test := range []struct {
+		name, dockerfile string
+		want             []string
+		fails            string
+	}{
+		{"stratumsim", "Dockerfile.stratumsim-rust-builder", []string{
+			"/source/Dockerfile.stratumsim-rust-builder ", "--build-arg STRATUMSIM_BUILDER_REVISION=" + otherInfraSim + " ",
+			"//bazel/images:stratumsim_image_oci_tarball_linux_arm64\n",
+			"bazel-bin/bazel/images/stratumsim_image_load_linux_arm64/tarball.tar "}, "the Bazel build failed"},
+		{"infrasim", "Dockerfile.infrasim-rust-builder", []string{
+			"/source/Dockerfile.infrasim-rust-builder ", "--build-arg INFRASIM_BUILDER_REVISION=" + otherInfraSim + " ",
+			"//bazel/images:infrasim_image_oci_tarball_linux_arm64\n",
+			"bazel-bin/bazel/images/infrasim_image_load_linux_arm64/tarball.tar "}, "the Bazel build failed"},
+		{"neither", "", nil, "has no Dockerfile.infrasim-rust-builder or Dockerfile.stratumsim-rust-builder"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := exec.LookPath("tar"); err != nil {
+				t.Skip("tar is unavailable")
+			}
+			h, library := revisionHarness(t)
+			calls := filepath.Join(h.root, "calls")
+			state := filepath.Join(h.root, "git-")
+			checkout := "cp " + state + "fetched " + state + "head"
+			if test.dockerfile != "" {
+				checkout += "; echo 'FROM scratch' >" + test.dockerfile
+			}
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\ncase $* in\n"+
+				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') "+checkout+" ;;\n"+
+				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
+			// The builder image builds; the Bazel run, the next step, fails after its call is recorded.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
+				"case $1 in image) exit 1 ;; build) exit 0 ;; esac\nexit 1\n")
+			install, err := exec.LookPath("install")
+			if err != nil {
+				t.Skip("install is unavailable")
+			}
+			h.write(filepath.Join(h.stubs, "install"), "#!/bin/bash\nargs=()\nwhile (($#)); do\n"+
+				"  case $1 in -o|-g) shift 2 ;; *) args+=(\"$1\"); shift ;; esac\ndone\nexec "+install+" \"${args[@]}\"\n")
+			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
+			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
+				"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git", "DSX_SITE_INFRASIM_COMMIT="+otherInfraSim)
+			if err == nil || !strings.Contains(out, test.fails) {
+				t.Fatalf("load_stratumsim did not stop with %q: %v\n%s", test.fails, err, out)
+			}
+			recorded, _ := os.ReadFile(calls)
+			if test.dockerfile == "" && len(recorded) > 0 {
+				t.Errorf("podman ran without a builder Dockerfile:\n%s", recorded)
+			}
+			for _, want := range test.want {
 				if !strings.Contains(string(recorded), want) {
 					t.Errorf("no call with %q:\n%s", want, recorded)
 				}
