@@ -222,9 +222,34 @@ type stockInstall struct {
 	KnownHosts string `json:"knownHosts"`
 }
 
+// installReadyFunctions are the install script's tests on the RShim log, shell functions of two files: the log's
+// message lines as they were before the BFB was pushed, and as they are now. The RShim log is not emptied between
+// installs, so it still holds "DPU is ready" from the boots of the previous OS; an install that trusted any such
+// line reported ready before the DPU had started the BFB's installer. dsx_install_since prints the lines written
+// since the push; if the earlier lines are no longer the start of the log (it was emptied or wrapped), it prints all
+// of it. dsx_install_ready reads those lines and succeeds on a "DPU is ready" that follows this install's own
+// "Ubuntu installation started" and "Installation finished", in that order, after the last such start.
+const installReadyFunctions = `dsx_install_since() {
+  before=$(wc -l <"$1")
+  if [ "$before" -gt 0 ] && head -n "$before" "$2" | cmp -s - "$1"; then
+    tail -n "+$((before + 1))" "$2"
+  else
+    cat "$2"
+  fi
+}
+dsx_install_ready() {
+  awk '
+    /Ubuntu installation started/ { started = 1; finished = 0; ready = 0; next }
+    started && /Installation finished/ { finished = 1; next }
+    finished && /DPU is ready/ { ready = 1 }
+    END { exit !ready }'
+}
+`
+
 // bmcInstallScript runs in the DPU BMC guest as root (sh -s BFB_URL BFB_SHA256 CFG_URL CFG_SHA256): it fetches the
 // BFB (kept between installs) and bf.cfg from the proxy's media server, runs the released bfb-install over RShim and
-// waits for the installed OS's "DPU is ready". bfb-install can exit zero after a CRITICAL ERROR, so its log decides.
+// waits for the installed OS's "DPU is ready" (installReadyFunctions). bfb-install can exit zero after a CRITICAL
+// ERROR, so its log decides.
 const bmcInstallScript = `set -eu
 bfb_url=$1 bfb_sha=$2 cfg_url=$3 cfg_sha=$4
 dir=/var/lib/dsx-dpf-install
@@ -236,6 +261,11 @@ fetch() {
   printf '%s  %s\n' "$2" "$3.part" | sha256sum -c --status || { echo "checksum mismatch: $1" >&2; exit 1; }
   mv "$3.part" "$3"
 }
+` + installReadyFunctions + `# The RShim log's message lines; DISPLAY_LEVEL 2 makes the driver list them, as bfb-install sets it.
+rshim_log() {
+  echo "DISPLAY_LEVEL 2" >/dev/rshim0/misc 2>/dev/null || true
+  grep -E '^ *(INFO|WARN|ERR)\[' /dev/rshim0/misc 2>/dev/null || true
+}
 fetch "$bfb_url" "$bfb_sha" "$dir/stock.bfb"
 fetch "$cfg_url" "$cfg_sha" "$dir/bf.cfg"
 trap 'rm -f "$dir/bf.cfg"' EXIT
@@ -243,20 +273,27 @@ systemctl start dsx-site-rshim.service
 for attempt in $(seq 60); do [ -e /dev/rshim0/boot ] && break; sleep 2; done
 [ -e /dev/rshim0/boot ] || { echo "no RShim at /dev/rshim0" >&2; exit 1; }
 log=$dir/bfb-install.log
+rshim_log >"$dir/rshim-before.log"
 status=0
 bfb-install --bfb "$dir/stock.bfb" --config "$dir/bf.cfg" --rshim rshim0 >"$log" 2>&1 || status=$?
 cat "$log"
 [ "$status" -eq 0 ] || { echo "bfb-install exited $status" >&2; exit 1; }
-ready() { grep -Eq 'INFO\[[^]]*\]: DPU is ready' "$1"; }
 failed() { grep -Eq '^ *ERR\[|CRITICAL ERROR' "$1"; }
 deadline=$(($(date +%s) + 1800))
-until ready "$log"; do
-  failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
-  [ "$(date +%s)" -lt "$deadline" ] || { echo "the installed DPU never reported ready" >&2; exit 1; }
+while :; do
+  rshim_log >"$dir/rshim-now.log"
+  dsx_install_since "$dir/rshim-before.log" "$dir/rshim-now.log" >"$dir/rshim-new.log"
+  if failed "$log" || failed "$dir/rshim-new.log"; then
+    cat "$dir/rshim-new.log"
+    echo "RShim reported a boot or installation error" >&2
+    exit 1
+  fi
+  dsx_install_ready <"$dir/rshim-new.log" && break
+  [ "$(date +%s)" -lt "$deadline" ] || { cat "$dir/rshim-new.log"; echo "the installed DPU never reported ready" >&2; exit 1; }
   sleep 5
-  cat /dev/rshim0/misc >>"$log" 2>/dev/null || true
 done
-failed "$log" && { echo "RShim reported a boot or installation error" >&2; exit 1; }
+echo "DSX-BFB-INSTALL: the RShim log since the push:"
+cat "$dir/rshim-new.log"
 echo "DSX-BFB-INSTALL: ready"
 `
 
