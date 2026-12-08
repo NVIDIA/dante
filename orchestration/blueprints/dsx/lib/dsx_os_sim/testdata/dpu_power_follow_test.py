@@ -370,6 +370,16 @@ class ConfigureTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((calls, unit), ([], None))
 
+    def test_a_deploy_without_a_stock_unit_removes_an_earlier_follower_and_nothing_else(self):
+        # The deploy passes its mode (observe by default) and no unit when the site has no stock DPU BMC.
+        result, calls, unit = self.configure("observe", existing=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(unit)
+        self.assertEqual(calls, ["systemctl disable --now dsx-dpu-power-follow.service", "systemctl daemon-reload"])
+        result, calls, unit = self.configure("observe")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((calls, unit), ([], None))
+
     def test_bad_arguments_install_nothing(self):
         for arguments in ((), ("sometimes", "dh3"), ("enforce", "DH3"), ("enforce", "dh3", "dh3"),
                           ("enforce", "nosuch")):

@@ -34,6 +34,14 @@ cannot be confirmed, the task reports the error, keeps the unit and the
 configuration, and fails, so that it can run again. A host that never had the
 server is not touched.
 
+When a deploy installed the power follower or the host key timer of a site
+with stock DPU BMC firmware (`dsx-dpu-power-follow.service`,
+`dsx-site-dpu-host-key.timer`), or the pending boot replay
+(`dsx-site-pending-boot-replay.timer`), the task stops, disables and removes
+those units before step 2. When one of them cannot be stopped, the task
+reports the error, keeps that unit and the markers, and fails, so that it can
+run again. A host that has none of them is not touched.
+
 The task fails when a service or a guest is still running after steps 1 to 3.
 The markers and the state then stay on the host, and the task can run again.
 

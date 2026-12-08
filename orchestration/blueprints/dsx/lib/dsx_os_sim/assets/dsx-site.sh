@@ -1232,10 +1232,10 @@ stage_topology() {
   as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
   # The DPUs behind stock DPU BMC firmware are installed by that firmware; a timer trusts their new host keys.
   as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
-  # The units on stock DPU BMC firmware are outside the proxy's power follower.
+  # The units on stock DPU BMC firmware are outside the proxy's power follower. With no such unit the call removes a
+  # follower that an earlier deploy left, and touches nothing on a host that has none.
   # shellcheck disable=SC2086 # the unit names are separate arguments
-  [[ -z $STOCK_DPU_BMC_UNITS ]] ||
-    as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
+  as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
   # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
   # has not executed. Installs nothing with a vmctl that does so itself.
   as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
@@ -1651,6 +1651,22 @@ stop_site_qemus() {
 # the markers and the state, so that the teardown can be repeated.
 stage_destroy() {
   local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
+  local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false
+  # The followers of the units on stock DPU BMC firmware and the pending boot replay run the operator's vm for this
+  # simulator's machines, on a timer or all the time. Stop and remove them before the stacks go down; a timer goes
+  # before its service. A host that never had one has no unit file and is not touched.
+  for unit in dsx-dpu-power-follow.service dsx-site-dpu-host-key.timer dsx-site-dpu-host-key.service \
+    dsx-site-pending-boot-replay.timer dsx-site-pending-boot-replay.service; do
+    [[ -e $unit_dir/$unit ]] || continue
+    systemctl disable --now "$unit" >/dev/null 2>&1 || log "could not disable $unit"
+    if systemctl is-active --quiet "$unit" || ! rm -f -- "$unit_dir/$unit"; then
+      log "ERROR: $unit was not removed; run destroy again once it can be stopped"
+      failed=1
+      continue
+    fi
+    reload=true
+  done
+  [[ $reload != true ]] || systemctl daemon-reload || log "could not reload the systemd units"
   for unit in dsx-site-ds9.service dsx-site-rack.service; do
     # A unit that this simulator never installed on the host has nothing to stop.
     [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
