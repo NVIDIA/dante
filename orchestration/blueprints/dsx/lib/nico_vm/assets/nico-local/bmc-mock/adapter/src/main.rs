@@ -115,15 +115,21 @@ struct Args {
     /// the shim reaches only the host itself. Set it only where something
     /// else powers the tray's DPUs off while their host is off: the BMC
     /// cannot check that it did. A Redfish client gives up on the request
-    /// after its own timeout (libredfish: 60 seconds), so the value must stay
-    /// well below that.
+    /// after its own timeout (libredfish: 60 seconds), and the backend gives
+    /// the settle time and the power-on after it 45 seconds together, so the
+    /// value is 1 to 40.
     #[clap(long)]
     tray_power_settle_seconds: Option<u64>,
 }
 
-/// The longest settle time that still answers before a Redfish client with a
-/// 60-second request timeout gives up.
-const MAX_TRAY_POWER_SETTLE_SECONDS: u64 = 45;
+/// The longest settle time. The pinned bmc-mock libvirt backend gives the
+/// tray's cycle 45 seconds in all (its `TRAY_POWER_CYCLE_TIMEOUT`, which is
+/// not public), and the cycle is the settle time and then the request for the
+/// host's power-on: a settle time of 45 seconds would run into that limit
+/// before the power-on is requested. Forty leaves five seconds for it, and
+/// still answers before a Redfish client with a 60-second request timeout
+/// gives up.
+const MAX_TRAY_POWER_SETTLE_SECONDS: u64 = 40;
 
 impl Args {
     fn dpu_count(&self) -> u8 {
@@ -328,7 +334,10 @@ async fn start(
             virtual_media_devices: Some(devices),
             ..MachineRouterOptions::default()
         },
-        |router, state| redfish::extend(router, state, vm, restart),
+        |router, state| {
+            redfish::extend(router, state, vm, restart)
+                .layer(axum::middleware::from_fn(tray::note_arrival))
+        },
     );
     if args.hpe_ilo5_legacy_graceful_restart {
         let vendor = redfish::service_root_vendor(&router).await;

@@ -59,9 +59,9 @@ esac
 # BMC_TRAY_POWER_SETTLE_SECONDS makes it serve the cycle by keeping the host
 # off for that many seconds, then powering it on again and answering. Set it
 # only where something else powers the tray's DPUs off while their host is
-# off: the BMC cannot check that it did. vm-bmc-mock accepts 1 to 45, below a
-# Redfish client's request timeout. Unset or empty passes nothing, and the BMC
-# rejects the cycle.
+# off: the BMC cannot check that it did. vm-bmc-mock accepts 1 to 40: its
+# backend gives the settle time and the power-on after it 45 seconds together.
+# Unset or empty passes nothing, and the BMC rejects the cycle.
 tray_settle=${BMC_TRAY_POWER_SETTLE_SECONDS:-}
 case "$tray_settle" in
   *[!0-9]*) echo "invalid BMC_TRAY_POWER_SETTLE_SECONDS" >&2; exit 2 ;;

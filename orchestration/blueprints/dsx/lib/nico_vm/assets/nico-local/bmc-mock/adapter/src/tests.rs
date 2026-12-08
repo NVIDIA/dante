@@ -694,6 +694,87 @@ async fn hpe_aux_cycle_keeps_the_host_off_for_the_settle_time_then_powers_it_on(
     bmc.stop().await;
 }
 
+/// A client that gave up on its request and sent it again, through Redfish and
+/// the backend as it does on a site. The backend serves one cycle at a time,
+/// so the repeated request reaches the tray only when the first cycle is over.
+/// It must not start a second settle time: both requests succeed, the second
+/// right after the first, and the host is started once, when the first settle
+/// time ends, not a settle time later.
+#[tokio::test]
+async fn hpe_aux_cycle_repeated_while_it_runs_is_one_cycle_and_one_start() {
+    const SETTLE: Duration = Duration::from_secs(2);
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "2"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let before = bmc.log().len();
+    let started = std::time::Instant::now();
+    let first = async {
+        let status = aux_cycle(&bmc, &system).await;
+        (status, started.elapsed())
+    };
+    let repeated = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let status = aux_cycle(&bmc, &system).await;
+        (status, started.elapsed())
+    };
+    // When the shim is first told to start the host.
+    let start = async {
+        loop {
+            if count(&bmc.log()[before.min(bmc.log().len())..], "start") > 0 {
+                return started.elapsed();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let ((first, first_at), (repeated, repeated_at), start_at) =
+        tokio::join!(first, repeated, start);
+    assert_eq!(first, StatusCode::OK);
+    assert_eq!(repeated, StatusCode::OK);
+    assert!(first_at >= SETTLE, "the first request was answered after {first_at:?}");
+    assert!(
+        repeated_at >= first_at && repeated_at < SETTLE + Duration::from_millis(1500),
+        "the repeated request was answered after {repeated_at:?}, the first after {first_at:?}: \
+         it must not wait a second settle time"
+    );
+    assert!(
+        start_at >= SETTLE && start_at < SETTLE + Duration::from_millis(1500),
+        "the host was started after {start_at:?}: once the first settle time is over, \
+         not behind a second one"
+    );
+    // Nothing more is started afterwards.
+    tokio::time::sleep(SETTLE + Duration::from_millis(500)).await;
+    let commands = bmc.log()[before..].to_vec();
+    assert_eq!(count(&commands, "start"), 1, "{commands:?}");
+    assert_eq!(count(&commands, "destroy"), 0, "{commands:?}");
+    bmc.stop().await;
+}
+
+/// A request that reaches the BMC after a cycle's power-on was sent is a new
+/// cycle, even right after it and with the host still reported off: it keeps
+/// the host off for a settle time of its own and powers it on again.
+#[tokio::test]
+async fn hpe_aux_cycle_sent_after_a_cycle_ended_is_a_new_cycle() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--tray-power-settle-seconds", "1"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let before = bmc.log().len();
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK);
+    assert_eq!(bmc.wait_for_command(before, &["start"]).await, "start");
+    // The stand-in host still reports off, so the next cycle is accepted.
+    let again = std::time::Instant::now();
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK);
+    assert!(again.elapsed() >= Duration::from_secs(1), "{:?}", again.elapsed());
+    for _ in 0..500 {
+        if count(&bmc.log()[before..], "start") == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let commands = bmc.log()[before..].to_vec();
+    assert_eq!(count(&commands, "start"), 2, "{commands:?}");
+    bmc.stop().await;
+}
+
 /// A client's own power-on that arrives during the settle time is accepted
 /// and waits for the cycle: the host is not started before the settle time
 /// ends, and both requests succeed.
@@ -759,9 +840,12 @@ fn a_tray_power_settle_time_is_for_host_bmcs_and_stays_below_a_client_timeout() 
     let directory = tempfile::tempdir().unwrap();
     let parse = |options: &[&str]| args(options, directory.path()).validate();
     assert!(parse(&["--tray-power-settle-seconds", "30"]).is_ok());
-    assert!(parse(&["--tray-power-settle-seconds", "45"]).is_ok());
+    assert!(parse(&["--tray-power-settle-seconds", "40"]).is_ok());
     assert!(parse(&["--tray-power-settle-seconds", "0"]).is_err());
-    assert!(parse(&["--tray-power-settle-seconds", "46"]).is_err());
+    // The backend gives the settle time and the power-on after it 45 seconds
+    // together: a longer settle time would leave no time to request it.
+    assert!(parse(&["--tray-power-settle-seconds", "41"]).is_err());
+    assert!(parse(&["--tray-power-settle-seconds", "45"]).is_err());
     assert!(
         parse(&["--machine-role", "dpu", "--tray-power-settle-seconds", "30"]).is_err(),
         "a DPU BMC has no tray to cycle"

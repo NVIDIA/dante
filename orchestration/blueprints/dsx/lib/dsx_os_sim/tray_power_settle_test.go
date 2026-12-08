@@ -14,7 +14,8 @@ import (
 
 // A host BMC serves the AC power cycle of its tray (HPE iLO AuxCycle) only where the DPU BMC proxy's power follower
 // stops the tray's DPU with its host: the units the proxy is configured for. Their host BMCs power the host on again
-// and answer after a settle time that is longer than two polls of the follower and below a Redfish client's 60-second
+// and answer after a settle time that is longer than two polls of the follower and at most 40 seconds: the BMC's
+// backend gives the settle time and the power-on after it 45 seconds together, below a Redfish client's 60-second
 // request timeout. Every other BMC keeps rejecting the cycle, the CSC host's included: nothing stops its DPU.
 func TestOnlyTheFollowedHostBMCsServeTheACPowerCycle(t *testing.T) {
 	proxy := readAsset(t, "assets/site/configure-dsx-dpu-bmc-proxy.sh")
@@ -57,8 +58,8 @@ func TestOnlyTheFollowedHostBMCsServeTheACPowerCycle(t *testing.T) {
 			continue
 		}
 		// The follower lists the machines, sleeps 2 s and lists again; a listing has taken 8 to 11 s on a full site.
-		if seconds < 25 || seconds > 45 {
-			t.Errorf("%s: settle time %d s, want 25 to 45", name, seconds)
+		if seconds < 25 || seconds > 40 {
+			t.Errorf("%s: settle time %d s, want 25 to 40", name, seconds)
 		}
 		if !strings.HasPrefix(spec.Env["BMC_HARDWARE_PROFILE"].Value, "hpe_") {
 			t.Errorf("%s: the settle time is for iLO's AuxCycle, but the profile is %q", name, spec.Env["BMC_HARDWARE_PROFILE"].Value)
