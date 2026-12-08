@@ -10,8 +10,16 @@ import (
 	"strings"
 )
 
-func writeBFB(destination, curlStatus string) error {
+func writeBFB(destination, curlStatus string) (err error) {
 	var output *os.File
+	// A failed close of the boot device is a failed transfer, also when an earlier error ends it.
+	defer func() {
+		if output != nil {
+			if closeErr := output.Close(); err == nil {
+				err = closeErr
+			}
+		}
+	}()
 	block := make([]byte, 128*1024)
 	for {
 		size, readErr := io.ReadFull(os.Stdin, block)
@@ -29,12 +37,11 @@ func writeBFB(destination, curlStatus string) error {
 		if size > 0 {
 			if output == nil {
 				// Opening the RShim boot device starts a new boot stream.
-				var err error
-				output, err = os.OpenFile(destination, os.O_WRONLY, 0)
+				file, err := os.OpenFile(destination, os.O_WRONLY, 0)
 				if err != nil {
 					return err
 				}
-				defer output.Close()
+				output = file
 			}
 			if _, err := output.Write(block[:size]); err != nil {
 				return err
@@ -47,7 +54,7 @@ func writeBFB(destination, curlStatus string) error {
 	if output == nil {
 		return fmt.Errorf("empty BFB transfer")
 	}
-	return output.Close()
+	return nil
 }
 
 func main() {
