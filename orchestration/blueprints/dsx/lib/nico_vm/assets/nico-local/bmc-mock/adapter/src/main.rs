@@ -11,13 +11,15 @@
 
 mod media;
 mod redfish;
+mod tray;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use bmc_mock::libvirt::{Config, LibvirtActor, LibvirtCallbacks};
 use bmc_mock::mac_address_pool::{
@@ -25,8 +27,9 @@ use bmc_mock::mac_address_pool::{
     RangesConfig as MacAddressRangesConfig,
 };
 use bmc_mock::{
-    BmcState, DpuFirmwareVersions, DpuMachineInfo, DpuSettings, HardwareType, HostMachineInfo,
-    ListenerOrAddress, MachineInfo, MachineRouterOptions, VirtualMediaDeviceConfig,
+    ActionError, BmcState, Callbacks, DpuFirmwareVersions, DpuMachineInfo, DpuSettings,
+    HardwareType, HostMachineInfo, ListenerOrAddress, MachineInfo, MachineRouterOptions,
+    ResourceResetType, VirtualMediaDeviceConfig,
 };
 use clap::{Parser, ValueEnum};
 use mac_address::MacAddress;
@@ -106,7 +109,27 @@ struct Args {
     /// behavior. BMCs of other vendors are unaffected.
     #[clap(long)]
     hpe_ilo5_legacy_graceful_restart: bool,
+    /// Serve a host BMC's AC power cycle (HPE `AuxCycle`) by keeping the host
+    /// off for this many seconds, then powering it on again and answering;
+    /// see `tray.rs`. Without it the BMC rejects an AC power cycle, because
+    /// the shim reaches only the host itself. Set it only where something
+    /// else powers the tray's DPUs off while their host is off: the BMC
+    /// cannot check that it did. A Redfish client gives up on the request
+    /// after its own timeout (libredfish: 60 seconds), and the backend gives
+    /// the settle time and the power-on after it 45 seconds together, so the
+    /// value is 1 to 40.
+    #[clap(long)]
+    tray_power_settle_seconds: Option<u64>,
 }
+
+/// The longest settle time. The pinned bmc-mock libvirt backend gives the
+/// tray's cycle 45 seconds in all (its `TRAY_POWER_CYCLE_TIMEOUT`, which is
+/// not public), and the cycle is the settle time and then the request for the
+/// host's power-on: a settle time of 45 seconds would run into that limit
+/// before the power-on is requested. Forty leaves five seconds for it, and
+/// still answers before a Redfish client with a 60-second request timeout
+/// gives up.
+const MAX_TRAY_POWER_SETTLE_SECONDS: u64 = 40;
 
 impl Args {
     fn dpu_count(&self) -> u8 {
@@ -151,6 +174,16 @@ impl Args {
         }
         if self.has_dpu_firmware() && dpu_count == 0 {
             eyre::bail!("DPU firmware options require at least one DPU");
+        }
+        if let Some(seconds) = self.tray_power_settle_seconds {
+            if self.machine_role != MachineRole::Host {
+                eyre::bail!("a tray power settle time must be specified only for host machine role");
+            }
+            if !(1..=MAX_TRAY_POWER_SETTLE_SECONDS).contains(&seconds) {
+                eyre::bail!(
+                    "the tray power settle time must be 1 to {MAX_TRAY_POWER_SETTLE_SECONDS} seconds"
+                );
+            }
         }
         Ok(())
     }
@@ -253,7 +286,37 @@ async fn start(
         },
         stop.clone().drop_guard(),
     );
+    // The tray's power-on goes through the backend, which exists only once the
+    // tray's cycle is part of it: set below.
+    let backend = Arc::new(OnceLock::<Weak<LibvirtCallbacks>>::new());
+    let callbacks = match args.tray_power_settle_seconds {
+        Some(seconds) => {
+            let backend = backend.clone();
+            // A Redfish `On`: the backend refuses it if the host is not off,
+            // queues it behind the cycle it is serving, and records it in the
+            // BMC's event log when it has run.
+            let power_on: tray::PowerOn = Arc::new(move || {
+                let backend = backend.clone();
+                Box::pin(async move {
+                    let Some(callbacks) = backend.get().and_then(Weak::upgrade) else {
+                        return Err(ActionError::Internal(eyre::eyre!(
+                            "the BMC's backend is not running"
+                        )));
+                    };
+                    callbacks.computer_system_reset(ResourceResetType::On).await
+                })
+            });
+            let tray = Arc::new(tray::TraySettle::new(Duration::from_secs(seconds), power_on));
+            callbacks.with_tray_power_cycle(move || {
+                let tray = tray.clone();
+                async move { tray.cycle().await }
+            })
+        }
+        None => callbacks,
+    };
     let callbacks = Arc::new(callbacks);
+    // Cannot be set already: this is the only place that sets it.
+    let _ = backend.set(Arc::downgrade(&callbacks));
     let vm = Arc::new(redfish::VmMedia {
         callbacks: callbacks.clone(),
         domain: args.libvirt_domain.clone(),
@@ -271,7 +334,10 @@ async fn start(
             virtual_media_devices: Some(devices),
             ..MachineRouterOptions::default()
         },
-        |router, state| redfish::extend(router, state, vm, restart),
+        |router, state| {
+            redfish::extend(router, state, vm, restart)
+                .layer(axum::middleware::from_fn(tray::note_arrival))
+        },
     );
     if args.hpe_ilo5_legacy_graceful_restart {
         let vendor = redfish::service_root_vendor(&router).await;

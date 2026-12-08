@@ -277,6 +277,10 @@ vms:
       # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
       # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
       VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
+      # NICo ends its full power cycle of an HPE host with iLO's AuxCycle, sent once the host is off. The DPU BMC
+      # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
+      # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
+      BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "2"}
       BMC_CHASSIS_SERIAL: {value: DSX-DHS-0001}
@@ -409,6 +413,10 @@ vms:
       # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
       # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
       VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
+      # NICo ends its full power cycle of an HPE host with iLO's AuxCycle, sent once the host is off. The DPU BMC
+      # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
+      # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
+      BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "3"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0001}
@@ -529,6 +537,10 @@ vms:
       # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
       # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
       VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
+      # NICo ends its full power cycle of an HPE host with iLO's AuxCycle, sent once the host is off. The DPU BMC
+      # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
+      # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
+      BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "4"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0002}
@@ -648,6 +660,10 @@ vms:
       # A host at its UEFI shell ignores the ACPI shutdown of a GracefulRestart. The BMC forces the restart after
       # 4 minutes (vmctl #336, run-bmc.sh), while the vm daemon's 5-minute graceful shutdown still runs.
       VM_BMC_GRACEFUL_RESTART_FORCE_AFTER: {value: 4m}
+      # NICo ends its full power cycle of an HPE host with iLO's AuxCycle, sent once the host is off. The DPU BMC
+      # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
+      # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
+      BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "5"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0003}

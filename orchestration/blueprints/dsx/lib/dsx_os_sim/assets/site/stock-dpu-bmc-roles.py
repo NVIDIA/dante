@@ -14,9 +14,17 @@ split) and then sets what the site does differently from the lab:
   - the FRU device is the vmctl-library's, built from the site's VM source;
   - the FRU device also reports the DPU's own OOB interface, by which NICo knows the DPU's lease and authorizes its
     agent;
-  - the BMC keeps the start order of the BMC it replaces.
+  - the BMC keeps the start order of the BMC it replaces;
+  - the unit's host BMC no longer serves the AC power cycle of the tray (iLO's AuxCycle): its settle time is
+    removed. The host BMC answers that cycle on the assumption that something else cuts the DPU's power while the
+    host is off, which the DPU BMC proxy's power follower does for the units behind the proxy. A stock unit is
+    outside that follower; its own follower is installed in observe mode and changes nothing, and in enforce mode it
+    still leaves a DPU alone that started less than its install grace ago. Answering the cycle there would report an
+    AC power cycle that never reached the DPU. Without the settle time the host BMC rejects the cycle, as it did
+    before it could serve one, and the failure is at the request that could not be carried out.
 
-Units that are not named, and every other machine of a named unit, keep their entries. A manifest is read and written
+Units that are not named, and every other machine of a named unit apart from that one host BMC setting, keep their
+entries. A manifest is read and written
 as YAML, so its comments and layout are not kept.
 
 The stock BMC has no power_target: vmctl has no path from that firmware to its DPU's power.
@@ -44,6 +52,8 @@ IMAGE = re.compile(r"[A-Za-z0-9_./:-]+@sha256:[0-9a-f]{64}")
 LIBRARY_RSHIM = "vmctl-library/rshim@sha256:" + "0" * 64
 # Parameters a vmctl-library FRU device may predate; they are passed only to a device whose source names them.
 OPTIONAL_FRU_PARAMETERS = ("port0_mac", "port1_mac", "oob_mac")
+# The host BMC setting that makes it serve the tray's AC power cycle (nico-local/bmc/run-bmc.sh).
+TRAY_POWER_SETTLE = "BMC_TRAY_POWER_SETTLE_SECONDS"
 
 
 def fail(message: str) -> None:
@@ -158,6 +168,8 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
     machine["image"] = machine["image"]["tag"]
     if "depends_on" in old:
         machine["depends_on"] = old["depends_on"]
+    # Nothing cuts this unit's DPU while its host is off, so its host BMC must not answer the tray's AC power cycle.
+    ((stack["vms"].get(f"{unit}-host-bmc") or {}).get("env") or {}).pop(TRAY_POWER_SETTLE, None)
 
 
 def attach(arguments: argparse.Namespace) -> None:

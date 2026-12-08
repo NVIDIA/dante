@@ -656,7 +656,7 @@ separate local artifact directory; older patched CNI caches are not reused.
 | `source_path` | string | — | Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results |
 | `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
 | `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
-| `bmc.revision` | string | `25655bd505236315190b5019dae3f826048e2042` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc.revision` | string | `018bb3322d3c9cb58622e1cf01f0515e149f506e` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
