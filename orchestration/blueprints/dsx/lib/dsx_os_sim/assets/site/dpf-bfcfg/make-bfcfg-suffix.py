@@ -2,7 +2,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """Write the virtual-board suffix the DPU BMC proxy appends to DPF's bf.cfg before bfb-install, and uses alone as the
-bf.cfg of NICo's native install. It follows DANTE's stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
+bf.cfg of NICo's native install. On a site with a stock DPU BMC the same text is part of DPF's bf.cfg instead, as
+bfcfgParameters of NICo's flavor (site-config-bfcfg.py), where it precedes DPF's own lines: it is written to work in
+either position. Its first line is the marker the proxy looks for (install.go, suffixMarker). It follows DANTE's
+stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
 
 - the install target is the virtio disk, and no firmware is updated;
 - an install hook writes the platform files the prebuilt DPF DPU image used to carry (port names by MAC, the board
@@ -197,7 +200,7 @@ def suffix(stack, public_keys):
     payload = base64.b64encode(gzip.compress(install_script(platform_files(stack, public_keys)).encode(),
                                              mtime=0)).decode()
     text = f"""
-# dsx-site: the virtual board, appended by the DPU BMC proxy.
+# dsx-site: the virtual board (appended by the DPU BMC proxy, or part of DPF's bf.cfg through NICo's flavor).
 device=/dev/vda
 FSTAB_USE_DEV_NAME=no
 ADDON_KERNEL_MODULES="virtio_pci virtio_blk virtio_net"
@@ -232,13 +235,21 @@ bfb_custom_action1() {{
   fi
   chroot /mnt /usr/local/libexec/nico-local-configure-hbn-apparmor || return
   # A fresh host key per install: the BFB's image keys are shared by every DPU. Its public half goes to the DPU's
-  # console with the proxy's install nonce, where the proxy reads it into vm's managed known_hosts.
+  # console, which belongs to this machine alone, with a nonce: the DPU BMC proxy's install nonce, which the proxy
+  # then looks for, or, for an install the proxy does not front (a stock DPU BMC), one made here, for the site's
+  # host-key follower, which takes the last key on the console. Either reads it into vm's managed known_hosts.
   rm -f /mnt/etc/ssh/ssh_host_* || return
   chroot /mnt ssh-keygen -A || return
-  if [ -n "${{DSX_SITE_INSTALL_NONCE:-}}" ]; then
+  # cloud-init replaces the host keys on an instance's first boot unless it is told to keep them (as the site's own
+  # images are, build-vmctl-images.sh): the key printed
+  # below must be the one the DPU runs with.
+  mkdir -p /mnt/etc/cloud/cloud.cfg.d || return
+  printf 'ssh_deletekeys: false\\n' >/mnt/etc/cloud/cloud.cfg.d/99-preserve-ssh-host-keys.cfg || return
+  dsx_site_nonce=${{DSX_SITE_INSTALL_NONCE:-$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')}}
+  if [ "${{#dsx_site_nonce}}" -eq 32 ]; then
     read -r dsx_site_key_type dsx_site_key_data _ </mnt/etc/ssh/ssh_host_ed25519_key.pub || return
     for dsx_site_console in /dev/ttyAMA0 /dev/console; do
-      printf 'DSX-HOSTKEY %s %s %s\\n' "$DSX_SITE_INSTALL_NONCE" "$dsx_site_key_type" "$dsx_site_key_data" \\
+      printf 'DSX-HOSTKEY %s %s %s\\n' "$dsx_site_nonce" "$dsx_site_key_type" "$dsx_site_key_data" \\
         >"$dsx_site_console" 2>/dev/null || true
     done
   fi

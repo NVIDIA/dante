@@ -14,9 +14,17 @@ import (
 // suffixHarness sources a generated bf.cfg suffix as the BFB installer sources bf.cfg, with the installer's target
 // commands replaced by recorders, and runs its install hook. MODE is what precedes the suffix in bf.cfg: "dpf" (DPF's
 // bf.cfg, which defines its own bfb_custom_action1), "native" (the proxy's marker for NICo's native install) or "alone".
+// The hook also writes and reads files of the installed root and the consoles directly; ROOT stands in for them: the
+// redirections to and from /mnt and the console devices are pointed into it in the sourced copy, nothing else is
+// changed, and it starts with the host key that the recorded ssh-keygen would have made.
 const suffixHarness = `set -u
-suffix=$1 calls=$2 mode=$3
+suffix=$1 calls=$2 mode=$3 root=$4
+command mkdir -p "$root/etc/ssh"
+echo "ssh-ed25519 AAAAfakehostkey root@dpu" >"$root/etc/ssh/ssh_host_ed25519_key.pub"
+command sed -e "s#\([<>]\)/mnt/#\1$root/#g" -e "s#in /dev/ttyAMA0 /dev/console;#in $root/console;#" "$suffix" >"$root/suffix.sh"
+suffix=$root/suffix.sh
 ln() { echo "ln $*" >>"$calls"; }
+mkdir() { echo "mkdir $*" >>"$calls"; shift; command mkdir -p "$root${1#/mnt}"; }
 case $mode in
   dpf) bfb_custom_action1() { echo "dpf-action1" >>"$calls"; } ;;
   native) DSX_SITE_NATIVE_INSTALL=yes ;;
@@ -80,7 +88,8 @@ func TestBFCfgSuffixRunsWithAndWithoutDPFsBFCfg(t *testing.T) {
 		{mode: "alone", normalized: true},
 	} {
 		calls := filepath.Join(dir, check.mode+".calls")
-		run := exec.Command(bash, filepath.Join(dir, "harness.sh"), suffix, calls, check.mode)
+		root := filepath.Join(dir, check.mode+".root")
+		run := exec.Command(bash, filepath.Join(dir, "harness.sh"), suffix, calls, check.mode, root)
 		if output, err := run.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", check.mode, err, output)
 		}
@@ -98,6 +107,16 @@ func TestBFCfgSuffixRunsWithAndWithoutDPFsBFCfg(t *testing.T) {
 			if !strings.Contains(recorded, want) {
 				t.Errorf("%s: the virtual-board step %q did not run:\n%s", check.mode, strings.TrimSpace(want), raw)
 			}
+		}
+		// cloud-init must keep the host key the hook made, and that key goes to the console with a nonce, in every mode.
+		kept, err := os.ReadFile(filepath.Join(root, "etc/cloud/cloud.cfg.d/99-preserve-ssh-host-keys.cfg"))
+		if err != nil || string(kept) != "ssh_deletekeys: false\n" {
+			t.Errorf("%s: the hook did not tell cloud-init to keep the host keys: %q, %v", check.mode, kept, err)
+		}
+		console, _ := os.ReadFile(filepath.Join(root, "console"))
+		if fields := strings.Fields(string(console)); len(fields) != 4 || fields[0] != "DSX-HOSTKEY" || len(fields[1]) != 32 ||
+			fields[2] != "ssh-ed25519" || fields[3] != "AAAAfakehostkey" {
+			t.Errorf("%s: the hook did not print the host key with a nonce on the console: %q", check.mode, console)
 		}
 		if got := strings.Contains(recorded, "\ndpf-action1\n"); got != check.prior {
 			t.Errorf("%s: DPF's own install hook ran: %v, want %v", check.mode, got, check.prior)

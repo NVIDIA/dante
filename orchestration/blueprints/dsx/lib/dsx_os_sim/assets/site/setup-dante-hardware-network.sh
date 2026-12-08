@@ -40,8 +40,19 @@ seed_ssh_host_keys() {
   # the full stack is resolved, after this pre-up hook. Trust only the baked
   # image keys during first boot; the post-up rotation replaces these wildcard
   # entries with one unique UUID-bound key per guest.
-  printf 'vm-* %s\n' "$node_key" >>"$pending"
-  printf 'vm-* %s\n' "$bmc_key" >>"$pending"
+  # A resumed deployment already has UUID-bound keys from post-up rotation.
+  # Exclude those guests from the bootstrap wildcard.
+  local pattern='vm-*' alias rest
+  if [[ -f $known_hosts ]]; then
+    while read -r alias rest; do
+      if [[ $alias =~ ^vm-[0-9a-f-]{36}$ ]]; then
+        printf '%s %s\n' "$alias" "$rest" >>"$pending"
+        pattern="!$alias,$pattern"
+      fi
+    done <"$known_hosts"
+  fi
+  printf '%s %s\n' "$pattern" "$node_key" >>"$pending"
+  printf '%s %s\n' "$pattern" "$bmc_key" >>"$pending"
   # The DANTE-topology DPU image (the fabric router). The DPF DPUs start blank.
   if [[ $host_arch == arm64 ]]; then
     local key_file key
@@ -49,7 +60,15 @@ seed_ssh_host_keys() {
     [[ -f $key_file && ! -L $key_file ]] || { echo "missing authoritative dpu-arm64 guest SSH host key: $key_file" >&2; exit 1; }
     key=$(<"$key_file")
     [[ $key == ssh-ed25519\ * ]]
-    printf 'vm-* %s\n' "$key" >>"$pending"
+    printf '%s %s\n' "$pattern" "$key" >>"$pending"
+  fi
+  # csc-host's NVKE node image (csc_host_os: nvke); import-vmctl-images.sh writes its key only for that site.
+  local nvke_key_file="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub"
+  if [[ -f $nvke_key_file && ! -L $nvke_key_file ]]; then
+    local nvke_key
+    nvke_key=$(<"$nvke_key_file")
+    [[ $nvke_key == ssh-ed25519\ * ]] || { echo "invalid NVKE node image SSH host key: $nvke_key_file" >&2; exit 1; }
+    printf '%s %s\n' "$pattern" "$nvke_key" >>"$pending"
   fi
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
@@ -98,7 +117,7 @@ printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit' | \
 printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit 1' | \
   sudo -n tee "$pxe_root/boot-arm64.ipxe" >/dev/null
 if [[ ${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required} == arm64 ]]; then
-  # Debian's ipxe package (architecture all) carries the arm64 EFI build; jammy's does not.
+  # Debian's ipxe package (architecture all) carries the arm64 EFI build; Ubuntu 24.04's does not.
   ipxe_work=$(mktemp -d)
   curl --fail --silent --show-error --location --retry 3 --output "$ipxe_work/ipxe.deb" \
     "${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}/pool/main/i/ipxe/ipxe_1.21.1+git20250501.dad20602+dfsg-1_all.deb"

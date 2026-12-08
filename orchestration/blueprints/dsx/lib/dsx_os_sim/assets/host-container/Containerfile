@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# The dsx-site host userland: Ubuntu 22.04 with systemd as PID 1, for a host whose own release or kernel differs
-# (for example Ubuntu 24.04 with a kernel that has arm64 nested KVM). dsx-site.sh installs its pinned packages on top.
-ARG BASE_IMAGE=docker.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
+# The dsx-site host userland: Ubuntu 24.04 with systemd as PID 1, for a host whose own release differs (a later
+# Ubuntu) or that keeps the site's packages off its own root. dsx-site.sh installs its pinned packages on top.
+ARG BASE_IMAGE=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ${BASE_IMAGE}
 
 ENV container=docker \
@@ -17,8 +17,11 @@ RUN apt-get update -q \
       less procps \
  && rm -rf /var/lib/apt/lists/*
 
-# The operator: dsx-site's VM daemon and guests run as this user.
-RUN useradd --create-home --shell /bin/bash --groups sudo ubuntu \
+# The operator: dsx-site's VM daemon and guests run as this user. The Ubuntu 24.04 base image already has the user
+# ubuntu (UID 1000); add it to sudo, or create it on a base image without it.
+RUN if id ubuntu >/dev/null 2>&1; then usermod --shell /bin/bash --append --groups sudo ubuntu; \
+    else useradd --create-home --shell /bin/bash --groups sudo ubuntu; fi \
+ && install -d -m 0750 -o ubuntu -g ubuntu /home/ubuntu \
  && printf 'ubuntu ALL=(ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/90-dsx-site-ubuntu \
  && chmod 0440 /etc/sudoers.d/90-dsx-site-ubuntu
 

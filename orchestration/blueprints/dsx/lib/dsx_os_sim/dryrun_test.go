@@ -48,8 +48,8 @@ func dryRunSite() types.Site {
 		Registry: "registry.example.com/dsx-site", RegistryUser: "robot", RegistryToken: "registry-secret-value",
 		GitToken: "git-secret-value", RedfishPassword: strings.Repeat("ab", 32),
 		TPMCAKeyFile: "/nonexistent/tpm-ca.key", TPMCACertFile: "/nonexistent/tpm-ca.crt"}
-	site.HostContainer = types.HostContainer{Enabled: &enabled, Name: "dsx-site-host", Image: "localhost/dsx-site-host:22.04",
-		BaseImage: "docker.io/library/ubuntu:22.04"}
+	site.HostContainer = types.HostContainer{Enabled: &enabled, Name: "dsx-site-host", Image: "localhost/dsx-site-host:24.04",
+		BaseImage: "docker.io/library/ubuntu:24.04"}
 	return site
 }
 
@@ -141,5 +141,28 @@ func TestDryRunHostContainerDisabledRecordsNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(dante_exec.DefaultRecordFile); !os.IsNotExist(err) {
 		t.Fatalf("disabled host container recorded events: %v", events())
+	}
+}
+
+// A dry run records host_ksm on the script runs when it is on, and not otherwise.
+func TestDryRunRecordsHostKSMOnlyWhenOn(t *testing.T) {
+	events := dryRunEvents(t)
+	on := true
+	for _, site := range []types.Site{{WorkDir: "/var/lib/dsx-site"}, {WorkDir: "/var/lib/dsx-site", HostKSM: &on}} {
+		if _, err := NewClient(nil, site).Run("digest", "dsx-site.sh", nil, "all"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recorded := events()
+	if len(recorded) != 2 {
+		t.Fatalf("recorded %d events, want 2", len(recorded))
+	}
+	without, _ := recorded[0].Payload.(string)
+	with, _ := recorded[1].Payload.(string)
+	if strings.Contains(without, "host_ksm") {
+		t.Errorf("payload names host_ksm although it is off: %s", without)
+	}
+	if !strings.Contains(with, `"host_ksm":true`) {
+		t.Errorf("payload lacks host_ksm although it is on: %s", with)
 	}
 }
