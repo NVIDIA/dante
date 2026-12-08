@@ -627,8 +627,11 @@ func TestInfraSimStartsWithAnExpiredFactoryPassword(t *testing.T) {
 		if end := strings.IndexByte(line, '\n'); end >= 0 {
 			line = line[:end]
 		}
-		if !strings.Contains(line, " -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 ") {
-			t.Errorf("%s: %s starts without STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1:\n%s", name, container, line)
+		// Both names of the variable: STRATUMSIM_ before a rename of the variable, INFRASIM_ after it.
+		for _, variable := range []string{"STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED", "INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED"} {
+			if !strings.Contains(line, " -e "+variable+"=1 ") {
+				t.Errorf("%s: %s starts without %s=1:\n%s", name, container, variable, line)
+			}
 		}
 	}
 }

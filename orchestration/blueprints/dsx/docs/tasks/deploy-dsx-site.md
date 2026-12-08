@@ -63,6 +63,13 @@ not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
 
+The InfraSim switches (NVOS) start with an expired factory `admin` password,
+as switches do from the factory. An SSH login as `admin` with the factory
+password gets the password-change dialogue, and the shell opens only after a
+new password is set. The new password stays until the InfraSim container
+restarts. A deploy on a host where the rack or DS9 InfraSim container already
+exists keeps that container and its settings.
+
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
 40-character lowercase commit SHA. The task rejects other values before any

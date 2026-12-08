@@ -137,7 +137,7 @@ sim)
     # NVOS switches start with an expired factory admin password, as on hardware (see rack-sim-up.sh).
     podman run -d --name ds9-sim --network ns:/run/netns/$ns --restart=always \
       -e STRATUMSIM_FORGE_STATE_DIR=/forge -e INFRASIM_FORGE_STATE_DIR=/forge \
-      -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 \
+      -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 \
       -v ds9-state:/state:U -v ds9-traces:/app/traces:U -v ds9-forge:/forge:U "${DS9_SIM_IMAGE:?DS9_SIM_IMAGE is required}" >/dev/null
     chmod 0700 "$(podman volume inspect ds9-forge --format '{{.Mountpoint}}')"
   fi

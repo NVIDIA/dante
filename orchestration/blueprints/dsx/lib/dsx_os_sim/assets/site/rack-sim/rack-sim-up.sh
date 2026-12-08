@@ -68,10 +68,10 @@ if ! podman container exists rack-sim; then
   # The image runs as uid 65532 and writes /state and /app/traces (canonical trace uploads); give it
   # writable volumes owned by that user (:U), as DANTE mounts /app/traces.
   # NVOS switches start with an expired factory admin password, as on hardware: an SSH login as admin gets the
-  # password-change dialogue that RMS's factory-password recovery answers. The variable keeps its STRATUMSIM_ name
-  # after InfraSim's rename.
+  # password-change dialogue that RMS's factory-password recovery answers. The variable has the image's name, as the
+  # Forge store variable in ds9-up.sh: both names are set.
   podman run -d --name rack-sim --network ns:/run/netns/$ns --restart=always \
-    -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 \
+    -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 \
     -v rack-sim-state:/state:U -v rack-sim-traces:/app/traces:U "$image" >/dev/null
 fi
 for i in $(seq 60); do ip netns exec $ns curl -sf -o /dev/null http://127.0.0.1:8088/api/v1/datacenter && break; sleep 2; done
