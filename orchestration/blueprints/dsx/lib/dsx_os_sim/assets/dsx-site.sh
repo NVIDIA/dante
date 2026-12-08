@@ -1205,6 +1205,8 @@ stage_topology() {
   as_operator bash "$ASSETS/configure-dsx-site-egress.sh"
   as_operator bash "$ASSETS/configure-dsx-fabric-router.sh"
   as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
+  # The DPUs behind stock DPU BMC firmware are installed by that firmware; a timer trusts their new host keys.
+  as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
   as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"

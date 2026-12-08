@@ -529,6 +529,85 @@ if [[ -n ${4:-} ]]; then grep "^$4 " `+table+` || true; else cat `+table+`; fi
 	mustContain(t, "the failure", out, "csc-dpu-bmc is not the DPU BMC of a DPF unit")
 }
 
+// The DPU's newest console host key replaces its entry in vm's known_hosts; other entries and a DPU that printed no
+// key are left alone.
+func TestCaptureDPUHostKeyFromConsole(t *testing.T) {
+	s := newSiteScripts(t, "flock")
+	oldKey := "ssh-ed25519 " + strings.Repeat("A", 68)
+	newKey := "ssh-ed25519 " + strings.Repeat("B", 68)
+	console := s.write(filepath.Join(s.dir, "console"), "boot\r\nDSX-HOSTKEY "+strings.Repeat("d", 32)+" "+oldKey+"\r\n"+
+		"[ 12.0] noise DSX-HOSTKEY "+strings.Repeat("e", 32)+" "+newKey+"\r\nlogin:", 0o600)
+	vm := s.vm(`case "$*" in
+  "inspect dh3-dpu") echo '{"id": "00000000-0000-0000-0000-000000000002"}' ;;
+  "inspect dh2-dpu") echo '{"id": "00000000-0000-0000-0000-000000000005"}' ;;
+  "logs dh3-dpu") cat ` + console + ` ;;
+  "logs dh2-dpu") echo 'booting, no key yet' ;;
+  *) exit 1 ;;
+esac
+`)
+	known := s.write(filepath.Join(s.dir, "state/ssh/identity.known_hosts"),
+		"vm-00000000-0000-0000-0000-000000000001 ssh-ed25519 KEEP\n"+
+			"vm-00000000-0000-0000-0000-000000000002 "+oldKey+"\n", 0o600)
+	want := "vm-00000000-0000-0000-0000-000000000001 ssh-ed25519 KEEP\n" +
+		"vm-00000000-0000-0000-0000-000000000002 " + newKey + "\n"
+	for _, message := range []string{"dh3-dpu: trusted its installed host key", "dh3-dpu: installed host key already trusted"} {
+		out, err := s.run(nil, "capture-dsx-dpu-host-key.sh", vm, known, "dh3-dpu", "dh2-dpu")
+		if err != nil {
+			t.Fatalf("capture-dsx-dpu-host-key.sh: %v\n%s", err, out)
+		}
+		mustContain(t, "the output", out, message, "dh2-dpu: no installed host key on its console yet")
+		after, err := os.ReadFile(known)
+		if err != nil || string(after) != want {
+			t.Fatalf("known_hosts: %v\n%s\nwant:\n%s", err, after, want)
+		}
+		if info, err := os.Stat(known); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("known_hosts mode: %v %v", info, err)
+		}
+	}
+	if out, err := s.run(nil, "capture-dsx-dpu-host-key.sh", vm, known, "missing-dpu"); err == nil {
+		t.Fatalf("an unknown DPU passed:\n%s", out)
+	}
+}
+
+// The host key follower exists only while a unit runs stock DPU BMC firmware, and names those units' DPUs.
+func TestDPUHostKeyFollowerOnlyWithStockUnits(t *testing.T) {
+	s := newSiteScripts(t)
+	service := filepath.Join(s.dir, "etc/systemd/system/dsx-site-dpu-host-key.service")
+	timer := filepath.Join(s.dir, "etc/systemd/system/dsx-site-dpu-host-key.timer")
+	out, err := s.run(nil, "configure-dsx-dpu-host-key-follow.sh")
+	if err != nil {
+		t.Fatalf("without a stock unit: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", out, "PASS no stock DPU BMC: no DPU host key follower")
+	if _, err := os.Stat(service); !os.IsNotExist(err) {
+		t.Fatalf("a follower was installed without a stock unit: %v", err)
+	}
+	out, err = s.run([]string{"DSX_SITE_STOCK_DPU_BMC_UNITS=dh3 dh"}, "configure-dsx-dpu-host-key-follow.sh")
+	if err != nil {
+		t.Fatalf("with stock units: %v\n%s", err, out)
+	}
+	unit, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "the service", string(unit), "capture-dsx-dpu-host-key.sh "+filepath.Join(s.home, "vm")+" "+
+		filepath.Join(s.dir, "state/ssh/identity.known_hosts")+" dh3-dpu dh-dpu\n")
+	if _, err := os.Stat(timer); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.run(nil, "configure-dsx-dpu-host-key-follow.sh"); err != nil {
+		t.Fatalf("removing the follower: %v\n%s", err, out)
+	}
+	for _, name := range []string{service, timer} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("%s was not removed: %v", name, err)
+		}
+	}
+	if out, err := s.run([]string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "configure-dsx-dpu-host-key-follow.sh"); err == nil {
+		t.Fatalf("the CSC was accepted as a stock unit:\n%s", out)
+	}
+}
+
 // A bring-up hook runs site scripts by themselves, without the deploy's settings: the stock units then come from
 // what the deploy recorded beside the VM state, found through the operator's vm link. A setting that is passed,
 // even an empty one, wins.
