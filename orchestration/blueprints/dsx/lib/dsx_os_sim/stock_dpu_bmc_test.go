@@ -190,9 +190,9 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
 
 // stockDPUBMCStage runs dsx-site.sh's stage_stock_dpu_bmc on a copy of the site manifest, with a VM source that has
 // the named features, then splits the manifest and runs attach_stock_dpu_bmc on the role manifests, as the topology
-// stage does. It returns the output, the error and the stock units' role manifests afterwards (empty when the run
-// stopped before the split).
-func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, error, string, *destroyHarness) {
+// stage does. It returns the output, the stock units' role manifests afterwards (empty when the run stopped before
+// the split), the harness and the error.
+func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, string, *destroyHarness, error) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is unavailable")
@@ -285,12 +285,12 @@ python3 "$ASSETS/split-dsx-site-stack.py" "$2" "$3"; attach_stock_dpu_bmc "$3"`,
 			written.Write(content)
 		}
 	}
-	return string(output), err, written.String(), h
+	return string(output), written.String(), h, err
 }
 
 func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 	all := []string{"board", "usb", "fru"}
-	output, err, manifest, h := stockDPUBMCStage(t, all)
+	output, manifest, h, err := stockDPUBMCStage(t, all)
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
 	}
@@ -349,7 +349,7 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 	}
 
 	// Large writes off: the vendor daemon and the default FIFO.
-	output, err, manifest, h = stockDPUBMCStage(t, all,
+	output, manifest, h, err = stockDPUBMCStage(t, all,
 		"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=false")
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc without large writes: %v\n%s", err, output)
@@ -377,7 +377,7 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=yes"}, "must be true or false"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "is not a DPF unit"},
 	} {
-		output, err, manifest, _ := stockDPUBMCStage(t, test.features, test.env...)
+		output, manifest, _, err := stockDPUBMCStage(t, test.features, test.env...)
 		if err == nil || !strings.Contains(output, test.want) {
 			t.Errorf("%v %v: error %v, want output with %q\n%s", test.features, test.env, err, test.want, output)
 		}
