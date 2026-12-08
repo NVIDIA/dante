@@ -316,8 +316,12 @@ before its first stage. Run `destroy-dsx-site` first.
 The setting needs the following:
 
 - A VM source with the `bluefield3-bmc` board and the USB RShim. The dsx-site
-  pins predate them; select newer commits with `vmctl_revision` and
-  `vmctl_library_revision`. The FRU device is vmctl-library's `bluefield-fru`:
+  pins predate them, so with a unit named and neither `vmctl_revision` nor
+  `vmctl_library_revision` set, the site builds from a second pinned pair of
+  commits that has them. A site with no unit named builds from the same pins
+  as before. The second pair is temporary: it goes when the dsx-site pins
+  move. Setting one of the two revisions keeps the dsx-site pin for the other;
+  set both to build from other commits. The FRU device is vmctl-library's `bluefield-fru`:
   the vmctl-library commit must have it, in the form that serves its network
   inventory in areas sized to their text. The stage fails before it builds
   anything when the device is missing or still serves fixed 3200-byte areas,

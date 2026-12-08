@@ -36,14 +36,33 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
-readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
+# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main with the BlueField-3 BMC board and its
+# IPMB receive fix (#372), and vmctl-library main with the bluefield-fru device that serves content-sized areas
+# (#81). The pins above have neither. The site builds from this pair when stock_dpu_bmc.units names a unit and
+# neither vmctl_revision nor vmctl_library_revision is set; one of the two settings alone keeps the pins above for
+# the other, since only the pair is qualified together. A site without a stock unit never reads these three lines.
+# Retire them, native-devices-*-stock-dpu-bmc.lock.json and their UPSTREAM.md rows when the pins above move to
+# commits that have the board and the device.
+readonly STOCK_DPU_BMC_VMCTL_PIN=a11c65ef77ebe772c8d44b0099852aa7f6eec8da
+readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=26b623dda122ff8298502df5f36c9d456ddc2333
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=0f71352f8be9830540fe347e4378247a19754b754fd24325f320b7cbe591837b
+PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
+if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
+  PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
+fi
+readonly PIN_SET PINNED_VMCTL PINNED_VMCTL_LIBRARY
+readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$PINNED_VMCTL}
+readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$PINNED_VMCTL_LIBRARY}
 # Catalog tags name a pin by its first 12 characters, and another commit in full.
 VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
-[[ $VMCTL_TAG != "$VMCTL_PIN" ]] || VMCTL_TAG=${VMCTL_PIN:0:12}
-[[ $VMCTL_LIBRARY_TAG != "$VMCTL_LIBRARY_PIN" ]] || VMCTL_LIBRARY_TAG=${VMCTL_LIBRARY_PIN:0:12}
+[[ $VMCTL_TAG != "$PINNED_VMCTL" ]] || VMCTL_TAG=${PINNED_VMCTL:0:12}
+[[ $VMCTL_LIBRARY_TAG != "$PINNED_VMCTL_LIBRARY" ]] || VMCTL_LIBRARY_TAG=${PINNED_VMCTL_LIBRARY:0:12}
 readonly VMCTL_TAG VMCTL_LIBRARY_TAG
 readonly VM_SOURCE_SHA256=bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0
+# The reference digest of the pinned pair in use.
+PINNED_VM_SOURCE_SHA256=$VM_SOURCE_SHA256
+[[ $PIN_SET == default ]] || PINNED_VM_SOURCE_SHA256=$STOCK_DPU_BMC_VM_SOURCE_SHA256
+readonly PINNED_VM_SOURCE_SHA256
 # stock_dpu_bmc: the DPF units whose DPU BMC runs stock BlueField-3 BMC firmware. Empty, the default, keeps every
 # DPU BMC simulated and none of the settings below is read.
 readonly STOCK_DPU_BMC_UNITS=${DSX_SITE_STOCK_DPU_BMC_UNITS:-}
@@ -77,7 +96,10 @@ readonly ASSETS_ROOT=${DSX_SITE_ASSETS_DIR:?DSX_SITE_ASSETS_DIR is required}
 # stages beside them.
 readonly ASSETS="$ASSETS_ROOT/site"
 readonly DANTE_ASSETS="$ASSETS_ROOT/dante"
-readonly NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH.lock.json"
+# The native-device lock of the pinned pair in use.
+NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH.lock.json"
+[[ $PIN_SET == default ]] || NATIVE_DEVICES_LOCK="$ASSETS/native-devices-$OUTER_ARCH-$PIN_SET.lock.json"
+readonly NATIVE_DEVICES_LOCK
 readonly VMCTL_IMAGE_LOCK="$ASSETS/vmctl-images-$OUTER_ARCH.lock.json"
 # csc-host's OS (the csc_host_os setting): nvke, the NVKE node OS image that stage_dante_topology_images builds from
 # source (site/nvke), or ubuntu, the site's node image. The tasks set DSX_SITE_CSC_HOST_OS=nvke for the task default
@@ -165,8 +187,8 @@ fetch_commit() {
 build_vm_source() {
   local output=$1 work vmctl_from=main library_from=main
   # VM-SOURCE.md names a commit other than the pin by its setting.
-  [[ $VMCTL_REVISION == "$VMCTL_PIN" ]] || vmctl_from=vmctl_revision
-  [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || library_from=vmctl_library_revision
+  [[ $VMCTL_REVISION == "$PINNED_VMCTL" ]] || vmctl_from=vmctl_revision
+  [[ $VMCTL_LIBRARY_REVISION == "$PINNED_VMCTL_LIBRARY" ]] || library_from=vmctl_library_revision
   work=$(mktemp -d)
   catalog_git clone --quiet "$VMCTL_REPOSITORY" "$work/vmctl" || { rm -rf -- "$work"; return 1; }
   catalog_git clone --quiet "$VMCTL_LIBRARY_REPOSITORY" "$work/vmctl-library" || { rm -rf -- "$work"; return 1; }
@@ -636,11 +658,11 @@ stage_source() {
   local tag="vmctl-$VMCTL_TAG-library-$VMCTL_LIBRARY_TAG"
   local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz" vm_source="pinned VM source"
   # The pins are "pinned"; a build from the revision settings is named by them.
-  if [[ $VMCTL_REVISION != "$VMCTL_PIN" && $VMCTL_LIBRARY_REVISION != "$VMCTL_LIBRARY_PIN" ]]; then
+  if [[ $VMCTL_REVISION != "$PINNED_VMCTL" && $VMCTL_LIBRARY_REVISION != "$PINNED_VMCTL_LIBRARY" ]]; then
     vm_source="VM source of vmctl_revision and vmctl_library_revision"
-  elif [[ $VMCTL_REVISION != "$VMCTL_PIN" ]]; then
+  elif [[ $VMCTL_REVISION != "$PINNED_VMCTL" ]]; then
     vm_source="VM source of vmctl_revision"
-  elif [[ $VMCTL_LIBRARY_REVISION != "$VMCTL_LIBRARY_PIN" ]]; then
+  elif [[ $VMCTL_LIBRARY_REVISION != "$PINNED_VMCTL_LIBRARY" ]]; then
     vm_source="VM source of vmctl_library_revision"
   fi
   if [[ -f "$MARKERS/source-$PAYLOAD_SHA256" && -f "$SOURCE/go.mod" ]]; then
@@ -649,8 +671,8 @@ stage_source() {
     catalog_get vm-source "$tag" "$vm_source_archive" build_vm_source
     # The reference digest is the one of the pins' VM source.
     if [[ $vm_source == "pinned VM source" ]] &&
-      ! printf '%s  %s\n' "$VM_SOURCE_SHA256" "$vm_source_archive" | sha256sum --check --status; then
-      log "VM source archive digest differs from the dsx-site reference ($VM_SOURCE_SHA256); continuing"
+      ! printf '%s  %s\n' "$PINNED_VM_SOURCE_SHA256" "$vm_source_archive" | sha256sum --check --status; then
+      log "VM source archive digest differs from the dsx-site reference ($PINNED_VM_SOURCE_SHA256); continuing"
     fi
     rm -rf -- "$SOURCE"
     mkdir -p "$SOURCE"
@@ -792,18 +814,18 @@ fetch_native_input() {
   case $key in
     nativeQemu)
       builder=build_native_qemu
-      tag=$3 pinned=$VMCTL_PIN
-      [[ $VMCTL_REVISION == "$VMCTL_PIN" ]] || pinned=""
+      tag=$3 pinned=$PINNED_VMCTL
+      [[ $VMCTL_REVISION == "$PINNED_VMCTL" ]] || pinned=""
       ;;
     mlx5OptionRom)
       builder=build_mlx5_rom
-      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$VMCTL_LIBRARY_PIN
-      [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || pinned=""
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$PINNED_VMCTL_LIBRARY
+      [[ $VMCTL_LIBRARY_REVISION == "$PINNED_VMCTL_LIBRARY" ]] || pinned=""
       ;;
     rshimLoader)
       builder=build_rshim_loader
-      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$VMCTL_LIBRARY_PIN
-      [[ $VMCTL_LIBRARY_REVISION == "$VMCTL_LIBRARY_PIN" ]] || pinned=""
+      tag="vmctl-library-$VMCTL_LIBRARY_TAG" pinned=$PINNED_VMCTL_LIBRARY
+      [[ $VMCTL_LIBRARY_REVISION == "$PINNED_VMCTL_LIBRARY" ]] || pinned=""
       ;;
     *) fail "unknown native-device input: $key" ;;
   esac
@@ -825,7 +847,7 @@ stage_native_devices() {
     sed -n 's/^Native QEMU: .* (build \([0-9a-f]\{64\}\))$/\1/p')
   # vmctl derives the build ID from its QEMU source and names the installed QEMU by it, so the ID is the catalog tag.
   # The lock's build ID applies to the pinned vmctl only; another vmctl commit brings its own build.
-  [[ -n $build_id && ( $VMCTL_REVISION != "$VMCTL_PIN" || $build_id == "$want_build" ) ]] ||
+  [[ -n $build_id && ( $VMCTL_REVISION != "$PINNED_VMCTL" || $build_id == "$want_build" ) ]] ||
     fail "the pinned native QEMU ($want_build) does not match this vmctl's build (${build_id:-unknown})"
   if [[ ! -d $VM_NATIVE_QEMU_ROOT/$build_id ]]; then
     temporary=$(mktemp -d)
@@ -1693,7 +1715,7 @@ readonly ALL_STAGES=(baremetal_host host_prerequisites credentials source tools_
 # the previous VM source must be stopped first (destroy).
 select_vm_source() {
   local selected="vmctl=$VMCTL_REVISION vmctl-library=$VMCTL_LIBRARY_REVISION"
-  local previous="vmctl=$VMCTL_PIN vmctl-library=$VMCTL_LIBRARY_PIN"
+  local previous="vmctl=$PINNED_VMCTL vmctl-library=$PINNED_VMCTL_LIBRARY"
   [[ -f $MARKERS/vm-source ]] && previous=$(<"$MARKERS/vm-source")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||
