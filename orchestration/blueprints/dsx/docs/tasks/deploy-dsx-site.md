@@ -70,16 +70,6 @@ task of the workflow runs. When the clone of vmctl or vmctl-library does not
 have the commit, for example a pull request head, the task fetches the commit
 by its SHA. The repository must allow this, as GitHub does.
 
-A vmctl commit with request-scoped recovery can leave a power-on that a BMC
-requested accepted but not carried out: the BMCs' own power-state reads keep
-cancelling the VM daemon's background launch. For such a commit the site
-installs a workaround, the `dsx-site-pending-boot-replay` timer. Every 20
-seconds it reads the site's hosts and DPUs with one `vm inspect`. A machine
-that is stopped with the same accepted boot on two passes gets one
-`vm start`, which replays that boot; each boot gets at most three. A machine
-that was powered off without a pending boot is never started. The dsx-site
-pin does not need the timer and does not get it.
-
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
 
@@ -342,7 +332,6 @@ differently from a simulated one:
 | DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
 | Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
 | SSH host key rotation | Rotated over `vm shell` | Not touched |
-| DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
 
 The certificate the host makes is a stock BMC's identity only until DPF
 provisions the unit's DPU. DPF then replaces the BMC's certificate with one
@@ -354,27 +343,6 @@ an unverified connection. After provisioning, the BMC's state is NICo's and
 DPF's to read. The health checks still pass: for a stock unit they only ask
 for the Redfish service root, without a credential, and check that the
 address is at the BMC's MAC.
-
-A stock BMC answers for itself. The site's DPU BMC proxy gives such a unit no
-listener, address translation, address follower or power follower, so DPF and
-NICo reach the BMC at its own address and nothing on the simulator host is in
-its TLS path. The proxy keeps serving the pinned BFB to DPF.
-
-The BMC installs the BFB that DPF's registry serves with DPF's `bf.cfg`
-unchanged. The settings the virtual DPU board needs, which the proxy appends for
-a simulated BMC, must therefore be in that `bf.cfg` already. Deploy writes them
-as NICo's `[dpf]` `extra_bfcfg_parameters` to
-`state/dpf-bfcfg-extra-parameters.toml` under the site root. Put that line into
-the `[dpf]` table of the site config of each NICo before NICo starts:
-
-```bash
-python3 dpf-bfcfg/site-config-bfcfg.py apply carbide-api-site-config.toml \
-  state/dpu-bmc-proxy-bfcfg-suffix.sh
-```
-
-The value holds the public SSH keys of this deployment's vmctl stacks, so it
-exists only after the hardware stacks are up. One value serves every DPF unit
-of both NICos, and a simulated unit installs correctly with it.
 
 The site holds no credential for a stock BMC, because its factory account must
 stay untouched for NICo's ingest. For such a unit the health and hardware
