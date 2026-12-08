@@ -605,3 +605,30 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 		}
 	}
 }
+
+// The rack and DS9 InfraSim containers start their NVOS switches with an expired factory admin password, so an SSH
+// login as admin gets the password-change dialogue that RMS's factory-password recovery answers.
+func TestInfraSimStartsWithAnExpiredFactoryPassword(t *testing.T) {
+	for name, container := range map[string]string{
+		"assets/site/rack-sim/rack-sim-up.sh": "rack-sim",
+		"assets/site/ds9/ds9-up.sh":           "ds9-sim",
+	} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The podman run command with its continuation lines.
+		command := strings.ReplaceAll(string(content), "\\\n", " ")
+		start := strings.Index(command, "podman run -d --name "+container+" ")
+		if start < 0 {
+			t.Fatalf("%s: no podman run of %s", name, container)
+		}
+		line := command[start:]
+		if end := strings.IndexByte(line, '\n'); end >= 0 {
+			line = line[:end]
+		}
+		if !strings.Contains(line, " -e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 ") {
+			t.Errorf("%s: %s starts without STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1:\n%s", name, container, line)
+		}
+	}
+}
