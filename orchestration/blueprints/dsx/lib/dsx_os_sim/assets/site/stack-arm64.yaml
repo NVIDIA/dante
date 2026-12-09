@@ -281,6 +281,10 @@ vms:
       # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
       # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
       BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
+      # NICo's decommission factory resets this BMC, withholds DHCP from it and waits for it to ask again, as a
+      # restarting BMC does. vmctl-library's reset network service (build-bmc-image-guest.sh) restarts the BMC's leased
+      # interface after a factory reset; on the bootstrap static address it changes nothing.
+      BMC_FACTORY_RESET_NETWORK: {value: "true"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "2"}
       BMC_CHASSIS_SERIAL: {value: DSX-DHS-0001}
@@ -417,6 +421,10 @@ vms:
       # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
       # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
       BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
+      # NICo's decommission factory resets this BMC, withholds DHCP from it and waits for it to ask again, as a
+      # restarting BMC does. vmctl-library's reset network service (build-bmc-image-guest.sh) restarts the BMC's leased
+      # interface after a factory reset; on the bootstrap static address it changes nothing.
+      BMC_FACTORY_RESET_NETWORK: {value: "true"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "3"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0001}
@@ -541,6 +549,10 @@ vms:
       # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
       # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
       BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
+      # NICo's decommission factory resets this BMC, withholds DHCP from it and waits for it to ask again, as a
+      # restarting BMC does. vmctl-library's reset network service (build-bmc-image-guest.sh) restarts the BMC's leased
+      # interface after a factory reset; on the bootstrap static address it changes nothing.
+      BMC_FACTORY_RESET_NETWORK: {value: "true"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "4"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0002}
@@ -664,6 +676,10 @@ vms:
       # proxy's power follower stops this unit's DPU while its host is off, within a poll or two. The BMC keeps
       # the host off this long, powers it on again and answers the cycle (run-bmc.sh); it cannot see the DPU itself.
       BMC_TRAY_POWER_SETTLE_SECONDS: {value: "30"}
+      # NICo's decommission factory resets this BMC, withholds DHCP from it and waits for it to ask again, as a
+      # restarting BMC does. vmctl-library's reset network service (build-bmc-image-guest.sh) restarts the BMC's leased
+      # interface after a factory reset; on the bootstrap static address it changes nothing.
+      BMC_FACTORY_RESET_NETWORK: {value: "true"}
       BMC_MACHINE_ROLE: {value: host}
       BMC_INSTANCE_INDEX: {value: "5"}
       BMC_CHASSIS_SERIAL: {value: DSX-DH-0003}
