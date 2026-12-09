@@ -42,6 +42,24 @@ those units before step 2. When one of them cannot be stopped, the task
 reports the error, keeps that unit and the markers, and fails, so that it can
 run again. A host that has none of them is not touched.
 
+The task also stops, disables and removes the other units that a deploy
+installs on the host:
+
+| Unit | When | What the task also removes |
+|---|---|---|
+| `dsx-dpu-bmc-proxy-follow.timer`, `dsx-dpu-bmc-proxy-follow.service`, `dsx-dpu-bmc-proxy.service` | Before step 2 | The DNAT rules to the listeners in the proxy's configuration |
+| `dsx-site-tenant-route.service` | After step 3 | The routes through the fabric router and the address from which the host reaches instances |
+| `dsx-site-dns.service`, `dsx-site-dh-dns.service`, `dsx-site-dh-tenant-dns.service` | After step 3 | Their configuration in `/etc` and the drop-in of `dsx-site-dns.service`. Each unit removes its own DNAT rules when it stops |
+| `dsx-site-dante-dhcp.service` | After step 3 | `/etc/dsx-site-dante-dhcp.conf` and the `/etc/dsx-site-dhcp-*.conf` fragments |
+
+The guests use the DHCP, the DNS and the routes while they stop. The task
+removes those units only when no guest of the simulator is left. When a unit
+cannot be stopped, or its rules or routes cannot be removed, the task reports
+the error, keeps that unit and the markers, and fails, so that it can run
+again. A host that has none of these units is not touched. The DHCP leases
+(`/var/lib/dsx-site-dante`), the PXE files (`/var/lib/dsx-pxe`) and the DHCP
+log (`/var/log/dsx-pxe.log`) stay on the host.
+
 The task fails when a service or a guest is still running after steps 1 to 3.
 The markers and the state then stay on the host, and the task can run again.
 
