@@ -3,8 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Write guest-provided RShim log messages through the virtual UART."""
 import base64
-from pathlib import Path
-import subprocess
 import sys
 
 
@@ -20,28 +18,10 @@ def main():
         output = encode(sys.argv[1:])
         sys.stdout.buffer.write(output)
         sys.stdout.buffer.flush()
-        if ' '.join(sys.argv[1:]) == 'DPU is ready':
-            notify_mctp()
     except (ValueError, OSError) as error:
         print(f'rshim-bfrshlog: {error}', file=sys.stderr)
         return 1
     return 0
-
-
-def notify_mctp(root=Path('/sys/bus/pci/devices')):
-    """Signal only a real ready event and only when the virtual port exists."""
-    try:
-        for entry in root.iterdir():
-            try:
-                matches = ((entry / 'vendor').read_text().strip() == '0x1af4' and
-                           (entry / 'device').read_text().strip() == '0x10f5')
-            except OSError:
-                continue
-            if matches:
-                subprocess.run(['/usr/local/libexec/nico-mctp-ready'], timeout=5, check=True)
-                return
-    except (OSError, subprocess.SubprocessError) as error:
-        print(f'rshim-bfrshlog: boot signal failed: {error}', file=sys.stderr)
 
 
 if __name__ == '__main__':

@@ -36,16 +36,11 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main with the BlueField-3 BMC board and its
-# IPMB receive fix (#372), and vmctl-library main with the bluefield-fru device that serves content-sized areas
-# (#81). The pins above have neither. The site builds from this pair when stock_dpu_bmc.units names a unit and
-# neither vmctl_revision nor vmctl_library_revision is set; one of the two settings alone keeps the pins above for
-# the other, since only the pair is qualified together. A site without a stock unit never reads these three lines.
-# Retire them, native-devices-*-stock-dpu-bmc.lock.json and their UPSTREAM.md rows when the pins above move to
-# commits that have the board and the device.
-readonly STOCK_DPU_BMC_VMCTL_PIN=a11c65ef77ebe772c8d44b0099852aa7f6eec8da
-readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=26b623dda122ff8298502df5f36c9d456ddc2333
-readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=0f71352f8be9830540fe347e4378247a19754b754fd24325f320b7cbe591837b
+# Stock DPU BMC sites pair Core's ArmPlatform and I2C support with the library's
+# boot-control and FRU devices. Explicit revision settings take precedence.
+readonly STOCK_DPU_BMC_VMCTL_PIN=1052f05c5b1e6c379b872c0e35ee16417c1733a1
+readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=333e79a5a40cfd921b3d83f32eadc38b80c0c130041c3d8ceb9f67b61edd2960
 PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
 if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
   PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
@@ -186,6 +181,10 @@ fetch_commit() {
 # The VM source: vmctl and vmctl-library at their pins, combined by build-vm-source.sh.
 build_vm_source() {
   local output=$1 work vmctl_from=main library_from=main
+  if [[ $PIN_SET == stock-dpu-bmc ]]; then
+    vmctl_from='PR #379'
+    library_from='PR #87'
+  fi
   # VM-SOURCE.md names a commit other than the pin by its setting.
   [[ $VMCTL_REVISION == "$PINNED_VMCTL" ]] || vmctl_from=vmctl_revision
   [[ $VMCTL_LIBRARY_REVISION == "$PINNED_VMCTL_LIBRARY" ]] || library_from=vmctl_library_revision
