@@ -635,3 +635,23 @@ func TestInfraSimStartsWithAnExpiredFactoryPassword(t *testing.T) {
 		}
 	}
 }
+
+func TestRedfishSerialRewritesMatchBothInfraSimNames(t *testing.T) {
+	// NICo keeps device serials of at most 32 characters. These adapters shorten the serials that InfraSim generates.
+	// The prefix is STRATUMSIM- before the rename and INFRASIM- after it: a pattern for only one name lets the long
+	// serials through, and NICo then rejects the power shelves and switches of the rack.
+	const pattern = `SERIAL = re.compile(rb"(?:STRATUMSIM|INFRASIM)-(?:CHS|SYS)-[A-Z0-9-]+")`
+	for _, name := range []string{
+		"assets/site/rack-sim/redfish-identity-proxy.py",
+		"assets/site/ds9/ds9-bmc-router.py",
+		"assets/site/ds9/ds9-dcim.py",
+	} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), pattern) {
+			t.Errorf("%s: no serial pattern for both InfraSim names (%s)", name, pattern)
+		}
+	}
+}
