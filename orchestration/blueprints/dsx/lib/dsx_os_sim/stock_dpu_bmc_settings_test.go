@@ -34,6 +34,10 @@ func TestStockDPUBMCSettingsChangeRunsTheTopologyAgain(t *testing.T) {
 		{"source", []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=dh dh3", "DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=false"}, true, "units=dh,dh3 large_writes=false "},
 		{"source", []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=dh dh3", "DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=false",
 			"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION=9.9"}, true, " uefi_version=9.9 "},
+		// The DPUs' disk controller is part of the record only when it is NVMe.
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, true, "bsp_version=4.15.0.13977 dpu_nvme_disk=true\n"},
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, false, " dpu_nvme_disk=true\n"},
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=false"}, true, "bsp_version=4.15.0.13977\n"},
 		{"source", nil, true, ""},
 		{"source", nil, false, ""},
 	} {

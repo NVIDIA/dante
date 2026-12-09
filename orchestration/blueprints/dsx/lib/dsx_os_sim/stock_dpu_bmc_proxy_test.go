@@ -294,6 +294,16 @@ func TestProxyConfigureLeavesAStockUnitToItsOwnBMC(t *testing.T) {
 	if !strings.Contains(string(suffix), "bfb_custom_action1()") || strings.Contains(string(suffix), "{{") {
 		t.Fatal("the suffix is not usable as a NICo bf.cfg parameter")
 	}
+	// The install target is the board's disk: NVMe where the board has such a controller, otherwise the virtio disk
+	// with the partition links the installer looks for. Nothing after that choice names a disk.
+	nvme := strings.Index(string(suffix), "if grep -qs '^0x0108' /sys/bus/pci/devices/*/class; then\n  device=/dev/nvme0n1\nelse\n  device=/dev/vda\n")
+	if nvme < 0 || strings.Count(string(suffix), "device=/dev/") != 2 ||
+		strings.Index(string(suffix), `ln -sfn "vda${partition}" "/dev/vdap${partition}"`) < nvme {
+		t.Fatal("the suffix does not choose the install target by the board's disk controller")
+	}
+	if out, err := runBash(t, nil, `bash -n "$1"`, filepath.Join(root, "state", "dpu-bmc-proxy-bfcfg-suffix.sh")); err != nil {
+		t.Fatalf("the suffix is not valid shell: %v\n%s", err, out)
+	}
 	// The host key the suffix prints is the one the DPU keeps: cloud-init is told not to replace it on first boot,
 	// after the key is made and before it is printed.
 	made := strings.Index(string(suffix), "chroot /mnt ssh-keygen -A")

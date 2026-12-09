@@ -15,10 +15,11 @@ import (
 )
 
 func TestStockDPUBMCValidate(t *testing.T) {
-	no := false
+	no, yes := false, true
 	valid := []types.StockDPUBMC{
 		{},
 		{LargeWrites: &no},
+		{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg", DPUNVMeDisk: &yes},
 		{FirmwareURL: "http://example.com/ignored-without-a-unit"},
 		{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg"},
 		{Units: []string{"dh3", "dhs", "dh", "dh2"}, FirmwareURL: "https://mirror.example.com/bf3-bmc-fw.fwpkg",
@@ -90,6 +91,21 @@ func TestEnvPassesStockDPUBMCOnlyWhenAUnitIsNamed(t *testing.T) {
 	}
 	if _, set := byURL["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE"]; set {
 		t.Error("DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE is set without firmware_file")
+	}
+	// The DPUs keep their virtio disk unless dpu_nvme_disk is on, and the scripts hear of it only then.
+	if _, set := byURL["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"]; set {
+		t.Error("DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK is set without dpu_nvme_disk")
+	}
+	yes := true
+	for _, test := range []struct {
+		setting *bool
+		want    string
+	}{{&no, ""}, {&yes, "true"}} {
+		env := NewClient(nil, types.Site{StockDPUBMC: types.StockDPUBMC{
+			Units: []string{"dh3"}, FirmwareFile: "/srv/fw.fwpkg", DPUNVMeDisk: test.setting}}).env("digest")
+		if got := env["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"]; got != test.want {
+			t.Errorf("dpu_nvme_disk %t: DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK = %q, want %q", *test.setting, got, test.want)
+		}
 	}
 
 	// A staged file wins over the URL, and large writes are on unless set to false.
@@ -230,6 +246,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, s
 		switch feature {
 		case "board":
 			files[filepath.Join(source, "internal/domain/platform.go")] = "const BlueFieldBMCBoard = \"bluefield3-bmc\"\n"
+		case "nvme":
+			files[filepath.Join(source, "internal/domain/disk_attachment.go")] = "case DefaultDiskController, \"nvme\":\n"
 		case "usb":
 			files[filepath.Join(source, "devices/rshim/usb.go")] = "// usb_only\n"
 		case "fru":
@@ -360,6 +378,21 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 	if content, _ := os.ReadFile(filepath.Join(h.state, "stock-dpu-bmc/dh3/built")); !strings.Contains(string(content), " False ") {
 		t.Errorf("dh3 was built with large writes: %q", content)
 	}
+	if strings.Contains(manifest, "controller:") {
+		t.Error("a DPU's disk controller is set without dpu_nvme_disk")
+	}
+
+	// dpu_nvme_disk: the two stock units' DPUs get their disk on NVMe, on a vmctl that has the controller.
+	output, manifest, _, err = stockDPUBMCStage(t, append([]string{"nvme"}, all...), "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true")
+	if err != nil {
+		t.Fatalf("stage_stock_dpu_bmc with NVMe DPU disks: %v\n%s", err, output)
+	}
+	if got := strings.Count(manifest, "volumes:\n      default:\n        controller: nvme\n"); got != 2 {
+		t.Errorf("%d DPUs have an NVMe disk, want 2 (dh3, dhs)\n%s", got, manifest)
+	}
+	if !strings.Contains(output, "DPU NVMe disk: true") {
+		t.Errorf("the stage does not report the NVMe disks:\n%s", output)
+	}
 }
 
 func TestStockDPUBMCStageFailsClosed(t *testing.T) {
@@ -375,6 +408,9 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256=" + strings.Repeat("0", 64)},
 			"does not have stock_dpu_bmc.firmware_sha256"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=yes"}, "must be true or false"},
+		{[]string{"board", "usb", "fru", "nvme"}, []string{"DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=yes"},
+			"stock_dpu_bmc.dpu_nvme_disk must be true or false"},
+		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, "no NVMe disk controller"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "is not a DPF unit"},
 	} {
 		output, manifest, _, err := stockDPUBMCStage(t, test.features, test.env...)
