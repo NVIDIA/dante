@@ -83,17 +83,11 @@ def mctp_enabled(config):
     return True
 
 
-def install_mctp_guest(flavor):
-    commands = []
-    for name, target in (('mctp-guest-ready.py', '/usr/local/libexec/nico-mctp-ready'),
-                         ('mctp-guest-log.py', '/usr/local/libexec/rshim-bfrshlog')):
-        payload = base64.b64encode(Path(__file__).with_name(name).read_bytes()).decode('ascii')
-        commands.append(f"  printf '%s' {payload} | base64 -d > /mnt{target} || return\n")
-        commands.append(f"  chmod 0755 /mnt{target} || return\n")
-    commands.append("  mkdir -p /mnt/etc/systemd/system/bfup.service.d || return\n")
-    commands.append("  printf '[Service]\\nEnvironment=NICO_MCTP_BOOT_SIGNAL=1\\n' "
-                    "> /mnt/etc/systemd/system/bfup.service.d/20-mctp-ready.conf || return\n")
-    run_before_boot_configuration(flavor, ''.join(commands))
+def install_rshim_logger(flavor):
+    payload = base64.b64encode(Path(__file__).with_name('mctp-guest-log.py').read_bytes()).decode('ascii')
+    target = '/mnt/usr/local/libexec/rshim-bfrshlog'
+    run_before_boot_configuration(flavor, f"  printf '%s' {payload} | base64 -d > {target} || return\n"
+                                         f"  chmod 0755 {target} || return\n")
 
 
 def prepare_flavor(stock, diagnostics=False, mctp=False):
@@ -107,7 +101,7 @@ def prepare_flavor(stock, diagnostics=False, mctp=False):
     run_before_boot_configuration(flavor, installed_os_command(
         'install-sysroot-requeue.sh', on_failure=SYSROOT_REQUEUE_FAILURE))
     if mctp:
-        install_mctp_guest(flavor)
+        install_rshim_logger(flavor)
     if not diagnostics:
         return flavor
     parameters = flavor['grub']['kernelParameters']

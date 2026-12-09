@@ -10,7 +10,7 @@ import (
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
 
-const defaultFRULibraryRevision = "26b623dda122ff8298502df5f36c9d456ddc2333"
+const defaultFRULibraryRevision = "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
 
 var fruLibraryCommitSHA = regexp.MustCompile("^[0-9a-f]{40}$")
 
