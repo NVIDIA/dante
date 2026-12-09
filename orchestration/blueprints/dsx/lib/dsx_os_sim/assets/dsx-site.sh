@@ -62,6 +62,9 @@ readonly PINNED_VM_SOURCE_SHA256
 # DPU BMC simulated and none of the settings below is read.
 readonly STOCK_DPU_BMC_UNITS=${DSX_SITE_STOCK_DPU_BMC_UNITS:-}
 readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
+# stock_dpu_bmc.dpu_nvme_disk: the stock units' DPUs get their disk as NVMe, which a BFB installer selects by itself;
+# a BFB that arrives without a bf.cfg finds no install target on the virtio disk.
+readonly STOCK_DPU_BMC_DPU_NVME_DISK=${DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK:-false}
 readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
 readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
 readonly STOCK_DPU_BMC_FIRMWARE_FILE=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE:-}
@@ -1073,6 +1076,10 @@ stage_stock_dpu_bmc() {
   [[ $STOCK_DPU_BMC_FIRMWARE_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail "stock_dpu_bmc.firmware_sha256 is not a SHA-256"
   [[ $STOCK_DPU_BMC_LARGE_WRITES == true || $STOCK_DPU_BMC_LARGE_WRITES == false ]] ||
     fail "stock_dpu_bmc.large_writes must be true or false"
+  [[ $STOCK_DPU_BMC_DPU_NVME_DISK == true || $STOCK_DPU_BMC_DPU_NVME_DISK == false ]] ||
+    fail "stock_dpu_bmc.dpu_nvme_disk must be true or false"
+  [[ $STOCK_DPU_BMC_DPU_NVME_DISK == false ]] || grep -qs '"nvme"' "$SOURCE/internal/domain/disk_attachment.go" ||
+    fail "stock_dpu_bmc.dpu_nvme_disk: this vmctl has no NVMe disk controller; set vmctl_revision to a commit that has it"
   # The VM source must have what the stock BMC runs on. The dsx-site pins predate all three; vmctl_revision and
   # vmctl_library_revision select newer commits.
   grep -q '"bluefield3-bmc"' "$SOURCE/internal/domain/platform.go" 2>/dev/null ||
@@ -1153,13 +1160,14 @@ attach_stock_dpu_bmc() {
   done
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || arguments+=(--large-writes)
   [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
+  [[ $STOCK_DPU_BMC_DPU_NVME_DISK == false ]] || arguments+=(--dpu-nvme-disk)
   as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" attach --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --state "$STATE" --role-dir "$role_dir" --vmctl-source "$SOURCE" \
     "${arguments[@]}" ||
     fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in their role manifests"
   # For the site scripts that a bring-up hook runs by itself, without the deploy's settings (stock-dpu-bmc-units.sh).
   printf '%s\n' "$STOCK_DPU_BMC_UNITS" | as_operator tee "$directory/units" >/dev/null
-  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, FRU device: vmctl-library)"
+  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, DPU NVMe disk: $STOCK_DPU_BMC_DPU_NVME_DISK, FRU device: vmctl-library)"
 }
 
 # Give the stock units' RShim devices the bf.cfg of a BFB that arrives with none, in their role manifests under $1.
@@ -1807,6 +1815,8 @@ select_stock_dpu_bmc() {
   local previous=none selected=none
   [[ -z $STOCK_DPU_BMC_UNITS ]] ||
     selected="units=${STOCK_DPU_BMC_UNITS// /,} large_writes=$STOCK_DPU_BMC_LARGE_WRITES firmware_sha256=$STOCK_DPU_BMC_FIRMWARE_SHA256 uefi_version=$STOCK_DPU_BMC_UEFI_VERSION bsp_version=$STOCK_DPU_BMC_BSP_VERSION"
+  # Named only when on, so the record of a site deployed before the setting existed still matches.
+  [[ $selected == none || $STOCK_DPU_BMC_DPU_NVME_DISK != true ]] || selected+=" dpu_nvme_disk=true"
   [[ -f $MARKERS/stock-dpu-bmc ]] && previous=$(<"$MARKERS/stock-dpu-bmc")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||

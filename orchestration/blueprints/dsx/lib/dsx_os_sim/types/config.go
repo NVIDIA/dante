@@ -73,6 +73,7 @@ type StockDPUBMC struct {
 	RShimImage       string `yaml:"rshim_image" helptext:"Digest-pinned USB-capable RShim device package for the stock units; empty builds the RShim device from vmctl-library"`
 	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
+	DPUNVMeDisk      *bool  `yaml:"dpu_nvme_disk" default:"false" helptext:"Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a bf.cfg; false keeps the virtio disk"`
 }
 
 // Enabled reports whether any unit runs stock DPU BMC firmware.
@@ -80,6 +81,9 @@ func (s StockDPUBMC) Enabled() bool { return len(s.Units) > 0 }
 
 // LargeWritesEnabled reports whether the stock BMCs use the large USB RShim boot FIFO. It is on unless set to false.
 func (s StockDPUBMC) LargeWritesEnabled() bool { return s.LargeWrites == nil || *s.LargeWrites }
+
+// DPUNVMeDiskEnabled reports whether the stock units' DPUs get an NVMe disk. It is off unless set to true.
+func (s StockDPUBMC) DPUNVMeDiskEnabled() bool { return s.DPUNVMeDisk != nil && *s.DPUNVMeDisk }
 
 // Validate rejects unit names the site does not have, repeats, and an enabled setting without a pinned firmware.
 func (s StockDPUBMC) Validate() error {

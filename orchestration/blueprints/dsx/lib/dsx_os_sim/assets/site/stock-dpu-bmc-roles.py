@@ -21,7 +21,11 @@ split) and then sets what the site does differently from the lab:
     outside that follower; its own follower is installed in observe mode and changes nothing, and in enforce mode it
     still leaves a DPU alone that started less than its install grace ago. Answering the cycle there would report an
     AC power cycle that never reached the DPU. Without the settle time the host BMC rejects the cycle, as it did
-    before it could serve one, and the failure is at the request that could not be carried out.
+    before it could serve one, and the failure is at the request that could not be carried out;
+  - with --dpu-nvme-disk the unit's DPU has its disk on an NVMe controller. The real firmware streams a BFB to the
+    DPU as it was served. A BFB that carries no bf.cfg, which is how NICo's own install arrives, selects its install
+    target by itself: an NVMe disk when the board has one, otherwise an eMMC the virtual board does not have. DPF's
+    bf.cfg names the target for either disk (dpf-bfcfg/make-bfcfg-suffix.py).
 
 Units that are not named, and every other machine of a named unit apart from that one host BMC setting, keep their
 entries. A manifest is read and written
@@ -79,6 +83,8 @@ SUFFIX_MARKER = "# dsx-site: the virtual board"
 NATIVE_INSTALL = "DSX_SITE_NATIVE_INSTALL=yes\n"
 # The host BMC setting that makes it serve the tray's AC power cycle (nico-local/bmc/run-bmc.sh).
 TRAY_POWER_SETTLE = "BMC_TRAY_POWER_SETTLE_SECONDS"
+# vmctl's name for the NVMe controller of a disk attachment (volumes.<binding>.controller).
+NVME = "nvme"
 
 
 def fail(message: str) -> None:
@@ -144,9 +150,9 @@ def oob_mac(unit: str, dpu: dict) -> str:
 
 def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, firmware: Path, large_writes: bool,
                 rshim_image: str, fru_build: str, fru_parameters: set[str] | None, versions: dict[str, str],
-                mctp_build: str | None = None) -> None:
+                mctp_build: str | None = None, dpu_nvme_disk: bool = False) -> None:
     """Rewrite one unit's entries in its role stack. fru_build is the vmctl-library FRU device's build path, and
-    fru_parameters names the optional parameters that device takes."""
+    fru_parameters names the optional parameters that device takes. dpu_nvme_disk puts the DPU's disk on NVMe."""
     bmc, dpu, nic, rshim, fru = (f"{unit}-dpu-bmc", f"{unit}-dpu", f"{unit}-mlx5", f"{unit}-rshim",
                                  f"{unit}-bluefield-fru")
     devices = stack.get("devices") or {}
@@ -171,6 +177,8 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
         fail(f"{rshim} already has parameters")
     if not rshim_image and "build" not in library_rshim:
         fail(f"{rshim} has no vmctl-library build")
+    if dpu_nvme_disk and "default" in (stack["vms"][dpu].get("volumes") or {}):
+        fail(f"{dpu} already configures its disk")
 
     config = {"firmware": str(firmware), "rshim_image": rshim_image or LIBRARY_RSHIM, "large_writes": large_writes}
     if mctp_build:
@@ -205,6 +213,9 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
         machine["depends_on"] = old["depends_on"]
     # Nothing cuts this unit's DPU while its host is off, so its host BMC must not answer the tray's AC power cycle.
     ((stack["vms"].get(f"{unit}-host-bmc") or {}).get("env") or {}).pop(TRAY_POWER_SETTLE, None)
+    if dpu_nvme_disk:
+        # vmctl's attachment of the disk the image supplies; its other volumes, if any, keep their controllers.
+        stack["vms"][dpu]["volumes"] = {**(stack["vms"][dpu].get("volumes") or {}), "default": {"controller": NVME}}
 
 
 def attach(arguments: argparse.Namespace) -> None:
@@ -230,7 +241,7 @@ def attach(arguments: argparse.Namespace) -> None:
         manifest = arguments.role_dir / f"stack-{unit}.yaml"
         stack = read(manifest)
         attach_unit(module, stack, state, unit, firmware, arguments.large_writes, arguments.rshim_image, fru_build,
-                    fru_parameters, versions, mctp_build)
+                    fru_parameters, versions, mctp_build, arguments.dpu_nvme_disk)
         stacks[manifest] = stack
     for manifest, stack in stacks.items():
         write(manifest, stack)
@@ -350,6 +361,8 @@ def main() -> None:
                          help="the VM source the site's daemon was built from, with the vmctl-library devices")
     command.add_argument("--large-writes", action="store_true",
                          help="use the 128 KiB USB boot FIFO (needs the patched vendor RShim daemon)")
+    command.add_argument("--dpu-nvme-disk", action="store_true",
+                         help="attach each unit's DPU disk as NVMe instead of virtio")
     command.add_argument("--rshim-image", default="",
                          help="digest-pinned USB-capable RShim device package to use instead of the library build")
     command.add_argument("--library-fru-build", default="../../../dante-vm/devices/bluefield-fru",

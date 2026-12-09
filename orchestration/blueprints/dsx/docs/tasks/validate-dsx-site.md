@@ -82,6 +82,7 @@ host. A scheduler can run the task again at any time.
 | `stock_dpu_bmc.rshim_image` | string | `""` | No | Digest-pinned USB-capable RShim device package (`name@sha256:...`) for the stock units. Empty builds the RShim device from vmctl-library |
 | `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
+| `stock_dpu_bmc.dpu_nvme_disk` | boolean | `false` | No | Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a `bf.cfg`. `false` keeps the virtio disk |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of

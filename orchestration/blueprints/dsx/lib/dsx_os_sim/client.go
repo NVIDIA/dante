@@ -380,6 +380,10 @@ func (c Client) env(digest string) map[string]string {
 		default:
 			env["DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL"] = bmc.FirmwareURL
 		}
+		// The DPUs' disk controller reaches the scripts only when it is not the default.
+		if bmc.DPUNVMeDiskEnabled() {
+			env["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"] = "true"
+		}
 		for name, value := range map[string]string{
 			"DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE":  bmc.RShimImage,
 			"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION": bmc.UEFIVersion,
