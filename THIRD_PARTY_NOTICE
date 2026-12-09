@@ -409,6 +409,8 @@ The `mctp-guest-ready.py` and `mctp-guest-log.py` adapter assets are copied from
 NVIDIA's vmctl-library BlueField MCTP device and vmctl-examples DPF guest logger,
 respectively. They retain their MIT license and copyright notices. The complete
 MIT license is included alongside them as `mctp-guest.LICENSE`.
+The site asset `dpf-bfcfg/mctp-guest-ready.py` is the same MIT-licensed
+BlueField MCTP guest-ready helper.
 
 ## vmctl mlx5 DMA driver
 
