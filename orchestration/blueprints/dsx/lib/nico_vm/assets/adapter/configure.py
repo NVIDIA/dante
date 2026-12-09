@@ -227,6 +227,7 @@ def bind_artifact_cache(runtime, snapshot, config):
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
                  "dante/stock_dpu_bmc.py", "dante/patch-bf3-usb.py", "dante/bf3-bfb-writer.go",
+                 "dante/mctp-guest-ready.py", "dante/mctp-guest-log.py", "dante/mctp-guest.LICENSE",
                  "dante/stock-dpu-bmc.pkr.hcl",
                  "dante/install-udev-capture.sh", "dante/install-sysroot-requeue.sh",
                  "examples/nico-local/build-bmc-mock.sh"]:

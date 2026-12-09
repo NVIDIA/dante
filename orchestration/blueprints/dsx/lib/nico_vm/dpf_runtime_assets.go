@@ -106,7 +106,7 @@ func DPFArchive() ([]byte, string, error) {
 // stockDPUBMCAssetNames are the adapter files that build a stock BlueField-3 DPU BMC's flash pair and attach it to a
 // stack.
 var stockDPUBMCAssetNames = []string{"bf3-bfb-writer.go", "patch-bf3-usb.py", "stock-dpu-bmc.pkr.hcl",
-	"stock_dpu_bmc.py"}
+	"stock_dpu_bmc.py", "mctp-guest-ready.py", "mctp-guest-log.py", "mctp-guest.LICENSE"}
 
 // StockDPUBMCAssets returns the stock DPU BMC adapter (stock_dpu_bmc.py, its vendor RShim daemon patch, its batching BFB
 // writer and the writable flash's image build), keyed by file name, for another simulator that runs the same
