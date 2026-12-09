@@ -72,8 +72,8 @@ the DPU's two uplink MACs and the MAC of its own OOB interface, which NICo
 requires before it lets the DPU's agent register.
 
 When the selected vmctl-library revision also contains `bluefield-mctp`, each
-stock unit attaches it to the BMC and DPU. The guest reports its actual ready
-event through the paired boot port. A library revision without the device keeps
+stock unit attaches it to the BMC and DPU. The pinned device exposes MLNXBF04 to the stock DPU driver. Its OS-up
+firmware call sets the state returned by the BMC over NC-SI. A library revision without the device keeps
 the previous stock-BMC topology.
 
 When the RShim device of the selected vmctl-library revision takes the

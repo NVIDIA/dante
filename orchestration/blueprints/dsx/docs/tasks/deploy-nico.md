@@ -1278,7 +1278,7 @@ dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
   rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
   mctp_image: "<BlueField MCTP device repository>@sha256:<digest>"
-  vmctl_library_revision: "26b623dda122ff8298502df5f36c9d456ddc2333"
+  vmctl_library_revision: "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
   large_writes: false
   enable_proxy: false
 ```
@@ -1307,10 +1307,11 @@ lowercase commit SHA. The build fetches that commit with Git and uses its
 `devices/bluefield-fru` directory.
 Set `dpu_bmc.mctp_image` to the digest-pinned experimental BlueField MCTP
 device package to attach it to each stock DPU BMC and DPU. The installed guest
-reports its real ready event through the paired boot port; reported firmware
+signals OS-up through the stock boot-control driver and its Arm firmware call; reported firmware
 versions are modeled inventory, while the DPU runs QEMU firmware.
-This option requires a vmctl runtime with I²C target support; the runtime
-currently bundled with DSX OS Sim does not yet provide that support.
+The device requires Arm KVM and a vmctl runtime with I²C target and ArmPlatform
+support. The DSX site stock-unit profile selects the matching Core and library
+revisions when neither revision is overridden.
 The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
 a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
 its host.

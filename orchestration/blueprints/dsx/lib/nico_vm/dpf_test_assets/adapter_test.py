@@ -719,7 +719,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(restored['vms']['nico-local-dpf-dpu-bmc-1']['image'],
                              stack['vms']['nico-local-dpf-dpu-bmc-1']['image'])
 
-    def test_stock_bmc_uses_paired_mctp_and_guest_ready(self):
+    def test_stock_bmc_uses_paired_bootctl_and_uart_logger(self):
         mctp = 'registry.example/bluefield-mctp@sha256:' + 'b' * 64
         config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
                       'rshim_image': 'registry.example/rshim@sha256:' + 'a' * 64,
@@ -739,12 +739,11 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertEqual(len(identities), 3)
         flavor = json.loads((self.runtime/'native-doca-spec.json').read_text())
         hook = '\n'.join(flavor['bfcfgParameters'])
-        for name, path in (('mctp-guest-ready.py', '/usr/local/libexec/nico-mctp-ready'),
-                           ('mctp-guest-log.py', '/usr/local/libexec/rshim-bfrshlog')):
-            match = re.search(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d > /mnt" + re.escape(path), hook)
-            self.assertIsNotNone(match)
-            self.assertEqual(base64.b64decode(match.group(1)), (SNAPSHOT/'dante'/name).read_bytes())
-        self.assertIn('NICO_MCTP_BOOT_SIGNAL=1', hook)
+        match = re.search(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d > /mnt/usr/local/libexec/rshim-bfrshlog", hook)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (SNAPSHOT/'dante/mctp-guest-log.py').read_bytes())
+        self.assertNotIn('NICO_MCTP_BOOT_SIGNAL', hook)
+        self.assertNotIn('nico-mctp-ready', hook)
         for bad in ('registry.example/bluefield-mctp:latest', 'registry.example/bluefield-mctp@sha256:bad'):
             with self.subTest(image=bad), self.assertRaisesRegex(ValueError, 'digest-pinned'):
                 module('stock_bfb').mctp_enabled({'dpu_bmc': {'mctp_image': bad}})
