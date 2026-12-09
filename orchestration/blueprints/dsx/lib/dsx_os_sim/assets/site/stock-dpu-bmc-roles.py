@@ -118,7 +118,8 @@ def oob_mac(unit: str, dpu: dict) -> str:
 
 
 def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, firmware: Path, large_writes: bool,
-                rshim_image: str, fru_build: str, fru_parameters: set[str] | None, versions: dict[str, str]) -> None:
+                rshim_image: str, fru_build: str, fru_parameters: set[str] | None, versions: dict[str, str],
+                mctp_build: str | None = None) -> None:
     """Rewrite one unit's entries in its role stack. fru_build is the vmctl-library FRU device's build path, and
     fru_parameters names the optional parameters that device takes."""
     bmc, dpu, nic, rshim, fru = (f"{unit}-dpu-bmc", f"{unit}-dpu", f"{unit}-mlx5", f"{unit}-rshim",
@@ -147,6 +148,10 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
         fail(f"{rshim} has no vmctl-library build")
 
     config = {"firmware": str(firmware), "rshim_image": rshim_image or LIBRARY_RSHIM, "large_writes": large_writes}
+    if mctp_build:
+        # attach_unit validates package references. The site replaces this
+        # placeholder with the local library build immediately below.
+        config["mctp_image"] = "vmctl-library/bluefield-mctp@sha256:" + "0" * 64
     try:
         # Naming the device's source keeps the adapter from fetching vmctl-library: the site builds the device from
         # its own VM source.
@@ -154,6 +159,11 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
                            fru_source=fru_build)
     except (KeyError, ValueError) as error:
         fail(f"{unit}: {error}")
+
+    if mctp_build:
+        mctp = stack["devices"][f"bluefield-mctp-{unit}"]
+        mctp.pop("image")
+        mctp["build"] = mctp_build
 
     if not rshim_image:
         stack["devices"][rshim] = {**library_rshim, "parameters": stack["devices"][rshim]["parameters"]}
@@ -186,12 +196,16 @@ def attach(arguments: argparse.Namespace) -> None:
     source = (library / "main.go").read_text() if (library / "main.go").is_file() else ""
     fru_parameters = {name for name in OPTIONAL_FRU_PARAMETERS if name in source}
     fru_build = arguments.library_fru_build
+    mctp_source = arguments.vmctl_source / "devices/bluefield-mctp"
+    mctp_build = None
+    if (mctp_source / "go.mod").is_file():
+        mctp_build = str(Path(fru_build).parent / "bluefield-mctp")
     stacks = {}
     for unit in units:
         manifest = arguments.role_dir / f"stack-{unit}.yaml"
         stack = read(manifest)
         attach_unit(module, stack, state, unit, firmware, arguments.large_writes, arguments.rshim_image, fru_build,
-                    fru_parameters, versions)
+                    fru_parameters, versions, mctp_build)
         stacks[manifest] = stack
     for manifest, stack in stacks.items():
         write(manifest, stack)

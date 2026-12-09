@@ -114,6 +114,18 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.assertEqual(self.role("dh3")["devices"]["dh3-rshim"],
                          {"build": "../../../dante-vm/devices/rshim", "parameters": {"usb_only": "true"}})
 
+    def test_library_mctp_pairs_stock_bmc_and_dpu(self):
+        device = self.source / "devices/bluefield-mctp"
+        device.mkdir(parents=True)
+        (device / "go.mod").write_text("module mctp\n")
+        self.attach(["dh3"])
+        role = self.role("dh3")
+        name = "bluefield-mctp-dh3"
+        self.assertEqual(role["devices"][name]["build"], "../../../dante-vm/devices/bluefield-mctp")
+        self.assertEqual(role["devices"][name]["parameters"]["uefi_version"], "4.15.0-19-g37c6f5adb2")
+        self.assertEqual(role["vms"]["dh3-dpu-bmc"]["devices"]["mctp"], {"source": name, "port": "ncsi"})
+        self.assertEqual(role["vms"]["dh3-dpu"]["devices"]["mctp-boot"], {"source": name, "port": "boot"})
+
     def test_rshim_image_replaces_the_library_build_only_on_request(self):
         self.attach(["dh"], rshim_image=IMAGE)
         self.assertEqual(self.role("dh")["devices"]["dh-rshim"], {"image": IMAGE, "parameters": {"usb_only": "true"}})

@@ -12,8 +12,8 @@ import (
 
 // The temporary second pair of vmctl and vmctl-library commits, for a site with a stock DPU BMC unit.
 const (
-	stockPairVmctl   = "a11c65ef77ebe772c8d44b0099852aa7f6eec8da"
-	stockPairLibrary = "26b623dda122ff8298502df5f36c9d456ddc2333"
+	stockPairVmctl   = "1052f05c5b1e6c379b872c0e35ee16417c1733a1"
+	stockPairLibrary = "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
 )
 
 // The site builds from the second pair only when a stock DPU BMC unit is named and no revision is set. Without a
