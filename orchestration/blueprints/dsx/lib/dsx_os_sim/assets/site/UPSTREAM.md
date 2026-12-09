@@ -53,6 +53,52 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   virtual-board suffix `dpf-bfcfg/make-bfcfg-suffix.py` writes. It serves the
   BFB at `/bfb/SHA256/NAME` on both OOB gateways' media port; a site config's
   NICo `[dpf.deployments.bf3] bfb_url` names that URL.
+- `dpu-bmc-proxy` accepts a `DPU_OS` `SimpleUpdate` in two shapes and refuses
+  anything else, naming both:
+
+  | Shape | `TransferProtocol` | `ImageURI` | BFB check | `bf.cfg` |
+  | --- | --- | --- | --- | --- |
+  | DPF | `HTTPS` | `<private IPv4>[:port]/bfb/??<bfb>,bfcfg/<name>?/bfb-to-install` | Fetched from DPF's registry, verified with DPF's CA in the BMC truststore; SHA-256 is the pinned stock BFB's | DPF's, then the virtual-board suffix |
+  | NICo native | `HTTP` | `<DNS name or IPv4>[:port]//public/blobs/internal/aarch64/preingestion.bfb` | Fetched over plain HTTP; a well-formed BlueField-3 BFB of any build, its SHA-256 recorded | The virtual-board suffix alone |
+
+  The native shape is the request NICo sends to return a DPU to its vanilla
+  OS when it decommissions a managed host. The proxy resolves the server's
+  name with the DNS of the BMC's own OOB gateway (the area's relay DNS,
+  `handoff-dsx-dhcp.sh`), fetches only that path, from an address in the
+  site's networks, without following redirects and up to 4 GiB
+  (`nativeInstall.maxBytes`).
+
+  Which vanilla BFB a NICo release publishes as `preingestion.bfb` is NICo's
+  choice and changes between releases, so the proxy does not require the
+  pinned stock BFB's digest. It requires a well-formed BlueField-3 BFB:
+
+  | Check | Refused when |
+  | --- | --- |
+  | Framing | The stream is empty or is not a sequence of BFB image records: 24-byte header with magic `0x13026642`, format 1.0 to 1.2, three header words |
+  | Completeness | A header or payload is cut short, bytes follow the last record, or a record's bitmap names a following image that is missing |
+  | Integrity | A payload's CRC-32 differs from its header's |
+  | Bounds | More than 1024 image records, or more bytes than the limit |
+  | Platform | The BFB carries no software inventory with `BF3_UEFI` and `BF3_BSP` |
+
+  These checks catch a truncated or corrupted download and a file that is
+  not a BFB. They are not a signature check and do not show the image boots.
+  A refused BFB fails the task with the reason and installs nothing.
+
+  The DPU's BMC always installs the site's pinned stock BFB, never the
+  downloaded bytes: the virtual board and its suffix are qualified with that
+  BFB only. The proxy records the BFB NICo named in the BMC's `state.json`
+  (`nativeBfb`: URL, SHA-256, size, image count, its software inventory and
+  whether it is the pinned BFB), logs it and names it in the task's message.
+  When NICo publishes another build, the log carries a notice, the task's
+  message names both builds, and the firmware inventory reports the pinned
+  BFB's versions, which are the installed ones. NICo's
+  managed image (`forge.bfb`) is refused. The native task's messages carry
+  the `MessageId` NICo's Redfish client requires, and after a native install
+  the BlueField system reports `BootProgress.LastState` `OSRunning`, which
+  NICo waits for; DPF's replies are unchanged. The suffix skips its one
+  DPF-only install step for a native install, the normalization of DPF's
+  cloud-init seed; the DPF pieces it writes (kubelet node IP, HBN AppArmor,
+  the nl2doca heal timer) stay inert until DPF provisions the DPU again.
 - The lock files have no URLs or registry names. Catalog tags come from build
   inputs. `import-vmctl-images.sh` imports from the artifact catalog.
 - Package and source mirrors are `DSX_SITE_*` settings with public defaults.
