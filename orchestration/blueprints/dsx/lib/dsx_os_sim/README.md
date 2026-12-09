@@ -123,7 +123,10 @@ Two stages are not part of `all`:
   and reports a `rack` stage that did not run. Each run runs every site check.
 - `destroy` stops what this simulator owns: the rack service, its
   stacks, and QEMU processes that run from its state directory. Other guests of
-  the operator are left alone. When everything has stopped, it removes the
+  the operator are left alone. It removes the site units that the `topology`
+  stage installed on the host: the followers and the DPU BMC proxy before the
+  stacks go down, the DHCP, the relay DNS and the tenant routes after the
+  guests stopped. When everything has stopped, it removes the
   topology, rack and `bringup-complete` markers. With
   `DSX_SITE_PURGE=true`, it then stops the operator's VM daemon and deletes
   `<work_dir>/dsx-site`. It fails, and keeps the markers and the state, when
