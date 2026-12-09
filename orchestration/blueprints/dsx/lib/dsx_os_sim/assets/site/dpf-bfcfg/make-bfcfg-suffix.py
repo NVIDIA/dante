@@ -147,6 +147,7 @@ WantedBy=sysinit.target
 After=rshim-platform-network.service
 """, "0644"),
         ("/usr/local/libexec/rshim-bfrshlog", asset("rshim-bfrshlog.py"), "0755"),
+        ("/usr/local/libexec/nico-mctp-ready", asset("mctp-guest-ready.py"), "0755"),
         ("/etc/systemd/system/bfup.service.d/10-rshim-log.conf", """[Service]
 BindReadOnlyPaths=/usr/local/libexec/rshim-bfrshlog:/usr/bin/bfrshlog
 StandardOutput=tty

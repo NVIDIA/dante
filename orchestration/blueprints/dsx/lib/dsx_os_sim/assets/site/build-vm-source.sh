@@ -16,9 +16,9 @@ set -Eeuo pipefail
 # Core directories bring-up neither builds nor reads.
 readonly EXCLUDED=(.codex .github docs examples integration)
 readonly LIBRARY_DEVICES=(mlx5 power_reset_controller rshim)
-# Taken when the vmctl-library commit has it: the BlueField FRU and IPMB device of a stock BlueField-3 DPU BMC
-# (stock_dpu_bmc.units). A commit without it gives the same archive as before.
-readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru)
+# Taken when present: inventory and MCTP devices for stock BlueField-3 BMCs.
+# Older library revisions remain usable without either optional device.
+readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru bluefield-mctp)
 
 fail() { echo "build-vm-source: $*" >&2; exit 1; }
 
