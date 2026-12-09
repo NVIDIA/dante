@@ -71,6 +71,11 @@ is vmctl-library's `bluefield-fru`, built from the site's VM source, so
 the DPU's two uplink MACs and the MAC of its own OOB interface, which NICo
 requires before it lets the DPU's agent register.
 
+When the selected vmctl-library revision also contains `bluefield-mctp`, each
+stock unit attaches it to the BMC and DPU. The guest reports its actual ready
+event through the paired boot port. A library revision without the device keeps
+the previous stock-BMC topology.
+
 When the RShim device of the selected vmctl-library revision takes the
 `default_config` parameter, each stock unit's RShim device gets the
 virtual-board `bf.cfg` settings as that default
