@@ -136,8 +136,16 @@ fi
 # such a stack is taken down and started again. The role stacks share networks created above, so those and anything
 # the pre-up hook attached stay in place.
 start_stack() {
-  local manifest=$1 output=$2
+  local manifest=$1 output=$2 attempt
   stack_up "$manifest" >"$output" 2>&1 && return 0
+  # vmctl aborts a stack up when a stack that shares one of its networks changed that network meanwhile, and says to
+  # retry. Start stacks that share networks one at a time (below); this retry covers what the order does not.
+  for attempt in 1 2; do
+    grep -q "stack changed during the operation" "$output" || break
+    printf '[dsx-site-stacks] retrying %s: a shared network changed during stack up (retry %d)\n' "$manifest" "$attempt" >>"$output"
+    sleep "$((attempt * 5))"
+    stack_up "$manifest" >>"$output" 2>&1 && return 0
+  done
   grep -q "stack machine configuration changed" "$output" || return 1
   printf '[dsx-site-stacks] recreating %s after its machine configuration changed\n' "$manifest" >>"$output"
   "$vm" --state-dir "$state_dir" stack down --force --remove-orphans -f "$manifest" >>"$output" 2>&1 &&
@@ -146,19 +154,28 @@ start_stack() {
 
 stack_log() { printf '%s/stack-up-%s.log\n' "$phase_dir" "$(basename "$1" .yaml)"; }
 
-# Start the first stack (csc) by itself, then the others: one at a time (serial), or together (parallel). Starting
-# host VMs together can fail QEMU's KVM CPU probe when this host is itself a VM (nested virtualization); serial avoids
-# that. Each stack's output is printed when it finishes.
+# Start the first stack (csc) and the fabric stack by themselves, then the others: one at a time (serial), or together
+# (parallel). The fabric stack's router attaches to every data hall's uplink networks, which the data hall stacks also
+# use; vmctl fails a stack up whose network another stack changes meanwhile, so the fabric stack starts before them.
+# The data hall stacks share only the networks made above. Starting host VMs together can fail QEMU's KVM CPU probe
+# when this host is itself a VM (nested virtualization); serial avoids that. Each stack's output is printed when it
+# finishes.
 failed=()
-log "starting ${stacks[0]}"
-if ! start_stack "${stacks[0]}" "$(stack_log "${stacks[0]}")"; then
-  cat -- "$(stack_log "${stacks[0]}")" >&2 || true
-  fail "stack failed: ${stacks[0]}"
-fi
-cat -- "$(stack_log "${stacks[0]}")" >&2 || true
-log "ready: ${stacks[0]}"
+leading=("${stacks[0]}") rest=()
+for manifest in "${stacks[@]:1}"; do
+  if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then leading+=("$manifest"); else rest+=("$manifest"); fi
+done
+for manifest in "${leading[@]}"; do
+  log "starting $manifest"
+  if ! start_stack "$manifest" "$(stack_log "$manifest")"; then
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    fail "stack failed: $manifest"
+  fi
+  cat -- "$(stack_log "$manifest")" >&2 || true
+  log "ready: $manifest"
+done
 if [[ $start_mode == serial ]]; then
-  for manifest in "${stacks[@]:1}"; do
+  for manifest in ${rest[@]+"${rest[@]}"}; do
     log "starting $manifest"
     start_stack "$manifest" "$(stack_log "$manifest")" || failed+=("$manifest")
     cat -- "$(stack_log "$manifest")" >&2 || true
@@ -167,13 +184,13 @@ if [[ $start_mode == serial ]]; then
   done
 else
   pids=()
-  for manifest in "${stacks[@]:1}"; do
+  for manifest in ${rest[@]+"${rest[@]}"}; do
     log "starting $manifest"
     start_stack "$manifest" "$(stack_log "$manifest")" &
     pids+=("$!")
   done
   for index in "${!pids[@]}"; do
-    manifest=${stacks[index + 1]}
+    manifest=${rest[index]}
     if wait "${pids[index]}"; then
       cat -- "$(stack_log "$manifest")" >&2 || true
       log "ready: $manifest"
