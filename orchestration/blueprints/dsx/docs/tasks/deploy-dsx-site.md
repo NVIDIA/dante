@@ -236,6 +236,30 @@ These points are not measured:
 - The effect of the reserve, the reclaim setting and the page cache drops one
   at a time.
 
+## Role stack start
+
+The `topology` stage starts the site in role stacks: `csc`, `dhs`, `dh`,
+`dh2`, `dh3` and the fabric stack. `stack_start` sets the order:
+
+- `parallel`, the default: the stage starts the `csc` stack first. When it is
+  ready, the stage starts all other stacks together. Each stack writes its own
+  log, `stack-up-<stack>.log`, in the `dsx-site-phases` directory of the VM
+  state. The stage waits for all stacks and fails when one of them fails. It
+  prints the log of each stack when that stack is done.
+- `serial`: the stage starts one stack at a time, in the same order.
+
+In both modes, when the machine configuration of a stack changed (for example
+a new image), the stage removes that stack and starts it again.
+
+The supported hosts are arm64 hosts that run KVM directly, with
+`kvm-arm.mode=nested` (see `validate-dsx-site-host`). On a host that is itself
+a VM with nested virtualization, host VMs that start together can fail the KVM
+CPU probe of QEMU. Use `stack_start: serial` on such a host.
+
+Parallel start does not change the memory that the guests use when they run,
+but more guests touch new memory at the same time. `host_memory_headroom` sets
+its reserve before the first stack starts.
+
 ## Site NTP server
 
 `site_ntp_server: true` serves the simulator host's clock to the site over NTP.
@@ -351,6 +375,7 @@ simulator run, the deploy stops before its first stage. Run
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
+| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts the `csc` stack, then the other stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |

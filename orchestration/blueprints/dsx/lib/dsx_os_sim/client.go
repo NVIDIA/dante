@@ -362,6 +362,10 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
 	}
+	// stack_start reaches the scripts only when it is serial; without the variable, they start the stacks in parallel.
+	if c.site.StackStartOrDefault() == types.StackStartSerial {
+		env["DSX_SITE_STACK_START"] = types.StackStartSerial
+	}
 	// host_memory_headroom reaches the scripts only when it is on (the default); with host_memory_headroom: false,
 	// dsx-site.sh leaves the host's memory settings and page cache alone.
 	if c.site.MemoryHeadroomEnabled() {
@@ -436,6 +440,9 @@ func (c Client) run(prefix, digest, script string, extra map[string]string, args
 		}
 		if c.site.MemoryHeadroomEnabled() {
 			payload["host_memory_headroom"] = true
+		}
+		if c.site.StackStartOrDefault() == types.StackStartSerial {
+			payload["stack_start"] = types.StackStartSerial
 		}
 		return "", dante_exec.RecordActionEvent("run dsx-site script", payload)
 	}
