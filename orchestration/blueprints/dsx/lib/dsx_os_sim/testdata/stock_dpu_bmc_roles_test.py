@@ -42,10 +42,10 @@ class StockDpuBmcRoles(unittest.TestCase):
     def role(self, unit):
         return yaml.safe_load((self.roles / f"stack-{unit}.yaml").read_text())
 
-    def attach(self, units, large=False, rshim_image="", versions=None):
+    def attach(self, units, large=False, rshim_image="", versions=None, dpu_nvme_disk=False):
         MODULE.attach(argparse.Namespace(
             adapter=ADAPTER, state=self.state, role_dir=self.roles, vmctl_source=self.source, unit=units,
-            large_writes=large, rshim_image=rshim_image,
+            large_writes=large, rshim_image=rshim_image, dpu_nvme_disk=dpu_nvme_disk,
             library_fru_build="../../../dante-vm/devices/bluefield-fru",
             version=VERSIONS if versions is None else versions))
 
@@ -124,6 +124,23 @@ class StockDpuBmcRoles(unittest.TestCase):
         role = self.role("dh3")
         self.assertEqual(role["devices"]["dh3-rshim"]["parameters"], {"usb_only": "true", "usb_boot_fifo_kib": "128"})
         self.assertEqual(role["vms"]["dh3-dpu-bmc"]["image"], "nico-local/bf3-rw-flash:02-00-00-05-00-01-128")
+
+    def test_dpu_nvme_disk_changes_only_the_named_units_dpu_disk_controller(self):
+        self.attach(["dh3"], dpu_nvme_disk=True)
+        dpu, before = self.role("dh3")["vms"]["dh3-dpu"], self.before["dh3"]["vms"]["dh3-dpu"]
+        self.assertNotIn("volumes", before)
+        self.assertEqual(dpu.pop("volumes"), {"default": {"controller": "nvme"}})
+        self.assertEqual(dpu, before)
+        for unit in ("dhs", "dh", "dh2"):
+            self.assertEqual(self.role(unit), self.before[unit], unit)
+
+    def test_a_dpu_that_already_configures_its_disk_is_refused(self):
+        stack = self.role("dh3")
+        stack["vms"]["dh3-dpu"]["volumes"] = {"default": {"controller": "virtio-blk-pci"}}
+        (self.roles / "stack-dh3.yaml").write_text(yaml.safe_dump(stack, sort_keys=False))
+        self.refused("dh3-dpu already configures its disk", ["dh3"], dpu_nvme_disk=True)
+        self.attach(["dh3"])
+        self.assertEqual(self.role("dh3")["vms"]["dh3-dpu"]["volumes"], {"default": {"controller": "virtio-blk-pci"}})
 
     def test_fru_carries_the_card_identity_and_the_interfaces_nico_reads(self):
         self.attach(["dh3"], versions=VERSIONS + ["atf=4.15.0-4-g419fbf393", "os=Ubuntu 24.04.4 LTS",

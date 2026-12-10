@@ -7,7 +7,8 @@ bfcfgParameters of NICo's flavor (site-config-bfcfg.py), where it precedes DPF's
 either position. Its first line is the marker the proxy looks for (install.go, suffixMarker). It follows DANTE's
 stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
 
-- the install target is the virtio disk, and no firmware is updated;
+- the install target is the board's disk, and no firmware is updated. The disk is virtio, or NVMe on a unit whose
+  DPU was given one (stock_dpu_bmc.dpu_nvme_disk); one suffix serves both, so it looks at the board it runs on;
 - an install hook writes the platform files the prebuilt DPF DPU image used to carry (port names by MAC, the board
   UART, the DOCA OVS bounds, kernel modules, GRO, HBN AppArmor, kubelet's node IP) and DANTE's RShim pieces (the
   emulated PFs' switchdev and DMFS steering, bfrshlog over the UART, DPF's cloud-config normalized for the BFB's
@@ -201,7 +202,16 @@ def suffix(stack, public_keys):
                                              mtime=0)).decode()
     text = f"""
 # dsx-site: the virtual board (appended by the DPU BMC proxy, or part of DPF's bf.cfg through NICo's flavor).
-device=/dev/vda
+# The board's disk. With an NVMe controller on the board that disk is the NVMe one, and /dev/vda, if there is one, is
+# not the install target. The controller is looked up on the PCI bus, which does not wait for the disk's driver.
+if grep -qs '^0x0108' /sys/bus/pci/devices/*/class; then
+  device=/dev/nvme0n1
+else
+  device=/dev/vda
+  for partition in 1 2 3 4 5; do
+    ln -sfn "vda${{partition}}" "/dev/vdap${{partition}}"
+  done
+fi
 FSTAB_USE_DEV_NAME=no
 ADDON_KERNEL_MODULES="virtio_pci virtio_blk virtio_net"
 ubuntu_PASSWORD='!'
@@ -213,9 +223,6 @@ UPDATE_CEC_FW=no
 UPDATE_DPU_GOLDEN_IMAGE=no
 UPDATE_NIC_FW_GOLDEN_IMAGE=no
 UPDATE_CERTIFICATES=no
-for partition in 1 2 3 4 5; do
-  ln -sfn "vda${{partition}}" "/dev/vdap${{partition}}"
-done
 # The installer initramfs has no gzip: decompress with the extracted OS's, writing under the target root.
 dsx_site_platform() (
   set -o pipefail

@@ -367,6 +367,7 @@ simulator run, the deploy stops before its first stage. Run
 | `stock_dpu_bmc.rshim_image` | string | `""` | No | Digest-pinned USB-capable RShim device package (`name@sha256:...`) for the stock units. Empty builds the RShim device from vmctl-library |
 | `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
+| `stock_dpu_bmc.dpu_nvme_disk` | boolean | `false` | No | Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a `bf.cfg`. `false` keeps the virtio disk |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
@@ -383,7 +384,8 @@ OOB NIC and MAC. The CSC's own DPU is not DPF-provisioned and always keeps the
 simulated BMC. With no unit, the site is built exactly as without the setting.
 
 The `stock_dpu_bmc` settings are for one deploy. The site records the units,
-`large_writes`, the firmware SHA-256 and the reported versions. A later deploy
+`large_writes`, the firmware SHA-256, the reported versions and
+`dpu_nvme_disk` when it is on. A later deploy
 with the same settings resumes. A deploy with other settings runs the
 `topology` stage again. If guests of the simulator run, the deploy stops
 before its first stage. Run `destroy-dsx-site` first.
@@ -464,6 +466,25 @@ python3 dpf-bfcfg/site-config-bfcfg.py apply carbide-api-site-config.toml \
 The value holds the public SSH keys of this deployment's vmctl stacks, so it
 exists only after the hardware stacks are up. One value serves every DPF unit
 of both NICos, and a simulated unit installs correctly with it.
+
+A BFB that reaches a stock BMC without a `bf.cfg` gets none of those settings.
+NICo's own BFB install, which a managed-host decommission sends, is such a
+request. The installer then selects its target by itself: an NVMe disk when the
+board has one, otherwise an eMMC, which the virtual DPU does not have, so the
+install fails and the DPU starts its previous OS. `stock_dpu_bmc.dpu_nvme_disk:
+true` gives the DPU of each stock unit its disk on an NVMe controller. It needs
+a vmctl with that controller, which the pair for stock units has. DPF's
+`bf.cfg` names the disk of the board it runs on, so the same value still serves
+the units that keep the virtio disk. The setting changes the disk only: an OS
+installed without a `bf.cfg` has none of the virtual board's other settings,
+such as its OOB port name and its console.
+
+```yaml
+stock_dpu_bmc:
+  units: [dh3]
+  firmware_host_file: /var/lib/dsx-site-inputs/bf3-bmc-fw.fwpkg
+  dpu_nvme_disk: true
+```
 
 The site holds no credential for a stock BMC, because its factory account must
 stay untouched for NICo's ingest. For such a unit the health and hardware
