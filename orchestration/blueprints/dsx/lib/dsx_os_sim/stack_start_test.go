@@ -227,3 +227,49 @@ func TestStartStacksParallelFailureAndRecreate(t *testing.T) {
 	mustContain(t, "the vm calls", h.calls(), "stack down --force --remove-orphans -f "+h.manifests[2])
 	mustNotContain(t, "the vm calls", h.calls(), "stack down --force --remove-orphans -f "+h.manifests[1])
 }
+
+// The fabric stack's router attaches to the data halls' uplink networks, so it starts after csc and before the data
+// hall stacks, which then start together.
+func TestStartStacksFabricBeforeTheDataHalls(t *testing.T) {
+	h := newStackHarness(t)
+	fabric := h.write(filepath.Join(h.dir, "roles", "stack-fabric.yaml"),
+		"version: \"0.4\"\nname: dsx-site-fabric\nvms:\n  site-router:\n    image: nico-local/node-arm64\n", 0o644)
+	// The fabric stack comes last in the manifest list, as dsx-site.sh writes it.
+	h.manifests = append(h.manifests, fabric)
+	h.behavior("dhs", barrier(h.dir, "dh"))
+	h.behavior("dh", barrier(h.dir, "dhs"))
+	out, err := h.start()
+	if err != nil {
+		t.Fatalf("parallel start with a fabric stack: %v\n%s", err, out)
+	}
+	events := strings.Split(strings.TrimSpace(h.events()), "\n")
+	if len(events) != 8 || strings.Join(events[:4], ",") != "start csc,end csc,start fabric,end fabric" {
+		t.Fatalf("events %q, want csc and then fabric to start and end before the data halls", events)
+	}
+	mustContain(t, "the output", out, "ready: "+fabric, "ready: "+h.manifests[1], "ready: "+h.manifests[2])
+}
+
+// vmctl fails a stack up when another stack changed a shared network meanwhile and says to retry; the stack is
+// started again, and a stack that keeps failing that way fails the run.
+func TestStartStacksRetriesAChangedSharedNetwork(t *testing.T) {
+	h := newStackHarness(t)
+	h.behavior("dh", `if [ ! -f "`+h.dir+`/dh-retried" ]; then touch "`+h.dir+`/dh-retried"
+  echo "vm: stack changed during the operation"; status=1; fi
+`)
+	out, err := h.start()
+	if err != nil {
+		t.Fatalf("a stack that changed once: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", out, "retrying "+h.manifests[2], "ready: "+h.manifests[2])
+	mustNotContain(t, "the vm calls", h.calls(), "stack down --force --remove-orphans -f "+h.manifests[2])
+
+	h = newStackHarness(t)
+	h.behavior("dh", "echo 'vm: stack changed during the operation'; status=1\n")
+	out, err = h.start()
+	if err == nil || !strings.Contains(out, "stacks failed: "+h.manifests[2]) {
+		t.Fatalf("a stack that always changed: %v\n%s", err, out)
+	}
+	if got := strings.Count(h.events(), "start dh\n"); got != 3 {
+		t.Errorf("dh started %d times, want 3 (one try and two retries)\n%s", got, h.events())
+	}
+}
