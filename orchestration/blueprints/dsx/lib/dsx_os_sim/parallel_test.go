@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // runParallel sources dsx-parallel.sh in a strict shell and runs snippet with env.
@@ -92,8 +94,9 @@ dsx_parallel work a b c d e`)
 		counts = append(counts, strings.TrimSpace(string(content)))
 	}
 	sort.Strings(counts)
-	if counts[len(counts)-1] > "2" {
-		t.Fatalf("more than 2 runs at a time: %v", counts)
+	// Each run sleeps long enough that the first two overlap: at most 2, and 2 at least once.
+	if counts[len(counts)-1] != "2" {
+		t.Fatalf("runs at a time: %v, want at most and at least once 2", counts)
 	}
 }
 
@@ -121,7 +124,8 @@ func TestParallelRejectsWrongInput(t *testing.T) {
 }
 
 // The guests rotate their host keys in parallel and finish in any order; known_hosts still lists them in the fixed
-// guest order. When one guest fails, the script fails, names the guest and leaves known_hosts as it was.
+// guest order. When one guest fails, the script fails and names the guest, and known_hosts keeps its entries and
+// trusts the new keys of the guests that rotated, which vm shell otherwise could not reach again.
 func TestRotateHostKeysInParallel(t *testing.T) {
 	guests := []string{"csc-host", "csc-dpu", "csc-host-bmc", "csc-dpu-bmc", "dhs-host", "dhs-dpu", "dhs-host-bmc",
 		"dhs-dpu-bmc", "dh-host", "dh-dpu", "dh-host-bmc", "dh-dpu-bmc", "dh2-host", "dh2-dpu", "dh2-host-bmc",
@@ -169,9 +173,17 @@ esac
 	if err == nil {
 		t.Fatalf("a guest without a new key passed:\n%s", out)
 	}
-	mustContain(t, "the output", out, "[dh2-dpu] invalid SSH host key returned by dh2-dpu", "rotate failed for 1 of 21: dh2-dpu (exit 1)")
-	if known != "old\n" {
-		t.Fatalf("known_hosts changed after a failure:\n%s", known)
+	mustContain(t, "the output", out, "[dh2-dpu] invalid SSH host key returned by dh2-dpu", "rotate failed for 1 of 21: dh2-dpu (exit 1)",
+		"known_hosts trusts the new keys of: csc-host")
+	want.Reset()
+	want.WriteString("old\n")
+	for i, guest := range guests {
+		if guest != "dh2-dpu" {
+			fmt.Fprintf(&want, "vm-00000000-0000-0000-0000-%012d ssh-ed25519 AAAA%s\n", i, guest)
+		}
+	}
+	if known != want.String() {
+		t.Fatalf("known_hosts after a failure:\n%s\nwant:\n%s", known, want.String())
 	}
 }
 
@@ -182,4 +194,54 @@ func readFile(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+// A signal to the caller ends every run and the processes it started, and then reaches the caller's own trap.
+func TestParallelStopsItsRunsOnASignal(t *testing.T) {
+	dir := t.TempDir()
+	helper := filepath.Join(dir, "dsx-parallel.sh")
+	if err := os.WriteFile(helper, []byte(readAsset(t, "assets/site/dsx-parallel.sh")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("bash", "-c", `set -Eeuo pipefail
+source "$1"
+trap 'echo "caller trap"' TERM
+work() { : >"$2/started-$1"; sleep 2; : >"$2/finished-$1"; }
+run() { work "$1" "$DIR"; }
+dsx_parallel run a b c
+echo "went on after the signal"`, "test", helper)
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command.Env = append(os.Environ(), "DIR="+dir, "TMPDIR="+tmp)
+	var output strings.Builder
+	command.Stdout, command.Stderr = &output, &output
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		started, _ := filepath.Glob(filepath.Join(dir, "started-*"))
+		if len(started) == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the runs did not start")
+		}
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Wait(); err == nil {
+		t.Fatalf("the caller went on after the signal:\n%s", output.String())
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if finished, _ := filepath.Glob(filepath.Join(dir, "finished-*")); len(finished) != 0 {
+		t.Fatalf("runs went on after the signal: %v", finished)
+	}
+	mustContain(t, "the output", output.String(), "dsx_parallel: run stopped by SIGTERM", "caller trap")
+	mustNotContain(t, "the output", output.String(), "went on after the signal")
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Fatalf("the results directory is left behind: %v %v", left, err)
+	}
 }
