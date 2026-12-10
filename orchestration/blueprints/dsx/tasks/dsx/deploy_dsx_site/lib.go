@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim"
+	site_types "github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -54,11 +55,20 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if len(stages) == 0 {
 		stages = []string{"all"}
 	}
-	r.DeployDsxSite = &types.Result{AssetsSHA256: digest, Stages: stages}
+	r.DeployDsxSite = &types.Result{AssetsSHA256: digest, Stages: stages, WorkDir: t.conf.WorkDir,
+		HostContainer: hostContainer(t.conf.Site)}
 	log.Info("deploying dsx-site", "stages", stages, "assets_sha256", digest, "host_container", t.conf.ContainerEnabled())
 	if _, err := client.Run(digest, "dsx-site.sh", nil, stages...); err != nil {
 		return r, fmt.Errorf("%s stages %v: %w", TaskName, stages, err)
 	}
 	log.Info("dsx-site deployed", "stages", stages, "assets_sha256", digest)
 	return r, nil
+}
+
+// hostContainer is the name of the host container that runs the site, or "" when the site runs on the host itself.
+func hostContainer(site site_types.Site) string {
+	if !site.ContainerEnabled() {
+		return ""
+	}
+	return site.HostContainer.Name
 }

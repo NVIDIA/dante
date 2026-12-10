@@ -558,6 +558,8 @@ When you run DANTE in Docker, publish the Visualizer port, for example
 |---|---|
 | `assets_sha256` | SHA-256 of the staged asset archive |
 | `stages` | Stages that the task ran; `[all]` when `stages` is empty |
+| `work_dir` | `work_dir` of the deployed simulator |
+| `host_container` | Name of the host container that runs the simulator; empty when `host_container.enabled` is `false` |
 
 In dry-run, the task records the staging, host container and script actions.
 It does not connect to the host. `assets_sha256` is the real archive digest.
