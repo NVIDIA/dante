@@ -1219,6 +1219,15 @@ enable_host_memory_headroom() {
 }
 
 # Drops the host's clean page cache (vm.drop_caches 1). The guests' memory and dirty data are not touched.
+# vmctl hashes every file of its native QEMU install (about 0.5 GiB) before it creates a VM. After a page cache drop,
+# that read comes from disk, and on a fresh host it held the first stack up for about 2 minutes. This reads the install
+# back into the page cache with parallel reads. It runs in the background, so it clears this script's EXIT trap.
+warm_native_qemu() {
+  trap - EXIT ERR
+  [[ -d $VM_NATIVE_QEMU_ROOT ]] || return 0
+  find "$VM_NATIVE_QEMU_ROOT/" -type f -print0 2>/dev/null | xargs -0 -r -P 16 -n 4 cat >/dev/null 2>&1 || true
+}
+
 drop_clean_page_cache() {
   sync
   { printf '1\n' >"$VM_SYSCTL_DIR/drop_caches"; } 2>/dev/null || log "host_memory_headroom: could not drop the page cache"
@@ -1266,6 +1275,10 @@ stage_topology() {
   [[ -s $image_lock ]] || fail "no resolved vmctl images: run the dante_topology_images stage first"
   # Before any guest starts, so that their first faults already find the reserve.
   [[ $HOST_MEMORY_HEADROOM != true ]] || enable_host_memory_headroom
+  # Read the native QEMU install back while the images import (warm_native_qemu).
+  local qemu_warm
+  warm_native_qemu &
+  qemu_warm=$!
   # A purge stops the VM daemon, and the runtime stage does not run again for the same assets: start it here.
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
@@ -1316,6 +1329,7 @@ stage_topology() {
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"
     touch "$MARKERS/topology-$PAYLOAD_SHA256"
   fi
+  wait "$qemu_warm" 2>/dev/null || true
   as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
   # site_ntp_server: the host now has its gateway addresses; serve its clock on them before the site's BMCs are
   # brought up. A site with stock DPU BMC firmware has the setting on (client.go): that firmware comes up at its
