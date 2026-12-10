@@ -136,6 +136,10 @@ readonly HOST_KIND=${DSX_SITE_HOST_KIND:-host}
 # guests with nested virtualization out of it (ksm_stack, enable_host_ksm). false, the default, changes neither the
 # host's KSM settings nor the stack.
 readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
+# stack_start: parallel, the default, starts the csc stack and then the other role stacks together
+# (start-dsx-site-stacks.sh); serial starts one stack at a time, for a host that is itself a VM with nested
+# virtualization, where QEMU's KVM CPU probe can fail when host VMs start together.
+readonly STACK_START=${DSX_SITE_STACK_START:-parallel}
 # site_ntp_server: true serves the host's clock over NTP on the site's admin and OOB gateways
 # (configure-dsx-site-ntp.sh), for site machines without a clock of their own. false, the default, starts nothing.
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
@@ -1293,6 +1297,7 @@ stage_topology() {
       VM_BIN="$ROOT/bin/vm" \
       VM_STATE_DIR="$STATE" \
       DSX_SITE_MACHINE_COUNT=4 \
+      DSX_SITE_STACK_START="$STACK_START" \
       DSX_SITE_STACK_MANIFESTS="$role_manifests" \
       DSX_SITE_ASSETS_SHA256="$PAYLOAD_SHA256" \
       NICO_LOCAL_NODE_IMAGE="$node_image" \
@@ -1912,6 +1917,7 @@ main() {
     fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
   [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
   [[ $HOST_MEMORY_HEADROOM == true || $HOST_MEMORY_HEADROOM == false ]] || fail "host_memory_headroom must be true or false"
+  [[ $STACK_START == parallel || $STACK_START == serial ]] || fail "stack_start must be parallel or serial, not '$STACK_START'"
   [[ $CSC_HOST_OS == ubuntu || $CSC_HOST_OS == nvke ]] || fail "csc_host_os must be ubuntu or nvke, not '$CSC_HOST_OS'"
   [[ $CSC_HOST_OS == ubuntu || -f $NVKE_LOCK ]] || fail "no NVKE node image lock for $OUTER_ARCH"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"

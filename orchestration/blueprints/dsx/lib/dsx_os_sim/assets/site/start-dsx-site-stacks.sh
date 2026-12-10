@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Start the site's emulated hardware: the role stacks (hosts, DPUs, their BMCs and networks) that
-# split-dsx-site-stack.py wrote, one stack at a time. Nothing here installs NICo or Kubernetes.
+# split-dsx-site-stack.py wrote. Nothing here installs NICo or Kubernetes.
 #
 # The images come from the dsx-site catalog (build-vmctl-images.sh, DSX_SITE_IMAGE_BUILDER); they are imported again
 # only when the stacks or the resolved image list change. The role stacks share the lab networks, which vmctl does
 # not adopt once a stack created them, so they are created here first; then the pre-up hook attaches the site's own
 # networking, and each stack starts. A stack whose machine configuration changed (a new image or environment) is
 # recreated.
+#
+# DSX_SITE_STACK_START (the stack_start setting): parallel, the default, starts the first stack (csc) and then the
+# others together, each with its own log; serial starts one stack at a time.
 set -Eeuo pipefail
 
 readonly vm=${VM_BIN:?VM_BIN is required}
@@ -25,11 +28,13 @@ readonly node_image=${NICO_LOCAL_NODE_IMAGE:-nico-local/node-arm64}
 : "${NICO_LOCAL_BMC_IMAGE:?NICO_LOCAL_BMC_IMAGE is required}"
 export NICO_LOCAL_BMC_IMAGE
 readonly phase_dir="$state_dir/dsx-site-phases"
+readonly start_mode=${DSX_SITE_STACK_START:-parallel}
 
 log() { printf '[dsx-site-stacks] %s\n' "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
 
 [[ $machine_count =~ ^[1-9][0-9]*$ ]] || fail "DSX_SITE_MACHINE_COUNT must be a positive integer"
+[[ $start_mode == parallel || $start_mode == serial ]] || fail "DSX_SITE_STACK_START must be parallel or serial"
 install -d -m 0755 "$phase_dir"
 IFS=: read -r -a stacks <<<"$manifests"
 ((${#stacks[@]} > 0)) || fail "no stack manifests were provided"
@@ -38,6 +43,8 @@ for manifest in "${stacks[@]}"; do
   "$vm" --state-dir "$state_dir" stack validate -f "$manifest"
 done
 [[ -x $image_builder && ! -L $image_builder ]] || fail "image builder is missing or not executable: $image_builder"
+
+stack_up() { "$vm" --state-dir "$state_dir" stack up --force -f "$1"; }
 [[ -f $image_input && ! -L $image_input ]] || fail "resolved image list is missing or unsafe: $image_input"
 
 # Every image a stack names must be present before stack up: the node and BMC images, then each manifest's.
@@ -80,23 +87,56 @@ if [[ -n $pre_up_hook ]]; then
   "$pre_up_hook"
 fi
 
-# One stack at a time: host VMs starting together can fail QEMU's KVM CPU probe under nested virtualization.
-stack_log="$phase_dir/stack-up.log"
-for manifest in "${stacks[@]}"; do
-  log "starting $manifest"
-  if "$vm" --state-dir "$state_dir" stack up --force -f "$manifest" >"$stack_log" 2>&1; then
-    cat -- "$stack_log" >&2
-  elif grep -q "stack machine configuration changed" "$stack_log"; then
-    # vmctl does not recreate machines whose image or environment changed. The role stacks share networks created
-    # above, so those and anything the pre-up hook attached stay in place.
-    cat -- "$stack_log" >&2
-    log "recreating $manifest after its machine configuration changed"
-    "$vm" --state-dir "$state_dir" stack down --force --remove-orphans -f "$manifest"
-    "$vm" --state-dir "$state_dir" stack up --force -f "$manifest" || fail "stack failed: $manifest"
-  else
-    cat -- "$stack_log" >&2
-    fail "stack failed: $manifest"
-  fi
-  log "ready: $manifest"
-done
+# Start one stack, writing its output to $2. vmctl does not recreate machines whose image or environment changed, so
+# such a stack is taken down and started again. The role stacks share networks created above, so those and anything
+# the pre-up hook attached stay in place.
+start_stack() {
+  local manifest=$1 output=$2
+  stack_up "$manifest" >"$output" 2>&1 && return 0
+  grep -q "stack machine configuration changed" "$output" || return 1
+  printf '[dsx-site-stacks] recreating %s after its machine configuration changed\n' "$manifest" >>"$output"
+  "$vm" --state-dir "$state_dir" stack down --force --remove-orphans -f "$manifest" >>"$output" 2>&1 &&
+    stack_up "$manifest" >>"$output" 2>&1
+}
+
+stack_log() { printf '%s/stack-up-%s.log\n' "$phase_dir" "$(basename "$1" .yaml)"; }
+
+# Start the first stack (csc) by itself, then the others: one at a time (serial), or together (parallel). Starting
+# host VMs together can fail QEMU's KVM CPU probe when this host is itself a VM (nested virtualization); serial avoids
+# that. Each stack's output is printed when it finishes.
+failed=()
+log "starting ${stacks[0]}"
+if ! start_stack "${stacks[0]}" "$(stack_log "${stacks[0]}")"; then
+  cat -- "$(stack_log "${stacks[0]}")" >&2 || true
+  fail "stack failed: ${stacks[0]}"
+fi
+cat -- "$(stack_log "${stacks[0]}")" >&2 || true
+log "ready: ${stacks[0]}"
+if [[ $start_mode == serial ]]; then
+  for manifest in "${stacks[@]:1}"; do
+    log "starting $manifest"
+    start_stack "$manifest" "$(stack_log "$manifest")" || failed+=("$manifest")
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    ((${#failed[@]} == 0)) || fail "stack failed: $manifest"
+    log "ready: $manifest"
+  done
+else
+  pids=()
+  for manifest in "${stacks[@]:1}"; do
+    log "starting $manifest"
+    start_stack "$manifest" "$(stack_log "$manifest")" &
+    pids+=("$!")
+  done
+  for index in "${!pids[@]}"; do
+    manifest=${stacks[index + 1]}
+    if wait "${pids[index]}"; then
+      cat -- "$(stack_log "$manifest")" >&2 || true
+      log "ready: $manifest"
+    else
+      cat -- "$(stack_log "$manifest")" >&2 || true
+      failed+=("$manifest")
+    fi
+  done
+  ((${#failed[@]} == 0)) || fail "stacks failed: ${failed[*]}"
+fi
 log "the site's hosts, DPUs, BMCs and networks are running"
