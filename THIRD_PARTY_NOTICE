@@ -405,6 +405,10 @@ DSX OS Sim's adapter code is maintained separately under
 `src/dante/pkg/dsx/nico_vm/assets/adapter/` and is covered by DSX OS Sim's root
 Apache-2.0 license.
 
+The `mctp-guest-log.py` adapter asset originates from the vmctl-examples DPF guest
+logger and retains its MIT license and copyright notice. The complete MIT
+license is included alongside it as `mctp-guest.LICENSE`.
+
 ## vmctl mlx5 DMA driver
 
 The following imported source files retain their `GPL-2.0-only` declarations:
