@@ -336,7 +336,8 @@ func TestNVKEImageTagsFollowTheirInputs(t *testing.T) {
 	h, library := revisionHarness(t)
 	for _, name := range []string{nvkeLock, "site/nvke/nvke-lock.py", "site/nvke/build-nvke-os-image.sh",
 		"site/nvke/build-nvke-vmctl-image.sh", "site/nvke/nvke-node-first-boot.sh", "site/vm-nico-node-bootstrap.service",
-		"site/create-vmctl-image-artifact.py"} {
+		"site/create-vmctl-image-artifact.py", "site/dsx-guest-boot.sh", "site/dsx-guest-host-key.service",
+		"site/dsx-guest-network.service", "site/configure-dsx-guest-network.sh"} {
 		writeAsset(t, filepath.Join(h.root, "assets"), name)
 	}
 	tags := func(env ...string) []string {
@@ -361,6 +362,11 @@ func TestNVKEImageTagsFollowTheirInputs(t *testing.T) {
 	changed := tags()
 	if changed[0] != base[0] || changed[1] == base[1] {
 		t.Errorf("a new first-boot hook: tags %q, want the OS tag kept and the vmctl tag changed from %q", changed, base)
+	}
+	// The image carries the boot-time host key and address units (dsx-guest-boot.sh).
+	h.write(filepath.Join(h.root, "assets/site/dsx-guest-boot.sh"), "#!/bin/sh\n")
+	if again := tags(); again[0] != changed[0] || again[1] == changed[1] {
+		t.Errorf("a new dsx-guest-boot.sh: tags %q, want the OS tag kept and the vmctl tag changed from %q", again, changed)
 	}
 }
 

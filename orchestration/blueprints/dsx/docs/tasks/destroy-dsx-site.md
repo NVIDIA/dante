@@ -17,7 +17,7 @@ these steps:
    directory. Other guests of `operator` are not touched.
 4. Check that the services and the guests have stopped.
 5. Remove the topology, rack and DS9 markers and the bring-up completion
-   marker.
+   marker, and delete the SSH host keys that the deploy made for the guests.
 6. With `purge: true`, stop the VM daemon of `operator` and delete
    `<work_dir>/dsx-site`.
 

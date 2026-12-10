@@ -260,6 +260,43 @@ Parallel start does not change the memory that the guests use when they run,
 but more guests touch new memory at the same time. `host_memory_headroom` sets
 its reserve before the first stack starts.
 
+## Guest host keys and addresses
+
+The guests that have an OS get one or two values on their vmctl config drive
+before they boot. Their images apply the values at boot. Blank hosts, the DPF
+DPUs and stock DPU BMCs get neither value.
+
+- `DSX_GUEST_HOST_KEY`: the guest's own Ed25519 SSH host key. The `topology`
+  stage makes one key for each guest, once, as a 0600 file in
+  `ssh/guest-host-keys` of the VM state. Only `vm stack up` gets the keys, in
+  its environment; the stack manifests name them only by variable. A unit in
+  the guest image installs the key before the SSH server starts. These guests
+  are `csc-host` (on either `csc_host_os`), `csc-dpu`, the simulated BMCs and
+  the fabric router.
+- `DSX_GUEST_NETWORK`: the static site address of the guest. Only `csc-dpu`
+  and the simulated BMCs get it. A unit in the guest image applies it once,
+  after the first boot hook.
+
+vmctl keeps the guest environment with the machine, and `vm inspect` shows it.
+Only the operator can run `vm inspect`. Do not share its raw output: it holds
+the private key of the guest. The site scripts do not print it.
+
+After the stacks are up, the stage trusts each key under the machine ID of its
+guest in the vm `known_hosts` file, and removes the wildcard entries of the
+first boot. It then connects to each guest over SSH, which verifies that the
+guest presents its own key. The network step checks that the address unit of
+each guest finished and that the guest still has the address. When the unit
+failed, the address is gone (for example after the DHCP hand-off) or the
+config drive has other values, the step sets the address over `vm shell`, as
+before. `csc-host` gets
+its address over `vm shell`, because its DNS server is the resolver of the
+host. The step then checks the addresses with ping.
+
+The guest images carry the two units, so a change to them changes the catalog
+tags of the node, BMC, DPU and NVKE images. `destroy-dsx-site` deletes the
+keys after it has stopped the guests. When a stack does not go down, it keeps
+the keys.
+
 ## Site NTP server
 
 `site_ntp_server: true` serves the simulator host's clock to the site over NTP.
@@ -442,12 +479,12 @@ differently from a simulated one:
 
 | Step | Simulated DPU BMC | Stock DPU BMC |
 | --- | --- | --- |
-| Bootstrap address | Written into the guest over `vm shell` | Leased from the site's bootstrap DHCP by the BMC's MAC, on a 5 minute lease |
+| Bootstrap address | On its config drive, set at boot | Leased from the site's bootstrap DHCP by the BMC's MAC, on a 5 minute lease |
 | Redfish service | Started over `vm shell` | Started by the firmware. The host waits for its TLS endpoint, up to `DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS` (default 1200) |
 | TLS identity | Certificate read from the guest and compared with the endpoint | Certificate and key made by the host and put into the BMC's writable flash before its first boot; the endpoint must present that certificate |
 | DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
 | Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
-| SSH host key rotation | Rotated over `vm shell` | Not touched |
+| SSH host key | Its own key on its config drive, installed before its SSH server starts | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
 
 The certificate the host makes is a stock BMC's identity only until DPF

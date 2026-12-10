@@ -92,7 +92,7 @@ type stackHarness struct {
 
 func newStackHarness(t *testing.T) *stackHarness {
 	t.Helper()
-	s := newSiteScripts(t, "timeout")
+	s := newSiteScripts(t, "ssh-keygen", "base64", "timeout")
 	if err := exec.Command("python3", "-c", "import yaml").Run(); err != nil {
 		t.Skip("PyYAML is unavailable")
 	}
@@ -101,15 +101,19 @@ func newStackHarness(t *testing.T) *stackHarness {
 	if err := os.MkdirAll(roles, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	guest := func(name, image string) string {
-		return fmt.Sprintf("  %s:\n    image: %s\n    env:\n      OTHER: {value: x}\n", name, image)
+	guest := func(name, image, key string) string {
+		entry := fmt.Sprintf("  %s:\n    image: %s\n    env:\n      OTHER: {value: x}\n", name, image)
+		if key != "" {
+			entry += "      DSX_GUEST_HOST_KEY: {valueFrom: {env: " + key + "}}\n"
+		}
+		return entry
 	}
 	for _, stack := range []struct{ name, vms string }{
-		{"csc", guest("csc-host", "nico-local/node-arm64") +
-			guest("csc-host-bmc", "nico-local/bmc")},
-		{"dhs", guest("dhs-host", "nico-local/blank-host") +
-			guest("dhs-host-bmc", "nico-local/bmc")},
-		{"dh", guest("dh-host", "nico-local/blank-host")},
+		{"csc", guest("csc-host", "nico-local/node-arm64", "DSX_SITE_GUEST_HOST_KEY_CSC_HOST") +
+			guest("csc-host-bmc", "nico-local/bmc", "DSX_SITE_GUEST_HOST_KEY_CSC_HOST_BMC")},
+		{"dhs", guest("dhs-host", "nico-local/blank-host", "") +
+			guest("dhs-host-bmc", "nico-local/bmc", "DSX_SITE_GUEST_HOST_KEY_DHS_HOST_BMC")},
+		{"dh", guest("dh-host", "nico-local/blank-host", "")},
 	} {
 		h.manifests = append(h.manifests, s.write(filepath.Join(roles, "stack-"+stack.name+".yaml"),
 			"version: \"0.4\"\nname: dsx-site-"+stack.name+"\nvms:\n"+stack.vms, 0o644))

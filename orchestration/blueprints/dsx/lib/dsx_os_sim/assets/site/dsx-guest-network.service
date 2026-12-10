@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# The guest's static site address from the config drive, after the first boot hook has named its interfaces.
+[Unit]
+Description=Apply the dsx-site guest static address
+After=cloud-final.service vm-nico-node-bootstrap.service systemd-networkd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/dsx-guest-boot network
+RemainAfterExit=yes
+
+[Install]
+WantedBy=cloud-init.target
