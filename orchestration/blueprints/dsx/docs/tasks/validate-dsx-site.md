@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`validate-dsx-site` runs the dsx-site acceptance checks on the SSH target host.
+`validate-dsx-site` checks the dsx-site on the SSH target host.
 The task stages the assets and runs `dsx-site.sh health`. With
 `host_container.enabled: true`, the checks run in the host container.
 
@@ -34,22 +34,8 @@ check run at the same time. The hardware contract check runs after them,
 because it resets each DPU BMC to its factory settings. Then the task gives
 the CSC DPU BMC the site credential again (`configure-dsx-bmc-auth.sh`).
 
-The `acceptance` stage of `deploy-dsx-site` runs the same checks. The first
-`validate-dsx-site` run after it does not run the site health check, the host
-SSH authentication check and the hardware contract check again when all of
-these conditions are true:
-
-- `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow,
-  with the same `work_dir` and `host_container` settings.
-- The acceptance used the same assets (the same asset SHA-256).
-- The host, and the host container when it is enabled, did not restart after
-  the acceptance.
-- The acceptance finished at most 15 minutes before, by the host's uptime.
-- No other `dsx-site.sh` stage ran after the acceptance.
-
-The log then says that these checks passed in the acceptance, and how many
-seconds before. A workflow without `deploy-dsx-site`, each later run, and each
-run after a different stage run every check.
+`deploy-dsx-site` does not run these checks. Each run of this task runs all
+of them.
 
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
 host. A scheduler can run the task again at any time.
@@ -58,7 +44,7 @@ host. A scheduler can run the task again at any time.
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `skip` | boolean | `false` | No | Skip the dsx-site acceptance checks |
+| `skip` | boolean | `false` | No | Skip the dsx-site checks |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
 | `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |

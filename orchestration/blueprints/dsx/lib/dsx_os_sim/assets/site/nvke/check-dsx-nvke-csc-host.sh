@@ -4,7 +4,7 @@
 #
 # Check csc-host on the NVKE node image (csc_host_os: nvke): its image, node name, static management address with one
 # netplan stanza, its root size, the Kubernetes data volume, kubelet's pod limit, its TPM and the NVKE agent. Fails on
-# the first check that does not hold. Runs as the operator on the outer host; the acceptance and health stages run it.
+# the first check that does not hold. Runs as the operator on the outer host; the health stage runs it.
 #   check-dsx-nvke-csc-host.sh NODE_NAME
 set -Eeuo pipefail
 readonly guest=csc-host

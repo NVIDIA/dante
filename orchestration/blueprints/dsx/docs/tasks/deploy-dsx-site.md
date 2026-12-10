@@ -44,11 +44,10 @@ the same work on each guest, BMC or address do it for up to 8 of them at the
 same time. Each line of their output starts with the name of its guest, BMC or
 address.
 
-The `acceptance` stage runs the site health check, the host SSH
-authentication check and, with `csc_host_os: nvke`, the csc-host check at the
-same time. Then it runs the hardware contract check, which resets each DPU BMC
-to its factory settings. Then it gives the CSC DPU BMC the site credential
-again.
+The `acceptance` stage makes the site usable and publishes its access. It
+does not check the site. `validate-dsx-site` checks it: run that task after
+this one, as the `deploy-dsx-os-sim` workflow does. A `deploy-dsx-site` run
+without `validate-dsx-site` runs no site checks.
 
 The default stage list `all` runs these stages in order:
 
@@ -129,7 +128,7 @@ With `host_ksm: true`, the deploy does these steps:
 1. The `topology` stage adds `mem-merge=off` to the machine type of each
    guest that asks for `virtualization=on`. In the site this is `dh-host`,
    the VMaaS worker. The stack is otherwise the same.
-2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
+2. The `acceptance` stage sets `pages_to_scan` to
    5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
    `run` to 1.
 
@@ -203,7 +202,7 @@ With the setting on, the deploy does these steps:
    starts earlier and frees page cache before the guests need the memory.
 4. It drops the clean page cache (`vm.drop_caches` 1). Guest memory and dirty
    data stay as they are.
-5. After its checks pass, the `acceptance` stage drops the clean page cache
+5. The `acceptance` stage drops the clean page cache
    again. The deploy itself fills the cache with image builds and imports.
 
 The deploy fails when the host does not take the values or they do not read
@@ -316,8 +315,8 @@ With the image, csc-host gets:
   `/var/lib/containerd`, `/var/lib/kubelet` and `/var/lib/etcd`.
 - A kubelet drop-in that sets `--max-pods=220`.
 
-Every step fails the deploy when it fails. The `acceptance` stage, and the
-`health` stage of `validate-dsx-site`, check csc-host's image, node name,
+Every step fails the deploy when it fails. The `health` stage of
+`validate-dsx-site` checks csc-host's image, node name,
 management address and default route, netplan, data volume, pod limit, TPM
 and the NVKE agent package. `health` checks the OS that the site was deployed
 with: the deploy records `csc_host_os: nvke` in `markers/csc-host-os`.

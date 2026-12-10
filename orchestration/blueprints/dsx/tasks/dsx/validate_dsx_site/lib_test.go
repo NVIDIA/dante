@@ -14,7 +14,6 @@ import (
 	"github.com/creasty/defaults"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
-	deploy_types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_dsx_site/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_dsx_site/types"
 )
 
@@ -104,12 +103,6 @@ func TestSkipReturnsBeforeAnyAction(t *testing.T) {
 
 func runDryRun(t *testing.T, config types.Config) (tasks.WorkflowResults, []string) {
 	t.Helper()
-	return runDryRunAfter(t, config, tasks.WorkflowResults{})
-}
-
-// runDryRunAfter runs the task in dry-run with the results of the workflow's earlier tasks.
-func runDryRunAfter(t *testing.T, config types.Config, earlier tasks.WorkflowResults) (tasks.WorkflowResults, []string) {
-	t.Helper()
 	events := dryRun(t)
 	task, err := InitTask(workflow(config))
 	if err != nil {
@@ -118,7 +111,7 @@ func runDryRunAfter(t *testing.T, config types.Config, earlier tasks.WorkflowRes
 	if task.GetName() != TaskName {
 		t.Fatalf("GetName = %q, want %q", task.GetName(), TaskName)
 	}
-	results, err := task.Run(earlier)
+	results, err := task.Run(tasks.WorkflowResults{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,31 +161,5 @@ func TestInitTaskRejectsAnInvalidSite(t *testing.T) {
 	config.VmctlRevision = "main"
 	if _, err := InitTask(workflow(config)); err == nil || !strings.Contains(err.Error(), "vmctl_revision") {
 		t.Fatalf("InitTask() = %v, want the vmctl_revision error", err)
-	}
-}
-
-// health may reuse acceptance's checks only right after deploy-dsx-site ran its acceptance stage in the same workflow,
-// for the same simulator. A standalone validation, one after a deploy without acceptance, and one of another
-// simulator run every check.
-func TestHealthAfterDeployOnlyWithAcceptanceInTheWorkflow(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		deploy *deploy_types.Result
-		want   bool
-	}{
-		{"standalone", nil, false},
-		{"after deploy all", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/var/lib/dsx-site"}, true},
-		{"after deploy acceptance", &deploy_types.Result{Stages: []string{"topology", "acceptance"}, WorkDir: "/var/lib/dsx-site"}, true},
-		{"after deploy without acceptance", &deploy_types.Result{Stages: []string{"topology"}, WorkDir: "/var/lib/dsx-site"}, false},
-		{"after deploy of another work_dir", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/srv/other"}, false},
-		{"after deploy in a host container", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/var/lib/dsx-site",
-			HostContainer: "dsx-site-host"}, false},
-	} {
-		earlier := tasks.WorkflowResults{DeployDsxSite: test.deploy}
-		_, lines := runDryRunAfter(t, defaultConfig(t), earlier)
-		requireActions(t, lines, "stage dsx-site assets", "run dsx-site script")
-		if got := strings.Contains(lines[1], `"DSX_SITE_HEALTH_AFTER_DEPLOY":"true"`); got != test.want {
-			t.Errorf("%s: health after deploy = %t, want %t: %s", test.name, got, test.want, lines[1])
-		}
 	}
 }
