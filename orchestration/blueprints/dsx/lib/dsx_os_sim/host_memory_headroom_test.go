@@ -204,29 +204,27 @@ func TestHostMemoryHeadroomDestroyWithoutMarkerChangesNothing(t *testing.T) {
 	}
 }
 
-// The scripts get DSX_SITE_HOST_MEMORY_HEADROOM only when host_memory_headroom is on: without the setting, and with
-// it off, their environment is the one they had before the setting existed.
-func TestEnvPassesHostMemoryHeadroomOnlyWhenOn(t *testing.T) {
+// The scripts get DSX_SITE_HOST_MEMORY_HEADROOM=true unless host_memory_headroom is false: the setting is on by
+// default, and with it off the environment is the one the scripts had before the setting existed.
+func TestEnvPassesHostMemoryHeadroomUnlessOff(t *testing.T) {
 	off, on := false, true
-	plain := NewClient(nil, types.Site{}).env("digest")
-	for name, site := range map[string]types.Site{"unset": {}, "false": {HostMemoryHeadroom: &off}} {
-		env := NewClient(nil, site).env("digest")
-		if value, ok := env["DSX_SITE_HOST_MEMORY_HEADROOM"]; ok || len(env) != len(plain) {
-			t.Errorf("host_memory_headroom %s: DSX_SITE_HOST_MEMORY_HEADROOM=%q, %d variables, want none and %d", name, value, len(env), len(plain))
+	for name, site := range map[string]types.Site{"unset": {}, "true": {HostMemoryHeadroom: &on}} {
+		if value := NewClient(nil, site).env("digest")["DSX_SITE_HOST_MEMORY_HEADROOM"]; value != "true" {
+			t.Errorf("host_memory_headroom %s: DSX_SITE_HOST_MEMORY_HEADROOM = %q, want true", name, value)
 		}
 	}
-	env := NewClient(nil, types.Site{HostMemoryHeadroom: &on}).env("digest")
-	if env["DSX_SITE_HOST_MEMORY_HEADROOM"] != "true" || len(env) != len(plain)+1 {
-		t.Errorf("host_memory_headroom true: DSX_SITE_HOST_MEMORY_HEADROOM = %q with %d variables, want true and %d",
-			env["DSX_SITE_HOST_MEMORY_HEADROOM"], len(env), len(plain)+1)
+	plain := NewClient(nil, types.Site{}).env("digest")
+	env := NewClient(nil, types.Site{HostMemoryHeadroom: &off}).env("digest")
+	if value, ok := env["DSX_SITE_HOST_MEMORY_HEADROOM"]; ok || len(env) != len(plain)-1 {
+		t.Errorf("host_memory_headroom false: DSX_SITE_HOST_MEMORY_HEADROOM=%q, %d variables, want none and %d", value, len(env), len(plain)-1)
 	}
 }
 
-// A dry run records host_memory_headroom on the script runs when it is on, and not otherwise.
-func TestDryRunRecordsHostMemoryHeadroomOnlyWhenOn(t *testing.T) {
+// A dry run records host_memory_headroom on the script runs unless it is off.
+func TestDryRunRecordsHostMemoryHeadroomUnlessOff(t *testing.T) {
 	events := dryRunEvents(t)
-	on := true
-	for _, site := range []types.Site{{WorkDir: "/var/lib/dsx-site"}, {WorkDir: "/var/lib/dsx-site", HostMemoryHeadroom: &on}} {
+	off := false
+	for _, site := range []types.Site{{WorkDir: "/var/lib/dsx-site"}, {WorkDir: "/var/lib/dsx-site", HostMemoryHeadroom: &off}} {
 		if _, err := NewClient(nil, site).Run("digest", "dsx-site.sh", nil, "all"); err != nil {
 			t.Fatal(err)
 		}
@@ -235,12 +233,12 @@ func TestDryRunRecordsHostMemoryHeadroomOnlyWhenOn(t *testing.T) {
 	if len(recorded) != 2 {
 		t.Fatalf("recorded %d events, want 2", len(recorded))
 	}
-	without, _ := recorded[0].Payload.(string)
-	with, _ := recorded[1].Payload.(string)
+	unset, _ := recorded[0].Payload.(string)
+	without, _ := recorded[1].Payload.(string)
+	if !strings.Contains(unset, `"host_memory_headroom":true`) {
+		t.Errorf("payload lacks host_memory_headroom although it is on by default: %s", unset)
+	}
 	if strings.Contains(without, "host_memory_headroom") {
 		t.Errorf("payload names host_memory_headroom although it is off: %s", without)
-	}
-	if !strings.Contains(with, `"host_memory_headroom":true`) {
-		t.Errorf("payload lacks host_memory_headroom although it is on: %s", with)
 	}
 }

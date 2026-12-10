@@ -138,8 +138,9 @@ readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
 readonly KSM_DIR=/sys/kernel/mm/ksm
 readonly KSM_PROC=/proc
-# host_memory_headroom: true keeps free memory on the host for the guests' page faults
-# (enable_host_memory_headroom). false, the default, changes neither the host's memory settings nor its page cache.
+# host_memory_headroom keeps free memory on the host for the guests' page faults (enable_host_memory_headroom).
+# DANTE sets the variable unless host_memory_headroom is false; without it, the scripts change neither the host's
+# memory settings nor its page cache.
 readonly HOST_MEMORY_HEADROOM=${DSX_SITE_HOST_MEMORY_HEADROOM:-false}
 readonly VM_SYSCTL_DIR=/proc/sys/vm
 readonly MEMINFO=/proc/meminfo
