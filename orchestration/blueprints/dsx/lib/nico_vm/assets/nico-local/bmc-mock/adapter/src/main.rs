@@ -120,6 +120,13 @@ struct Args {
     /// value is 1 to 40.
     #[clap(long)]
     tray_power_settle_seconds: Option<u64>,
+    /// The host BMC has a board power attachment: a Redfish `FullPowerCycle`
+    /// and an HPE `AuxCycle` power the whole board off and on again through
+    /// the shim's `board-full-power-cycle`, and a forced restart first makes
+    /// sure the board's other machines are on; see `redfish.rs`. It replaces
+    /// the tray settle time, which only assumes that the DPUs lose power.
+    #[clap(long)]
+    board_power: bool,
 }
 
 /// The longest settle time. The pinned bmc-mock libvirt backend gives the
@@ -174,6 +181,14 @@ impl Args {
         }
         if self.has_dpu_firmware() && dpu_count == 0 {
             eyre::bail!("DPU firmware options require at least one DPU");
+        }
+        if self.board_power && self.machine_role != MachineRole::Host {
+            eyre::bail!("board power must be specified only for host machine role");
+        }
+        if self.board_power && self.tray_power_settle_seconds.is_some() {
+            eyre::bail!(
+                "board power and a tray power settle time are two ways to serve the same power cycle; specify one"
+            );
         }
         if let Some(seconds) = self.tray_power_settle_seconds {
             if self.machine_role != MachineRole::Host {
@@ -320,6 +335,8 @@ async fn start(
     let vm = Arc::new(redfish::VmMedia {
         callbacks: callbacks.clone(),
         domain: args.libvirt_domain.clone(),
+        virsh_path: args.virsh_path.clone(),
+        uri: args.libvirt_uri.clone(),
         targets,
     });
     // Set below, once the router reports the BMC's vendor.
@@ -335,7 +352,7 @@ async fn start(
             ..MachineRouterOptions::default()
         },
         |router, state| {
-            redfish::extend(router, state, vm, restart)
+            redfish::extend(router, state, vm, restart, args.board_power)
                 .layer(axum::middleware::from_fn(tray::note_arrival))
         },
     );

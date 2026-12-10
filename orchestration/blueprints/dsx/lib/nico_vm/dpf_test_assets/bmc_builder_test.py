@@ -23,6 +23,10 @@ ADAPTER_INPUTS = {
     "adapter/Cargo.lock.patch": "--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-upstream\n+upstream with vm-bmc-mock\n",
     "adapter/src/main.rs": "fn main() {}\n",
 }
+# The board cycle request and the script that adds it to the source's libvirt actor are used as they are.
+STAGED_INPUTS = ("stage-board-session.py", "board-session.rs")
+# The two places of the pinned libvirt actor that the script adds to.
+ACTOR = "enum SessionRequest {\n}\nfn session_request() {\n    match request {\n    }\n}\n"
 
 def adapter_digest(directory):
     """The digest build-bmc-mock.sh records: sorted `sha256sum` lines, hashed."""
@@ -43,9 +47,12 @@ class BuilderTests(unittest.TestCase):
         for name, content in ADAPTER_INPUTS.items():
             (self.builder/"bmc-mock"/name).parent.mkdir(parents=True, exist_ok=True)
             (self.builder/"bmc-mock"/name).write_text(content)
+        for name in STAGED_INPUTS:
+            shutil.copy2(ASSETS/"bmc-mock"/name, self.builder/"bmc-mock"/name)
         self.source = self.root/"source with spaces"
-        (self.source/"crates/bmc-mock").mkdir(parents=True)
+        (self.source/"crates/bmc-mock/src/libvirt").mkdir(parents=True)
         (self.source/"crates/bmc-mock/Cargo.toml").write_text("[package]\n")
+        (self.source/"crates/bmc-mock/src/libvirt/mod.rs").write_text(ACTOR)
         (self.source/"Cargo.lock").write_text("upstream\n")
         (self.source/"behavior").write_text("old\n")
         self.bin = self.root/"bin"
@@ -61,7 +68,10 @@ if sys.argv[1:3]==["image","inspect"]:
  print(os.environ["TEST_CACHE_IDENTITY"])
 elif sys.argv[1]!="push":
  source=pathlib.Path(sys.argv[-1])
- assert (source/"behavior").read_text()=="old\\n"  # upstream bmc-mock stays unpatched
+ assert (source/"behavior").read_text()=="old\\n"  # upstream bmc-mock stays unpatched, apart from the board cycle
+ actor=(source/"crates/bmc-mock/src/libvirt/mod.rs").read_text()
+ assert "BoardCycle { reply" in actor and "self.board_cycle().await" in actor and actor.endswith('include!("board-session.rs");\\n'), actor
+ assert "pub async fn board_cycle" in (source/"crates/bmc-mock/src/libvirt/board-session.rs").read_text()
  assert (source/"Cargo.lock").read_text()=="upstream with vm-bmc-mock\\n"
  assert (source/"crates/vm-bmc-mock/src/main.rs").read_text()=="fn main() {}\\n"
  assert sys.argv[sys.argv.index("--file")+1].endswith("bmc-mock/Containerfile")
@@ -120,6 +130,23 @@ elif "archive" in args:
         (self.source/"Cargo.lock").write_text("incompatible\n")
         result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
         self.assertNotEqual(result.returncode,0)
+        self.assertEqual(calls,[])
+
+    def test_an_unrecognized_libvirt_actor_fails_before_docker(self):
+        # The board cycle request goes into two places of the actor; a source that has them differently is not built.
+        original = (self.source/"crates/bmc-mock/src/libvirt/mod.rs").read_text()
+        for actor in ("enum SessionRequest {\n}\n", ACTOR+"fn other() {\n    match request {\n    }\n}\n"):
+            (self.source/"crates/bmc-mock/src/libvirt/mod.rs").write_text(actor)
+            result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("unexpected libvirt actor layout",result.stderr)
+            self.assertEqual(calls,[])
+        self.assertEqual((self.source/"crates/bmc-mock/src/libvirt/mod.rs").read_text(),actor)
+        (self.source/"crates/bmc-mock/src/libvirt/mod.rs").write_text(original)
+        (self.builder/"bmc-mock/board-session.rs").unlink()
+        result,calls=self.run_builder(NICO_BMC_SOURCE_PATH=str(self.source))
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("BMC adapter input is missing: board-session.rs",result.stderr)
         self.assertEqual(calls,[])
 
     def test_cache_hit_denial_and_missing_source_fallback(self):
@@ -320,6 +347,56 @@ elif args[0]=="wait": print("0")
         self.assertEqual(args[args.index(option)+1], "30")
         self.assertGreater(args.index(option), args.index("nico/bmc:test"), "the setting is a bmc-mock argument")
         self.assertEqual([arg for arg in args if arg not in (option, "30")], host, "nothing else changes")
+
+    def test_guest_launcher_gives_a_host_bmc_its_board_power_controller(self):
+        # A host BMC whose machine has the board power controller (PCI 1234:11f2) gets the device's register in its
+        # container and serves power cycles with it. Without the device nothing changes.
+        launcher, _ = self.guest_launcher()
+        devices = self.root/"guest/sys/bus/pci/devices"
+        launcher.write_text(launcher.read_text().replace("/sys/bus/pci/devices/", str(devices)+"/"))
+        option = "--board-power"
+
+        def pci(address, vendor, device):
+            (devices/address).mkdir(parents=True)
+            for name, value in (("vendor", vendor), ("device", device), ("enable", "0"), ("resource0", "")):
+                (devices/address/name).write_text(value+"\n" if value else "")
+            return devices/address
+
+        other = pci("0000:00:01.0", "0x1af4", "0x1000")
+        environment = self.root/"guest/etc/vm/environment"
+        dpu = environment.read_text()
+        environment.write_text(dpu.replace("BMC_MACHINE_ROLE=dpu", "BMC_MACHINE_ROLE=host"))
+        _, _, plain = self.run_launcher(launcher)
+        self.assertNotIn(option, plain)
+        self.assertNotIn("--mount", plain)
+        board = pci("0000:00:02.0", "0x1234", "0x11f2")
+        _, _, args = self.run_launcher(launcher)
+        self.assertGreater(args.index(option), args.index("nico/bmc:test"), "the option is a bmc-mock argument")
+        mount = args[args.index("--mount")+1]
+        # The fixture moves the launcher's /run under the guest directory, the container path included.
+        self.assertEqual(mount, f"type=bind,src={(board/'resource0').resolve()},"
+                                f"target={self.root/'guest'}/run/vm-board-power")
+        self.assertLess(args.index("--mount"), args.index("nico/bmc:test"), "the mount is a container option")
+        self.assertEqual([arg for arg in args if arg not in (option, "--mount", mount)], plain, "nothing else changes")
+        self.assertEqual((board/"enable").read_text(), "1\n", "the device's memory is enabled")
+        self.assertEqual((other/"enable").read_text(), "0\n", "another device is left alone")
+        # The settle time only assumes the DPUs lose power; with the device it is a contradiction, not a fallback.
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_TRAY_POWER_SETTLE_SECONDS": "30"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("remove one", result.stderr)
+        self.assertFalse(self.log.exists(), "a contradictory setting starts nothing")
+        # Two such devices in one BMC name no board.
+        pci("0000:00:03.0", "0x1234", "0x11f2")
+        result = subprocess.run(["sh", str(launcher)], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ambiguous board power attachment", result.stderr)
+        self.assertFalse(self.log.exists())
+        # A DPU BMC manages no board: the device is not looked for.
+        environment.write_text(dpu)
+        _, _, args = self.run_launcher(launcher)
+        self.assertNotIn(option, args)
+        self.assertNotIn("--mount", args)
 
     def test_guest_launcher_runs_the_adapter_entrypoint(self):
         # An image without the adapter (a stale or upstream-only bmc-mock under

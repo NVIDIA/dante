@@ -65,6 +65,9 @@ readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
 # stock_dpu_bmc.dpu_nvme_disk: the stock units' DPUs get their disk as NVMe, which a BFB installer selects by itself;
 # a BFB that arrives without a bf.cfg finds no install target on the virtio disk.
 readonly STOCK_DPU_BMC_DPU_NVME_DISK=${DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK:-false}
+# stock_dpu_bmc.board_power: the stock units get vmctl-library's board power controller, and their host BMCs cycle the
+# whole board (host, DPU and DPU BMC) for an AC power cycle. Without it a stock unit's host BMC rejects that cycle.
+readonly STOCK_DPU_BMC_BOARD_POWER=${DSX_SITE_STOCK_DPU_BMC_BOARD_POWER:-false}
 readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
 readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
 readonly STOCK_DPU_BMC_FIRMWARE_FILE=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_FILE:-}
@@ -1091,6 +1094,22 @@ stage_stock_dpu_bmc() {
     fail "stock_dpu_bmc.dpu_nvme_disk must be true or false"
   [[ $STOCK_DPU_BMC_DPU_NVME_DISK == false ]] || grep -qs '"nvme"' "$SOURCE/internal/domain/disk_attachment.go" ||
     fail "stock_dpu_bmc.dpu_nvme_disk: this vmctl has no NVMe disk controller; set vmctl_revision to a commit that has it"
+  [[ $STOCK_DPU_BMC_BOARD_POWER == true || $STOCK_DPU_BMC_BOARD_POWER == false ]] ||
+    fail "stock_dpu_bmc.board_power must be true or false"
+  if [[ $STOCK_DPU_BMC_BOARD_POWER == true ]]; then
+    # The device is vmctl-library's, and the BMC shim reaches it with the commands that commit carries
+    # (build-vm-source.sh). A board binds four of the device's ports; an older vmctl refuses every power request of a
+    # device that has an unbound port.
+    [[ -f "$SOURCE/devices/board_power_controller/go.mod" ]] ||
+      fail "stock_dpu_bmc.board_power: this vmctl-library has no board power controller; set vmctl_library_revision to a commit that has it"
+    grep -qs '"board-full-power-cycle"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" ||
+      fail "stock_dpu_bmc.board_power: this VM source's BMC shim has no board power commands; set vmctl_library_revision to a commit that has them"
+    [[ -f "$SOURCE/internal/state/device_lifecycle.go" ]] &&
+      ! grep -qs 'device lifecycle attachment was removed' "$SOURCE/internal/state/device_lifecycle.go" ||
+      fail "stock_dpu_bmc.board_power: this vmctl refuses the power requests of a device with unbound ports; set vmctl_revision to a commit that scopes them to the caller and target"
+    grep -qs -- '--board-power' "$DANTE_HARDWARE/nico-local/bmc/run-bmc.sh" ||
+      fail "stock_dpu_bmc.board_power: DANTE's run-bmc.sh cannot give a BMC its board power controller"
+  fi
   # The VM source must have what the stock BMC runs on. The dsx-site pins predate all three; vmctl_revision and
   # vmctl_library_revision select newer commits.
   grep -q '"bluefield3-bmc"' "$SOURCE/internal/domain/platform.go" 2>/dev/null ||
@@ -1172,13 +1191,14 @@ attach_stock_dpu_bmc() {
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || arguments+=(--large-writes)
   [[ -z $STOCK_DPU_BMC_RSHIM_IMAGE ]] || arguments+=(--rshim-image "$STOCK_DPU_BMC_RSHIM_IMAGE")
   [[ $STOCK_DPU_BMC_DPU_NVME_DISK == false ]] || arguments+=(--dpu-nvme-disk)
+  [[ $STOCK_DPU_BMC_BOARD_POWER == false ]] || arguments+=(--board-power)
   as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" attach --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --state "$STATE" --role-dir "$role_dir" --vmctl-source "$SOURCE" \
     "${arguments[@]}" ||
     fail "could not put the DPU BMCs of $STOCK_DPU_BMC_UNITS on stock firmware in their role manifests"
   # For the site scripts that a bring-up hook runs by itself, without the deploy's settings (stock-dpu-bmc-units.sh).
   printf '%s\n' "$STOCK_DPU_BMC_UNITS" | as_operator tee "$directory/units" >/dev/null
-  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, DPU NVMe disk: $STOCK_DPU_BMC_DPU_NVME_DISK, FRU device: vmctl-library)"
+  log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, DPU NVMe disk: $STOCK_DPU_BMC_DPU_NVME_DISK, board power: $STOCK_DPU_BMC_BOARD_POWER, FRU device: vmctl-library)"
 }
 
 # host_memory_headroom: the guests' disk writes can go through the host's page cache and leave the host with almost no
@@ -1904,6 +1924,7 @@ select_stock_dpu_bmc() {
     selected="units=${STOCK_DPU_BMC_UNITS// /,} large_writes=$STOCK_DPU_BMC_LARGE_WRITES firmware_sha256=$STOCK_DPU_BMC_FIRMWARE_SHA256 uefi_version=$STOCK_DPU_BMC_UEFI_VERSION bsp_version=$STOCK_DPU_BMC_BSP_VERSION"
   # Named only when on, so the record of a site deployed before the setting existed still matches.
   [[ $selected == none || $STOCK_DPU_BMC_DPU_NVME_DISK != true ]] || selected+=" dpu_nvme_disk=true"
+  [[ $selected == none || $STOCK_DPU_BMC_BOARD_POWER != true ]] || selected+=" board_power=true"
   [[ -f $MARKERS/stock-dpu-bmc ]] && previous=$(<"$MARKERS/stock-dpu-bmc")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||

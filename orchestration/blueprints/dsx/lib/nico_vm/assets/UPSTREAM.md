@@ -93,6 +93,33 @@ with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
 its bmc-mock Dockerfile uses, and `Cargo.lock.patch` was regenerated for its
 `Cargo.lock`.
 
+The adapter can also serve that cycle, and a Redfish `FullPowerCycle`, with
+a board power attachment: `--board-power`, which `nico-local/bmc/run-bmc.sh`
+passes when the host BMC's machine has vmctl-library's board power controller
+(PCI `1234:11f2`). The launcher gives the container the device's one register,
+and the BMC then powers the host, its DPU and the DPU's BMC off and on again
+through the shim's `board-full-power-cycle`, joins a repeated request to the
+cycle that is running or ended within its retry window, records the reset in
+the event log, and makes sure the DPU and its BMC are on before it starts or
+restarts the host. The settle time and the attachment exclude each other.
+This was imported on 2026-12-10 from vmctl-library pull request #91 at
+`df370b59ba895546a29c9ca6d6e473a40aea6846`, not merged at that time:
+`library/bmc/adapter/src/redfish.rs`, `src/tests/board.rs` and
+`testdata/vm-bmc-virsh`, the adapter's option, the launcher's register mount,
+and `library/bmc/bmc-mock/stage-board-session.py` with `board-session.rs`.
+The last two add the board cycle request to the pinned bmc-mock's libvirt
+actor when `build-bmc-mock.sh` assembles the workspace; the script matched the
+actor of the pinned source unchanged, and fails on one it does not recognize.
+The copies match that revision except for these DANTE differences. The
+adapter keeps iLO's precondition: an `AuxCycle` for a host that is not off
+goes on to bmc-mock's own handler, which refuses it, where the library's
+adapter cycles the board in any power state. `src/tests/board.rs` therefore
+forces the host off in its HPE test and has DANTE's tests of the refusal, of
+the sequence and of a failed cycle. `src/main.rs` keeps the tray settle time
+and rejects the option for a DPU BMC or together with the settle time. One
+tray test sets the host's power itself, because the stand-in shim now tracks
+it. Refresh the copies when the pull request merges.
+
 DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
 live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest

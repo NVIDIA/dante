@@ -13,6 +13,9 @@ use tower::ServiceExt;
 
 use super::*;
 
+#[path = "tests/board.rs"]
+mod board;
+
 const IMAGE: &str = "http://example.com/config.img";
 const SHIM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/vm-bmc-virsh");
 
@@ -760,7 +763,8 @@ async fn hpe_aux_cycle_sent_after_a_cycle_ended_is_a_new_cycle() {
     let before = bmc.log().len();
     assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK);
     assert_eq!(bmc.wait_for_command(before, &["start"]).await, "start");
-    // The stand-in host still reports off, so the next cycle is accepted.
+    // The host is reported off again, so the next cycle is accepted.
+    host_power_becomes(&bmc, &system, "shut off", "Off").await;
     let again = std::time::Instant::now();
     assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::OK);
     assert!(again.elapsed() >= Duration::from_secs(1), "{:?}", again.elapsed());
