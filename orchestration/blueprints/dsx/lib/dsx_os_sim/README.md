@@ -153,7 +153,8 @@ The tasks add these variables for single scripts:
 
 - `destroy-dsx-site`: `DSX_SITE_PURGE`.
 - `validate-dsx-site`: `DSX_SITE_HEALTH_AFTER_DEPLOY=true`, when
-  `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow.
+  `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow
+  for the same `work_dir` and host container.
 - `validate-dsx-site-host`: `DSX_SITE_CONTAINER`, `DSX_SITE_FIX`,
   `DSX_SITE_MIN_CPUS`, `DSX_SITE_MIN_MEMORY_GIB` and `DSX_SITE_MIN_DISK_GIB`.
 - `host-container.sh`: `DSX_SITE_HOST_CONTAINER_NAME`,

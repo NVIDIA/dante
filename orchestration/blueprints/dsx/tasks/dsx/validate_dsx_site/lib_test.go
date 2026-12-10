@@ -171,8 +171,9 @@ func TestInitTaskRejectsAnInvalidSite(t *testing.T) {
 	}
 }
 
-// health may reuse acceptance's checks only right after deploy-dsx-site ran its acceptance stage in the same workflow.
-// A standalone validation, or one after a deploy without acceptance, runs every check.
+// health may reuse acceptance's checks only right after deploy-dsx-site ran its acceptance stage in the same workflow,
+// for the same simulator. A standalone validation, one after a deploy without acceptance, and one of another
+// simulator run every check.
 func TestHealthAfterDeployOnlyWithAcceptanceInTheWorkflow(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -180,9 +181,12 @@ func TestHealthAfterDeployOnlyWithAcceptanceInTheWorkflow(t *testing.T) {
 		want   bool
 	}{
 		{"standalone", nil, false},
-		{"after deploy all", &deploy_types.Result{Stages: []string{"all"}}, true},
-		{"after deploy acceptance", &deploy_types.Result{Stages: []string{"topology", "acceptance"}}, true},
-		{"after deploy without acceptance", &deploy_types.Result{Stages: []string{"topology"}}, false},
+		{"after deploy all", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/var/lib/dsx-site"}, true},
+		{"after deploy acceptance", &deploy_types.Result{Stages: []string{"topology", "acceptance"}, WorkDir: "/var/lib/dsx-site"}, true},
+		{"after deploy without acceptance", &deploy_types.Result{Stages: []string{"topology"}, WorkDir: "/var/lib/dsx-site"}, false},
+		{"after deploy of another work_dir", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/srv/other"}, false},
+		{"after deploy in a host container", &deploy_types.Result{Stages: []string{"all"}, WorkDir: "/var/lib/dsx-site",
+			HostContainer: "dsx-site-host"}, false},
 	} {
 		earlier := tasks.WorkflowResults{DeployDsxSite: test.deploy}
 		_, lines := runDryRunAfter(t, defaultConfig(t), earlier)

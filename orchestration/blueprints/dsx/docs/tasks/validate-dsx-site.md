@@ -39,7 +39,8 @@ The `acceptance` stage of `deploy-dsx-site` runs the same checks. The first
 SSH authentication check and the hardware contract check again when all of
 these conditions are true:
 
-- `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow.
+- `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow,
+  with the same `work_dir` and `host_container` settings.
 - The acceptance used the same assets (the same asset SHA-256).
 - The host did not restart after the acceptance.
 - The acceptance finished at most 15 minutes before, by the host's uptime.
