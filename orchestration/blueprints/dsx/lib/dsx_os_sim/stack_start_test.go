@@ -121,8 +121,13 @@ func newStackHarness(t *testing.T) *stackHarness {
 	s.write(filepath.Join(s.dir, "image-builder"), "#!/bin/sh\nexit 0\n", 0o755)
 	s.write(filepath.Join(s.dir, "images.json"), "{}\n", 0o644)
 	events := filepath.Join(s.dir, "events")
+	// A network's namespace runs once the fabric stack has started (its router attaches), or when it is exported.
 	s.vm(`case "$*" in
   "--state-dir "*" image list") printf 'ID NAME READY\n1 nico-local/node-arm64 yes\n2 nico-local/bmc yes\n3 nico-local/blank-host yes\n' ;;
+  "--state-dir "*" network inspect --format json "*)
+    if [ "$7" = site-admin ]; then printf '{"network": "site-admin", "runtime": "present"}\n'
+    elif grep -qx 'start fabric' ` + events + `; then printf 'running %s\n' "$7" >>` + events + `; printf '{"network": {"name": "%s", "namespace_pid": 42}}\n' "$7"
+    else printf '{"network": {"name": "%s"}}\n' "$7"; fi ;;
   "--state-dir "*" stack up --force -f "*)
     stack=$(basename "$7" .yaml); stack=${stack#stack-}
     printf 'start %s\n' "$stack" >>` + events + `
@@ -165,22 +170,32 @@ grep -qx 'start %s' %s/events || { echo "%s did not start alongside"; status=1; 
 `, other, dir, other, dir, other)
 }
 
-// parallel: csc first and alone, then the other stacks together; serial: one at a time.
-func TestStartStacksParallelAfterCSC(t *testing.T) {
+// parallel: every stack starts together, after the networks they share are ensured; serial: one at a time.
+func TestStartStacksParallelTogether(t *testing.T) {
 	h := newStackHarness(t)
-	h.behavior("csc", "/bin/sleep 0.2\n")
-	h.behavior("dhs", barrier(h.dir, "dh"))
+	h.behavior("csc", barrier(h.dir, "dh"))
+	h.behavior("dhs", barrier(h.dir, "csc"))
 	h.behavior("dh", barrier(h.dir, "dhs"))
 	out, err := h.start()
 	if err != nil {
 		t.Fatalf("parallel start: %v\n%s", err, out)
 	}
 	events := strings.Split(strings.TrimSpace(h.events()), "\n")
-	if len(events) != 6 || events[0] != "start csc" || events[1] != "end csc" {
-		t.Fatalf("parallel start: events %q, want csc to start and end before the others", events)
+	if len(events) != 6 {
+		t.Fatalf("parallel start: events %q, want each of the three stacks to start and end", events)
 	}
-	mustContain(t, "the output", out, "ready: "+h.manifests[1], "ready: "+h.manifests[2],
+	mustContain(t, "the output", out, "ready: "+h.manifests[0], "ready: "+h.manifests[1], "ready: "+h.manifests[2],
 		"the site's hosts, DPUs, BMCs and networks are running")
+	// Without a fabric stack, no stack waits for a network.
+	mustNotContain(t, "the vm calls", h.calls(), "network inspect --format json")
+	calls := h.calls()
+	firstUp := strings.Index(calls, " stack up ")
+	for _, network := range []string{"bmc-admin", "fabric", "host-link-1"} {
+		ensured := strings.Index(calls, "network inspect "+network+"\n")
+		if ensured < 0 || ensured > firstUp {
+			t.Errorf("network %s was not ensured before the first stack up:\n%s", network, calls)
+		}
+	}
 	for _, name := range []string{"stack-up-stack-csc.log", "stack-up-stack-dhs.log", "stack-up-stack-dh.log"} {
 		if _, err := os.Stat(filepath.Join(h.dir, "state/dsx-site-phases", name)); err != nil {
 			t.Errorf("no stack log %s: %v", name, err)
@@ -228,14 +243,41 @@ func TestStartStacksParallelFailureAndRecreate(t *testing.T) {
 	mustNotContain(t, "the vm calls", h.calls(), "stack down --force --remove-orphans -f "+h.manifests[1])
 }
 
-// The fabric stack's router attaches to the data halls' uplink networks, so it starts after csc and before the data
-// hall stacks, which then start together.
-func TestStartStacksFabricBeforeTheDataHalls(t *testing.T) {
+// The fabric stack's router shares the data halls' uplink networks, whose namespaces start with the first guest that
+// attaches. The fabric stack starts first, and the other stacks start, while it still runs, once those uplinks run.
+func TestStartStacksOnceTheFabricUplinksRun(t *testing.T) {
 	h := newStackHarness(t)
-	fabric := h.write(filepath.Join(h.dir, "roles", "stack-fabric.yaml"),
-		"version: \"0.4\"\nname: dsx-site-fabric\nvms:\n  site-router:\n    image: nico-local/node-arm64\n", 0o644)
+	fabric := h.write(filepath.Join(h.dir, "roles", "stack-fabric.yaml"), `version: "0.4"
+name: dsx-site-fabric
+vms:
+  site-router:
+    image: nico-local/node-arm64
+    nics:
+      - {network: site-admin, mac: "02:00:00:00:00:01"}
+      - {network: dh-uplink-p0, mac: "52:54:00:30:03:01"}
+      - site-fabric
+`, 0o644)
+	// The data hall DPU's uplink is a device port; csc shares only site-admin, which the pre-up hook exported.
+	h.write(h.manifests[2], `version: "0.6"
+name: dsx-site-dh
+vms:
+  dh-dpu:
+    image: nico-local/blank-host
+    devices:
+      nic-p0: {source: dh-mlx5, port: dpu, network: dh-uplink-p0}
+    nics:
+      - {network: dh-oob, mac: "02:00:00:03:00:03"}
+`, 0o644)
+	h.write(h.manifests[0], `version: "0.4"
+name: dsx-site-csc
+vms:
+  csc-host:
+    image: nico-local/node-arm64
+    nics: [site-admin]
+`, 0o644)
 	// The fabric stack comes last in the manifest list, as dsx-site.sh writes it.
 	h.manifests = append(h.manifests, fabric)
+	h.behavior("fabric", barrier(h.dir, "dh")+barrier(h.dir, "csc"))
 	h.behavior("dhs", barrier(h.dir, "dh"))
 	h.behavior("dh", barrier(h.dir, "dhs"))
 	out, err := h.start()
@@ -243,10 +285,38 @@ func TestStartStacksFabricBeforeTheDataHalls(t *testing.T) {
 		t.Fatalf("parallel start with a fabric stack: %v\n%s", err, out)
 	}
 	events := strings.Split(strings.TrimSpace(h.events()), "\n")
-	if len(events) != 8 || strings.Join(events[:4], ",") != "start csc,end csc,start fabric,end fabric" {
-		t.Fatalf("events %q, want csc and then fabric to start and end before the data halls", events)
+	if len(events) != 9 || events[0] != "start fabric" || events[1] != "running dh-uplink-p0" {
+		t.Fatalf("events %q, want the fabric stack first and the others once dh-uplink-p0 runs", events)
 	}
-	mustContain(t, "the output", out, "ready: "+fabric, "ready: "+h.manifests[1], "ready: "+h.manifests[2])
+	mustContain(t, "the output", out, "ready: "+fabric, "ready: "+h.manifests[0], "ready: "+h.manifests[1], "ready: "+h.manifests[2])
+	mustNotContain(t, "the output", out, "before these shared networks run")
+	mustContain(t, "the vm calls", h.calls(), "network inspect --format json site-admin", "network inspect --format json dh-uplink-p0")
+	mustNotContain(t, "the vm calls", h.calls(), "network inspect --format json site-fabric", "network inspect --format json dh-oob")
+
+	// A fabric stack that ends without its uplinks running does not hold the others back.
+	h = newStackHarness(t)
+	h.write(h.manifests[2], "version: \"0.4\"\nname: dsx-site-dh\nvms:\n  dh-dpu:\n    image: nico-local/blank-host\n    nics: [dh-uplink-p0]\n", 0o644)
+	fabric = h.write(filepath.Join(h.dir, "roles", "stack-fabric.yaml"),
+		"version: \"0.4\"\nname: dsx-site-fabric\nvms:\n  site-router:\n    image: nico-local/node-arm64\n    nics: [dh-uplink-p0]\n", 0o644)
+	h.manifests = append(h.manifests, fabric)
+	h.behavior("fabric", "echo 'fabric failed'; status=1\n")
+	h.vm(`case "$*" in
+  "--state-dir "*" image list") printf 'ID NAME READY\n1 nico-local/node-arm64 yes\n2 nico-local/bmc yes\n3 nico-local/blank-host yes\n' ;;
+  "--state-dir "*" network inspect --format json "*) printf '{"network": {"name": "%s"}}\n' "$7" ;;
+  "--state-dir "*" stack up --force -f "*)
+    stack=$(basename "$7" .yaml); stack=${stack#stack-}
+    printf 'start %s\n' "$stack" >>` + filepath.Join(h.dir, "events") + `
+    status=0
+    if [ -f "` + h.dir + `/behavior-$stack" ]; then . "` + h.dir + `/behavior-$stack"; fi
+    exit $status ;;
+esac
+exit 0
+`)
+	out, err = h.start()
+	if err == nil || !strings.Contains(out, "stacks failed: "+fabric) {
+		t.Fatalf("a failed fabric stack: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", out, "fabric failed", "ready: "+h.manifests[0], "ready: "+h.manifests[2])
 }
 
 // vmctl fails a stack up when another stack changed a shared network meanwhile and says to retry; the stack is
@@ -269,7 +339,7 @@ func TestStartStacksRetriesAChangedSharedNetwork(t *testing.T) {
 	if err == nil || !strings.Contains(out, "stacks failed: "+h.manifests[2]) {
 		t.Fatalf("a stack that always changed: %v\n%s", err, out)
 	}
-	if got := strings.Count(h.events(), "start dh\n"); got != 3 {
-		t.Errorf("dh started %d times, want 3 (one try and two retries)\n%s", got, h.events())
+	if got := strings.Count(h.events(), "start dh\n"); got != 4 {
+		t.Errorf("dh started %d times, want 4 (one try and three retries)\n%s", got, h.events())
 	}
 }
