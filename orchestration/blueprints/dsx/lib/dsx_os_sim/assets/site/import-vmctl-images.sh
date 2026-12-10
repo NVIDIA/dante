@@ -51,23 +51,45 @@ mapfile -t images <<<"$list"
 readonly nvke_key="$hardware_dir/nico-local/nvke-node-arm64/nvke-node-arm64-ssh_host_ed25519_key.pub"
 ((${#images[@]} == 4)) || rm -f -- "$nvke_key"
 
+# The images import together (each archive is unpacked on its own core), each in its own work directory with its own
+# log; a failed import fails the run after the others finish. vmctl publishes each tag on its own.
+import_image() {
+  local name=$1 tag=$2 artifact=$3 work=$4 public_key
+  tar -xf "$artifact" -C "$work" --no-same-owner image.tar.gz ssh_host_ed25519_key.pub ||
+    { printf '[vmctl-image-import] ERROR: %s image artifact is not a dsx-site vmctl image: %s\n' "$name" "$artifact"; return 1; }
+  public_key=$(<"$work/ssh_host_ed25519_key.pub")
+  [[ $public_key =~ ^ssh-ed25519\ [A-Za-z0-9+/]+={0,2}(\ .*)?$ ]] ||
+    { printf '[vmctl-image-import] ERROR: invalid %s SSH host public key\n' "$name"; return 1; }
+  # vm reopens its output through /proc/self/fd, which fails on a pipe that another user owns (for example a root
+  # session that runs this script through sudo). Give it files that this user owns.
+  "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag "$tag" --replace </dev/null ||
+    { printf '[vmctl-image-import] ERROR: vm image import of %s failed\n' "$name"; return 1; }
+}
+
+works=() pids=()
 for entry in "${images[@]}"; do
   IFS=$'\t' read -r name tag artifact <<<"$entry"
   [[ -f $artifact && ! -L $artifact ]] || fail "$name image artifact is missing: $artifact"
+done
+for entry in "${images[@]}"; do
+  IFS=$'\t' read -r name tag artifact <<<"$entry"
   work=$(mktemp -d -p "$state_dir" .import.XXXXXX)
-  tar -xf "$artifact" -C "$work" --no-same-owner image.tar.gz ssh_host_ed25519_key.pub ||
-    { rm -rf -- "$work"; fail "$name image artifact is not a dsx-site vmctl image: $artifact"; }
-  public_key=$(<"$work/ssh_host_ed25519_key.pub")
-  [[ $public_key =~ ^ssh-ed25519\ [A-Za-z0-9+/]+={0,2}(\ .*)?$ ]] || { rm -rf -- "$work"; fail "invalid $name SSH host public key"; }
-  # vm reopens its output through /proc/self/fd, which fails on a pipe that another user owns (for example a root
-  # session that runs this script through sudo). Give it files that this user owns.
-  if ! "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag "$tag" --replace \
-      </dev/null >"$work/import.log" 2>&1; then
+  works+=("$work")
+  import_image "$name" "$tag" "$artifact" "$work" >"$work/import.log" 2>&1 &
+  pids+=("$!")
+done
+failed=()
+for index in "${!images[@]}"; do
+  IFS=$'\t' read -r name tag artifact <<<"${images[index]}"
+  work=${works[index]}
+  if ! wait "${pids[index]}"; then
     cat -- "$work/import.log" >&2
     rm -rf -- "$work"
-    fail "vm image import of $name failed"
+    failed+=("$name")
+    continue
   fi
   cat -- "$work/import.log" >&2
+  public_key=$(<"$work/ssh_host_ed25519_key.pub")
   rm -rf -- "$work"
   case "$name" in
     node) key_dir=node-arm64 ;;
@@ -80,3 +102,4 @@ for entry in "${images[@]}"; do
   chmod 0644 "$hardware_dir/nico-local/$key_dir/$key_dir-ssh_host_ed25519_key.pub"
   printf '[vmctl-image-import] imported %s (%s)\n' "$tag" "$(basename "$artifact")" >&2
 done
+((${#failed[@]} == 0)) || fail "vm image import failed: ${failed[*]}"

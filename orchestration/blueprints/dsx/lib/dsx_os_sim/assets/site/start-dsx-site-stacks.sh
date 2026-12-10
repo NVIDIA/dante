@@ -11,8 +11,8 @@
 # networking, and each stack starts. A stack whose machine configuration changed (a new image or environment) is
 # recreated.
 #
-# DSX_SITE_STACK_START (the stack_start setting): parallel, the default, starts the first stack (csc) and then the
-# others together, each with its own log; serial starts one stack at a time.
+# DSX_SITE_STACK_START (the stack_start setting): parallel, the default, starts every stack together, each with its
+# own log; serial starts one stack at a time.
 #
 # Each guest whose stack entry sets DSX_GUEST_HOST_KEY gets its own SSH host key before it boots: the key is made here
 # once (ssh/guest-host-keys/<guest> in the state directory, mode 0600) and reaches the guest on vmctl's config drive,
@@ -138,12 +138,12 @@ fi
 start_stack() {
   local manifest=$1 output=$2 attempt
   stack_up "$manifest" >"$output" 2>&1 && return 0
-  # vmctl aborts a stack up when a stack that shares one of its networks changed that network meanwhile, and says to
-  # retry. Start stacks that share networks one at a time (below); this retry covers what the order does not.
-  for attempt in 1 2; do
+  # vmctl aborts a stack up when a network it resolved changed before it applied the stack, and says to retry (see
+  # the shared networks below). The start order avoids that; this retry covers what the order does not.
+  for attempt in 1 2 3; do
     grep -q "stack changed during the operation" "$output" || break
     printf '[dsx-site-stacks] retrying %s: a shared network changed during stack up (retry %d)\n' "$manifest" "$attempt" >>"$output"
-    sleep "$((attempt * 5))"
+    sleep "$((attempt * 2 + RANDOM % 3))"
     stack_up "$manifest" >>"$output" 2>&1 && return 0
   done
   grep -q "stack machine configuration changed" "$output" || return 1
@@ -154,51 +154,106 @@ start_stack() {
 
 stack_log() { printf '%s/stack-up-%s.log\n' "$phase_dir" "$(basename "$1" .yaml)"; }
 
-# Start the first stack (csc) and the fabric stack by themselves, then the others: one at a time (serial), or together
-# (parallel). The fabric stack's router attaches to every data hall's uplink networks, which the data hall stacks also
-# use; vmctl fails a stack up whose network another stack changes meanwhile, so the fabric stack starts before them.
-# The data hall stacks share only the networks made above. Starting host VMs together can fail QEMU's KVM CPU probe
-# when this host is itself a VM (nested virtualization); serial avoids that. Each stack's output is printed when it
-# finishes.
+# The networks that a stack's guests (NICs and device uplinks) share with another stack's.
+shared_networks() {
+  python3 -c 'import sys, yaml
+def names(node, parent=None):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "network" and isinstance(value, str):
+                yield value
+            else:
+                yield from names(value, key)
+    elif isinstance(node, list):
+        for value in node:
+            if isinstance(value, str):
+                if parent == "nics":
+                    yield value
+            else:
+                yield from names(value, parent)
+def used(path):
+    with open(path) as stream:
+        return set(names((yaml.safe_load(stream) or {}).get("vms") or {}))
+mine = used(sys.argv[1])
+others = set().union(*(used(path) for path in sys.argv[2:]))
+print("\n".join(sorted(mine & others)))' "$@"
+}
+
+# A network has a running namespace once a guest attaches to it or it is exported to the host (the pre-up hook's).
+network_running() {
+  "$vm" --state-dir "$state_dir" network inspect --format json "$1" 2>/dev/null | python3 -c 'import json, sys
+try:
+    view = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+network = view.get("network")
+sys.exit(0 if isinstance(network, str) or (isinstance(network, dict) and network.get("namespace_pid", 0) > 0) else 1)'
+}
+
 failed=()
-leading=("${stacks[0]}") rest=()
-for manifest in "${stacks[@]:1}"; do
-  if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then leading+=("$manifest"); else rest+=("$manifest"); fi
-done
-for manifest in "${leading[@]}"; do
-  log "starting $manifest"
-  if ! start_stack "$manifest" "$(stack_log "$manifest")"; then
-    cat -- "$(stack_log "$manifest")" >&2 || true
-    fail "stack failed: $manifest"
-  fi
-  cat -- "$(stack_log "$manifest")" >&2 || true
-  log "ready: $manifest"
-done
 if [[ $start_mode == serial ]]; then
-  for manifest in ${rest[@]+"${rest[@]}"}; do
+  # One stack at a time, csc and the fabric stack first. Starting host VMs together can fail QEMU's KVM CPU probe
+  # when this host is itself a VM (nested virtualization).
+  ordered=("${stacks[0]}") rest=()
+  for manifest in "${stacks[@]:1}"; do
+    if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then ordered+=("$manifest"); else rest+=("$manifest"); fi
+  done
+  for manifest in "${ordered[@]}" ${rest[@]+"${rest[@]}"}; do
     log "starting $manifest"
     start_stack "$manifest" "$(stack_log "$manifest")" || failed+=("$manifest")
     cat -- "$(stack_log "$manifest")" >&2 || true
     ((${#failed[@]} == 0)) || fail "stack failed: $manifest"
     log "ready: $manifest"
   done
-else
-  pids=()
-  for manifest in ${rest[@]+"${rest[@]}"}; do
-    log "starting $manifest"
-    start_stack "$manifest" "$(stack_log "$manifest")" &
-    pids+=("$!")
-  done
-  for index in "${!pids[@]}"; do
-    manifest=${rest[index]}
-    if wait "${pids[index]}"; then
-      cat -- "$(stack_log "$manifest")" >&2 || true
-      log "ready: $manifest"
-    else
-      cat -- "$(stack_log "$manifest")" >&2 || true
-      failed+=("$manifest")
-    fi
-  done
-  ((${#failed[@]} == 0)) || fail "stacks failed: ${failed[*]}"
+  log "the site's hosts, DPUs, BMCs and networks are running"
+  exit 0
 fi
+
+# Parallel: every stack starts together; each stack's output is printed when it finishes.
+#
+# vmctl starts a network's namespace when the first guest attaches to it and records it on the network, and a stack up
+# fails ("stack changed during the operation", "saved network configuration changed") when a network it resolved
+# changed before it applied the stack. The networks of the stack networks manifest exist before any stack starts, so
+# the only such change is a shared network's namespace starting. Every network the csc and data hall stacks share
+# with each other is exported to the host by the pre-up hook, so its namespace is already running. The fabric
+# stack's router shares each data hall DPU's uplink networks, which nothing else attaches: the fabric stack starts
+# first, and the others start as soon as those uplinks are running (seconds: the router is the fabric stack's only
+# guest), or when the fabric stack ends. The csc stack has no network to wait for.
+fabric=() rest=()
+for manifest in "${stacks[@]}"; do
+  if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then fabric+=("$manifest"); else rest+=("$manifest"); fi
+done
+started=() pids=()
+start_in_background() {
+  log "starting $1"
+  start_stack "$1" "$(stack_log "$1")" &
+  pids+=("$!")
+  started+=("$1")
+}
+if ((${#fabric[@]} > 0)); then
+  start_in_background "${fabric[0]}"
+  uplinks=$(shared_networks "${fabric[0]}" ${rest[@]+"${rest[@]}"}) || fail "could not read the stacks' networks"
+  waiting=()
+  for network in $uplinks; do waiting+=("$network"); done
+  for ((poll = 0; ${#waiting[@]} > 0 && poll < 90; poll++)); do
+    remaining=()
+    for network in "${waiting[@]}"; do network_running "$network" || remaining+=("$network"); done
+    waiting=(${remaining[@]+"${remaining[@]}"})
+    ((${#waiting[@]} > 0)) && kill -0 "${pids[0]}" 2>/dev/null || break
+    sleep 2
+  done
+  ((${#waiting[@]} == 0)) || log "starting the other stacks before these shared networks run: ${waiting[*]}"
+fi
+for manifest in ${rest[@]+"${rest[@]}"}; do start_in_background "$manifest"; done
+for index in "${!pids[@]}"; do
+  manifest=${started[index]}
+  if wait "${pids[index]}"; then
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    log "ready: $manifest"
+  else
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    failed+=("$manifest")
+  fi
+done
+((${#failed[@]} == 0)) || fail "stacks failed: ${failed[*]}"
 log "the site's hosts, DPUs, BMCs and networks are running"
