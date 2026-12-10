@@ -293,7 +293,8 @@ vmctl_image_tag() {
   local name=$1 file label
   local -a files values
   values=("schema=dsx-site-vmctl-image/v1" "name=$name" "arch=$OUTER_ARCH" "cloud-image=$CLOUD_IMAGE_SHA256")
-  files=("$ASSETS/build-vmctl-images.sh" "$ASSETS/create-vmctl-image-artifact.py" "$ASSETS/vm-nico-node-bootstrap.service")
+  files=("$ASSETS/build-vmctl-images.sh" "$ASSETS/create-vmctl-image-artifact.py" "$ASSETS/vm-nico-node-bootstrap.service"
+    "$ASSETS"/{dsx-guest-boot.sh,dsx-guest-host-key.service,dsx-guest-network.service,configure-dsx-guest-network.sh})
   case $name in
     node) files+=("$ASSETS/node-first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
     bmc)
@@ -416,14 +417,15 @@ nvke_os_image_tag() {
 
 nvke_vmctl_image_tag() {
   local os_tag=$1 file
-  for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
-    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
+  local -a inputs=("nvke/nvke-node-$OUTER_ARCH.lock.json" nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh
+    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py
+    dsx-guest-boot.sh dsx-guest-host-key.service dsx-guest-network.service configure-dsx-guest-network.sh)
+  for file in "${inputs[@]}"; do
     [[ -f $ASSETS/$file ]] || fail "missing input for the NVKE image: $file"
   done
   {
     printf '%s\n' "schema=dsx-site-nvke-vmctl-image/v1" "arch=$OUTER_ARCH" "os-image=$os_tag"
-    for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
-      nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
+    for file in "${inputs[@]}"; do
       printf '%s %s\n' "$file" "$(sha256sum <"$ASSETS/$file" | cut -c1-64)"
     done
   } | sha256sum | cut -c1-32
@@ -1759,7 +1761,7 @@ stop_site_qemus() {
 # stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
 # the markers and the state, so that the teardown can be repeated.
 stage_destroy() {
-  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
+  local manifest unit failed=0 stacks_down=true purge=${DSX_SITE_PURGE:-false}
   local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false
   # The followers of the units on stock DPU BMC firmware and the pending boot replay run the operator's vm for this
   # simulator's machines, on a timer or all the time. Stop and remove them before the stacks go down; a timer goes
@@ -1799,7 +1801,7 @@ stage_destroy() {
       # A host on a blank disk has no OS to answer the shutdown request; force the stop after the graceful timeout.
       as_operator "$ROOT/bin/vm" stack down -f "$manifest" ||
         as_operator "$ROOT/bin/vm" stack down --force -f "$manifest" ||
-        log "could not stop the stack in $manifest; checking its guests"
+        { stacks_down=false; log "could not stop the stack in $manifest; checking its guests"; }
     done
   fi
   # A failed stop can leave a guest of this simulator running. Stop those processes, and only those.
@@ -1827,6 +1829,13 @@ stage_destroy() {
   disable_host_memory_headroom ||
     fail "could not restore the host's memory settings; the marker is kept, repeat destroy after fixing the cause"
   rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
+  # The guests are gone, and their own SSH host keys (start-dsx-site-stacks.sh) with them; a deploy makes new ones. A
+  # stack that vm could not take down can still hold its machines, whose config drives name these keys: keep them.
+  if [[ $stacks_down == true ]]; then
+    rm -rf -- "$STATE/ssh/guest-host-keys"
+  else
+    log "kept the guests' SSH host keys: a stack did not go down"
+  fi
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
     log "removed $WORK_DIR/$TYPE_NAME"
