@@ -155,6 +155,9 @@ func (s Site) KSMEnabled() bool {
 
 // MemoryHeadroomEnabled reports whether the deploy keeps a free-memory reserve on the host. It is on unless the
 // configuration sets host_memory_headroom to false.
+//
+// TODO(DSXOSSM-182): turn host_memory_headroom off by default, or remove it, once vmctl attaches data volumes with
+// cache=none, which keeps guest disk writes out of the host page cache.
 func (s Site) MemoryHeadroomEnabled() bool {
 	return s.HostMemoryHeadroom == nil || *s.HostMemoryHeadroom
 }
