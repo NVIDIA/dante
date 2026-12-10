@@ -162,6 +162,80 @@ These points are not measured:
 - A host that is short of memory.
 - `host_ksm` together with `host_container.enabled`.
 
+## Host memory headroom
+
+`host_memory_headroom` keeps a free-memory reserve on the host. It is on by
+default. With `host_memory_headroom: false`, the deploy changes neither the
+memory settings of the host nor its page cache.
+
+The problem that the setting solves:
+
+- A guest disk that QEMU opens with the default (writeback) cache sends each
+  write of the guest through the page cache of the host. In the site, the
+  data volume of csc-host is such a disk. With `csc_host_os: nvke`, csc-host
+  keeps its Kubernetes data on this volume.
+- The page cache can then grow until the host has almost no free memory.
+- A guest that touches much new memory at that time waits on the host at each
+  fault, for reclaim and for page migration. `dh-host`, the VMaaS worker,
+  runs nested virtualization and installs packages when it joins. Its kernel
+  then reports soft lockups and RCU stalls, and the install times out.
+
+With the setting on, the deploy does these steps:
+
+1. Before the `topology` stage starts the guests, it records the current
+   values of `vm.min_free_kbytes` and `vm.watermark_scale_factor` in a
+   marker. A later deploy keeps the first record.
+2. It sets `vm.min_free_kbytes` to 3% of the memory of the host, at most
+   8 GiB. When the host already has a larger value, it keeps that value.
+3. It sets `vm.watermark_scale_factor` to 200. Background reclaim then
+   starts earlier and frees page cache before the guests need the memory.
+4. It drops the clean page cache (`vm.drop_caches` 1). Guest memory and dirty
+   data stay as they are.
+5. After its checks pass, the `acceptance` stage drops the clean page cache
+   again. The deploy itself fills the cache with image builds and imports.
+
+The deploy fails when the host does not take the values or they do not read
+back as set. These are settings of the whole host. `destroy-dsx-site`
+restores the recorded values, except a value that another owner changed after
+the deploy.
+
+On a host with 376 GiB of memory, the reserve is 8 GiB. When the page cache
+grows again, background reclaim keeps about 15 GiB to 23 GiB free, which the
+guests cannot use as page cache. The setting does not allocate memory and does
+not limit the guests.
+
+These results come from builds of this site on arm64 hosts with 376 GiB of
+memory and `csc_host_os: nvke`. In the full runs, the settings were applied
+manually before the workflow started. In the Linux 6.18 test, they were
+applied manually to the running site.
+
+- Without the settings, the page cache of the host grew to about 110 GiB to
+  146 GiB, and free memory fell to less than 1 GiB. `dh-host` reported 10 to
+  more than 300 soft lockups while it installed its packages, and the VMaaS
+  stage failed. This happened with a Linux 6.18 kernel and with a Linux 7.0
+  kernel.
+- With the settings, on a Linux 7.0 host, the page cache grew again to about
+  93 GiB after the `acceptance` stage. During the VMaaS stage, background
+  reclaim kept 15 GiB to 18 GiB free, the host had no memory pressure stalls,
+  and the stage passed.
+- With the settings, on the Linux 6.18 host, the VMaaS stage ran soon after a
+  page cache drop, and free memory stayed above 100 GiB. `dh-host` reported no
+  soft lockups, its largest package installed in 43 seconds instead of
+  15 minutes, and the VMaaS stage passed.
+- Two full runs with the settings passed every stage and their VMaaS test
+  suites.
+
+A deploy of this site with the setting on, on a fresh host with a Linux 7.0
+kernel, set and recorded the values before the guests started. Its health
+check passed.
+
+These points are not measured:
+
+- `host_memory_headroom` together with `host_container.enabled`.
+- A host with less than 376 GiB of memory.
+- The effect of the reserve, the reclaim setting and the page cache drops one
+  at a time.
+
 ## Site NTP server
 
 `site_ntp_server: true` serves the simulator host's clock to the site over NTP.
@@ -276,6 +350,7 @@ simulator run, the deploy stops before its first stage. Run
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
+| `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
@@ -430,6 +505,9 @@ workflows:
 ```
 
 To turn KSM on for the host, add `host_ksm: true` to the task settings.
+
+To leave the memory settings and the page cache of the host as they are, add
+`host_memory_headroom: false` to the task settings.
 
 To serve the host's clock to the site over NTP, add `site_ntp_server: true`
 to the task settings.
