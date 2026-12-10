@@ -93,7 +93,7 @@ with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
 its bmc-mock Dockerfile uses, and `Cargo.lock.patch` was regenerated for its
 `Cargo.lock`.
 
-On 2026-12-08 the adapter gained `--chassis-serial`, which vmctl-library's
+On 2026-12-10 the adapter gained `--chassis-serial`, which vmctl-library's
 copy does not have. It replaces the serial bmc-mock derives from the BMC's MAC
 address with the configured one, which Redfish reports as the host's system and
 chassis `SerialNumber`; the host's DPUs keep their serials. Only a host-role BMC
