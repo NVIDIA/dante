@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+#
+# Trust each guest's own SSH host key under its machine ID, in place of the image keys that the first boot trusted.
+# A guest with a key from its config drive (start-dsx-site-stacks.sh) already has it: its entry comes from the key
+# file, and the SSH check at the end verifies that the guest presents it. Any other guest makes a new key here.
 set -Eeuo pipefail
 
 readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
 readonly state_dir=${DSX_VMCTL_STATE_DIR:?DSX_VMCTL_STATE_DIR is required}
 readonly known_hosts="$state_dir/ssh/identity.known_hosts"
+readonly host_key_dir="$state_dir/ssh/guest-host-keys"
 # stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware. It has its own host key, and vm shell
 # does not reach it, so there is no key to rotate or to trust here.
 # The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
@@ -60,32 +65,47 @@ done
 readonly selected_guests
 
 # Each guest's new known_hosts line goes to a file of its own, so that the guests can be done in parallel; the
-# known_hosts file is then written from these files in the fixed order of the guests.
+# known_hosts file is then written from these files in the fixed order of the guests. A guest that makes a new key
+# here also writes the file GUEST.new-key, so that the script waits for its sshd restart.
 rotate() {
-  local guest=$1 machine_id public_key
-  wait_for_shell "$guest"
-  machine_id=$(
+  local guest=$1 machine_id preboot public_key
+  # The machine ID, and whether the machine got its own key on its config drive.
+  read -r machine_id preboot < <(
     "$vm" inspect "$guest" | python3 -c \
-      'import json, sys; print(json.load(sys.stdin)["id"])'
+      'import json, sys; m = json.load(sys.stdin); print(m["id"], "DSX_GUEST_HOST_KEY" in (m.get("env") or {}))'
   )
+  [[ $preboot != True || -f $host_key_dir/$guest.pub ]] || {
+    echo "$guest got a host key on its config drive, but $host_key_dir/$guest.pub is missing" >&2
+    return 1
+  }
+  [[ $preboot == True ]] || wait_for_shell "$guest"
   [[ $machine_id =~ ^[0-9a-f-]{36}$ ]] || {
     echo "invalid machine ID returned by $guest: $machine_id" >&2
     return 1
   }
-  public_key=$("$vm" shell "$guest" -- sudo sh -c '
-    set -eu
-    rm -f /etc/ssh/ssh_host_*
-    ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
-    cat /etc/ssh/ssh_host_ed25519_key.pub
-    systemd-run --quiet --on-active=2s systemctl restart ssh.service
-  ')
+  if [[ $preboot == True ]]; then
+    public_key=$(cut -d' ' -f1-2 "$host_key_dir/$guest.pub")
+  else
+    public_key=$("$vm" shell "$guest" -- sudo sh -c '
+      set -eu
+      rm -f /etc/ssh/ssh_host_*
+      ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+      cat /etc/ssh/ssh_host_ed25519_key.pub
+      systemd-run --quiet --on-active=2s systemctl restart ssh.service
+    ')
+    : >"$rotated/$guest.new-key"
+  fi
   [[ $public_key == ssh-ed25519\ * ]] || {
     echo "invalid SSH host key returned by $guest" >&2
     return 1
   }
   printf 'vm-%s %s\n' "$machine_id" "$public_key" >"$rotated/$guest.part"
   mv -f -- "$rotated/$guest.part" "$rotated/$guest"
-  echo "new host key"
+  if [[ $preboot == True ]]; then
+    echo "host key from its config drive"
+  else
+    echo "new host key"
+  fi
 }
 
 # publish_rotated: when the rotation stops before its end (a failed guest, a signal), the guests that rotated may have
@@ -158,7 +178,12 @@ done >>"$pending"
 mv -f -- "$pending" "$known_hosts"
 published=true
 echo "trusted the new host keys of ${#selected_guests[@]} guests"
-# The guests restart sshd 2 s after their new key is written.
-sleep 4
+# A guest that made a new key restarts sshd 2 s after it wrote the key.
+for guest in "${selected_guests[@]}"; do
+  if [[ -e $rotated/$guest.new-key ]]; then
+    sleep 4
+    break
+  fi
+done
 dsx_parallel wait_for_shell "${selected_guests[@]}"
 echo "every rotated guest answers SSH with its new host key"
