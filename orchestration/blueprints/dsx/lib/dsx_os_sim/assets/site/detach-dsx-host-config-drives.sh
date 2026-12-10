@@ -13,7 +13,7 @@ readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
 
 # Each guest is stopped, changed and started by itself, so the guests are done in parallel.
 detach() {
-  local guest=$1 details image drive attempt state
+  local guest=$1 details image drive attempt state error
   details=$("$vm" inspect "$guest" 2>/dev/null) || return 0
   image=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' <<<"$details")
   [[ $image == nico-local/blank-* ]] || return 0
@@ -26,7 +26,13 @@ detach() {
       ((attempt < 10)) || { echo "$guest: config drive could not be detached" >&2; return 1; }
       sleep 2
     done
-    "$vm" start "$guest" >/dev/null
+    # Something else can start the guest again in the meantime (a DPU follows its BMC's board power). A start that
+    # finds the guest running is not an error: the check below verifies that it runs without the drive.
+    if ! error=$("$vm" start "$guest" 2>&1); then
+      state=$("$vm" inspect "$guest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')
+      [[ $state == running ]] || { printf '%s\n' "$error" >&2; echo "$guest: could not be started again" >&2; return 1; }
+      echo "$guest was already running again"
+    fi
   fi
   state=$("$vm" inspect "$guest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], bool(d.get("config_drive_path")))')
   [[ $state == 'running False' ]] || { echo "$guest: expected running without a config drive, got: $state" >&2; return 1; }
