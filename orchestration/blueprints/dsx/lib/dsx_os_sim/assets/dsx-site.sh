@@ -138,6 +138,17 @@ readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
 readonly KSM_DIR=/sys/kernel/mm/ksm
 readonly KSM_PROC=/proc
+# host_memory_headroom keeps free memory on the host for the guests' page faults (enable_host_memory_headroom).
+# DANTE sets the variable unless host_memory_headroom is false; without it, the scripts change neither the host's
+# memory settings nor its page cache.
+# TODO(DSXOSSM-182): retire the headroom once vmctl attaches data volumes with cache=none.
+readonly HOST_MEMORY_HEADROOM=${DSX_SITE_HOST_MEMORY_HEADROOM:-false}
+readonly VM_SYSCTL_DIR=/proc/sys/vm
+readonly MEMINFO=/proc/meminfo
+# The free-memory reserve: 3% of the host's memory, at most 8 GiB (in KiB, as vm.min_free_kbytes).
+readonly HEADROOM_MIN_FREE_KBYTES_MAX=8388608
+readonly HEADROOM_MIN_FREE_PERCENT=3
+readonly HEADROOM_WATERMARK_SCALE_FACTOR=200
 readonly KSM_PAGES_TO_SCAN=5000
 readonly KSM_SLEEP_MILLISECS=20
 
@@ -1163,12 +1174,84 @@ attach_stock_dpu_bmc() {
   log "DPU BMCs on stock BlueField-3 BMC firmware: $STOCK_DPU_BMC_UNITS (large writes: $STOCK_DPU_BMC_LARGE_WRITES, FRU device: vmctl-library)"
 }
 
+# host_memory_headroom: the guests' disk writes can go through the host's page cache and leave the host with almost no
+# free memory. A guest that then touches much new memory (a nested-virtualization guest that installs packages, for
+# example) waits on host reclaim and page migration at each fault, and its kernel reports soft lockups. This keeps a
+# free-memory reserve: vm.min_free_kbytes at 3% of the host's memory (at most 8 GiB, never lower than it is) and
+# vm.watermark_scale_factor at 200, so that background reclaim starts early and frees the page cache before the guests
+# need the memory. It then drops the clean page cache. The first run records the host's previous values in a marker;
+# destroy restores them. The deploy fails when the host does not take the values.
+enable_host_memory_headroom() {
+  local total current target
+  total=$(awk '$1 == "MemTotal:" { print $2 }' "$MEMINFO")
+  [[ $total =~ ^[0-9]+$ ]] || fail "host_memory_headroom: cannot read the host's memory size from $MEMINFO"
+  target=$((total * HEADROOM_MIN_FREE_PERCENT / 100))
+  ((target <= HEADROOM_MIN_FREE_KBYTES_MAX)) || target=$HEADROOM_MIN_FREE_KBYTES_MAX
+  current=$(<"$VM_SYSCTL_DIR/min_free_kbytes")
+  ((current >= target)) && target=$current
+  if [[ ! -f "$MARKERS/host-memory-headroom" ]]; then
+    printf 'min_free_kbytes=%s\nwatermark_scale_factor=%s\n' "$current" "$(<"$VM_SYSCTL_DIR/watermark_scale_factor")" \
+      >"$MARKERS/host-memory-headroom.pending"
+    mv -f -- "$MARKERS/host-memory-headroom.pending" "$MARKERS/host-memory-headroom"
+  fi
+  { printf '%s\n' "$target" >"$VM_SYSCTL_DIR/min_free_kbytes" &&
+    printf '%s\n' "$HEADROOM_WATERMARK_SCALE_FACTOR" >"$VM_SYSCTL_DIR/watermark_scale_factor"; } 2>/dev/null ||
+    fail "host_memory_headroom: the host did not take vm.min_free_kbytes $target and vm.watermark_scale_factor $HEADROOM_WATERMARK_SCALE_FACTOR"
+  [[ $(<"$VM_SYSCTL_DIR/min_free_kbytes") == "$target" &&
+    $(<"$VM_SYSCTL_DIR/watermark_scale_factor") == "$HEADROOM_WATERMARK_SCALE_FACTOR" ]] ||
+    fail "host_memory_headroom: the host's memory settings do not read back as set"
+  drop_clean_page_cache
+  log "host_memory_headroom: vm.min_free_kbytes=$target vm.watermark_scale_factor=$HEADROOM_WATERMARK_SCALE_FACTOR"
+}
+
+# Drops the host's clean page cache (vm.drop_caches 1). The guests' memory and dirty data are not touched.
+drop_clean_page_cache() {
+  sync
+  { printf '1\n' >"$VM_SYSCTL_DIR/drop_caches"; } 2>/dev/null || log "host_memory_headroom: could not drop the page cache"
+}
+
+# Teardown of host_memory_headroom: restore the values that the marker records. A value that another owner changed
+# after the deploy is left as it is. A failed write fails, and the marker is kept so that destroy can be repeated.
+disable_host_memory_headroom() {
+  local name previous expected current
+  [[ -f "$MARKERS/host-memory-headroom" ]] || return 0
+  while IFS='=' read -r name previous; do
+    [[ $name == min_free_kbytes || $name == watermark_scale_factor ]] || continue
+    [[ $previous =~ ^[0-9]+$ ]] || { log "ERROR: host_memory_headroom marker has an invalid $name"; return 1; }
+    current=$(<"$VM_SYSCTL_DIR/$name")
+    expected=$HEADROOM_WATERMARK_SCALE_FACTOR
+    [[ $name == watermark_scale_factor ]] || expected=$(headroom_min_free_kbytes "$previous")
+    if [[ $current != "$expected" ]]; then
+      log "host_memory_headroom: vm.$name is $current, not the $expected this deploy set; left as it is"
+    elif ! { printf '%s\n' "$previous" >"$VM_SYSCTL_DIR/$name"; } 2>/dev/null ||
+      [[ $(<"$VM_SYSCTL_DIR/$name") != "$previous" ]]; then
+      log "ERROR: could not restore vm.$name to $previous"
+      return 1
+    else
+      log "host_memory_headroom: restored vm.$name to $previous"
+    fi
+  done <"$MARKERS/host-memory-headroom"
+  rm -f -- "$MARKERS/host-memory-headroom"
+}
+
+# The vm.min_free_kbytes that enable_host_memory_headroom sets on this host when the previous value is $1.
+headroom_min_free_kbytes() {
+  local total target
+  total=$(awk '$1 == "MemTotal:" { print $2 }' "$MEMINFO")
+  target=$((total * HEADROOM_MIN_FREE_PERCENT / 100))
+  ((target <= HEADROOM_MIN_FREE_KBYTES_MAX)) || target=$HEADROOM_MIN_FREE_KBYTES_MAX
+  (($1 >= target)) && target=$1
+  printf '%s\n' "$target"
+}
+
 stage_topology() {
   local image_lock stack node_image role_dir role_manifests bmc_image
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
   [[ -s $image_lock ]] || fail "no resolved vmctl images: run the dante_topology_images stage first"
+  # Before any guest starts, so that their first faults already find the reserve.
+  [[ $HOST_MEMORY_HEADROOM != true ]] || enable_host_memory_headroom
   # A purge stops the VM daemon, and the runtime stage does not run again for the same assets: start it here.
   as_operator systemctl --user start vm-daemon.service
   as_operator test -S "/run/user/$OPERATOR_UID/vm/daemon.sock" || fail "the VM daemon did not start"
@@ -1468,6 +1551,8 @@ stage_acceptance() {
   printf '%s\n' "$PAYLOAD_SHA256" >"$MARKERS/bringup-complete"
   # After acceptance: every guest is up and checked by then, so the check in enable_host_ksm sees them all.
   [[ $HOST_KSM != true ]] || enable_host_ksm || log "KSM not enabled: unexpected error"
+  # The deploy itself fills the page cache (image builds and imports); start the site's work with it empty.
+  [[ $HOST_MEMORY_HEADROOM != true ]] || drop_clean_page_cache
 }
 
 # Prints "NAME (pid PID)" for each running QEMU whose -machine value asks for virtualization=on without mem-merge=off.
@@ -1726,6 +1811,8 @@ stage_destroy() {
   fi
   [[ $failed == 0 ]] || fail "teardown did not finish; the stage markers and $ROOT are kept, repeat destroy after fixing the cause"
   disable_host_ksm || log "could not turn off the host's KSM"
+  disable_host_memory_headroom ||
+    fail "could not restore the host's memory settings; the marker is kept, repeat destroy after fixing the cause"
   rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
@@ -1814,6 +1901,7 @@ main() {
     ${DSX_SITE_INFRASIM_COMMIT:-} =~ ^([0-9a-f]{40})?$ ]] ||
     fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
   [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
+  [[ $HOST_MEMORY_HEADROOM == true || $HOST_MEMORY_HEADROOM == false ]] || fail "host_memory_headroom must be true or false"
   [[ $CSC_HOST_OS == ubuntu || $CSC_HOST_OS == nvke ]] || fail "csc_host_os must be ubuntu or nvke, not '$CSC_HOST_OS'"
   [[ $CSC_HOST_OS == ubuntu || -f $NVKE_LOCK ]] || fail "no NVKE node image lock for $OUTER_ARCH"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
