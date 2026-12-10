@@ -102,7 +102,37 @@ if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
 fi
 
 echo "rotating the SSH host keys of ${#selected_guests[@]} guests: ${selected_guests[*]}"
+set +e
 dsx_parallel rotate "${selected_guests[@]}"
+status=$?
+set -e
+rotated_guests=()
+for guest in "${selected_guests[@]}"; do
+  if [[ -f $rotated/$guest ]]; then
+    rotated_guests+=("$guest")
+  fi
+done
+if ((status != 0)); then
+  # The other guests may have their new keys already, and vm shell reaches them only with those keys: trust the new
+  # keys of the guests that rotated, keep every other entry, and fail.
+  if ((${#rotated_guests[@]} > 0)); then
+    for guest in "${rotated_guests[@]}"; do
+      awk '{ print $1 " " }' "$rotated/$guest"
+    done >"$pending.ids"
+    {
+      if [[ -f $known_hosts ]]; then
+        grep -v -F -f "$pending.ids" "$known_hosts" || true
+      fi
+      for guest in "${rotated_guests[@]}"; do
+        cat -- "$rotated/$guest"
+      done
+    } >"$pending"
+    rm -f -- "$pending.ids"
+    mv -f -- "$pending" "$known_hosts"
+  fi
+  echo "the host key rotation failed; known_hosts trusts the new keys of: ${rotated_guests[*]:-no guest}" >&2
+  exit 1
+fi
 for guest in "${selected_guests[@]}"; do
   cat -- "$rotated/$guest"
 done >>"$pending"

@@ -30,7 +30,7 @@ _dsx_parallel_prefix() {
 }
 
 dsx_parallel() {
-  local function=$1 limit=${DSX_SITE_PARALLEL:-8} item probe results index status
+  local function=$1 limit=${DSX_SITE_PARALLEL:-8} item probe results index status saved_traps
   shift
   local -a items=("$@") pids=() failures=()
   local -A seen=()
@@ -47,6 +47,11 @@ dsx_parallel() {
   ((${#items[@]} > 0)) || return 0
   # Each run writes its exit status to results/INDEX as it ends.
   results=$(mktemp -d)
+  # A signal to the caller stops the runs and their processes too, then reaches the caller's own trap.
+  saved_traps=$(trap -p HUP INT TERM)
+  trap '_dsx_parallel_stop HUP 1' HUP
+  trap '_dsx_parallel_stop INT 2' INT
+  trap '_dsx_parallel_stop TERM 15' TERM
   for index in "${!items[@]}"; do
     # At the cap, wait for any child to end. 127: the shell has no child left to wait for.
     while (($(_dsx_parallel_running "$results" "$index") >= limit)); do
@@ -76,6 +81,7 @@ dsx_parallel() {
     [[ $status == 0 ]] || failures+=("${items[index]} (exit $status)")
   done
   rm -rf -- "$results"
+  _dsx_parallel_restore_traps
   if ((${#failures[@]} > 0)); then
     printf 'dsx_parallel: %s failed for %d of %d: %s\n' "$function" "${#failures[@]}" "${#items[@]}" "${failures[*]}" >&2
     return 1
@@ -89,4 +95,36 @@ _dsx_parallel_running() {
     [[ -f $1/$index ]] || running=$((running + 1))
   done
   printf '%s\n' "$running"
+}
+
+_dsx_parallel_restore_traps() {
+  trap - HUP INT TERM
+  eval "$saved_traps"
+}
+
+# _dsx_parallel_kill_tree PID: stop PID and every process under it. PID is held first, so that it starts no new child.
+_dsx_parallel_kill_tree() {
+  local child
+  kill -s STOP "$1" 2>/dev/null || return 0
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    _dsx_parallel_kill_tree "$child"
+  done
+  kill -s TERM "$1" 2>/dev/null || true
+  kill -s CONT "$1" 2>/dev/null || true
+}
+
+# _dsx_parallel_stop SIGNAL NUMBER: the trap of dsx_parallel (it reads dsx_parallel's pids, results and saved_traps).
+# It ends every run, removes the results, restores the caller's traps and sends the signal again, which runs the
+# caller's trap. The shell exits with 128 + NUMBER when that trap returns.
+_dsx_parallel_stop() {
+  local pid
+  for pid in "${pids[@]}"; do
+    _dsx_parallel_kill_tree "$pid"
+  done
+  ((${#pids[@]} == 0)) || wait "${pids[@]}" 2>/dev/null || true
+  rm -rf -- "$results"
+  echo "dsx_parallel: $function stopped by SIG$1" >&2
+  _dsx_parallel_restore_traps
+  kill -s "$1" "$BASHPID"
+  exit $((128 + $2))
 }
