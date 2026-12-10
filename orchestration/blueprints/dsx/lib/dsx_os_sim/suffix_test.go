@@ -15,13 +15,15 @@ import (
 // commands replaced by recorders, and runs its install hook. MODE is what precedes the suffix in bf.cfg: "dpf" (DPF's
 // bf.cfg, which defines its own bfb_custom_action1), "native" (the proxy's marker for NICo's native install) or "alone".
 // The hook also writes and reads files of the installed root and the consoles directly; ROOT stands in for them: the
-// redirections to and from /mnt and the console devices are pointed into it in the sourced copy, nothing else is
-// changed, and it starts with the host key that the recorded ssh-keygen would have made.
+// redirections to and from /mnt and the console devices are pointed into it in the sourced copy, and so is the PCI
+// bus that the disk choice reads (empty: a virtio board, whatever the test host has). Nothing else is changed, and ROOT
+// starts with the host key that the recorded ssh-keygen would have made.
 const suffixHarness = `set -u
 suffix=$1 calls=$2 mode=$3 root=$4
 command mkdir -p "$root/etc/ssh"
 echo "ssh-ed25519 AAAAfakehostkey root@dpu" >"$root/etc/ssh/ssh_host_ed25519_key.pub"
-command sed -e "s#\([<>]\)/mnt/#\1$root/#g" -e "s#in /dev/ttyAMA0 /dev/console;#in $root/console;#" "$suffix" >"$root/suffix.sh"
+command sed -e "s#\([<>]\)/mnt/#\1$root/#g" -e "s#in /dev/ttyAMA0 /dev/console;#in $root/console;#" \
+  -e "s# /sys/bus/pci/devices/# $root/pci/#" "$suffix" >"$root/suffix.sh"
 suffix=$root/suffix.sh
 ln() { echo "ln $*" >>"$calls"; }
 mkdir() { echo "mkdir $*" >>"$calls"; shift; command mkdir -p "$root${1#/mnt}"; }
