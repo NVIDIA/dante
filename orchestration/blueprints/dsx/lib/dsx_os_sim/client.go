@@ -362,6 +362,11 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
 	}
+	// host_memory_headroom reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's memory
+	// settings and page cache alone.
+	if c.site.MemoryHeadroomEnabled() {
+		env["DSX_SITE_HOST_MEMORY_HEADROOM"] = "true"
+	}
 	// The stock DPU BMC settings reach the scripts only with a unit named; without one the environment is the same
 	// as before the setting existed.
 	if bmc.Enabled() {
@@ -424,6 +429,9 @@ func (c Client) run(prefix, digest, script string, extra map[string]string, args
 		// Recorded only when on, as the scripts' environment has it only then.
 		if c.site.KSMEnabled() {
 			payload["host_ksm"] = true
+		}
+		if c.site.MemoryHeadroomEnabled() {
+			payload["host_memory_headroom"] = true
 		}
 		return "", dante_exec.RecordActionEvent("run dsx-site script", payload)
 	}
