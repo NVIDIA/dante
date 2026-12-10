@@ -14,7 +14,4 @@ type Config struct {
 type Result struct {
 	AssetsSHA256 string   `yaml:"assets_sha256"`
 	Stages       []string `yaml:"stages"`
-	// The simulator the task deployed: its work_dir, and the host container's name when the container is enabled.
-	WorkDir       string `yaml:"work_dir"`
-	HostContainer string `yaml:"host_container"`
 }

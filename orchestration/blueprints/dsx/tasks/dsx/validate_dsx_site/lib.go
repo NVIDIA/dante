@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim"
-	site_types "github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -16,7 +15,7 @@ import (
 
 const (
 	TaskName    = "validate-dsx-site"
-	Description = "Runs the dsx-site acceptance checks on the SSH target host"
+	Description = "Checks the dsx-site on the SSH target host"
 )
 
 type Task struct {
@@ -48,41 +47,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, fmt.Errorf("%s: %w", TaskName, err)
 	}
-	var extra map[string]string
-	if afterDeployAcceptance(r, t.conf.Site) {
-		extra = map[string]string{"DSX_SITE_HEALTH_AFTER_DEPLOY": "true"}
-	}
-	log.Info("checking dsx-site health", "assets_sha256", digest, "host_container", t.conf.ContainerEnabled(),
-		"after_deploy", extra != nil)
-	_, err = client.Run(digest, "dsx-site.sh", extra, "health")
+	log.Info("checking dsx-site health", "assets_sha256", digest, "host_container", t.conf.ContainerEnabled())
+	_, err = client.Run(digest, "dsx-site.sh", nil, "health")
 	r.ValidateDsxSite = &types.Result{Passed: err == nil}
 	if err != nil {
 		return r, fmt.Errorf("%s: the dsx-site health check failed: %w", TaskName, err)
 	}
 	log.Info("dsx-site health check passed", "assets_sha256", digest)
 	return r, nil
-}
-
-// afterDeployAcceptance reports whether deploy-dsx-site ran its acceptance stage earlier in this workflow, for the
-// simulator that this task checks (the same work_dir and host container). Only then may the health stage skip the
-// checks that acceptance passed moments before (dsx-site.sh, stage_health); it still requires acceptance's record on
-// the host, for the same assets and boot and at most 900 seconds old.
-func afterDeployAcceptance(r tasks.WorkflowResults, site site_types.Site) bool {
-	deployed := r.DeployDsxSite
-	if deployed == nil || deployed.WorkDir != site.WorkDir {
-		return false
-	}
-	container := ""
-	if site.ContainerEnabled() {
-		container = site.HostContainer.Name
-	}
-	if deployed.HostContainer != container {
-		return false
-	}
-	for _, stage := range deployed.Stages {
-		if stage == "all" || stage == "acceptance" {
-			return true
-		}
-	}
-	return false
 }

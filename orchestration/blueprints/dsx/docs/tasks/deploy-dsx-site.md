@@ -44,11 +44,10 @@ the same work on each guest, BMC or address do it for up to 8 of them at the
 same time. Each line of their output starts with the name of its guest, BMC or
 address.
 
-The `acceptance` stage runs the site health check, the host SSH
-authentication check and, with `csc_host_os: nvke`, the csc-host check at the
-same time. Then it runs the hardware contract check, which resets each DPU BMC
-to its factory settings. Then it gives the CSC DPU BMC the site credential
-again.
+The `acceptance` stage makes the site usable and publishes its access. It
+does not check the site. `validate-dsx-site` checks it: run that task after
+this one, as the `deploy-dsx-os-sim` workflow does. A `deploy-dsx-site` run
+without `validate-dsx-site` runs no site checks.
 
 The default stage list `all` runs these stages in order:
 
@@ -129,7 +128,7 @@ With `host_ksm: true`, the deploy does these steps:
 1. The `topology` stage adds `mem-merge=off` to the machine type of each
    guest that asks for `virtualization=on`. In the site this is `dh-host`,
    the VMaaS worker. The stack is otherwise the same.
-2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
+2. The `acceptance` stage sets `pages_to_scan` to
    5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
    `run` to 1.
 
@@ -203,7 +202,7 @@ With the setting on, the deploy does these steps:
    starts earlier and frees page cache before the guests need the memory.
 4. It drops the clean page cache (`vm.drop_caches` 1). Guest memory and dirty
    data stay as they are.
-5. After its checks pass, the `acceptance` stage drops the clean page cache
+5. The `acceptance` stage drops the clean page cache
    again. The deploy itself fills the cache with image builds and imports.
 
 The deploy fails when the host does not take the values or they do not read
@@ -253,12 +252,15 @@ These points are not measured:
 The `topology` stage starts the site in role stacks: `csc`, `dhs`, `dh`,
 `dh2`, `dh3` and the fabric stack. `stack_start` sets the order:
 
-- `parallel`, the default: the stage starts the `csc` stack first. When it is
-  ready, the stage starts all other stacks together. Each stack writes its own
-  log, `stack-up-<stack>.log`, in the `dsx-site-phases` directory of the VM
-  state. The stage waits for all stacks and fails when one of them fails. It
-  prints the log of each stack when that stack is done.
-- `serial`: the stage starts one stack at a time, in the same order.
+- `parallel`, the default: the stage starts all stacks together. The fabric
+  stack starts a few seconds earlier: the router of the fabric stack shares the
+  uplink networks of the data hall DPUs, and the other stacks start when those
+  networks run. Each stack writes its own log, `stack-up-<stack>.log`, in the
+  `dsx-site-phases` directory of the VM state. The stage waits for all stacks
+  and fails when one of them fails. It prints the log of each stack when that
+  stack is done.
+- `serial`: the stage starts one stack at a time: `csc`, the fabric stack,
+  then the data hall stacks.
 
 In both modes, when the machine configuration of a stack changed (for example
 a new image), the stage removes that stack and starts it again.
@@ -377,8 +379,8 @@ With the image, csc-host gets:
   `/var/lib/containerd`, `/var/lib/kubelet` and `/var/lib/etcd`.
 - A kubelet drop-in that sets `--max-pods=220`.
 
-Every step fails the deploy when it fails. The `acceptance` stage, and the
-`health` stage of `validate-dsx-site`, check csc-host's image, node name,
+Every step fails the deploy when it fails. The `health` stage of
+`validate-dsx-site` checks csc-host's image, node name,
 management address and default route, netplan, data volume, pod limit, TPM
 and the NVKE agent package. `health` checks the OS that the site was deployed
 with: the deploy records `csc_host_os: nvke` in `markers/csc-host-os`.
@@ -424,7 +426,7 @@ simulator run, the deploy stops before its first stage. Run
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
-| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts the `csc` stack, then the other stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
+| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts all stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
