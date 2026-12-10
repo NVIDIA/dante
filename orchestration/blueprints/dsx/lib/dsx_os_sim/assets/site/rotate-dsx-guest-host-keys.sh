@@ -90,7 +90,8 @@ rotate() {
 
 # publish_rotated: when the rotation stops before its end (a failed guest, a signal), the guests that rotated may have
 # their new keys already, and vm shell reaches them only with those keys. Trust the new keys of the guests that
-# rotated and keep every other entry of known_hosts.
+# rotated and keep every other entry of known_hosts. known_hosts changes only when the new file is complete. The trap
+# runs this where bash ignores errexit, so every step is checked.
 publish_rotated() {
   local guest
   local -a done_guests=()
@@ -100,28 +101,34 @@ publish_rotated() {
     fi
   done
   if ((${#done_guests[@]} > 0)); then
+    : >"$pending.ids" || return 1
     for guest in "${done_guests[@]}"; do
-      awk '{ print $1 " " }' "$rotated/$guest"
-    done >"$pending.ids"
-    {
-      if [[ -f $known_hosts ]]; then
-        grep -v -F -f "$pending.ids" "$known_hosts" || true
-      fi
-      for guest in "${done_guests[@]}"; do
-        cat -- "$rotated/$guest"
-      done
-    } >"$pending"
-    rm -f -- "$pending.ids"
-    mv -f -- "$pending" "$known_hosts"
+      awk '{ print $1 " " }' "$rotated/$guest" >>"$pending.ids" || return 1
+    done
+    : >"$pending" || return 1
+    if [[ -f $known_hosts ]]; then
+      # grep exits 1 when it selects no line, 2 on an error.
+      grep -v -F -f "$pending.ids" "$known_hosts" >>"$pending"
+      (($? <= 1)) || return 1
+    fi
+    for guest in "${done_guests[@]}"; do
+      cat -- "$rotated/$guest" >>"$pending" || return 1
+    done
+    mv -f -- "$pending" "$known_hosts" || return 1
   fi
   echo "the host key rotation did not finish; known_hosts trusts the new keys of: ${done_guests[*]:-no guest}" >&2
 }
 
 # finish: on any exit before known_hosts has every new key, publish the keys of the guests that rotated; then remove
-# the work files.
+# the work files. When that fails, the new keys stay in their files for a person to trust by hand.
 published=false
 finish() {
-  [[ $published == true ]] || publish_rotated || true
+  rm -f -- "$pending.ids"
+  if [[ $published != true ]] && ! publish_rotated; then
+    echo "could not write known_hosts; the new keys of the guests that rotated are in $rotated" >&2
+    rm -f -- "$pending" "$pending.ids"
+    return
+  fi
   rm -f -- "$pending" "$pending.ids"
   rm -rf -- "$rotated"
 }

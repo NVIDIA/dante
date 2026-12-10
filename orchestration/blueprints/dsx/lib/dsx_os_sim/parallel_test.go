@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -213,7 +214,9 @@ func TestParallelStopsItsRunsOnASignal(t *testing.T) {
 source "$1"
 trap 'echo "caller trap"' TERM
 work() { : >"$2/started-$1"; sleep 2; : >"$2/finished-$1"; }
-run() { work "$1" "$DIR"; }
+# c's process ignores SIGTERM: the stop must end it with SIGKILL.
+stubborn() { (trap '' TERM; echo "$BASHPID" >"$DIR/stubborn"; exec sleep 30); }
+run() { if [[ $1 == c ]]; then : >"$DIR/started-c"; stubborn; else work "$1" "$DIR"; fi; }
 dsx_parallel run a b c
 echo "went on after the signal"`, "test", helper)
 	tmp := filepath.Join(dir, "tmp")
@@ -228,7 +231,7 @@ echo "went on after the signal"`, "test", helper)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		started, _ := filepath.Glob(filepath.Join(dir, "started-*"))
-		if len(started) == 3 {
+		if _, err := os.Stat(filepath.Join(dir, "stubborn")); err == nil && len(started) == 3 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -244,6 +247,13 @@ echo "went on after the signal"`, "test", helper)
 	time.Sleep(2500 * time.Millisecond)
 	if finished, _ := filepath.Glob(filepath.Join(dir, "finished-*")); len(finished) != 0 {
 		t.Fatalf("runs went on after the signal: %v", finished)
+	}
+	stubborn, err := strconv.Atoi(strings.TrimSpace(readFile(t, filepath.Join(dir, "stubborn"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", stubborn)); err == nil && !strings.Contains(string(stat), ") Z ") {
+		t.Fatalf("a run's process that ignores SIGTERM is still running: %s", stat)
 	}
 	mustContain(t, "the output", output.String(), "dsx_parallel: run stopped by SIGTERM", "caller trap")
 	mustNotContain(t, "the output", output.String(), "went on after the signal")
