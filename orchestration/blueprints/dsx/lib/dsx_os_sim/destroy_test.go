@@ -39,7 +39,7 @@ func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"dsx-site.sh", "catalog.sh"} {
+	for _, name := range []string{"dsx-site.sh", "catalog.sh", "site/dsx-parallel.sh"} {
 		content, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -296,9 +296,10 @@ func TestDeployConfiguresTheFollowersWithoutAStockUnitToo(t *testing.T) {
 	}
 	script := string(content)
 	for _, call := range []string{
-		`  as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS` + "\n",
-		`  as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"` + "\n",
-		`  as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install` + "\n",
+		"  step configure-dsx-dpu-power-follow.sh \\\n" +
+			`    as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS` + "\n",
+		`  step configure-dsx-dpu-host-key-follow.sh as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"` + "\n",
+		`  step configure-dsx-pending-boot-replay.sh as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install` + "\n",
 	} {
 		at := strings.Index(script, call)
 		if at < 0 {
