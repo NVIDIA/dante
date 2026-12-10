@@ -44,6 +44,12 @@ the same work on each guest, BMC or address do it for up to 8 of them at the
 same time. Each line of their output starts with the name of its guest, BMC or
 address.
 
+The `acceptance` stage runs the site health check, the host SSH
+authentication check and, with `csc_host_os: nvke`, the csc-host check at the
+same time. Then it runs the hardware contract check, which resets each DPU BMC
+to its factory settings. Then it gives the CSC DPU BMC the site credential
+again.
+
 The default stage list `all` runs these stages in order:
 
 1. `baremetal_host`
