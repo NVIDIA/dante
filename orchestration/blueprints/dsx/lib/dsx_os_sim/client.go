@@ -362,8 +362,8 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"
 	}
-	// host_memory_headroom reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's memory
-	// settings and page cache alone.
+	// host_memory_headroom reaches the scripts only when it is on (the default); with host_memory_headroom: false,
+	// dsx-site.sh leaves the host's memory settings and page cache alone.
 	if c.site.MemoryHeadroomEnabled() {
 		env["DSX_SITE_HOST_MEMORY_HEADROOM"] = "true"
 	}
