@@ -42,7 +42,8 @@ these conditions are true:
 - `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow,
   with the same `work_dir` and `host_container` settings.
 - The acceptance used the same assets (the same asset SHA-256).
-- The host did not restart after the acceptance.
+- The host, and the host container when it is enabled, did not restart after
+  the acceptance.
 - The acceptance finished at most 15 minutes before, by the host's uptime.
 - No other `dsx-site.sh` stage ran after the acceptance.
 

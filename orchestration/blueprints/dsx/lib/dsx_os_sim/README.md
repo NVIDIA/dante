@@ -106,7 +106,7 @@ Two stages are not part of `all`:
   missing. It repeats the rack and DS9 checks for each of those stages that ran
   on the host, and reports a stage that did not run. When `acceptance`
   finishes, it writes `markers/acceptance-checks` (the asset digest, the boot
-  ID and the uptime). `health` reads and removes the marker. It does not
+  ID with the start time of PID 1, and the uptime). `health` reads and removes the marker. It does not
   repeat the site, SSH and hardware contract checks only when
   `DSX_SITE_HEALTH_AFTER_DEPLOY=true` and the marker has the same digest and
   boot and is at most 900 seconds old. Every other stage removes the marker.
