@@ -97,19 +97,15 @@ and vmctl-library commits (no record means the pins). Before a stage other than
 `health` and `destroy`, a run with other commits removes these markers, of
 every digest, and `bringup-complete`. It stops instead while guests of the simulator
 run. This includes a DANTE update that changes a pin after a run recorded the
-previous pins. `acceptance` writes the `bringup-complete`
-marker.
+previous pins. `acceptance` publishes the site's access and writes the
+`bringup-complete` marker. It does not check the site; `health` does.
 
 Two stages are not part of `all`:
 
 - `health` runs the site health checks. It fails when `bringup-complete` is
   missing. It repeats the rack and DS9 checks for each of those stages that ran
-  on the host, and reports a stage that did not run. When `acceptance`
-  finishes, it writes `markers/acceptance-checks` (the asset digest, the boot
-  ID with the start time of PID 1, and the uptime). `health` reads and removes the marker. It does not
-  repeat the site, SSH and hardware contract checks only when
-  `DSX_SITE_HEALTH_AFTER_DEPLOY=true` and the marker has the same digest and
-  boot and is at most 900 seconds old. Every other stage removes the marker.
+  on the host, and reports a stage that did not run. Each run runs every
+  site check.
 - `destroy` stops what this simulator owns: the rack and DS9 services, its
   stacks, and QEMU processes that run from its state directory. Other guests of
   the operator are left alone. When everything has stopped, it removes the
@@ -152,9 +148,6 @@ paths to the input files.
 The tasks add these variables for single scripts:
 
 - `destroy-dsx-site`: `DSX_SITE_PURGE`.
-- `validate-dsx-site`: `DSX_SITE_HEALTH_AFTER_DEPLOY=true`, when
-  `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow
-  for the same `work_dir` and host container.
 - `validate-dsx-site-host`: `DSX_SITE_CONTAINER`, `DSX_SITE_FIX`,
   `DSX_SITE_MIN_CPUS`, `DSX_SITE_MIN_MEMORY_GIB` and `DSX_SITE_MIN_DISK_GIB`.
 - `host-container.sh`: `DSX_SITE_HOST_CONTAINER_NAME`,
