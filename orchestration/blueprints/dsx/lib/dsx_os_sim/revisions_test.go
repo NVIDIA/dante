@@ -345,6 +345,8 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 		"assets/site/vm-nico-node-bootstrap.service", "assets/site/ubuntu-bmc.packages", "assets/site/build-dante-bmc-image.sh",
 		"assets/site/build-bmc-image-guest.sh",
 		"assets/site/vm-nico-bmc-reset-network.conf",
+		"assets/site/dsx-guest-boot.sh", "assets/site/dsx-guest-host-key.service", "assets/site/dsx-guest-network.service",
+		"assets/site/configure-dsx-guest-network.sh",
 		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/reset-network.sh",
 		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/vm-bmc-reset-network.service",
 		"work/dsx-site/source/dante-nico-vm/nico-local/bmc/run-bmc.sh", "work/dsx-site/source/dante-nico-vm/nico-local/bmc/first-boot.sh",
@@ -376,8 +378,9 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 	}
 	// The default tag of these inputs; settings that name the pins give it too. It moved from
 	// 5cf7be94eeb1d4831cdafad881b7b784 when the image gained the factory reset network service's three files as
-	// inputs: every site's BMC image is a new image with them.
-	const defaultTag = "ba63eefd7c3818de42e338f1b76e8722"
+	// inputs, and from ba63eefd7c3818de42e338f1b76e8722 when every image gained the boot-time host key and address
+	// units (dsx-guest-boot.sh and its three other files): every site's BMC image is a new image with them.
+	const defaultTag = "7a7ae31e0b2507c28873943953a8ec32"
 	for _, env := range [][]string{nil, {"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary}} {
 		if out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...); err != nil || strings.TrimSpace(out) != defaultTag {
 			t.Errorf("%v: BMC image tag %q, want %s: %v", env, strings.TrimSpace(out), defaultTag, err)
