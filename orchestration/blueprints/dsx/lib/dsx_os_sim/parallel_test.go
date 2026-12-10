@@ -321,3 +321,44 @@ esac
 	}
 	mustContain(t, "the output", output.String(), "stopped by SIGTERM", "known_hosts trusts the new keys of: dh3-dpu dh3-host-bmc")
 }
+
+// A blank guest that something else starts again between the detach and the start (a DPU follows its BMC's board
+// power) passes when it runs without its config drive; a guest that does not run after a failed start fails.
+func TestDetachConfigDrivesAcceptsAGuestStartedAgain(t *testing.T) {
+	run := func(stuck string) (*siteScripts, string, error) {
+		s := newSiteScripts(t, "timeout")
+		s.vm(`g=$2; [ "$1" = machine ] && g=$3
+state=` + s.dir + `/state-$g; drive=` + s.dir + `/drive-$g
+[ -f "$state" ] || echo running >"$state"
+case "$1" in
+  inspect)
+    case $2 in *-host|*-dpu) ;; *) exit 1 ;; esac
+    image=nico-local/blank-host; [ "$2" = csc-host ] && image=nvke/node-arm64
+    path='"/drive"'; [ -f "$drive" ] && path=null
+    printf '{"image": "%s", "state": "%s", "config_drive_path": %s}\n' "$image" "$(cat "$state")" "$path" ;;
+  kill) echo stopped >"$state" ;;
+  machine) touch "$drive" ;;
+  start)
+    if [ "$2" = dh3-dpu ]; then
+      [ "$STUCK" = dh3-dpu ] || echo running >"$state"
+      echo "vm: machine cannot be started"; echo "  required state: stopped"; exit 1
+    fi
+    echo running >"$state" ;;
+esac
+`)
+		out, err := s.run([]string{"STUCK=" + stuck}, "detach-dsx-host-config-drives.sh")
+		return s, out, err
+	}
+	_, out, err := run("")
+	if err != nil {
+		t.Fatalf("a DPU started again by its BMC: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", out, "dh3-dpu was already running again",
+		"PASS dh3-dpu runs a blank disk without a config drive", "PASS dhs-host runs a blank disk without a config drive")
+	mustNotContain(t, "the output", out, "PASS csc-host")
+
+	_, out, err = run("dh3-dpu")
+	if err == nil || !strings.Contains(out, "dh3-dpu: could not be started again") || !strings.Contains(out, "required state: stopped") {
+		t.Fatalf("a DPU that stays stopped after a failed start: %v\n%s", err, out)
+	}
+}
