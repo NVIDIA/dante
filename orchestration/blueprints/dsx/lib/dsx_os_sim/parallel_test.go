@@ -75,18 +75,25 @@ func TestParallelRefusesAContextThatIgnoresErrexit(t *testing.T) {
 // No more than DSX_SITE_PARALLEL runs at a time.
 func TestParallelHoldsTheCap(t *testing.T) {
 	running := t.TempDir()
+	// Each run waits up to 3 s for a second run to start, then records how many runs it saw.
 	out, err := runParallel(t, []string{"DSX_SITE_PARALLEL=2", "RUNNING=" + running}, `work() {
+  local count tries
   : >"$RUNNING/$1"
+  for ((tries = 60; tries > 0; tries--)); do
+    count=$(ls "$RUNNING" | wc -l)
+    ((count < 2)) || break
+    sleep 0.05
+  done
   ls "$RUNNING" | wc -l >"$RUNNING.$1"
-  sleep 0.3
+  sleep 0.1
   rm -f -- "$RUNNING/$1"
 }
-dsx_parallel work a b c d e`)
+dsx_parallel work a b c d`)
 	if err != nil {
 		t.Fatalf("dsx_parallel: %v\n%s", err, out)
 	}
 	var counts []string
-	for _, item := range []string{"a", "b", "c", "d", "e"} {
+	for _, item := range []string{"a", "b", "c", "d"} {
 		content, err := os.ReadFile(running + "." + item)
 		if err != nil {
 			t.Fatal(err)
@@ -94,9 +101,8 @@ dsx_parallel work a b c d e`)
 		counts = append(counts, strings.TrimSpace(string(content)))
 	}
 	sort.Strings(counts)
-	// Each run sleeps long enough that the first two overlap: at most 2, and 2 at least once.
 	if counts[len(counts)-1] != "2" {
-		t.Fatalf("runs at a time: %v, want at most and at least once 2", counts)
+		t.Fatalf("runs at a time: %v, want at most 2, and 2 at least once", counts)
 	}
 }
 
@@ -244,4 +250,64 @@ echo "went on after the signal"`, "test", helper)
 	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
 		t.Fatalf("the results directory is left behind: %v %v", left, err)
 	}
+}
+
+// A signal during the rotation ends it, and known_hosts trusts the new keys of the guests that rotated before it.
+func TestRotateHostKeysKeepsTheRotatedKeysOnASignal(t *testing.T) {
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep is unavailable")
+	}
+	s := newSiteScripts(t, "timeout")
+	// dh3-host never finishes its rotation; the other dh3 guests rotate at once.
+	s.vm(`case "$1 $2" in
+  "inspect dh3-host") echo '{"image": "nico-local/node", "id": "00000000-0000-0000-0000-000000000001"}' ;;
+  "inspect dh3-dpu") echo '{"image": "nico-local/dpu", "id": "00000000-0000-0000-0000-000000000002"}' ;;
+  "inspect dh3-host-bmc") echo '{"image": "nico-local/bmc", "id": "00000000-0000-0000-0000-000000000003"}' ;;
+  inspect\ *) exit 1 ;;
+  shell\ *)
+    case "$*" in
+      *ssh-keygen*)
+        [[ $2 != dh3-host ]] || ` + sleep + ` 30
+        echo "ssh-ed25519 AAAA$2"
+        : >"` + s.dir + `/rotated-$2" ;;
+    esac ;;
+esac
+`)
+	knownHosts := filepath.Join(s.dir, "state/ssh/identity.known_hosts")
+	s.write(knownHosts, "vm-00000000-0000-0000-0000-000000000001 ssh-ed25519 OLD1\n", 0o600)
+	s.script("stock-dpu-bmc-units.sh")
+	s.script("dsx-parallel.sh")
+	command := exec.Command("bash", s.script("rotate-dsx-guest-host-keys.sh"))
+	command.Env = []string{"PATH=" + s.bin + ":" + os.Getenv("PATH"), "HOME=" + s.home, "DSX_SITE_OPERATOR_HOME=" + s.home,
+		"DSX_VMCTL_STATE_DIR=" + filepath.Join(s.dir, "state"), "DSX_SITE_ROLES=dh3", "DSX_SITE_STOCK_DPU_BMC_UNITS=dh3"}
+	var output strings.Builder
+	command.Stdout, command.Stderr = &output, &output
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		done, _ := filepath.Glob(filepath.Join(s.dir, "rotated-*"))
+		if len(done) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = command.Process.Kill()
+			t.Fatalf("the rotations did not run:\n%s", output.String())
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Wait(); err == nil {
+		t.Fatalf("an interrupted rotation passed:\n%s", output.String())
+	}
+	want := "vm-00000000-0000-0000-0000-000000000001 ssh-ed25519 OLD1\n" +
+		"vm-00000000-0000-0000-0000-000000000002 ssh-ed25519 AAAAdh3-dpu\n" +
+		"vm-00000000-0000-0000-0000-000000000003 ssh-ed25519 AAAAdh3-host-bmc\n"
+	if known := readFile(t, knownHosts); known != want {
+		t.Fatalf("known_hosts:\n%s\nwant:\n%s\noutput:\n%s", known, want, output.String())
+	}
+	mustContain(t, "the output", output.String(), "stopped by SIGTERM", "known_hosts trusts the new keys of: dh3-dpu dh3-host-bmc")
 }

@@ -102,24 +102,64 @@ _dsx_parallel_restore_traps() {
   eval "$saved_traps"
 }
 
-# _dsx_parallel_kill_tree PID: stop PID and every process under it. PID is held first, so that it starts no new child.
-_dsx_parallel_kill_tree() {
+# _dsx_parallel_children PID: the PIDs of the children of PID, from /proc (pgrep where the kernel does not list them).
+_dsx_parallel_children() {
+  if [[ -r /proc/$1/task/$1/children ]]; then
+    cat /proc/"$1"/task/*/children 2>/dev/null || true
+  else
+    pgrep -P "$1" 2>/dev/null || true
+  fi
+}
+
+# _dsx_parallel_state PID: the process state letter of PID (Z for a zombie), or nothing when there is no such process.
+_dsx_parallel_state() {
+  local stat
+  { stat=$(<"/proc/$1/stat"); } 2>/dev/null || return 0
+  stat=${stat##*) }
+  printf '%s\n' "${stat%% *}"
+}
+
+# _dsx_parallel_tree PID: print PID and every process under it, each held (SIGSTOP) before its children are listed,
+# so that none starts a new child meanwhile.
+_dsx_parallel_tree() {
   local child
   kill -s STOP "$1" 2>/dev/null || return 0
-  for child in $(pgrep -P "$1" 2>/dev/null); do
-    _dsx_parallel_kill_tree "$child"
+  printf '%s\n' "$1"
+  for child in $(_dsx_parallel_children "$1"); do
+    _dsx_parallel_tree "$child"
   done
-  kill -s TERM "$1" 2>/dev/null || true
-  kill -s CONT "$1" 2>/dev/null || true
+}
+
+# _dsx_parallel_alive PID...: true while one of the processes still runs. An exited run that is not waited for yet
+# (a zombie) does not count.
+_dsx_parallel_alive() {
+  local pid
+  for pid in "$@"; do
+    [[ $(_dsx_parallel_state "$pid") != @(|Z) ]] && return 0
+  done
+  return 1
 }
 
 # _dsx_parallel_stop SIGNAL NUMBER: the trap of dsx_parallel (it reads dsx_parallel's pids, results and saved_traps).
-# It ends every run, removes the results, restores the caller's traps and sends the signal again, which runs the
-# caller's trap. The shell exits with 128 + NUMBER when that trap returns.
+# It ends every run and every process under it: SIGTERM, then SIGKILL for what is left after 5 s. Then it removes the
+# results, restores the caller's traps and sends the signal again, which runs the caller's trap. The shell exits with
+# 128 + NUMBER when that trap returns.
 _dsx_parallel_stop() {
-  local pid
+  local pid tries
+  local -a tree=()
   for pid in "${pids[@]}"; do
-    _dsx_parallel_kill_tree "$pid"
+    mapfile -t -O "${#tree[@]}" tree < <(_dsx_parallel_tree "$pid")
+  done
+  for pid in ${tree[@]+"${tree[@]}"}; do
+    kill -s TERM "$pid" 2>/dev/null || true
+    kill -s CONT "$pid" 2>/dev/null || true
+  done
+  for ((tries = 50; tries > 0 && ${#tree[@]} > 0; tries--)); do
+    _dsx_parallel_alive "${tree[@]}" || break
+    sleep 0.1
+  done
+  for pid in ${tree[@]+"${tree[@]}"}; do
+    kill -s KILL "$pid" 2>/dev/null || true
   done
   ((${#pids[@]} == 0)) || wait "${pids[@]}" 2>/dev/null || true
   rm -rf -- "$results"

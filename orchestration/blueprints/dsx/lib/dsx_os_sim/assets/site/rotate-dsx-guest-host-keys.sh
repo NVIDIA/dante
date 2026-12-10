@@ -83,13 +83,55 @@ rotate() {
     echo "invalid SSH host key returned by $guest" >&2
     return 1
   }
-  printf 'vm-%s %s\n' "$machine_id" "$public_key" >"$rotated/$guest"
+  printf 'vm-%s %s\n' "$machine_id" "$public_key" >"$rotated/$guest.part"
+  mv -f -- "$rotated/$guest.part" "$rotated/$guest"
   echo "new host key"
+}
+
+# publish_rotated: when the rotation stops before its end (a failed guest, a signal), the guests that rotated may have
+# their new keys already, and vm shell reaches them only with those keys. Trust the new keys of the guests that
+# rotated and keep every other entry of known_hosts.
+publish_rotated() {
+  local guest
+  local -a done_guests=()
+  for guest in "${selected_guests[@]}"; do
+    if [[ -s $rotated/$guest ]]; then
+      done_guests+=("$guest")
+    fi
+  done
+  if ((${#done_guests[@]} > 0)); then
+    for guest in "${done_guests[@]}"; do
+      awk '{ print $1 " " }' "$rotated/$guest"
+    done >"$pending.ids"
+    {
+      if [[ -f $known_hosts ]]; then
+        grep -v -F -f "$pending.ids" "$known_hosts" || true
+      fi
+      for guest in "${done_guests[@]}"; do
+        cat -- "$rotated/$guest"
+      done
+    } >"$pending"
+    rm -f -- "$pending.ids"
+    mv -f -- "$pending" "$known_hosts"
+  fi
+  echo "the host key rotation did not finish; known_hosts trusts the new keys of: ${done_guests[*]:-no guest}" >&2
+}
+
+# finish: on any exit before known_hosts has every new key, publish the keys of the guests that rotated; then remove
+# the work files.
+published=false
+finish() {
+  [[ $published == true ]] || publish_rotated || true
+  rm -f -- "$pending" "$pending.ids"
+  rm -rf -- "$rotated"
 }
 
 pending=$(mktemp "$state_dir/ssh/.known-hosts.XXXXXX")
 rotated=$(mktemp -d "$state_dir/ssh/.rotated.XXXXXX")
-trap 'rm -f -- "$pending"; rm -rf -- "$rotated"' EXIT HUP INT TERM
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 chmod 0600 "$pending"
 if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
   # Keep the other units' per-guest entries; the selected guests get new ones below.
@@ -102,43 +144,12 @@ if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
 fi
 
 echo "rotating the SSH host keys of ${#selected_guests[@]} guests: ${selected_guests[*]}"
-set +e
 dsx_parallel rotate "${selected_guests[@]}"
-status=$?
-set -e
-rotated_guests=()
-for guest in "${selected_guests[@]}"; do
-  if [[ -f $rotated/$guest ]]; then
-    rotated_guests+=("$guest")
-  fi
-done
-if ((status != 0)); then
-  # The other guests may have their new keys already, and vm shell reaches them only with those keys: trust the new
-  # keys of the guests that rotated, keep every other entry, and fail.
-  if ((${#rotated_guests[@]} > 0)); then
-    for guest in "${rotated_guests[@]}"; do
-      awk '{ print $1 " " }' "$rotated/$guest"
-    done >"$pending.ids"
-    {
-      if [[ -f $known_hosts ]]; then
-        grep -v -F -f "$pending.ids" "$known_hosts" || true
-      fi
-      for guest in "${rotated_guests[@]}"; do
-        cat -- "$rotated/$guest"
-      done
-    } >"$pending"
-    rm -f -- "$pending.ids"
-    mv -f -- "$pending" "$known_hosts"
-  fi
-  echo "the host key rotation failed; known_hosts trusts the new keys of: ${rotated_guests[*]:-no guest}" >&2
-  exit 1
-fi
 for guest in "${selected_guests[@]}"; do
   cat -- "$rotated/$guest"
 done >>"$pending"
 mv -f -- "$pending" "$known_hosts"
-rm -rf -- "$rotated"
-trap - EXIT HUP INT TERM
+published=true
 echo "trusted the new host keys of ${#selected_guests[@]} guests"
 # The guests restart sshd 2 s after their new key is written.
 sleep 4
