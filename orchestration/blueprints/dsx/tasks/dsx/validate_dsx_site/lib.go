@@ -47,12 +47,32 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, fmt.Errorf("%s: %w", TaskName, err)
 	}
-	log.Info("checking dsx-site health", "assets_sha256", digest, "host_container", t.conf.ContainerEnabled())
-	_, err = client.Run(digest, "dsx-site.sh", nil, "health")
+	var extra map[string]string
+	if afterDeployAcceptance(r) {
+		extra = map[string]string{"DSX_SITE_HEALTH_AFTER_DEPLOY": "true"}
+	}
+	log.Info("checking dsx-site health", "assets_sha256", digest, "host_container", t.conf.ContainerEnabled(),
+		"after_deploy", extra != nil)
+	_, err = client.Run(digest, "dsx-site.sh", extra, "health")
 	r.ValidateDsxSite = &types.Result{Passed: err == nil}
 	if err != nil {
 		return r, fmt.Errorf("%s: the dsx-site health check failed: %w", TaskName, err)
 	}
 	log.Info("dsx-site health check passed", "assets_sha256", digest)
 	return r, nil
+}
+
+// afterDeployAcceptance reports whether deploy-dsx-site ran its acceptance stage earlier in this workflow. Only then
+// may the health stage skip the checks that acceptance passed moments before (dsx-site.sh, stage_health); it still
+// requires acceptance's record on the host, for the same assets and boot and at most 900 seconds old.
+func afterDeployAcceptance(r tasks.WorkflowResults) bool {
+	if r.DeployDsxSite == nil {
+		return false
+	}
+	for _, stage := range r.DeployDsxSite.Stages {
+		if stage == "all" || stage == "acceptance" {
+			return true
+		}
+	}
+	return false
 }

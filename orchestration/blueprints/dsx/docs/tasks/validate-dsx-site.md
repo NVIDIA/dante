@@ -39,14 +39,15 @@ The `acceptance` stage of `deploy-dsx-site` runs the same checks. The first
 SSH authentication check and the hardware contract check again when all of
 these conditions are true:
 
+- `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow.
 - The acceptance used the same assets (the same asset SHA-256).
 - The host did not restart after the acceptance.
-- The acceptance ended at most 15 minutes before.
+- The acceptance finished at most 15 minutes before, by the host's uptime.
 - No other `dsx-site.sh` stage ran after the acceptance.
 
 The log then says that these checks passed in the acceptance, and how many
-seconds before. Each later run, and each run after a different stage, runs
-every check.
+seconds before. A workflow without `deploy-dsx-site`, each later run, and each
+run after a different stage run every check.
 
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
 host. A scheduler can run the task again at any time.
