@@ -202,6 +202,9 @@ def suffix(stack, public_keys):
     text = f"""
 # dsx-site: the virtual board (appended by the DPU BMC proxy, or part of DPF's bf.cfg through NICo's flavor).
 device=/dev/vda
+# A vanilla BFB's installer may not load the virtio block driver by itself: its kernel binds virtio-pci and stops
+# there, and the disk never appears. Loading it here is harmless where it is built in or already loaded.
+modprobe virtio_blk 2>/dev/null || true
 FSTAB_USE_DEV_NAME=no
 ADDON_KERNEL_MODULES="virtio_pci virtio_blk virtio_net"
 ubuntu_PASSWORD='!'
