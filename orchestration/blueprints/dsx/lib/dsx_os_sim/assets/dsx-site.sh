@@ -124,14 +124,15 @@ readonly TPM_CA_KEY="$INPUTS_DIR/tpm-ca-key"
 readonly TPM_CA_CERT="$INPUTS_DIR/tpm-ca-cert"
 # Stage markers are keyed by the asset digest DANTE computed for this run.
 readonly PAYLOAD_SHA256=${DSX_SITE_ASSETS_SHA256:?DSX_SITE_ASSETS_SHA256 is required}
-# acceptance records here that its site checks passed: the asset digest, the host's boot ID and its uptime in seconds,
-# which no clock change moves. validate-dsx-site sets DSX_SITE_HEALTH_AFTER_DEPLOY=true when deploy-dsx-site ran
+# acceptance records here that its site checks passed: the asset digest, the boot (the host's boot ID and the start
+# time of PID 1, which a host container's restart changes) and the uptime in seconds, which no clock change moves. validate-dsx-site sets DSX_SITE_HEALTH_AFTER_DEPLOY=true when deploy-dsx-site ran
 # acceptance earlier in the same workflow. Only that health run, in the same boot and within ACCEPTED_CHECKS_MAX_AGE
 # seconds, does not run those checks again (stage_health). Any other stage removes the record.
 readonly ACCEPTED_CHECKS="$MARKERS/acceptance-checks"
 readonly ACCEPTED_CHECKS_MAX_AGE=900
 readonly BOOT_ID=/proc/sys/kernel/random/boot_id
 readonly UPTIME=/proc/uptime
+readonly INIT_STAT=/proc/1/stat
 readonly HEALTH_AFTER_DEPLOY=${DSX_SITE_HEALTH_AFTER_DEPLOY:-false}
 readonly OPERATOR=${DSX_SITE_OPERATOR:-ubuntu}
 readonly OPERATOR_HOME=$(getent passwd "$OPERATOR" | cut -d: -f6)
@@ -1602,6 +1603,17 @@ publish_site_access() {
     bash "$ASSETS/publish-dsx-site-access.sh"
 }
 
+# boot_identity: the host's boot ID and the start time of PID 1 (the container's init in a host container), joined
+# by "/".
+boot_identity() {
+  local stat
+  stat=$(<"$INIT_STAT")
+  stat=${stat##*) }
+  read -r -a stat <<<"$stat"
+  # After the command name: field 22 of /proc/PID/stat, the start time, is the 20th.
+  printf '%s/%s\n' "$(<"$BOOT_ID")" "${stat[19]}"
+}
+
 # uptime_seconds: the host's uptime in whole seconds.
 uptime_seconds() {
   local seconds
@@ -1618,7 +1630,7 @@ accepted_checks_age() {
   read -r digest boot when <"$ACCEPTED_CHECKS" || true
   rm -f -- "$ACCEPTED_CHECKS" || return 0
   [[ ! -e $ACCEPTED_CHECKS && $HEALTH_AFTER_DEPLOY == true ]] || return 0
-  [[ $digest == "$PAYLOAD_SHA256" && -n $boot && $boot == "$(<"$BOOT_ID")" && $when =~ ^[0-9]+$ ]] || return 0
+  [[ $digest == "$PAYLOAD_SHA256" && -n $boot && $boot == "$(boot_identity)" && $when =~ ^[0-9]+$ ]] || return 0
   now=$(uptime_seconds)
   [[ $now =~ ^[0-9]+$ ]] || return 0
   age=$((now - when))
@@ -1639,7 +1651,7 @@ stage_acceptance() {
   # The deploy itself fills the page cache (image builds and imports); start the site's work with it empty.
   [[ $HOST_MEMORY_HEADROOM != true ]] || drop_clean_page_cache
   # Last: only an acceptance that finished leaves a record.
-  printf '%s %s %s\n' "$PAYLOAD_SHA256" "$(<"$BOOT_ID")" "$(uptime_seconds)" >"$ACCEPTED_CHECKS"
+  printf '%s %s %s\n' "$PAYLOAD_SHA256" "$(boot_identity)" "$(uptime_seconds)" >"$ACCEPTED_CHECKS"
 }
 
 # Prints "NAME (pid PID)" for each running QEMU whose -machine value asks for virtualization=on without mem-merge=off.

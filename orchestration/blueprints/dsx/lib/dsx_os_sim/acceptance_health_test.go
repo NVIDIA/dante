@@ -4,6 +4,7 @@
 package dsx_os_sim
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,12 +33,28 @@ func checkHarness(t *testing.T) (*destroyHarness, string, string, string) {
 	if !strings.Contains(string(content), uptimeFile) {
 		t.Fatal("dsx-site.sh no longer reads the uptime from /proc/uptime")
 	}
+	const initStat = "readonly INIT_STAT=/proc/1/stat\n"
+	if !strings.Contains(string(content), initStat) {
+		t.Fatal("dsx-site.sh no longer reads PID 1's start time from /proc/1/stat")
+	}
 	boot, uptime := filepath.Join(h.root, "boot_id"), filepath.Join(h.root, "uptime")
 	h.write(boot, "boot-1\n")
 	h.write(uptime, "1000.25 3000.50\n")
+	h.write(filepath.Join(h.root, "init_stat"), initStatLine(77))
 	replaced := strings.Replace(string(content), bootID, "readonly BOOT_ID="+boot+"\n", 1)
+	replaced = strings.Replace(replaced, initStat, "readonly INIT_STAT="+filepath.Join(h.root, "init_stat")+"\n", 1)
 	h.write(library, strings.Replace(replaced, uptimeFile, "readonly UPTIME="+uptime+"\n", 1))
 	return h, library, boot, uptime
+}
+
+// initStatLine is a /proc/1/stat line whose start time (field 22) is start; the command name has a space and a
+// parenthesis, as a command name may.
+func initStatLine(start int) string {
+	fields := []string{"1", "(sys (init) d)", "S"}
+	for field := 4; field <= 21; field++ {
+		fields = append(fields, "0")
+	}
+	return strings.Join(append(fields, fmt.Sprint(start), "0", "0"), " ") + "\n"
 }
 
 // The stubs record the site script each call runs, by its file name.
@@ -169,7 +186,7 @@ func TestHealthRepeatsAcceptanceChecksOnlyWhenTheyAreNotFresh(t *testing.T) {
 	}
 
 	accept()
-	if got := readFile(t, record); got != "abc boot-1 1000\n" {
+	if got := readFile(t, record); got != "abc boot-1/77 1000\n" {
 		t.Fatalf("acceptance record: %q", got)
 	}
 	health("right after acceptance", "")
@@ -178,14 +195,18 @@ func TestHealthRepeatsAcceptanceChecksOnlyWhenTheyAreNotFresh(t *testing.T) {
 	health("a health run outside the deploy workflow", checks, "DSX_SITE_HEALTH_AFTER_DEPLOY=false")
 
 	for name, change := range map[string]func(){
-		"another asset digest":     func() { h.write(record, strings.Replace(readFile(t, record), "abc ", "def ", 1)) },
-		"another boot":             func() { h.write(boot, "boot-2\n") },
+		"another asset digest": func() { h.write(record, strings.Replace(readFile(t, record), "abc ", "def ", 1)) },
+		"another boot":         func() { h.write(boot, "boot-2\n") },
+		"a restarted host container": func() {
+			h.write(filepath.Join(h.root, "init_stat"), initStatLine(78))
+		},
 		"an old record":            func() { h.write(uptime, "1901.00 0.00\n") },
 		"a record from the future": func() { h.write(uptime, "999.00 0.00\n") },
 		"a damaged record":         func() { h.write(record, "abc\n") },
 	} {
 		h.write(boot, "boot-1\n")
 		h.write(uptime, "1000.25 3000.50\n")
+		h.write(filepath.Join(h.root, "init_stat"), initStatLine(77))
 		accept()
 		change()
 		health(name, checks)
