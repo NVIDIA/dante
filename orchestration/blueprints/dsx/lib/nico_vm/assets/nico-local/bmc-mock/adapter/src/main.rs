@@ -61,6 +61,19 @@ fn parse_hardware_profile(value: &str) -> Result<HardwareType, String> {
     }
 }
 
+/// Parses a serial number for `--chassis-serial`: a nonempty word of letters,
+/// digits, `.`, `_` and `-`, as hardware serials are.
+fn parse_chassis_serial(value: &str) -> Result<String, String> {
+    if value.is_empty()
+        || !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(format!("invalid chassis serial: {value:?}"));
+    }
+    Ok(value.to_owned())
+}
+
 /// Generated VM BMC backed by the vm-bmc-virsh shim.
 #[derive(Debug, Parser)]
 struct Args {
@@ -88,6 +101,15 @@ struct Args {
     dpu_cec_firmware: Option<String>,
     #[clap(long)]
     dpu_nic_firmware: Option<String>,
+    /// The serial number of the host this BMC manages, which Redfish reports as
+    /// its system and chassis `SerialNumber`; for example the serial in the
+    /// VM's SMBIOS. Without it, bmc-mock derives the serial from the BMC's MAC
+    /// address. Only a host-role BMC with the `hpe_proliant_dl380a_gen11`
+    /// profile accepts it: other profiles report other serials, and a DPU's
+    /// serial must match the one its host's inventory reports. The host's DPUs
+    /// keep their own serials.
+    #[clap(long, value_parser = parse_chassis_serial)]
+    chassis_serial: Option<String>,
     #[clap(long)]
     redfish_auth: bool,
     /// Accepted for compatibility with upstream launch options; only libvirt is supported.
@@ -154,7 +176,8 @@ impl Args {
         .any(|version| version.is_some())
     }
 
-    /// Rejects the option combinations upstream bmc-mock rejects.
+    /// Rejects the option combinations upstream bmc-mock rejects, and a
+    /// `--chassis-serial` the BMC would not report.
     fn validate(&self) -> eyre::Result<()> {
         if let Some(fixed) = self.hardware_profile.fixed_number_of_dpu()
             && let Some(dpu_count) = self.dpu_count
@@ -184,6 +207,16 @@ impl Args {
                     "the tray power settle time must be 1 to {MAX_TRAY_POWER_SETTLE_SECONDS} seconds"
                 );
             }
+        }
+        // The HPE profile's Redfish system and chassis both report the host's
+        // serial; other profiles report other serials for one or the other.
+        if self.chassis_serial.is_some()
+            && (self.machine_role != MachineRole::Host
+                || self.hardware_profile != HardwareType::HpeProliantDl380aGen11)
+        {
+            eyre::bail!(
+                "--chassis-serial requires the host machine role and the hpe_proliant_dl380a_gen11 profile"
+            );
         }
         Ok(())
     }
@@ -221,12 +254,12 @@ impl Args {
                 let mac_range = pool
                     .allocate_range_config()
                     .map_err(|error| eyre::eyre!("MAC address pool: {error:?}"))?;
-                MachineInfo::Host(HostMachineInfo::new(
-                    self.hardware_profile,
-                    dpus,
-                    &mut pool,
-                    mac_range,
-                ))
+                let mut host =
+                    HostMachineInfo::new(self.hardware_profile, dpus, &mut pool, mac_range);
+                if let Some(serial) = &self.chassis_serial {
+                    host.serial.clone_from(serial);
+                }
+                MachineInfo::Host(host)
             }
             MachineRole::Dpu => {
                 let index = self.dpu_index.unwrap_or(0);

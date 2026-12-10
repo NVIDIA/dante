@@ -61,6 +61,13 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   `/var/lib/vm-bmc-reset-network/events.log` in the guest. On the bootstrap
   static addresses it changes nothing. The DPU BMCs and the CSC's BMCs do not
   set it. vmctl-library's `library/bmc/README.md` describes the service.
+- Only `csc-host-bmc` sets `BMC_CHASSIS_SERIAL` (`DSX-CSC-0001`, csc-host's
+  SMBIOS serial), which `run-bmc.sh` passes to the adapter as
+  `--chassis-serial`; the adapter accepts it only for a host BMC with the
+  `hpe_proliant_dl380a_gen11` profile, which csc-host-bmc uses. The other
+  BMCs keep bmc-mock's MAC-derived serials
+  (`0200000N0004` for a host, `MT0200000N0003` for a DPU), which the data hall
+  site configurations' expected machines name.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
