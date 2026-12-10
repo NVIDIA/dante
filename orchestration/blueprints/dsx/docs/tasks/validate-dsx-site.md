@@ -84,6 +84,7 @@ host. A scheduler can run the task again at any time.
 | `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.dpu_nvme_disk` | boolean | `false` | No | Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a `bf.cfg`. `false` keeps the virtio disk |
+| `stock_dpu_bmc.board_power` | boolean | `false` | No | Give each stock unit vmctl-library's board power controller, with which its host BMC power cycles the host, the DPU and the DPU BMC together for an AC power cycle. `false` leaves the host BMC rejecting that cycle |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of

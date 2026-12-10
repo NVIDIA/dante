@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+use super::*;
+
+#[tokio::test]
+async fn board_full_cycle_routes_only_the_attached_hosts_system() {
+    let fixture = Fixture::start(&["--board-power"]).await;
+    let path = format!("{}/Actions/ComputerSystem.Reset", fixture.system().await);
+    let reset = json!({"ResetType":"FullPowerCycle"});
+    assert_eq!(
+        fixture
+            .request(
+                "POST",
+                "/redfish/v1/Systems/missing/Actions/ComputerSystem.Reset",
+                reset.clone()
+            )
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        fixture.request("POST", &path, reset).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        fixture
+            .log()
+            .iter()
+            .filter(|c| *c == "board-full-power-cycle")
+            .count(),
+        1
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn hpe_aux_retry_joins_cycle_and_logs_one_completion() {
+    let fixture = Fixture::start(&[
+        "--board-power",
+        "--hardware-profile",
+        "hpe_proliant_dl380a_gen11",
+    ])
+    .await;
+    // iLO accepts the cycle only while the host is off (see the tests below).
+    let system = force_off(&fixture).await;
+    let path = format!("{system}/Actions/Oem/Hpe/HpeComputerSystemExt.SystemReset");
+    let hold = fixture.directory.path().join("hold-board");
+    std::fs::write(&hold, "").unwrap();
+    let aux = || fixture.request("POST", &path, json!({"ResetType":"AuxCycle"}));
+    let release = async {
+        fixture
+            .wait_for_command(0, &["board-full-power-cycle"])
+            .await;
+        std::fs::remove_file(&hold).unwrap();
+    };
+    let (first, retry, ()) = tokio::join!(aux(), aux(), release);
+    assert_eq!(
+        (first.0, retry.0),
+        (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT)
+    );
+    assert_eq!(
+        fixture
+            .log()
+            .iter()
+            .filter(|cmd| *cmd == "board-full-power-cycle")
+            .count(),
+        1
+    );
+    assert_eq!(aux().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        fixture
+            .log()
+            .iter()
+            .filter(|cmd| *cmd == "board-full-power-cycle")
+            .count(),
+        1
+    );
+    let (_, log) = fixture
+        .request(
+            "GET",
+            "/redfish/v1/Managers/1/LogServices/IEL/Entries",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        log["Members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["Message"] == "Server reset.")
+            .count(),
+        1,
+        "{log}"
+    );
+    // The board device has started the host again.
+    host_power_becomes(&fixture, &system, "running", "On").await;
+    let before = fixture.log().len();
+    let (status, _) = fixture
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType":"ForceRestart"}),
+        )
+        .await;
+    assert!(status.is_success());
+    fixture.wait_for_command(before, &["reset"]).await;
+    let commands = fixture.log();
+    let index = |cmd| commands[before..].iter().position(|c| c == cmd).unwrap();
+    assert!(index("board-prepare-host-reset") < index("reset"));
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn slow_board_cycle_consumes_cd_once_even_without_observed_off() {
+    let fixture =
+        Fixture::start(&["--board-power", "--hardware-profile", "dell_poweredge_r750"]).await;
+    let system = fixture.system().await;
+    let reset = format!("{system}/Actions/ComputerSystem.Reset");
+    let (status, _) = fixture
+        .request(
+            "PATCH",
+            &system,
+            json!({
+                "Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Cd"}
+            }),
+        )
+        .await;
+    assert!(status.is_success());
+    let hold = fixture.directory.path().join("hold-board");
+    let xml = fixture.directory.path().join("defined-xml");
+    std::fs::write(&hold, "").unwrap();
+    std::fs::write(&xml, "").unwrap();
+    // domstate reports On for the entire test. Only the acknowledged cycle
+    // tells the backend that a cold boot occurred.
+    let release = async {
+        fixture
+            .wait_for_command(0, &["board-full-power-cycle"])
+            .await;
+        assert!(
+            std::fs::read_to_string(&xml)
+                .unwrap()
+                .contains(r#"<boot dev="cdrom""#)
+        );
+        tokio::time::sleep(Duration::from_secs(32)).await;
+        std::fs::remove_file(&hold).unwrap();
+    };
+    let (response, ()) = tokio::join!(
+        fixture.request("POST", &reset, json!({"ResetType":"FullPowerCycle"})),
+        release
+    );
+    assert_eq!(response.0, StatusCode::NO_CONTENT, "{response:?}");
+    let (_, body) = fixture.request("GET", &system, json!({})).await;
+    assert_eq!(body["Boot"]["BootSourceOverrideEnabled"], "Disabled");
+    std::fs::write(&xml, "").unwrap();
+    let before = fixture.log().len();
+    let (status, _) = fixture
+        .request("POST", &reset, json!({"ResetType":"ForceRestart"}))
+        .await;
+    assert!(status.is_success());
+    fixture.wait_for_command(before, &["reset"]).await;
+    assert!(
+        !std::fs::read_to_string(xml)
+            .unwrap()
+            .contains(r#"<boot dev="cdrom""#)
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn rejected_board_cycle_leaves_one_time_boot_pending() {
+    let fixture =
+        Fixture::start(&["--board-power", "--hardware-profile", "dell_poweredge_r750"]).await;
+    let system = fixture.system().await;
+    let (status, _) = fixture
+        .request(
+            "PATCH",
+            &system,
+            json!({
+                "Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Pxe"}
+            }),
+        )
+        .await;
+    assert!(status.is_success());
+    std::fs::write(
+        fixture
+            .directory
+            .path()
+            .join("board-full-power-cycle-fails"),
+        "",
+    )
+    .unwrap();
+    let (status, _) = fixture
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType":"FullPowerCycle"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let (_, body) = fixture.request("GET", &system, json!({})).await;
+    assert_eq!(body["Boot"]["BootSourceOverrideEnabled"], "Once");
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn restart_waits_for_cycle_before_preparing_rails() {
+    let bmc = Fixture::start(&["--board-power"]).await;
+    let path = format!("{}/Actions/ComputerSystem.Reset", bmc.system().await);
+    let hold = bmc.directory.path().join("hold-board");
+    std::fs::write(&hold, "").unwrap();
+    let restart = async {
+        bmc.wait_for_command(0, &["board-full-power-cycle"]).await;
+        let request = bmc.request("POST", &path, json!({"ResetType":"ForceRestart"}));
+        tokio::pin!(request);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut request)
+                .await
+                .is_err()
+        );
+        assert!(
+            !bmc.log()
+                .iter()
+                .any(|command| command == "board-prepare-host-reset")
+        );
+        std::fs::remove_file(hold).unwrap();
+        request.await
+    };
+    let (cycle, restart) = tokio::join!(
+        bmc.request("POST", &path, json!({"ResetType":"FullPowerCycle"})),
+        restart
+    );
+    assert!(cycle.0.is_success() && restart.0.is_success());
+    bmc.wait_for_command(0, &["reset"]).await;
+    let before = bmc.log().len();
+    let (off, _) = bmc
+        .request("POST", &path, json!({"ResetType":"ForceOff"}))
+        .await;
+    assert!(off.is_success(), "{off}");
+    bmc.wait_for_command(before, &["destroy"]).await;
+    assert!(
+        !bmc.log()[before..]
+            .iter()
+            .any(|cmd| cmd.starts_with("board-"))
+    );
+    let system = bmc.system().await;
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            if bmc.request("GET", &system, json!({})).await.1["PowerState"] == "Off" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (status, _) = bmc.request("POST", &path, json!({"ResetType":"On"})).await;
+    assert!(status.is_success(), "{status}");
+    bmc.wait_for_command(before, &["start"]).await;
+    let log = bmc.log();
+    let commands = &log[before..];
+    assert!(
+        commands
+            .iter()
+            .position(|c| c == "board-prepare-host-reset")
+            .unwrap()
+            < commands.iter().position(|c| c == "start").unwrap()
+    );
+    bmc.stop().await;
+}
+
+const BOARD_CYCLE: &str = "board-full-power-cycle";
+
+/// The pinned bmc-mock serves the HPE reset action itself, and an HPE host BMC
+/// with board power starts with that one handler. iLO's precondition stays
+/// bmc-mock's: while the host is on the cycle is refused, as without board
+/// power, and the board is left alone.
+#[tokio::test]
+async fn hpe_board_aux_cycle_is_refused_while_the_host_is_on() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--board-power"];
+    let bmc = Fixture::start(&options).await;
+    let system = bmc.system().await;
+    let (_, body) = bmc.request("GET", &system, json!({})).await;
+    assert_eq!(body["PowerState"], "On");
+    let before = bmc.log().len();
+    let (status, body) = bmc
+        .request(
+            "POST",
+            &format!("{system}/{HPE_AUX_CYCLE}"),
+            json!({"ResetType": "AuxCycle"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.to_string().contains("powered off"),
+        "the refusal is bmc-mock's own: {body}"
+    );
+    // Another reset type on the action is bmc-mock's to refuse too.
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/{HPE_AUX_CYCLE}"),
+            json!({"ResetType": "ColdBoot"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let commands = bmc.log()[before..].to_vec();
+    assert!(
+        !commands.iter().any(|command| {
+            [BOARD_CYCLE, "destroy", "shutdown", "reset", "reboot", "start"].contains(&command.as_str())
+        }),
+        "a refused cycle must not change the board's power: {commands:?}"
+    );
+    bmc.stop().await;
+}
+
+/// The sequence a client of iLO runs: a refused cycle while the host is on, a
+/// forced power-off, then the cycle. With board power the BMC cycles the board
+/// once, sends the host no power command of its own (the board device starts
+/// it), records the reset in the event log and answers. A repeat of the request
+/// that arrives while the cycle runs joins it, although the board device has
+/// started the host by then.
+#[tokio::test]
+async fn hpe_board_aux_cycle_cycles_the_board_once_the_host_is_off() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--board-power"];
+    let bmc = Fixture::start(&options).await;
+    let system = bmc.system().await;
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::BAD_REQUEST);
+    let system = force_off(&bmc).await;
+    let resets = count(&event_log_messages(&bmc).await, "Server reset.");
+    let before = bmc.log().len();
+    let hold = bmc.directory.path().join("hold-board");
+    std::fs::write(&hold, "").unwrap();
+    let retry = async {
+        bmc.wait_for_command(before, &[BOARD_CYCLE]).await;
+        std::fs::write(bmc.directory.path().join("power"), "running\n").unwrap();
+        let retry = aux_cycle(&bmc, &system);
+        tokio::pin!(retry);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut retry)
+                .await
+                .is_err(),
+            "the repeated request waits for the cycle it joined"
+        );
+        std::fs::remove_file(&hold).unwrap();
+        retry.await
+    };
+    let (first, retry) = tokio::join!(aux_cycle(&bmc, &system), retry);
+    assert_eq!(
+        (first, retry),
+        (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT)
+    );
+    let commands = bmc.log()[before..].to_vec();
+    assert_eq!(count(&commands, BOARD_CYCLE), 1, "{commands:?}");
+    assert_eq!(count(&commands, "start"), 0, "{commands:?}");
+    assert_eq!(
+        count(&event_log_messages(&bmc).await, "Server reset."),
+        resets + 1
+    );
+    bmc.stop().await;
+}
+
+/// A board cycle the shim rejects fails the request. A repeat within the
+/// retry window gets that outcome too, without another cycle.
+#[tokio::test]
+async fn hpe_board_aux_cycle_that_fails_is_reported() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--board-power"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let fails = bmc.directory.path().join(format!("{BOARD_CYCLE}-fails"));
+    std::fs::write(&fails, "").unwrap();
+    assert_eq!(
+        aux_cycle(&bmc, &system).await,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    std::fs::remove_file(&fails).unwrap();
+    assert_eq!(
+        aux_cycle(&bmc, &system).await,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1);
+    bmc.stop().await;
+}
+
+#[test]
+fn board_power_is_for_host_bmcs_and_replaces_the_tray_settle_time() {
+    let directory = tempfile::tempdir().unwrap();
+    let parse = |options: &[&str]| args(options, directory.path()).validate();
+    parse(&["--board-power"]).unwrap();
+    let error = parse(&["--machine-role", "dpu", "--board-power"]).unwrap_err();
+    assert!(error.to_string().contains("host machine role"), "{error}");
+    let error = parse(&["--board-power", "--tray-power-settle-seconds", "30"]).unwrap_err();
+    assert!(error.to_string().contains("specify one"), "{error}");
+}

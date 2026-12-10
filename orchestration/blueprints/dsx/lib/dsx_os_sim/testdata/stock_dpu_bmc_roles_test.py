@@ -49,11 +49,12 @@ class StockDpuBmcRoles(unittest.TestCase):
     def role(self, unit):
         return yaml.safe_load((self.roles / f"stack-{unit}.yaml").read_text())
 
-    def attach(self, units, large=False, rshim_image="", versions=None, dpu_nvme_disk=False):
+    def attach(self, units, large=False, rshim_image="", versions=None, dpu_nvme_disk=False, board_power=False):
         MODULE.attach(argparse.Namespace(
             adapter=ADAPTER, state=self.state, role_dir=self.roles, vmctl_source=self.source, unit=units,
-            large_writes=large, rshim_image=rshim_image, dpu_nvme_disk=dpu_nvme_disk,
+            large_writes=large, rshim_image=rshim_image, dpu_nvme_disk=dpu_nvme_disk, board_power=board_power,
             library_fru_build="../../../dante-vm/devices/bluefield-fru",
+            library_board_power_build="../../../dante-vm/devices/board_power_controller",
             version=VERSIONS if versions is None else versions))
 
     def library_rshim(self, source):
@@ -188,6 +189,57 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.refused("dh3-dpu already configures its disk", ["dh3"], dpu_nvme_disk=True)
         self.attach(["dh3"])
         self.assertEqual(self.role("dh3")["vms"]["dh3-dpu"]["volumes"], {"default": {"controller": "virtio-blk-pci"}})
+
+    def board_power_device(self):
+        device = self.source / "devices/board_power_controller"
+        device.mkdir(parents=True)
+        (device / "go.mod").write_text("module x\n")
+
+    def test_board_power_gives_the_named_unit_one_controller_managed_by_its_host_bmc(self):
+        self.board_power_device()
+        self.attach(["dh3"], board_power=True)
+        role, plain = self.role("dh3"), None
+        self.assertEqual(role["devices"]["dh3-board-power-cycle"],
+                         {"build": "../../../dante-vm/devices/board_power_controller"})
+        ports = {name: machine["devices"]["board_power_cycle"] for name, machine in role["vms"].items()
+                 if "board_power_cycle" in (machine.get("devices") or {})}
+        self.assertEqual(ports, {
+            "dh3-host-bmc": {"source": "dh3-board-power-cycle", "port": "management"},
+            "dh3-host": {"source": "dh3-board-power-cycle", "port": "compute"},
+            "dh3-dpu": {"source": "dh3-board-power-cycle", "port": "dpu"},
+            "dh3-dpu-bmc": {"source": "dh3-board-power-cycle", "port": "dpu_bmc"}})
+        # The host BMC serves the cycle with the device, not on the settle time's assumption.
+        self.assertNotIn(MODULE.TRAY_POWER_SETTLE, role["vms"]["dh3-host-bmc"]["env"])
+        # The host and its DPU keep the power controller they share, and nothing else of the unit changes: without
+        # the device and its four attachments the role is the one a stock unit has without the setting.
+        self.assertEqual(role["vms"]["dh3-host"]["devices"]["board_power"],
+                         self.before["dh3"]["vms"]["dh3-host"]["devices"]["board_power"])
+        self.assertEqual(role["vms"]["dh3-dpu"]["devices"]["board_power"],
+                         self.before["dh3"]["vms"]["dh3-dpu"]["devices"]["board_power"])
+        del role["devices"]["dh3-board-power-cycle"]
+        for machine in role["vms"].values():
+            (machine.get("devices") or {}).pop("board_power_cycle", None)
+            if machine.get("devices") == {}:
+                del machine["devices"]
+        (self.roles / "stack-dh3.yaml").write_text(yaml.safe_dump(self.before["dh3"], sort_keys=False))
+        self.attach(["dh3"])
+        plain = self.role("dh3")
+        self.assertEqual(role, plain)
+        for unit in ("dhs", "dh", "dh2"):
+            self.assertEqual(self.role(unit), self.before[unit], unit)
+
+    def test_board_power_needs_the_device_and_a_unit_without_one(self):
+        self.refused("has no board_power_controller device", ["dh3"], board_power=True)
+        self.assertEqual(self.role("dh3"), self.before["dh3"])
+        self.board_power_device()
+        stack = self.role("dh3")
+        stack["vms"]["dh3-host"]["devices"]["board_power_cycle"] = {"source": "dh3-mlx5", "port": "host"}
+        (self.roles / "stack-dh3.yaml").write_text(yaml.safe_dump(stack, sort_keys=False))
+        self.refused("dh3-host already has a board_power_cycle device", ["dh3"], board_power=True)
+        stack = self.before["dh3"]
+        stack["vms"]["dh3-host-bmc"]["env"].pop(MODULE.TRAY_POWER_SETTLE)
+        (self.roles / "stack-dh3.yaml").write_text(yaml.safe_dump(stack, sort_keys=False))
+        self.refused("dh3-host-bmc does not serve the tray's power cycle", ["dh3"], board_power=True)
 
     def test_fru_carries_the_card_identity_and_the_interfaces_nico_reads(self):
         self.attach(["dh3"], versions=VERSIONS + ["atf=4.15.0-4-g419fbf393", "os=Ubuntu 24.04.4 LTS",
