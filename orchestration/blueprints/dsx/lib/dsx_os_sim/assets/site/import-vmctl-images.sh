@@ -62,8 +62,18 @@ import_image() {
     { printf '[vmctl-image-import] ERROR: invalid %s SSH host public key\n' "$name"; return 1; }
   # vm reopens its output through /proc/self/fd, which fails on a pipe that another user owns (for example a root
   # session that runs this script through sudo). Give it files that this user owns.
-  "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag "$tag" --replace </dev/null ||
-    { printf '[vmctl-image-import] ERROR: vm image import of %s failed\n' "$name"; return 1; }
+  # vmctl waits up to 5 s for its state database; an import that finds it busy (another import publishing) is retried.
+  local attempt
+  for attempt in 1 2 3 4; do
+    "$vm" --state-dir "$state_dir" image import "$work/image.tar.gz" --tag "$tag" --replace </dev/null \
+      >"$work/attempt.log" 2>&1 && { cat -- "$work/attempt.log"; return 0; }
+    cat -- "$work/attempt.log"
+    grep -q "state database is busy" "$work/attempt.log" || break
+    printf '[vmctl-image-import] retrying %s: the vm state database was busy\n' "$name"
+    sleep "$((attempt * 2 + RANDOM % 3))"
+  done
+  printf '[vmctl-image-import] ERROR: vm image import of %s failed\n' "$name"
+  return 1
 }
 
 works=() pids=()
