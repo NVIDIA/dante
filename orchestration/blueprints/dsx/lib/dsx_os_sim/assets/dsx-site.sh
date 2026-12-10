@@ -141,6 +141,7 @@ readonly KSM_PROC=/proc
 # host_memory_headroom keeps free memory on the host for the guests' page faults (enable_host_memory_headroom).
 # DANTE sets the variable unless host_memory_headroom is false; without it, the scripts change neither the host's
 # memory settings nor its page cache.
+# TODO(DSXOSSM-182): retire the headroom once vmctl attaches data volumes with cache=none.
 readonly HOST_MEMORY_HEADROOM=${DSX_SITE_HOST_MEMORY_HEADROOM:-false}
 readonly VM_SYSCTL_DIR=/proc/sys/vm
 readonly MEMINFO=/proc/meminfo
