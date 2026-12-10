@@ -36,7 +36,7 @@ done
 # Its identity covers every embedded build input (adapter crate, lock update,
 # and Containerfile), listed as `sha256sum` lines sorted by path.
 adapter_inputs=$script_dir/bmc-mock
-for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile; do
+for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile stage-board-session.py board-session.rs; do
   [ -f "$adapter_inputs/$input" ] || { echo "BMC adapter input is missing: $input" >&2; exit 1; }
 done
 patch_checksum=$(cd "$adapter_inputs" && find . -type f ! -name source.env | LC_ALL=C sort | \
@@ -64,7 +64,7 @@ if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ] && [ -z "${NICO_BMC_SOURCE_PATH:-
     [ "$cache_status" -eq 3 ] || exit "$cache_status"
   fi
 fi
-for command_name in docker patch tar find; do
+for command_name in docker patch tar find python3; do
   command -v "$command_name" >/dev/null 2>&1 || { echo "required bmc-mock build command is unavailable: $command_name" >&2; exit 1; }
 done
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dante-nico-bmc-build.XXXXXX")
@@ -94,12 +94,16 @@ for required in crates/bmc-mock/Cargo.toml Cargo.lock; do
   [ -f "$patched_source/$required" ] || { echo "BMC source is missing $required" >&2; exit 1; }
 done
 [ ! -e "$patched_source/crates/vm-bmc-mock" ] || { echo "BMC source already contains crates/vm-bmc-mock" >&2; exit 1; }
-# Upstream bmc-mock is used unpatched; the adapter joins the workspace with its
-# lock update. Exact application only.
+# The adapter joins the workspace with its lock update. Exact application only.
+# Upstream bmc-mock gets one addition, as in vmctl-library: the board cycle
+# request of its libvirt actor (stage-board-session.py, board-session.rs), which
+# the adapter's board power support calls. The script fails on a source whose
+# actor it does not recognize.
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 --dry-run <"$adapter_inputs/adapter/Cargo.lock.patch" >/dev/null 2>&1 || {
   echo "bmc-mock source is incompatible with adapter/Cargo.lock.patch; regenerate it before building this revision" >&2
   exit 1
 }
+python3 "$adapter_inputs/stage-board-session.py" "$patched_source"
 install -d -m 0755 "$patched_source/crates/vm-bmc-mock"
 (cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) | tar -xf - -C "$patched_source/crates/vm-bmc-mock"
 patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$adapter_inputs/adapter/Cargo.lock.patch"

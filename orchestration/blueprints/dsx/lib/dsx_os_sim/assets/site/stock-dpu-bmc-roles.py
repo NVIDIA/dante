@@ -22,6 +22,12 @@ split) and then sets what the site does differently from the lab:
     still leaves a DPU alone that started less than its install grace ago. Answering the cycle there would report an
     AC power cycle that never reached the DPU. Without the settle time the host BMC rejects the cycle, as it did
     before it could serve one, and the failure is at the request that could not be carried out;
+  - with --board-power the unit gets vmctl-library's board power controller instead, and its host BMC serves the
+    cycle for real: the device's management port is on the host BMC, which is the only machine that sees it, and
+    its other three ports hold the power of the host, the DPU and the DPU's BMC. The host BMC then cycles all three
+    for iLO's AuxCycle and for a Redfish FullPowerCycle, and makes sure the DPU and its BMC are on before it
+    starts or restarts the host (nico-local/bmc/run-bmc.sh, vm-bmc-mock --board-power). The unit keeps the power
+    controller its host and DPU already share;
   - with --dpu-nvme-disk the unit's DPU has its disk on an NVMe controller. The real firmware streams a BFB to the
     DPU as it was served. A BFB that carries no bf.cfg, which is how NICo's own install arrives, selects its install
     target by itself: an NVMe disk when the board has one, otherwise an eMMC the virtual board does not have. DPF's
@@ -60,6 +66,11 @@ OPTIONAL_FRU_PARAMETERS = ("port0_mac", "port1_mac", "oob_mac")
 TRAY_POWER_SETTLE = "BMC_TRAY_POWER_SETTLE_SECONDS"
 # vmctl's name for the NVMe controller of a disk attachment (volumes.<binding>.controller).
 NVME = "nvme"
+# The binding name of vmctl-library's board power controller on each of a unit's four machines, and the device's
+# port for each: the host BMC manages the board, the other three are the machines whose power it holds.
+BOARD_POWER_BINDING = "board_power_cycle"
+BOARD_POWER_PORTS = (("{unit}-host-bmc", "management"), ("{unit}-host", "compute"), ("{unit}-dpu", "dpu"),
+                     ("{unit}-dpu-bmc", "dpu_bmc"))
 
 
 def fail(message: str) -> None:
@@ -125,9 +136,11 @@ def oob_mac(unit: str, dpu: dict) -> str:
 
 def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, firmware: Path, large_writes: bool,
                 rshim_image: str, fru_build: str, fru_parameters: set[str] | None, versions: dict[str, str],
-                dpu_nvme_disk: bool = False) -> None:
+                dpu_nvme_disk: bool = False, board_power_build: str = "") -> None:
     """Rewrite one unit's entries in its role stack. fru_build is the vmctl-library FRU device's build path, and
-    fru_parameters names the optional parameters that device takes. dpu_nvme_disk puts the DPU's disk on NVMe."""
+    fru_parameters names the optional parameters that device takes. dpu_nvme_disk puts the DPU's disk on NVMe.
+    board_power_build, when set, is the build path of vmctl-library's board power controller, which the unit then
+    gets."""
     bmc, dpu, nic, rshim, fru = (f"{unit}-dpu-bmc", f"{unit}-dpu", f"{unit}-mlx5", f"{unit}-rshim",
                                  f"{unit}-bluefield-fru")
     devices = stack.get("devices") or {}
@@ -154,6 +167,19 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
         fail(f"{rshim} has no vmctl-library build")
     if dpu_nvme_disk and "default" in (stack["vms"][dpu].get("volumes") or {}):
         fail(f"{dpu} already configures its disk")
+    board = f"{unit}-board-power-cycle"
+    if board_power_build:
+        if board in devices:
+            fail(f"the {unit} stack already has a device {board}")
+        for name, _ in BOARD_POWER_PORTS:
+            machine = stack["vms"].get(name.format(unit=unit))
+            if not isinstance(machine, dict):
+                fail(f"the {unit} stack has no VM {name.format(unit=unit)}")
+            if BOARD_POWER_BINDING in (machine.get("devices") or {}):
+                fail(f"{name.format(unit=unit)} already has a {BOARD_POWER_BINDING} device")
+        if TRAY_POWER_SETTLE not in ((stack["vms"][f"{unit}-host-bmc"].get("env")) or {}):
+            # The settle time is what marks the host BMC that answers the tray's power cycle today.
+            fail(f"{unit}-host-bmc does not serve the tray's power cycle")
 
     config = {"firmware": str(firmware), "rshim_image": rshim_image or LIBRARY_RSHIM, "large_writes": large_writes}
     try:
@@ -182,6 +208,15 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
     if dpu_nvme_disk:
         # vmctl's attachment of the disk the image supplies; its other volumes, if any, keep their controllers.
         stack["vms"][dpu]["volumes"] = {**(stack["vms"][dpu].get("volumes") or {}), "default": {"controller": NVME}}
+    if board_power_build:
+        # One device for the unit's board. The host BMC's attachment is the device's PCI function; the other three
+        # give the device the power of their machines and are not visible in those guests. The device declares its
+        # own power authority, so the attachments carry no lifecycle grants. The settle time is already gone: the
+        # host BMC's launcher finds the device and serves the cycle with it.
+        stack["devices"][board] = {"build": board_power_build}
+        for name, port in BOARD_POWER_PORTS:
+            machine = stack["vms"][name.format(unit=unit)]
+            machine["devices"] = {**(machine.get("devices") or {}), BOARD_POWER_BINDING: {"source": board, "port": port}}
 
 
 def attach(arguments: argparse.Namespace) -> None:
@@ -198,12 +233,17 @@ def attach(arguments: argparse.Namespace) -> None:
     source = (library / "main.go").read_text() if (library / "main.go").is_file() else ""
     fru_parameters = {name for name in OPTIONAL_FRU_PARAMETERS if name in source}
     fru_build = arguments.library_fru_build
+    board_power_build = ""
+    if arguments.board_power:
+        if not (arguments.vmctl_source / "devices/board_power_controller/go.mod").is_file():
+            fail(f"the vmctl-library at {arguments.vmctl_source} has no board_power_controller device")
+        board_power_build = arguments.library_board_power_build
     stacks = {}
     for unit in units:
         manifest = arguments.role_dir / f"stack-{unit}.yaml"
         stack = read(manifest)
         attach_unit(module, stack, state, unit, firmware, arguments.large_writes, arguments.rshim_image, fru_build,
-                    fru_parameters, versions, arguments.dpu_nvme_disk)
+                    fru_parameters, versions, arguments.dpu_nvme_disk, board_power_build)
         stacks[manifest] = stack
     for manifest, stack in stacks.items():
         write(manifest, stack)
@@ -248,13 +288,18 @@ def main() -> None:
                          help="use the 128 KiB USB boot FIFO (needs the patched vendor RShim daemon)")
     command.add_argument("--dpu-nvme-disk", action="store_true",
                          help="attach each unit's DPU disk as NVMe instead of virtio")
+    command.add_argument("--board-power", action="store_true",
+                         help="give each unit vmctl-library's board power controller, managed by its host BMC")
     command.add_argument("--rshim-image", default="",
                          help="digest-pinned USB-capable RShim device package to use instead of the library build")
     command.add_argument("--library-fru-build", default="../../../dante-vm/devices/bluefield-fru",
                          help="the vmctl-library FRU device's build path as a role manifest names it")
+    command.add_argument("--library-board-power-build", default="../../../dante-vm/devices/board_power_controller",
+                         help="the vmctl-library board power controller's build path as a role manifest names it")
     arguments = parser.parse_args()
-    if not re.fullmatch(r"[A-Za-z0-9_./-]+", arguments.library_fru_build):
-        fail(f"unsupported path {arguments.library_fru_build!r}")
+    for path in (arguments.library_fru_build, arguments.library_board_power_build):
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+", path):
+            fail(f"unsupported path {path!r}")
     attach(arguments)
 
 

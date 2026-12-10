@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Build the NICo BMC container the BMC guests run: DANTE's vm-bmc-mock adapter (nico-local/bmc-mock: the adapter crate,
-# its Cargo.lock update and the Containerfile) in DANTE's pinned, unpatched bmc-mock source (source.env), as DANTE's
-# build-bmc-mock.sh builds it. DANTE's run-bmc.sh starts it with the adapter's entrypoint.
+# its Cargo.lock update and the Containerfile) in DANTE's pinned bmc-mock source (source.env), as DANTE's
+# build-bmc-mock.sh builds it: unpatched except for the board cycle request that vmctl-library's
+# stage-board-session.py adds to its libvirt actor. DANTE's run-bmc.sh starts it with the adapter's entrypoint.
 set -Eeuo pipefail
 
 [[ $# -eq 2 ]] || {
@@ -36,7 +37,7 @@ if [[ -n $source_archive_input ]]; then
   }
 fi
 
-for command_name in curl find patch podman sha256sum tar; do
+for command_name in curl find patch podman python3 sha256sum tar; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "required BMC build command is unavailable: $command_name" >&2
     exit 1
@@ -62,7 +63,7 @@ grep -qx "BMC_SOURCE_REVISION=$source_commit" "$adapter_inputs/source.env" || {
   echo "DANTE's bmc-mock source pin does not match $source_commit" >&2
   exit 1
 }
-for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile; do
+for input in adapter/Cargo.toml adapter/Cargo.lock.patch Containerfile stage-board-session.py board-session.rs; do
   [[ -f "$adapter_inputs/$input" && ! -L "$adapter_inputs/$input" ]] || {
     echo "BMC adapter input is missing: $input" >&2
     exit 1
@@ -72,7 +73,8 @@ done
 adapter_digest=$(cd "$adapter_inputs" && find . -type f ! -name source.env | LC_ALL=C sort |
   while IFS= read -r input; do sha256sum "${input#./}"; done | sha256sum | awk '{print $1}')
 [[ $adapter_digest =~ ^[0-9a-f]{64}$ ]] || { echo "invalid BMC adapter input digest" >&2; exit 1; }
-# Upstream bmc-mock is used unpatched; the adapter joins the workspace with its lock update. Exact application only.
+# The adapter joins the workspace with its lock update. Exact application only. Upstream bmc-mock gets the board cycle
+# request of its libvirt actor, which the adapter's board power support calls; the script fails on another actor layout.
 for required in crates/bmc-mock/Cargo.toml Cargo.lock; do
   [[ -f "$source_dir/$required" ]] || { echo "BMC source is missing $required" >&2; exit 1; }
 done
@@ -82,6 +84,7 @@ patch --forward --batch --fuzz=0 --directory "$source_dir" -p1 --dry-run \
   echo "bmc-mock source is incompatible with adapter/Cargo.lock.patch" >&2
   exit 1
 }
+python3 "$adapter_inputs/stage-board-session.py" "$source_dir"
 install -d -m 0755 "$source_dir/crates/vm-bmc-mock"
 (cd "$adapter_inputs/adapter" && tar --exclude=.git -cf - Cargo.toml src testdata) |
   tar -xf - -C "$source_dir/crates/vm-bmc-mock"

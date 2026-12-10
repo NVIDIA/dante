@@ -75,6 +75,7 @@ type StockDPUBMC struct {
 	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	DPUNVMeDisk      *bool  `yaml:"dpu_nvme_disk" default:"false" helptext:"Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a bf.cfg; false keeps the virtio disk"`
+	BoardPower       *bool  `yaml:"board_power" default:"false" helptext:"Give each stock unit vmctl-library's board power controller, with which its host BMC power cycles the host, the DPU and the DPU BMC together for an AC power cycle; false leaves the host BMC rejecting that cycle"`
 }
 
 // Enabled reports whether any unit runs stock DPU BMC firmware.
@@ -85,6 +86,9 @@ func (s StockDPUBMC) LargeWritesEnabled() bool { return s.LargeWrites == nil || 
 
 // DPUNVMeDiskEnabled reports whether the stock units' DPUs get an NVMe disk. It is off unless set to true.
 func (s StockDPUBMC) DPUNVMeDiskEnabled() bool { return s.DPUNVMeDisk != nil && *s.DPUNVMeDisk }
+
+// BoardPowerEnabled reports whether the stock units get the board power controller. It is off unless set to true.
+func (s StockDPUBMC) BoardPowerEnabled() bool { return s.BoardPower != nil && *s.BoardPower }
 
 // Validate rejects unit names the site does not have, repeats, and an enabled setting without a pinned firmware.
 func (s StockDPUBMC) Validate() error {

@@ -20,6 +20,7 @@ func TestStockDPUBMCValidate(t *testing.T) {
 		{},
 		{LargeWrites: &no},
 		{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg", DPUNVMeDisk: &yes},
+		{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg", BoardPower: &yes},
 		{FirmwareURL: "http://example.com/ignored-without-a-unit"},
 		{Units: []string{"dh3"}, FirmwareFile: "/srv/bf3-bmc-fw.fwpkg"},
 		{Units: []string{"dh3", "dhs", "dh", "dh2"}, FirmwareURL: "https://mirror.example.com/bf3-bmc-fw.fwpkg",
@@ -105,6 +106,20 @@ func TestEnvPassesStockDPUBMCOnlyWhenAUnitIsNamed(t *testing.T) {
 			Units: []string{"dh3"}, FirmwareFile: "/srv/fw.fwpkg", DPUNVMeDisk: test.setting}}).env("digest")
 		if got := env["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"]; got != test.want {
 			t.Errorf("dpu_nvme_disk %t: DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK = %q, want %q", *test.setting, got, test.want)
+		}
+	}
+	// The board power controller is the same kind of setting: the scripts hear of it only when it is on.
+	if _, set := byURL["DSX_SITE_STOCK_DPU_BMC_BOARD_POWER"]; set {
+		t.Error("DSX_SITE_STOCK_DPU_BMC_BOARD_POWER is set without board_power")
+	}
+	for _, test := range []struct {
+		setting *bool
+		want    string
+	}{{&no, ""}, {&yes, "true"}} {
+		env := NewClient(nil, types.Site{StockDPUBMC: types.StockDPUBMC{
+			Units: []string{"dh3"}, FirmwareFile: "/srv/fw.fwpkg", BoardPower: test.setting}}).env("digest")
+		if got := env["DSX_SITE_STOCK_DPU_BMC_BOARD_POWER"]; got != test.want {
+			t.Errorf("board_power %t: DSX_SITE_STOCK_DPU_BMC_BOARD_POWER = %q, want %q", *test.setting, got, test.want)
 		}
 	}
 
@@ -248,6 +263,22 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, s
 			files[filepath.Join(source, "internal/domain/platform.go")] = "const BlueFieldBMCBoard = \"bluefield3-bmc\"\n"
 		case "nvme":
 			files[filepath.Join(source, "internal/domain/disk_attachment.go")] = "case DefaultDiskController, \"nvme\":\n"
+		case "board-power", "board-power-old-vmctl", "board-power-old-shim", "board-power-old-launcher":
+			// What stock_dpu_bmc.board_power needs: the device, the BMC shim's commands for it, a vmctl that scopes a
+			// device's power requests, and DANTE's launcher option. Each "old" variant lacks one of the last three.
+			files[filepath.Join(source, "devices/board_power_controller/go.mod")] = "module x\n"
+			shim, lifecycle, launcher := "case \"board-full-power-cycle\":\n", "package state\n", "--board-power\n"
+			switch feature {
+			case "board-power-old-shim":
+				shim = "case \"boot-selection\":\n"
+			case "board-power-old-vmctl":
+				lifecycle = "Summary: \"device lifecycle attachment was removed\"\n"
+			case "board-power-old-launcher":
+				launcher = "--tray-power-settle-seconds\n"
+			}
+			files[filepath.Join(source, "library/bmc/shims/virsh/internal/client.go")] = shim
+			files[filepath.Join(source, "internal/state/device_lifecycle.go")] = lifecycle
+			files[filepath.Join(h.root, "work/dsx-site/source/dante-nico-vm/nico-local/bmc/run-bmc.sh")] = launcher
 		case "usb":
 			files[filepath.Join(source, "devices/rshim/usb.go")] = "// usb_only\n"
 		case "fru":
@@ -393,6 +424,32 @@ func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
 	if !strings.Contains(output, "DPU NVMe disk: true") {
 		t.Errorf("the stage does not report the NVMe disks:\n%s", output)
 	}
+	if strings.Contains(manifest, "board-power-cycle") || !strings.Contains(output, "board power: false") {
+		t.Errorf("a unit has a board power controller without board_power:\n%s", output)
+	}
+
+	// board_power: the two stock units get one board power controller each, with four attachments, on a VM source
+	// that has the device, the shim's commands and the scoped power requests.
+	output, manifest, _, err = stockDPUBMCStage(t, append([]string{"board-power"}, all...), "DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true")
+	if err != nil {
+		t.Fatalf("stage_stock_dpu_bmc with board power: %v\n%s", err, output)
+	}
+	for _, unit := range []string{"dh3", "dhs"} {
+		if !strings.Contains(manifest, "  "+unit+"-board-power-cycle:\n    build: ../../../dante-vm/devices/board_power_controller\n") {
+			t.Errorf("%s has no board power controller\n%s", unit, manifest)
+		}
+		for _, port := range []string{"management", "compute", "dpu", "dpu_bmc"} {
+			if !strings.Contains(manifest, "source: "+unit+"-board-power-cycle\n        port: "+port+"\n") {
+				t.Errorf("%s's board power controller has no %s attachment\n%s", unit, port, manifest)
+			}
+		}
+	}
+	if got := strings.Count(manifest, "-board-power-cycle:\n"); got != 2 {
+		t.Errorf("%d units have a board power controller, want 2 (dh3, dhs)", got)
+	}
+	if !strings.Contains(output, "board power: true") {
+		t.Errorf("the stage does not report the board power controllers:\n%s", output)
+	}
 }
 
 func TestStockDPUBMCStageFailsClosed(t *testing.T) {
@@ -411,6 +468,15 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		{[]string{"board", "usb", "fru", "nvme"}, []string{"DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=yes"},
 			"stock_dpu_bmc.dpu_nvme_disk must be true or false"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, "no NVMe disk controller"},
+		{[]string{"board", "usb", "fru", "board-power"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=yes"},
+			"stock_dpu_bmc.board_power must be true or false"},
+		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"}, "no board power controller"},
+		{[]string{"board", "usb", "fru", "board-power-old-shim"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"},
+			"BMC shim has no board power commands"},
+		{[]string{"board", "usb", "fru", "board-power-old-vmctl"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"},
+			"refuses the power requests of a device with unbound ports"},
+		{[]string{"board", "usb", "fru", "board-power-old-launcher"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"},
+			"cannot give a BMC its board power controller"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "is not a DPF unit"},
 	} {
 		output, manifest, _, err := stockDPUBMCStage(t, test.features, test.env...)

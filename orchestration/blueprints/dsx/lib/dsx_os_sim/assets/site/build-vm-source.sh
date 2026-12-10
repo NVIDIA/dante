@@ -5,7 +5,8 @@
 # Build vm-source.tar.gz, the VM source of the dsx-site catalog (dsx-site.sh build_vm_source): vmctl at the vmctl
 # commit, with the emulated devices the site runs (mlx5, power_reset_controller, rshim) taken from vmctl-library at
 # the vmctl-library commit, where the device models now live. dsx-site.sh owns both pins and passes them here.
-# Nothing is patched; only the devices' go.mod replace directives point at this tree.
+# Nothing is patched; only the devices' go.mod replace directives point at this tree. One exception, taken only from a
+# vmctl-library commit that has it: the BMC shim's board power commands (see the board power section below).
 #
 #   build-vm-source.sh <vmctl clone> <vmctl commit> <vmctl-library clone> <vmctl-library commit> <output.tar.gz>
 #
@@ -18,7 +19,8 @@ readonly EXCLUDED=(.codex .github docs examples integration)
 readonly LIBRARY_DEVICES=(mlx5 power_reset_controller rshim)
 # Taken when the vmctl-library commit has it: the BlueField FRU and IPMB device of a stock BlueField-3 DPU BMC
 # (stock_dpu_bmc.units). A commit without it gives the same archive as before.
-readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru)
+# and the board power controller a host BMC cycles its whole board with (stock_dpu_bmc.board_power).
+readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru board_power_controller)
 
 fail() { echo "build-vm-source: $*" >&2; exit 1; }
 
@@ -76,6 +78,43 @@ else:
 EOF
 done
 
+# Board power. vmctl-library's board power controller is driven from the BMC guest by two commands of the BMC shim,
+# board-full-power-cycle and board-prepare-host-reset. vmctl-library carries them in its own copy of the shim
+# (library/bmc/shims/virsh); the shim the site builds is vmctl's copy, which has the forced graceful restart the host
+# BMCs need and does not have these commands yet. Until vmctl has them, a vmctl-library commit that has the commands
+# gives them to the shim in this tree: its board_power.go as it is, and the three places in client.go that reach it,
+# as that commit's client.go has them. A vmctl whose shim already has the commands, and a vmctl-library commit
+# without them, leave the tree alone. Any other client.go than the one these places were written for fails the build.
+shim=library/bmc/shims/virsh/internal
+shim_note=""
+if git -C "$library" cat-file -e "$LIBRARY_REVISION:$shim/board_power.go" 2>/dev/null &&
+  [[ ! -e "$tree/$shim/board_power.go" ]]; then
+  [[ -f "$tree/$shim/client.go" ]] || fail "$VMCTL_REVISION has no BMC shim"
+  git -C "$library" show "$LIBRARY_REVISION:$shim/board_power.go" >"$tree/$shim/board_power.go"
+  python3 - "$tree/$shim/client.go" <<'BOARD' || fail "the BMC shim of $VMCTL_REVISION does not take the board power commands"
+import sys
+path = sys.argv[1]
+text = open(path).read()
+if "boardCommand" in text:
+    sys.exit(f"{path}: the BMC shim already names boardCommand")
+for anchor, addition in (
+    ("type command struct {\n", "\tboardCommand    uint32\n"),
+    ("\tcommand, err := parseCommand(arguments)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n",
+     "\tif command.boardCommand != 0 {\n\t\treturn \"\", runBoardCommand(ctx, command.boardCommand)\n\t}\n"),
+    ("\trequest := powerRequest{Operation: \"apply\"}\n\tswitch remaining[0] {\n",
+     "\tcase \"board-full-power-cycle\":\n\t\treturn command{boardCommand: boardCycle}, nil\n"
+     "\tcase \"board-prepare-host-reset\":\n\t\treturn command{boardCommand: boardPrepareReset}, nil\n"),
+):
+    if text.count(anchor) != 1:
+        sys.exit(f"{path}: unexpected BMC shim layout at {anchor!r}")
+    text = text.replace(anchor, anchor + addition)
+open(path, "w").write(text)
+BOARD
+  shim_note="
+- \`$shim\`: the board power commands (\`board_power.go\` and their three places in \`client.go\`) from
+  vmctl-library \`$LIBRARY_REVISION\`, which vmctl's copy of the BMC shim does not have yet"
+fi
+
 commit_time=$(git -C "$vmctl" log -1 --format=%ct "$VMCTL_REVISION")
 # Where each commit comes from, for VM-SOURCE.md: main (the dsx-site pins) unless the caller names another source.
 cat >"$tree/VM-SOURCE.md" <<EOF
@@ -83,7 +122,7 @@ cat >"$tree/VM-SOURCE.md" <<EOF
 
 - vmctl \`$VMCTL_REVISION\` (${VM_SOURCE_VMCTL_FROM:-main}), without ${EXCLUDED[*]}
 - \`devices/\`: ${devices[*]} from vmctl-library \`$LIBRARY_REVISION\` (${VM_SOURCE_LIBRARY_FROM:-main}), with
-  their \`replace\` pointing at this tree instead of vmctl-library's \`deps/vmctl\` submodule
+  their \`replace\` pointing at this tree instead of vmctl-library's \`deps/vmctl\` submodule$shim_note
 
 Built by DANTE's dsx-site \`build-vm-source.sh\`. Bring-up applies the DSX site patches.
 \`source-manifest.sha256\` lists every other file.
