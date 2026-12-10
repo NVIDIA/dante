@@ -38,6 +38,12 @@ Some stages write a marker keyed by the asset SHA-256. A later run with the
 same assets skips the work of these stages. The `acceptance` stage marks the
 bring-up as complete.
 
+The log gives the duration in seconds of each stage and of each site script
+that the `topology`, `acceptance` and `health` stages run. The scripts that do
+the same work on each guest, BMC or address do it for up to 8 of them at the
+same time. Each line of their output starts with the name of its guest, BMC or
+address.
+
 The default stage list `all` runs these stages in order:
 
 1. `baremetal_host`

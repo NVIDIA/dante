@@ -8,24 +8,29 @@
 set -Eeuo pipefail
 
 readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 
-hosts=(csc-host dhs-host dh-host dh2-host dh3-host dhs-dpu dh-dpu dh2-dpu dh3-dpu)
-for guest in "${hosts[@]}"; do
-  details=$("$vm" inspect "$guest" 2>/dev/null) || continue
+# Each guest is stopped, changed and started by itself, so the guests are done in parallel.
+detach() {
+  local guest=$1 details image drive attempt state
+  details=$("$vm" inspect "$guest" 2>/dev/null) || return 0
   image=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])' <<<"$details")
-  [[ $image == nico-local/blank-* ]] || continue
+  [[ $image == nico-local/blank-* ]] || return 0
   drive=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("config_drive_path") or "")' <<<"$details")
   if [[ -n $drive ]]; then
     # A blank disk has no OS to shut down gracefully.
     "$vm" kill "$guest" >/dev/null
     for attempt in {1..10}; do
       "$vm" machine detach-config-drive "$guest" >/dev/null && break
-      ((attempt < 10)) || { echo "$guest: config drive could not be detached" >&2; exit 1; }
+      ((attempt < 10)) || { echo "$guest: config drive could not be detached" >&2; return 1; }
       sleep 2
     done
     "$vm" start "$guest" >/dev/null
   fi
   state=$("$vm" inspect "$guest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], bool(d.get("config_drive_path")))')
-  [[ $state == 'running False' ]] || { echo "$guest: expected running without a config drive, got: $state" >&2; exit 1; }
+  [[ $state == 'running False' ]] || { echo "$guest: expected running without a config drive, got: $state" >&2; return 1; }
   echo "PASS $guest runs a blank disk without a config drive"
-done
+}
+
+dsx_parallel detach csc-host dhs-host dh-host dh2-host dh3-host dhs-dpu dh-dpu dh2-dpu dh3-dpu

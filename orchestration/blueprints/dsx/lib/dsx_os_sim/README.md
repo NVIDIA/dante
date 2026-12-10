@@ -152,6 +152,10 @@ The tasks add these variables for single scripts:
 - `host-container.sh`: `DSX_SITE_HOST_CONTAINER_NAME`,
   `DSX_SITE_HOST_CONTAINER_IMAGE` and `DSX_SITE_HOST_CONTAINER_BASE_IMAGE`.
 
+No task sets `DSX_SITE_PARALLEL`. In a manual run of `dsx-site.sh`, it sets
+how many guests, BMCs or addresses a site script works on at the same time
+(`site/dsx-parallel.sh`). The default is 8.
+
 ## Host container mode
 
 `dsx-site.sh` runs on Ubuntu 24.04 (noble) only. It checks the host's `ID`

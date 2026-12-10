@@ -158,8 +158,25 @@ readonly KSM_SLEEP_MILLISECS=20
 log() { printf '[%s] %s\n' "$TYPE_NAME" "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
 
+# step NAME COMMAND...: run COMMAND, one site script, and log its start, its end and how long it took in seconds.
+# COMMAND runs where bash ignores errexit, so it must be one command, not a function of several.
+step() {
+  local name=$1 start=$EPOCHSECONDS status=0
+  shift
+  log "step $name: start"
+  "$@" || status=$?
+  if ((status == 0)); then
+    log "step $name: done in $((EPOCHSECONDS - start)) s"
+  else
+    log "step $name: failed after $((EPOCHSECONDS - start)) s (exit $status)"
+  fi
+  return "$status"
+}
+
 # shellcheck source=catalog.sh
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
+# shellcheck source=site/dsx-parallel.sh
+source "$ASSETS/dsx-parallel.sh"
 
 # Run a command as the operator. Its stdout and stderr go through pipes that the operator owns: vm reopens its output
 # through /proc/self/fd, which fails on a pipe that root owns (this script's own output, for example under DANTE).
@@ -173,6 +190,7 @@ as_operator() {
     DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" \
     DSX_SITE_ROOT="$ROOT" \
     DSX_SITE_STOCK_DPU_BMC_UNITS="$STOCK_DPU_BMC_UNITS" \
+    DSX_SITE_PARALLEL="${DSX_SITE_PARALLEL:-}" \
     GOPROXY="$GOPROXY_URL" \
     DSX_SITE_GOPROXY="$GOPROXY_URL" \
     DSX_SITE_UBUNTU_ARCHIVE_URL="$UBUNTU_ARCHIVE_URL" \
@@ -1253,7 +1271,7 @@ headroom_min_free_kbytes() {
 }
 
 stage_topology() {
-  local image_lock stack node_image role_dir role_manifests bmc_image
+  local image_lock stack node_image role_dir role_manifests bmc_image stacks_start
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
   # The images stage_dante_topology_images resolved from the catalog; import-vmctl-images.sh imports them.
   image_lock="$STATE/vmctl-images.json"
@@ -1289,6 +1307,8 @@ stage_topology() {
       role_manifests+=":$role_dir/stack-fabric.yaml"
     fi
     bmc_image=$(<"$STATE/bmc-image-reference")
+    stacks_start=$EPOCHSECONDS
+    log "step start-dsx-site-stacks.sh: start"
     as_operator env \
       VM_BIN="$ROOT/bin/vm" \
       VM_STATE_DIR="$STATE" \
@@ -1304,37 +1324,40 @@ stage_topology() {
       DSX_SITE_NETWORK_MANIFEST="$ASSETS/stack-networks.yaml" \
       DSX_SITE_IMAGE_BUILDER="$ASSETS/build-vmctl-images.sh" \
       bash "$ASSETS/start-dsx-site-stacks.sh" || { report_vm_start_logs; fail "the site's hardware stacks did not start"; }
-    as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
-    as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
+    log "step start-dsx-site-stacks.sh: done in $((EPOCHSECONDS - stacks_start)) s"
+    step detach-dsx-host-config-drives.sh as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
+    step rotate-dsx-guest-host-keys.sh as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"
     touch "$MARKERS/topology-$PAYLOAD_SHA256"
   fi
-  as_operator env DSX_VMCTL_STATE_DIR="$STATE" bash "$ASSETS/configure-dsx-site-network.sh"
+  step configure-dsx-site-network.sh as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
+    bash "$ASSETS/configure-dsx-site-network.sh"
   # site_ntp_server: the host now has its gateway addresses; serve its clock on them before the site's BMCs are
   # brought up. A site with stock DPU BMC firmware has the setting on (client.go): that firmware comes up at its
   # build date and needs a time source once NICo names it.
-  [[ $SITE_NTP_SERVER != true ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
+  [[ $SITE_NTP_SERVER != true ]] || step configure-dsx-site-ntp.sh bash "$ASSETS/configure-dsx-site-ntp.sh" install ||
     fail "the site NTP server did not start"
   # DANTE's BMC first boot does not start vm-nico-bmc on the site's single-NIC BMCs; start it and wait for the cert.
-  as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
-  as_operator bash "$ASSETS/capture-dsx-bmc-certificates.sh"
+  step start-dsx-bmc-services.sh as_operator bash "$ASSETS/start-dsx-bmc-services.sh"
+  step capture-dsx-bmc-certificates.sh as_operator bash "$ASSETS/capture-dsx-bmc-certificates.sh"
   # Every BMC starts on its factory credentials; the CSC's get the site credential here, NICo's ingest rotates the rest.
-  as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
-  as_operator bash "$ASSETS/configure-dsx-site-egress.sh"
-  as_operator bash "$ASSETS/configure-dsx-fabric-router.sh"
-  as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
+  step configure-dsx-bmc-auth.sh as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
+  step configure-dsx-site-egress.sh as_operator bash "$ASSETS/configure-dsx-site-egress.sh"
+  step configure-dsx-fabric-router.sh as_operator bash "$ASSETS/configure-dsx-fabric-router.sh"
+  step configure-dsx-dpu-bmc-proxy.sh as_operator bash "$ASSETS/configure-dsx-dpu-bmc-proxy.sh"
   # The DPUs behind stock DPU BMC firmware are installed by that firmware; a timer trusts their new host keys.
-  as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
+  step configure-dsx-dpu-host-key-follow.sh as_operator bash "$ASSETS/configure-dsx-dpu-host-key-follow.sh"
   # The units on stock DPU BMC firmware are outside the proxy's power follower. With no such unit the call removes a
   # follower that an earlier deploy left, and touches nothing on a host that has none.
   # shellcheck disable=SC2086 # the unit names are separate arguments
-  as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
+  step configure-dsx-dpu-power-follow.sh \
+    as_operator bash "$ASSETS/configure-dsx-dpu-power-follow.sh" "$STOCK_DPU_BMC_POWER_FOLLOW" $STOCK_DPU_BMC_UNITS
   # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
   # has not executed. Installs nothing with a vmctl that does so itself.
-  as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
-  as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
-  as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
-  as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
+  step configure-dsx-pending-boot-replay.sh as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
+  step configure-dsx-dpf-dpu-ovs.sh as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
+  step exercise-dsx-pxe-fixture.sh as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
+  step configure-dsx-endpoint-bootstrap.sh as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
 }
 
 # Build the InfraSim image from source, as DANTE's imagebuild.buildStratumSource does: clone the pinned commit, build
@@ -1546,16 +1569,20 @@ check_nvke_csc_host() {
   as_operator bash "$ASSETS/nvke/check-dsx-nvke-csc-host.sh" "$(nvke_node_name)"
 }
 
-stage_acceptance() {
-  as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
-    bash "$ASSETS/dsx-site-health-check.sh"
-  [[ $CSC_HOST_OS != nvke ]] || check_nvke_csc_host
-  as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
-  as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
-  as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+publish_site_access() {
   DSX_SITE_ROOT="$ROOT" DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
     DSX_SITE_OPERATOR="$OPERATOR" DSX_SITE_OPERATOR_HOME="$OPERATOR_HOME" \
     bash "$ASSETS/publish-dsx-site-access.sh"
+}
+
+stage_acceptance() {
+  step dsx-site-health-check.sh as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
+    bash "$ASSETS/dsx-site-health-check.sh"
+  [[ $CSC_HOST_OS != nvke ]] || step check-dsx-nvke-csc-host.sh check_nvke_csc_host
+  step check-dsx-new-hardware-contracts.sh as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
+  step configure-dsx-bmc-auth.sh as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
+  step check-dsx-host-ssh-auth.sh as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  step publish-dsx-site-access.sh publish_site_access
   printf '%s\n' "$PAYLOAD_SHA256" >"$MARKERS/bringup-complete"
   # After acceptance: every guest is up and checked by then, so the check in enable_host_ksm sees them all.
   [[ $HOST_KSM != true ]] || enable_host_ksm || log "KSM not enabled: unexpected error"
@@ -1697,12 +1724,12 @@ stage_native_el2() {
 # rack and DS9 services when their stages ran. A stage that did not run here is reported, not passed silently.
 stage_health() {
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
-  as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
-  as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
-  as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  step dsx-site-health-check.sh as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
+  step check-dsx-new-hardware-contracts.sh as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
+  step check-dsx-host-ssh-auth.sh as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
   # The csc-host OS the site was deployed with, not this run's setting.
   if [[ -f "$MARKERS/csc-host-os" && $(<"$MARKERS/csc-host-os") == nvke ]]; then
-    check_nvke_csc_host
+    step check-dsx-nvke-csc-host.sh check_nvke_csc_host
     log "csc-host (NVKE node image): healthy"
   fi
   if [[ -f "$MARKERS/rack-deployed" ]]; then
@@ -1897,15 +1924,15 @@ stage_topology_finish() {
   remove_tpm_ca_key
   if [[ $CSC_HOST_OS == nvke ]]; then
     # The NVKE node image's root is an LVM volume; its data volume holds Kubernetes' data.
-    as_operator env DSX_CSC_ROOT_LAYOUT=lvm bash "$ASSETS/grow-dsx-csc-root.sh"
-    as_operator bash "$ASSETS/nvke/configure-nvke-csc-host.sh"
+    step grow-dsx-csc-root.sh as_operator env DSX_CSC_ROOT_LAYOUT=lvm bash "$ASSETS/grow-dsx-csc-root.sh"
+    step configure-nvke-csc-host.sh as_operator bash "$ASSETS/nvke/configure-nvke-csc-host.sh"
   else
-    as_operator bash "$ASSETS/grow-dsx-csc-root.sh"
+    step grow-dsx-csc-root.sh as_operator bash "$ASSETS/grow-dsx-csc-root.sh"
   fi
 }
 
 main() {
-  local stage
+  local stage started
   [[ $(id -u) -eq 0 ]] || fail "dsx-site.sh must run as root"
   [[ $VMCTL_REVISION =~ ^[0-9a-f]{40}$ && $VMCTL_LIBRARY_REVISION =~ ^[0-9a-f]{40}$ &&
     ${DSX_SITE_INFRASIM_COMMIT:-} =~ ^([0-9a-f]{40})?$ ]] ||
@@ -1913,6 +1940,7 @@ main() {
   [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
   [[ $HOST_MEMORY_HEADROOM == true || $HOST_MEMORY_HEADROOM == false ]] || fail "host_memory_headroom must be true or false"
   [[ $CSC_HOST_OS == ubuntu || $CSC_HOST_OS == nvke ]] || fail "csc_host_os must be ubuntu or nvke, not '$CSC_HOST_OS'"
+  [[ ${DSX_SITE_PARALLEL:-8} =~ ^[1-9][0-9]*$ ]] || fail "DSX_SITE_PARALLEL must be a positive integer"
   [[ $CSC_HOST_OS == ubuntu || -f $NVKE_LOCK ]] || fail "no NVKE node image lock for $OUTER_ARCH"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"
   [[ -d "$INPUTS_DIR" && ! -L "$INPUTS_DIR" ]] || fail "invalid DSX_SITE_INPUTS_DIR"
@@ -1932,9 +1960,10 @@ main() {
       select_stock_dpu_bmc
     fi
     log "stage $stage: start"
+    started=$EPOCHSECONDS
     "stage_$stage"
     [[ $stage == topology ]] && stage_topology_finish
-    log "stage $stage: done"
+    log "stage $stage: done in $((EPOCHSECONDS - started)) s"
   done
 }
 
