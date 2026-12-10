@@ -104,7 +104,11 @@ Two stages are not part of `all`:
 
 - `health` runs the site health checks. It fails when `bringup-complete` is
   missing. It repeats the rack and DS9 checks for each of those stages that ran
-  on the host, and reports a stage that did not run.
+  on the host, and reports a stage that did not run. `acceptance` writes
+  `markers/acceptance-checks` (the asset digest, the boot ID and the time).
+  The first `health` run after it, in the same boot and at most 900 seconds
+  later, does not repeat the site, SSH and hardware contract checks, and
+  removes the marker. Every other stage also removes it.
 - `destroy` stops what this simulator owns: the rack and DS9 services, its
   stacks, and QEMU processes that run from its state directory. Other guests of
   the operator are left alone. When everything has stopped, it removes the

@@ -124,6 +124,12 @@ readonly TPM_CA_KEY="$INPUTS_DIR/tpm-ca-key"
 readonly TPM_CA_CERT="$INPUTS_DIR/tpm-ca-cert"
 # Stage markers are keyed by the asset digest DANTE computed for this run.
 readonly PAYLOAD_SHA256=${DSX_SITE_ASSETS_SHA256:?DSX_SITE_ASSETS_SHA256 is required}
+# acceptance records here that its site checks passed: the asset digest, the host's boot ID and the time. The first
+# health run after it, in the same boot and within ACCEPTED_CHECKS_MAX_AGE seconds, does not run those checks again
+# (stage_health). Any other stage removes the record.
+readonly ACCEPTED_CHECKS="$MARKERS/acceptance-checks"
+readonly ACCEPTED_CHECKS_MAX_AGE=900
+readonly BOOT_ID=/proc/sys/kernel/random/boot_id
 readonly OPERATOR=${DSX_SITE_OPERATOR:-ubuntu}
 readonly OPERATOR_HOME=$(getent passwd "$OPERATOR" | cut -d: -f6)
 # The site scripts find the operator's vm wrapper and helpers here, also when they run as root.
@@ -1569,20 +1575,51 @@ check_nvke_csc_host() {
   as_operator bash "$ASSETS/nvke/check-dsx-nvke-csc-host.sh" "$(nvke_node_name)"
 }
 
+# site_check CHECK: one site check that only reads the site. The checks of a stage run in parallel (dsx_parallel).
+site_check() {
+  case $1 in
+    dsx-site-health-check.sh) step "$1" as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/$1" ;;
+    check-dsx-host-ssh-auth.sh) step "$1" as_operator bash "$ASSETS/$1" ;;
+    check-dsx-nvke-csc-host.sh) step "$1" check_nvke_csc_host ;;
+    *) fail "unknown site check: $1" ;;
+  esac
+}
+
+# The hardware contracts, after the site checks: the contract check resets every DPU BMC to its factory settings, so it
+# must not run while another check reads the BMCs. The reset also takes the CSC's DPU BMC off the site credential, and
+# configure-dsx-bmc-auth.sh gives the site credential back.
+site_contracts() {
+  step check-dsx-new-hardware-contracts.sh as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
+  step configure-dsx-bmc-auth.sh as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
+}
+
 publish_site_access() {
   DSX_SITE_ROOT="$ROOT" DSX_SITE_SECRETS_DIR="$RUNTIME_SECRETS" DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
     DSX_SITE_OPERATOR="$OPERATOR" DSX_SITE_OPERATOR_HOME="$OPERATOR_HOME" \
     bash "$ASSETS/publish-dsx-site-access.sh"
 }
 
+# accepted_checks_age: the age in seconds of acceptance's record when the record is for this asset digest and boot
+# and at most ACCEPTED_CHECKS_MAX_AGE seconds old; nothing otherwise. The record is removed: it serves one health run.
+accepted_checks_age() {
+  local digest boot when age
+  [[ -f $ACCEPTED_CHECKS ]] || return 0
+  read -r digest boot when <"$ACCEPTED_CHECKS" || true
+  rm -f -- "$ACCEPTED_CHECKS"
+  [[ $digest == "$PAYLOAD_SHA256" && -n $boot && $boot == "$(<"$BOOT_ID")" && $when =~ ^[0-9]+$ ]] || return 0
+  age=$((EPOCHSECONDS - when))
+  ((age >= 0 && age <= ACCEPTED_CHECKS_MAX_AGE)) || return 0
+  printf '%s\n' "$age"
+}
+
 stage_acceptance() {
-  step dsx-site-health-check.sh as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
-    bash "$ASSETS/dsx-site-health-check.sh"
-  [[ $CSC_HOST_OS != nvke ]] || step check-dsx-nvke-csc-host.sh check_nvke_csc_host
-  step check-dsx-new-hardware-contracts.sh as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
-  step configure-dsx-bmc-auth.sh as_operator bash "$ASSETS/configure-dsx-bmc-auth.sh"
-  step check-dsx-host-ssh-auth.sh as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  local -a checks=(dsx-site-health-check.sh check-dsx-host-ssh-auth.sh)
+  [[ $CSC_HOST_OS != nvke ]] || checks+=(check-dsx-nvke-csc-host.sh)
+  rm -f -- "$ACCEPTED_CHECKS"
+  dsx_parallel site_check "${checks[@]}"
+  site_contracts
   step publish-dsx-site-access.sh publish_site_access
+  printf '%s %s %s\n' "$PAYLOAD_SHA256" "$(<"$BOOT_ID")" "$EPOCHSECONDS" >"$ACCEPTED_CHECKS"
   printf '%s\n' "$PAYLOAD_SHA256" >"$MARKERS/bringup-complete"
   # After acceptance: every guest is up and checked by then, so the check in enable_host_ksm sees them all.
   [[ $HOST_KSM != true ]] || enable_host_ksm || log "KSM not enabled: unexpected error"
@@ -1723,15 +1760,25 @@ stage_native_el2() {
 # Health covers every component that was deployed on this host: the VM topology, the hardware contracts, and the
 # rack and DS9 services when their stages ran. A stage that did not run here is reported, not passed silently.
 stage_health() {
+  local -a checks=(dsx-site-health-check.sh check-dsx-host-ssh-auth.sh)
+  local accepted nvke=false
   [[ -f "$MARKERS/bringup-complete" ]] || fail "dsx-site has not completed bring-up on this host"
-  step dsx-site-health-check.sh as_operator env DSX_SITE_HOST_ARCH="$OUTER_ARCH" bash "$ASSETS/dsx-site-health-check.sh"
-  step check-dsx-new-hardware-contracts.sh as_operator bash "$ASSETS/check-dsx-new-hardware-contracts.sh"
-  step check-dsx-host-ssh-auth.sh as_operator bash "$ASSETS/check-dsx-host-ssh-auth.sh"
+  # Right after the deploy's acceptance (validate-dsx-site after deploy-dsx-site), its site checks and the hardware
+  # contracts are not run again. Any later health run runs them all.
+  accepted=$(accepted_checks_age)
+  if [[ -n $accepted ]]; then
+    checks=()
+    log "site health, host SSH authentication and hardware contracts: passed in this deploy's acceptance" \
+      "${accepted} s ago; not run again"
+  fi
   # The csc-host OS the site was deployed with, not this run's setting.
   if [[ -f "$MARKERS/csc-host-os" && $(<"$MARKERS/csc-host-os") == nvke ]]; then
-    step check-dsx-nvke-csc-host.sh check_nvke_csc_host
-    log "csc-host (NVKE node image): healthy"
+    nvke=true
+    checks+=(check-dsx-nvke-csc-host.sh)
   fi
+  dsx_parallel site_check ${checks[@]+"${checks[@]}"}
+  [[ -n $accepted ]] || site_contracts
+  [[ $nvke != true ]] || log "csc-host (NVKE node image): healthy"
   if [[ -f "$MARKERS/rack-deployed" ]]; then
     check_rack
     log "data hall rack: healthy"
@@ -1959,6 +2006,8 @@ main() {
       select_csc_host_os
       select_stock_dpu_bmc
     fi
+    # Only a health run right after acceptance may use acceptance's record of its checks.
+    [[ $stage == health ]] || rm -f -- "$ACCEPTED_CHECKS"
     log "stage $stage: start"
     started=$EPOCHSECONDS
     "stage_$stage"
