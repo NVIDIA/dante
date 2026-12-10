@@ -152,8 +152,7 @@ func TestDefaults(t *testing.T) {
 func TestDryRunDefaultStagesRunAll(t *testing.T) {
 	results, lines := runDryRun(t, defaultConfig(t))
 	if results.DeployDsxSite == nil || results.DeployDsxSite.AssetsSHA256 == "" ||
-		strings.Join(results.DeployDsxSite.Stages, ",") != "all" || results.DeployDsxSite.WorkDir != "/var/lib/dsx-site" ||
-		results.DeployDsxSite.HostContainer != "" {
+		strings.Join(results.DeployDsxSite.Stages, ",") != "all" {
 		t.Fatalf("unexpected result %+v", results.DeployDsxSite)
 	}
 	requireActions(t, lines, "stage dsx-site assets", "run dsx-site script")
@@ -166,8 +165,8 @@ func TestDryRunExplicitStagesInHostContainer(t *testing.T) {
 	config.Stages = []string{"vms", "bmcs"}
 	*config.HostContainer.Enabled = true
 	results, lines := runDryRun(t, config)
-	if strings.Join(results.DeployDsxSite.Stages, ",") != "vms,bmcs" || results.DeployDsxSite.HostContainer != "dsx-site-host" {
-		t.Fatalf("unexpected result %+v", results.DeployDsxSite)
+	if strings.Join(results.DeployDsxSite.Stages, ",") != "vms,bmcs" {
+		t.Fatalf("stages = %v", results.DeployDsxSite.Stages)
 	}
 	requireActions(t, lines, "stage dsx-site assets", "start dsx-site host container", "run dsx-site script")
 	requireContains(t, lines[1], `"name":"dsx-site-host"`)

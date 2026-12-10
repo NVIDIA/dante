@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`validate-dsx-site` runs the dsx-site acceptance checks on the SSH target host.
+`validate-dsx-site` checks the dsx-site on the SSH target host.
 The task stages the assets and runs `dsx-site.sh health`. With
 `host_container.enabled: true`, the checks run in the host container.
 
@@ -34,22 +34,8 @@ check run at the same time. The hardware contract check runs after them,
 because it resets each DPU BMC to its factory settings. Then the task gives
 the CSC DPU BMC the site credential again (`configure-dsx-bmc-auth.sh`).
 
-The `acceptance` stage of `deploy-dsx-site` runs the same checks. The first
-`validate-dsx-site` run after it does not run the site health check, the host
-SSH authentication check and the hardware contract check again when all of
-these conditions are true:
-
-- `deploy-dsx-site` ran the `acceptance` stage earlier in the same workflow,
-  with the same `work_dir` and `host_container` settings.
-- The acceptance used the same assets (the same asset SHA-256).
-- The host, and the host container when it is enabled, did not restart after
-  the acceptance.
-- The acceptance finished at most 15 minutes before, by the host's uptime.
-- No other `dsx-site.sh` stage ran after the acceptance.
-
-The log then says that these checks passed in the acceptance, and how many
-seconds before. A workflow without `deploy-dsx-site`, each later run, and each
-run after a different stage run every check.
+`deploy-dsx-site` does not run these checks. Each run of this task runs all
+of them.
 
 The task fails when `deploy-dsx-site` has not completed the bring-up on the
 host. A scheduler can run the task again at any time.
@@ -58,7 +44,7 @@ host. A scheduler can run the task again at any time.
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `skip` | boolean | `false` | No | Skip the dsx-site acceptance checks |
+| `skip` | boolean | `false` | No | Skip the dsx-site checks |
 | `work_dir` | string | `/var/lib/dsx-site` | No | Host directory for the simulator state, the catalog cache, the outputs, the staged assets and the inputs |
 | `operator` | string | `ubuntu` | No | Existing non-root host user that owns the VM daemon and the guests. Must be ubuntu when host_container.enabled is true |
 | `host_kind` | string | `host` | No | `host` for an ordinary machine. `container` for a privileged systemd container whose large data must be under `work_dir`. An enabled host container sets `container` |
@@ -89,7 +75,7 @@ host. A scheduler can run the task again at any time.
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
-| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts the `csc` stack, then the other stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
+| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts all stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
