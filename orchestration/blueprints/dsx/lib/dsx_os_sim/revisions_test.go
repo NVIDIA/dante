@@ -249,6 +249,7 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 			"Components: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
 			"the builder image did not build"},
 		{"infrasim_commit", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "", "", "the builder image did not build"},
+		{"no CA bundle", nil, "", "", "no CA bundle"},
 		{"invalid snapshot", nil, `{"codename": "noble", "snapshot": "2026-12-01"}`, "", "invalid InfraSim lock"},
 		{"incomplete snapshot", nil, `{"snapshot": "20261201T000000Z"}`, "", "invalid InfraSim lock"},
 		{"null snapshot", nil, `null`, "", "invalid InfraSim lock"},
@@ -278,6 +279,11 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 				h.write(lock, string(data))
 			}
 			calls, seen := filepath.Join(h.root, "calls"), filepath.Join(h.root, "sources")
+			// The host's CA bundle; the "no CA bundle" case names a file that does not exist.
+			bundle := filepath.Join(h.root, "ca-certificates.crt")
+			if test.fails != "no CA bundle" {
+				h.write(bundle, "test-ca\n")
+			}
 			state := filepath.Join(h.root, "git-")
 			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\ncase $* in\n"+
 				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
@@ -288,6 +294,8 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 				"[[ $1 == build ]] || exit 1\nfor a in \"$@\"; do\n  case $a in\n"+
 				"    *:/etc/apt/sources.list.d/ubuntu.sources:ro) cat \"${a%%:*}\" >>"+seen+" ;;\n"+
 				"    *:/etc/apt/sources.list:ro) [[ ! -s ${a%%:*} ]] && echo empty-sources-list >>"+seen+" ;;\n"+
+				"    *:/etc/apt/dsx-site-ca.crt:ro) echo \"ca $(cat \"${a%%:*}\")\" >>"+seen+" ;;\n"+
+				"    *:/etc/apt/apt.conf.d/99dsx-site-ca:ro) cat \"${a%%:*}\" >>"+seen+" ;;\n"+
 				"  esac\ndone\nexit 1\n")
 			install, err := exec.LookPath("install")
 			if err != nil {
@@ -298,12 +306,18 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
 			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
 				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git",
-					"DSX_SITE_UBUNTU_SNAPSHOT_URL=" + mirror}, test.env...)...)
+					"DSX_SITE_UBUNTU_SNAPSHOT_URL=" + mirror, "DSX_SITE_BUILDER_CA_BUNDLE=" + bundle}, test.env...)...)
 			if err == nil || !strings.Contains(out, test.fails) {
 				t.Fatalf("load_stratumsim did not fail with %q: %v\n%s", test.fails, err, out)
 			}
 			recorded, _ := os.ReadFile(calls)
-			if test.fails != "the builder image did not build" {
+			switch test.fails {
+			case "no CA bundle":
+				if strings.Contains(string(recorded), "podman build") {
+					t.Errorf("the builder build ran without a CA bundle:\n%s", recorded)
+				}
+				return
+			case "invalid InfraSim lock":
 				if len(recorded) != 0 {
 					t.Errorf("an invalid lock reached podman:\n%s", recorded)
 				}
@@ -312,7 +326,7 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 			got, _ := os.ReadFile(seen)
 			want := ""
 			if test.sources != "" {
-				want = test.sources + "empty-sources-list\n"
+				want = test.sources + "empty-sources-list\nca test-ca\nAcquire::https::CaInfo \"/etc/apt/dsx-site-ca.crt\";\n"
 			}
 			if string(got) != want {
 				t.Errorf("builder apt sources = %q, want %q\ncalls:\n%s", got, want, recorded)

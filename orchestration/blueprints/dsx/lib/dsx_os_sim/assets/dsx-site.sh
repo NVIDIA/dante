@@ -1380,6 +1380,9 @@ stage_topology() {
 # package, so a pin stops installing after the next security update. APT_SNAPSHOT (CODENAME/TIMESTAMP, from the lock's
 # builder_apt_snapshot) gives every RUN step of the builder build the apt sources of that dated Ubuntu snapshot
 # (ubuntu_snapshot_url), where the versions stay. Empty: the builder uses its base image's sources.
+# The CA bundle that the InfraSim builder's apt uses for the HTTPS snapshot service (the host's ca-certificates).
+readonly BUILDER_CA_BUNDLE=${DSX_SITE_BUILDER_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+
 # builder_apt_sources CODENAME TIMESTAMP: the deb822 apt source of one dated Ubuntu snapshot, in the outer host's form.
 builder_apt_sources() {
   local codename=$1 snapshot=$2
@@ -1452,13 +1455,19 @@ build_stratumsim() {
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
     if [[ -n $apt_snapshot ]]; then
-      # Both apt source files of the base image: the snapshot's deb822 source, and an empty sources.list.
+      # Both apt source files of the base image: the snapshot's deb822 source, and an empty sources.list. The
+      # snapshot service is HTTPS and the base image has no CA certificates yet, so apt also gets the host's CA bundle.
+      [[ -s $BUILDER_CA_BUNDLE ]] || { rm -rf -- "$work"; fail "InfraSim build: no CA bundle at $BUILDER_CA_BUNDLE for the builder's apt"; }
       install -d -m 0755 "$work/apt"
       builder_apt_sources "${apt_snapshot%%/*}" "${apt_snapshot#*/}" >"$work/apt/ubuntu.sources"
       : >"$work/apt/sources.list"
-      chmod 0644 "$work/apt/ubuntu.sources" "$work/apt/sources.list"
+      printf 'Acquire::https::CaInfo "/etc/apt/dsx-site-ca.crt";\n' >"$work/apt/dsx-site-ca.conf"
+      install -m 0644 "$BUILDER_CA_BUNDLE" "$work/apt/ca.crt"
+      chmod 0644 "$work/apt/ubuntu.sources" "$work/apt/sources.list" "$work/apt/dsx-site-ca.conf"
       apt_mounts=(-v "$work/apt/ubuntu.sources:/etc/apt/sources.list.d/ubuntu.sources:ro"
-        -v "$work/apt/sources.list:/etc/apt/sources.list:ro")
+        -v "$work/apt/sources.list:/etc/apt/sources.list:ro"
+        -v "$work/apt/ca.crt:/etc/apt/dsx-site-ca.crt:ro"
+        -v "$work/apt/dsx-site-ca.conf:/etc/apt/apt.conf.d/99dsx-site-ca:ro")
       log "InfraSim build: builder packages from Ubuntu snapshot ${apt_snapshot#*/} (${apt_snapshot%%/*})"
     fi
     podman build --quiet --platform linux/arm64 ${apt_mounts[@]+"${apt_mounts[@]}"} \

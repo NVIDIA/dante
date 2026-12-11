@@ -68,8 +68,8 @@ Ubuntu archive keeps only the newest version of a package, so these versions
 stop installing after the next security update. The InfraSim lock names the
 Ubuntu release and the snapshot whose packages its commit's builder pins
 (`builder_apt_snapshot`). The build of the lock's commit gets the apt sources
-of that snapshot from `ubuntu_snapshot_url`, in every step of the builder
-image. A build of another commit (`infrasim_commit`) uses the apt sources of
+of that snapshot from `ubuntu_snapshot_url`, and the host's CA certificates
+for it, in every step of the builder image. A build of another commit (`infrasim_commit`) uses the apt sources of
 its base image.
 
 To build from other source commits, set `vmctl_revision`,
