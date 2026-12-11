@@ -8,6 +8,7 @@ package dsx_os_sim
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -22,9 +23,9 @@ import (
 const (
 	pinnedVmctl    = "875e656b22c99690d3af74df815bdec0f24e05fd"
 	pinnedLibrary  = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
-	pinnedInfraSim = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
+	pinnedInfraSim = "6860b1dfcea28878cc983a362fab330982d43138"
 	// The infrasim_builder snapshot of package-snapshots.json: the lock commit's commit time.
-	pinnedBuilderSnapshot = "20261102T144140Z"
+	pinnedBuilderSnapshot = "20261211T050445Z"
 	pinnedQemuBuildID     = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
 	otherVmctl            = "238470b4dae2e52416ffab948fcaef27b1196938"
 	otherLibrary          = "87b00865735ab000a77629afb03ece0ce37744ed"
@@ -123,17 +124,17 @@ cat "$STATE/vm-source-arguments"
 		infraSim, infraSimImage    string
 	}{
 		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID,
-			pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"settings that name the pins keep the pins' tags",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
-			pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, pinnedLibrary, "875e656b22c9", "37c96f48f6b4", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
-			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			otherVmctl, pinnedLibrary, otherVmctl, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
-			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			samePrefix, pinnedLibrary, samePrefix, "37c96f48f6b4", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
-			pinnedVmctl, otherLibrary, "875e656b22c9", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:610b810f"},
+			pinnedVmctl, otherLibrary, "875e656b22c9", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"all settings",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim},
@@ -198,7 +199,7 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 			state := filepath.Join(h.root, "git-")
 			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\ncase $* in\n"+
 				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
-				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; echo 'FROM docker.io/library/ubuntu:24.04@sha256:0 AS base' >Dockerfile.stratumsim-rust-builder ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; echo 'FROM docker.io/library/ubuntu:24.04@sha256:0 AS base' >Dockerfile.infrasim-rust-builder ;;\n"+
 				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
 			// The builder's base image reports noble, the lock's snapshot release.
 			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
@@ -668,13 +669,13 @@ func TestInfraSimCommitSkipsTheReferenceComparison(t *testing.T) {
 		image, marker string
 		logs          bool
 	}{
-		"lock": {nil, "localhost/stratumsim:610b810f",
-			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+		"lock": {nil, "localhost/stratumsim:6860b1df",
+			"stratumsim-" + pinnedInfraSim + "-e949d986519df0182b8adfb54bec992ae8da72b7187d1701634b4f09c179bc78", true},
 		"infrasim_commit": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "localhost/stratumsim:" + otherInfraSim,
 			"stratumsim-" + otherInfraSim, false},
 		// The lock's commit as a setting is the lock's build: the same image name and the same checks.
-		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:610b810f",
-			"stratumsim-" + pinnedInfraSim + "-17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b", true},
+		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:6860b1df",
+			"stratumsim-" + pinnedInfraSim + "-e949d986519df0182b8adfb54bec992ae8da72b7187d1701634b4f09c179bc78", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, library := revisionHarness(t)
@@ -856,6 +857,194 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 		}
 		if strings.Contains(string(out), "stage source: start") || h.exists("markers/vm-source") {
 			t.Errorf("%s: dsx-site.sh started before it rejected %s:\n%s", name, env, out)
+		}
+	}
+}
+
+// With nvos_password_expired, the rack and DS9 InfraSim containers start their NVOS switches with an expired factory
+// admin password, so an SSH login as admin gets the password-change dialogue that RMS's factory-password recovery
+// (NICo 2.5 and later) answers. Without it they start as before, for earlier NICo.
+func TestInfraSimExpiresTheFactoryPasswordOnlyWithTheSetting(t *testing.T) {
+	const expired = `expired=(-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1)`
+	for name, want := range map[string]struct{ container, setting string }{
+		"assets/site/rack-sim/rack-sim-up.sh": {"rack-sim", "RACK_SIM_NVOS_PASSWORD_EXPIRED"},
+		"assets/site/ds9/ds9-up.sh":           {"ds9-sim", "DS9_SIM_NVOS_PASSWORD_EXPIRED"},
+	} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := strings.ReplaceAll(string(content), "\\\n", " ")
+		guard := strings.Index(script, "[[ ${"+want.setting+":-false} != true ]] ||")
+		set := strings.Index(script, expired)
+		run := strings.Index(script, "podman run -d --name "+want.container+" ")
+		if guard < 0 || set < guard || run < set {
+			t.Errorf("%s: the expired password must be set only when %s is true, before the podman run (%d, %d, %d)",
+				name, want.setting, guard, set, run)
+			continue
+		}
+		line := script[run:]
+		if end := strings.IndexByte(line, '\n'); end >= 0 {
+			line = line[:end]
+		}
+		if !strings.Contains(line, `"${expired[@]}"`) {
+			t.Errorf("%s: %s starts without the expired-password variables:\n%s", name, want.container, line)
+		}
+	}
+	site, err := assets.ReadFile("assets/dsx-site.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`readonly NVOS_PASSWORD_EXPIRED=${DSX_SITE_NVOS_PASSWORD_EXPIRED:-false}`,
+		`readonly LITE_ON_POWER_SHELVES=${DSX_SITE_LITE_ON_POWER_SHELVES:-false}`,
+		`> /var/lib/dsx-site-rack/settings`,
+		`> /var/lib/dsx-site-ds9/settings`,
+	} {
+		if !strings.Contains(string(site), want) {
+			t.Errorf("dsx-site.sh does not have %q", want)
+		}
+	}
+}
+
+// shelfTypes counts the power shelves of an InfraSim configuration by type and firmware version.
+func shelfTypes(t *testing.T, config []byte) map[string]int {
+	t.Helper()
+	var doc struct {
+		Equipment []struct {
+			Type     string `json:"type"`
+			Firmware string `json:"firmware_version"`
+		} `json:"equipment"`
+	}
+	if err := json.Unmarshal(config, &doc); err != nil {
+		t.Fatalf("the configuration is not JSON: %v", err)
+	}
+	types := map[string]int{}
+	for _, e := range doc.Equipment {
+		if strings.Contains(e.Type, "power-shelf") {
+			types[fmt.Sprintf("%s %q", e.Type, e.Firmware)]++
+		}
+	}
+	return types
+}
+
+// With lite_on_power_shelves, the rack and DS9 load their power shelves as InfraSim's Lite-On Vera Rubin shelf (PMC
+// firmware 2.3.4), the BMC NICo 2.5 and later ingest; without it as InfraSim's Delta shelf (PMC firmware 3.3.8), which
+// NICo 2.4 and later ingest. Neither keeps the generic type, which NICo 2.4 does not ingest.
+func TestLiteOnPowerShelvesSelectTheAuthoredShelfType(t *testing.T) {
+	const (
+		delta  = `vera-rubin-power-shelf-110kw-delta "3.3.8"`
+		liteOn = `vera-rubin-power-shelf-110kw-liteon "2.3.4"`
+	)
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is unavailable")
+	}
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	asset := func(name string) string {
+		content, err := assets.ReadFile("assets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+
+	// The rack: rack-sim-up.sh's own lines rewrite rack.json on its way to InfraSim's config load.
+	up := asset("site/rack-sim/rack-sim-up.sh")
+	var lines []string
+	for _, line := range strings.Split(up, "\n") {
+		if strings.HasPrefix(line, "shelf=") || strings.HasPrefix(line, "vendor=") ||
+			strings.HasPrefix(line, "[[ ${RACK_SIM_LITE_ON_POWER_SHELVES:-false} != true ]]") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 3 || !strings.Contains(up, `sed "s/$shelf/$vendor/g" "$dir/rack.json" |`) {
+		t.Fatalf("rack-sim-up.sh no longer selects the shelf type with shelf, vendor and sed (%d lines)", len(lines))
+	}
+	rack := write("rack.json", asset("site/rack-sim/rack.json"))
+	for setting, want := range map[string]string{"true": liteOn, "false": delta, "": delta} {
+		command := exec.Command("bash", "-c", "set -euo pipefail\n"+strings.Join(lines, "\n")+"\n"+
+			`sed "s/$shelf/$vendor/g" "$1"`, "test", rack)
+		command.Env = append(os.Environ(), "RACK_SIM_LITE_ON_POWER_SHELVES="+setting)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatalf("rack setting %q: %v", setting, err)
+		}
+		if got := shelfTypes(t, output); len(got) != 1 || got[want] != 4 {
+			t.Errorf("rack setting %q: power shelves %v, want 4 %s", setting, got, want)
+		}
+	}
+
+	// DS9: gen-ds9-subset.py writes the configuration that ds9-up.sh loads.
+	if err := exec.Command("python3", "-c", "import yaml").Run(); err != nil {
+		t.Skip("python3 has no yaml module for gen-ds9-subset.py")
+	}
+	for _, name := range []string{"ds9.yaml", "devices.json", "ds9-addr.py", "gen-ds9-subset.py"} {
+		write(name, asset("site/ds9/"+name))
+	}
+	ips := filepath.Join(dir, "ips")
+	if err := os.Mkdir(ips, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("python3", filepath.Join(dir, "ds9-addr.py"), filepath.Join(dir, "devices.json"), ips).CombinedOutput(); err != nil {
+		t.Fatalf("ds9-addr.py: %v\n%s", err, output)
+	}
+	for flags, want := range map[string]string{"--lite-on-shelves": liteOn, "": delta} {
+		out := filepath.Join(dir, "ds9.json")
+		args := []string{filepath.Join(dir, "gen-ds9-subset.py"), "config", filepath.Join(dir, "ds9.yaml"),
+			filepath.Join(dir, "devices.json"), ips, out}
+		if flags != "" {
+			args = append(args, flags)
+		}
+		if output, err := exec.Command("python3", args...).CombinedOutput(); err != nil {
+			t.Fatalf("gen-ds9-subset.py %s: %v\n%s", flags, err, output)
+		}
+		config, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shelfTypes(t, config); len(got) != 1 || got[want] == 0 {
+			t.Errorf("DS9 %q: power shelves %v, want only %s", flags, got, want)
+		}
+	}
+	// The setting reaches gen-ds9-subset.py from the DS9 settings file.
+	for name, want := range map[string]string{
+		"site/ds9/ds9-up.sh":    `shelves=(); [[ ${DS9_SIM_LITE_ON_POWER_SHELVES:-false} != true ]] || shelves=(--lite-on-shelves)`,
+		"site/ds9/dsx-site-ds9": `DS9_SIM_LITE_ON_POWER_SHELVES=$(setting LITE_ON_POWER_SHELVES)`,
+		"dsx-site.sh": `printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
+    > /var/lib/dsx-site-ds9/settings`,
+	} {
+		if !strings.Contains(asset(name), want) {
+			t.Errorf("%s does not have %q", name, want)
+		}
+	}
+	if !strings.Contains(asset("site/ds9/ds9-up.sh"), `$run/ds9.json "${scout[@]}" "${shelves[@]}"`) {
+		t.Error("ds9-up.sh does not pass the shelf type to gen-ds9-subset.py")
+	}
+}
+
+func TestRedfishSerialRewritesMatchBothInfraSimNames(t *testing.T) {
+	// NICo keeps device serials of at most 32 characters. These adapters shorten the serials that InfraSim generates.
+	// The prefix is STRATUMSIM- before the rename and INFRASIM- after it: a pattern for only one name lets the long
+	// serials through, and NICo then rejects the power shelves and switches of the rack.
+	const pattern = `SERIAL = re.compile(rb"(?:STRATUMSIM|INFRASIM)-(?:CHS|SYS)-[A-Z0-9-]+")`
+	for _, name := range []string{
+		"assets/site/rack-sim/redfish-identity-proxy.py",
+		"assets/site/ds9/ds9-bmc-router.py",
+		"assets/site/ds9/ds9-dcim.py",
+	} {
+		content, err := assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), pattern) {
+			t.Errorf("%s: no serial pattern for both InfraSim names (%s)", name, pattern)
 		}
 	}
 }

@@ -24,6 +24,10 @@ case $cmd in
   *) echo "usage: dsx-site-rack up|down|renew|inventory [--all]|dcim|status" >&2; exit 2 ;;
 esac
 export RACK_SIM_IMAGE=$(cat "$state/image")
+# The site's settings (dsx-site.sh writes them; a file from before them means off).
+setting() { [[ -f $state/settings ]] || return 0; sed -n "s/^$1=//p" "$state/settings" | tail -n 1; }
+RACK_SIM_NVOS_PASSWORD_EXPIRED=$(setting NVOS_PASSWORD_EXPIRED) RACK_SIM_LITE_ON_POWER_SHELVES=$(setting LITE_ON_POWER_SHELVES)
+export RACK_SIM_NVOS_PASSWORD_EXPIRED RACK_SIM_LITE_ON_POWER_SHELVES
 case $cmd in
   down) exec bash "$lib/rack-sim-down.sh" ;;
   renew)

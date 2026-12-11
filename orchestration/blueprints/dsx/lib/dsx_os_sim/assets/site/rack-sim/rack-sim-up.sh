@@ -67,16 +67,30 @@ done
 if ! podman container exists rack-sim; then
   # The image runs as uid 65532 and writes /state and /app/traces (canonical trace uploads); give it
   # writable volumes owned by that user (:U), as DANTE mounts /app/traces.
-  podman run -d --name rack-sim --network ns:/run/netns/$ns --restart=always \
+  # With nvos_password_expired, NVOS switches start with an expired factory admin password, as on hardware: an SSH
+  # login as admin gets the password-change dialogue that RMS's factory-password recovery (NICo 2.5 and later)
+  # answers. The variable has the image's name, as the Forge store variable in ds9-up.sh: both names are set.
+  expired=()
+  [[ ${RACK_SIM_NVOS_PASSWORD_EXPIRED:-false} != true ]] ||
+    expired=(-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1)
+  podman run -d --name rack-sim --network ns:/run/netns/$ns --restart=always "${expired[@]}" \
     -v rack-sim-state:/state:U -v rack-sim-traces:/app/traces:U "$image" >/dev/null
 fi
 for i in $(seq 60); do ip netns exec $ns curl -sf -o /dev/null http://127.0.0.1:8088/api/v1/datacenter && break; sleep 2; done
 # Load the dataset unless InfraSim already runs its first power shelf (keeps `up` idempotent).
 probe=$(grep -o '"lab-[a-z0-9-]*-ps-1"' "$dir/rack.json" | head -n 1 | tr -d '"')
 [[ -n $probe ]] || { echo "no power shelf in $dir/rack.json" >&2; exit 1; }
+# The shelves load as one of InfraSim's vendor Vera Rubin shelves, BMCs with no Systems. InfraSim's generic shelf has
+# no Systems either, and NICo 2.4 does not ingest it. Off: the Delta shelf (PMC firmware 3.3.8), which NICo
+# 2.4 and later ingest by its manufacturer. With lite_on_power_shelves: the Lite-On shelf (PMC firmware 2.3.4), which
+# NICo 2.5 and later ingest.
+shelf='"type": "vera-rubin-power-shelf-110kw"'
+vendor='"type": "vera-rubin-power-shelf-110kw-delta", "firmware_version": "3.3.8"'
+[[ ${RACK_SIM_LITE_ON_POWER_SHELVES:-false} != true ]] || vendor='"type": "vera-rubin-power-shelf-110kw-liteon", "firmware_version": "2.3.4"'
 if ! ip netns exec $ns curl -sf http://127.0.0.1:8088/api/v1/simulators | grep -qF "$probe"; then
-  cat "$dir/rack.json" |
-    ip netns exec $ns curl -sf -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8088/api/v1/config/load >/dev/null
+  sed "s/$shelf/$vendor/g" "$dir/rack.json" |
+    ip netns exec $ns curl -sf -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8088/api/v1/config/load >/dev/null ||
+    { echo "InfraSim rejected the rack configuration (the Delta and Lite-On shelf types need InfraSim 15c39cfc or later: check infrasim_commit)" >&2; exit 1; }
 fi
 for label in $(awk '{print $3}' /run/rack-sim/ifaces | sort -u) lab-row-01-rpp; do
   ip netns exec $ns curl -s -o /dev/null -X POST http://127.0.0.1:8088/api/v1/simulators/$label/start || true

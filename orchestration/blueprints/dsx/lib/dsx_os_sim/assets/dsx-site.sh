@@ -147,6 +147,11 @@ readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
 # site_ntp_server: true serves the host's clock over NTP on the site's admin and OOB gateways
 # (configure-dsx-site-ntp.sh), for site machines without a clock of their own. false, the default, starts nothing.
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
+# nvos_password_expired and lite_on_power_shelves: InfraSim behaviours that NICo 2.5 and later expect and earlier NICo
+# cannot handle (an expired factory NVOS password, InfraSim's Lite-On power shelf type). Off by default; the rack and
+# DS9 services read them from their settings files.
+readonly NVOS_PASSWORD_EXPIRED=${DSX_SITE_NVOS_PASSWORD_EXPIRED:-false}
+readonly LITE_ON_POWER_SHELVES=${DSX_SITE_LITE_ON_POWER_SHELVES:-false}
 readonly KSM_DIR=/sys/kernel/mm/ksm
 readonly KSM_PROC=/proc
 # host_memory_headroom keeps free memory on the host for the guests' page faults (enable_host_memory_headroom).
@@ -1661,6 +1666,8 @@ stage_rack() {
     /usr/local/lib/dsx-site-rack/
   install -m 0755 "$ASSETS/rack-sim/dsx-site-rack" /usr/local/bin/dsx-site-rack
   printf '%s\n' "$image" > /var/lib/dsx-site-rack/image
+  printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
+    > /var/lib/dsx-site-rack/settings
   install -m 0644 "$ASSETS/rack-sim/dsx-site-rack.service" /etc/systemd/system/dsx-site-rack.service
   systemctl daemon-reload
   systemctl enable dsx-site-rack.service >/dev/null
@@ -1687,6 +1694,8 @@ stage_ds9() {
     /usr/local/lib/dsx-site-ds9/
   install -m 0755 "$ASSETS/ds9/dsx-site-ds9" /usr/local/bin/dsx-site-ds9
   printf '%s\n' "$image" > /var/lib/dsx-site-ds9/image
+  printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
+    > /var/lib/dsx-site-ds9/settings
   install -m 0644 "$ASSETS/ds9/dsx-site-ds9.service" /etc/systemd/system/dsx-site-ds9.service
   systemctl daemon-reload
   systemctl enable dsx-site-ds9.service >/dev/null
