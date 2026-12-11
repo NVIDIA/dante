@@ -128,9 +128,11 @@ has no retries once it has ended, because the backend carries the request out
 after it. A `VM.BootOnce` that starts or resets the host, and a restart
 through bmc-mock's IPMI stand-in (`chassis_power_reset`, `dpu_legacy_boot`),
 are such power requests too; a repeated `VM.BootOnce` for a boot that was
-already accepted sends no power command and is none. A request counts from
-right before the BMC passes it on, and stops counting when it is known not to
-have reached the host: a reset that bmc-mock answers with an error status, an
+already accepted sends no power command and is none. A request counts while
+the BMC passes it on and its outcome is open, and is recorded as accepted when
+the outcome is known; one whose handling is abandoned counts as accepted. It
+leaves no trace when it is known not to have reached the host: a reset that
+bmc-mock answers with an error status, an
 IPMI restart whose reply is not a success status with `"success": true`, and
 a media boot whose start or reset the shim refused, which the adapter reads
 from the shim's boot selection (still armed and pending, with no reserved
@@ -138,9 +140,8 @@ source or attempt for the medium). A media boot whose outcome is unknown
 counts. That part is the
 library's own change, proposed in vmctl-library #93 and taken here before it
 merged: `src/media.rs` announces the power command to `src/redfish.rs`, and
-`testdata/vm-bmc-virsh` gained its `<command>-uncertain` control file. DANTE
-has one unit test of its own for the withdrawn record in `src/redfish.rs`,
-where the library extends a unit test DANTE's copy does not have. The
+`testdata/vm-bmc-virsh` gained its `<command>-uncertain` control file, and
+`src/redfish.rs` has the library's unit test of this bookkeeping. The
 backend's own memory of a cycle that ended after its request
 timed out (`late_board_completion` in `board-session.rs`) is unchanged: for
 its retry window it still answers the next cycle request, so after a host

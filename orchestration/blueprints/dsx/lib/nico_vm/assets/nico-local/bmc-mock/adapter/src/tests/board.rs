@@ -544,8 +544,8 @@ async fn late_board_cycle_result_is_not_reported_after(path: Option<&str>, power
     })
     .await
     .expect("the backend must see the late cycle end");
-    // A power-on the BMC refuses, because the host is on, is withdrawn: the
-    // late result still answers the next cycle request.
+    // A power-on the BMC refuses, because the host is on, leaves no trace:
+    // the late result still answers the next cycle request.
     let (status, _) = bmc
         .request("POST", &reset, json!({"ResetType": "On"}))
         .await;
