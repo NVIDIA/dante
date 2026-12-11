@@ -36,16 +36,20 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main with the BlueField-3 BMC board and its
-# IPMB receive fix (#372), and vmctl-library main with the bluefield-fru device that serves content-sized areas
-# (#81). The pins above have neither. The site builds from this pair when stock_dpu_bmc.units names a unit and
-# neither vmctl_revision nor vmctl_library_revision is set; one of the two settings alone keeps the pins above for
-# the other, since only the pair is qualified together. A site without a stock unit never reads these three lines.
+# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main (#381), which has the BlueField-3 BMC
+# board and its IPMB receive fix (#372), and vmctl-library main (#90), which has the bluefield-fru device that serves
+# content-sized areas (#81) and the RShim device's default_config parameter. The pins above have none of these.
+# vmctl-library's mlx5 device at that commit needs the VF MSI-X aperture option of vmctl #373, so the two commits move
+# together. The site builds from this pair when stock_dpu_bmc.units names a unit and neither vmctl_revision nor
+# vmctl_library_revision is set; one of the two settings alone keeps the pins above for the other, since only the
+# pair is qualified together. A site without a stock unit never reads these three lines. The reference digest is the
+# one of a build from the pins: build-vm-source.sh names where each commit comes from in the archive, so a build of
+# the same two commits from the revision settings has another digest.
 # Retire them, native-devices-*-stock-dpu-bmc.lock.json and their UPSTREAM.md rows when the pins above move to
 # commits that have the board and the device.
-readonly STOCK_DPU_BMC_VMCTL_PIN=a11c65ef77ebe772c8d44b0099852aa7f6eec8da
-readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=26b623dda122ff8298502df5f36c9d456ddc2333
-readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=0f71352f8be9830540fe347e4378247a19754b754fd24325f320b7cbe591837b
+readonly STOCK_DPU_BMC_VMCTL_PIN=7f9871831a7403a6f02799ea93a702b693ed814b
+readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=763f19ff7008e792a5e5302b4283aa7e53621ff0
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=8638ab80a925c676a790e8def6674d0fbffe961ebb8f44a2834acb57d4252493
 PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
 if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
   PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
