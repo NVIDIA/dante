@@ -36,20 +36,22 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main (#381), which has the BlueField-3 BMC
-# board and its IPMB receive fix (#372), and vmctl-library main (#90), which has the bluefield-fru device that serves
-# content-sized areas (#81) and the RShim device's default_config parameter. The pins above have none of these.
-# vmctl-library's mlx5 device at that commit needs the VF MSI-X aperture option of vmctl #373, so the two commits move
-# together. The site builds from this pair when stock_dpu_bmc.units names a unit and neither vmctl_revision nor
+# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main (#386), which has the BlueField-3 BMC
+# board and its IPMB receive fix (#372), the BMC shim's board power commands (#383), and the two native QEMU fixes a
+# stock DPU BMC needs to come back from a factory reset (AST2600 SPI DMA grants, #384, and the I2C global registers on
+# a guest reset, #386); and vmctl-library main (#91), which has the bluefield-fru device that serves content-sized
+# areas (#81), the RShim device's default_config parameter, the BlueField MCTP device (#87) and the board power
+# controller (#91). The pins above have none of these. vmctl-library's mlx5 device at that commit needs the VF MSI-X
+# aperture option of vmctl #373, so the two commits move together. The site builds from this pair when stock_dpu_bmc.units names a unit and neither vmctl_revision nor
 # vmctl_library_revision is set; one of the two settings alone keeps the pins above for the other, since only the
 # pair is qualified together. A site without a stock unit never reads these three lines. The reference digest is the
 # one of a build from the pins: build-vm-source.sh names where each commit comes from in the archive, so a build of
 # the same two commits from the revision settings has another digest.
 # Retire them, native-devices-*-stock-dpu-bmc.lock.json and their UPSTREAM.md rows when the pins above move to
 # commits that have the board and the device.
-readonly STOCK_DPU_BMC_VMCTL_PIN=7f9871831a7403a6f02799ea93a702b693ed814b
-readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=763f19ff7008e792a5e5302b4283aa7e53621ff0
-readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=8638ab80a925c676a790e8def6674d0fbffe961ebb8f44a2834acb57d4252493
+readonly STOCK_DPU_BMC_VMCTL_PIN=79ecec35cc8a09ec422a40029214ae937e533d75
+readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=b81401441b9a9144eaf75387e4894d5db29d0bf3
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=2a32e0d74d7098ea116464f015480d614d15705092c1e50a5748d1c2b0fbc06f
 PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
 if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
   PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
