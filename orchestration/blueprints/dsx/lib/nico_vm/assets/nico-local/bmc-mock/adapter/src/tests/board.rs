@@ -307,7 +307,15 @@ async fn hpe_board_aux_cycle_is_refused_while_the_host_is_on() {
     let commands = bmc.log()[before..].to_vec();
     assert!(
         !commands.iter().any(|command| {
-            [BOARD_CYCLE, "destroy", "shutdown", "reset", "reboot", "start"].contains(&command.as_str())
+            [
+                BOARD_CYCLE,
+                "destroy",
+                "shutdown",
+                "reset",
+                "reboot",
+                "start",
+            ]
+            .contains(&command.as_str())
         }),
         "a refused cycle must not change the board's power: {commands:?}"
     );
