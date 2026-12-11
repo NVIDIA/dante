@@ -13,7 +13,9 @@ import (
 
 // suffixHarness sources a generated bf.cfg suffix as the BFB installer sources bf.cfg, with the installer's target
 // commands replaced by recorders, and runs its install hook. MODE is what precedes the suffix in bf.cfg: "dpf" (DPF's
-// bf.cfg, which defines its own bfb_custom_action1), "native" (the proxy's marker for NICo's native install) or "alone".
+// bf.cfg, which defines its own bfb_custom_action1), "native" (the proxy's marker for NICo's native install), "alone",
+// or "default" (the bf.cfg a stock unit's RShim device delivers for a BFB without one: the suffix file already starts
+// with the marker, and nothing else precedes it).
 // The hook also writes and reads files of the installed root and the consoles directly; ROOT stands in for them: the
 // redirections to and from /mnt and the console devices are pointed into it in the sourced copy, nothing else is
 // changed, and it starts with the host key that the recorded ssh-keygen would have made.
@@ -77,6 +79,19 @@ func TestBFCfgSuffixRunsWithAndWithoutDPFsBFCfg(t *testing.T) {
 	if output, err := generate.CombinedOutput(); err != nil {
 		t.Fatalf("make-bfcfg-suffix.py: %v\n%s", err, output)
 	}
+	// The default bf.cfg of a stock unit's RShim device, as stock-dpu-bmc-roles.py composes it.
+	generated, err := os.ReadFile(suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "DSX_SITE_NATIVE_INSTALL=yes\n"
+	if !strings.Contains(readAsset(t, "assets/site/stock-dpu-bmc-roles.py"), `NATIVE_INSTALL = "DSX_SITE_NATIVE_INSTALL=yes\n"`) {
+		t.Fatal("stock-dpu-bmc-roles.py no longer starts the default bf.cfg with the native-install marker")
+	}
+	deviceDefault := filepath.Join(dir, "default.sh")
+	if err := os.WriteFile(deviceDefault, append([]byte(marker), generated...), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	const normalize = "chroot /mnt python3 /usr/local/libexec/rshim-cloud-config"
 	for _, check := range []struct {
 		mode              string
@@ -86,10 +101,17 @@ func TestBFCfgSuffixRunsWithAndWithoutDPFsBFCfg(t *testing.T) {
 		{mode: "native"},
 		// Without the proxy's marker nothing is skipped: the suffix after DPF's bf.cfg is unchanged.
 		{mode: "alone", normalized: true},
+		// A stock unit's RShim device delivers its default as the whole bf.cfg: it must skip the DPF-only step by
+		// itself, or that step fails without DPF's seed and the hook stops before it sets the virtual UART.
+		{mode: "default"},
 	} {
 		calls := filepath.Join(dir, check.mode+".calls")
 		root := filepath.Join(dir, check.mode+".root")
-		run := exec.Command(bash, filepath.Join(dir, "harness.sh"), suffix, calls, check.mode, root)
+		source := suffix
+		if check.mode == "default" {
+			source = deviceDefault
+		}
+		run := exec.Command(bash, filepath.Join(dir, "harness.sh"), source, calls, check.mode, root)
 		if output, err := run.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", check.mode, err, output)
 		}
