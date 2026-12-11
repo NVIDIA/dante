@@ -61,6 +61,13 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   `/var/lib/vm-bmc-reset-network/events.log` in the guest. On the bootstrap
   static addresses it changes nothing. The DPU BMCs and the CSC's BMCs do not
   set it. vmctl-library's `library/bmc/README.md` describes the service.
+- Only `csc-host-bmc` sets `BMC_CHASSIS_SERIAL` (`DSX-CSC-0001`, csc-host's
+  SMBIOS serial), which `run-bmc.sh` passes to the adapter as
+  `--chassis-serial`; the adapter accepts it only for a host BMC with the
+  `hpe_proliant_dl380a_gen11` profile, which csc-host-bmc uses. The other
+  BMCs keep bmc-mock's MAC-derived serials
+  (`0200000N0004` for a host, `MT0200000N0003` for a DPU), which the data hall
+  site configurations' expected machines name.
 - The site starts its own role stacks (`start-dsx-site-stacks.sh`); DANTE no
   longer has a hardware-only mode. `node-first-boot.sh` is the node image's
   first-boot hook, from DANTE's last nico-local node image.
@@ -70,6 +77,12 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   virtual-board suffix `dpf-bfcfg/make-bfcfg-suffix.py` writes. It serves the
   BFB at `/bfb/SHA256/NAME` on both OOB gateways' media port; a site config's
   NICo `[dpf.deployments.bf3] bfb_url` names that URL.
+- A unit on stock DPU BMC firmware has no proxy in front of it. For a BFB that
+  reaches its RShim device without a `bf.cfg` (NICo's native install), the
+  device holds the same suffix as its `default_config` parameter, set by
+  `stock-dpu-bmc-roles.py default-bfcfg` when the vmctl-library's RShim device
+  takes that parameter. `write-dsx-dpu-bfcfg-suffix.sh` writes the suffix for
+  both uses.
 - `dpu-bmc-proxy` accepts a `DPU_OS` `SimpleUpdate` in two shapes and refuses
   anything else, naming both:
 
@@ -133,9 +146,9 @@ repository root gives the license notice for these files.
 | VM layer | `vmctl` | `875e656b22c99690d3af74df815bdec0f24e05fd` (main, #350) | `dsx-site.sh`; reference archive SHA-256 `bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0` |
 | Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh`; built against the vmctl pin above |
 | Native QEMU | `vmctl`'s own recipe | QEMU 11.1.0, build ID `c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390` (arm64) | `native-devices-arm64.lock.json`; `dsx-site.sh` `build_native_qemu` |
-| VM layer, with a stock DPU BMC unit only (temporary) | `vmctl` | `a11c65ef77ebe772c8d44b0099852aa7f6eec8da` (main, #372) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_PIN`, used when `stock_dpu_bmc.units` names a unit and no revision is set; reference archive SHA-256 `0f71352f8be9830540fe347e4378247a19754b754fd24325f320b7cbe591837b`. Retire with the next pin move |
-| Device models, with a stock DPU BMC unit only (temporary) | `vmctl-library` | `26b623dda122ff8298502df5f36c9d456ddc2333` (main, #81) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_LIBRARY_PIN`; adds `bluefield-fru` |
-| Native QEMU, with a stock DPU BMC unit only (temporary) | `vmctl`'s own recipe | QEMU 11.1.0, build ID `3eb61aad572e87c91000273c8ea6b2b248ae7a765233a8d1becc96af99932598` (arm64) | `native-devices-arm64-stock-dpu-bmc.lock.json` |
+| VM layer, with a stock DPU BMC unit only (temporary) | `vmctl` | `7f9871831a7403a6f02799ea93a702b693ed814b` (main, #381) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_PIN`, used when `stock_dpu_bmc.units` names a unit and no revision is set; reference archive SHA-256 `8638ab80a925c676a790e8def6674d0fbffe961ebb8f44a2834acb57d4252493`. Retire with the next pin move |
+| Device models, with a stock DPU BMC unit only (temporary) | `vmctl-library` | `763f19ff7008e792a5e5302b4283aa7e53621ff0` (main, #90) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_LIBRARY_PIN`; adds `bluefield-fru` and the RShim device's `default_config`; its `mlx5` device needs vmctl #373 or later |
+| Native QEMU, with a stock DPU BMC unit only (temporary) | `vmctl`'s own recipe | QEMU 11.1.0, build ID `e346ad8e033ef731ee1aa87cf4372ecb96714b5471bb255872770f40086f39e3` (arm64) | `native-devices-arm64-stock-dpu-bmc.lock.json`; the archive digest is the one of the first site build of this build ID, which the catalog serves to later sites. The mlx5 option ROM is not byte-reproducible between builds: its reference digest is from an earlier build of the same sources, and a differing one is logged |
 | bmc-mock | `dsx-ai-factory/infra-controller` | `018bb3322d3c9cb58622e1cf01f0515e149f506e` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `2d8f67d810ff5b0b424e12d6771cc770c2de67c1ff92f291884661f4509954ed` |
 | BMC factory reset network service | `vmctl-library` | `ba47d51f7aeb25954fa5f1e8059082e8d937b511` (main, #85), `library/bmc/reset-network.sh` and `library/bmc/vm-bmc-reset-network.service` | DANTE's `nico-local/bmc/`, installed by `build-bmc-image-guest.sh`; SHA-256 `22e088255ea25d3ee8961257fb1d11445ff3a0b78898f5943da515192a8f7295` and `95902ca87fc59338b0dfb4e9f3194a03a5946544203c2801b17e0db69848cf33`. Independent of the two device pins above |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |

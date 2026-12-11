@@ -507,6 +507,25 @@ stock_dpu_bmc:
   dpu_nvme_disk: true
 ```
 
+NICo's native BFB install, which a decommission of a managed host runs, sends
+the BMC a BFB with no `bf.cfg`. For that case a stock unit's RShim device
+holds the same virtual-board settings as its `default_config` parameter: the
+line `DSX_SITE_NATIVE_INSTALL=yes`, then the text of
+`state/dpu-bmc-proxy-bfcfg-suffix.sh`, which is what the proxy installs with
+for a simulated BMC. The device delivers it to the installer only when the BFB
+carries no `bf.cfg` of its own, so a DPF install is unchanged. Deploy sets the
+parameter in the stock units' role manifests after the hardware stacks first
+start, because the text holds their SSH keys, and then starts those units'
+stacks again. That restarts each stock unit's DPU BMC and DPU once, before the
+host waits for the BMC's TLS endpoint.
+
+The parameter needs a `vmctl_library_revision` whose RShim device has it.
+Deploy looks for `default_config` in the device's source under
+`devices/rshim`. With a revision that lacks it, or with
+`stock_dpu_bmc.rshim_image`, deploy sets nothing, restarts nothing and logs
+that a BFB without a `bf.cfg` is installed without the virtual board's
+settings.
+
 The site holds no credential for a stock BMC, because its factory account must
 stay untouched for NICo's ingest. For such a unit the health and hardware
 contract checks confirm that a Redfish service answers at the BMC's address and
