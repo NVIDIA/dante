@@ -7,6 +7,7 @@ package dsx_os_sim
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,14 +16,16 @@ import (
 )
 
 const (
-	pinnedVmctl       = "875e656b22c99690d3af74df815bdec0f24e05fd"
-	pinnedLibrary     = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
-	pinnedInfraSim    = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
-	pinnedQemuBuildID = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
-	otherVmctl        = "238470b4dae2e52416ffab948fcaef27b1196938"
-	otherLibrary      = "87b00865735ab000a77629afb03ece0ce37744ed"
-	otherInfraSim     = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
-	otherQemuBuildID  = "abababababababababababababababababababababababababababababababab"
+	pinnedVmctl    = "875e656b22c99690d3af74df815bdec0f24e05fd"
+	pinnedLibrary  = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
+	pinnedInfraSim = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
+	// The Ubuntu release and snapshot of the InfraSim lock's builder_apt_snapshot.
+	pinnedBuilderAptSnapshot = "noble/20261201T000000Z"
+	pinnedQemuBuildID        = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
+	otherVmctl               = "238470b4dae2e52416ffab948fcaef27b1196938"
+	otherLibrary             = "87b00865735ab000a77629afb03ece0ce37744ed"
+	otherInfraSim            = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
+	otherQemuBuildID         = "abababababababababababababababababababababababababababababababab"
 )
 
 // revisionHarness runs functions of the embedded dsx-site.sh (the script without its final `main "$@"`) against
@@ -150,7 +153,8 @@ cat "$STATE/vm-source-arguments"
 				"catalog native-nativeQemu " + test.qemu + " build_native_qemu",
 				"catalog native-mlx5OptionRom vmctl-library-" + test.libraryTag + " build_mlx5_rom",
 				"catalog native-rshimLoader vmctl-library-" + test.libraryTag + " build_rshim_loader",
-				"catalog stratumsim " + test.infraSim + " build_stratumsim " + test.infraSim + " " + test.infraSimImage,
+				"catalog stratumsim " + test.infraSim + " build_stratumsim " + test.infraSim + " " + test.infraSimImage + " " +
+					builderSnapshot(test.infraSim),
 				"build-vm-source https://github.com/NVIDIA/vmctl.git " + test.vmctl + " https://github.com/NVIDIA/vmctl-library.git " +
 					test.library + " " + from(test.vmctl, pinnedVmctl, "vmctl_revision") + " " +
 					from(test.library, pinnedLibrary, "vmctl_library_revision"),
@@ -214,6 +218,105 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 				if !strings.Contains(string(recorded), want) {
 					t.Errorf("no call with %q:\n%s", want, recorded)
 				}
+			}
+		})
+	}
+}
+
+// builderSnapshot is the APT_SNAPSHOT argument that load_stratumsim gives build_stratumsim for an InfraSim commit: the
+// lock's builder_apt_snapshot for the lock's commit, empty for another commit.
+func builderSnapshot(commit string) string {
+	if commit == pinnedInfraSim {
+		return pinnedBuilderAptSnapshot
+	}
+	return ""
+}
+
+// The lock's builder installs exact Ubuntu package versions, which the live archive drops after the next security
+// update. Its build gets the apt sources of the lock's dated Ubuntu snapshot (ubuntu_snapshot_url) on every RUN step,
+// through read-only mounts over the base image's sources. Another commit keeps its base image's sources, and a lock
+// with an invalid builder_apt_snapshot fails before any fetch.
+func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
+	const mirror = "https://mirror.example.com/ubuntu"
+	for _, test := range []struct {
+		name     string
+		env      []string
+		snapshot string // replaces the lock's builder_apt_snapshot; empty keeps it
+		sources  string // the snapshot source the builder build sees; empty: no mounts
+		fails    string
+	}{
+		{"lock", nil, "", "Types: deb\nURIs: " + mirror + "/20261201T000000Z/\nSuites: noble noble-updates noble-security\n" +
+			"Components: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+			"the builder image did not build"},
+		{"infrasim_commit", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "", "", "the builder image did not build"},
+		{"invalid snapshot", nil, `{"codename": "noble", "snapshot": "2026-12-01"}`, "", "invalid InfraSim lock"},
+		{"incomplete snapshot", nil, `{"snapshot": "20261201T000000Z"}`, "", "invalid InfraSim lock"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			if test.snapshot != "" {
+				lock := filepath.Join(h.root, "assets/site/rack-sim/stratumsim-arm64.lock.json")
+				data, err := os.ReadFile(lock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]any
+				if err := json.Unmarshal(data, &fields); err != nil {
+					t.Fatal(err)
+				}
+				var snapshot any
+				if err := json.Unmarshal([]byte(test.snapshot), &snapshot); err != nil {
+					t.Fatal(err)
+				}
+				fields["builder_apt_snapshot"] = snapshot
+				data, err = json.Marshal(fields)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.write(lock, string(data))
+			}
+			calls, seen := filepath.Join(h.root, "calls"), filepath.Join(h.root, "sources")
+			state := filepath.Join(h.root, "git-")
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\ncase $* in\n"+
+				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; touch Dockerfile.stratumsim-rust-builder ;;\n"+
+				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
+			// podman records its calls and, for the builder build, the files mounted over the apt sources; the build fails.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
+				"[[ $1 == build ]] || exit 1\nfor a in \"$@\"; do\n  case $a in\n"+
+				"    *:/etc/apt/sources.list.d/ubuntu.sources:ro) cat \"${a%%:*}\" >>"+seen+" ;;\n"+
+				"    *:/etc/apt/sources.list:ro) [[ ! -s ${a%%:*} ]] && echo empty-sources-list >>"+seen+" ;;\n"+
+				"  esac\ndone\nexit 1\n")
+			install, err := exec.LookPath("install")
+			if err != nil {
+				t.Skip("install is unavailable")
+			}
+			h.write(filepath.Join(h.stubs, "install"), "#!/bin/bash\nargs=()\nwhile (($#)); do\n"+
+				"  case $1 in -o|-g) shift 2 ;; *) args+=(\"$1\"); shift ;; esac\ndone\nexec "+install+" \"${args[@]}\"\n")
+			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
+			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
+				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git",
+					"DSX_SITE_UBUNTU_SNAPSHOT_URL=" + mirror}, test.env...)...)
+			if err == nil || !strings.Contains(out, test.fails) {
+				t.Fatalf("load_stratumsim did not fail with %q: %v\n%s", test.fails, err, out)
+			}
+			recorded, _ := os.ReadFile(calls)
+			if test.fails != "the builder image did not build" {
+				if len(recorded) != 0 {
+					t.Errorf("an invalid lock reached podman:\n%s", recorded)
+				}
+				return
+			}
+			got, _ := os.ReadFile(seen)
+			want := ""
+			if test.sources != "" {
+				want = test.sources + "empty-sources-list\n"
+			}
+			if string(got) != want {
+				t.Errorf("builder apt sources = %q, want %q\ncalls:\n%s", got, want, recorded)
+			}
+			if mounted := strings.Contains(string(recorded), "/etc/apt/sources.list.d/ubuntu.sources:ro"); mounted != (test.sources != "") {
+				t.Errorf("apt source mounts = %t, want %t:\n%s", mounted, test.sources != "", recorded)
 			}
 		})
 	}

@@ -63,6 +63,15 @@ not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
 
+The InfraSim builder image installs exact Ubuntu package versions. The live
+Ubuntu archive keeps only the newest version of a package, so these versions
+stop installing after the next security update. The InfraSim lock names the
+Ubuntu release and the snapshot whose packages its commit's builder pins
+(`builder_apt_snapshot`). The build of the lock's commit gets the apt sources
+of that snapshot from `ubuntu_snapshot_url`, in every step of the builder
+image. A build of another commit (`infrasim_commit`) uses the apt sources of
+its base image.
+
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
 40-character lowercase commit SHA. The task rejects other values before any
@@ -332,7 +341,7 @@ simulator run, the deploy stops before its first stage. Run
 | `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
 | `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses `infrasim_commit`, or the commit in the dsx-site InfraSim lock |
 | `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the InfraSim repository and its private Cargo dependencies. Necessary only if the registry does not have the InfraSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
-| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host) |
+| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host and for the InfraSim builder image) |
 | `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
 | `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Ubuntu ports archive base URL (apt mirror for arm64 guest images and single packages) |
 | `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (BMC container build, arm64 iPXE package) |
