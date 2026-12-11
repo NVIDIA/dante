@@ -93,6 +93,55 @@ with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
 its bmc-mock Dockerfile uses, and `Cargo.lock.patch` was regenerated for its
 `Cargo.lock`.
 
+The adapter can also serve that cycle, and a Redfish `FullPowerCycle`, with
+a board power attachment: `--board-power`, which `nico-local/bmc/run-bmc.sh`
+passes when the host BMC's machine has vmctl-library's board power controller
+(PCI `1234:11f2`). The launcher gives the container the device's one register,
+and the BMC then powers the host, its DPU and the DPU's BMC off and on again
+through the shim's `board-full-power-cycle`, joins a repeated request to the
+cycle that is running or ended within its retry window, records the reset in
+the event log, and makes sure the DPU and its BMC are on before it starts or
+restarts the host. The settle time and the attachment exclude each other.
+The BMC watches a cycle for up to five minutes: a request waits three, and
+a cycle that ends later is still accounted for and answers a repeated
+request within the retry window. While the BMC watches a cycle, a PATCH of
+the system's boot settings waits or gets HTTP 409.
+This is from vmctl-library main at
+`b81401441b9a9144eaf75387e4894d5db29d0bf3` (#91), imported on 2026-12-10:
+`library/bmc/adapter/src/redfish.rs`, `src/tests/board.rs` and
+`testdata/vm-bmc-virsh`, the adapter's option, the launcher's register mount,
+and `library/bmc/bmc-mock/stage-board-session.py` with `board-session.rs`.
+The last two add the board cycle request to the pinned bmc-mock's libvirt
+actor when `build-bmc-mock.sh` assembles the workspace; the script matched the
+actor of the pinned source unchanged, and fails on one it does not recognize.
+The copies match that revision except for these DANTE differences. The
+adapter keeps iLO's precondition: an `AuxCycle` for a host that is not off
+goes on to bmc-mock's own handler, which refuses it, where the library's
+adapter cycles the board in any power state. A request that joins a cycle,
+or arrives while the BMC still watches one, is not refused. A host power
+request the BMC accepts that is not a cycle ends a cycle's retries: where the
+library's adapter answers a cycle request within the retry window with the
+result of the cycle that ended, also after a forced power-off in between,
+DANTE's `src/redfish.rs` runs a new cycle, under iLO's precondition again. A
+power request accepted while a cycle runs does not disturb it, and that cycle
+has no retries once it has ended, because the backend carries the request out
+after it. The backend's own memory of a cycle that ended after its request
+timed out (`late_board_completion` in `board-session.rs`) is unchanged: for
+its retry window it still answers the next cycle request, so after a host
+power request the adapter fails that cycle request with HTTP 500 instead of
+passing the old result on, and a real cycle runs once the window is over.
+The backend would have to drop that result when it carries out a host power
+request for the cycle to run at once. `src/tests/board.rs`
+therefore forces the host off in its HPE test and has DANTE's tests of the
+refusal, of the sequence, of a failed cycle and of these power requests.
+`src/main.rs` keeps the tray
+settle time and rejects the option for a DPU BMC or together with the settle
+time. One tray test sets the host's power itself, because the stand-in shim
+now tracks it. The BMC image's shim is vmctl's copy, not the library's: until
+vmctl's shim reports a host that booted with a failed auxiliary rail (exit
+status 7) and keeps waiting for a cycle the BMC tracks, such a cycle reads as
+failed and a cycle longer than three minutes ends with the shim's deadline.
+
 On 2026-12-10 the adapter gained `--chassis-serial`, which vmctl-library's
 copy does not have. It replaces the serial bmc-mock derives from the BMC's MAC
 address with the configured one, which Redfish reports as the host's system and

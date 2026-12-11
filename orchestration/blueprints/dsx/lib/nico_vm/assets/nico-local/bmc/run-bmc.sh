@@ -203,6 +203,30 @@ fi
 if [ -n "$tray_settle" ]; then
   set -- "$@" --tray-power-settle-seconds "$tray_settle"
 fi
+# A host BMC whose machine has vmctl-library's board power controller (PCI
+# 1234:11f2) controls the power of its whole board: the host, its DPU and the
+# DPU's BMC. The shim reaches the device through its one register, BAR 0, so
+# only that file goes into the container, and vm-bmc-mock then serves a full
+# power cycle and iLO's AuxCycle by cycling the board (--board-power). The
+# device is the stack's choice; a BMC without one starts as before. It replaces
+# the tray settle time, which vm-bmc-mock refuses together with it.
+board_bar=
+if [ "$BMC_MACHINE_ROLE" = host ]; then
+  for pci in /sys/bus/pci/devices/*; do
+    [ -r "$pci/vendor" ] && [ "$(cat "$pci/vendor")" = 0x1234 ] &&
+      [ "$(cat "$pci/device")" = 0x11f2 ] || continue
+    [ -z "$board_bar" ] || { echo "ambiguous board power attachment" >&2; exit 1; }
+    board_bar=$(readlink -f "$pci/resource0")
+    if [ "$(cat "$pci/enable")" = 0 ]; then echo 1 >"$pci/enable"; fi
+  done
+fi
+if [ -n "$board_bar" ]; then
+  [ -z "$tray_settle" ] || {
+    echo "BMC_TRAY_POWER_SETTLE_SECONDS is set on a BMC with a board power attachment; remove one" >&2
+    exit 2
+  }
+  set -- "$@" --board-power
+fi
 set -- "$@" --redfish-auth --cert-path /run/nico-bmc-tls
 
 # virtual_media runs the virsh adapter as bmc-mock does, with its media record.
@@ -236,6 +260,7 @@ podman run --detach --replace --name "$container_name" --network host \
   --volume vm-bmc-virsh-media:/var/lib/vm-bmc-virsh:rw \
   --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
   --volume "$tls_directory:/run/nico-bmc-tls:ro" \
+  ${board_bar:+--mount "type=bind,src=$board_bar,target=/run/vm-board-power"} \
   ${restart_force_after:+--env "VM_BMC_GRACEFUL_RESTART_FORCE_AFTER=$restart_force_after"} \
   "$NICO_BMC_IMAGE" "$@" >/dev/null
 podman logs --follow "$container_name" &

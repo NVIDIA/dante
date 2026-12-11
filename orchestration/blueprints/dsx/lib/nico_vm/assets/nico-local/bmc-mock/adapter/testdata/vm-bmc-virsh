@@ -33,7 +33,7 @@ case "$1" in
     ;;
   define)
     [ "$#" -eq 2 ] || reject "$@"
-    cat >/dev/null
+    cat >>"$directory/defined-xml"
     ;;
   attach-device|update-device)
     [ "$#" -ge 4 ] && [ "$2" = power-target ] || reject "$@"
@@ -54,6 +54,13 @@ case "$1" in
   boot-once-media)
     printf '{"pending":{"boot_device":"media","media_id":"%s"}}' "$3" > "$directory/selection"
     ;;
-  start|reset|reboot|shutdown|destroy) ;;
+  board-full-power-cycle|board-prepare-host-reset)
+    [ "$#" = 2 ] && [ "$2" = power-target ] || reject "$@"
+    [ "$1" != board-full-power-cycle ] || [ ! -e "$directory/aux-off-failed" ] || exit 7
+    while [ -e "$directory/hold-board" ]; do sleep 0.02; done
+    ;;
+  destroy) printf "shut off\n" > "$directory/power" ;;
+  start) printf "running\n" > "$directory/power" ;;
+  reset|reboot|shutdown) ;;
   *) exit 1 ;;
 esac
