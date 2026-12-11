@@ -1782,28 +1782,85 @@ stop_site_qemus() {
   [[ -z $(operator_qemu_pids site) ]]
 }
 
-# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
-# its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
-# stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
-# the markers and the state, so that the teardown can be repeated.
-stage_destroy() {
-  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
-  local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false
-  # The followers of the units on stock DPU BMC firmware and the pending boot replay run the operator's vm for this
-  # simulator's machines, on a timer or all the time. Stop and remove them before the stacks go down; a timer goes
-  # before its service. A host that never had one has no unit file and is not touched.
-  for unit in dsx-dpu-power-follow.service dsx-site-dpu-host-key.timer dsx-site-dpu-host-key.service \
-    dsx-site-pending-boot-replay.timer dsx-site-pending-boot-replay.service; do
+# What a stopped site unit leaves on the host besides its unit file, removed before that file: the unit file marks a
+# host that still has it, so a removal that fails is taken up again by the next destroy. The relay DNS units take
+# their own DNAT rules back when they stop (ExecStopPost).
+remove_site_unit_leftovers() {
+  local unit=$1 unit_dir=$2 etc=${DSX_SITE_ETC_DIR:-/etc} rules routes listen chain spec prefix device
+  # configure-dsx-fabric-router.sh: the fabric router's site-admin address (router_admin) and the address the host
+  # reaches instances from (operator_src).
+  local router_admin=10.44.0.254 operator_src=10.44.0.253
+  case $unit in
+    dsx-dpu-bmc-proxy.service)
+      # The DNAT of each DPU BMC's port 443 to the proxy's listeners (configure-dsx-dpu-bmc-proxy.sh, moved by
+      # dpu-bmc-proxy-follow.sh), for the listeners in the configuration the proxy ran with.
+      [[ -f $STATE/dpu-bmc-proxy.json ]] || return 0
+      rules=$(iptables -t nat -S PREROUTING) || return 1
+      while read -r listen; do
+        while read -r _ chain spec; do
+          [[ -n $chain ]] || continue
+          read -ra spec <<<"$spec"
+          iptables -t nat -D "$chain" "${spec[@]}" || return 1
+        done < <(grep -F -- "--to-destination $listen" <<<"$rules" || true)
+      done < <(sed -n 's/^ *"listen": "\([0-9.]*:[0-9]*\)",\{0,1\}$/\1/p' "$STATE/dpu-bmc-proxy.json")
+      ;;
+    dsx-site-tenant-route.service)
+      # The tenant routes through the fabric router and the host's instance-facing address
+      # (configure-dsx-fabric-router.sh).
+      routes=$(ip -4 route show) || return 1
+      while read -r prefix; do
+        [[ -z $prefix ]] || ip route del "$prefix" via "$router_admin" || return 1
+      done < <(awk -v router="$router_admin" \
+        '{ for (i = 2; i < NF; i++) if ($i == "via" && $(i + 1) == router) print $1 }' <<<"$routes")
+      device=$(ip -o -4 address show to "$operator_src/32" | awk '{ print $2; exit }') || return 1
+      [[ -z $device ]] || ip address del "$operator_src/32" dev "$device" || return 1
+      ;;
+    dsx-site-dante-dhcp.service)
+      # configure-dsx-site-dhcp.sh's configuration, and the fragments handoff-dsx-dhcp.sh saved.
+      rm -f -- "$etc/dsx-site-dante-dhcp.conf" "$etc"/dsx-site-dhcp-{site,dh}.conf{,.local} || return 1
+      ;;
+    dsx-site-dns.service | dsx-site-dh-dns.service | dsx-site-dh-tenant-dns.service)
+      # handoff-dsx-dhcp.sh's records, and the site unit's drop-in (configure-dsx-site-dhcp.sh).
+      rm -f -- "$etc/${unit%.service}.conf" || return 1
+      [[ $unit != dsx-site-dns.service ]] || rm -rf -- "$unit_dir/$unit.d" || return 1
+      ;;
+  esac
+}
+
+# Stop, disable and remove the given site units, in that order, for stage_destroy, whose failed it sets. A host that
+# never had a unit has no unit file for it and is not touched. A unit that cannot be stopped, or whose leftovers
+# cannot be removed, keeps its file.
+remove_site_units() {
+  local unit_dir=$1 unit reload=false
+  shift
+  for unit in "$@"; do
     [[ -e $unit_dir/$unit ]] || continue
     systemctl disable --now "$unit" >/dev/null 2>&1 || log "could not disable $unit"
-    if systemctl is-active --quiet "$unit" || ! rm -f -- "$unit_dir/$unit"; then
-      log "ERROR: $unit was not removed; run destroy again once it can be stopped"
+    if systemctl is-active --quiet "$unit" || ! remove_site_unit_leftovers "$unit" "$unit_dir" ||
+      ! rm -f -- "$unit_dir/$unit"; then
+      log "ERROR: $unit was not removed; run destroy again once it can be stopped and what it left can be removed"
       failed=1
       continue
     fi
     reload=true
   done
   [[ $reload != true ]] || systemctl daemon-reload || log "could not reload the systemd units"
+}
+
+# Teardown stops only what this simulator owns: its rack and DS9 units, its other site units, its stacks (the
+# manifests it wrote, through its own state directory) and QEMU processes that run from that state directory. It
+# returns success, removes the stage markers and purges state only after it has verified that all of them stopped.
+# Otherwise it fails and keeps the markers and the state, so that the teardown can be repeated.
+stage_destroy() {
+  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
+  local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system}
+  # The followers of the units on stock DPU BMC firmware, the pending boot replay and the DPU BMC proxy with its
+  # address follower run the operator's vm for this simulator's machines, on a timer or all the time. Stop and remove
+  # them before the stacks go down; a timer goes before its service, and the proxy's follower, which restarts the
+  # proxy, before the proxy.
+  remove_site_units "$unit_dir" dsx-dpu-power-follow.service dsx-site-dpu-host-key.timer \
+    dsx-site-dpu-host-key.service dsx-site-pending-boot-replay.timer dsx-site-pending-boot-replay.service \
+    dsx-dpu-bmc-proxy-follow.timer dsx-dpu-bmc-proxy-follow.service dsx-dpu-bmc-proxy.service
   for unit in dsx-site-ds9.service dsx-site-rack.service; do
     # A unit that this simulator never installed on the host has nothing to stop.
     [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
@@ -1838,6 +1895,11 @@ stage_destroy() {
   if [[ -n $(operator_qemu_pids site) ]]; then
     log "ERROR: QEMU processes of this simulator are still running: $(operator_qemu_pids site | tr '\n' ' ')"
     failed=1
+  else
+    # The site's bootstrap DHCP, its relay DNS and the host's tenant routes serve the guests, also while they shut
+    # down: they go once no guest of this simulator is left, and stay for the guests of a teardown that failed.
+    remove_site_units "$unit_dir" dsx-site-tenant-route.service dsx-site-dh-tenant-dns.service \
+      dsx-site-dh-dns.service dsx-site-dns.service dsx-site-dante-dhcp.service
   fi
   # The operator's VM daemon is shared with any other VM workload of that user. It is stopped only to purge, because
   # it holds the state directory open, and only when it serves no other guest.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -95,14 +96,14 @@ func (h *destroyHarness) qemu(dir string) *exec.Cmd {
 	return command
 }
 
-func (h *destroyHarness) destroy(purge bool) (string, error) {
+func (h *destroyHarness) destroy(purge bool, environment ...string) (string, error) {
 	command := exec.Command("bash", filepath.Join(h.root, "assets/dsx-site.sh"), "destroy")
-	command.Env = []string{
+	command.Env = append([]string{
 		"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
 		"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
 		"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
 		"DSX_SITE_OPERATOR=operator", fmt.Sprintf("DSX_SITE_PURGE=%t", purge),
-	}
+	}, environment...)
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
 	err := command.Run()
@@ -198,11 +199,13 @@ esac
 	}
 }
 
-// The followers of a site with stock DPU BMC firmware and the pending boot replay keep running the operator's vm: the
-// teardown stops and removes them before the stacks go down, and leaves a host without them alone.
+// The followers of a site with stock DPU BMC firmware, the pending boot replay and the DPU BMC proxy with its address
+// follower keep running the operator's vm: the teardown stops and removes them before the stacks go down, and leaves
+// a host without them alone.
 func TestDestroyRemovesTheFollowerUnits(t *testing.T) {
 	all := []string{"dsx-dpu-power-follow.service", "dsx-site-dpu-host-key.timer", "dsx-site-dpu-host-key.service",
-		"dsx-site-pending-boot-replay.timer", "dsx-site-pending-boot-replay.service"}
+		"dsx-site-pending-boot-replay.timer", "dsx-site-pending-boot-replay.service",
+		"dsx-dpu-bmc-proxy-follow.timer", "dsx-dpu-bmc-proxy-follow.service", "dsx-dpu-bmc-proxy.service"}
 	for _, test := range []struct {
 		name      string
 		installed []string
@@ -212,7 +215,8 @@ func TestDestroyRemovesTheFollowerUnits(t *testing.T) {
 	}{
 		{"all installed", all, "", true, false},
 		{"none installed", nil, "", true, false},
-		{"only the replay", all[3:], "", true, false},
+		{"only the replay", all[3:5], "", true, false},
+		{"only the proxy", all[5:], "", true, false},
 		{"a follower does not stop", all, "dsx-dpu-power-follow.service", true, true},
 		{"no vm binary", all, "", false, false},
 	} {
@@ -283,6 +287,274 @@ exit 0
 				t.Errorf("the markers are kept only when the teardown fails (error %t):\n%s", test.wantErr, output)
 			}
 		})
+	}
+}
+
+// siteUnitsHarness is a host with every site unit that the deploy installs outside the simulator's directory, and what
+// those units leave on the host: the proxy's DNAT rules, the tenant routes, the DHCP and DNS configuration. The host
+// commands are stubs that record their calls.
+type siteUnitsHarness struct {
+	*destroyHarness
+	calls, units, etc string
+}
+
+var siteServiceUnits = []string{"dsx-site-tenant-route.service", "dsx-site-dh-tenant-dns.service", "dsx-site-dh-dns.service",
+	"dsx-site-dns.service", "dsx-site-dante-dhcp.service"}
+
+var siteConfigurationFiles = []string{"dsx-site-dante-dhcp.conf", "dsx-site-dhcp-site.conf", "dsx-site-dhcp-site.conf.local",
+	"dsx-site-dhcp-dh.conf", "dsx-site-dhcp-dh.conf.local", "dsx-site-dns.conf", "dsx-site-dh-dns.conf",
+	"dsx-site-dh-tenant-dns.conf"}
+
+func newSiteUnitsHarness(t *testing.T, installed bool, active, failing string) *siteUnitsHarness {
+	t.Helper()
+	d := newDestroyHarness(t, systemctlAbsentUnits)
+	h := &siteUnitsHarness{d, filepath.Join(d.root, "calls"), filepath.Join(d.root, "units"), filepath.Join(d.root, "etc")}
+	for _, dir := range []string{h.units, h.etc} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.write(filepath.Join(h.stubs, "systemctl"), fmt.Sprintf(`#!/bin/bash
+echo "systemctl $*" >>%q
+case "$*" in
+  *"show --property LoadState"*) echo not-found;;
+  "is-active --quiet "%q) exit 0;;
+  *is-active*) exit 3;;
+esac
+exit 0
+`, h.calls, active))
+	h.write(filepath.Join(h.root, "work/dsx-site/bin/vm"), fmt.Sprintf("#!/bin/sh\necho \"vm $*\" >>%q\nexit 0\n", h.calls))
+	// The proxy's two rules, one of them for an address its follower moved it to, and rules of other owners.
+	h.write(filepath.Join(h.stubs, "iptables"), fmt.Sprintf(`#!/bin/bash
+echo "iptables $*" >>%q
+[[ %q != iptables ]] || exit 1
+[[ "$*" == "-t nat -S PREROUTING" ]] || exit 0
+cat <<'RULES'
+-P PREROUTING ACCEPT
+-A PREROUTING -d 10.45.1.31/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.45.1.1:18443
+-A PREROUTING -d 10.44.1.150/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.44.1.1:18445
+-A PREROUTING -d 10.45.1.41/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.45.1.1:18444
+-A PREROUTING -d 192.0.2.7/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 192.0.2.1:8443
+RULES
+`, h.calls, failing))
+	// The tenant routes through the fabric router, between routes of other owners.
+	h.write(filepath.Join(h.stubs, "ip"), fmt.Sprintf(`#!/bin/bash
+echo "ip $*" >>%q
+[[ %q != ip ]] || exit 1
+case "$*" in
+  "-4 route show") cat <<'ROUTES'
+default via 192.0.2.1 dev eth0
+10.44.0.0/24 dev site-admin proto kernel scope link src 10.44.0.1
+10.45.0.0/25 via 10.44.0.254 dev site-admin mtu 1450
+10.46.0.0/16 via 10.44.0.254 dev site-admin src 10.44.0.253 mtu 1450
+198.51.100.0/24 via 10.44.0.25 dev site-admin
+ROUTES
+    ;;
+  "-o -4 address show to 10.44.0.253/32") echo "7: site-admin    inet 10.44.0.253/32 scope global site-admin";;
+esac
+exit 0
+`, h.calls, failing))
+	if !installed {
+		return h
+	}
+	for _, unit := range append([]string{"dsx-dpu-bmc-proxy-follow.timer", "dsx-dpu-bmc-proxy-follow.service",
+		"dsx-dpu-bmc-proxy.service"}, siteServiceUnits...) {
+		h.write(filepath.Join(h.units, unit), "")
+	}
+	if err := os.MkdirAll(filepath.Join(h.units, "dsx-site-dns.service.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.write(filepath.Join(h.units, "dsx-site-dns.service.d/10-dpf-resolver.conf"), "")
+	for _, name := range append([]string{"hosts"}, siteConfigurationFiles...) {
+		h.write(filepath.Join(h.etc, name), "")
+	}
+	// The proxy's configuration as configure-dsx-dpu-bmc-proxy.sh writes it: the unit with listener 18444 runs stock
+	// firmware and is not in it.
+	h.write(filepath.Join(h.state, "dpu-bmc-proxy.json"), `{
+  "stateDir": "state",
+  "bmcs": [
+    {
+      "name": "dh-dpu-bmc",
+      "address": "10.45.1.31",
+      "listen": "10.45.1.1:18443",
+      "mac": "02:00:00:03:00:01"
+    },
+    {
+      "name": "dhs-dpu-bmc",
+      "listen": "10.44.1.1:18445"
+    }
+  ]
+}
+`)
+	return h
+}
+
+func (h *siteUnitsHarness) run() (string, string, error) {
+	_ = os.Remove(h.calls)
+	output, err := h.destroy(false, "DSX_SITE_SYSTEMD_DIR="+h.units, "DSX_SITE_ETC_DIR="+h.etc)
+	recorded, _ := os.ReadFile(h.calls)
+	return output, string(recorded), err
+}
+
+func (h *siteUnitsHarness) present(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+// The deploy leaves the DPU BMC proxy, the bootstrap DHCP, the relay DNS and the tenant routes on the host as systemd
+// units. The teardown stops, disables and removes them: the DHCP, the DNS and the routes only after the stacks went
+// down, because the guests use them while they stop. It also takes back what the units put on the host, and nothing
+// that belongs to somebody else. A second teardown finds nothing left and passes.
+func TestDestroyRemovesTheSiteUnits(t *testing.T) {
+	h := newSiteUnitsHarness(t, true, "", "")
+	output, log, err := h.run()
+	if err != nil {
+		t.Fatalf("destroy failed: %v\n%s", err, output)
+	}
+	down := strings.LastIndex(log, "vm stack down")
+	if down < 0 {
+		t.Fatalf("the stacks were not stopped:\n%s", log)
+	}
+	for _, unit := range []string{"dsx-dpu-bmc-proxy-follow.timer", "dsx-dpu-bmc-proxy-follow.service", "dsx-dpu-bmc-proxy.service"} {
+		if stop := strings.Index(log, "systemctl disable --now "+unit); stop < 0 || stop > down {
+			t.Errorf("%s must be stopped and disabled before the stacks go down:\n%s", unit, log)
+		}
+	}
+	if strings.Index(log, "disable --now dsx-dpu-bmc-proxy-follow.timer") > strings.Index(log, "disable --now dsx-dpu-bmc-proxy.service") {
+		t.Errorf("the proxy's follower restarts the proxy and must stop before it:\n%s", log)
+	}
+	for _, unit := range siteServiceUnits {
+		if stop := strings.Index(log, "systemctl disable --now "+unit); stop < down {
+			t.Errorf("%s must be stopped and disabled, after the stacks went down:\n%s", unit, log)
+		}
+	}
+	entries, _ := os.ReadDir(h.units)
+	for _, entry := range entries {
+		t.Errorf("%s was not removed from the unit directory:\n%s", entry.Name(), output)
+	}
+	for _, name := range siteConfigurationFiles {
+		if h.present(h.etc, name) {
+			t.Errorf("%s was not removed:\n%s", name, output)
+		}
+	}
+	if !h.present(h.etc, "hosts") || !h.present(h.state, "dpu-bmc-proxy.json") {
+		t.Errorf("the teardown removed a file that is not a site unit's configuration, or state without a purge:\n%s", output)
+	}
+	for _, want := range []string{
+		"iptables -t nat -D PREROUTING -d 10.45.1.31/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.45.1.1:18443\n",
+		"iptables -t nat -D PREROUTING -d 10.44.1.150/32 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.44.1.1:18445\n",
+		"ip route del 10.45.0.0/25 via 10.44.0.254\n", "ip route del 10.46.0.0/16 via 10.44.0.254\n",
+		"ip address del 10.44.0.253/32 dev site-admin\n",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("missing call %q:\n%s", want, log)
+		}
+	}
+	if got := strings.Count(log, "iptables -t nat -D"); got != 2 {
+		t.Errorf("%d DNAT rules were deleted, want only the 2 of the proxy's configuration:\n%s", got, log)
+	}
+	if got := strings.Count(log, "ip route del"); got != 2 {
+		t.Errorf("%d routes were deleted, want only the 2 through the fabric router:\n%s", got, log)
+	}
+	if strings.Index(log, "ip route del") < down {
+		t.Errorf("the tenant routes must stay until the stacks went down:\n%s", log)
+	}
+	if h.exists("markers/bringup-complete") {
+		t.Errorf("the markers were kept by a successful teardown:\n%s", output)
+	}
+
+	output, log, err = h.run()
+	if err != nil {
+		t.Fatalf("a second destroy failed: %v\n%s", err, output)
+	}
+	for _, call := range []string{"disable --now", "daemon-reload", "\niptables ", "\nip "} {
+		if strings.Contains("\n"+log, call) {
+			t.Errorf("a second destroy has nothing to remove, but ran %q:\n%s", call, log)
+		}
+	}
+}
+
+// A host that never had the site units is not touched: no unit is stopped, and no rule, route or file is looked at.
+func TestDestroyLeavesAHostWithoutTheSiteUnitsAlone(t *testing.T) {
+	h := newSiteUnitsHarness(t, false, "", "")
+	h.write(filepath.Join(h.etc, "dsx-site-dns.conf"), "")
+	output, log, err := h.run()
+	if err != nil {
+		t.Fatalf("destroy failed: %v\n%s", err, output)
+	}
+	for _, call := range []string{"disable --now", "daemon-reload", "\niptables ", "\nip "} {
+		if strings.Contains("\n"+log, call) {
+			t.Errorf("the host has no site unit, but the teardown ran %q:\n%s", call, log)
+		}
+	}
+	if !h.present(h.etc, "dsx-site-dns.conf") {
+		t.Errorf("a file was removed without its unit:\n%s", output)
+	}
+}
+
+// A unit that does not stop, or whose rules or routes cannot be taken back, keeps its unit file, which marks the host
+// for the next teardown. The teardown reports the unit, fails and keeps the markers; the other units still go.
+func TestDestroyKeepsASiteUnitItCannotRemove(t *testing.T) {
+	for _, test := range []struct {
+		name, active, failing, kept string
+	}{
+		{"the DHCP does not stop", "dsx-site-dante-dhcp.service", "", "dsx-site-dante-dhcp.service"},
+		{"the proxy's DNAT cannot be removed", "", "iptables", "dsx-dpu-bmc-proxy.service"},
+		{"the tenant routes cannot be removed", "", "ip", "dsx-site-tenant-route.service"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newSiteUnitsHarness(t, true, test.active, test.failing)
+			output, log, err := h.run()
+			if err == nil {
+				t.Fatalf("destroy succeeded:\n%s", output)
+			}
+			if !strings.Contains(output, "ERROR: "+test.kept+" was not removed") {
+				t.Errorf("the error must name %s:\n%s", test.kept, output)
+			}
+			entries, _ := os.ReadDir(h.units)
+			if len(entries) != 1 || entries[0].Name() != test.kept {
+				t.Errorf("only %s must stay in the unit directory, got %v:\n%s", test.kept, entries, output)
+			}
+			if test.active != "" && !h.present(h.etc, "dsx-site-dante-dhcp.conf") {
+				t.Errorf("the configuration of a DHCP that still runs was removed:\n%s", output)
+			}
+			if !h.exists("markers/bringup-complete") || !strings.Contains(log, "vm stack down") {
+				t.Errorf("a failed teardown keeps the markers and still stops the stacks:\n%s\n%s", output, log)
+			}
+		})
+	}
+}
+
+// The teardown names the units and the two addresses that the site scripts install. A unit that a script adds, or an
+// address that it changes, must reach the teardown too.
+func TestDestroyKnowsEverySiteUnitOfTheDeploy(t *testing.T) {
+	read := func(name string) string {
+		content, err := assets.ReadFile("assets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	script := read("dsx-site.sh")
+	start, end := strings.Index(script, "\nremove_site_unit_leftovers() {"), strings.Index(script, "\nreadonly ALL_STAGES=")
+	if start < 0 || end < start {
+		t.Fatal("dsx-site.sh has no teardown")
+	}
+	teardown := script[start:end]
+	unit := regexp.MustCompile(`dsx-[a-z0-9-]+\.(?:service|timer)`)
+	for _, installer := range []string{"configure-dsx-dpu-bmc-proxy.sh", "configure-dsx-site-dhcp.sh", "handoff-dsx-dhcp.sh",
+		"configure-dsx-dpu-power-follow.sh", "configure-dsx-dpu-host-key-follow.sh", "configure-dsx-pending-boot-replay.sh"} {
+		for _, name := range unit.FindAllString(read("site/"+installer), -1) {
+			if !strings.Contains(teardown, name) {
+				t.Errorf("%s installs %s, which the teardown does not remove", installer, name)
+			}
+		}
+	}
+	router := read("site/configure-dsx-fabric-router.sh")
+	for _, want := range []string{"dsx-site-tenant-route.service", "router_admin=10.44.0.254", "operator_src=10.44.0.253"} {
+		if !strings.Contains(router, want) || !strings.Contains(teardown, want) {
+			t.Errorf("configure-dsx-fabric-router.sh and the teardown must both name %s", want)
+		}
 	}
 }
 
