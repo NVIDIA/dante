@@ -275,7 +275,7 @@ func TestHostContainerChecksTheHostRelease(t *testing.T) {
 		{"ubuntu", "25.04", true},
 	} {
 		_ = os.Remove(calls)
-		release := "ID=" + test.id + "\nVERSION_ID=\"" + test.version + "\"\nPRETTY_NAME=\"" + test.id + " " + test.version + "\"\n"
+		release := "NAME=Linux\nID=" + test.id + "\nVERSION_ID=\"" + test.version + "\"\nPRETTY_NAME=\"" + test.id + " " + test.version + "\"\n"
 		if err := os.WriteFile(osRelease, []byte(release), 0o644); err != nil {
 			t.Fatal(err)
 		}

@@ -9,7 +9,7 @@
 # the same path, so dsx-site's state, caches and the work-disk bind mounts live on the host's file system.
 set -Eeuo pipefail
 
-readonly NAME=${DSX_SITE_HOST_CONTAINER_NAME:-dsx-site-host}
+readonly CONTAINER_NAME=${DSX_SITE_HOST_CONTAINER_NAME:-dsx-site-host}
 readonly IMAGE=${DSX_SITE_HOST_CONTAINER_IMAGE:-localhost/dsx-site-host:24.04}
 readonly BASE_IMAGE=${DSX_SITE_HOST_CONTAINER_BASE_IMAGE:-docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391}
 readonly WORK_DIR=${DSX_SITE_WORK_DIR:-/var/lib/dsx-site}
@@ -36,13 +36,13 @@ load_modules() {
 wait_for_systemd() {
   local state
   for _ in $(seq 1 60); do
-    state=$(docker exec "$NAME" systemctl is-system-running 2>/dev/null || true)
+    state=$(docker exec "$CONTAINER_NAME" systemctl is-system-running 2>/dev/null || true)
     case $state in
       running|degraded) log "container systemd is $state"; return 0 ;;
     esac
     sleep 2
   done
-  docker exec "$NAME" systemctl --failed --no-pager >&2 || true
+  docker exec "$CONTAINER_NAME" systemctl --failed --no-pager >&2 || true
   fail "container systemd did not come up (last state: ${state:-unknown})"
 }
 
@@ -69,31 +69,31 @@ start() {
     log "building $IMAGE from $BASE_IMAGE"
     docker build --quiet --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$IMAGE" -f "$HERE/Containerfile" "$HERE" >/dev/null
   fi
-  if [[ $(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null || true) == true ]]; then
-    log "$NAME is running"
-  elif docker inspect "$NAME" >/dev/null 2>&1; then
-    log "starting existing $NAME"
-    docker start "$NAME" >/dev/null
+  if [[ $(docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null || true) == true ]]; then
+    log "$CONTAINER_NAME is running"
+  elif docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+    log "starting existing $CONTAINER_NAME"
+    docker start "$CONTAINER_NAME" >/dev/null
   else
-    log "creating $NAME"
-    docker run -d --name "$NAME" --hostname dsx-site \
+    log "creating $CONTAINER_NAME"
+    docker run -d --name "$CONTAINER_NAME" --hostname dsx-site \
       --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
       --tmpfs /run --tmpfs /run/lock \
       -v "$WORK_DIR:$WORK_DIR" -v /lib/modules:/lib/modules:ro \
       --restart unless-stopped "$IMAGE" >/dev/null
   fi
   wait_for_systemd
-  docker exec "$NAME" test -c /dev/kvm -a -c /dev/vhost-vsock -a -c /dev/vhost-net ||
+  docker exec "$CONTAINER_NAME" test -c /dev/kvm -a -c /dev/vhost-vsock -a -c /dev/vhost-net ||
     fail "the container does not see /dev/kvm, /dev/vhost-vsock and /dev/vhost-net"
   # A privileged container gets its own device nodes, created 0600. Give them the host's KVM group and group
   # read-write, as on the host, so the operator user can open them through the group.
-  docker exec "$NAME" sh -c 'gid=$(stat -c %g /dev/kvm); for d in /dev/kvm /dev/vhost-net /dev/vhost-vsock /dev/net/tun; do
+  docker exec "$CONTAINER_NAME" sh -c 'gid=$(stat -c %g /dev/kvm); for d in /dev/kvm /dev/vhost-net /dev/vhost-vsock /dev/net/tun; do
       [ -c "$d" ] || continue; chgrp "$gid" "$d"; chmod g+rw "$d"; done'
 }
 
 remove() {
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
-  log "removed $NAME"
+  docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+  log "removed $CONTAINER_NAME"
 }
 
 case ${1:-} in
