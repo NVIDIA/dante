@@ -228,6 +228,42 @@ func TestStockDPUBMCServicesWaitForTLS(t *testing.T) {
 	mustContain(t, "the failure", out, "stock DPU BMC did not answer TLS within 1s: dh3-dpu-bmc")
 }
 
+// A failed service start must prevent readiness checks even when other BMCs start successfully.
+func TestBMCStartFailurePreventsReadiness(t *testing.T) {
+	s := newSiteScripts(t)
+	s.vm(`[[ $1 == shell && $2 == dhs-host-bmc ]] && exit 255
+exit 0
+`)
+	out, err := s.run([]string{"DSX_SITE_ROLES=csc dhs"}, "start-dsx-bmc-services.sh")
+	if err == nil {
+		t.Fatal("failed guest start passed")
+	}
+	mustContain(t, "the output", out, "could not start vm-nico-bmc on dhs-host-bmc")
+	mustNotContain(t, "the vm calls", s.calls(), "sudo test -s", "shell dh-host-bmc")
+}
+
+// A failed guest copy must prevent site reachability checks, even when peer workers succeed.
+func TestGuestNetworkFailurePreventsReachability(t *testing.T) {
+	s := newSiteScripts(t)
+	s.stub("sudo", "#!/bin/sh\nexit 0\n")
+	s.stub("ip", "#!/bin/sh\necho 'default via 192.0.2.1 dev eth0'\n")
+	s.stub("ping", "#!/bin/sh\necho premature-ping >&2\nexit 1\n")
+	s.write(filepath.Join(s.dir, "etc/resolv.conf"), "nameserver 192.0.2.53\n", 0o644)
+	s.vm(`case "$*" in
+  "network inspect --format json "*) echo '{"host_interface":"br0"}' ;;
+  "inspect "*) echo '{"image":"nico-local/bmc"}' ;;
+  cp*"dhs-host-bmc:"*) exit 255 ;;
+esac
+`)
+	out, err := s.run([]string{"DSX_SITE_ROLES=csc dhs"}, "configure-dsx-site-network.sh")
+	if err == nil {
+		t.Fatal("failed guest copy passed")
+	}
+	mustContain(t, "the output", out, "network setup failed for dhs-host-bmc")
+	mustNotContain(t, "the output", out, "premature-ping")
+	mustNotContain(t, "the vm calls", s.calls(), "shell csc-host -- ping", "shell dhs-host-bmc -- sudo sh")
+}
+
 // A stock DPU BMC must present the certificate the site put into its flash, which is then what the site pins; nothing
 // is asked over vm shell. A simulated BMC's certificate still comes from the guest and must match the endpoint's.
 func TestStockDPUBMCMustPresentTheSiteCertificate(t *testing.T) {

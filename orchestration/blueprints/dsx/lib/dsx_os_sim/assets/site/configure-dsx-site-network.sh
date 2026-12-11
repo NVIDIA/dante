@@ -52,6 +52,26 @@ reachable=(
   10.45.1.41 10.45.1.42 10.45.1.44
   10.45.1.51 10.45.1.52 10.45.1.54
 )
+# Run at most four independent guest updates. Join every started worker, including
+# after a peer fails, before checking connectivity or returning to the installer.
+workers=()
+wait_for_guests() {
+  local pid failed=0
+  for pid in "${workers[@]}"; do wait "$pid" || failed=1; done
+  workers=()
+  return "$failed"
+}
+
+apply_guest_network() {
+  local guest=$1 interface=$2 mac=$3 cidr=$4 gateway=$5 dns=$6 route=$7
+  trap 'echo "network setup failed for $guest" >&2; exit 1' ERR
+  "$vm" shell "$guest" -- sudo rm -f /tmp/configure-dsx-guest-network.sh
+  "$vm" cp "$guest_helper" "$guest:/tmp/configure-dsx-guest-network.sh"
+  "$vm" shell "$guest" -- sudo sh /tmp/configure-dsx-guest-network.sh \
+    "$interface" "$mac" "$cidr" "$gateway" "$dns" "$route"
+  printf 'guest %-14s %-8s %s\n' "$guest" "$interface" "$cidr"
+}
+
 configure_guest() {
   local guest=$1 interface=$2 mac=$3 cidr=$4 gateway=${5:-} dns=${6:-} route=${7:-}
   if stock_bmc "$guest"; then
@@ -65,11 +85,9 @@ configure_guest() {
   fi
   [[ -z $gateway ]] || reachable+=("${cidr%/*}")
   selected "$guest" || return 0
-  "$vm" shell "$guest" -- sudo rm -f /tmp/configure-dsx-guest-network.sh
-  "$vm" cp "$guest_helper" "$guest:/tmp/configure-dsx-guest-network.sh"
-  "$vm" shell "$guest" -- sudo sh /tmp/configure-dsx-guest-network.sh \
-    "$interface" "$mac" "$cidr" "$gateway" "$dns" "$route"
-  printf 'guest %-14s %-8s %s\n' "$guest" "$interface" "$cidr"
+  apply_guest_network "$guest" "$interface" "$mac" "$cidr" "$gateway" "$dns" "$route" &
+  workers+=("$!")
+  if ((${#workers[@]} == 4)); then wait_for_guests; fi
 }
 
 # OOB guests route every site network via their OOB gateway, so CSC can reach BMCs and DPUs.
@@ -107,6 +125,8 @@ configure_guest dh3-host enp1s0 02:00:00:05:00:02 10.45.0.53/24 10.45.0.1 "$upst
 configure_oob_guest dh3-dpu-bmc enp1s0 02:00:00:05:00:01 10.45.1.51/24
 configure_oob_guest dh3-dpu enp0s3 02:00:00:05:00:03 10.45.1.52/24
 configure_oob_guest dh3-host-bmc enp1s0 02:00:00:05:00:04 10.45.1.54/24
+
+wait_for_guests
 
 for address in "${reachable[@]}"; do
   [[ " ${blank[*]} " != *" $address "* ]] || continue
