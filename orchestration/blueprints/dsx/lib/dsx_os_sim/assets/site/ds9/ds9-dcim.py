@@ -17,7 +17,7 @@ BMC = ("root", "0penBmc"); NVOS = ("admin", "admin")
 ctx = ssl._create_unverified_context()
 q = lambda *a: " ".join(shlex.quote(str(x)) for x in a)
 UPSTREAM = os.environ.get("DS9_UPSTREAM", "10.48.0.2")
-SERIAL = re.compile(rb"STRATUMSIM-(?:CHS|SYS)-[A-Z0-9-]+")  # as ds9-bmc-router.py rewrites them
+SERIAL = re.compile(rb"(?:STRATUMSIM|INFRASIM)-(?:CHS|SYS)-[A-Z0-9-]+")  # as ds9-bmc-router.py rewrites them
 def get(port, path):
     r = urllib.request.Request(f"https://{UPSTREAM}:{port}/redfish/v1{path}",
                                headers={"Authorization": "Basic " + base64.b64encode(":".join(BMC).encode()).decode()})
