@@ -250,66 +250,23 @@ These points are not measured:
 ## Role stack start
 
 The `topology` stage starts the site in role stacks: `csc`, `dhs`, `dh`,
-`dh2`, `dh3` and the fabric stack. `stack_start` sets the order:
+`dh2`, `dh3` and the fabric stack. The stage starts all stacks together. The
+fabric stack starts a few seconds earlier: the router of the fabric stack
+shares the uplink networks of the data hall DPUs, and the other stacks start
+when those networks run. Each stack writes its own log,
+`stack-up-<stack>.log`, in the `dsx-site-phases` directory of the VM state.
+The stage waits for all stacks and fails when one of them fails. It prints the
+log of each stack when that stack is done.
 
-- `parallel`, the default: the stage starts all stacks together. The fabric
-  stack starts a few seconds earlier: the router of the fabric stack shares the
-  uplink networks of the data hall DPUs, and the other stacks start when those
-  networks run. Each stack writes its own log, `stack-up-<stack>.log`, in the
-  `dsx-site-phases` directory of the VM state. The stage waits for all stacks
-  and fails when one of them fails. It prints the log of each stack when that
-  stack is done.
-- `serial`: the stage starts one stack at a time: `csc`, the fabric stack,
-  then the data hall stacks.
-
-In both modes, when the machine configuration of a stack changed (for example
-a new image), the stage removes that stack and starts it again.
+When the machine configuration of a stack changed (for example a new image),
+the stage removes that stack and starts it again.
 
 The supported hosts are arm64 hosts that run KVM directly, with
-`kvm-arm.mode=nested` (see `validate-dsx-site-host`). On a host that is itself
-a VM with nested virtualization, host VMs that start together can fail the KVM
-CPU probe of QEMU. Use `stack_start: serial` on such a host.
+`kvm-arm.mode=nested` (see `validate-dsx-site-host`).
 
 Parallel start does not change the memory that the guests use when they run,
 but more guests touch new memory at the same time. `host_memory_headroom` sets
 its reserve before the first stack starts.
-
-## Guest host keys and addresses
-
-The guests that have an OS get one or two values on their vmctl config drive
-before they boot. Their images apply the values at boot. Blank hosts, the DPF
-DPUs and stock DPU BMCs get neither value.
-
-- `DSX_GUEST_HOST_KEY`: the guest's own Ed25519 SSH host key. The `topology`
-  stage makes one key for each guest, once, as a 0600 file in
-  `ssh/guest-host-keys` of the VM state. Only `vm stack up` gets the keys, in
-  its environment; the stack manifests name them only by variable. A unit in
-  the guest image installs the key before the SSH server starts. These guests
-  are `csc-host` (on either `csc_host_os`), `csc-dpu`, the simulated BMCs and
-  the fabric router.
-- `DSX_GUEST_NETWORK`: the static site address of the guest. Only `csc-dpu`
-  and the simulated BMCs get it. A unit in the guest image applies it once,
-  after the first boot hook.
-
-vmctl keeps the guest environment with the machine, and `vm inspect` shows it.
-Only the operator can run `vm inspect`. Do not share its raw output: it holds
-the private key of the guest. The site scripts do not print it.
-
-After the stacks are up, the stage trusts each key under the machine ID of its
-guest in the vm `known_hosts` file, and removes the wildcard entries of the
-first boot. It then connects to each guest over SSH, which verifies that the
-guest presents its own key. The network step checks that the address unit of
-each guest finished and that the guest still has the address. When the unit
-failed, the address is gone (for example after the DHCP hand-off) or the
-config drive has other values, the step sets the address over `vm shell`, as
-before. `csc-host` gets
-its address over `vm shell`, because its DNS server is the resolver of the
-host. The step then checks the addresses with ping.
-
-The guest images carry the two units, so a change to them changes the catalog
-tags of the node, BMC, DPU and NVKE images. `destroy-dsx-site` deletes the
-keys after it has stopped the guests. When a stack does not go down, it keeps
-the keys.
 
 ## Site NTP server
 
@@ -426,7 +383,6 @@ simulator run, the deploy stops before its first stage. Run
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
-| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts all stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
@@ -493,12 +449,12 @@ differently from a simulated one:
 
 | Step | Simulated DPU BMC | Stock DPU BMC |
 | --- | --- | --- |
-| Bootstrap address | On its config drive, set at boot | Leased from the site's bootstrap DHCP by the BMC's MAC, on a 5 minute lease |
+| Bootstrap address | Written into the guest over `vm shell` | Leased from the site's bootstrap DHCP by the BMC's MAC, on a 5 minute lease |
 | Redfish service | Started over `vm shell` | Started by the firmware. The host waits for its TLS endpoint, up to `DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS` (default 1200) |
 | TLS identity | Certificate read from the guest and compared with the endpoint | Certificate and key made by the host and put into the BMC's writable flash before its first boot; the endpoint must present that certificate |
 | DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
 | Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
-| SSH host key | Its own key on its config drive, installed before its SSH server starts | Not touched |
+| SSH host key rotation | Rotated over `vm shell` | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
 
 The certificate the host makes is a stock BMC's identity only until DPF

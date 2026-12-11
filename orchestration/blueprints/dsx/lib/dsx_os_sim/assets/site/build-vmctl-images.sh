@@ -378,10 +378,6 @@ EOF
     run_guest_build "$key" "$port" "$known_hosts" dsx-bmc-build /tmp/build-bmc-image-guest.sh 60
   fi
   log "sanitizing $kind/$guest_arch builder guest"
-  # The boot-time settings from the config drive (dsx-guest-boot.sh): the guest's own SSH host key and static address.
-  for file in dsx-guest-boot.sh dsx-guest-host-key.service dsx-guest-network.service configure-dsx-guest-network.sh; do
-    copy_guest "$key" "$port" "$known_hosts" "$script_dir/$file" "/tmp/$file"
-  done
   # noble socket-activates sshd, so the DPU and BMC images' bridge follows ssh.socket.
   local ssh_unit='After=ssh.service
 Requires=ssh.service'
@@ -400,12 +396,6 @@ Restart=always
 WantedBy=multi-user.target
 UNIT
 systemctl enable vm-vsock-ssh.service
-install -d -m 0755 /usr/local/libexec
-install -m 0755 /tmp/dsx-guest-boot.sh /usr/local/libexec/dsx-guest-boot
-install -m 0755 /tmp/configure-dsx-guest-network.sh /usr/local/libexec/configure-dsx-guest-network
-install -m 0644 /tmp/dsx-guest-host-key.service /tmp/dsx-guest-network.service /etc/systemd/system/
-systemctl enable dsx-guest-host-key.service dsx-guest-network.service
-rm -f /tmp/dsx-guest-boot.sh /tmp/configure-dsx-guest-network.sh /tmp/dsx-guest-host-key.service /tmp/dsx-guest-network.service
 systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
 systemctl mask apt-daily.service apt-daily-upgrade.service apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
 chmod 0600 /etc/ssh/ssh_host_ed25519_key

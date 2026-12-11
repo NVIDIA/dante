@@ -13,78 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/creasty/defaults"
-
-	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 )
 
-// stack_start accepts parallel and serial; empty is parallel.
-func TestSiteValidateStackStart(t *testing.T) {
-	for value, valid := range map[string]bool{"": true, "parallel": true, "serial": true, "Serial": false, "fast": false} {
-		if err := (types.Site{StackStart: value}).Validate(); (err == nil) != valid {
-			t.Errorf("stack_start %q: Validate() = %v, want valid=%t", value, err, valid)
-		}
-	}
-	var site types.Site
-	if err := defaults.Set(&site); err != nil {
-		t.Fatal(err)
-	}
-	if site.StackStart != types.StackStartParallel || (types.Site{}).StackStartOrDefault() != types.StackStartParallel {
-		t.Errorf("stack_start default = %q, want parallel", site.StackStart)
-	}
-}
-
-// The scripts get DSX_SITE_STACK_START only for serial; the default leaves their environment as it was. A dry run
-// records the setting the same way.
-func TestEnvPassesStackStartOnlyWhenSerial(t *testing.T) {
-	plain := NewClient(nil, types.Site{}).env("digest")
-	for _, value := range []string{"", "parallel"} {
-		env := NewClient(nil, types.Site{StackStart: value}).env("digest")
-		if got, ok := env["DSX_SITE_STACK_START"]; ok || len(env) != len(plain) {
-			t.Errorf("stack_start %q: DSX_SITE_STACK_START=%q with %d variables, want none and %d", value, got, len(env), len(plain))
-		}
-	}
-	env := NewClient(nil, types.Site{StackStart: "serial"}).env("digest")
-	if env["DSX_SITE_STACK_START"] != "serial" || len(env) != len(plain)+1 {
-		t.Errorf("stack_start serial: DSX_SITE_STACK_START = %q with %d variables", env["DSX_SITE_STACK_START"], len(env))
-	}
-
-	events := dryRunEvents(t)
-	for _, site := range []types.Site{{WorkDir: "/var/lib/dsx-site"}, {WorkDir: "/var/lib/dsx-site", StackStart: "serial"}} {
-		if _, err := NewClient(nil, site).Run("digest", "dsx-site.sh", nil, "all"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	recorded := events()
-	if len(recorded) != 2 {
-		t.Fatalf("recorded %d events, want 2", len(recorded))
-	}
-	unset, _ := recorded[0].Payload.(string)
-	serial, _ := recorded[1].Payload.(string)
-	if strings.Contains(unset, "stack_start") || !strings.Contains(serial, `"stack_start":"serial"`) {
-		t.Errorf("dry-run payloads: default %s; serial %s", unset, serial)
-	}
-}
-
-// dsx-site.sh refuses an unknown stack_start before any stage runs.
-func TestDSXSiteRejectsAnUnknownStackStart(t *testing.T) {
-	h := newDestroyHarness(t, "exit 0\n")
-	command := exec.Command("bash", filepath.Join(h.root, "assets/dsx-site.sh"), "destroy")
-	command.Env = []string{
-		"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
-		"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
-		"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
-		"DSX_SITE_OPERATOR=operator", "DSX_SITE_STACK_START=fast",
-	}
-	output, err := command.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "stack_start must be parallel or serial, not 'fast'") ||
-		strings.Contains(string(output), "stage destroy: start") {
-		t.Fatalf("dsx-site.sh accepted stack_start fast: %v\n%s", err, output)
-	}
-}
-
 // stackHarness runs start-dsx-site-stacks.sh against a stub vm. Each stack up records its start and end, and runs the
-// stack's own behavior from a file named after the stack (behavior-<stack>), with the stack's environment.
+// stack's own behavior from a file named after the stack (behavior-<stack>).
 type stackHarness struct {
 	*siteScripts
 	manifests []string
@@ -92,7 +24,7 @@ type stackHarness struct {
 
 func newStackHarness(t *testing.T) *stackHarness {
 	t.Helper()
-	s := newSiteScripts(t, "ssh-keygen", "base64", "timeout")
+	s := newSiteScripts(t)
 	if err := exec.Command("python3", "-c", "import yaml").Run(); err != nil {
 		t.Skip("PyYAML is unavailable")
 	}
@@ -101,19 +33,11 @@ func newStackHarness(t *testing.T) *stackHarness {
 	if err := os.MkdirAll(roles, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	guest := func(name, image, key string) string {
-		entry := fmt.Sprintf("  %s:\n    image: %s\n    env:\n      OTHER: {value: x}\n", name, image)
-		if key != "" {
-			entry += "      DSX_GUEST_HOST_KEY: {valueFrom: {env: " + key + "}}\n"
-		}
-		return entry
-	}
+	guest := func(name, image string) string { return fmt.Sprintf("  %s:\n    image: %s\n", name, image) }
 	for _, stack := range []struct{ name, vms string }{
-		{"csc", guest("csc-host", "nico-local/node-arm64", "DSX_SITE_GUEST_HOST_KEY_CSC_HOST") +
-			guest("csc-host-bmc", "nico-local/bmc", "DSX_SITE_GUEST_HOST_KEY_CSC_HOST_BMC")},
-		{"dhs", guest("dhs-host", "nico-local/blank-host", "") +
-			guest("dhs-host-bmc", "nico-local/bmc", "DSX_SITE_GUEST_HOST_KEY_DHS_HOST_BMC")},
-		{"dh", guest("dh-host", "nico-local/blank-host", "")},
+		{"csc", guest("csc-host", "nico-local/node-arm64") + guest("csc-host-bmc", "nico-local/bmc")},
+		{"dhs", guest("dhs-host", "nico-local/blank-host") + guest("dhs-host-bmc", "nico-local/bmc")},
+		{"dh", guest("dh-host", "nico-local/blank-host")},
 	} {
 		h.manifests = append(h.manifests, s.write(filepath.Join(roles, "stack-"+stack.name+".yaml"),
 			"version: \"0.4\"\nname: dsx-site-"+stack.name+"\nvms:\n"+stack.vms, 0o644))
@@ -170,19 +94,19 @@ grep -qx 'start %s' %s/events || { echo "%s did not start alongside"; status=1; 
 `, other, dir, other, dir, other)
 }
 
-// parallel: every stack starts together, after the networks they share are ensured; serial: one at a time.
-func TestStartStacksParallelTogether(t *testing.T) {
+// Every stack starts together, after the networks they share are ensured.
+func TestStartStacksTogether(t *testing.T) {
 	h := newStackHarness(t)
 	h.behavior("csc", barrier(h.dir, "dh"))
 	h.behavior("dhs", barrier(h.dir, "csc"))
 	h.behavior("dh", barrier(h.dir, "dhs"))
 	out, err := h.start()
 	if err != nil {
-		t.Fatalf("parallel start: %v\n%s", err, out)
+		t.Fatalf("start: %v\n%s", err, out)
 	}
 	events := strings.Split(strings.TrimSpace(h.events()), "\n")
 	if len(events) != 6 {
-		t.Fatalf("parallel start: events %q, want each of the three stacks to start and end", events)
+		t.Fatalf("start: events %q, want each of the three stacks to start and end", events)
 	}
 	mustContain(t, "the output", out, "ready: "+h.manifests[0], "ready: "+h.manifests[1], "ready: "+h.manifests[2],
 		"the site's hosts, DPUs, BMCs and networks are running")
@@ -203,32 +127,9 @@ func TestStartStacksParallelTogether(t *testing.T) {
 	}
 }
 
-func TestStartStacksSerial(t *testing.T) {
-	h := newStackHarness(t)
-	// Serial never starts dh while dhs runs, so this barrier fails.
-	h.behavior("dhs", barrier(h.dir, "dh"))
-	out, err := h.start("DSX_SITE_STACK_START=serial")
-	if err == nil || !strings.Contains(out, "stack failed: "+h.manifests[1]) {
-		t.Fatalf("serial start passed a barrier that needs dh alongside dhs: %v\n%s", err, out)
-	}
-	if strings.Contains(h.events(), "start dh\n") {
-		t.Errorf("serial start went on after a failed stack:\n%s", h.events())
-	}
-	h = newStackHarness(t)
-	if out, err := h.start("DSX_SITE_STACK_START=serial"); err != nil {
-		t.Fatalf("serial start: %v\n%s", err, out)
-	}
-	if got := h.events(); got != "start csc\nend csc\nstart dhs\nend dhs\nstart dh\nend dh\n" {
-		t.Errorf("serial start events:\n%s", got)
-	}
-	if out, err := h.start("DSX_SITE_STACK_START=fast"); err == nil || !strings.Contains(out, "must be parallel or serial") {
-		t.Errorf("start accepted DSX_SITE_STACK_START=fast: %v\n%s", err, out)
-	}
-}
-
-// In parallel, a failed stack fails the run after the others finish; a stack whose machine configuration changed is
+// A failed stack fails the run after the others finish; a stack whose machine configuration changed is
 // taken down and started again by itself.
-func TestStartStacksParallelFailureAndRecreate(t *testing.T) {
+func TestStartStacksFailureAndRecreate(t *testing.T) {
 	h := newStackHarness(t)
 	h.behavior("dhs", "echo 'boom from dhs'; status=1\n")
 	h.behavior("dh", `if [ ! -f "`+h.dir+`/dh-recreated" ]; then touch "`+h.dir+`/dh-recreated"
@@ -282,7 +183,7 @@ vms:
 	h.behavior("dh", barrier(h.dir, "dhs"))
 	out, err := h.start()
 	if err != nil {
-		t.Fatalf("parallel start with a fabric stack: %v\n%s", err, out)
+		t.Fatalf("start with a fabric stack: %v\n%s", err, out)
 	}
 	events := strings.Split(strings.TrimSpace(h.events()), "\n")
 	if len(events) != 9 || events[0] != "start fabric" || events[1] != "running dh-uplink-p0" {

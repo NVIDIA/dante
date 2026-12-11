@@ -47,23 +47,6 @@ blank_guest() {
   [[ $("$vm" inspect "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["image"])') == nico-local/blank-* ]]
 }
 blank=()
-# A guest whose config drive carries these addresses applied them at boot (dsx-guest-boot.sh network). Wait for that
-# to finish and check that the guest still has the address (a rerun after the DHCP hand-off finds another one). When
-# the setup failed, the address is gone, or the drive has other values, set them here as for any other guest.
-set_at_boot() {
-  local guest=$1 expected=$2 cidr=$3 value
-  value=$("$vm" inspect "$guest" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("env") or {}).get("DSX_GUEST_NETWORK", ""))')
-  [[ -n $value && $value == "$expected" ]] || return 1
-  # shellcheck disable=SC2016 # the loop runs in the guest
-  "$vm" shell "$guest" -- sh -c 'for i in $(seq 120); do
-      systemctl is-active -q dsx-guest-network.service && break
-      systemctl is-failed -q dsx-guest-network.service && exit 1
-      sleep 1
-    done
-    systemctl is-active -q dsx-guest-network.service && ip -4 -o address show | grep -qF " $1 "' sh "$cidr" && return 0
-  printf 'guest %-14s boot-time address is not in place; setting it now\n' "$guest" >&2
-  return 1
-}
 reachable=(
   10.44.1.11 10.44.1.12 10.44.1.14
   10.44.1.21 10.44.1.22 10.44.1.24
@@ -95,10 +78,6 @@ configure_guest() {
 setup_guest() {
   local guest=$1 interface mac cidr gateway dns route
   IFS='|' read -r interface mac cidr gateway dns route <<<"${setup_arguments[$guest]}"
-  if set_at_boot "$guest" "$interface $mac $cidr ${gateway:--} ${dns:--} ${route:--}" "$cidr"; then
-    printf 'guest %-14s %-8s %s (set at boot)\n' "$guest" "$interface" "$cidr"
-    return 0
-  fi
   "$vm" shell "$guest" -- sudo rm -f /tmp/configure-dsx-guest-network.sh
   "$vm" cp "$guest_helper" "$guest:/tmp/configure-dsx-guest-network.sh"
   "$vm" shell "$guest" -- sudo sh /tmp/configure-dsx-guest-network.sh \
