@@ -570,23 +570,25 @@ async fn reset_layer(
         }
         let note = requests.note_host_power();
         let (parts, body) = next.run(request).await.into_parts();
-        // bmc-mock replies 200 with `"success": false` when the backend
-        // refuses the restart, and with an error status when it does not take
-        // the request at all. Only `"success": true` under a success status is
-        // an accepted restart. A reply that cannot be read keeps the record.
+        // bmc-mock replies 200 with `"success": false` when the backend does
+        // not take the restart, and with a client error status when the
+        // request itself is unusable. Neither reached the host. Any other
+        // reply, a server error or one that cannot be read, may follow a
+        // restart that did, and counts as accepted like `"success": true`.
         let Ok(bytes) = axum::body::to_bytes(body, RESET_BODY_LIMIT).await else {
             return redfish_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "could not read the IPMI reply",
             );
         };
-        let accepted = parts.status.is_success()
-            && serde_json::from_slice::<serde_json::Value>(&bytes)
-                .is_ok_and(|reply| reply.get("success") == Some(&json!(true)));
-        if accepted {
-            drop(note);
-        } else {
+        let refused = parts.status.is_client_error()
+            || (parts.status.is_success()
+                && !serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .is_ok_and(|reply| reply.get("success") == Some(&json!(true))));
+        if refused {
             note.refused();
+        } else {
+            drop(note);
         }
         return Response::from_parts(parts, Body::from(bytes));
     }
@@ -732,13 +734,15 @@ async fn reset_layer(
     // still runs is not disturbed and its waiting requests get its result. The
     // backend carries the power request out after it, so that cycle has no
     // retries once it has ended. bmc-mock answers a reset it refuses
-    // with an error status, and that request leaves the retries alone.
+    // with a client error status, before it sends anything to the backend, and
+    // that request leaves the retries alone. A server error is not a refusal:
+    // the request may have reached the host, so it counts as accepted.
     let note = (board_attached && !cycle).then(|| requests.note_host_power());
     let response = next
         .run(Request::from_parts(parts, Body::from(bytes)))
         .await;
     match note {
-        Some(note) if !response.status().is_success() => note.refused(),
+        Some(note) if response.status().is_client_error() => note.refused(),
         accepted => drop(accepted),
     }
     response

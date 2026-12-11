@@ -132,12 +132,13 @@ already accepted sends no power command and is none. A request counts while
 the BMC passes it on and its outcome is open, and is recorded as accepted when
 the outcome is known; one whose handling is abandoned counts as accepted. It
 leaves no trace when it is known not to have reached the host: a reset that
-bmc-mock answers with an error status, an
-IPMI restart whose reply is not a success status with `"success": true`, and
+bmc-mock answers with a client error status, an
+IPMI restart answered with a client error status or with a success status
+whose body is not `"success": true`, and
 a media boot whose start or reset the shim refused, which the adapter reads
 from the shim's boot selection (still armed and pending, with no reserved
 source or attempt for the medium). A media boot whose outcome is unknown
-counts. That part is the
+counts, and so does a reset or IPMI restart answered with a server error. That part is the
 library's own change, proposed in vmctl-library #93 and taken here before it
 merged: `src/media.rs` announces the power command to `src/redfish.rs`, and
 `testdata/vm-bmc-virsh` gained its `<command>-uncertain` control file, and

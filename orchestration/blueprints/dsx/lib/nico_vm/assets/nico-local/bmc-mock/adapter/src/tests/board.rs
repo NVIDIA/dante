@@ -768,6 +768,35 @@ async fn a_failed_media_boot_ends_the_board_cycle_retry_window_only_if_it_may_ha
     }
 }
 
+/// A reset the BMC answers with a server error is not a refusal: it may have
+/// reached the host, so the next cycle request is not answered from the
+/// earlier cycle. Here the backend has stopped, and the new cycle fails too.
+#[tokio::test]
+async fn a_reset_answered_with_a_server_error_ends_the_board_cycle_retry_window() {
+    let mut bmc = Fixture::start(&["--board-power"]).await;
+    let reset = format!("{}/Actions/ComputerSystem.Reset", bmc.system().await);
+    let cycle = || bmc.request("POST", &reset, json!({"ResetType": "FullPowerCycle"}));
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    bmc.bmc.callbacks.finish().await.unwrap();
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+        .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let (status, body) = cycle().await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the earlier cycle's result is not reused"
+    );
+    // The error is the new cycle's own, not DANTE's answer to a late result
+    // the backend still remembers.
+    assert!(!body.to_string().contains("host power request"), "{body}");
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1);
+    bmc.stop.cancel();
+    bmc.tasks.shutdown().await;
+}
+
 #[test]
 fn board_power_is_for_host_bmcs_and_replaces_the_tray_settle_time() {
     let directory = tempfile::tempdir().unwrap();
