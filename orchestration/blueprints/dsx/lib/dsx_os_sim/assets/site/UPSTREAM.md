@@ -49,16 +49,14 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   one device for the unit and binds its `management` port to the host BMC and
   its `compute`, `dpu` and `dpu_bmc` ports to the host, the DPU and the DPU's
   BMC. DANTE's `run-bmc.sh` finds the device in the host BMC and the
-  `vm-bmc-mock` adapter cycles the board with it. The device and the BMC
-  shim's two commands for it come from the vmctl-library commit the site
-  builds from (pull request #91, not merged on 2026-12-10). vmctl's own copy
-  of the BMC shim, which the site builds, does not have the commands, so
-  `build-vm-source.sh` adds vmctl-library's `board_power.go` and the three
-  places in `client.go` that reach it. That overlay goes when vmctl's shim has
-  the commands. The setting also needs a vmctl that scopes a device's power
-  requests to the caller and target (vmctl #382). Neither pin pair below has
-  these, so a site with the setting names both commits with `vmctl_revision`
-  and `vmctl_library_revision`; `dsx-site.sh` checks the VM source and stops
+  `vm-bmc-mock` adapter cycles the board with it. The device comes from the
+  vmctl-library commit the site builds from (vmctl-library #91 or later). The
+  BMC shim's two commands for it are vmctl's own (vmctl #383 or later); the
+  site builds vmctl's copy of the shim and changes nothing in it. The setting
+  also needs a vmctl that scopes a device's power requests to the caller and
+  target (vmctl #382). Neither pin pair below has all of these, so a site
+  with the setting names both commits with `vmctl_revision` and
+  `vmctl_library_revision`; `dsx-site.sh` checks the VM source and stops
   otherwise. The unit keeps the power controller its host and DPU share.
 - A BMC factory reset also restarts the BMC's network, as a real BMC's restart
   does. bmc-mock's VM backend restores only the BMC's own state, so the BMC

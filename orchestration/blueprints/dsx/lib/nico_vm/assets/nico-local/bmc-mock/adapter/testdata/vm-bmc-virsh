@@ -56,6 +56,7 @@ case "$1" in
     ;;
   board-full-power-cycle|board-prepare-host-reset)
     [ "$#" = 2 ] && [ "$2" = power-target ] || reject "$@"
+    [ "$1" != board-full-power-cycle ] || [ ! -e "$directory/aux-off-failed" ] || exit 7
     while [ -e "$directory/hold-board" ]; do sleep 0.02; done
     ;;
   destroy) printf "shut off\n" > "$directory/power" ;;

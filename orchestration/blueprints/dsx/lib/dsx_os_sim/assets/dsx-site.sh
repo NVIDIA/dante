@@ -1102,13 +1102,13 @@ stage_stock_dpu_bmc() {
   [[ $STOCK_DPU_BMC_BOARD_POWER == true || $STOCK_DPU_BMC_BOARD_POWER == false ]] ||
     fail "stock_dpu_bmc.board_power must be true or false"
   if [[ $STOCK_DPU_BMC_BOARD_POWER == true ]]; then
-    # The device is vmctl-library's, and the BMC shim reaches it with the commands that commit carries
-    # (build-vm-source.sh). A board binds four of the device's ports; an older vmctl refuses every power request of a
-    # device that has an unbound port.
+    # The device is vmctl-library's, and vmctl's BMC shim reaches it with its two board power commands. A board
+    # binds four of the device's ports; an older vmctl refuses every power request of a device that has an unbound
+    # port.
     [[ -f "$SOURCE/devices/board_power_controller/go.mod" ]] ||
       fail "stock_dpu_bmc.board_power: this vmctl-library has no board power controller; set vmctl_library_revision to a commit that has it"
     grep -qs '"board-full-power-cycle"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" ||
-      fail "stock_dpu_bmc.board_power: this VM source's BMC shim has no board power commands; set vmctl_library_revision to a commit that has them"
+      fail "stock_dpu_bmc.board_power: this vmctl's BMC shim has no board power commands; set vmctl_revision to a commit that has them"
     [[ -f "$SOURCE/internal/state/device_lifecycle.go" ]] &&
       ! grep -qs 'device lifecycle attachment was removed' "$SOURCE/internal/state/device_lifecycle.go" ||
       fail "stock_dpu_bmc.board_power: this vmctl refuses the power requests of a device with unbound ports; set vmctl_revision to a commit that scopes them to the caller and target"

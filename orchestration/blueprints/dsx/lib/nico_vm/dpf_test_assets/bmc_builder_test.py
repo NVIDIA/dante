@@ -25,8 +25,11 @@ ADAPTER_INPUTS = {
 }
 # The board cycle request and the script that adds it to the source's libvirt actor are used as they are.
 STAGED_INPUTS = ("stage-board-session.py", "board-session.rs")
-# The two places of the pinned libvirt actor that the script adds to.
-ACTOR = "enum SessionRequest {\n}\nfn session_request() {\n    match request {\n    }\n}\n"
+# The places of the pinned libvirt actor that the script adds to.
+ACTOR = ("enum SessionRequest {\n}\nstruct LibvirtBackend {\n}\n"
+         "fn new() -> LibvirtBackend {\n    LibvirtBackend {\n        boot_pending: None,\n    }\n}\n"
+         "async fn refresh_power_state(&mut self) {\n    if observed == PowerState::On {\n    }\n}\n"
+         "fn session_request() {\n    match request {\n    }\n}\n")
 
 def adapter_digest(directory):
     """The digest build-bmc-mock.sh records: sorted `sha256sum` lines, hashed."""
@@ -70,7 +73,9 @@ elif sys.argv[1]!="push":
  source=pathlib.Path(sys.argv[-1])
  assert (source/"behavior").read_text()=="old\\n"  # upstream bmc-mock stays unpatched, apart from the board cycle
  actor=(source/"crates/bmc-mock/src/libvirt/mod.rs").read_text()
- assert "BoardCycle { reply" in actor and "self.board_cycle().await" in actor and actor.endswith('include!("board-session.rs");\\n'), actor
+ assert "BoardCycle { wait" in actor and "self.board_cycle(wait).await" in actor and actor.endswith('include!("board-session.rs");\\n'), actor
+ assert "board_child: Option<BoardCycleChild>" in actor and "self.poll_board_completion().await" in actor, actor
+ assert "if observed == PowerState::On && self.board_child.is_none() {" in actor, actor
  assert "pub async fn board_cycle" in (source/"crates/bmc-mock/src/libvirt/board-session.rs").read_text()
  assert (source/"Cargo.lock").read_text()=="upstream with vm-bmc-mock\\n"
  assert (source/"crates/vm-bmc-mock/src/main.rs").read_text()=="fn main() {}\\n"
@@ -133,7 +138,7 @@ elif "archive" in args:
         self.assertEqual(calls,[])
 
     def test_an_unrecognized_libvirt_actor_fails_before_docker(self):
-        # The board cycle request goes into two places of the actor; a source that has them differently is not built.
+        # The board cycle request goes into fixed places of the actor; a source that has them differently is not built.
         original = (self.source/"crates/bmc-mock/src/libvirt/mod.rs").read_text()
         for actor in ("enum SessionRequest {\n}\n", ACTOR+"fn other() {\n    match request {\n    }\n}\n"):
             (self.source/"crates/bmc-mock/src/libvirt/mod.rs").write_text(actor)
