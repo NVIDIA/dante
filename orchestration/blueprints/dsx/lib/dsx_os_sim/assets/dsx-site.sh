@@ -1376,10 +1376,28 @@ stage_topology() {
 # infrasim after it. The checkout's builder Dockerfile selects the names of the Dockerfile, its revision build
 # argument and the Bazel targets. Git credentials come from a token file through a credential helper (the clone and
 # Stratum's private Cargo git dependencies), never from argv or the image.
-# build_stratumsim OUTPUT COMMIT IMAGE   (OUTPUT: gzip'd podman archive that provides IMAGE)
+# The builder Dockerfile installs exact Ubuntu package versions. The live archive keeps only the newest version of a
+# package, so a pin stops installing after the next security update. APT_SNAPSHOT (CODENAME/TIMESTAMP, from the lock's
+# builder_apt_snapshot) gives every RUN step of the builder build the apt sources of that dated Ubuntu snapshot
+# (ubuntu_snapshot_url), where the versions stay. Empty: the builder uses its base image's sources.
+# builder_apt_sources CODENAME TIMESTAMP: the deb822 apt source of one dated Ubuntu snapshot, in the outer host's form.
+builder_apt_sources() {
+  local codename=$1 snapshot=$2
+  cat <<EOF
+Types: deb
+URIs: $UBUNTU_SNAPSHOT_URL/$snapshot/
+Suites: $codename $codename-updates $codename-security
+Components: main universe restricted multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+}
+
+# build_stratumsim OUTPUT COMMIT IMAGE [APT_SNAPSHOT]   (OUTPUT: gzip'd podman archive that provides IMAGE)
 build_stratumsim() {
-  local output=$1 commit=$2 image=$3 repository=${DSX_SITE_STRATUM_REPOSITORY:-} token=${DSX_SITE_STRATUM_GIT_TOKEN_FILE:-}
+  local output=$1 commit=$2 image=$3 apt_snapshot=${4:-} repository=${DSX_SITE_STRATUM_REPOSITORY:-}
+  local token=${DSX_SITE_STRATUM_GIT_TOKEN_FILE:-}
   local work source builder cache loaded uid gid helper name
+  local -a apt_mounts=()
   [[ -n $repository ]] || fail "InfraSim build: DSX_SITE_STRATUM_REPOSITORY is empty"
   [[ $repository == https://* ]] || fail "InfraSim build: stratum_repository must be an HTTPS URL"
   work=$(mktemp -d -p "$STATE" .stratumsim-build.XXXXXX)
@@ -1433,7 +1451,17 @@ build_stratumsim() {
       mkdir -p "$source/rust-builder-publish"
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
-    podman build --quiet --platform linux/arm64 \
+    if [[ -n $apt_snapshot ]]; then
+      # Both apt source files of the base image: the snapshot's deb822 source, and an empty sources.list.
+      install -d -m 0755 "$work/apt"
+      builder_apt_sources "${apt_snapshot%%/*}" "${apt_snapshot#*/}" >"$work/apt/ubuntu.sources"
+      : >"$work/apt/sources.list"
+      chmod 0644 "$work/apt/ubuntu.sources" "$work/apt/sources.list"
+      apt_mounts=(-v "$work/apt/ubuntu.sources:/etc/apt/sources.list.d/ubuntu.sources:ro"
+        -v "$work/apt/sources.list:/etc/apt/sources.list:ro")
+      log "InfraSim build: builder packages from Ubuntu snapshot ${apt_snapshot#*/} (${apt_snapshot%%/*})"
+    fi
+    podman build --quiet --platform linux/arm64 ${apt_mounts[@]+"${apt_mounts[@]}"} \
       --build-arg "${name^^}_BUILDER_REVISION=$commit" \
       -t "$builder" -f "$source/Dockerfile.$name-rust-builder" "$source" >"$STATE/stratumsim-builder.log" 2>&1 ||
       { tail -n 40 "$STATE/stratumsim-builder.log" >&2; rm -rf -- "$work"
@@ -1477,18 +1505,23 @@ build_stratumsim() {
 # The catalog tag names the commit, not the image name: an archive of the same commit can name its image by the lock's
 # short tag. The load gives the image that the archive provides the expected name.
 load_stratumsim() {
-  local lock=$1 label=$2 want image image_id tag temporary loaded
+  local lock=$1 label=$2 want image image_id tag apt_snapshot temporary loaded
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$lock")
   image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$lock")
   image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$lock")
   tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$lock")
+  # Optional: the Ubuntu release and snapshot whose packages the lock commit's builder pins (build_stratumsim).
+  apt_snapshot=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])).get("builder_apt_snapshot")
+print("" if s is None else "%s/%s" % (s["codename"], s["snapshot"]))' "$lock") || fail "invalid $label lock"
   [[ $want =~ ^[0-9a-f]{64}$ && $image_id =~ ^[0-9a-f]{64}$ && $tag =~ ^[0-9a-f]{40}$ ]] || fail "invalid $label lock"
+  [[ -z $apt_snapshot || $apt_snapshot =~ ^[a-z]+/[0-9]{8}T[0-9]{6}Z$ ]] || fail "invalid $label lock"
+  # Another commit's builder pins other versions: it keeps its base image's sources.
   if [[ -n ${DSX_SITE_INFRASIM_COMMIT:-} && $DSX_SITE_INFRASIM_COMMIT != "$tag" ]]; then
-    tag=$DSX_SITE_INFRASIM_COMMIT image="${image%:*}:$DSX_SITE_INFRASIM_COMMIT" want="" image_id=""
+    tag=$DSX_SITE_INFRASIM_COMMIT image="${image%:*}:$DSX_SITE_INFRASIM_COMMIT" want="" image_id="" apt_snapshot=""
   fi
   if [[ ! -f "$MARKERS/stratumsim-$tag${image_id:+-$image_id}" ]] || ! podman image exists "$image"; then
     temporary=$(mktemp -d -p "$STATE" .stratumsim.XXXXXX)
-    catalog_get stratumsim "$tag" "$CATALOG/stratumsim-$tag.tar.gz" build_stratumsim "$tag" "$image"
+    catalog_get stratumsim "$tag" "$CATALOG/stratumsim-$tag.tar.gz" build_stratumsim "$tag" "$image" "$apt_snapshot"
     cp -f -- "$CATALOG/stratumsim-$tag.tar.gz" "$temporary/image.tar.gz"
     [[ -z $want ]] || printf '%s  %s\n' "$want" "$temporary/image.tar.gz" | sha256sum --check --status ||
       log "$label archive differs from the dsx-site reference ($want); checking its image ID"
