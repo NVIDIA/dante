@@ -1511,8 +1511,9 @@ load_stratumsim() {
   image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$lock")
   tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$lock")
   # Optional: the Ubuntu release and snapshot whose packages the lock commit's builder pins (build_stratumsim).
-  apt_snapshot=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])).get("builder_apt_snapshot")
-print("" if s is None else "%s/%s" % (s["codename"], s["snapshot"]))' "$lock") || fail "invalid $label lock"
+  apt_snapshot=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))
+s=d.get("builder_apt_snapshot", d)
+print("" if s is d else "%s/%s" % (s["codename"], s["snapshot"]))' "$lock") || fail "invalid $label lock"
   [[ $want =~ ^[0-9a-f]{64}$ && $image_id =~ ^[0-9a-f]{64}$ && $tag =~ ^[0-9a-f]{40}$ ]] || fail "invalid $label lock"
   [[ -z $apt_snapshot || $apt_snapshot =~ ^[a-z]+/[0-9]{8}T[0-9]{6}Z$ ]] || fail "invalid $label lock"
   # Another commit's builder pins other versions: it keeps its base image's sources.
