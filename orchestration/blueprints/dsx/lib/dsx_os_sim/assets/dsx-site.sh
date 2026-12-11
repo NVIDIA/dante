@@ -72,6 +72,10 @@ readonly PINNED_VM_SOURCE_SHA256
 # stock_dpu_bmc: the DPF units whose DPU BMC runs stock BlueField-3 BMC firmware. Empty, the default, keeps every
 # DPU BMC simulated and none of the settings below is read.
 readonly STOCK_DPU_BMC_UNITS=${DSX_SITE_STOCK_DPU_BMC_UNITS:-}
+# simulated_gpus.units: the data hall units (dh, dh2, dh3) whose host gets a simulated GPU tray, four PCI functions of
+# vmctl-library's nvidia_gpu device (site/simulated-gpus-stack.py). Empty, the default, attaches none: the VM source
+# and the stack are the ones of a site without the setting.
+readonly SIMULATED_GPU_UNITS=${DSX_SITE_SIMULATED_GPU_UNITS:-}
 readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
 # stock_dpu_bmc.dpu_nvme_disk: the stock units' DPUs get their disk as NVMe, which a BFB installer selects by itself;
 # a BFB that arrives without a bf.cfg finds no install target on the virtio disk.
@@ -217,7 +221,8 @@ build_vm_source() {
   catalog_git clone --quiet "$VMCTL_LIBRARY_REPOSITORY" "$work/vmctl-library" || { rm -rf -- "$work"; return 1; }
   fetch_commit "$work/vmctl" "$VMCTL_REVISION" && fetch_commit "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" ||
     { rm -rf -- "$work"; return 1; }
-  VM_SOURCE_VMCTL_FROM=$vmctl_from VM_SOURCE_LIBRARY_FROM=$library_from bash "$ASSETS/build-vm-source.sh" \
+  VM_SOURCE_VMCTL_FROM=$vmctl_from VM_SOURCE_LIBRARY_FROM=$library_from \
+    VM_SOURCE_SIMULATED_GPUS=$([[ -n $SIMULATED_GPU_UNITS ]] && echo true || echo false) bash "$ASSETS/build-vm-source.sh" \
     "$work/vmctl" "$VMCTL_REVISION" "$work/vmctl-library" "$VMCTL_LIBRARY_REVISION" "$output.pending" >&2 ||
     { rm -rf -- "$work"; return 1; }
   mv -f -- "$output.pending" "$output"
@@ -690,6 +695,12 @@ stage_source() {
   elif [[ $VMCTL_LIBRARY_REVISION != "$PINNED_VMCTL_LIBRARY" ]]; then
     vm_source="VM source of vmctl_library_revision"
   fi
+  # With simulated GPUs the VM source also has the GPU tray device: another archive, under its own tag, which the
+  # reference digest does not describe.
+  if [[ -n $SIMULATED_GPU_UNITS ]]; then
+    tag+=-simulated-gpus vm_source+=" with the simulated GPU device"
+    vm_source_archive="$CATALOG/vm-source-$tag.tar.gz"
+  fi
   if [[ -f "$MARKERS/source-$PAYLOAD_SHA256" && -f "$SOURCE/go.mod" ]]; then
     log "using existing $vm_source"
   else
@@ -706,6 +717,7 @@ stage_source() {
       fail "$vm_source is invalid"
     # The DPF DPUs get the stock BFB from their BMCs over vmctl-library's BlueField-3 RShim device.
     [[ -f "$SOURCE/devices/rshim/go.mod" ]] || fail "$vm_source has no RShim device"
+    [[ -z $SIMULATED_GPU_UNITS || -f "$SOURCE/devices/nvidia_gpu/go.mod" ]] || fail "$vm_source has no simulated GPU device"
     # The BMC shim accepts the virsh forms DANTE's vm-bmc-mock adapter sends (vmctl #330): live dumpxml, update-device.
     grep -q '"update-device"' "$SOURCE/library/bmc/shims/virsh/internal/client.go" || \
       fail "$vm_source predates vmctl #330"
@@ -1327,6 +1339,12 @@ stage_topology() {
       stack="$ROOT/dsx-site-nvke.yaml"
     fi
     install_site_stack "$stack" "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
+    if [[ -n $SIMULATED_GPU_UNITS ]]; then
+      # shellcheck disable=SC2086  # the units are separate arguments
+      as_operator python3 "$ASSETS/simulated-gpus-stack.py" "$DANTE_HARDWARE/nico-local/dsx-site.yaml" $SIMULATED_GPU_UNITS ||
+        fail "could not attach simulated GPU trays to the hosts of $SIMULATED_GPU_UNITS"
+      log "simulated GPU trays (four GB200 PCI functions each) on the hosts of: $SIMULATED_GPU_UNITS"
+    fi
     rm -f -- "$STATE/stock-dpu-bmc/units"
     [[ -z $STOCK_DPU_BMC_UNITS ]] || stage_stock_dpu_bmc "$DANTE_HARDWARE/nico-local/dsx-site.yaml"
     as_operator python3 "$ASSETS/split-dsx-site-stack.py" \
@@ -1893,6 +1911,9 @@ readonly ALL_STAGES=(baremetal_host host_prerequisites credentials source tools_
 select_vm_source() {
   local selected="vmctl=$VMCTL_REVISION vmctl-library=$VMCTL_LIBRARY_REVISION"
   local previous="vmctl=$PINNED_VMCTL vmctl-library=$PINNED_VMCTL_LIBRARY"
+  # Named only with a unit, so the record of a site deployed before the setting existed still matches. The units are
+  # part of the VM source record: they add the GPU device to it, and the trays to the topology.
+  [[ -z $SIMULATED_GPU_UNITS ]] || selected+=" simulated-gpus=${SIMULATED_GPU_UNITS// /,}"
   [[ -f $MARKERS/vm-source ]] && previous=$(<"$MARKERS/vm-source")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||

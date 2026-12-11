@@ -104,6 +104,8 @@ stops and removes the host container. `work_dir` stays on the host.
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:24.04` | No | Image tag that the host builds from the embedded `Containerfile` |
 | `host_container.base_image` | string | `docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` | No | Ubuntu 24.04 base image for the container build, pinned by digest |
+| `simulated_gpus.units` | list of strings | `[]` | No | Data hall units (`dh`, `dh2`, `dh3`) whose host gets a simulated GPU tray of four GPUs. Empty attaches none. Not with `stock_dpu_bmc.units` |
+| `simulated_gpus.model` | string | `gb200` | No | GPU model of the simulated trays. Only `gb200` |
 | `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
 | `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. `false` keeps the vendor daemon unchanged |
 | `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` or `firmware_host_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |

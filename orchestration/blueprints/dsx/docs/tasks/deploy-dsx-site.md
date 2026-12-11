@@ -358,6 +358,8 @@ simulator run, the deploy stops before its first stage. Run
 | `host_container.name` | string | `dsx-site-host` | No | Container name on the host |
 | `host_container.image` | string | `localhost/dsx-site-host:24.04` | No | Image tag that the host builds from the embedded `Containerfile` |
 | `host_container.base_image` | string | `docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` | No | Ubuntu 24.04 base image for the container build, pinned by digest |
+| `simulated_gpus.units` | list of strings | `[]` | No | Data hall units (`dh`, `dh2`, `dh3`) whose host gets a simulated GPU tray of four GPUs. Empty attaches none. Not with `stock_dpu_bmc.units` |
+| `simulated_gpus.model` | string | `gb200` | No | GPU model of the simulated trays. Only `gb200` |
 | `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
 | `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. `false` keeps the vendor daemon unchanged |
 | `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` or `firmware_host_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
@@ -374,6 +376,24 @@ The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
 the workspace YAML. The four dsx-site tasks share the site parameters. Give
 each task the same values. The example workspace uses a YAML anchor for them.
+
+### Simulated GPUs
+
+`simulated_gpus.units` gives the host of each named data hall unit one
+simulated GPU tray: four PCI functions with the identity of a GB200 GPU
+(`10de:2941`), from the vmctl-library `nvidia_gpu` device. The functions have
+no compute and no memory, and their NVLinks are not connected. The trays share
+one rack; a tray's slot is its unit's number in the site. The VM source of such
+a site also has the GPU device, under a catalog tag of its own. Whether the
+site's software discovers the GPUs depends on the discovery image and the host
+OS: both need the device's stub driver. The setting is off by default, and it
+cannot be combined with `stock_dpu_bmc.units`. Naming other units on a deployed
+site needs `destroy-dsx-site` first.
+
+```yaml
+simulated_gpus:
+  units: [dh2, dh3]
+```
 
 ### Stock DPU BMC firmware
 

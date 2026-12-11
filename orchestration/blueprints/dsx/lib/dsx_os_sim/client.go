@@ -367,6 +367,11 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.MemoryHeadroomEnabled() {
 		env["DSX_SITE_HOST_MEMORY_HEADROOM"] = "true"
 	}
+	// simulated_gpus reaches the scripts only with a unit named; without one the environment is the same as before the
+	// setting existed.
+	if c.site.SimulatedGPUs.Enabled() {
+		env["DSX_SITE_SIMULATED_GPU_UNITS"] = strings.Join(c.site.SimulatedGPUs.Units, " ")
+	}
 	// The stock DPU BMC settings reach the scripts only with a unit named; without one the environment is the same
 	// as before the setting existed.
 	if bmc.Enabled() {

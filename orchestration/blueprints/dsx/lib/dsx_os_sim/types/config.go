@@ -49,6 +49,7 @@ type Site struct {
 	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. No user name or token in the URL; use git_token. Not valid with csc_host_os ubuntu"`
 	HostContainer             HostContainer `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 24.04) in a privileged systemd container on the host"`
 	StockDPUBMC               StockDPUBMC   `yaml:"stock_dpu_bmc" helptext:"Run chosen DPF units' DPU BMCs on stock BlueField-3 BMC firmware instead of the simulated BMC"`
+	SimulatedGPUs             SimulatedGPUs `yaml:"simulated_gpus" helptext:"Give chosen data hall units' hosts a simulated GPU tray"`
 }
 
 // StockDPUBMCUnits are the DPF units whose DPU BMC can run stock firmware. The CSC's own DPU is not DPF-provisioned
@@ -146,6 +147,45 @@ var (
 	reportedVersion   = regexp.MustCompile(`^[ !#-\[\]-~]*$`)
 )
 
+// SimulatedGPUUnits are the data hall units whose host can get a simulated GPU tray.
+var SimulatedGPUUnits = []string{"dh", "dh2", "dh3"}
+
+// SimulatedGPUModelGB200 is the GPU model of vmctl-library's simulated GPU tray device.
+const SimulatedGPUModelGB200 = "gb200"
+
+// SimulatedGPUs gives the host of each named data hall unit one simulated GPU tray: four PCI functions with the
+// identity of the model, from vmctl-library's nvidia_gpu device. The functions have no compute and no memory. No unit,
+// the default, leaves the site as it is without the setting.
+type SimulatedGPUs struct {
+	Units []string `yaml:"units" helptext:"Data hall units (dh, dh2, dh3) whose host gets a simulated GPU tray of four GPUs; empty attaches none"`
+	Model string   `yaml:"model" default:"gb200" helptext:"GPU model of the simulated trays; only gb200"`
+}
+
+// Enabled reports whether any unit gets a simulated GPU tray.
+func (s SimulatedGPUs) Enabled() bool { return len(s.Units) > 0 }
+
+// Validate checks the units and the model.
+func (s SimulatedGPUs) Validate() error {
+	seen := map[string]bool{}
+	for _, unit := range s.Units {
+		known := false
+		for _, candidate := range SimulatedGPUUnits {
+			known = known || unit == candidate
+		}
+		if !known {
+			return fmt.Errorf("simulated_gpus.units: %q is not a data hall unit (dh, dh2, dh3)", unit)
+		}
+		if seen[unit] {
+			return fmt.Errorf("simulated_gpus.units: %q is named twice", unit)
+		}
+		seen[unit] = true
+	}
+	if s.Model != "" && s.Model != SimulatedGPUModelGB200 {
+		return fmt.Errorf("simulated_gpus.model %q is not %q", s.Model, SimulatedGPUModelGB200)
+	}
+	return nil
+}
+
 // HostContainer runs dsx-site's Ubuntu 24.04 userland in a privileged systemd container on the SSH target host.
 // Use it on a later Ubuntu release, or to keep the site's packages off the host; dsx-site.sh runs directly on 24.04.
 // work_dir is bind-mounted into the container at the same path, so staged assets and state live on the host disk.
@@ -241,6 +281,13 @@ func (s Site) Validate() error {
 	}
 	if err := s.StockDPUBMC.Validate(); err != nil {
 		return err
+	}
+	if err := s.SimulatedGPUs.Validate(); err != nil {
+		return err
+	}
+	// The stock DPU BMC units select other vmctl and vmctl-library pins, which this setting is not tried with.
+	if s.SimulatedGPUs.Enabled() && s.StockDPUBMC.Enabled() {
+		return fmt.Errorf("simulated_gpus.units cannot be combined with stock_dpu_bmc.units")
 	}
 	if s.ContainerEnabled() && operator != "ubuntu" {
 		return fmt.Errorf("operator %q is not supported with host_container.enabled: the host container provides only the user ubuntu", s.Operator)

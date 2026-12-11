@@ -43,6 +43,13 @@ for excluded in "${EXCLUDED[@]}"; do
   rm -rf -- "${tree:?}/$excluded"
 done
 devices=("${LIBRARY_DEVICES[@]}")
+# The simulated GPU tray device, only for a site with simulated_gpus.units (VM_SOURCE_SIMULATED_GPUS=true); without
+# it the archive is the same as before the setting existed.
+if [[ ${VM_SOURCE_SIMULATED_GPUS:-false} == true ]]; then
+  git -C "$library" cat-file -e "$LIBRARY_REVISION:devices/nvidia_gpu/go.mod" 2>/dev/null ||
+    fail "vmctl-library $LIBRARY_REVISION has no simulated GPU device (devices/nvidia_gpu)"
+  devices+=(nvidia_gpu)
+fi
 for device in "${OPTIONAL_LIBRARY_DEVICES[@]}"; do
   if git -C "$library" cat-file -e "$LIBRARY_REVISION:devices/$device/go.mod" 2>/dev/null; then
     devices+=("$device")
