@@ -17,8 +17,10 @@ set -Eeuo pipefail
 readonly EXCLUDED=(.codex .github docs examples integration)
 readonly LIBRARY_DEVICES=(mlx5 power_reset_controller rshim)
 # Taken when the vmctl-library commit has it: the BlueField FRU and IPMB device of a stock BlueField-3 DPU BMC
-# (stock_dpu_bmc.units). A commit without it gives the same archive as before.
-readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru)
+# (stock_dpu_bmc.units), and the board power controller a host BMC cycles its whole board with
+# (stock_dpu_bmc.board_power). A commit without one gives the same archive as before. The BMC shim's commands for
+# the board power controller are vmctl's own.
+readonly OPTIONAL_LIBRARY_DEVICES=(bluefield-fru board_power_controller)
 
 fail() { echo "build-vm-source: $*" >&2; exit 1; }
 

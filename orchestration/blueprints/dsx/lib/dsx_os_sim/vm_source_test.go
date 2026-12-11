@@ -191,3 +191,73 @@ func tarFiles(t *testing.T, name string) map[string]string {
 	}
 	return files
 }
+
+// A vmctl-library commit that has the board power controller gives the archive the device, built against this tree.
+// The BMC shim stays vmctl's own: nothing of the library's copy of the shim goes into the archive.
+func TestBuildVMSourceTakesTheLibrarysBoardPowerController(t *testing.T) {
+	for _, tool := range []string{"bash", "git", "python3", "shasum"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is unavailable", tool)
+		}
+	}
+	dir := t.TempDir()
+	replace := "// Use the Core revision pinned by the deps/vmctl submodule for checkout builds.\n" +
+		"// Device package builds through vm use its embedded SDK.\nreplace github.com/NVIDIA/vmctl => ../../deps/vmctl\n"
+	devices := map[string]string{}
+	for _, device := range []string{"mlx5", "power_reset_controller", "rshim"} {
+		devices["devices/"+device+"/go.mod"] = "module github.com/NVIDIA/vmctl-library/devices/" + device + "\n\n" + replace
+	}
+	const shim = "library/bmc/shims/virsh/internal/"
+	const client = "package virsh // vmctl's shim\n"
+	vmctl := gitRepository(t, filepath.Join(dir, "vmctl"),
+		map[string]string{"go.mod": "module github.com/NVIDIA/vmctl\n", shim + "client.go": client},
+		// A vmctl whose shim has the board power commands.
+		map[string]string{shim + "board_power.go": "package virsh // vmctl's own\n"})
+	library := gitRepository(t, filepath.Join(dir, "vmctl-library"), devices, map[string]string{
+		"devices/board_power_controller/go.mod": "module github.com/NVIDIA/vmctl/devices/board_power_controller\n\n" + replace,
+		// The library's own copy of the shim is not what the site builds.
+		shim + "board_power.go": "package virsh // the library's\n",
+		shim + "client.go":      "package virsh // the library's shim\n",
+	})
+	script, err := assets.ReadFile("assets/site/build-vm-source.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "build-vm-source.sh")
+	if err := os.WriteFile(path, script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := func(vmctlCommit, libraryCommit string) map[string]string {
+		t.Helper()
+		output := filepath.Join(dir, "vm-source.tar.gz")
+		_ = os.Remove(output)
+		out, err := exec.Command("bash", path, filepath.Join(dir, "vmctl"), vmctlCommit, filepath.Join(dir, "vmctl-library"),
+			libraryCommit, output).CombinedOutput()
+		if err != nil {
+			t.Fatalf("build-vm-source.sh: %v\n%s", err, out)
+		}
+		return tarFiles(t, output)
+	}
+
+	// A library commit without the device: it is not in the archive, and VM-SOURCE.md does not name it.
+	files := build(vmctl[0], library[0])
+	if files["devices/board_power_controller/go.mod"] != "" || strings.Contains(files["VM-SOURCE.md"], "board") {
+		t.Errorf("a vmctl-library commit without board power changed the archive:\n%s", files["VM-SOURCE.md"])
+	}
+
+	// A library commit with it: the device against this tree, and vmctl's shim as vmctl has it, with or without the
+	// board power commands.
+	for _, test := range []struct{ vmctl, boardPower string }{{vmctl[0], ""}, {vmctl[1], "package virsh // vmctl's own\n"}} {
+		files = build(test.vmctl, library[1])
+		if got := files["devices/board_power_controller/go.mod"]; !strings.Contains(got, "replace github.com/NVIDIA/vmctl => ../..\n") {
+			t.Errorf("the board power controller is not in the archive against this tree:\n%s", got)
+		}
+		if files[shim+"client.go"] != client || files[shim+"board_power.go"] != test.boardPower {
+			t.Errorf("the BMC shim is not vmctl's own: client.go %q, board_power.go %q", files[shim+"client.go"],
+				files[shim+"board_power.go"])
+		}
+		if !strings.Contains(files["VM-SOURCE.md"], "board_power_controller from vmctl-library `"+library[1]+"`") {
+			t.Errorf("VM-SOURCE.md does not name the board power controller:\n%s", files["VM-SOURCE.md"])
+		}
+	}
+}

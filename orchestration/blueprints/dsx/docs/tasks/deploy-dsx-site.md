@@ -368,6 +368,7 @@ simulator run, the deploy stops before its first stage. Run
 | `stock_dpu_bmc.uefi_version` | string | `""` | No | UEFI version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.bsp_version` | string | `""` | No | BSP version the stock units report for their DPU. Empty uses the version of the stock BFB the site installs |
 | `stock_dpu_bmc.dpu_nvme_disk` | boolean | `false` | No | Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a `bf.cfg`. `false` keeps the virtio disk |
+| `stock_dpu_bmc.board_power` | boolean | `false` | No | Give each stock unit vmctl-library's board power controller, with which its host BMC power cycles the host, the DPU and the DPU BMC together for an AC power cycle. `false` leaves the host BMC rejecting that cycle |
 
 The target host comes from the workflow's `ssh` settings. Relative
 `tpm_ca_key_file` and `tpm_ca_cert_file` paths resolve from the directory of
@@ -384,8 +385,8 @@ OOB NIC and MAC. The CSC's own DPU is not DPF-provisioned and always keeps the
 simulated BMC. With no unit, the site is built exactly as without the setting.
 
 The `stock_dpu_bmc` settings are for one deploy. The site records the units,
-`large_writes`, the firmware SHA-256, the reported versions and
-`dpu_nvme_disk` when it is on. A later deploy
+`large_writes`, the firmware SHA-256, the reported versions, and
+`dpu_nvme_disk` and `board_power` when they are on. A later deploy
 with the same settings resumes. A deploy with other settings runs the
 `topology` stage again. If guests of the simulator run, the deploy stops
 before its first stage. Run `destroy-dsx-site` first.
@@ -450,6 +451,35 @@ in observe mode and changes nothing, so answering would report an AC power
 cycle that never reached the DPU. A NICo decommission of a stock unit's host
 therefore stops at the host power cycle. Serving the cycle there needs a real
 power cut for the unit's DPU.
+
+`stock_dpu_bmc.board_power: true` gives each stock unit that power cut:
+vmctl-library's board power controller, one for the unit. Its management port
+is a PCI device of the unit's host BMC, and its other three ports hold the
+power of the host, the DPU and the DPU's BMC. The host BMC then serves iLO's
+`AuxCycle` and a Redfish `FullPowerCycle` by powering all three off and on
+again, in that order: the DPU's BMC first on the way up, the host last. As on
+iLO, the BMC refuses an `AuxCycle` while the host is on. A request that repeats
+one whose cycle is still running, or ended in the last minute, gets that
+cycle's result and starts no second one. Another host power request the BMC
+accepts in between, such as a forced power-off, ends that: the next cycle
+request is a new cycle. Before the BMC starts or restarts the
+host, it makes sure the DPU and its BMC are on. The cycle is answered when
+vmctl has started the machines; the stock BMC firmware then needs minutes to
+boot.
+
+The setting needs a vmctl-library commit that has the device, and a vmctl commit
+whose BMC shim has the board power commands and that scopes a device's power
+requests to the caller and target. The pair for stock units has all of these.
+With `vmctl_revision` or `vmctl_library_revision` set, the commits named must
+have them; the deploy checks the VM source and stops otherwise. The units behind
+the proxy keep the settle time.
+
+```yaml
+stock_dpu_bmc:
+  units: [dh3]
+  firmware_host_file: /var/lib/dsx-site-inputs/bf3-bmc-fw.fwpkg
+  board_power: true
+```
 
 The BMC installs the BFB that DPF's registry serves with DPF's `bf.cfg`
 unchanged. The settings the virtual DPU board needs, which the proxy appends for

@@ -38,6 +38,12 @@ func TestStockDPUBMCSettingsChangeRunsTheTopologyAgain(t *testing.T) {
 		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, true, "bsp_version=4.15.0.13977 dpu_nvme_disk=true\n"},
 		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true"}, false, " dpu_nvme_disk=true\n"},
 		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=false"}, true, "bsp_version=4.15.0.13977\n"},
+		// Likewise the board power controller, after the disk controller when both are on.
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"}, true, "bsp_version=4.15.0.13977 board_power=true\n"},
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"}, false, " board_power=true\n"},
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=true", "DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"}, true,
+			" dpu_nvme_disk=true board_power=true\n"},
+		{"source", []string{dh3, "DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=false"}, true, "bsp_version=4.15.0.13977\n"},
 		{"source", nil, true, ""},
 		{"source", nil, false, ""},
 	} {

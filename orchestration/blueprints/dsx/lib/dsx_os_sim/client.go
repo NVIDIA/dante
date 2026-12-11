@@ -389,6 +389,10 @@ func (c Client) env(digest string) map[string]string {
 		if bmc.DPUNVMeDiskEnabled() {
 			env["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"] = "true"
 		}
+		// Likewise the board power controller, which a stock unit gets only on request.
+		if bmc.BoardPowerEnabled() {
+			env["DSX_SITE_STOCK_DPU_BMC_BOARD_POWER"] = "true"
+		}
 		for name, value := range map[string]string{
 			"DSX_SITE_STOCK_DPU_BMC_RSHIM_IMAGE":  bmc.RShimImage,
 			"DSX_SITE_STOCK_DPU_BMC_UEFI_VERSION": bmc.UEFIVersion,

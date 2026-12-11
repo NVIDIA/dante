@@ -9,20 +9,24 @@
 //!
 //! Optionally, an HPE BMC runs `GracefulRestart` as `ForceRestart`, as HPE iLO 5
 //! firmware before 2.90 did; see `legacy_graceful_restart`.
+//!
+//! A host BMC with a board power attachment (`--board-power`) cycles the whole
+//! board, the host with its DPU and the DPU's BMC, for a Redfish
+//! `FullPowerCycle` and for HPE iLO's `AuxCycle`; see `reset_layer`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Router;
-use axum::body::Body;
-use axum::extract::{Json, MatchedPath, Path, Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{FromRequest, Json, MatchedPath, Path, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use bmc_mock::libvirt::LibvirtCallbacks;
-use bmc_mock::{ActionError, BmcState, VirtualMediaContents};
+use bmc_mock::libvirt::{BOARD_CYCLE_RETRY_WINDOW, BoardCycleOutcome, LibvirtCallbacks};
+use bmc_mock::{ActionError, BmcState, PowerState, VirtualMediaContents};
 use serde_json::json;
 
 use crate::media;
@@ -33,15 +37,201 @@ const RESET_PATH: &str = "/redfish/v1/Systems/{system_id}/Actions/ComputerSystem
 /// Larger than any Reset request body; a larger one is rejected.
 const RESET_BODY_LIMIT: usize = 64 * 1024;
 
+const HPE_RESET_PATH: &str =
+    "/redfish/v1/Systems/{system_id}/Actions/Oem/Hpe/HpeComputerSystemExt.SystemReset";
+
+type CycleResult = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
+
+struct Cycle {
+    result: CycleResult,
+    started: std::time::Instant,
+    completed: Option<std::time::Instant>,
+}
+
+#[derive(Default)]
+struct BoardRequests {
+    boot_policy: tokio::sync::Mutex<()>,
+    cycle: tokio::sync::Mutex<Option<Cycle>>,
+    /// When the BMC last accepted a host power request that is not a board
+    /// cycle.
+    host_power: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl BoardRequests {
+    /// Records that the BMC has just accepted a host power request that is not
+    /// a board cycle. A cycle that had started by then has no retries once it
+    /// has ended.
+    fn note_host_power(&self) {
+        *self.host_power.lock().expect("host power lock") = Some(std::time::Instant::now());
+    }
+
+    /// Whether the BMC accepted a host power request after `at`.
+    fn host_power_since(&self, at: std::time::Instant) -> bool {
+        self.host_power
+            .lock()
+            .expect("host power lock")
+            .is_some_and(|accepted| accepted > at)
+    }
+
+    /// Whether a cycle still takes requests: its request is waiting, or it
+    /// ended within the retry window and the BMC has accepted no other host
+    /// power request since it started. Such a request changes the host's power
+    /// after the cycle, also when it arrived while the cycle ran, because the
+    /// backend carries it out after the cycle. A cycle request that follows it
+    /// is a new one.
+    fn takes_requests(&self, cycle: &Cycle) -> bool {
+        cycle.completed.is_none_or(|at| {
+            at.elapsed() < BOARD_CYCLE_RETRY_WINDOW && !self.host_power_since(cycle.started)
+        })
+    }
+
+    /// Whether a request that arrives now joins a cycle: one whose request is
+    /// still waiting, or one that ended within the retry window with no other
+    /// host power request since it started.
+    async fn joins(&self) -> bool {
+        self.cycle
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|c| self.takes_requests(c))
+    }
+
+    async fn cycle(
+        self: &Arc<Self>,
+        run: impl Future<Output = (Option<std::time::Instant>, Result<(), String>)> + Send + 'static,
+    ) -> Result<(), String> {
+        let mut slot = self.cycle.lock().await;
+        let mut completion = if let Some(active) = slot.as_ref().filter(|c| self.takes_requests(c))
+        {
+            active.result.clone()
+        } else {
+            let (finished, waiting) = tokio::sync::watch::channel(None);
+            *slot = Some(Cycle {
+                result: waiting.clone(),
+                started: std::time::Instant::now(),
+                completed: None,
+            });
+            let requests = self.clone();
+            // A disconnected Redfish client must not cancel power restoration or logging.
+            tokio::spawn(async move {
+                let (completed_at, result) = match tokio::spawn(run).await {
+                    Ok(result) => result,
+                    Err(error) => {
+                        tracing::warn!(%error, "board power cycle task ended unexpectedly");
+                        (
+                            Some(std::time::Instant::now()),
+                            Err("board power cycle task ended unexpectedly".to_owned()),
+                        )
+                    }
+                };
+                let mut slot = requests.cycle.lock().await;
+                finished.send_replace(Some(result));
+                if let Some(at) = completed_at {
+                    if let Some(cycle) = slot.as_mut() {
+                        cycle.completed = Some(at);
+                    }
+                } else {
+                    // A pending response is provisional. The next request
+                    // should ask the actor for the actual cycle result.
+                    *slot = None;
+                }
+            });
+            waiting
+        };
+        drop(slot);
+        completion
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|e| e.to_string())?
+            .clone()
+            .expect("completion has a result")
+    }
+}
+
+#[cfg(test)]
+mod board_request_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[tokio::test]
+    async fn panicked_board_cycle_wakes_waiters_and_expires() {
+        let requests = Arc::new(BoardRequests::default());
+        let failed = tokio::time::timeout(
+            Duration::from_secs(2),
+            requests.cycle(async { panic!("simulated board cycle panic") }),
+        )
+        .await
+        .expect("the board cycle must report its panic to the caller");
+        assert_eq!(
+            failed,
+            Err("board power cycle task ended unexpectedly".to_owned())
+        );
+        let retry = requests
+            .cycle(async { (Some(Instant::now()), Ok(())) })
+            .await;
+        assert_eq!(retry, failed);
+
+        {
+            let mut slot = requests.cycle.lock().await;
+            slot.as_mut().unwrap().completed = Some(Instant::now() - BOARD_CYCLE_RETRY_WINDOW);
+        }
+        assert!(
+            requests
+                .cycle(async { (Some(Instant::now()), Ok(())) })
+                .await
+                .is_ok()
+        );
+    }
+}
+
 /// Where the extensions find the medium behind each drive.
 pub(crate) struct VmMedia {
     pub(crate) callbacks: Arc<LibvirtCallbacks>,
     pub(crate) domain: String,
+    pub(crate) virsh_path: std::path::PathBuf,
+    pub(crate) uri: String,
     /// Redfish virtual-media device ID to libvirt target, as configured for the backend.
     pub(crate) targets: BTreeMap<String, String>,
 }
 
 impl VmMedia {
+    /// Whether the backend observes the host powered off right now. A state
+    /// that cannot be read counts as not off.
+    async fn host_is_off(&self) -> bool {
+        match self.callbacks.session().await {
+            Ok(mut session) => {
+                matches!(session.power_state().await, Ok(Some(PowerState::Off)))
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Whether the backend still watches a board cycle whose request timed
+    /// out. A state that cannot be read counts as not watching.
+    async fn board_cycle_pending(&self) -> bool {
+        match self.callbacks.session().await {
+            Ok(mut session) => matches!(session.board_policy_ready().await, Ok(false)),
+            Err(_) => false,
+        }
+    }
+
+    async fn board_command(&self, command: &str) -> Result<(), String> {
+        let output = tokio::process::Command::new(&self.virsh_path)
+            .args(["--connect", &self.uri, command, &self.domain])
+            .output()
+            .await
+            .map_err(|e| e.to_string())?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{command} failed ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ))
+        }
+    }
+
     fn target(&self, device_id: &str) -> Result<&str, ActionError> {
         self.targets
             .get(device_id)
@@ -75,8 +265,12 @@ pub(crate) fn extend(
     state: &BmcState<LibvirtCallbacks>,
     vm: Arc<VmMedia>,
     legacy_graceful_restart: Arc<AtomicBool>,
+    board_attached: bool,
 ) -> Router<BmcState<LibvirtCallbacks>> {
+    let requests = Arc::new(BoardRequests::default());
     let action_vm = vm.clone();
+    let board_vm = vm.clone();
+    let board_state = state.clone();
     router
         .route(
             &format!("{DEVICE_PATH}/{BOOT_ONCE_ACTION}"),
@@ -96,7 +290,15 @@ pub(crate) fn extend(
         ))
         .layer(axum::middleware::from_fn(
             move |request: Request, next: Next| {
-                legacy_graceful_restart_layer(request, next, legacy_graceful_restart.clone())
+                reset_layer(
+                    request,
+                    next,
+                    legacy_graceful_restart.clone(),
+                    board_attached,
+                    board_state.clone(),
+                    board_vm.clone(),
+                    requests.clone(),
+                )
             },
         ))
 }
@@ -124,24 +326,173 @@ pub(crate) async fn service_root_vendor(router: &axum::Router) -> Option<String>
 /// without a running OS may never complete. Some controllers still send
 /// `GracefulRestart` to HPE BMCs expecting the old behavior. Every other request
 /// and reset type passes through unchanged.
-async fn legacy_graceful_restart_layer(
+async fn reset_layer(
     request: Request,
     next: Next,
     enabled: Arc<AtomicBool>,
+    board_attached: bool,
+    state: BmcState<LibvirtCallbacks>,
+    vm: Arc<VmMedia>,
+    requests: Arc<BoardRequests>,
 ) -> Response {
+    if board_attached
+        && request.method() == Method::PATCH
+        && request
+            .extensions()
+            .get::<MatchedPath>()
+            .is_some_and(|path| path.as_str() == "/redfish/v1/Systems/{system_id}")
+    {
+        let (parts, body) = request.into_parts();
+        let bytes = match Bytes::from_request(Request::from_parts(parts.clone(), body), &()).await {
+            Ok(bytes) => bytes,
+            Err(error) => return error.into_response(),
+        };
+        let has_boot_settings = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .is_ok_and(|patch| patch.get("Boot").is_some());
+        let request = Request::from_parts(parts, Body::from(bytes));
+        if !has_boot_settings {
+            return next.run(request).await;
+        }
+        let _policy = requests.boot_policy.lock().await;
+        match async { vm.callbacks.session().await?.board_policy_ready().await }.await {
+            Ok(true) => {}
+            Ok(false) => {
+                return redfish_error(StatusCode::CONFLICT, "board cycle awaits completion");
+            }
+            Err(error) => return backend_error(error, "checking board cycle completion"),
+        }
+        return next.run(request).await;
+    }
     let is_reset = request.method() == Method::POST
         && request
             .extensions()
             .get::<MatchedPath>()
-            .is_some_and(|path| path.as_str() == RESET_PATH);
-    if !is_reset || !enabled.load(Ordering::Relaxed) {
+            .is_some_and(|path| matches!(path.as_str(), RESET_PATH | HPE_RESET_PATH));
+    if !is_reset || (!board_attached && !enabled.load(Ordering::Relaxed)) {
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
     let Ok(mut bytes) = axum::body::to_bytes(body, RESET_BODY_LIMIT).await else {
         return redfish_error(StatusCode::BAD_REQUEST, "could not read the reset request");
     };
-    if let Ok(mut reset) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    let payload = serde_json::from_slice::<serde_json::Value>(&bytes);
+    let kind = payload
+        .as_ref()
+        .ok()
+        .and_then(|r| r.get("ResetType"))
+        .and_then(|v| v.as_str());
+    let hpe_aux = parts
+        .extensions
+        .get::<MatchedPath>()
+        .is_some_and(|p| p.as_str() == HPE_RESET_PATH);
+    let cycle = if hpe_aux {
+        kind == Some("AuxCycle")
+    } else {
+        kind == Some("FullPowerCycle")
+    };
+    let restart = !hpe_aux
+        && (matches!(kind, Some("ForceRestart" | "On" | "ForceOn"))
+            || (enabled.load(Ordering::Relaxed) && kind == Some("GracefulRestart")));
+    if board_attached && (cycle || restart) {
+        let system = parts
+            .uri
+            .path()
+            .strip_prefix("/redfish/v1/Systems/")
+            .and_then(|s| s.split_once("/Actions/"))
+            .map(|(id, _)| id);
+        if system
+            .and_then(|id| state.virtual_media_drive(id, "Cd"))
+            .is_none()
+        {
+            return redfish_error(StatusCode::NOT_FOUND, "unknown host system");
+        }
+        // iLO accepts an `AuxCycle` only while the system is off, and bmc-mock
+        // refuses it otherwise. That refusal stays bmc-mock's: a request for a
+        // host that is not off goes on to its handler unchanged. A request that
+        // joins a cycle, or arrives while the backend still watches one whose
+        // request timed out, is that cycle's retry, whatever the host's power
+        // is by then: the board device has started the host again.
+        if cycle
+            && hpe_aux
+            && !requests.joins().await
+            && !vm.board_cycle_pending().await
+            && !vm.host_is_off().await
+        {
+            return next
+                .run(Request::from_parts(parts, Body::from(bytes)))
+                .await;
+        }
+        if cycle {
+            let policy = requests.clone();
+            let result = requests
+                .cycle(async move {
+                    let _policy = policy.boot_policy.lock().await;
+                    let asked = std::time::Instant::now();
+                    let completion = async {
+                        vm.callbacks
+                            .session()
+                            .await?
+                            .board_cycle(std::time::Duration::from_secs(180))
+                            .await
+                    }
+                    .await;
+                    match completion {
+                        // The backend remembers a cycle that ended after its
+                        // request timed out and answers the next request with
+                        // it. After another host power request that result
+                        // says nothing about the board any more, and the
+                        // backend keeps it for the rest of its retry window:
+                        // fail the request instead of reporting a cycle that
+                        // did not run.
+                        Ok(BoardCycleOutcome::Completed(completion))
+                            if completion.observed_at < asked
+                                && policy.host_power_since(completion.observed_at) =>
+                        {
+                            (
+                                None,
+                                Err("a host power request followed the last board cycle; \
+                                     send the cycle again later"
+                                    .to_owned()),
+                            )
+                        }
+                        Ok(BoardCycleOutcome::Completed(completion))
+                            if completion.status.success() =>
+                        {
+                            (Some(completion.observed_at), Ok(()))
+                        }
+                        Ok(BoardCycleOutcome::Completed(completion)) => (
+                            Some(completion.observed_at),
+                            Err(format!("board cycle failed ({})", completion.status)),
+                        ),
+                        Ok(BoardCycleOutcome::InProgress) => (
+                            None,
+                            Err("previous board cycle awaits completion".to_owned()),
+                        ),
+                        Ok(BoardCycleOutcome::AcknowledgementTimedOut) => (
+                            None,
+                            Err("board cycle acknowledgement timed out".to_owned()),
+                        ),
+                        Err(error) => (Some(std::time::Instant::now()), Err(error.to_string())),
+                    }
+                })
+                .await;
+            return match result {
+                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Err(error) => redfish_error(StatusCode::INTERNAL_SERVER_ERROR, &error),
+            };
+        }
+        // The cycle uses the same libvirt actor. Wait for exclusive access
+        // before touching the BAR so a reset cannot race a cycle in progress.
+        let _session = match vm.callbacks.session().await {
+            Ok(session) => session,
+            Err(error) => return backend_error(error, "acquiring board for host power"),
+        };
+        if let Err(error) = vm.board_command("board-prepare-host-reset").await {
+            return redfish_error(StatusCode::INTERNAL_SERVER_ERROR, &error);
+        }
+    }
+    if let Ok(mut reset) = payload
+        && enabled.load(Ordering::Relaxed)
         && reset.get("ResetType").and_then(serde_json::Value::as_str) == Some("GracefulRestart")
     {
         tracing::info!("running GracefulRestart as ForceRestart (HPE iLO 5 before 2.90)");
@@ -149,8 +500,18 @@ async fn legacy_graceful_restart_layer(
         bytes = reset.to_string().into();
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
     }
-    next.run(Request::from_parts(parts, Body::from(bytes)))
-        .await
+    let response = next
+        .run(Request::from_parts(parts, Body::from(bytes)))
+        .await;
+    // Any other host power request the BMC accepts ends the retries of a board
+    // cycle: the host's power is no longer what that cycle left. A cycle that
+    // still runs is not disturbed and its waiting requests get its result. The
+    // backend carries the power request out after it, so that cycle has no
+    // retries once it has ended.
+    if board_attached && !cycle && response.status().is_success() {
+        requests.note_host_power();
+    }
+    response
 }
 
 fn redfish_error(status: StatusCode, message: &str) -> Response {
