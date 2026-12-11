@@ -251,6 +251,8 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 		{"infrasim_commit", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "", "", "the builder image did not build"},
 		{"invalid snapshot", nil, `{"codename": "noble", "snapshot": "2026-12-01"}`, "", "invalid InfraSim lock"},
 		{"incomplete snapshot", nil, `{"snapshot": "20261201T000000Z"}`, "", "invalid InfraSim lock"},
+		{"null snapshot", nil, `null`, "", "invalid InfraSim lock"},
+		{"empty snapshot", nil, `{}`, "", "invalid InfraSim lock"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h, library := revisionHarness(t)
