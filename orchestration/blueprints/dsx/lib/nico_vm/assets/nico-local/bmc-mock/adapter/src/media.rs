@@ -139,12 +139,15 @@ pub(crate) async fn inserted_identity(
 ///
 /// `before_power` runs right before the start or reset is sent to the backend.
 /// A repeated request for an accepted boot sends none and does not call it.
-pub(crate) async fn boot_media_once(
+/// `power_refused` gets its value back if the command failed and is known not
+/// to have run; see `power_was_refused`.
+pub(crate) async fn boot_media_once<T>(
     backend: &mut impl MediaBackend,
     domain: &str,
     target: &str,
     media_id: &str,
-    before_power: impl FnOnce(),
+    before_power: impl FnOnce() -> T,
+    power_refused: impl FnOnce(T),
 ) -> Result<(), ActionError> {
     if inserted_identity(backend, domain, target).await?.as_deref() != Some(media_id) {
         return Err(ActionError::BadRequest(eyre::eyre!(
@@ -179,8 +182,12 @@ pub(crate) async fn boot_media_once(
     // recorded) and report the original error.
     let booted = match backend.virsh(&["boot-once-media", domain, media_id]).await {
         Ok(_) => {
-            before_power();
-            backend.power(reset_type).await
+            let noted = before_power();
+            let booted = backend.power(reset_type).await;
+            if booted.is_err() && power_was_refused(backend, domain, media_id).await {
+                power_refused(noted);
+            }
+            booted
         }
         Err(error) => Err(error),
     };
@@ -193,6 +200,29 @@ pub(crate) async fn boot_media_once(
         return Err(error);
     }
     Ok(())
+}
+
+/// Whether a failed start or reset for the armed medium is known not to have
+/// run.
+///
+/// The backend reports every failure the same way, whether the shim refused
+/// the command or its outcome is unknown (a lost connection, a stopped
+/// backend). The shim's selection tells them apart: a start or reset it accepts
+/// consumes the armed selection and leaves a reserved source or an attempt for
+/// the medium. Only an armed selection that is still pending, with neither,
+/// proves the command did not run. A selection that cannot be read proves
+/// nothing.
+async fn power_was_refused(backend: &mut impl MediaBackend, domain: &str, media_id: &str) -> bool {
+    let Ok(selection) = backend.virsh(&["boot-selection", domain]).await else {
+        return false;
+    };
+    let Ok(selection) = serde_json::from_slice::<serde_json::Value>(&selection) else {
+        return false;
+    };
+    selection["pending"]["boot_device"].as_str() == Some("media")
+        && selection["pending"]["media_id"].as_str() == Some(media_id)
+        && selection["reserved"]["media_id"].as_str() != Some(media_id)
+        && selection["attempt"]["media_id"].as_str() != Some(media_id)
 }
 
 #[cfg(test)]
@@ -292,6 +322,8 @@ mod tests {
         power: Option<PowerState>,
         selection: RefCell<serde_json::Value>,
         failing: Vec<&'static str>,
+        /// The selection a failing start or reset leaves behind, if it changes it.
+        after_failed_power: Option<serde_json::Value>,
         log: RefCell<Vec<String>>,
     }
 
@@ -301,6 +333,7 @@ mod tests {
                 power,
                 selection: RefCell::new(selection),
                 failing: vec![],
+                after_failed_power: None,
                 log: RefCell::default(),
             }
         }
@@ -341,11 +374,17 @@ mod tests {
         }
 
         async fn power(&mut self, reset_type: ResourceResetType) -> Result<(), ActionError> {
-            self.fail(match reset_type {
+            let result = self.fail(match reset_type {
                 ResourceResetType::On => "start",
                 ResourceResetType::ForceRestart => "reset",
                 other => panic!("unexpected power command {other:?}"),
-            })
+            });
+            if result.is_err()
+                && let Some(left) = &self.after_failed_power
+            {
+                *self.selection.borrow_mut() = left.clone();
+            }
+            result
         }
     }
 
@@ -353,7 +392,8 @@ mod tests {
     async fn media_boot_with_unknown_power_state_arms_nothing() {
         let network = json!({"pending": {"boot_device": "network"}});
         let mut shim = FakeShim::new(None, network.clone());
-        let result = boot_media_once(&mut shim, "power-target", "sdc", "media-1", || ()).await;
+        let result =
+            boot_media_once(&mut shim, "power-target", "sdc", "media-1", || (), |()| ()).await;
         assert!(
             matches!(result, Err(ActionError::BadRequest(_))),
             "{result:?}"
@@ -371,16 +411,50 @@ mod tests {
 
     #[tokio::test]
     async fn failed_media_boot_cancels_the_selection_and_keeps_the_power_error() {
+        // What the failed command leaves in the shim, and whether that proves
+        // it did not run: only the armed selection, still pending, does.
+        let outcomes = [
+            (None, true),
+            (
+                Some(
+                    json!({"pending": {"boot_device": "disk"}, "attempt": {"media_id": "media-1", "state": "uncertain"}}),
+                ),
+                false,
+            ),
+            (
+                Some(
+                    json!({"pending": {"boot_device": "media", "media_id": "media-1"}, "reserved": {"boot_device": "media", "media_id": "media-1"}}),
+                ),
+                false,
+            ),
+            (Some(json!({"pending": {"boot_device": "disk"}})), false),
+            (Some(json!("unreadable")), false),
+        ];
         for (power, command) in [(PowerState::Off, "start"), (PowerState::On, "reset")] {
-            for cancel_fails in [false, true] {
-                let case = format!("{command}, cancel fails: {cancel_fails}");
+            for (cancel_fails, (left, refused)) in [false, true]
+                .into_iter()
+                .flat_map(|cancel| outcomes.clone().map(|outcome| (cancel, outcome)))
+            {
+                let case = format!("{command}, cancel fails: {cancel_fails}, leaves {left:?}");
                 let mut shim = FakeShim::new(Some(power), json!({}));
                 shim.failing.push(command);
+                shim.after_failed_power = left;
                 if cancel_fails {
                     shim.failing.push("boot-default");
                 }
-                let result =
-                    boot_media_once(&mut shim, "power-target", "sdc", "media-1", || ()).await;
+                let withdrawn = std::cell::Cell::new(false);
+                let result = boot_media_once(
+                    &mut shim,
+                    "power-target",
+                    "sdc",
+                    "media-1",
+                    || "noted",
+                    |noted| {
+                        assert_eq!(noted, "noted");
+                        withdrawn.set(true)
+                    },
+                )
+                .await;
                 let Err(ActionError::Internal(error)) = result else {
                     panic!("{case}: {result:?}");
                 };
@@ -388,6 +462,7 @@ mod tests {
                     error.to_string().contains(&format!("{command} failed")),
                     "{case}: {error}"
                 );
+                assert_eq!(withdrawn.get(), refused, "{case}");
                 assert_eq!(
                     *shim.log.borrow(),
                     [
@@ -396,6 +471,7 @@ mod tests {
                         "domstate",
                         "boot-once-media",
                         command,
+                        "boot-selection",
                         "boot-default"
                     ],
                     "{case}"
@@ -417,9 +493,14 @@ mod tests {
             let mut shim =
                 FakeShim::new(Some(power), json!({"pending": {"boot_device": "network"}}));
             let noted = std::cell::Cell::new(false);
-            boot_media_once(&mut shim, "power-target", "sdc", "media-1", || {
-                noted.set(true)
-            })
+            boot_media_once(
+                &mut shim,
+                "power-target",
+                "sdc",
+                "media-1",
+                || noted.set(true),
+                |()| panic!("an accepted power command is not refused"),
+            )
             .await
             .unwrap();
             assert!(noted.get(), "the power command is announced");
@@ -445,7 +526,7 @@ mod tests {
     async fn media_boot_rejects_a_changed_identity_and_never_replays_an_accepted_boot() {
         let mut shim = FakeShim::new(Some(PowerState::On), json!({}));
         assert!(matches!(
-            boot_media_once(&mut shim, "power-target", "sdc", "stale", || ()).await,
+            boot_media_once(&mut shim, "power-target", "sdc", "stale", || (), |()| ()).await,
             Err(ActionError::BadRequest(_))
         ));
         assert_eq!(*shim.log.borrow(), ["domblklist"]);
@@ -454,9 +535,14 @@ mod tests {
             Some(PowerState::On),
             json!({"reserved": {"boot_device": "media", "media_id": "media-1"}}),
         );
-        boot_media_once(&mut shim, "power-target", "sdc", "media-1", || {
-            panic!("an accepted boot sends no power command")
-        })
+        boot_media_once(
+            &mut shim,
+            "power-target",
+            "sdc",
+            "media-1",
+            || panic!("an accepted boot sends no power command"),
+            |()| (),
+        )
         .await
         .unwrap();
         assert_eq!(*shim.log.borrow(), ["domblklist", "boot-selection"]);

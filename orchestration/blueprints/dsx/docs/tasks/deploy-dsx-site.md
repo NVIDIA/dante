@@ -463,7 +463,8 @@ one whose cycle is still running, or ended in the last minute, gets that
 cycle's result and starts no second one. Another host power request the BMC
 accepts in between, such as a forced power-off, ends that: the next cycle
 request is a new cycle. A virtual media boot that starts or resets the host
-and an IPMI chassis reset count as such requests. Before the BMC starts or restarts the
+and an IPMI chassis reset count as such requests. A request the BMC refuses
+does not. Before the BMC starts or restarts the
 host, it makes sure the DPU and its BMC are on. The cycle is answered when
 vmctl has started the machines; the stock BMC firmware then needs minutes to
 boot.

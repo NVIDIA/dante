@@ -55,25 +55,58 @@ struct Cycle {
 struct BoardRequests {
     boot_policy: tokio::sync::Mutex<()>,
     cycle: tokio::sync::Mutex<Option<Cycle>>,
-    /// When the BMC last accepted a host power request that is not a board
-    /// cycle.
-    host_power: std::sync::Mutex<Option<std::time::Instant>>,
+    /// The host power requests other than board cycles that the BMC has
+    /// taken up.
+    host_power: std::sync::Mutex<HostPower>,
+}
+
+#[derive(Default)]
+struct HostPower {
+    /// How many requests were noted, to tell one note from another.
+    noted: u64,
+    /// When the last request that still counts was noted.
+    last: Option<std::time::Instant>,
+}
+
+/// A noted host power request, for `BoardRequests::withdraw_host_power`.
+struct HostPowerNote {
+    noted: u64,
+    previous: Option<std::time::Instant>,
 }
 
 impl BoardRequests {
-    /// Records that the BMC has just accepted a host power request that is not
-    /// a board cycle. A cycle that had started by then has no retries once it
-    /// has ended.
-    fn note_host_power(&self) {
-        *self.host_power.lock().expect("host power lock") = Some(std::time::Instant::now());
+    /// Records a host power request that is not a board cycle, right before
+    /// the BMC passes it on. Recording it first leaves no moment in which the
+    /// request can reach the host while a cycle request still joins an earlier
+    /// cycle. If the request turns out refused, `withdraw_host_power` takes
+    /// the record back.
+    fn note_host_power(&self) -> HostPowerNote {
+        let mut host_power = self.host_power.lock().expect("host power lock");
+        host_power.noted += 1;
+        let previous = host_power.last.replace(std::time::Instant::now());
+        HostPowerNote {
+            noted: host_power.noted,
+            previous,
+        }
     }
 
-    /// Whether the BMC accepted a host power request after `at`.
+    /// Takes back the record of a request that is known not to have reached
+    /// the host, so a refused request leaves a cycle's retries alone. A request
+    /// noted after it keeps its own record.
+    fn withdraw_host_power(&self, note: HostPowerNote) {
+        let mut host_power = self.host_power.lock().expect("host power lock");
+        if host_power.noted == note.noted {
+            host_power.last = note.previous;
+        }
+    }
+
+    /// Whether the BMC took up a host power request after `at`.
     fn host_power_since(&self, at: std::time::Instant) -> bool {
         self.host_power
             .lock()
             .expect("host power lock")
-            .is_some_and(|accepted| accepted > at)
+            .last
+            .is_some_and(|noted| noted > at)
     }
 
     /// Whether a cycle still takes requests: its request is waiting, or it
@@ -185,6 +218,29 @@ mod board_request_tests {
                 .is_ok()
         );
     }
+
+    /// A refused power request is withdrawn and leaves a cycle's retries
+    /// alone, but not those that another request has ended meanwhile.
+    #[tokio::test]
+    async fn a_withdrawn_host_power_request_leaves_the_retries_alone() {
+        let requests = Arc::new(BoardRequests::default());
+        let passing = || async { (Some(Instant::now()), Ok(())) };
+        let failing = || async { (Some(Instant::now()), Err("a second cycle ran".to_owned())) };
+        let started = Instant::now();
+        assert!(requests.cycle(passing()).await.is_ok());
+
+        let refused = requests.note_host_power();
+        assert!(requests.host_power_since(started));
+        requests.withdraw_host_power(refused);
+        assert!(!requests.host_power_since(started));
+        assert!(requests.cycle(failing()).await.is_ok(), "a retry joins");
+
+        let refused = requests.note_host_power();
+        requests.note_host_power();
+        requests.withdraw_host_power(refused);
+        assert!(requests.host_power_since(started));
+        assert!(requests.cycle(failing()).await.is_err(), "a new cycle runs");
+    }
 }
 
 /// Where the extensions find the medium behind each drive.
@@ -261,10 +317,16 @@ impl VmMedia {
         let target = self.target(device_id)?;
         let mut session = self.callbacks.session().await?;
         // The boot's start or reset is a host power request like a Redfish
-        // reset. A repeated request for an accepted boot sends none.
-        media::boot_media_once(&mut session, &self.domain, target, media_id, || {
-            requests.note_host_power()
-        })
+        // reset. A repeated request for an accepted boot sends none, and one
+        // the shim refused did not reach the host.
+        media::boot_media_once(
+            &mut session,
+            &self.domain,
+            target,
+            media_id,
+            || requests.note_host_power(),
+            |note| requests.withdraw_host_power(note),
+        )
         .await
     }
 }
@@ -400,15 +462,29 @@ async fn reset_layer(
                 Some("chassis_power_reset" | "dpu_legacy_boot")
             )
         });
-        let response = next
-            .run(Request::from_parts(parts, Body::from(bytes)))
-            .await;
-        // The reply does not tell an accepted restart from a refused one.
-        // Counting a refused one only makes the next cycle request run a cycle.
-        if restarts {
-            requests.note_host_power();
+        let request = Request::from_parts(parts, Body::from(bytes));
+        if !restarts {
+            return next.run(request).await;
         }
-        return response;
+        let note = requests.note_host_power();
+        let (parts, body) = next.run(request).await.into_parts();
+        // bmc-mock replies 200 with `"success": false` when the backend
+        // refuses the restart, and with an error status when it does not take
+        // the request at all. Only `"success": true` under a success status is
+        // an accepted restart. A reply that cannot be read keeps the record.
+        let Ok(bytes) = axum::body::to_bytes(body, RESET_BODY_LIMIT).await else {
+            return redfish_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "could not read the IPMI reply",
+            );
+        };
+        let accepted = parts.status.is_success()
+            && serde_json::from_slice::<serde_json::Value>(&bytes)
+                .is_ok_and(|reply| reply.get("success") == Some(&json!(true)));
+        if !accepted {
+            requests.withdraw_host_power(note);
+        }
+        return Response::from_parts(parts, Body::from(bytes));
     }
     let is_reset = request.method() == Method::POST
         && request
@@ -547,16 +623,20 @@ async fn reset_layer(
         bytes = reset.to_string().into();
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
     }
-    let response = next
-        .run(Request::from_parts(parts, Body::from(bytes)))
-        .await;
     // Any other host power request the BMC accepts ends the retries of a board
     // cycle: the host's power is no longer what that cycle left. A cycle that
     // still runs is not disturbed and its waiting requests get its result. The
     // backend carries the power request out after it, so that cycle has no
-    // retries once it has ended.
-    if board_attached && !cycle && response.status().is_success() {
-        requests.note_host_power();
+    // retries once it has ended. bmc-mock answers a reset it refuses
+    // with an error status, and that request leaves the retries alone.
+    let note = (board_attached && !cycle).then(|| requests.note_host_power());
+    let response = next
+        .run(Request::from_parts(parts, Body::from(bytes)))
+        .await;
+    if let Some(note) = note
+        && !response.status().is_success()
+    {
+        requests.withdraw_host_power(note);
     }
     response
 }

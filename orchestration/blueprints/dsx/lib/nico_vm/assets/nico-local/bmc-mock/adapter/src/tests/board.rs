@@ -544,6 +544,16 @@ async fn late_board_cycle_result_is_not_reported_after(path: Option<&str>, power
     })
     .await
     .expect("the backend must see the late cycle end");
+    // A power-on the BMC refuses, because the host is on, is withdrawn: the
+    // late result still answers the next cycle request.
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "On"}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = bmc
+        .request("POST", &reset, json!({"ResetType": "FullPowerCycle"}))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let (status, _) = bmc.request("POST", path.unwrap_or(&reset), power).await;
     assert!(status.is_success(), "{status}");
     let (status, body) = bmc
@@ -654,6 +664,108 @@ async fn an_ipmi_chassis_reset_ends_the_board_cycle_retry_window() {
     assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
     assert_eq!(count(&bmc.log(), BOARD_CYCLE), 2);
     bmc.stop().await;
+}
+
+/// A restart that bmc-mock's IPMI stand-in does not take, or that the backend
+/// refuses, did not reach the host: a cycle request after it is still the
+/// cycle's retry. The client gets bmc-mock's reply unchanged.
+#[tokio::test]
+async fn a_refused_ipmi_chassis_reset_leaves_the_board_cycle_retry_window_open() {
+    let bmc = Fixture::start(&["--board-power"]).await;
+    let system = bmc.system().await;
+    let reset = format!("{system}/Actions/ComputerSystem.Reset");
+    let cycle = || bmc.request("POST", &reset, json!({"ResetType": "FullPowerCycle"}));
+    let restart = json!({"action": "chassis_power_reset"});
+    // The host is off, so the backend refuses a restart.
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+        .await;
+    assert!(status.is_success(), "{status}");
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while bmc.request("GET", &system, json!({})).await.1["PowerState"] != "Off" {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    let before = bmc.log().len();
+
+    let unsupported = bmc
+        .bmc
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/ipmi")
+                .header("content-type", "text/plain")
+                .body(Body::from(restart.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unsupported.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1, "a retry joins");
+
+    let (status, body) = bmc.request("POST", "/ipmi", restart).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["success"], false, "{body}");
+    assert!(body["error"].is_string(), "{body}");
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1, "a retry joins");
+    assert_eq!(count(&bmc.log()[before..], "reset"), 0);
+
+    // A Redfish reset that bmc-mock refuses is the same.
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1, "a retry joins");
+    bmc.stop().await;
+}
+
+/// A media boot whose reset the shim refuses did not reach the host and leaves
+/// the retry window open. One whose outcome is unknown ends it: the host may
+/// have been reset.
+#[tokio::test]
+async fn a_failed_media_boot_ends_the_board_cycle_retry_window_only_if_it_may_have_run() {
+    for (failure, cycles) in [("reset-fails", 1), ("reset-uncertain", 2)] {
+        let bmc =
+            Fixture::start(&["--board-power", "--hardware-profile", "dell_poweredge_r750"]).await;
+        let system = bmc.system().await;
+        let reset = format!("{system}/Actions/ComputerSystem.Reset");
+        let drive = format!("{system}/VirtualMedia/ConfigCd");
+        let cycle = || bmc.request("POST", &reset, json!({"ResetType": "FullPowerCycle"}));
+        assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+        let (status, _) = bmc
+            .request(
+                "POST",
+                &format!("{drive}/Actions/VirtualMedia.InsertMedia"),
+                json!({"Image": IMAGE, "WriteProtected": true}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        std::fs::write(bmc.directory.path().join(failure), "").unwrap();
+        let (status, body) = bmc
+            .request(
+                "POST",
+                &format!("{drive}/Actions/Oem/VM.BootOnce"),
+                json!({"Image": IMAGE, "MediaId": "media-1"}),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{failure}: {body}"
+        );
+        assert_eq!(count(&bmc.log(), "reset"), 1, "{failure}");
+        assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+        assert_eq!(count(&bmc.log(), BOARD_CYCLE), cycles, "{failure}");
+        bmc.stop().await;
+    }
 }
 
 #[test]

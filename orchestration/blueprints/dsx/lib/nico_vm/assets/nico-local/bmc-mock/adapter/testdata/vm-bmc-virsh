@@ -6,11 +6,18 @@
 # `virsh --connect test://<control-directory> <command> ...`. The control
 # directory holds the domain state (`power`), the pending selection
 # (`selection`) and a `log` of commands; `<command>-fails` makes that command fail.
+# `<command>-uncertain` makes a start or reset fail with its outcome unknown: the
+# shim then records an uncertain attempt for the armed medium.
 directory=${2#test://}
 shift 2
 printf '%s\n' "$1" >> "$directory/log"
 if [ -e "$directory/$1-fails" ]; then
   echo "$1 failed" >&2
+  exit 1
+fi
+if [ -e "$directory/$1-uncertain" ]; then
+  printf '{"pending":{"boot_device":"disk"},"attempt":{"media_id":"media-1","state":"uncertain"}}' > "$directory/selection"
+  echo "$1 outcome is unknown" >&2
   exit 1
 fi
 # Like the shim, accept only the argument forms it accepts and fail the rest.
