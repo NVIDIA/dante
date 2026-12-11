@@ -679,9 +679,7 @@ report_vm_start_logs() {
 }
 
 stage_source() {
-  # The local copy is named by its catalog tag, so a pin change never reuses another revision's archive.
-  local tag="vmctl-$VMCTL_TAG-library-$VMCTL_LIBRARY_TAG"
-  local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz" vm_source="pinned VM source"
+  local tag="vmctl-$VMCTL_TAG-library-$VMCTL_LIBRARY_TAG" vm_source="pinned VM source"
   # The pins are "pinned"; a build from the revision settings is named by them.
   if [[ $VMCTL_REVISION != "$PINNED_VMCTL" && $VMCTL_LIBRARY_REVISION != "$PINNED_VMCTL_LIBRARY" ]]; then
     vm_source="VM source of vmctl_revision and vmctl_library_revision"
@@ -689,7 +687,11 @@ stage_source() {
     vm_source="VM source of vmctl_revision"
   elif [[ $VMCTL_LIBRARY_REVISION != "$PINNED_VMCTL_LIBRARY" ]]; then
     vm_source="VM source of vmctl_library_revision"
+  else
+    # The recipe can change the archive without moving either pin. Key both caches by the expected archive digest.
+    tag+="-sha256-$PINNED_VM_SOURCE_SHA256"
   fi
+  local vm_source_archive="$CATALOG/vm-source-$tag.tar.gz"
   if [[ -f "$MARKERS/source-$PAYLOAD_SHA256" && -f "$SOURCE/go.mod" ]]; then
     log "using existing $vm_source"
   else

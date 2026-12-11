@@ -83,7 +83,10 @@ pin does not need the timer and does not get it.
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
 
-- The VM source. Its tag names the vmctl and the vmctl-library commit.
+- The VM source. Its tag names the vmctl and vmctl-library commits. A pinned
+  build also includes its expected VM source archive SHA-256 in the catalog
+  tag and local cache filename, so a recipe change can select a new archive
+  with the same commits.
 - The mlx5 option ROM and the RShim loader.
 - The InfraSim image. The image name also contains the full commit. The load
   does not compare this image with the archive digest and image ID of the lock.
