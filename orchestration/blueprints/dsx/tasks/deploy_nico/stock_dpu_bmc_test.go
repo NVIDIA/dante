@@ -26,7 +26,7 @@ func TestStockDPUBMCLibraryRevision(t *testing.T) {
 	prepare, images := stockDPUBMC(), stockDPUBMC()
 	conf.PrepareNicoDpf.DPF.DPUBMC, conf.BuildNicoVmImages.DPUBMC = prepare, images
 
-	prepare.VmctlLibraryRevision = "26b623dda122ff8298502df5f36c9d456ddc2333"
+	prepare.VmctlLibraryRevision = "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
 	assert.NilError(t, validateStockDPUBMC(conf))
 
 	prepare.VmctlLibraryRevision = "26b623d"

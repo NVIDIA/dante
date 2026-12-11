@@ -10,7 +10,7 @@ import (
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
 
-const defaultFRULibraryRevision = "26b623dda122ff8298502df5f36c9d456ddc2333"
+const defaultFRULibraryRevision = "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
 
 var fruLibraryCommitSHA = regexp.MustCompile("^[0-9a-f]{40}$")
 
@@ -18,6 +18,7 @@ var fruLibraryCommitSHA = regexp.MustCompile("^[0-9a-f]{40}$")
 type DPUBMCConfig struct {
 	Firmware             string `yaml:"firmware" json:"firmware" path:"true" helptext:"BF-26.04-8 vendor .fwpkg or verified boot flash image on the build host"`
 	RShimImage           string `yaml:"rshim_image" json:"rshim_image" helptext:"USB-capable RShim device OCI reference pinned by digest"`
+	MCTPImage            string `yaml:"mctp_image" json:"mctp_image,omitempty" helptext:"Experimental BlueField MCTP device OCI reference pinned by digest"`
 	EnableProxy          *bool  `yaml:"enable_proxy" json:"enable_proxy,omitempty" default:"false" helptext:"Route DPF pod Redfish traffic through the compatibility proxy"`
 	LargeWrites          *bool  `yaml:"large_writes" json:"large_writes,omitempty" default:"false" helptext:"Prepare the optional 128 KiB vendor daemon for simulation"`
 	VmctlLibraryRevision string `yaml:"vmctl_library_revision" json:"vmctl_library_revision,omitempty" helptext:"Full lowercase vmctl-library commit SHA for the BlueField FRU; empty uses the stock BMC pin"`
@@ -27,7 +28,7 @@ type DPUBMCConfig struct {
 // allocates the mapping even when the workspace omits it, so a mapping with
 // neither firmware nor an RShim image means the BMC simulator.
 func (c *DPUBMCConfig) Selected() bool {
-	return c != nil && (c.Firmware != "" || c.RShimImage != "")
+	return c != nil && (c.Firmware != "" || c.RShimImage != "" || c.MCTPImage != "")
 }
 
 // NormalizeFRURevision keeps the default revision equivalent to an omitted
