@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-#
-# Trust each guest's own SSH host key under its machine ID, in place of the image keys that the first boot trusted.
-# A guest with a key from its config drive (start-dsx-site-stacks.sh) already has it: its entry comes from the key
-# file, and the SSH check at the end verifies that the guest presents it. Any other guest makes a new key here.
 set -Eeuo pipefail
 
 readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
 readonly state_dir=${DSX_VMCTL_STATE_DIR:?DSX_VMCTL_STATE_DIR is required}
 readonly known_hosts="$state_dir/ssh/identity.known_hosts"
-readonly host_key_dir="$state_dir/ssh/guest-host-keys"
 # stock_dpu_bmc.units: these units' DPU BMCs run stock BlueField-3 BMC firmware. It has its own host key, and vm shell
 # does not reach it, so there is no key to rotate or to trust here.
 # The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
@@ -68,35 +63,24 @@ if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
   rm -f -- "$pending.ids"
 fi
 
-rotated=0
 for guest in "${guests[@]}"; do
   selected "$guest" || continue
-  # The machine ID, and whether the machine got its own key on its config drive.
-  read -r machine_id preboot < <(
+  wait_for_shell "$guest"
+  machine_id=$(
     "$vm" inspect "$guest" | python3 -c \
-      'import json, sys; m = json.load(sys.stdin); print(m["id"], "DSX_GUEST_HOST_KEY" in (m.get("env") or {}))'
+      'import json, sys; print(json.load(sys.stdin)["id"])'
   )
-  [[ $preboot != True || -f $host_key_dir/$guest.pub ]] || {
-    echo "$guest got a host key on its config drive, but $host_key_dir/$guest.pub is missing" >&2
-    exit 1
-  }
-  [[ $preboot == True ]] || wait_for_shell "$guest"
   [[ $machine_id =~ ^[0-9a-f-]{36}$ ]] || {
     echo "invalid machine ID returned by $guest: $machine_id" >&2
     exit 1
   }
-  if [[ $preboot == True ]]; then
-    public_key=$(cut -d' ' -f1-2 "$host_key_dir/$guest.pub")
-  else
-    public_key=$("$vm" shell "$guest" -- sudo sh -c '
-      set -eu
-      rm -f /etc/ssh/ssh_host_*
-      ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
-      cat /etc/ssh/ssh_host_ed25519_key.pub
-      systemd-run --quiet --on-active=2s systemctl restart ssh.service
-    ')
-    rotated=1
-  fi
+  public_key=$("$vm" shell "$guest" -- sudo sh -c '
+    set -eu
+    rm -f /etc/ssh/ssh_host_*
+    ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+    cat /etc/ssh/ssh_host_ed25519_key.pub
+    systemd-run --quiet --on-active=2s systemctl restart ssh.service
+  ')
   [[ $public_key == ssh-ed25519\ * ]] || {
     echo "invalid SSH host key returned by $guest" >&2
     exit 1
@@ -106,8 +90,7 @@ done
 
 mv -f -- "$pending" "$known_hosts"
 trap - EXIT HUP INT TERM
-# A guest that made a new key restarts sshd 2 s later.
-((rotated == 0)) || sleep 4
+sleep 4
 for guest in "${guests[@]}"; do
   selected "$guest" || continue
   wait_for_shell "$guest"

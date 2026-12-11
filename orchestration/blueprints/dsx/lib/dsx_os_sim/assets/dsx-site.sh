@@ -136,10 +136,6 @@ readonly HOST_KIND=${DSX_SITE_HOST_KIND:-host}
 # guests with nested virtualization out of it (ksm_stack, enable_host_ksm). false, the default, changes neither the
 # host's KSM settings nor the stack.
 readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
-# stack_start: parallel, the default, starts the csc stack and then the other role stacks together
-# (start-dsx-site-stacks.sh); serial starts one stack at a time, for a host that is itself a VM with nested
-# virtualization, where QEMU's KVM CPU probe can fail when host VMs start together.
-readonly STACK_START=${DSX_SITE_STACK_START:-parallel}
 # site_ntp_server: true serves the host's clock over NTP on the site's admin and OOB gateways
 # (configure-dsx-site-ntp.sh), for site machines without a clock of their own. false, the default, starts nothing.
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
@@ -293,8 +289,7 @@ vmctl_image_tag() {
   local name=$1 file label
   local -a files values
   values=("schema=dsx-site-vmctl-image/v1" "name=$name" "arch=$OUTER_ARCH" "cloud-image=$CLOUD_IMAGE_SHA256")
-  files=("$ASSETS/build-vmctl-images.sh" "$ASSETS/create-vmctl-image-artifact.py" "$ASSETS/vm-nico-node-bootstrap.service"
-    "$ASSETS"/{dsx-guest-boot.sh,dsx-guest-host-key.service,dsx-guest-network.service,configure-dsx-guest-network.sh})
+  files=("$ASSETS/build-vmctl-images.sh" "$ASSETS/create-vmctl-image-artifact.py" "$ASSETS/vm-nico-node-bootstrap.service")
   case $name in
     node) files+=("$ASSETS/node-first-boot.sh" "$ASSETS/ubuntu-node.packages") ;;
     bmc)
@@ -417,15 +412,14 @@ nvke_os_image_tag() {
 
 nvke_vmctl_image_tag() {
   local os_tag=$1 file
-  local -a inputs=("nvke/nvke-node-$OUTER_ARCH.lock.json" nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh
-    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py
-    dsx-guest-boot.sh dsx-guest-host-key.service dsx-guest-network.service configure-dsx-guest-network.sh)
-  for file in "${inputs[@]}"; do
+  for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
+    nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
     [[ -f $ASSETS/$file ]] || fail "missing input for the NVKE image: $file"
   done
   {
     printf '%s\n' "schema=dsx-site-nvke-vmctl-image/v1" "arch=$OUTER_ARCH" "os-image=$os_tag"
-    for file in "${inputs[@]}"; do
+    for file in nvke/nvke-node-$OUTER_ARCH.lock.json nvke/nvke-lock.py nvke/build-nvke-vmctl-image.sh \
+      nvke/nvke-node-first-boot.sh vm-nico-node-bootstrap.service create-vmctl-image-artifact.py; do
       printf '%s %s\n' "$file" "$(sha256sum <"$ASSETS/$file" | cut -c1-64)"
     done
   } | sha256sum | cut -c1-32
@@ -1218,7 +1212,6 @@ enable_host_memory_headroom() {
   log "host_memory_headroom: vm.min_free_kbytes=$target vm.watermark_scale_factor=$HEADROOM_WATERMARK_SCALE_FACTOR"
 }
 
-# Drops the host's clean page cache (vm.drop_caches 1). The guests' memory and dirty data are not touched.
 # vmctl hashes every file of its native QEMU install (about 0.5 GiB) before it creates a VM. After a page cache drop,
 # that read comes from disk, and on a fresh host it held the first stack up for about 2 minutes. This reads the install
 # back into the page cache with parallel reads. It runs in the background, so it clears this script's EXIT trap.
@@ -1228,6 +1221,7 @@ warm_native_qemu() {
   find "$VM_NATIVE_QEMU_ROOT/" -type f -print0 2>/dev/null | xargs -0 -r -P 16 -n 4 cat >/dev/null 2>&1 || true
 }
 
+# Drops the host's clean page cache (vm.drop_caches 1). The guests' memory and dirty data are not touched.
 drop_clean_page_cache() {
   sync
   { printf '1\n' >"$VM_SYSCTL_DIR/drop_caches"; } 2>/dev/null || log "host_memory_headroom: could not drop the page cache"
@@ -1312,7 +1306,6 @@ stage_topology() {
       VM_BIN="$ROOT/bin/vm" \
       VM_STATE_DIR="$STATE" \
       DSX_SITE_MACHINE_COUNT=4 \
-      DSX_SITE_STACK_START="$STACK_START" \
       DSX_SITE_STACK_MANIFESTS="$role_manifests" \
       DSX_SITE_ASSETS_SHA256="$PAYLOAD_SHA256" \
       NICO_LOCAL_NODE_IMAGE="$node_image" \
@@ -1775,7 +1768,7 @@ stop_site_qemus() {
 # stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
 # the markers and the state, so that the teardown can be repeated.
 stage_destroy() {
-  local manifest unit failed=0 stacks_down=true purge=${DSX_SITE_PURGE:-false}
+  local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
   local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false
   # The followers of the units on stock DPU BMC firmware and the pending boot replay run the operator's vm for this
   # simulator's machines, on a timer or all the time. Stop and remove them before the stacks go down; a timer goes
@@ -1815,7 +1808,7 @@ stage_destroy() {
       # A host on a blank disk has no OS to answer the shutdown request; force the stop after the graceful timeout.
       as_operator "$ROOT/bin/vm" stack down -f "$manifest" ||
         as_operator "$ROOT/bin/vm" stack down --force -f "$manifest" ||
-        { stacks_down=false; log "could not stop the stack in $manifest; checking its guests"; }
+        log "could not stop the stack in $manifest; checking its guests"
     done
   fi
   # A failed stop can leave a guest of this simulator running. Stop those processes, and only those.
@@ -1843,13 +1836,6 @@ stage_destroy() {
   disable_host_memory_headroom ||
     fail "could not restore the host's memory settings; the marker is kept, repeat destroy after fixing the cause"
   rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
-  # The guests are gone, and their own SSH host keys (start-dsx-site-stacks.sh) with them; a deploy makes new ones. A
-  # stack that vm could not take down can still hold its machines, whose config drives name these keys: keep them.
-  if [[ $stacks_down == true ]]; then
-    rm -rf -- "$STATE/ssh/guest-host-keys"
-  else
-    log "kept the guests' SSH host keys: a stack did not go down"
-  fi
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
     log "removed $WORK_DIR/$TYPE_NAME"
@@ -1940,7 +1926,6 @@ main() {
     fail "vmctl_revision, vmctl_library_revision and infrasim_commit must be empty or a full 40-character commit SHA"
   [[ $HOST_KSM == true || $HOST_KSM == false ]] || fail "host_ksm must be true or false"
   [[ $HOST_MEMORY_HEADROOM == true || $HOST_MEMORY_HEADROOM == false ]] || fail "host_memory_headroom must be true or false"
-  [[ $STACK_START == parallel || $STACK_START == serial ]] || fail "stack_start must be parallel or serial, not '$STACK_START'"
   [[ $CSC_HOST_OS == ubuntu || $CSC_HOST_OS == nvke ]] || fail "csc_host_os must be ubuntu or nvke, not '$CSC_HOST_OS'"
   [[ $CSC_HOST_OS == ubuntu || -f $NVKE_LOCK ]] || fail "no NVKE node image lock for $OUTER_ARCH"
   [[ -d "$ASSETS" && ! -L "$ASSETS" ]] || fail "invalid DSX_SITE_ASSETS_DIR"

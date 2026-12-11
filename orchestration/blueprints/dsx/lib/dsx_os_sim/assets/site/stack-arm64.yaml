@@ -84,10 +84,6 @@ volumes:
   csc-host-data: {size: 200GiB}
   dhs-host-data: {size: 200GiB}
 
-# Each guest with an OS gets two values on its config drive, which its image applies at boot (dsx-guest-boot.sh):
-# DSX_GUEST_HOST_KEY, its own SSH host key (start-dsx-site-stacks.sh makes it and names it by valueFrom), and
-# DSX_GUEST_NETWORK, its static site address as configure-dsx-guest-network.sh's arguments ("-" for none), which
-# configure-dsx-site-network.sh then checks instead of setting it.
 vms:
   csc-host:
     image: nico-local/node-arm64
@@ -107,7 +103,6 @@ vms:
     # A persistent TPM 2.0 (vmctl #310): NICo attests each host by its endorsement key.
     tpm: {}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_CSC_HOST}}
       ENDPOINT_MAC: {value: "52:54:00:11:01:01"}
       ENDPOINT_ADDRESS: {value: "10.123.1.11/24"}
       ENDPOINT_INTERFACE: {value: host0}
@@ -132,8 +127,6 @@ vms:
     depends_on: [csc-host]
     ready_timeout: 20m
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_CSC_DPU}}
-      DSX_GUEST_NETWORK: {value: "enp0s3 02:00:00:01:00:03 10.44.1.12/24 - - 10.44.0.0/15,10.44.1.1"}
       ENDPOINT_MAC: {value: "52:54:00:11:01:02"}
       ENDPOINT_ADDRESS: {value: "10.123.1.21/24"}
       ENDPOINT_INTERFACE: {value: host0}
@@ -148,8 +141,6 @@ vms:
     nics:
       - {network: site-oob, mac: "02:00:00:01:00:04"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_CSC_HOST_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:01:00:04 10.44.1.14/24 - - 10.44.0.0/15,10.44.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:01:00:04"}
       NICO_REDFISH_HOST_MAC: {value: "02:00:00:01:00:02"}
@@ -185,8 +176,6 @@ vms:
     nics:
       - {network: site-oob, mac: "02:00:00:01:00:01"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_CSC_DPU_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:01:00:01 10.44.1.11/24 - - 10.44.0.0/15,10.44.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:01:00:01"}
       BMC_HARDWARE_PROFILE: {value: generic_ami}
@@ -275,8 +264,6 @@ vms:
     nics:
       - {network: site-oob, mac: "02:00:00:02:00:04"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DHS_HOST_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:02:00:04 10.44.1.24/24 - - 10.44.0.0/15,10.44.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:02:00:04"}
       NICO_REDFISH_HOST_MAC: {value: "02:00:00:02:00:02"}
@@ -325,8 +312,6 @@ vms:
     nics:
       - {network: site-oob, mac: "02:00:00:02:00:01"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DHS_DPU_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:02:00:01 10.44.1.21/24 - - 10.44.0.0/15,10.44.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:02:00:01"}
       BMC_HARDWARE_PROFILE: {value: generic_ami}
@@ -419,8 +404,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:03:00:04"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH_HOST_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:03:00:04 10.45.1.34/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:03:00:04"}
       NICO_REDFISH_HOST_MAC: {value: "02:00:00:03:00:02"}
@@ -469,8 +452,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:03:00:01"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH_DPU_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:03:00:01 10.45.1.31/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:03:00:01"}
       BMC_HARDWARE_PROFILE: {value: generic_ami}
@@ -551,8 +532,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:04:00:04"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH2_HOST_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:04:00:04 10.45.1.44/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:04:00:04"}
       NICO_REDFISH_HOST_MAC: {value: "02:00:00:04:00:02"}
@@ -601,8 +580,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:04:00:01"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH2_DPU_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:04:00:01 10.45.1.41/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:04:00:01"}
       BMC_HARDWARE_PROFILE: {value: generic_ami}
@@ -682,8 +659,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:05:00:04"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH3_HOST_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:05:00:04 10.45.1.54/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:05:00:04"}
       NICO_REDFISH_HOST_MAC: {value: "02:00:00:05:00:02"}
@@ -732,8 +707,6 @@ vms:
     nics:
       - {network: dh-oob, mac: "02:00:00:05:00:01"}
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_DH3_DPU_BMC}}
-      DSX_GUEST_NETWORK: {value: "enp1s0 02:00:00:05:00:01 10.45.1.51/24 - - 10.44.0.0/15,10.45.1.1"}
       NICO_BMC_IMAGE: {valueFrom: {env: NICO_LOCAL_BMC_IMAGE}}
       BMC_MAC: {value: "02:00:00:05:00:01"}
       BMC_HARDWARE_PROFILE: {value: generic_ami}
@@ -784,7 +757,6 @@ vms:
       - {network: dh3-uplink-p1, mac: "52:54:00:30:05:11"}
     wait_ready: true
     env:
-      DSX_GUEST_HOST_KEY: {valueFrom: {env: DSX_SITE_GUEST_HOST_KEY_SITE_ROUTER}}
       DPU_FABRIC_MAC: {value: "52:54:00:20:00:01"}
       DPU_FABRIC_ADDRESS: {value: "10.120.0.1/24"}
       ENDPOINT_MANAGEMENT_MAC: {value: "52:54:00:20:00:02"}

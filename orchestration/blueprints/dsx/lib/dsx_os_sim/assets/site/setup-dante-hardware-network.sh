@@ -38,9 +38,8 @@ seed_ssh_host_keys() {
   trap 'rm -f -- "$pending"' RETURN
   # vmctl addresses guests as vm-<machine UUID>. UUIDs are allocated only when
   # the full stack is resolved, after this pre-up hook. Trust only the baked
-  # image keys and the guests' own keys during first boot; once the stacks
-  # are up, rotate-dsx-guest-host-keys.sh replaces these wildcard entries with
-  # one unique UUID-bound key per guest.
+  # image keys during first boot; the post-up rotation replaces these wildcard
+  # entries with one unique UUID-bound key per guest.
   # A resumed deployment already has UUID-bound keys from post-up rotation.
   # Exclude those guests from the bootstrap wildcard.
   local pattern='vm-*' alias rest
@@ -71,14 +70,6 @@ seed_ssh_host_keys() {
     [[ $nvke_key == ssh-ed25519\ * ]] || { echo "invalid NVKE node image SSH host key: $nvke_key_file" >&2; exit 1; }
     printf '%s %s\n' "$pattern" "$nvke_key" >>"$pending"
   fi
-  # The guests' own host keys, which they install before sshd starts (start-dsx-site-stacks.sh, dsx-guest-boot.sh).
-  local guest_key key
-  for guest_key in "$state_dir/ssh/guest-host-keys"/*.pub; do
-    [[ -f $guest_key && ! -L $guest_key ]] || continue
-    key=$(cut -d' ' -f1-2 "$guest_key")
-    [[ $key == ssh-ed25519\ * ]] || { echo "invalid guest SSH host key: $guest_key" >&2; exit 1; }
-    printf '%s %s\n' "$pattern" "$key" >>"$pending"
-  done
   chmod 0600 "$pending"
   mv -f -- "$pending" "$known_hosts"
   trap - RETURN
