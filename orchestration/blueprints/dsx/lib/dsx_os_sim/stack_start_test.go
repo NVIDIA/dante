@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
 )
 
 // stackHarness runs start-dsx-site-stacks.sh against a stub vm. Each stack up records its start and end, and runs the
