@@ -71,11 +71,6 @@ is vmctl-library's `bluefield-fru`, built from the site's VM source, so
 the DPU's two uplink MACs and the MAC of its own OOB interface, which NICo
 requires before it lets the DPU's agent register.
 
-When the selected vmctl-library revision also contains `bluefield-mctp`, each
-stock unit attaches it to the BMC and DPU. The pinned device exposes MLNXBF04 to the stock DPU driver. Its OS-up
-firmware call sets the state returned by the BMC over NC-SI. A library revision without the device keeps
-the previous stock-BMC topology.
-
 When the RShim device of the selected vmctl-library revision takes the
 `default_config` parameter, each stock unit's RShim device gets the
 virtual-board `bf.cfg` settings as that default
@@ -87,6 +82,11 @@ restarts each stock unit's DPU BMC and DPU. A library revision without the
 parameter, or an RShim device package (`stock_dpu_bmc.rshim_image`), keeps
 the manifests as they were and restarts nothing; a native install on such a
 unit then has none of the virtual board's settings.
+
+Each stock unit attaches the vmctl-library `bluefield-mctp` device to its BMC and DPU. The device exposes
+MLNXBF04 to the stock DPU driver. Its OS-up firmware call sets the state returned by the BMC over NC-SI.
+The stock-site pins include the device. If you override the pins, use compatible vmctl and vmctl-library
+revisions that include it.
 
 ## Stages
 

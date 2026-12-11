@@ -80,7 +80,7 @@ func TestOnlyTheFollowedHostBMCsServeTheACPowerCycle(t *testing.T) {
 // behind the proxy keep their role manifests byte for byte, as does every unit of a site with no stock unit, where
 // that stage does not run.
 func TestAStockUnitsHostBMCDoesNotServeTheACPowerCycle(t *testing.T) {
-	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru"})
+	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru", "mctp"})
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
 	}

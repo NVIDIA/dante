@@ -51,7 +51,7 @@ readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
 # commits that have the board and the device.
 readonly STOCK_DPU_BMC_VMCTL_PIN=79ecec35cc8a09ec422a40029214ae937e533d75
 readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=b81401441b9a9144eaf75387e4894d5db29d0bf3
-readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=48fc8e56327fb3facf0e93e08dad12a408b3556af771915bc743821e143c4c15
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=c39d9046891aaf7cb3f19604ff62dbc02c1a707ab24e82b36bd2589f10b82644
 PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
 if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
   PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
@@ -1129,6 +1129,8 @@ stage_stock_dpu_bmc() {
     fail "stock_dpu_bmc.units: this vmctl-library has no bluefield-fru device; set vmctl_library_revision to a commit that has it"
   ! grep -qs 'make(\[\]byte, 3200)' "$SOURCE/devices/bluefield-fru/ipmb.go" ||
     fail "stock_dpu_bmc.units: this vmctl-library's bluefield-fru device serves fixed 3200-byte network areas, which the stock firmware does not read reliably; set vmctl_library_revision to a commit whose device sizes them to their text"
+  [[ -f "$SOURCE/devices/bluefield-mctp/go.mod" ]] ||
+    fail "stock_dpu_bmc.units requires BlueField MCTP; set vmctl_revision and vmctl_library_revision to compatible commits with the bluefield-mctp device"
   for tool in mkfs.jffs2 unsquashfs qemu-img; do
     command -v "$tool" >/dev/null || fail "stock_dpu_bmc.units: $tool is not installed (mtd-utils, squashfs-tools, qemu-utils)"
   done

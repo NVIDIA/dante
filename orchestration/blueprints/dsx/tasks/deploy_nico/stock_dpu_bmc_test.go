@@ -16,7 +16,18 @@ func stockDPUBMC() *vmtypes.DPUBMCConfig {
 	return &vmtypes.DPUBMCConfig{
 		Firmware:    "/inputs/bf3-bmc-fw.fwpkg",
 		RShimImage:  "registry.example.invalid/rshim@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+		MCTPImage:   "registry.example.invalid/bluefield-mctp@sha256:" + strings.Repeat("a", 64),
 		EnableProxy: boolPtr(false), LargeWrites: boolPtr(false),
+	}
+}
+
+func TestStockDPUBMCRequiresDigestPinnedMCTP(t *testing.T) {
+	conf := types.Config{}
+	conf.DPFLifecycle.Enabled, conf.VMLifecycle = boolPtr(true), boolPtr(true)
+	conf.PrepareNicoDpf.DPF.DPUBMC = stockDPUBMC()
+	for _, image := range []string{"", "registry.example.invalid/bluefield-mctp:latest"} {
+		conf.PrepareNicoDpf.DPF.DPUBMC.MCTPImage = image
+		assert.ErrorContains(t, validateStockDPUBMC(conf), "require dpu_bmc.mctp_image to name a digest-pinned")
 	}
 }
 

@@ -540,6 +540,10 @@ stay untouched for NICo's ingest. For such a unit the health and hardware
 contract checks confirm that a Redfish service answers at the BMC's address and
 MAC, and skip the checks that log in or reset the BMC.
 
+Each stock DPU BMC uses the BlueField MCTP device to discover its DPU and read its boot state.
+The stock-site defaults include the device and its matching vmctl runtime. Revision overrides
+must provide compatible Core and vmctl-library versions with BlueField MCTP support.
+
 The stock BMC has no power link to its DPU. For the stock units the site
 installs `dsx-dpu-power-follow.service` on the simulator host, which watches
 each unit's host. In the mode the site installs it in, it logs when a unit's

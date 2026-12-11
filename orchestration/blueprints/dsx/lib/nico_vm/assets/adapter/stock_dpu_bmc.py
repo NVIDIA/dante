@@ -207,8 +207,8 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
     if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
         raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
     mctp_image = config.get("mctp_image", "")
-    if mctp_image and not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", mctp_image):
-        raise ValueError("dpu_bmc.mctp_image must be a digest-pinned BlueField MCTP package")
+    if not isinstance(mctp_image, str) or not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", mctp_image):
+        raise ValueError("stock DPU BMCs require dpu_bmc.mctp_image to name a digest-pinned BlueField MCTP package")
     large = config.get("large_writes", False)
     if type(large) is not bool:
         raise ValueError("dpu_bmc.large_writes must be a boolean")
@@ -248,16 +248,15 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
                     "ipmb": {"source": fru, "port": "ipmb"}},
         "nics": old["nics"], "allow_egress": False,
     }
-    if mctp_image:
-        mctp = f"bluefield-mctp-{unit}"
-        serial = stack["vms"][dpu]["smbios"]["serial"]
-        stack["devices"][mctp] = {
-            "image": mctp_image,
-            "parameters": {"uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"nico-mctp:{serial}")),
-                           "uefi_version": versions["uefi"]},
-        }
-        stack["vms"][key]["devices"]["mctp"] = {"source": mctp, "port": "ncsi"}
-        stack["vms"][dpu]["devices"]["mctp-boot"] = {"source": mctp, "port": "boot"}
+    mctp = f"bluefield-mctp-{unit}"
+    serial = stack["vms"][dpu]["smbios"]["serial"]
+    stack["devices"][mctp] = {
+        "image": mctp_image,
+        "parameters": {"uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"nico-mctp:{serial}")),
+                       "uefi_version": versions["uefi"]},
+    }
+    stack["vms"][key]["devices"]["mctp"] = {"source": mctp, "port": "ncsi"}
+    stack["vms"][dpu]["devices"]["mctp-boot"] = {"source": mctp, "port": "boot"}
 
 
 def build(runtime):

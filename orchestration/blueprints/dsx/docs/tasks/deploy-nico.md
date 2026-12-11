@@ -1271,7 +1271,7 @@ VMs. It stops at configuration time when `dpu_bmc` is set while the DPF stages
 are off, or when `build-nico-vm-images.dpu_bmc` inside `deploy-nico` differs
 from `prepare-nico-dpf.dpf.dpu_bmc`, because either would start the BMC
 simulator instead. A mapping with none of `firmware`, `rshim_image`, or
-`mctp_image` selects the simulator. Stock BMC options require the first two fields.
+`mctp_image` selects the simulator. Stock BMC runs require all three fields.
 
 ```yaml
 dpu_bmc:
@@ -1305,8 +1305,8 @@ Omit `dpu_bmc.vmctl_library_revision` to use the SHA-256-verified archive for
 the commit shown above. To use another revision, supply its full 40-character
 lowercase commit SHA. The build fetches that commit with Git and uses its
 `devices/bluefield-fru` directory.
-Set `dpu_bmc.mctp_image` to the digest-pinned experimental BlueField MCTP
-device package to attach it to each stock DPU BMC and DPU. The installed guest
+Set `dpu_bmc.mctp_image` to a digest-pinned BlueField MCTP device package.
+The deploy attaches it to each stock DPU BMC and DPU. The installed guest
 signals OS-up through the stock boot-control driver and its Arm firmware call; reported firmware
 versions are modeled inventory, while the DPU runs QEMU firmware.
 The device requires Arm KVM and a vmctl runtime with I²C target and ArmPlatform
