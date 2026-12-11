@@ -340,9 +340,10 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 	}
 }
 
-// Every exact package version that the deploy installs or downloads comes from a dated snapshot, never from a live
-// archive: the live archive keeps only a package's newest version, so a pin stops resolving after the next update.
-// The guest image builders' apt sources name a snapshot, and no script downloads a pool file from a live mirror.
+// Every exact Ubuntu and Debian package version that the deploy installs or downloads comes from a dated snapshot,
+// never from a live archive: the live archive keeps only a package's newest version, so a pin stops resolving after
+// the next update. The guest image builders' apt sources and the router's mmdebstrap mirror name a dated snapshot, and
+// no script downloads a pool file from a live mirror.
 func TestExactVersionsComeFromDatedSnapshots(t *testing.T) {
 	live := regexp.MustCompile(`(?i)(ubuntu_ports_url|ubuntu_archive_url|debian_url|ports\.ubuntu\.com|archive\.ubuntu\.com|deb\.debian\.org)[^\n]*/pool/`)
 	err := fs.WalkDir(assets, "assets", func(path string, entry fs.DirEntry, err error) error {
@@ -361,6 +362,8 @@ func TestExactVersionsComeFromDatedSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A dated snapshot source: the snapshot service's URL, then the snapshot timestamp (both variables).
+	dated := regexp.MustCompile(`(?i)\$\{?[a-z_]*snapshot_url\}?/\$\{?[a-z_]*_snapshot\}?/`)
 	for _, file := range []string{"build-vmctl-images.sh", "build-dpu-image-guest.sh", "build-bmc-image-guest.sh"} {
 		content, err := assets.ReadFile("assets/site/" + file)
 		if err != nil {
@@ -372,13 +375,21 @@ func TestExactVersionsComeFromDatedSnapshots(t *testing.T) {
 				continue
 			}
 			sources++
-			if !strings.Contains(strings.ToLower(line), "snapshot") {
+			if !dated.MatchString(line) {
 				t.Errorf("%s: an apt source that is not a dated snapshot: %s", file, strings.TrimSpace(line))
 			}
 		}
 		if sources == 0 {
 			t.Errorf("%s has no apt source", file)
 		}
+	}
+	// The router image's Debian root file system (mmdebstrap's mirror argument).
+	dpu, err := assets.ReadFile("assets/site/build-dpu-image-guest.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dpu), `trixie "$work/rootfs.tar" "$DEBIAN_SNAPSHOT_URL/$DEBIAN_TRIXIE_SNAPSHOT/"`) {
+		t.Error("build-dpu-image-guest.sh: the router's mmdebstrap mirror is not the dated Debian snapshot")
 	}
 }
 

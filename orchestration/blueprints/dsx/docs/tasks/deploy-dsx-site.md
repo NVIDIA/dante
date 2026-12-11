@@ -63,12 +63,15 @@ not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
 
-Every exact package version that the deploy installs or downloads comes from a
-dated snapshot (`ubuntu_snapshot_url`, `debian_snapshot_url`), not from a live
-archive. The live archive keeps only the newest version of a package, so an
-exact version stops installing after the next update. This covers the host,
-the guest images, the VMaaS worker's edk2, the arm64 iPXE package and the
-InfraSim builder image.
+Every exact Ubuntu and Debian package version that the deploy installs or
+downloads comes from a dated snapshot (`ubuntu_snapshot_url`,
+`debian_snapshot_url`), not from a live archive. The live archive keeps only
+the newest version of a package, so an exact version stops installing after
+the next update. This covers the host, the guest images, the VMaaS worker's
+edk2, the arm64 iPXE package and the InfraSim builder image of the lock's
+commit. Two exceptions: the RShim package comes from its versioned DOCA
+repository path, checked by its SHA-256, and an `infrasim_commit` build uses
+the apt sources of its builder's base image.
 
 The InfraSim builder image comes from the InfraSim source and installs exact
 Ubuntu package versions. The InfraSim lock names the Ubuntu release and the
