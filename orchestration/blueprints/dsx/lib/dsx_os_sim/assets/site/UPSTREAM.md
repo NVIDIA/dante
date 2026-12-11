@@ -77,6 +77,12 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   virtual-board suffix `dpf-bfcfg/make-bfcfg-suffix.py` writes. It serves the
   BFB at `/bfb/SHA256/NAME` on both OOB gateways' media port; a site config's
   NICo `[dpf.deployments.bf3] bfb_url` names that URL.
+- A unit on stock DPU BMC firmware has no proxy in front of it. For a BFB that
+  reaches its RShim device without a `bf.cfg` (NICo's native install), the
+  device holds the same suffix as its `default_config` parameter, set by
+  `stock-dpu-bmc-roles.py default-bfcfg` when the vmctl-library's RShim device
+  takes that parameter. `write-dsx-dpu-bfcfg-suffix.sh` writes the suffix for
+  both uses.
 - `dpu-bmc-proxy` accepts a `DPU_OS` `SimpleUpdate` in two shapes and refuses
   anything else, naming both:
 

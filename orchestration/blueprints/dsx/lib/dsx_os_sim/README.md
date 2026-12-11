@@ -71,6 +71,18 @@ is vmctl-library's `bluefield-fru`, built from the site's VM source, so
 the DPU's two uplink MACs and the MAC of its own OOB interface, which NICo
 requires before it lets the DPU's agent register.
 
+When the RShim device of the selected vmctl-library revision takes the
+`default_config` parameter, each stock unit's RShim device gets the
+virtual-board `bf.cfg` settings as that default
+(`stock-dpu-bmc-roles.py default-bfcfg`). The device uses it only for a BFB
+that arrives without a `bf.cfg`, which is NICo's native install. The text
+holds the SSH keys of the site's vmctl stacks, so deploy writes it after the
+role stacks first start and starts the stock units' stacks once more, which
+restarts each stock unit's DPU BMC and DPU. A library revision without the
+parameter, or an RShim device package (`stock_dpu_bmc.rshim_image`), keeps
+the manifests as they were and restarts nothing; a native install on such a
+unit then has none of the virtual board's settings.
+
 ## Stages
 
 `dsx-site.sh STAGE [STAGE...]` runs each stage in order. `all`, or no
