@@ -73,11 +73,11 @@ def run_before_boot_configuration(flavor, command):
 
 def mctp_enabled(config):
     board = config.get('dpu_bmc') or {}
-    image = board.get('mctp_image', '')
-    if not image:
+    if not any(board.get(name) for name in ('firmware', 'rshim_image', 'mctp_image')):
         return False
+    image = board.get('mctp_image', '')
     if not isinstance(image, str) or not re.fullmatch(r'[^\s@]+@sha256:[0-9a-f]{64}', image):
-        raise ValueError('dpu_bmc.mctp_image must be a digest-pinned BlueField MCTP package')
+        raise ValueError('stock DPU BMCs require dpu_bmc.mctp_image to name a digest-pinned BlueField MCTP package')
     if not board.get('firmware') or not board.get('rshim_image'):
         raise ValueError('dpu_bmc.mctp_image requires firmware and rshim_image')
     return True

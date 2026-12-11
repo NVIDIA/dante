@@ -666,7 +666,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             runtime = self.runtime.parent / f'stock-{proxy}'
             runtime.mkdir()
             config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
-                                               'rshim_image': ref, 'large_writes': large})
+                                               'rshim_image': ref, 'mctp_image': 'registry.example/bluefield-mctp@sha256:' + 'b' * 64,
+                                               'large_writes': large})
             if proxy is not None:
                 config['dpu_bmc']['enable_proxy'] = proxy
             revision = "a" * 40 if large else helper.FRU_LIBRARY_REVISION
@@ -744,9 +745,9 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertEqual(base64.b64decode(match.group(1)), (SNAPSHOT/'dante/mctp-guest-log.py').read_bytes())
         self.assertNotIn('NICO_MCTP_BOOT_SIGNAL', hook)
         self.assertNotIn('nico-mctp-ready', hook)
-        for bad in ('registry.example/bluefield-mctp:latest', 'registry.example/bluefield-mctp@sha256:bad'):
+        for bad in ('', 'registry.example/bluefield-mctp:latest', 'registry.example/bluefield-mctp@sha256:bad'):
             with self.subTest(image=bad), self.assertRaisesRegex(ValueError, 'digest-pinned'):
-                module('stock_bfb').mctp_enabled({'dpu_bmc': {'mctp_image': bad}})
+                module('stock_bfb').mctp_enabled({'dpu_bmc': dict(config['dpu_bmc'], mctp_image=bad)})
 
     def test_vendor_bmc_fetches_the_pinned_fru(self):
         helper = module("stock_dpu_bmc")
