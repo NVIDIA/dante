@@ -100,8 +100,7 @@ deadline=$(($(date +%s) + readiness_timeout_seconds))
 until guest_ready; do
   if (( $(date +%s) >= deadline )); then
     echo "$guest did not recover readiness within ${readiness_timeout_seconds}s" >&2
-    # Without the guest environment: it can hold the guest's SSH host key.
-    "$vm" inspect "$guest" | python3 -c 'import json,sys; m = json.load(sys.stdin); m.pop("env", None); print(json.dumps(m, indent=2))' >&2 || true
+    "$vm" inspect "$guest" >&2 || true
     exit 1
   fi
   sleep 2

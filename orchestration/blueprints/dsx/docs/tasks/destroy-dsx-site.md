@@ -17,7 +17,7 @@ these steps:
    directory. Other guests of `operator` are not touched.
 4. Check that the services and the guests have stopped.
 5. Remove the topology, rack and DS9 markers and the bring-up completion
-   marker, and delete the SSH host keys that the deploy made for the guests.
+   marker.
 6. With `purge: true`, stop the VM daemon of `operator` and delete
    `<work_dir>/dsx-site`.
 
@@ -97,7 +97,6 @@ stops and removes the host container. `work_dir` stays on the host.
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
-| `stack_start` | string | `parallel` | No | How the `topology` stage starts the role stacks of the site. `parallel` starts all stacks together. `serial` starts one stack at a time. Use `serial` on a host that is itself a VM with nested virtualization: there, host VMs that start together can fail the KVM CPU probe of QEMU. See [Role stack start](deploy-dsx-site.md#role-stack-start) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
