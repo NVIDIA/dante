@@ -11,12 +11,7 @@
 # networking, and each stack starts. A stack whose machine configuration changed (a new image or environment) is
 # recreated.
 #
-# DSX_SITE_STACK_START (the stack_start setting): parallel, the default, starts every stack together, each with its
-# own log; serial starts one stack at a time.
-#
-# Each guest whose stack entry sets DSX_GUEST_HOST_KEY gets its own SSH host key before it boots: the key is made here
-# once (ssh/guest-host-keys/<guest> in the state directory, mode 0600) and reaches the guest on vmctl's config drive,
-# through the host variable that the entry's valueFrom names. Only vm stack up gets these variables.
+# All stacks start together, each with its own log; the fabric stack starts first (see below).
 set -Eeuo pipefail
 
 readonly vm=${VM_BIN:?VM_BIN is required}
@@ -32,14 +27,11 @@ readonly node_image=${NICO_LOCAL_NODE_IMAGE:-nico-local/node-arm64}
 : "${NICO_LOCAL_BMC_IMAGE:?NICO_LOCAL_BMC_IMAGE is required}"
 export NICO_LOCAL_BMC_IMAGE
 readonly phase_dir="$state_dir/dsx-site-phases"
-readonly start_mode=${DSX_SITE_STACK_START:-parallel}
-readonly host_key_dir="$state_dir/ssh/guest-host-keys"
 
 log() { printf '[dsx-site-stacks] %s\n' "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
 
 [[ $machine_count =~ ^[1-9][0-9]*$ ]] || fail "DSX_SITE_MACHINE_COUNT must be a positive integer"
-[[ $start_mode == parallel || $start_mode == serial ]] || fail "DSX_SITE_STACK_START must be parallel or serial"
 install -d -m 0755 "$phase_dir"
 IFS=: read -r -a stacks <<<"$manifests"
 ((${#stacks[@]} > 0)) || fail "no stack manifests were provided"
@@ -48,48 +40,6 @@ for manifest in "${stacks[@]}"; do
   "$vm" --state-dir "$state_dir" stack validate -f "$manifest"
 done
 [[ -x $image_builder && ! -L $image_builder ]] || fail "image builder is missing or not executable: $image_builder"
-
-# The guests that take a host key from the config drive, and the host variable each one names: "<guest> <variable>".
-host_key_guests=$(python3 -c 'import re, sys, yaml
-for path in sys.argv[1:]:
-    with open(path) as stream:
-        for name, guest in yaml.safe_load(stream)["vms"].items():
-            source = ((guest.get("env") or {}).get("DSX_GUEST_HOST_KEY") or {}).get("valueFrom") or {}
-            if not source:
-                continue
-            if not re.fullmatch(r"[a-z0-9-]+", name) or not re.fullmatch(r"DSX_SITE_GUEST_HOST_KEY_[A-Z0-9_]+", source.get("env", "")):
-                sys.exit(f"{path}: {name} takes DSX_GUEST_HOST_KEY from an unexpected source")
-            print(name, source["env"])' "${stacks[@]}") || fail "could not read the guests' host key sources"
-host_key_variables=()
-install -d -m 0700 "$host_key_dir"
-while read -r guest variable; do
-  [[ -n $guest ]] || continue
-  key="$host_key_dir/$guest"
-  if [[ ! -e $key ]]; then
-    rm -f -- "$key.pending" "$key.pending.pub"
-    ssh-keygen -q -t ed25519 -N '' -C "dsx-site-$guest" -f "$key.pending" </dev/null || fail "could not make the host key of $guest"
-    mv -f -- "$key.pending.pub" "$key.pub"
-    mv -f -- "$key.pending" "$key"
-  fi
-  # A key that is not the one its public half records would leave the guest unverifiable.
-  [[ -f $key && ! -L $key && $(stat -c %a "$key") == 600 ]] || fail "the host key of $guest is not a private 0600 file"
-  public=$(ssh-keygen -y -f "$key" </dev/null) || fail "the host key of $guest is unreadable"
-  [[ $public == ssh-ed25519\ * && -f $key.pub && $(cut -d' ' -f1-2 "$key.pub") == "$(cut -d' ' -f1-2 <<<"$public")" ]] ||
-    fail "the host key of $guest does not match $key.pub"
-  host_key_variables+=("$variable=$key")
-done <<<"$host_key_guests"
-readonly host_key_variables
-
-# vm stack up with the guests' host keys in its environment (base64, one line each). export is a shell builtin, so the
-# keys never appear in a command line.
-stack_up() {
-  (
-    for entry in ${host_key_variables[@]+"${host_key_variables[@]}"}; do
-      export "${entry%%=*}=$(base64 -w0 <"${entry#*=}")"
-    done
-    exec "$vm" --state-dir "$state_dir" stack up --force -f "$1"
-  )
-}
 [[ -f $image_input && ! -L $image_input ]] || fail "resolved image list is missing or unsafe: $image_input"
 
 # Every image a stack names must be present before stack up: the node and BMC images, then each manifest's.
@@ -131,6 +81,8 @@ if [[ -n $pre_up_hook ]]; then
   [[ -x $pre_up_hook && ! -L $pre_up_hook ]] || fail "pre-up hook is missing or not executable: $pre_up_hook"
   "$pre_up_hook"
 fi
+
+stack_up() { "$vm" --state-dir "$state_dir" stack up --force -f "$1"; }
 
 # Start one stack, writing its output to $2. vmctl does not recreate machines whose image or environment changed, so
 # such a stack is taken down and started again. The role stacks share networks created above, so those and anything
@@ -191,25 +143,7 @@ sys.exit(0 if isinstance(network, str) or (isinstance(network, dict) and network
 }
 
 failed=()
-if [[ $start_mode == serial ]]; then
-  # One stack at a time, csc and the fabric stack first. Starting host VMs together can fail QEMU's KVM CPU probe
-  # when this host is itself a VM (nested virtualization).
-  ordered=("${stacks[0]}") rest=()
-  for manifest in "${stacks[@]:1}"; do
-    if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then ordered+=("$manifest"); else rest+=("$manifest"); fi
-  done
-  for manifest in "${ordered[@]}" ${rest[@]+"${rest[@]}"}; do
-    log "starting $manifest"
-    start_stack "$manifest" "$(stack_log "$manifest")" || failed+=("$manifest")
-    cat -- "$(stack_log "$manifest")" >&2 || true
-    ((${#failed[@]} == 0)) || fail "stack failed: $manifest"
-    log "ready: $manifest"
-  done
-  log "the site's hosts, DPUs, BMCs and networks are running"
-  exit 0
-fi
-
-# Parallel: every stack starts together; each stack's output is printed when it finishes.
+# Every stack starts together; each stack's output is printed when it finishes.
 #
 # vmctl starts a network's namespace when the first guest attaches to it and records it on the network, and a stack up
 # fails ("stack changed during the operation", "saved network configuration changed") when a network it resolved
@@ -239,7 +173,7 @@ if ((${#fabric[@]} > 0)); then
     remaining=()
     for network in "${waiting[@]}"; do network_running "$network" || remaining+=("$network"); done
     waiting=(${remaining[@]+"${remaining[@]}"})
-    ((${#waiting[@]} > 0)) && kill -0 "${pids[0]}" 2>/dev/null || break
+    if ((${#waiting[@]} == 0)) || ! kill -0 "${pids[0]}" 2>/dev/null; then break; fi
     sleep 2
   done
   ((${#waiting[@]} == 0)) || log "starting the other stacks before these shared networks run: ${waiting[*]}"

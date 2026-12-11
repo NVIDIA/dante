@@ -44,7 +44,6 @@ type Site struct {
 	TPMCACertFile             string        `yaml:"tpm_ca_cert_file" path:"true" helptext:"TPM manufacturer CA certificate (PEM) that matches tpm_ca_key_file; it signs the hosts' EK and platform certificates"`
 	HostKSM                   *bool         `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
 	HostMemoryHeadroom        *bool         `yaml:"host_memory_headroom" default:"true" helptext:"Keep a free-memory reserve on the host for the guests' page faults: vm.min_free_kbytes at 3% of the host's memory (at most 8 GiB, never lowered) and vm.watermark_scale_factor 200, set before the guests start, with the clean page cache dropped; destroy restores the previous values. For hosts whose guests write enough to their disks to fill the host's memory with page cache"`
-	StackStart                string        `yaml:"stack_start" default:"parallel" helptext:"How the topology stage starts the site's role stacks: parallel (all stacks together) or serial (one at a time). Use serial on a host that is itself a VM with nested virtualization, where QEMU's KVM CPU probe can fail when host VMs start together"`
 	SiteNTPServer             *bool         `yaml:"site_ntp_server" default:"false" helptext:"Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock"`
 	CSCHostOS                 string        `yaml:"csc_host_os" default:"ubuntu" helptext:"OS image of csc-host: ubuntu (the default: the site's node image) or nvke (the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap)"`
 	NVKERepository            string        `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. No user name or token in the URL; use git_token. Not valid with csc_host_os ubuntu"`
@@ -177,20 +176,6 @@ func (s Site) ContainerEnabled() bool {
 	return s.HostContainer.Enabled != nil && *s.HostContainer.Enabled
 }
 
-// Role stack start modes.
-const (
-	StackStartParallel = "parallel"
-	StackStartSerial   = "serial"
-)
-
-// StackStartOrDefault returns stack_start, or parallel when it is empty.
-func (s Site) StackStartOrDefault() string {
-	if s.StackStart == "" {
-		return StackStartParallel
-	}
-	return s.StackStart
-}
-
 // CSC host OS images.
 const (
 	CSCHostOSUbuntu = "ubuntu"
@@ -223,9 +208,6 @@ func (s Site) Validate() error {
 		if revision.value != "" && !commitSHA.MatchString(revision.value) {
 			return fmt.Errorf("%s %q is not a full 40-character lowercase commit SHA", revision.name, revision.value)
 		}
-	}
-	if start := s.StackStartOrDefault(); start != StackStartParallel && start != StackStartSerial {
-		return fmt.Errorf("stack_start %q is not %q or %q", s.StackStart, StackStartParallel, StackStartSerial)
 	}
 	switch s.CSCHostOSOrDefault() {
 	case CSCHostOSUbuntu:
