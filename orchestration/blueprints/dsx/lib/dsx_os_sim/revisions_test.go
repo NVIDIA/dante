@@ -670,12 +670,12 @@ func TestInfraSimCommitSkipsTheReferenceComparison(t *testing.T) {
 		logs          bool
 	}{
 		"lock": {nil, "localhost/stratumsim:6860b1df",
-			"stratumsim-" + pinnedInfraSim + "-e949d986519df0182b8adfb54bec992ae8da72b7187d1701634b4f09c179bc78", true},
+			"stratumsim-" + pinnedInfraSim + "-d6693753120c31b25a6598c1bffc207ff8dfdcf1e38c37121071e63b9fead9f3", true},
 		"infrasim_commit": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "localhost/stratumsim:" + otherInfraSim,
 			"stratumsim-" + otherInfraSim, false},
 		// The lock's commit as a setting is the lock's build: the same image name and the same checks.
 		"infrasim_commit of the lock": {[]string{"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim}, "localhost/stratumsim:6860b1df",
-			"stratumsim-" + pinnedInfraSim + "-e949d986519df0182b8adfb54bec992ae8da72b7187d1701634b4f09c179bc78", true},
+			"stratumsim-" + pinnedInfraSim + "-d6693753120c31b25a6598c1bffc207ff8dfdcf1e38c37121071e63b9fead9f3", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, library := revisionHarness(t)
