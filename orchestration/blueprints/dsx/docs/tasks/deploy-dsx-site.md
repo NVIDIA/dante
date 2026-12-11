@@ -467,10 +467,10 @@ boot.
 
 The setting needs a vmctl-library commit that has the device, and a vmctl commit
 whose BMC shim has the board power commands and that scopes a device's power
-requests to the caller and target. The pair for stock units does not have all of
-these yet, so name both with `vmctl_revision` and `vmctl_library_revision`; the
-deploy checks the VM source and stops otherwise. The units behind the proxy keep
-the settle time.
+requests to the caller and target. The pair for stock units has all of these.
+With `vmctl_revision` or `vmctl_library_revision` set, the commits named must
+have them; the deploy checks the VM source and stops otherwise. The units behind
+the proxy keep the settle time.
 
 ```yaml
 stock_dpu_bmc:

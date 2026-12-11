@@ -54,10 +54,10 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   BMC shim's two commands for it are vmctl's own (vmctl #383 or later); the
   site builds vmctl's copy of the shim and changes nothing in it. The setting
   also needs a vmctl that scopes a device's power requests to the caller and
-  target (vmctl #382). Neither pin pair below has all of these, so a site
-  with the setting names both commits with `vmctl_revision` and
-  `vmctl_library_revision`; `dsx-site.sh` checks the VM source and stops
-  otherwise. The unit keeps the power controller its host and DPU share.
+  target (vmctl #382). The pin pair for stock units below has all of these.
+  A site that sets `vmctl_revision` or `vmctl_library_revision` needs commits
+  that have them; `dsx-site.sh` checks the VM source and stops otherwise. The
+  unit keeps the power controller its host and DPU share.
 - A BMC factory reset also restarts the BMC's network, as a real BMC's restart
   does. bmc-mock's VM backend restores only the BMC's own state, so the BMC
   guest image carries vmctl-library's factory reset network service
@@ -160,7 +160,7 @@ repository root gives the license notice for these files.
 | VM layer | `vmctl` | `875e656b22c99690d3af74df815bdec0f24e05fd` (main, #350) | `dsx-site.sh`; reference archive SHA-256 `bf5f7a9924900ae8a217d71349c1f2276777bb03a660e6020310a2ce9a61c3a0` |
 | Device models (`mlx5`, `power_reset_controller`, `rshim`) | `vmctl-library` | `37c96f48f6b4e17ce84c27d1e6f798f3f77f9533` | `dsx-site.sh`; built against the vmctl pin above |
 | Native QEMU | `vmctl`'s own recipe | QEMU 11.1.0, build ID `c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390` (arm64) | `native-devices-arm64.lock.json`; `dsx-site.sh` `build_native_qemu` |
-| VM layer, with a stock DPU BMC unit only (temporary) | `vmctl` | `79ecec35cc8a09ec422a40029214ae937e533d75` (main, #386) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_PIN`, used when `stock_dpu_bmc.units` names a unit and no revision is set; reference archive SHA-256 `2a32e0d74d7098ea116464f015480d614d15705092c1e50a5748d1c2b0fbc06f`. Retire with the next pin move |
+| VM layer, with a stock DPU BMC unit only (temporary) | `vmctl` | `79ecec35cc8a09ec422a40029214ae937e533d75` (main, #386) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_PIN`, used when `stock_dpu_bmc.units` names a unit and no revision is set; reference archive SHA-256 `48fc8e56327fb3facf0e93e08dad12a408b3556af771915bc743821e143c4c15`. Retire with the next pin move |
 | Device models, with a stock DPU BMC unit only (temporary) | `vmctl-library` | `b81401441b9a9144eaf75387e4894d5db29d0bf3` (main, #91) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_LIBRARY_PIN`; adds `bluefield-fru`, the RShim device's `default_config`, `bluefield-mctp` and `board_power_controller`; its `mlx5` device needs vmctl #373 or later |
 | Native QEMU, with a stock DPU BMC unit only (temporary) | `vmctl`'s own recipe | QEMU 11.1.0, build ID `8814a43ab90b92a42a96f1ac1f030c058195863b8a04364be3ff0fb0c7c412f1` (arm64) | `native-devices-arm64-stock-dpu-bmc.lock.json`; the archive digest is the one of the first site build of this build ID, which the catalog serves to later sites. The mlx5 option ROM is not byte-reproducible between builds: its reference digest is from an earlier build of the same sources, and a differing one is logged |
 | bmc-mock | `dsx-ai-factory/infra-controller` | `018bb3322d3c9cb58622e1cf01f0515e149f506e` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `2d8f67d810ff5b0b424e12d6771cc770c2de67c1ff92f291884661f4509954ed` |
