@@ -390,6 +390,161 @@ async fn hpe_board_aux_cycle_that_fails_is_reported() {
     bmc.stop().await;
 }
 
+/// A repeat of a cycle request within the retry window joins the cycle that
+/// ended, although the board device has started the host by then, and a
+/// request the BMC refuses in between changes nothing. A host power request the
+/// BMC accepts in between ends that: the host's power is no longer what the
+/// cycle left, so the next cycle request is a new cycle, under iLO's
+/// precondition again.
+#[tokio::test]
+async fn hpe_board_aux_cycle_after_a_host_power_request_is_a_new_cycle() {
+    let options = [HPE_PROFILE[0], HPE_PROFILE[1], "--board-power"];
+    let bmc = Fixture::start(&options).await;
+    let system = force_off(&bmc).await;
+    let before = bmc.log().len();
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::NO_CONTENT);
+    host_power_becomes(&bmc, &system, "running", "On").await;
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/{HPE_AUX_CYCLE}"),
+            json!({"ResetType": "ColdBoot"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log()[before..], BOARD_CYCLE), 1);
+
+    let system = force_off(&bmc).await;
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log()[before..], BOARD_CYCLE), 2);
+    // That cycle has its own retries.
+    host_power_becomes(&bmc, &system, "running", "On").await;
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log()[before..], BOARD_CYCLE), 2);
+
+    // A power-on the BMC refuses, because the host is on, is no such request.
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType": "On"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log()[before..], BOARD_CYCLE), 2);
+    // A restart it accepts is one. The host is on, so the cycle that follows
+    // is bmc-mock's to refuse.
+    let (status, _) = bmc
+        .request(
+            "POST",
+            &format!("{system}/Actions/ComputerSystem.Reset"),
+            json!({"ResetType": "ForceRestart"}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(aux_cycle(&bmc, &system).await, StatusCode::BAD_REQUEST);
+    assert_eq!(count(&bmc.log()[before..], BOARD_CYCLE), 2);
+    bmc.stop().await;
+}
+
+/// The same for a Redfish `FullPowerCycle`: a forced power-off after a cycle
+/// makes the next request a second cycle, not the first one's answer.
+#[tokio::test]
+async fn board_full_cycle_after_a_host_power_request_is_a_new_cycle() {
+    let bmc = Fixture::start(&["--board-power"]).await;
+    let reset = format!("{}/Actions/ComputerSystem.Reset", bmc.system().await);
+    let cycle = || bmc.request("POST", &reset, json!({"ResetType": "FullPowerCycle"}));
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1);
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+        .await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 2);
+    bmc.stop().await;
+}
+
+/// A forced power-off that arrives while a cycle runs does not disturb it:
+/// the BMC accepts it at once, the backend powers the host off once the cycle
+/// has ended, and the cycle's request succeeds. That cycle then has no
+/// retries: the next cycle request is a new cycle.
+#[tokio::test]
+async fn a_host_power_request_during_a_board_cycle_follows_it_and_ends_its_retries() {
+    let bmc = Fixture::start(&["--board-power"]).await;
+    let reset = format!("{}/Actions/ComputerSystem.Reset", bmc.system().await);
+    let cycle = || bmc.request("POST", &reset, json!({"ResetType": "FullPowerCycle"}));
+    let hold = bmc.directory.path().join("hold-board");
+    std::fs::write(&hold, "").unwrap();
+    let off = async {
+        bmc.wait_for_command(0, &[BOARD_CYCLE]).await;
+        let off = bmc
+            .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+            .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(count(&bmc.log(), "destroy"), 0, "the cycle still runs");
+        std::fs::remove_file(&hold).unwrap();
+        off
+    };
+    let (first, off) = tokio::join!(cycle(), off);
+    assert_eq!(first.0, StatusCode::NO_CONTENT);
+    assert!(off.0.is_success(), "{}", off.0);
+    bmc.wait_for_command(0, &["destroy"]).await;
+    assert_eq!(cycle().await.0, StatusCode::NO_CONTENT);
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 2);
+    bmc.stop().await;
+}
+
+/// The backend remembers a cycle that ended after its request timed out, and
+/// answers the next cycle request with it for its retry window. After a host
+/// power request the BMC does not pass that result on: the request fails, and
+/// no cycle is reported that did not run.
+#[tokio::test]
+async fn a_late_board_cycle_result_is_not_reported_after_a_host_power_request() {
+    let bmc = Fixture::start(&["--board-power"]).await;
+    let system = bmc.system().await;
+    let reset = format!("{system}/Actions/ComputerSystem.Reset");
+    let hold = bmc.directory.path().join("hold-board");
+    std::fs::write(&hold, "").unwrap();
+    let outcome = bmc
+        .bmc
+        .callbacks
+        .session()
+        .await
+        .unwrap()
+        .board_cycle(Duration::from_millis(50))
+        .await
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        BoardCycleOutcome::AcknowledgementTimedOut
+    ));
+    std::fs::remove_file(&hold).unwrap();
+    // The backend has seen the cycle end once it lets the boot settings change.
+    let policy = json!({"Boot":{"BootSourceOverrideEnabled":"Disabled"}});
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while bmc.request("PATCH", &system, policy.clone()).await.0 == StatusCode::CONFLICT {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the backend must see the late cycle end");
+    let (status, _) = bmc
+        .request("POST", &reset, json!({"ResetType": "ForceOff"}))
+        .await;
+    assert!(status.is_success(), "{status}");
+    let (status, body) = bmc
+        .request("POST", &reset, json!({"ResetType": "FullPowerCycle"}))
+        .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert!(body.to_string().contains("host power request"), "{body}");
+    assert_eq!(count(&bmc.log(), BOARD_CYCLE), 1);
+    bmc.stop().await;
+}
+
 #[test]
 fn board_power_is_for_host_bmcs_and_replaces_the_tray_settle_time() {
     let directory = tempfile::tempdir().unwrap();

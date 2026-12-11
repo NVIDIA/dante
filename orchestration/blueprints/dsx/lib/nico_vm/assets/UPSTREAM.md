@@ -118,9 +118,23 @@ The copies match that revision except for these DANTE differences. The
 adapter keeps iLO's precondition: an `AuxCycle` for a host that is not off
 goes on to bmc-mock's own handler, which refuses it, where the library's
 adapter cycles the board in any power state. A request that joins a cycle,
-or arrives while the BMC still watches one, is not refused. `src/tests/board.rs`
+or arrives while the BMC still watches one, is not refused. A host power
+request the BMC accepts that is not a cycle ends a cycle's retries: where the
+library's adapter answers a cycle request within the retry window with the
+result of the cycle that ended, also after a forced power-off in between,
+DANTE's `src/redfish.rs` runs a new cycle, under iLO's precondition again. A
+power request accepted while a cycle runs does not disturb it, and that cycle
+has no retries once it has ended, because the backend carries the request out
+after it. The backend's own memory of a cycle that ended after its request
+timed out (`late_board_completion` in `board-session.rs`) is unchanged: for
+its retry window it still answers the next cycle request, so after a host
+power request the adapter fails that cycle request with HTTP 500 instead of
+passing the old result on, and a real cycle runs once the window is over.
+The backend would have to drop that result when it carries out a host power
+request for the cycle to run at once. `src/tests/board.rs`
 therefore forces the host off in its HPE test and has DANTE's tests of the
-refusal, of the sequence and of a failed cycle. `src/main.rs` keeps the tray
+refusal, of the sequence, of a failed cycle and of these power requests.
+`src/main.rs` keeps the tray
 settle time and rejects the option for a DPU BMC or together with the settle
 time. One tray test sets the host's power itself, because the stand-in shim
 now tracks it. The BMC image's shim is vmctl's copy, not the library's: until

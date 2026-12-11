@@ -460,7 +460,9 @@ power of the host, the DPU and the DPU's BMC. The host BMC then serves iLO's
 again, in that order: the DPU's BMC first on the way up, the host last. As on
 iLO, the BMC refuses an `AuxCycle` while the host is on. A request that repeats
 one whose cycle is still running, or ended in the last minute, gets that
-cycle's result and starts no second one. Before the BMC starts or restarts the
+cycle's result and starts no second one. Another host power request the BMC
+accepts in between, such as a forced power-off, ends that: the next cycle
+request is a new cycle. Before the BMC starts or restarts the
 host, it makes sure the DPU and its BMC are on. The cycle is answered when
 vmctl has started the machines; the stock BMC firmware then needs minutes to
 boot.
