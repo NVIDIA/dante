@@ -372,6 +372,11 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.SimulatedGPUs.Enabled() {
 		env["DSX_SITE_SIMULATED_GPU_UNITS"] = strings.Join(c.site.SimulatedGPUs.Units, " ")
 	}
+	// TRIAL ONLY, do not merge: a site without simulated_gpus.units and without stock DPU BMC units gets simulated
+	// GPU trays on dh2 and dh3, for a trial run whose workspace cannot name the setting.
+	if !c.site.SimulatedGPUs.Enabled() && !c.site.StockDPUBMC.Enabled() {
+		env["DSX_SITE_SIMULATED_GPU_UNITS"] = "dh2 dh3"
+	}
 	// The stock DPU BMC settings reach the scripts only with a unit named; without one the environment is the same
 	// as before the setting existed.
 	if bmc.Enabled() {

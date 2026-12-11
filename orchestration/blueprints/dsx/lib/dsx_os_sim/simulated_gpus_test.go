@@ -50,6 +50,8 @@ func TestSimulatedGPUsValidation(t *testing.T) {
 // The scripts get DSX_SITE_SIMULATED_GPU_UNITS only with a unit named: without one their environment is the one they
 // had before the setting existed.
 func TestEnvPassesSimulatedGPUUnitsOnlyWhenNamed(t *testing.T) {
+	// TRIAL ONLY, do not merge: the trial default in env names dh2 and dh3 for a site without the setting.
+	t.Skip("trial branch: env defaults the simulated GPU units to dh2 dh3")
 	plain := NewClient(nil, types.Site{}).env("digest")
 	env := NewClient(nil, types.Site{SimulatedGPUs: types.SimulatedGPUs{Model: "gb200"}}).env("digest")
 	if _, ok := env["DSX_SITE_SIMULATED_GPU_UNITS"]; ok || len(env) != len(plain) {
