@@ -146,9 +146,12 @@ stack of the site.
 
 With `host_ksm: true`, the deploy does these steps:
 
-1. The `topology` stage adds `mem-merge=off` to the machine type of each
-   guest that asks for `virtualization=on`. In the site this is `dh-host`,
-   the VMaaS worker. The stack is otherwise the same.
+1. The `topology` stage adds `memory_merge: false` to each guest of the
+   stack that asks for `virtualization=on`. In the site this is `dh-host`,
+   the VMaaS worker. vmctl then starts that guest's QEMU with
+   `mem-merge=off`. The stack is otherwise the same. The setting is
+   vmctl's: with a `vmctl_revision` that names a commit without it, the
+   stage stops.
 2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
    5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
    `run` to 1.

@@ -1069,12 +1069,49 @@ stage_tpm_ca() {
   log "staged the supplied TPM CA"
 }
 
-# Prints the stack manifest $1 with mem-merge=off added to the machine type of every guest that asks for
-# virtualization=on (dh-host, the VMaaS worker). QEMU marks a guest's memory mergeable by default; mem-merge=off keeps
-# this guest's memory out of the host's KSM. Each page KSM merges in a guest with nested virtualization makes KVM unmap
-# that guest's nested stage-2 tables, which stalls the scanner while it holds the KSM lock.
+# Prints the stack manifest $1 with memory_merge: false (vmctl #362) added to every guest that asks for
+# virtualization=on (dh-host, the VMaaS worker). QEMU marks a guest's memory mergeable by default; with the setting
+# vmctl starts the guest with mem-merge=off, which keeps its memory out of the host's KSM. Each page KSM merges in a
+# guest with nested virtualization makes KVM unmap that guest's nested stage-2 tables, which stalls the scanner while
+# it holds the KSM lock. A guest is the lines around its machine_type that are indented at least as far; one that
+# already has the setting, or mem-merge in its machine type (vmctl refuses the two together), is left as it is.
+# With "check" as $2 it prints nothing, and fails unless every guest with virtualization=on is excluded.
 ksm_stack() {
-  sed -E '/^[[:space:]]*machine_type:.*virtualization=on/{/mem-merge=/!s/^([[:space:]]*machine_type:[[:space:]]*"?[^"#[:space:]]+)/\1,mem-merge=off/;}' "$1"
+  awk -v check="${2:-}" '
+    function indent(line) { match(line, /^[[:space:]]*/); return RLENGTH }
+    function inside(line, depth) { return line ~ /^[[:space:]]*(#.*)?$/ || indent(line) >= depth }
+    # The value of the memory_merge of the guest whose machine_type is line at: "" when it has none.
+    function setting(at, depth,    i, value) {
+      for (i = at - 1; i >= 1 && inside(lines[i], depth); i--) if (key(lines[i], depth)) value = key(lines[i], depth)
+      for (i = at + 1; i <= NR && inside(lines[i], depth); i++) if (key(lines[i], depth)) value = key(lines[i], depth)
+      return value
+    }
+    function key(line, depth,    rest) {
+      if (indent(line) != depth) return ""
+      rest = substr(line, depth + 1)
+      if (rest !~ /^memory_merge:/) return ""
+      sub(/^memory_merge:[[:space:]]*/, "", rest); sub(/[[:space:]]*(#.*)?$/, "", rest)
+      return rest == "" ? "empty" : rest
+    }
+    { lines[NR] = $0 }
+    END {
+      for (n = 1; n <= NR; n++) {
+        line = lines[n]
+        if (!check) print line
+        if (line ~ /^[[:space:]]*#/ || line !~ /virtualization=on/) continue
+        plain = line ~ /^[[:space:]]*machine_type:[[:space:]]*"?[A-Za-z0-9.,=_-]+"?[[:space:]]*(#.*)?$/
+        depth = indent(line)
+        merge = plain ? setting(n, depth) : ""
+        if (line ~ /mem-merge=/) {
+          if (!plain || merge != "" || line !~ /,mem-merge=off([,"[:space:]]|$)/) bad = 1
+        } else if (!plain || (merge != "" && merge != "false")) {
+          bad = 1
+        } else if (merge == "") {
+          if (check) bad = 1; else printf "%smemory_merge: false\n", substr(line, 1, depth)
+        }
+      }
+      exit(check && bad)
+    }' "$1"
 }
 
 # Installs the site's stack manifest $1 as $2 for the operator: unchanged, or through ksm_stack with host_ksm.
@@ -1084,16 +1121,15 @@ install_site_stack() {
     install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$stack" "$target"
     return
   fi
+  # The dsx-site pin has the setting; a vmctl_revision that names an older commit refuses a stack that sets it.
+  grep -qs 'yaml:"memory_merge' "$SOURCE/internal/stack/config.go" ||
+    fail "host_ksm: this vmctl has no memory_merge stack setting; set vmctl_revision to a commit that has it (vmctl #362)"
   temporary=$(mktemp)
-  ksm_stack "$stack" >"$temporary" &&
-    awk '/^[[:space:]]*#/ { next }
-      /virtualization=on/ && ($0 !~ /^[[:space:]]*machine_type:[[:space:]]*"?[A-Za-z0-9.,=_-]+"?[[:space:]]*(#.*)?$/ ||
-        $0 !~ /,mem-merge=off([,"[:space:]]|$)/) { bad = 1 }
-      END { exit bad }' "$temporary" ||
-    { rm -f -- "$temporary"; fail "host_ksm: could not set mem-merge=off on every guest with virtualization=on in $stack"; }
+  ksm_stack "$stack" >"$temporary" && ksm_stack "$temporary" check ||
+    { rm -f -- "$temporary"; fail "host_ksm: could not set memory_merge: false on every guest with virtualization=on in $stack"; }
   install -m 0644 -o "$OPERATOR" -g "$OPERATOR" "$temporary" "$target"
   rm -f -- "$temporary"
-  log "host_ksm: guests with virtualization=on start with mem-merge=off"
+  log "host_ksm: guests with virtualization=on have memory_merge: false and start with mem-merge=off"
 }
 
 # Prepare stock BlueField-3 BMC firmware for the named units' DPU BMCs, whose simulated BMCs the site manifest $1
