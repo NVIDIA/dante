@@ -1,0 +1,9 @@
+{
+  "schema": "dsx-site-package-snapshots/v1",
+  "outer_noble": "20261201T000000Z",
+  "guest_noble": "20261022T000000Z",
+  "guest_jammy": "20261022T000000Z",
+  "debian_trixie": "20261120T000000Z",
+  "edk2": "20261201T000000Z",
+  "infrasim_builder": "20261102T144140Z"
+}

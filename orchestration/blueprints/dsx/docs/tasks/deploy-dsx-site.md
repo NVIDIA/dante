@@ -18,7 +18,8 @@ refuses an older host before it starts the container. The
 `host_prerequisites` stage reads `ID` and `VERSION_CODENAME` from
 `/etc/os-release` and installs the package locks `ubuntu-outer-noble.packages`
 and `ubuntu-outer-baremetal-noble.packages` from the dated
-`ubuntu_snapshot_url` snapshot `20261201T000000Z`. The `apparmor` package in
+`ubuntu_snapshot_url` snapshot `outer_noble` (`package-snapshots.json`). The
+`apparmor` package in
 the lock provides the AppArmor 4.0 policy ABI. The stage fails on other
 releases, Ubuntu 22.04 included, and on other distributions with an Ubuntu
 codename, before it changes the apt sources.
@@ -62,6 +63,37 @@ the artifacts that it builds. The InfraSim (formerly StratumSim) source is
 not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
+
+Every exact Ubuntu and Debian package version that the deploy installs or
+downloads comes from a dated snapshot (`ubuntu_snapshot_url`,
+`debian_snapshot_url`), not from a live archive. The live archive keeps only
+the newest version of a package, so an exact version stops installing after
+the next update. A pinned version resolves only in a snapshot from when it was
+current, so each snapshot moves with its pins.
+
+The snapshot dates are in one place, `package-snapshots.json` in the
+dsx-site assets, by name:
+
+| Name | Pinned packages |
+| --- | --- |
+| `outer_noble` | The host (`ubuntu-outer*-noble.packages`) |
+| `guest_noble` | The BMC and DPU images (`ubuntu-bmc.packages`, `ubuntu-dpu.packages`) |
+| `guest_jammy` | The node image (`ubuntu-node.packages`) |
+| `debian_trixie` | The DPU router image (`debian-router.packages`) and the arm64 iPXE package |
+| `edk2` | The VMaaS worker's edk2 package (`vmaas-worker-kvm.lock.json`) |
+| `infrasim_builder` | The builder image of the InfraSim lock's commit |
+
+The `package_snapshots` setting replaces a date by name, for example to test
+a pin before it moves. The InfraSim builder Dockerfile pins exact Ubuntu
+versions itself. When the InfraSim lock moves to another commit, set
+`infrasim_builder` to that commit's commit time: the builder's pins are
+current then. The builder build gets the apt sources of the snapshot for the
+release of its base image, and the host's CA certificates for the HTTPS
+snapshot service, in every step. A base image that is not an Ubuntu release
+keeps its own sources, with a warning. An `infrasim_commit` build uses the
+`infrasim_builder` date of `package_snapshots` when it is set, else the apt
+sources of its base image. The RShim package comes from its versioned DOCA
+repository path, checked by its SHA-256.
 
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
@@ -332,11 +364,11 @@ simulator run, the deploy stops before its first stage. Run
 | `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
 | `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses `infrasim_commit`, or the commit in the dsx-site InfraSim lock |
 | `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the InfraSim repository and its private Cargo dependencies. Necessary only if the registry does not have the InfraSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
-| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host) |
-| `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
-| `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Ubuntu ports archive base URL (apt mirror for arm64 guest images and single packages) |
-| `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (BMC container build, arm64 iPXE package) |
-| `debian_snapshot_url` | string | `https://snapshot.debian.org/archive/debian` | No | Debian snapshot service base URL (apt mirror for the DPU router image) |
+| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL: the source of every pinned Ubuntu package (the host, the guest images, the InfraSim builder image and the VMaaS worker's edk2) |
+| `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Not used: every pinned Ubuntu package comes from `ubuntu_snapshot_url`. Accepted for existing configurations |
+| `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Not used: every pinned Ubuntu package comes from `ubuntu_snapshot_url`. Accepted for existing configurations |
+| `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (the BMC container build) |
+| `debian_snapshot_url` | string | `https://snapshot.debian.org/archive/debian` | No | Debian snapshot service base URL (the DPU router image and the arm64 iPXE package) |
 | `infra_controller_archive_url` | string | `https://github.com/dsx-ai-factory/infra-controller/archive` | No | Base URL of infra-controller source archives (`<url>/<commit>.tar.gz`) for the BMC container build |
 | `goproxy` | string | `https://proxy.golang.org` | No | Go module proxy for the Go toolchain and the Go builds |
 | `cloud_image_url` | string | `https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img` | No | Ubuntu 22.04 arm64 cloud image (qcow2) for the guest images |
@@ -346,6 +378,7 @@ simulator run, the deploy stops before its first stage. Run
 | `vmctl_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_repository` for the VM source. Empty uses the dsx-site pin |
 | `vmctl_library_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_library_repository` for the device models. Empty uses the dsx-site pin |
 | `infrasim_commit` | string | `""` | No | Full 40-character lowercase commit SHA of `stratum_repository` for the InfraSim image. Empty uses the commit in the dsx-site InfraSim lock |
+| `package_snapshots` | map of string | `{}` | No | Dated Ubuntu and Debian snapshots (`YYYYMMDDTHHMMSSZ`) that the pinned packages come from, by name: `outer_noble`, `guest_noble`, `guest_jammy`, `debian_trixie`, `edk2`, `infrasim_builder`. A name that is not set uses the dsx-site default (`package-snapshots.json`). A date must hold the pinned versions |
 | `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |

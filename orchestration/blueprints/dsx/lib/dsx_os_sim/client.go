@@ -358,6 +358,10 @@ func (c Client) env(digest string) map[string]string {
 			env[name] = value
 		}
 	}
+	// A package_snapshots date reaches the scripts as DSX_SITE_SNAPSHOT_<NAME>; without it, package-snapshots.json holds it.
+	for name, snapshot := range c.site.PackageSnapshots {
+		env["DSX_SITE_SNAPSHOT_"+strings.ToUpper(name)] = snapshot
+	}
 	// host_ksm reaches the scripts only when it is on; without it, dsx-site.sh leaves the host's KSM and the stack alone.
 	if c.site.KSMEnabled() {
 		env["DSX_SITE_HOST_KSM"] = "true"

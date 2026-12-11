@@ -7,22 +7,29 @@ package dsx_os_sim
 
 import (
 	"bytes"
+	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/dsx_os_sim/types"
 )
 
 const (
-	pinnedVmctl       = "875e656b22c99690d3af74df815bdec0f24e05fd"
-	pinnedLibrary     = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
-	pinnedInfraSim    = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
-	pinnedQemuBuildID = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
-	otherVmctl        = "238470b4dae2e52416ffab948fcaef27b1196938"
-	otherLibrary      = "87b00865735ab000a77629afb03ece0ce37744ed"
-	otherInfraSim     = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
-	otherQemuBuildID  = "abababababababababababababababababababababababababababababababab"
+	pinnedVmctl    = "875e656b22c99690d3af74df815bdec0f24e05fd"
+	pinnedLibrary  = "37c96f48f6b4e17ce84c27d1e6f798f3f77f9533"
+	pinnedInfraSim = "610b810fc7e0134310a8a0a55e645f94b913b2ff"
+	// The infrasim_builder snapshot of package-snapshots.json: the lock commit's commit time.
+	pinnedBuilderSnapshot = "20261102T144140Z"
+	pinnedQemuBuildID     = "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390"
+	otherVmctl            = "238470b4dae2e52416ffab948fcaef27b1196938"
+	otherLibrary          = "87b00865735ab000a77629afb03ece0ce37744ed"
+	otherInfraSim         = "eab6b5a188ac1a9f967154b43b1b9ac8aa1de05a"
+	otherQemuBuildID      = "abababababababababababababababababababababababababababababababab"
 )
 
 // revisionHarness runs functions of the embedded dsx-site.sh (the script without its final `main "$@"`) against
@@ -36,7 +43,8 @@ func revisionHarness(t *testing.T) (*destroyHarness, string) {
 		}
 	}
 	h := newDestroyHarness(t, "exit 0\n")
-	for _, name := range []string{"site/native-devices-arm64.lock.json", "site/rack-sim/stratumsim-arm64.lock.json"} {
+	for _, name := range []string{"site/native-devices-arm64.lock.json", "site/rack-sim/stratumsim-arm64.lock.json",
+		"site/package-snapshots.json"} {
 		content, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -150,7 +158,8 @@ cat "$STATE/vm-source-arguments"
 				"catalog native-nativeQemu " + test.qemu + " build_native_qemu",
 				"catalog native-mlx5OptionRom vmctl-library-" + test.libraryTag + " build_mlx5_rom",
 				"catalog native-rshimLoader vmctl-library-" + test.libraryTag + " build_rshim_loader",
-				"catalog stratumsim " + test.infraSim + " build_stratumsim " + test.infraSim + " " + test.infraSimImage,
+				"catalog stratumsim " + test.infraSim + " build_stratumsim " + test.infraSim + " " + test.infraSimImage + " " +
+					builderSnapshot(test.infraSim),
 				"build-vm-source https://github.com/NVIDIA/vmctl.git " + test.vmctl + " https://github.com/NVIDIA/vmctl-library.git " +
 					test.library + " " + from(test.vmctl, pinnedVmctl, "vmctl_revision") + " " +
 					from(test.library, pinnedLibrary, "vmctl_library_revision"),
@@ -189,9 +198,13 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 			state := filepath.Join(h.root, "git-")
 			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\necho \"git $*\" >>"+calls+"\ncase $* in\n"+
 				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
-				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; touch Dockerfile.stratumsim-rust-builder ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; echo 'FROM docker.io/library/ubuntu:24.04@sha256:0 AS base' >Dockerfile.stratumsim-rust-builder ;;\n"+
 				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
-			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\nexit 1\n")
+			// The builder's base image reports noble, the lock's snapshot release.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
+				"[[ $1 == run ]] && { printf noble; exit 0; }\nexit 1\n")
+			bundle := filepath.Join(h.root, "ca-certificates.crt")
+			h.write(bundle, "test-ca\n")
 			// The test user cannot hand files to another user.
 			install, err := exec.LookPath("install")
 			if err != nil {
@@ -201,7 +214,8 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 				"  case $1 in -o|-g) shift 2 ;; *) args+=(\"$1\"); shift ;; esac\ndone\nexec "+install+" \"${args[@]}\"\n")
 			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
 			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
-				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git"}, test.env...)...)
+				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git",
+					"DSX_SITE_BUILDER_CA_BUNDLE=" + bundle}, test.env...)...)
 			if err == nil || !strings.Contains(out, "the builder image did not build") {
 				t.Fatalf("load_stratumsim did not reach the builder build: %v\n%s", err, out)
 			}
@@ -216,6 +230,241 @@ func TestInfraSimBuildFetchesTheSelectedCommit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// builderSnapshot is the APT_SNAPSHOT argument that load_stratumsim gives build_stratumsim for an InfraSim commit: the
+// infrasim_builder snapshot for the lock's commit, empty for another commit.
+func builderSnapshot(commit string) string {
+	if commit == pinnedInfraSim {
+		return pinnedBuilderSnapshot
+	}
+	return ""
+}
+
+// The builder of the InfraSim lock's commit installs exact Ubuntu package versions, which the live archive drops
+// after the next update. Its build gets, on every RUN step, the apt sources of the infrasim_builder snapshot
+// (ubuntu_snapshot_url) for the release of the builder's base image, through read-only mounts over the base image's
+// sources, and the host's CA bundle for the HTTPS snapshot service. A base image on another Ubuntu release takes that
+// release's snapshot; one that is not an Ubuntu release keeps its own sources, with a warning. Another commit
+// (infrasim_commit) keeps its base image's sources unless package_snapshots sets infrasim_builder.
+func TestInfraSimBuilderUsesItsSnapshot(t *testing.T) {
+	const mirror = "https://mirror.example.com/ubuntu"
+	source := func(release, snapshot string) string {
+		return "Types: deb\nURIs: " + mirror + "/" + snapshot + "/\nSuites: " + release + " " + release + "-updates " +
+			release + "-security\nComponents: main universe restricted multiverse\n" +
+			"Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
+	}
+	const builds = "the builder image did not build"
+	for _, test := range []struct {
+		name    string
+		env     []string
+		sources string // the snapshot source the builder build sees; empty: no mounts
+		fails   string
+		warns   bool
+	}{
+		{"lock", nil, source("noble", pinnedBuilderSnapshot), builds, false},
+		{"another release", []string{"RELEASE=resolute"}, source("resolute", pinnedBuilderSnapshot), builds, false},
+		{"not an Ubuntu release", []string{"RELEASE=none"}, "", builds, true},
+		{"infrasim_commit", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim}, "", builds, false},
+		{"infrasim_commit with a package_snapshots date", []string{"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim,
+			"DSX_SITE_SNAPSHOT_INFRASIM_BUILDER=20261211T050445Z", "RELEASE=resolute"},
+			source("resolute", "20261211T050445Z"), builds, false},
+		{"package_snapshots date for the lock", []string{"DSX_SITE_SNAPSHOT_INFRASIM_BUILDER=20261211T050445Z"},
+			source("noble", "20261211T050445Z"), builds, false},
+		{"invalid package_snapshots date", []string{"DSX_SITE_SNAPSHOT_INFRASIM_BUILDER=2026-12-01"}, "",
+			"is not a snapshot timestamp", false},
+		{"no CA bundle", nil, "", "no CA bundle", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, library := revisionHarness(t)
+			calls, seen := filepath.Join(h.root, "calls"), filepath.Join(h.root, "sources")
+			// The host's CA bundle; the "no CA bundle" case names a file that does not exist.
+			bundle := filepath.Join(h.root, "ca-certificates.crt")
+			if test.fails != "no CA bundle" {
+				h.write(bundle, "test-ca\n")
+			}
+			state := filepath.Join(h.root, "git-")
+			h.write(filepath.Join(h.stubs, "git"), "#!/bin/bash\ncase $* in\n"+
+				"  *'fetch -q --depth 1 origin '*) echo \"${@: -1}\" >"+state+"fetched ;;\n"+
+				"  *'checkout -q --detach FETCH_HEAD') cp "+state+"fetched "+state+"head; echo 'FROM docker.io/library/ubuntu:24.04@sha256:0 AS base' >Dockerfile.stratumsim-rust-builder ;;\n"+
+				"  *'rev-parse HEAD') cat "+state+"head 2>/dev/null ;;\nesac\nexit 0\n")
+			// podman run reports the base image's release (RELEASE, none: not Ubuntu); podman build records the files
+			// mounted over the apt sources and fails.
+			h.write(filepath.Join(h.stubs, "podman"), "#!/bin/bash\necho \"podman $*\" >>"+calls+"\n"+
+				"[[ $1 == run ]] && { [[ ${RELEASE:-noble} == none ]] && exit 1; printf %s \"${RELEASE:-noble}\"; exit 0; }\n"+
+				"[[ $1 == build ]] || exit 1\nfor a in \"$@\"; do\n  case $a in\n"+
+				"    *:/etc/apt/sources.list.d/ubuntu.sources:ro) cat \"${a%%:*}\" >>"+seen+" ;;\n"+
+				"    *:/etc/apt/sources.list:ro) [[ ! -s ${a%%:*} ]] && echo empty-sources-list >>"+seen+" ;;\n"+
+				"    *:/etc/apt/dsx-site-ca.crt:ro) echo \"ca $(cat \"${a%%:*}\")\" >>"+seen+" ;;\n"+
+				"    *:/etc/apt/apt.conf.d/99dsx-site-ca:ro) cat \"${a%%:*}\" >>"+seen+" ;;\n"+
+				"  esac\ndone\nexit 1\n")
+			install, err := exec.LookPath("install")
+			if err != nil {
+				t.Skip("install is unavailable")
+			}
+			h.write(filepath.Join(h.stubs, "install"), "#!/bin/bash\nargs=()\nwhile (($#)); do\n"+
+				"  case $1 in -o|-g) shift 2 ;; *) args+=(\"$1\"); shift ;; esac\ndone\nexec "+install+" \"${args[@]}\"\n")
+			h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\nexit 0\n")
+			out, err := runFunctions(t, h, library, `load_stratumsim "$ASSETS/rack-sim/stratumsim-arm64.lock.json" InfraSim`,
+				append([]string{"DSX_SITE_STRATUM_REPOSITORY=https://git.example.com/stratum.git",
+					"DSX_SITE_UBUNTU_SNAPSHOT_URL=" + mirror, "DSX_SITE_BUILDER_CA_BUNDLE=" + bundle}, test.env...)...)
+			if err == nil || !strings.Contains(out, test.fails) {
+				t.Fatalf("load_stratumsim did not fail with %q: %v\n%s", test.fails, err, out)
+			}
+			if warned := strings.Contains(out, "WARNING: the builder's base image is not an Ubuntu release"); warned != test.warns {
+				t.Errorf("warning = %t, want %t:\n%s", warned, test.warns, out)
+			}
+			recorded, _ := os.ReadFile(calls)
+			if test.fails != builds {
+				if strings.Contains(string(recorded), "podman build") {
+					t.Errorf("the builder build ran:\n%s", recorded)
+				}
+				return
+			}
+			got, _ := os.ReadFile(seen)
+			want := ""
+			if test.sources != "" {
+				want = test.sources + "empty-sources-list\nca test-ca\nAcquire::https::CaInfo \"/etc/apt/dsx-site-ca.crt\";\n"
+			}
+			if string(got) != want {
+				t.Errorf("builder apt sources = %q, want %q\ncalls:\n%s", got, want, recorded)
+			}
+			if mounted := strings.Contains(string(recorded), "/etc/apt/sources.list.d/ubuntu.sources:ro"); mounted != (test.sources != "") {
+				t.Errorf("apt source mounts = %t, want %t:\n%s", mounted, test.sources != "", recorded)
+			}
+		})
+	}
+}
+
+// Every exact Ubuntu and Debian package version that the deploy installs or downloads comes from a dated snapshot,
+// never from a live archive: the live archive keeps only a package's newest version, so a pin stops resolving after
+// the next update. The guest image builders' apt sources and the router's mmdebstrap mirror name a dated snapshot, and
+// no script downloads a pool file from a live mirror.
+func TestExactVersionsComeFromDatedSnapshots(t *testing.T) {
+	live := regexp.MustCompile(`(?i)(ubuntu_ports_url|ubuntu_archive_url|debian_url|ports\.ubuntu\.com|archive\.ubuntu\.com|deb\.debian\.org)[^\n]*/pool/`)
+	err := fs.WalkDir(assets, "assets", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".sh") {
+			return err
+		}
+		content, err := assets.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if match := live.Find(content); match != nil {
+			t.Errorf("%s downloads a pool file from a live archive: %s", path, match)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A dated snapshot source: the snapshot service's URL, then the snapshot timestamp (both variables).
+	dated := regexp.MustCompile(`(?i)\$\{?[a-z_]*snapshot_url\}?/\$\{?[a-z_]*_snapshot\}?/`)
+	for _, file := range []string{"build-vmctl-images.sh", "build-dpu-image-guest.sh", "build-bmc-image-guest.sh"} {
+		content, err := assets.ReadFile("assets/site/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources := 0
+		for _, line := range strings.Split(string(content), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "URIs:") {
+				continue
+			}
+			sources++
+			if !dated.MatchString(line) {
+				t.Errorf("%s: an apt source that is not a dated snapshot: %s", file, strings.TrimSpace(line))
+			}
+		}
+		if sources == 0 {
+			t.Errorf("%s has no apt source", file)
+		}
+	}
+	// No script writes a snapshot date: every date comes from package_snapshot (package-snapshots.json, or the
+	// package_snapshots setting).
+	literal := regexp.MustCompile(`[0-9]{8}T[0-9]{6}Z`)
+	err = fs.WalkDir(assets, "assets", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".sh") {
+			return err
+		}
+		content, err := assets.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if match := literal.Find(content); match != nil {
+			t.Errorf("%s writes the snapshot date %s; take it from package_snapshot", path, match)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The router image's Debian root file system (mmdebstrap's mirror argument).
+	dpu, err := assets.ReadFile("assets/site/build-dpu-image-guest.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dpu), `trixie "$work/rootfs.tar" "$DEBIAN_SNAPSHOT_URL/$DEBIAN_TRIXIE_SNAPSHOT/"`) {
+		t.Error("build-dpu-image-guest.sh: the router's mmdebstrap mirror is not the dated Debian snapshot")
+	}
+}
+
+// The VMaaS worker's edk2 package comes from the pool of the edk2 snapshot.
+func TestVmaasEdk2ComesFromItsSnapshot(t *testing.T) {
+	content, err := assets.ReadFile("assets/site/vmaas-worker-kvm.lock.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Edk2 struct{ Version string } `json:"edk2"`
+	}
+	if err := json.Unmarshal(content, &lock); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := packageSnapshots(t)["edk2"]
+	h, library := revisionHarness(t)
+	calls := filepath.Join(h.root, "curl-calls")
+	h.write(filepath.Join(h.stubs, "curl"), "#!/bin/bash\necho \"${@: -1}\" >>"+calls+"\n")
+	const mirror = "https://mirror.example.com/ubuntu"
+	out, err := runFunctions(t, h, library, `resolve_snapshots; build_vmaas_edk2 "$STATE/edk2.deb" `+lock.Edk2.Version+` "$SNAPSHOT_EDK2"`,
+		"DSX_SITE_UBUNTU_SNAPSHOT_URL="+mirror)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	recorded, _ := os.ReadFile(calls)
+	want := mirror + "/" + snapshot + "/pool/main/e/edk2/qemu-efi-aarch64_" + lock.Edk2.Version + "_all.deb\n"
+	if !strings.HasSuffix(string(recorded), want) {
+		t.Errorf("build_vmaas_edk2 fetched %q, want %q", recorded, want)
+	}
+}
+
+// packageSnapshots reads package-snapshots.json: the dsx-site default of each package_snapshots name.
+func packageSnapshots(t *testing.T) map[string]string {
+	t.Helper()
+	content, err := assets.ReadFile("assets/site/package-snapshots.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshots map[string]string
+	if err := json.Unmarshal(content, &snapshots); err != nil {
+		t.Fatal(err)
+	}
+	delete(snapshots, "schema")
+	return snapshots
+}
+
+// package-snapshots.json has a valid date for every package_snapshots name and no other name.
+func TestPackageSnapshotsHaveEveryName(t *testing.T) {
+	snapshots := packageSnapshots(t)
+	timestamp := regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z$`)
+	for _, name := range types.PackageSnapshotNames {
+		if !timestamp.MatchString(snapshots[name]) {
+			t.Errorf("package-snapshots.json: %s is %q, not a snapshot timestamp", name, snapshots[name])
+		}
+		delete(snapshots, name)
+	}
+	for name := range snapshots {
+		t.Errorf("package-snapshots.json: %s is not a package_snapshots name", name)
 	}
 }
 
