@@ -268,11 +268,12 @@ build_rshim_loader() {
   cp -f -- "$SOURCE/devices/rshim/bootmedia/loader/build/bootaa64.efi" "$output"
 }
 
-# edk2 for the EL2 VMaaS worker: Ubuntu's qemu-efi-aarch64 package (architecture all) at VERSION.
+# edk2 for the EL2 VMaaS worker: Ubuntu's qemu-efi-aarch64 package (architecture all) at VERSION, from the pool of
+# the dated Ubuntu snapshot SNAPSHOT (the lock's), which keeps the version after the archive replaces it.
 build_vmaas_edk2() {
-  local output=$1 version=$2
+  local output=$1 version=$2 snapshot=$3
   curl --fail --silent --show-error --location --retry 3 --output "$output" \
-    "$UBUNTU_PORTS_URL/pool/main/e/edk2/qemu-efi-aarch64_${version}_all.deb"
+    "$UBUNTU_SNAPSHOT_URL/$snapshot/pool/main/e/edk2/qemu-efi-aarch64_${version}_all.deb"
 }
 
 # NICo's bmc-mock container (DANTE's vm-bmc-mock adapter in its pinned bmc-mock source), which the BMC image carries.
@@ -573,17 +574,9 @@ select_outer_release() {
   esac
 }
 
-# The apt source for the release's snapshot. The snapshot service serves amd64 and arm64 (ports) alike under
-# ubuntu/<timestamp>/. No backports suite: no pin comes from it, and apt never selects it unasked.
+# The apt source for the release's snapshot.
 outer_apt_sources() {
-  local codename=$1
-  cat <<EOF
-Types: deb
-URIs: $UBUNTU_SNAPSHOT_URL/$OUTER_SNAPSHOT/
-Suites: $codename $codename-updates $codename-security
-Components: main universe restricted multiverse
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-EOF
+  ubuntu_snapshot_sources "$1" "$OUTER_SNAPSHOT"
 }
 
 stage_host_prerequisites() {
@@ -1383,8 +1376,11 @@ stage_topology() {
 # The CA bundle that the InfraSim builder's apt uses for the HTTPS snapshot service (the host's ca-certificates).
 readonly BUILDER_CA_BUNDLE=${DSX_SITE_BUILDER_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
 
-# builder_apt_sources CODENAME TIMESTAMP: the deb822 apt source of one dated Ubuntu snapshot, in the outer host's form.
-builder_apt_sources() {
+# ubuntu_snapshot_sources CODENAME TIMESTAMP: the deb822 apt source of one dated Ubuntu snapshot (ubuntu_snapshot_url).
+# The snapshot service serves amd64 and arm64 (ports) alike under ubuntu/<timestamp>/. No backports suite: no pin comes
+# from it, and apt never selects it unasked. Every exact package version that dsx-site installs comes from such a
+# snapshot: the live archive keeps only a package's newest version, so a pin stops installing after an update.
+ubuntu_snapshot_sources() {
   local codename=$1 snapshot=$2
   cat <<EOF
 Types: deb
@@ -1459,7 +1455,7 @@ build_stratumsim() {
       # snapshot service is HTTPS and the base image has no CA certificates yet, so apt also gets the host's CA bundle.
       [[ -s $BUILDER_CA_BUNDLE ]] || { rm -rf -- "$work"; fail "InfraSim build: no CA bundle at $BUILDER_CA_BUNDLE for the builder's apt"; }
       install -d -m 0755 "$work/apt"
-      builder_apt_sources "${apt_snapshot%%/*}" "${apt_snapshot#*/}" >"$work/apt/ubuntu.sources"
+      ubuntu_snapshot_sources "${apt_snapshot%%/*}" "${apt_snapshot#*/}" >"$work/apt/ubuntu.sources"
       : >"$work/apt/sources.list"
       printf 'Acquire::https::CaInfo "/etc/apt/dsx-site-ca.crt";\n' >"$work/apt/dsx-site-ca.conf"
       install -m 0644 "$BUILDER_CA_BUNDLE" "$work/apt/ca.crt"
@@ -1729,19 +1725,20 @@ disable_host_ksm() {
 # Ubuntu's edk2 2025.11 (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps the host's
 # firmware.
 stage_baremetal_el2() {
-  local lock edk2_version edk2_sha firmware_sha temporary
+  local lock edk2_version edk2_snapshot edk2_sha firmware_sha temporary
   lock="$ASSETS/vmaas-worker-kvm.lock.json"
   [[ -f $lock && ! -L $lock ]] || fail "VMaaS worker KVM lock is missing"
-  read -r edk2_version edk2_sha firmware_sha < <(python3 -c '
+  read -r edk2_version edk2_snapshot edk2_sha firmware_sha < <(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))["edk2"]
-print(d["version"], d["sha256"], d["firmware_sha256"])' "$lock")
+print(d["version"], d["snapshot"], d["sha256"], d["firmware_sha256"])' "$lock")
   [[ $edk2_version =~ ^[0-9A-Za-z.+~-]+$ ]] || fail "invalid VMaaS worker edk2 version"
+  [[ $edk2_snapshot =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "invalid VMaaS worker edk2 snapshot"
   [[ $edk2_sha =~ ^[0-9a-f]{64}$ && $firmware_sha =~ ^[0-9a-f]{64}$ ]] || fail "invalid VMaaS worker edk2 SHA-256"
   if [[ ! -f "$MARKERS/el2-edk2-$edk2_sha" ]]; then
     temporary=$(mktemp -d)
     catalog_get vmaas-worker-edk2 "$edk2_version" "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" build_vmaas_edk2 \
-      "$edk2_version"
+      "$edk2_version" "$edk2_snapshot"
     cp -f -- "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" "$temporary/edk2.deb"
     printf '%s  %s\n' "$edk2_sha" "$temporary/edk2.deb" |
       sha256sum --check --status || { rm -rf -- "$temporary"; fail "VMaaS worker edk2 package SHA-256 mismatch"; }

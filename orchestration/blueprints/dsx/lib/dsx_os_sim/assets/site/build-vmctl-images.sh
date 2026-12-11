@@ -22,17 +22,16 @@ readonly bmc_image_archive=${NICO_BMC_IMAGE_ARCHIVE:-}
 # for Ubuntu 24.04 from NVIDIA's public DOCA repository, pinned by digest. The noble BMC runs it on its own libraries.
 readonly rshim_deb_sha256=b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb
 readonly rshim_deb_url=${DSX_SITE_RSHIM_DEB_URL:-https://linux.mellanox.com/public/repo/doca/3.4.0/ubuntu24.04/arm64-sbsa/pool/rshim_2.7.3-0.g17aaf11.2604086_arm64.deb}
-# The BMC image upgrades to noble in place from this dated Ubuntu snapshot, like DANTE's BMC image (Ubuntu 24.04).
-# ubuntu-bmc.packages pins that snapshot's versions; move both together.
+# The BMC and DPU images upgrade to noble in place from this dated Ubuntu snapshot, like DANTE's BMC image (Ubuntu
+# 24.04). ubuntu-bmc.packages and ubuntu-dpu.packages pin that snapshot's versions; move them together.
 readonly ubuntu_noble_snapshot=20261022T000000Z
+# The node image installs ubuntu-node.packages (jammy) from this dated Ubuntu snapshot; move both together.
+readonly ubuntu_jammy_snapshot=20261022T000000Z
 readonly ubuntu_snapshot_url=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 # The router image is Debian trixie from this dated Debian snapshot, not the live archive: a point release can no
 # longer replace a version that debian-router.packages pins. Move both together.
 readonly debian_trixie_snapshot=20261120T000000Z
 readonly debian_snapshot_url=${DSX_SITE_DEBIAN_SNAPSHOT_URL:-https://snapshot.debian.org/archive/debian}
-# Package mirrors for the guests: Ubuntu (amd64 guests) and Ubuntu ports (arm64 guests).
-readonly ubuntu_archive_url=${DSX_SITE_UBUNTU_ARCHIVE_URL:-http://archive.ubuntu.com/ubuntu}
-readonly ubuntu_ports_url=${DSX_SITE_UBUNTU_PORTS_URL:-http://ports.ubuntu.com/ubuntu-ports}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 readonly build_root="$state_dir/image-build"
 readonly base_root="$state_dir/base-images"
@@ -120,7 +119,7 @@ fi
 if builds dpu; then
   [[ $host_arch == arm64 ]] || fail "the DPU image is built for arm64 only"
 fi
-for mirror in "$ubuntu_archive_url" "$ubuntu_ports_url" "$debian_snapshot_url" "$ubuntu_snapshot_url" "$rshim_deb_url"; do
+for mirror in "$debian_snapshot_url" "$ubuntu_snapshot_url" "$rshim_deb_url"; do
   [[ $mirror =~ ^https?://[A-Za-z0-9._:@%+~/-]+$ ]] || fail "invalid package mirror URL: $mirror"
 done
 mkdir -p "$build_root" "$base_root"
@@ -203,15 +202,11 @@ run_guest_build() {
   fail "$unit did not complete (state: ${state:-unknown})"
 }
 
-guest_ubuntu_mirror() {
-  if [[ $1 == x86_64 ]]; then printf '%s' "$ubuntu_archive_url"; else printf '%s' "$ubuntu_ports_url"; fi
-}
-
 # The mirrors and the Debian snapshot for a guest build script that runs as a systemd unit (no inherited
 # environment); sourced by sh.
 guest_mirrors() {
-  printf "UBUNTU_PORTS_URL='%s'\nDEBIAN_SNAPSHOT_URL='%s'\nDEBIAN_TRIXIE_SNAPSHOT='%s'\n" \
-    "$ubuntu_ports_url" "$debian_snapshot_url" "$debian_trixie_snapshot" >"$1"
+  printf "UBUNTU_SNAPSHOT_URL='%s'\nUBUNTU_NOBLE_SNAPSHOT='%s'\nDEBIAN_SNAPSHOT_URL='%s'\nDEBIAN_TRIXIE_SNAPSHOT='%s'\n" \
+    "$ubuntu_snapshot_url" "$ubuntu_noble_snapshot" "$debian_snapshot_url" "$debian_trixie_snapshot" >"$1"
 }
 
 validate_package_lock() {
@@ -323,7 +318,7 @@ EOF
 set -eu
 cat >/etc/apt/sources.list.d/ubuntu.sources <<'APT'
 Types: deb
-URIs: $(guest_ubuntu_mirror "$guest_arch")/
+URIs: $ubuntu_snapshot_url/$ubuntu_jammy_snapshot/
 Suites: jammy jammy-updates jammy-security
 Components: main universe restricted multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
