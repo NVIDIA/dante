@@ -18,7 +18,8 @@ refuses an older host before it starts the container. The
 `host_prerequisites` stage reads `ID` and `VERSION_CODENAME` from
 `/etc/os-release` and installs the package locks `ubuntu-outer-noble.packages`
 and `ubuntu-outer-baremetal-noble.packages` from the dated
-`ubuntu_snapshot_url` snapshot `20261201T000000Z`. The `apparmor` package in
+`ubuntu_snapshot_url` snapshot `outer_noble` (`package-snapshots.json`). The
+`apparmor` package in
 the lock provides the AppArmor 4.0 policy ABI. The stage fails on other
 releases, Ubuntu 22.04 included, and on other distributions with an Ubuntu
 codename, before it changes the apt sources.
@@ -67,18 +68,32 @@ Every exact Ubuntu and Debian package version that the deploy installs or
 downloads comes from a dated snapshot (`ubuntu_snapshot_url`,
 `debian_snapshot_url`), not from a live archive. The live archive keeps only
 the newest version of a package, so an exact version stops installing after
-the next update. This covers the host, the guest images, the VMaaS worker's
-edk2, the arm64 iPXE package and the InfraSim builder image of the lock's
-commit. Two exceptions: the RShim package comes from its versioned DOCA
-repository path, checked by its SHA-256, and an `infrasim_commit` build uses
-the apt sources of its builder's base image.
+the next update. A pinned version resolves only in a snapshot from when it was
+current, so each snapshot moves with its pins.
 
-The InfraSim builder image comes from the InfraSim source and installs exact
-Ubuntu package versions. The InfraSim lock names the Ubuntu release and the
-snapshot whose packages its commit's builder pins (`builder_apt_snapshot`).
-The build of the lock's commit gets the apt sources of that snapshot, and the
-host's CA certificates for it, in every step of the builder image. A build of
-another commit (`infrasim_commit`) uses the apt sources of its base image.
+The snapshot dates are in one place, `package-snapshots.json` in the
+dsx-site assets, by name:
+
+| Name | Pinned packages |
+| --- | --- |
+| `outer_noble` | The host (`ubuntu-outer*-noble.packages`) |
+| `guest_noble` | The BMC and DPU images (`ubuntu-bmc.packages`, `ubuntu-dpu.packages`) |
+| `guest_jammy` | The node image (`ubuntu-node.packages`) |
+| `debian_trixie` | The DPU router image (`debian-router.packages`) and the arm64 iPXE package |
+| `edk2` | The VMaaS worker's edk2 package (`vmaas-worker-kvm.lock.json`) |
+| `infrasim_builder` | The builder image of the InfraSim lock's commit |
+
+The `package_snapshots` setting replaces a date by name, for example to test
+a pin before it moves. The InfraSim builder Dockerfile pins exact Ubuntu
+versions itself. When the InfraSim lock moves to another commit, set
+`infrasim_builder` to that commit's commit time: the builder's pins are
+current then. The builder build gets the apt sources of the snapshot for the
+release of its base image, and the host's CA certificates for the HTTPS
+snapshot service, in every step. A base image that is not an Ubuntu release
+keeps its own sources, with a warning. An `infrasim_commit` build uses the
+`infrasim_builder` date of `package_snapshots` when it is set, else the apt
+sources of its base image. The RShim package comes from its versioned DOCA
+repository path, checked by its SHA-256.
 
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
@@ -363,6 +378,7 @@ simulator run, the deploy stops before its first stage. Run
 | `vmctl_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_repository` for the VM source. Empty uses the dsx-site pin |
 | `vmctl_library_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_library_repository` for the device models. Empty uses the dsx-site pin |
 | `infrasim_commit` | string | `""` | No | Full 40-character lowercase commit SHA of `stratum_repository` for the InfraSim image. Empty uses the commit in the dsx-site InfraSim lock |
+| `package_snapshots` | map of string | `{}` | No | Dated Ubuntu and Debian snapshots (`YYYYMMDDTHHMMSSZ`) that the pinned packages come from, by name: `outer_noble`, `guest_noble`, `guest_jammy`, `debian_trixie`, `edk2`, `infrasim_builder`. A name that is not set uses the dsx-site default (`package-snapshots.json`). A date must hold the pinned versions |
 | `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |

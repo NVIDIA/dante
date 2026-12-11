@@ -14,9 +14,8 @@ readonly OUTER_ARCH=arm64
 # The outer host's packages come from one dated Ubuntu snapshot, not the live archive: a security push can no longer
 # move an unpinned dependency out from under the exact pins in the package locks (ubuntu-outer*-noble.packages). apt
 # installs a lock only when the host has no package newer than the snapshot that a pinned package depends on exactly,
-# so the snapshot must be newer than the host's packages. To take newer packages, move the snapshot and update the
-# locks to that snapshot's versions.
-readonly UBUNTU_NOBLE_SNAPSHOT=20261201T000000Z
+# so the snapshot must be newer than the host's packages. To take newer packages, move the snapshot (outer_noble in
+# package-snapshots.json) and update the locks to that snapshot's versions.
 readonly UBUNTU_SNAPSHOT_URL=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 readonly GOPROXY_URL=${DSX_SITE_GOPROXY:-https://proxy.golang.org}
 # Package and source mirrors; every one is a DSX_SITE_* setting with a public default.
@@ -162,6 +161,40 @@ readonly KSM_SLEEP_MILLISECS=20
 log() { printf '[%s] %s\n' "$TYPE_NAME" "$*" >&2; }
 fail() { log "ERROR: $*"; exit 1; }
 
+# package_snapshot NAME: the dated Ubuntu or Debian snapshot that the pinned packages of NAME come from: the
+# package_snapshots setting (DSX_SITE_SNAPSHOT_<NAME>), else package-snapshots.json. A pin resolves only in a snapshot
+# from when it was current, so a snapshot moves with its pins.
+package_snapshot() {
+  local name=$1 setting value
+  setting=DSX_SITE_SNAPSHOT_${name^^}
+  value=${!setting:-}
+  if [[ -z $value ]]; then
+    value=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' \
+      "$ASSETS/package-snapshots.json" "$name") || fail "package-snapshots.json has no $name snapshot"
+  fi
+  [[ $value =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "the $name snapshot '$value' is not a snapshot timestamp"
+  printf '%s\n' "$value"
+}
+
+# resolve_snapshots: every snapshot (SNAPSHOT_<NAME>), resolved once, by the stages that install pinned packages. The
+# guest image builders and the hardware hooks get them as DSX_SITE_SNAPSHOT_<NAME> (snapshot_env).
+resolve_snapshots() {
+  [[ -z ${SNAPSHOT_OUTER_NOBLE:-} ]] || return 0
+  SNAPSHOT_GUEST_NOBLE=$(package_snapshot guest_noble)
+  SNAPSHOT_GUEST_JAMMY=$(package_snapshot guest_jammy)
+  SNAPSHOT_DEBIAN_TRIXIE=$(package_snapshot debian_trixie)
+  SNAPSHOT_EDK2=$(package_snapshot edk2)
+  SNAPSHOT_INFRASIM_BUILDER=$(package_snapshot infrasim_builder)
+  SNAPSHOT_OUTER_NOBLE=$(package_snapshot outer_noble)
+}
+
+# snapshot_env: the environment assignments that hand the guest and hook snapshots to another script.
+snapshot_env() {
+  resolve_snapshots
+  printf '%s\n' "DSX_SITE_SNAPSHOT_GUEST_NOBLE=$SNAPSHOT_GUEST_NOBLE" "DSX_SITE_SNAPSHOT_GUEST_JAMMY=$SNAPSHOT_GUEST_JAMMY" \
+    "DSX_SITE_SNAPSHOT_DEBIAN_TRIXIE=$SNAPSHOT_DEBIAN_TRIXIE"
+}
+
 # shellcheck source=catalog.sh
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
 
@@ -269,7 +302,7 @@ build_rshim_loader() {
 }
 
 # edk2 for the EL2 VMaaS worker: Ubuntu's qemu-efi-aarch64 package (architecture all) at VERSION, from the pool of
-# the dated Ubuntu snapshot SNAPSHOT (the lock's), which keeps the version after the archive replaces it.
+# the dated Ubuntu snapshot SNAPSHOT (the edk2 snapshot), which keeps the version after the archive replaces it.
 build_vmaas_edk2() {
   local output=$1 version=$2 snapshot=$3
   curl --fail --silent --show-error --location --retry 3 --output "$output" \
@@ -336,7 +369,11 @@ build_vmctl_image() {
       inputs=(NICO_BMC_VIRSH_BINARY="$SOURCE/build/bin/vm-bmc-virsh" NICO_BMC_IMAGE_ARCHIVE="$STATE/bmc-image-reference.oci.tar")
       ;;
   esac
+  local -a snapshots
+  mapfile -t snapshots < <(snapshot_env)
+  ((${#snapshots[@]} == 3)) || { rm -rf -- "$work"; return 1; }
   as_operator env \
+    "${snapshots[@]}" \
     VM_STATE_DIR="$STATE" \
     DSX_DANTE_HARDWARE_DIR="$DANTE_HARDWARE" \
     DSX_SITE_HOST_ARCH="$OUTER_ARCH" \
@@ -567,7 +604,8 @@ select_outer_release() {
   [[ $id == ubuntu ]] || codename=
   case $codename in
     noble)
-      OUTER_SNAPSHOT=$UBUNTU_NOBLE_SNAPSHOT
+      resolve_snapshots
+      OUTER_SNAPSHOT=$SNAPSHOT_OUTER_NOBLE
       OUTER_PACKAGE_LOCK="$ASSETS/ubuntu-outer-noble.packages"
       OUTER_BAREMETAL_LOCK="$ASSETS/ubuntu-outer-baremetal-noble.packages" ;;
     *) fail "the outer host runs '${id:-unknown} ${2:-unknown}'; dsx-site needs Ubuntu 24.04 (noble)" ;;
@@ -957,7 +995,11 @@ for line in sys.stdin.read().splitlines():
     images[name] = {"tag": tag, "catalogTag": catalog_tag, "artifact": artifact}
 print(json.dumps({"schema": "dsx-site-vmctl-images-resolved/v1", "architecture": sys.argv[1], "images": images},
                  indent=2, sort_keys=True))' "$OUTER_ARCH" | install -m 0644 -o "$OPERATOR" -g "$OPERATOR" /dev/stdin "$resolved"
+  local -a snapshots
+  mapfile -t snapshots < <(snapshot_env)
+  ((${#snapshots[@]} == 3)) || fail "the package snapshots did not resolve"
   as_operator env \
+    "${snapshots[@]}" \
     VM_BIN="$ROOT/bin/vm" \
     VM_STATE_DIR="$STATE" \
     DSX_DANTE_HARDWARE_DIR="$DANTE_HARDWARE" \
@@ -1314,7 +1356,11 @@ stage_topology() {
       role_manifests+=":$role_dir/stack-fabric.yaml"
     fi
     bmc_image=$(<"$STATE/bmc-image-reference")
+    local -a snapshots
+    mapfile -t snapshots < <(snapshot_env)
+    ((${#snapshots[@]} == 3)) || fail "the package snapshots did not resolve"
     as_operator env \
+      "${snapshots[@]}" \
       VM_BIN="$ROOT/bin/vm" \
       VM_STATE_DIR="$STATE" \
       DSX_SITE_MACHINE_COUNT=4 \
@@ -1370,9 +1416,10 @@ stage_topology() {
 # argument and the Bazel targets. Git credentials come from a token file through a credential helper (the clone and
 # Stratum's private Cargo git dependencies), never from argv or the image.
 # The builder Dockerfile installs exact Ubuntu package versions. The live archive keeps only the newest version of a
-# package, so a pin stops installing after the next security update. APT_SNAPSHOT (CODENAME/TIMESTAMP, from the lock's
-# builder_apt_snapshot) gives every RUN step of the builder build the apt sources of that dated Ubuntu snapshot
-# (ubuntu_snapshot_url), where the versions stay. Empty: the builder uses its base image's sources.
+# package, so a pin stops installing after the next security update. APT_SNAPSHOT (a timestamp: the infrasim_builder
+# snapshot) gives every RUN step of the builder build the apt sources of that dated Ubuntu snapshot
+# (ubuntu_snapshot_url) for the release of the builder's base image, where the versions stay. Empty, or a base image
+# that is not an Ubuntu release, keeps the base image's own sources.
 # The CA bundle that the InfraSim builder's apt uses for the HTTPS snapshot service (the host's ca-certificates).
 readonly BUILDER_CA_BUNDLE=${DSX_SITE_BUILDER_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
 
@@ -1391,11 +1438,21 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 }
 
+# builder_base_codename DOCKERFILE: the Ubuntu codename (VERSION_CODENAME) of the Dockerfile's first base image, a
+# literal reference (no build argument). It fails for another distribution.
+builder_base_codename() {
+  local base
+  base=$(awk 'toupper($1) == "FROM" { print $2; exit }' "$1")
+  [[ -n $base && $base != *'$'* ]] || return 1
+  podman run --rm --platform linux/arm64 --entrypoint /bin/sh "$base" \
+    -c '. /etc/os-release && [ "$ID" = ubuntu ] && [ -n "$VERSION_CODENAME" ] && printf %s "$VERSION_CODENAME"'
+}
+
 # build_stratumsim OUTPUT COMMIT IMAGE [APT_SNAPSHOT]   (OUTPUT: gzip'd podman archive that provides IMAGE)
 build_stratumsim() {
   local output=$1 commit=$2 image=$3 apt_snapshot=${4:-} repository=${DSX_SITE_STRATUM_REPOSITORY:-}
   local token=${DSX_SITE_STRATUM_GIT_TOKEN_FILE:-}
-  local work source builder cache loaded uid gid helper name
+  local work source builder cache loaded uid gid helper name base_codename
   local -a apt_mounts=()
   [[ -n $repository ]] || fail "InfraSim build: DSX_SITE_STRATUM_REPOSITORY is empty"
   [[ $repository == https://* ]] || fail "InfraSim build: stratum_repository must be an HTTPS URL"
@@ -1450,12 +1507,20 @@ build_stratumsim() {
       mkdir -p "$source/rust-builder-publish"
       tar -cf "$source/rust-builder-publish/source.tar" -C "$source" --exclude=.git --exclude=rust-builder-publish .
     )
+    # The snapshot's release is the builder base image's own, so a base image on another Ubuntu release takes that
+    # release's snapshot. A base image that is not a readable Ubuntu release keeps its own sources.
+    if [[ -n $apt_snapshot ]] && ! base_codename=$(builder_base_codename "$source/Dockerfile.$name-rust-builder"); then
+      log "InfraSim build: WARNING: the builder's base image is not an Ubuntu release that it can read; the builder" \
+        "uses the base image's own apt sources, not snapshot $apt_snapshot"
+      apt_snapshot=""
+    fi
     if [[ -n $apt_snapshot ]]; then
-      # Both apt source files of the base image: the snapshot's deb822 source, and an empty sources.list. The
-      # snapshot service is HTTPS and the base image has no CA certificates yet, so apt also gets the host's CA bundle.
+      # Both apt source files of an Ubuntu 24.04 or later base image (deb822 ubuntu.sources, and sources.list): the
+      # snapshot's source, and an empty sources.list. The snapshot service is HTTPS and the base image has no CA
+      # certificates yet, so apt also gets the host's CA bundle.
       [[ -s $BUILDER_CA_BUNDLE ]] || { rm -rf -- "$work"; fail "InfraSim build: no CA bundle at $BUILDER_CA_BUNDLE for the builder's apt"; }
       install -d -m 0755 "$work/apt"
-      ubuntu_snapshot_sources "${apt_snapshot%%/*}" "${apt_snapshot#*/}" >"$work/apt/ubuntu.sources"
+      ubuntu_snapshot_sources "$base_codename" "$apt_snapshot" >"$work/apt/ubuntu.sources"
       : >"$work/apt/sources.list"
       printf 'Acquire::https::CaInfo "/etc/apt/dsx-site-ca.crt";\n' >"$work/apt/dsx-site-ca.conf"
       install -m 0644 "$BUILDER_CA_BUNDLE" "$work/apt/ca.crt"
@@ -1464,7 +1529,7 @@ build_stratumsim() {
         -v "$work/apt/sources.list:/etc/apt/sources.list:ro"
         -v "$work/apt/ca.crt:/etc/apt/dsx-site-ca.crt:ro"
         -v "$work/apt/dsx-site-ca.conf:/etc/apt/apt.conf.d/99dsx-site-ca:ro")
-      log "InfraSim build: builder packages from Ubuntu snapshot ${apt_snapshot#*/} (${apt_snapshot%%/*})"
+      log "InfraSim build: builder packages from Ubuntu snapshot $apt_snapshot ($base_codename)"
     fi
     podman build --quiet --platform linux/arm64 ${apt_mounts[@]+"${apt_mounts[@]}"} \
       --build-arg "${name^^}_BUILDER_REVISION=$commit" \
@@ -1515,15 +1580,14 @@ load_stratumsim() {
   image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$lock")
   image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$lock")
   tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$lock")
-  # Optional: the Ubuntu release and snapshot whose packages the lock commit's builder pins (build_stratumsim).
-  apt_snapshot=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))
-s=d.get("builder_apt_snapshot", d)
-print("" if s is d else "%s/%s" % (s["codename"], s["snapshot"]))' "$lock") || fail "invalid $label lock"
   [[ $want =~ ^[0-9a-f]{64}$ && $image_id =~ ^[0-9a-f]{64}$ && $tag =~ ^[0-9a-f]{40}$ ]] || fail "invalid $label lock"
-  [[ -z $apt_snapshot || $apt_snapshot =~ ^[a-z]+/[0-9]{8}T[0-9]{6}Z$ ]] || fail "invalid $label lock"
-  # Another commit's builder pins other versions: it keeps its base image's sources.
+  # The lock's commit: the infrasim_builder snapshot. Another commit's builder pins other versions: it takes a
+  # package_snapshots infrasim_builder date when one is set, else its base image's own sources.
+  resolve_snapshots
+  apt_snapshot=$SNAPSHOT_INFRASIM_BUILDER
   if [[ -n ${DSX_SITE_INFRASIM_COMMIT:-} && $DSX_SITE_INFRASIM_COMMIT != "$tag" ]]; then
-    tag=$DSX_SITE_INFRASIM_COMMIT image="${image%:*}:$DSX_SITE_INFRASIM_COMMIT" want="" image_id="" apt_snapshot=""
+    tag=$DSX_SITE_INFRASIM_COMMIT image="${image%:*}:$DSX_SITE_INFRASIM_COMMIT" want="" image_id=""
+    apt_snapshot=${DSX_SITE_SNAPSHOT_INFRASIM_BUILDER:-}
   fi
   if [[ ! -f "$MARKERS/stratumsim-$tag${image_id:+-$image_id}" ]] || ! podman image exists "$image"; then
     temporary=$(mktemp -d -p "$STATE" .stratumsim.XXXXXX)
@@ -1725,20 +1789,20 @@ disable_host_ksm() {
 # Ubuntu's edk2 2025.11 (vmaas-worker-kvm.lock.json) from /opt/dsx-vmaas-edk2; every other guest keeps the host's
 # firmware.
 stage_baremetal_el2() {
-  local lock edk2_version edk2_snapshot edk2_sha firmware_sha temporary
+  local lock edk2_version edk2_sha firmware_sha temporary
+  resolve_snapshots
   lock="$ASSETS/vmaas-worker-kvm.lock.json"
   [[ -f $lock && ! -L $lock ]] || fail "VMaaS worker KVM lock is missing"
-  read -r edk2_version edk2_snapshot edk2_sha firmware_sha < <(python3 -c '
+  read -r edk2_version edk2_sha firmware_sha < <(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))["edk2"]
-print(d["version"], d["snapshot"], d["sha256"], d["firmware_sha256"])' "$lock")
+print(d["version"], d["sha256"], d["firmware_sha256"])' "$lock")
   [[ $edk2_version =~ ^[0-9A-Za-z.+~-]+$ ]] || fail "invalid VMaaS worker edk2 version"
-  [[ $edk2_snapshot =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "invalid VMaaS worker edk2 snapshot"
   [[ $edk2_sha =~ ^[0-9a-f]{64}$ && $firmware_sha =~ ^[0-9a-f]{64}$ ]] || fail "invalid VMaaS worker edk2 SHA-256"
   if [[ ! -f "$MARKERS/el2-edk2-$edk2_sha" ]]; then
     temporary=$(mktemp -d)
     catalog_get vmaas-worker-edk2 "$edk2_version" "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" build_vmaas_edk2 \
-      "$edk2_version" "$edk2_snapshot"
+      "$edk2_version" "$SNAPSHOT_EDK2"
     cp -f -- "$CATALOG/vmaas-worker-edk2-$edk2_version.deb" "$temporary/edk2.deb"
     printf '%s  %s\n' "$edk2_sha" "$temporary/edk2.deb" |
       sha256sum --check --status || { rm -rf -- "$temporary"; fail "VMaaS worker edk2 package SHA-256 mismatch"; }

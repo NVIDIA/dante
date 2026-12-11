@@ -81,6 +81,7 @@ reboots the host. Do these changes yourself, then run the task again.
 | `vmctl_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_repository` for the VM source. Empty uses the dsx-site pin |
 | `vmctl_library_revision` | string | `""` | No | Full 40-character lowercase commit SHA of `vmctl_library_repository` for the device models. Empty uses the dsx-site pin |
 | `infrasim_commit` | string | `""` | No | Full 40-character lowercase commit SHA of `stratum_repository` for the InfraSim image. Empty uses the commit in the dsx-site InfraSim lock |
+| `package_snapshots` | map of string | `{}` | No | Dated Ubuntu and Debian snapshots (`YYYYMMDDTHHMMSSZ`) that the pinned packages come from, by name: `outer_noble`, `guest_noble`, `guest_jammy`, `debian_trixie`, `edk2`, `infrasim_builder`. A name that is not set uses the dsx-site default (`package-snapshots.json`). A date must hold the pinned versions |
 | `redfish_password` | string (secret) | `""` | No | 64 hexadecimal characters for the site BMCs. Empty generates one password for each simulator. Environment alias `DSX_SITE_REDFISH_PASSWORD` |
 | `tpm_ca_key_file` | path | `""` | No | TPM manufacturer CA signing key (PEM). Used only with `tpm_ca_cert_file`; otherwise the simulator makes its own CA |
 | `tpm_ca_cert_file` | path | `""` | No | TPM manufacturer CA certificate (PEM) that matches `tpm_ca_key_file`. The CA signs the EK and platform certificates of the hosts |

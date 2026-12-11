@@ -209,7 +209,7 @@ func TestRouterImageUsesDatedDebianSnapshot(t *testing.T) {
 	fallback := regexp.QuoteMeta("DSX_SITE_DEBIAN_SNAPSHOT_URL:-" + site.DebianSnapshotURL + "}")
 	for name, patterns := range map[string][]string{
 		"assets/dsx-site.sh":                {fallback},
-		"assets/site/build-vmctl-images.sh": {fallback, `(?m)^readonly debian_trixie_snapshot=\d{8}T\d{6}Z$`},
+		"assets/site/build-vmctl-images.sh": {fallback, `(?m)^readonly debian_trixie_snapshot=\$\{DSX_SITE_SNAPSHOT_DEBIAN_TRIXIE:\?`},
 		"assets/site/build-dpu-image-guest.sh": {
 			regexp.QuoteMeta(`trixie "$work/rootfs.tar" "$DEBIAN_SNAPSHOT_URL/$DEBIAN_TRIXIE_SNAPSHOT/"`)},
 	} {
@@ -249,6 +249,34 @@ func TestSiteValidateOperator(t *testing.T) {
 	}
 	if _, err := NewClient(nil, container).Stage(); err == nil || !strings.Contains(err.Error(), "host container") {
 		t.Errorf("Stage() = %v, want the host container operator error", err)
+	}
+}
+
+// package_snapshots takes known names with snapshot timestamps only, and each date reaches the scripts as
+// DSX_SITE_SNAPSHOT_<NAME>; a name that is not set leaves package-snapshots.json's default.
+func TestSitePackageSnapshots(t *testing.T) {
+	for name, test := range map[string]struct {
+		snapshots map[string]string
+		valid     bool
+	}{
+		"none":              {nil, true},
+		"every name":        {map[string]string{"outer_noble": "20261201T000000Z", "guest_noble": "20261022T000000Z", "guest_jammy": "20261022T000000Z", "debian_trixie": "20261120T000000Z", "edk2": "20261201T000000Z", "infrasim_builder": "20261211T050445Z"}, true},
+		"unknown name":      {map[string]string{"router": "20261120T000000Z"}, false},
+		"date without time": {map[string]string{"edk2": "20261201"}, false},
+		"other format":      {map[string]string{"edk2": "2026-12-01T00:00:00Z"}, false},
+	} {
+		if err := (types.Site{PackageSnapshots: test.snapshots}).Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: Validate() = %v, want valid=%t", name, err, test.valid)
+		}
+	}
+	env := NewClient(nil, types.Site{PackageSnapshots: map[string]string{"infrasim_builder": "20261211T050445Z"}}).env("digest")
+	if env["DSX_SITE_SNAPSHOT_INFRASIM_BUILDER"] != "20261211T050445Z" {
+		t.Errorf("DSX_SITE_SNAPSHOT_INFRASIM_BUILDER = %q, want the package_snapshots date", env["DSX_SITE_SNAPSHOT_INFRASIM_BUILDER"])
+	}
+	for name := range env {
+		if strings.HasPrefix(name, "DSX_SITE_SNAPSHOT_") && name != "DSX_SITE_SNAPSHOT_INFRASIM_BUILDER" {
+			t.Errorf("%s is set without a package_snapshots date", name)
+		}
 	}
 }
 
