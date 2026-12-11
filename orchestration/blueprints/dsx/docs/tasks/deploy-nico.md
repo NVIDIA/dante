@@ -1278,7 +1278,7 @@ dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
   rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
   mctp_image: "<BlueField MCTP device repository>@sha256:<digest>"
-  vmctl_library_revision: "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
+  vmctl_library_revision: "713261ffc6515d78da3fe3f46ac9392fc02f4d37"
   large_writes: false
   enable_proxy: false
 ```

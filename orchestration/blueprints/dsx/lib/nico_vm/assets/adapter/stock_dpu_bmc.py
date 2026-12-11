@@ -19,8 +19,8 @@ import zlib
 import yaml
 
 HERE = Path(__file__).resolve().parent
-FRU_LIBRARY_REVISION = "cb6b685ed63a9568f3a9ede6c7358f9a849ad0c0"
-FRU_LIBRARY_ARCHIVE_SHA256 = "4ac8e451b731d49476b8bdbdeac4dd4eeb7d97fa7d1fa59ffc144a260cc979f1"
+FRU_LIBRARY_REVISION = "713261ffc6515d78da3fe3f46ac9392fc02f4d37"
+FRU_LIBRARY_ARCHIVE_SHA256 = "65c1b66c92a3a84dfd6f86640443bfdc723fa9bf92d423c1cacb67f75945315e"
 FRU_LIBRARY_REPOSITORY = "https://github.com/dsx-ai-factory/vmctl-library.git"
 FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"

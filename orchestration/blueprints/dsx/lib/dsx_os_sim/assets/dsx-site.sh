@@ -209,10 +209,6 @@ fetch_commit() {
 # The VM source: vmctl and vmctl-library at their pins, combined by build-vm-source.sh.
 build_vm_source() {
   local output=$1 work vmctl_from=main library_from=main
-  if [[ $PIN_SET == stock-dpu-bmc ]]; then
-    vmctl_from='PR #379'
-    library_from='PR #87'
-  fi
   # VM-SOURCE.md names a commit other than the pin by its setting.
   [[ $VMCTL_REVISION == "$PINNED_VMCTL" ]] || vmctl_from=vmctl_revision
   [[ $VMCTL_LIBRARY_REVISION == "$PINNED_VMCTL_LIBRARY" ]] || library_from=vmctl_library_revision
