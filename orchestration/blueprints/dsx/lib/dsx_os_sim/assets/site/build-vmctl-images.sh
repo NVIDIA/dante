@@ -24,13 +24,14 @@ readonly rshim_deb_sha256=b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa9
 readonly rshim_deb_url=${DSX_SITE_RSHIM_DEB_URL:-https://linux.mellanox.com/public/repo/doca/3.4.0/ubuntu24.04/arm64-sbsa/pool/rshim_2.7.3-0.g17aaf11.2604086_arm64.deb}
 # The BMC and DPU images upgrade to noble in place from this dated Ubuntu snapshot, like DANTE's BMC image (Ubuntu
 # 24.04). ubuntu-bmc.packages and ubuntu-dpu.packages pin that snapshot's versions; move them together.
-readonly ubuntu_noble_snapshot=20261022T000000Z
+# The snapshots come from dsx-site.sh (package_snapshot: the package_snapshots setting, else package-snapshots.json).
+readonly ubuntu_noble_snapshot=${DSX_SITE_SNAPSHOT_GUEST_NOBLE:?DSX_SITE_SNAPSHOT_GUEST_NOBLE is required}
 # The node image installs ubuntu-node.packages (jammy) from this dated Ubuntu snapshot; move both together.
-readonly ubuntu_jammy_snapshot=20261022T000000Z
+readonly ubuntu_jammy_snapshot=${DSX_SITE_SNAPSHOT_GUEST_JAMMY:?DSX_SITE_SNAPSHOT_GUEST_JAMMY is required}
 readonly ubuntu_snapshot_url=${DSX_SITE_UBUNTU_SNAPSHOT_URL:-https://snapshot.ubuntu.com/ubuntu}
 # The router image is Debian trixie from this dated Debian snapshot, not the live archive: a point release can no
 # longer replace a version that debian-router.packages pins. Move both together.
-readonly debian_trixie_snapshot=20261120T000000Z
+readonly debian_trixie_snapshot=${DSX_SITE_SNAPSHOT_DEBIAN_TRIXIE:?DSX_SITE_SNAPSHOT_DEBIAN_TRIXIE is required}
 readonly debian_snapshot_url=${DSX_SITE_DEBIAN_SNAPSHOT_URL:-https://snapshot.debian.org/archive/debian}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 readonly build_root="$state_dir/image-build"
