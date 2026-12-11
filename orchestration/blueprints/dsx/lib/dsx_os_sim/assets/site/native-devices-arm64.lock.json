@@ -2,14 +2,14 @@
   "schema": "dsx-site-native-devices/v2",
   "architecture": "arm64",
   "nativeQemu": {
-    "buildId": "c076efd3c4e9d068778638c8e51966411ce8c24b9084f341c23e15f23891f390",
-    "sha256": "aa097ee366f95ea708fd2e7decb524cef1b8646ecac770faef6c57e571b24a32"
+    "buildId": "8814a43ab90b92a42a96f1ac1f030c058195863b8a04364be3ff0fb0c7c412f1",
+    "sha256": "6fd3ba899a9b0732a106b8286be19a06853632957d35ed0ca23f6be4a29885e6"
   },
   "mlx5OptionRom": {
     "device": "15b3:a2dc",
-    "sha256": "8aa1c15e429f67578b06be6393f49f197acdbae4db2578bc31c1964b9ba6ceca"
+    "sha256": "c5627b35f2f4ec4fcf4544752ce71dc27a9049841fd6cdad0f23b7738e38b4df"
   },
   "rshimLoader": {
-    "sha256": "5f91aa86e07db1ec2fa205aa596d359172817a0816819e423f09d2c56a652a6e"
+    "sha256": "b184e89e469eb8aa8e45a60039b09e5b8c7227bc0733342d697d3f886c781924"
   }
 }

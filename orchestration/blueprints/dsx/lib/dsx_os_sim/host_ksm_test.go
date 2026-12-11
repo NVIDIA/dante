@@ -15,7 +15,10 @@ import (
 
 const (
 	nestedMachineType = `    machine_type: "virt,virtualization=on,gic-version=3"`
-	nestedNoMerge     = `    machine_type: "virt,virtualization=on,gic-version=3,mem-merge=off"`
+	// vmctl's per-VM stack setting (vmctl #362): false starts the guest's QEMU with mem-merge=off.
+	nestedNoMerge = nestedMachineType + "\n    memory_merge: false"
+	// Where the pinned vmctl declares the setting; install_site_stack looks for it in the VM source.
+	memoryMergeSource = "work/dsx-site/source/dante-vm/internal/stack/config.go"
 )
 
 // ksmHarness is the revision harness with the host's KSM directory and /proc replaced by directories of the test,
@@ -36,6 +39,10 @@ func ksmHarness(t *testing.T) (*destroyHarness, string, string, string) {
 		t.Fatal(err)
 	}
 	h.write(filepath.Join(h.root, "assets/site/stack-arm64.yaml"), string(stack))
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(h.root, memoryMergeSource)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.write(filepath.Join(h.root, memoryMergeSource), "\tMemoryMerge *bool `yaml:\"memory_merge,omitempty\" stackdiff:\"restart\"`\n")
 	return h, library, ksm, proc
 }
 
@@ -85,8 +92,8 @@ func ksmValues(t *testing.T, dir string) string {
 	return strings.Join(values, " ")
 }
 
-// With host_ksm, the stack differs from the embedded one in one line: the machine type of dh-host, the only guest
-// that asks for virtualization=on, gains mem-merge=off. The change is idempotent.
+// With host_ksm, the stack differs from the embedded one in one line: dh-host, the only guest that asks for
+// virtualization=on, gains memory_merge: false after its machine type, which stays as it is. The change is idempotent.
 func TestHostKSMStackChangesOnlyTheNestedGuest(t *testing.T) {
 	h, library, _, _ := ksmHarness(t)
 	stack := filepath.Join(h.root, "assets/site/stack-arm64.yaml")
@@ -102,26 +109,28 @@ func TestHostKSMStackChangesOnlyTheNestedGuest(t *testing.T) {
 		t.Fatalf("ksm_stack: %v\n%s", err, out)
 	}
 	before, after := strings.Split(string(original), "\n"), strings.Split(out, "\n")
-	if len(before) != len(after) {
-		t.Fatalf("ksm_stack changed the number of lines: %d, want %d", len(after), len(before))
+	if len(after) != len(before)+1 {
+		t.Fatalf("ksm_stack gave %d lines, want one more than the stack's %d", len(after), len(before))
 	}
-	var changed []int
-	for index := range before {
-		if before[index] != after[index] {
-			changed = append(changed, index)
-		}
+	added := 0
+	for added < len(before) && before[added] == after[added] {
+		added++
 	}
-	if len(changed) != 1 || before[changed[0]] != nestedMachineType || after[changed[0]] != nestedNoMerge {
-		t.Fatalf("ksm_stack changed lines %v, want only the dh-host machine type", changed)
+	if added == 0 || before[added-1] != nestedMachineType || after[added] != "    memory_merge: false" ||
+		strings.Join(before[added:], "\n") != strings.Join(after[added+1:], "\n") {
+		t.Fatalf("ksm_stack did not add only memory_merge: false after the dh-host machine type (line %d)", added)
+	}
+	if strings.Contains(out, "mem-merge") {
+		t.Error("ksm_stack wrote mem-merge into the stack; the setting is memory_merge")
 	}
 	owner := ""
-	for index := changed[0]; index >= 0 && owner == ""; index-- {
+	for index := added; index >= 0 && owner == ""; index-- {
 		if strings.HasPrefix(before[index], "  ") && !strings.HasPrefix(before[index], "   ") && strings.HasSuffix(before[index], ":") {
 			owner = strings.TrimSuffix(strings.TrimSpace(before[index]), ":")
 		}
 	}
 	if owner != "dh-host" {
-		t.Errorf("the changed machine type belongs to %q, want dh-host", owner)
+		t.Errorf("the added setting belongs to %q, want dh-host", owner)
 	}
 	twice := filepath.Join(h.root, "twice.yaml")
 	h.write(twice, out)
@@ -129,10 +138,35 @@ func TestHostKSMStackChangesOnlyTheNestedGuest(t *testing.T) {
 	if err != nil || again != out {
 		t.Errorf("ksm_stack is not idempotent: %v", err)
 	}
+	// The check form prints nothing: it passes on the rewritten stack and fails on the embedded one.
+	if said, err := runFunctions(t, h, library, "set -- "+twice+"\n"+`ksm_stack "$1" check`); err != nil || said != "" {
+		t.Errorf("the check refused the rewritten stack: %v\n%s", err, said)
+	}
+	if said, err := runFunctions(t, h, library, "set -- "+stack+"\n"+`ksm_stack "$1" check`); err == nil || said != "" {
+		t.Errorf("the check accepted a stack whose nested guest is mergeable: %v\n%s", err, said)
+	}
+}
+
+// A guest that already has the setting, or mem-merge=off in its machine type, is left as it is: vmctl refuses the two
+// together. A guest without virtualization=on keeps whatever it has.
+func TestHostKSMStackKeepsAnExcludedGuest(t *testing.T) {
+	h, library, _, _ := ksmHarness(t)
+	stack := filepath.Join(h.root, "excluded.yaml")
+	h.write(stack, "vms:\n  by-machine-type:\n    machine_type: virt,virtualization=on,mem-merge=off\n"+
+		"  by-setting:\n    memory_merge: false # nested\n    cpus: 2\n    machine_type: \"virt,virtualization=on\" # EL2\n\n"+
+		"  plain:\n    machine_type: virt\n    memory_merge: true\n")
+	original, err := os.ReadFile(stack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := runFunctions(t, h, library, "set -- "+stack+"\n"+`ksm_stack "$1" && ksm_stack "$1" check`)
+	if err != nil || out != string(original) {
+		t.Errorf("ksm_stack changed a stack whose nested guests are excluded: %v\n%s", err, out)
+	}
 }
 
 // The stack that the topology stage installs is the embedded one, byte for byte, without host_ksm; with it, the
-// installed stack is the embedded one with mem-merge=off on the nested guest.
+// installed stack is the embedded one with memory_merge: false on the nested guest.
 func TestInstalledStackIsUnchangedWithoutHostKSM(t *testing.T) {
 	h, library, _, _ := ksmHarness(t)
 	stack := filepath.Join(h.root, "assets/site/stack-arm64.yaml")
@@ -167,17 +201,44 @@ func TestInstalledStackIsUnchangedWithoutHostKSM(t *testing.T) {
 	}
 }
 
-// A machine type with virtualization=on that the rewrite cannot change fails the install, and nothing is installed.
-func TestHostKSMFailsOnAMachineTypeItCannotChange(t *testing.T) {
+// A guest with virtualization=on that the rewrite cannot exclude fails the install, and nothing is installed: a machine
+// type in a form it does not read, a guest that turns merging on, and mem-merge in the machine type together with the
+// setting.
+func TestHostKSMFailsOnAGuestItCannotExclude(t *testing.T) {
 	h, library, _, _ := ksmHarness(t)
-	stack, target := filepath.Join(h.root, "odd.yaml"), filepath.Join(h.root, "odd-installed.yaml")
-	h.write(stack, "vms:\n  odd:\n    machine_type:\n      \"virt,virtualization=on\"\n    machine_type: [virt, virtualization=on]\n")
+	for name, vms := range map[string]string{
+		"machine type forms": "  odd:\n    machine_type:\n      \"virt,virtualization=on\"\n    machine_type: [virt, virtualization=on]\n",
+		"merging on":         "  odd:\n    machine_type: virt,virtualization=on\n    memory_merge: true\n",
+		"merging on by type": "  odd:\n    machine_type: virt,virtualization=on,mem-merge=on\n",
+		"both":               "  odd:\n    memory_merge: false\n    machine_type: virt,virtualization=on,mem-merge=off\n",
+	} {
+		stack, target := filepath.Join(h.root, "odd.yaml"), filepath.Join(h.root, "odd-installed.yaml")
+		h.write(stack, "vms:\n"+vms)
+		out, err := runFunctions(t, h, library, "set -- "+stack+" "+target+"\n"+`install_site_stack "$1" "$2"`, "DSX_SITE_HOST_KSM=true")
+		if err == nil || !strings.Contains(out, "could not set memory_merge: false") {
+			t.Fatalf("%s: install_site_stack accepted a guest it did not exclude: %v\n%s", name, err, out)
+		}
+		if _, err := os.Stat(target); err == nil {
+			t.Errorf("%s: a stack was installed although the rewrite failed", name)
+		}
+	}
+}
+
+// The setting is vmctl's: with a VM source that does not have it (a vmctl_revision before vmctl #362), host_ksm stops
+// the install before it writes a stack that vmctl would refuse. Without host_ksm the VM source is not read.
+func TestHostKSMNeedsAVmctlWithTheSetting(t *testing.T) {
+	h, library, _, _ := ksmHarness(t)
+	h.write(filepath.Join(h.root, memoryMergeSource), "package stack\n")
+	stack, target := filepath.Join(h.root, "assets/site/stack-arm64.yaml"), filepath.Join(h.root, "installed.yaml")
 	out, err := runFunctions(t, h, library, "set -- "+stack+" "+target+"\n"+`install_site_stack "$1" "$2"`, "DSX_SITE_HOST_KSM=true")
-	if err == nil || !strings.Contains(out, "could not set mem-merge=off") {
-		t.Fatalf("install_site_stack accepted a machine type it did not change: %v\n%s", err, out)
+	if err == nil || !strings.Contains(out, "this vmctl has no memory_merge stack setting") {
+		t.Fatalf("install_site_stack wrote memory_merge for a vmctl without it: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(target); err == nil {
-		t.Error("a stack was installed although the rewrite failed")
+		t.Error("a stack was installed for a vmctl without the setting")
+	}
+	if out, err := runFunctions(t, h, library, "set -- "+stack+" "+target+"\n"+`install_site_stack "$1" "$2"`); err != nil {
+		t.Fatalf("without host_ksm: %v\n%s", err, out)
 	}
 }
 

@@ -110,7 +110,7 @@ seconds it reads the site's hosts and DPUs with one `vm inspect`. A machine
 that is stopped with the same accepted boot on two passes gets one
 `vm start`, which replays that boot; each boot gets at most three. A machine
 that was powered off without a pending boot is never started. The dsx-site
-pin does not need the timer and does not get it.
+pin is such a commit, so a site on the pins gets the timer.
 
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
@@ -146,9 +146,12 @@ stack of the site.
 
 With `host_ksm: true`, the deploy does these steps:
 
-1. The `topology` stage adds `mem-merge=off` to the machine type of each
-   guest that asks for `virtualization=on`. In the site this is `dh-host`,
-   the VMaaS worker. The stack is otherwise the same.
+1. The `topology` stage adds `memory_merge: false` to each guest of the
+   stack that asks for `virtualization=on`. In the site this is `dh-host`,
+   the VMaaS worker. vmctl then starts that guest's QEMU with
+   `mem-merge=off`. The stack is otherwise the same. The setting is
+   vmctl's: with a `vmctl_revision` that names a commit without it, the
+   stage stops.
 2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
    5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
    `run` to 1.
@@ -427,12 +430,10 @@ before its first stage. Run `destroy-dsx-site` first.
 The setting needs the following:
 
 - A VM source with the `bluefield3-bmc` board and the USB RShim. The dsx-site
-  pins predate them, so with a unit named and neither `vmctl_revision` nor
-  `vmctl_library_revision` set, the site builds from a second pinned pair of
-  commits that has them. A site with no unit named builds from the same pins
-  as before. The second pair is temporary: it goes when the dsx-site pins
-  move. Setting one of the two revisions keeps the dsx-site pin for the other;
-  set both to build from other commits. The FRU device is vmctl-library's `bluefield-fru`:
+  pins have them: a site with a unit named builds from the same pins and the
+  same native-device lock as a site without one. A `vmctl_revision` or
+  `vmctl_library_revision` that names another commit must have them too.
+  The FRU device is vmctl-library's `bluefield-fru`:
   the vmctl-library commit must have it, in the form that serves its network
   inventory in areas sized to their text. The stage fails before it builds
   anything when the device is missing or still serves fixed 3200-byte areas,
