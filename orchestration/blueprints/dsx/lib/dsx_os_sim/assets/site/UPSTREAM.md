@@ -64,7 +64,9 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
 - Only `csc-host-bmc` sets `BMC_CHASSIS_SERIAL` (`DSX-CSC-0001`, csc-host's
   SMBIOS serial), which `run-bmc.sh` passes to the adapter as
   `--chassis-serial`; the adapter accepts it only for a host BMC with the
-  `hpe_proliant_dl380a_gen11` profile, which csc-host-bmc uses. The other
+  `hpe_proliant_dl380a_gen11` or `supermicro_server` profile. csc-host-bmc
+  uses `supermicro_server`, the vendor of the CSC hosts the
+  `cscHostAutoImage` component reimages; the data hall host BMCs stay HPE. The other
   BMCs keep bmc-mock's MAC-derived serials
   (`0200000N0004` for a host, `MT0200000N0003` for a DPU), which the data hall
   site configurations' expected machines name.
@@ -149,7 +151,7 @@ repository root gives the license notice for these files.
 | VM layer, with a stock DPU BMC unit only (temporary) | `vmctl` | `7f9871831a7403a6f02799ea93a702b693ed814b` (main, #381) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_PIN`, used when `stock_dpu_bmc.units` names a unit and no revision is set; reference archive SHA-256 `8638ab80a925c676a790e8def6674d0fbffe961ebb8f44a2834acb57d4252493`. Retire with the next pin move |
 | Device models, with a stock DPU BMC unit only (temporary) | `vmctl-library` | `763f19ff7008e792a5e5302b4283aa7e53621ff0` (main, #90) | `dsx-site.sh` `STOCK_DPU_BMC_VMCTL_LIBRARY_PIN`; adds `bluefield-fru` and the RShim device's `default_config`; its `mlx5` device needs vmctl #373 or later |
 | Native QEMU, with a stock DPU BMC unit only (temporary) | `vmctl`'s own recipe | QEMU 11.1.0, build ID `e346ad8e033ef731ee1aa87cf4372ecb96714b5471bb255872770f40086f39e3` (arm64) | `native-devices-arm64-stock-dpu-bmc.lock.json`; the archive digest is the one of the first site build of this build ID, which the catalog serves to later sites. The mlx5 option ROM is not byte-reproducible between builds: its reference digest is from an earlier build of the same sources, and a differing one is logged |
-| bmc-mock | `dsx-ai-factory/infra-controller` | `018bb3322d3c9cb58622e1cf01f0515e149f506e` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `2d8f67d810ff5b0b424e12d6771cc770c2de67c1ff92f291884661f4509954ed` |
+| bmc-mock | `huaweic-nv/infra-controller` (the Supermicro server profile, on top of `dsx-ai-factory/infra-controller` `018bb3322d3c9cb58622e1cf01f0515e149f506e`) | `2531bb701220c47f0aa47655c14b0a501906f1b9` (DANTE's `nico-local/bmc-mock/source.env`) | `build-dante-bmc-image.sh`; archive SHA-256 `4ece36920fa336de997a0d85451c77753fcd99d32701f2e527a895614848c399` |
 | BMC factory reset network service | `vmctl-library` | `ba47d51f7aeb25954fa5f1e8059082e8d937b511` (main, #85), `library/bmc/reset-network.sh` and `library/bmc/vm-bmc-reset-network.service` | DANTE's `nico-local/bmc/`, installed by `build-bmc-image-guest.sh`; SHA-256 `22e088255ea25d3ee8961257fb1d11445ff3a0b78898f5943da515192a8f7295` and `95902ca87fc59338b0dfb4e9f3194a03a5946544203c2801b17e0db69848cf33`. Independent of the two device pins above |
 | Stock BFB | NVIDIA BlueField BFBs | `bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb`, SHA-256 `691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1` (DANTE's stock-bfb.json) | `configure-dsx-dpu-bmc-proxy.sh` (`DSX_SITE_STOCK_BFB_URL`) |
 | RShim tools | NVIDIA DOCA 3.4.0, Ubuntu 24.04 arm64 | `rshim_2.7.3-0.g17aaf11.2604086_arm64.deb`, SHA-256 `b796cf5ec6b665acfb957f83df5a6a6be5b505bf5c3e67aaa10fa913e8f31cbb` | `build-vmctl-images.sh` BMC image (`DSX_SITE_RSHIM_DEB_URL`) |
