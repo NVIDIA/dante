@@ -95,6 +95,8 @@ func runFunctions(t *testing.T, h *destroyHarness, library, snippet string, env 
 // catalog tags of the VM source, the native-device inputs and the InfraSim image. A pin keeps its tag, also when a
 // setting names it; another commit is named in full, so commits with the same prefix never share a tag.
 func TestSourceRevisionsSelectCommitsAndCatalogTags(t *testing.T) {
+	site := readAsset(t, "assets/dsx-site.sh")
+	sourceDigest := readonlyValue(t, site, "dsx-site.sh", "VM_SOURCE_SHA256", "[0-9a-f]{64}")
 	// Each catalog lookup prints its name, tag and build arguments, then ends its subshell.
 	const snippet = `catalog_get() { printf 'catalog %s %s %s\n' "$1" "$2" "${*:4}"; exit 0; }
 ( stage_source )
@@ -145,8 +147,12 @@ cat "$STATE/vm-source-arguments"
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
+			sourceTag := "vmctl-" + test.vmctlTag + "-library-" + test.libraryTag
+			if test.vmctl == pinnedVmctl && test.library == pinnedLibrary {
+				sourceTag += "-sha256-" + sourceDigest
+			}
 			for _, want := range []string{
-				"catalog vm-source vmctl-" + test.vmctlTag + "-library-" + test.libraryTag + " build_vm_source",
+				"catalog vm-source " + sourceTag + " build_vm_source",
 				"catalog native-nativeQemu " + test.qemu + " build_native_qemu",
 				"catalog native-mlx5OptionRom vmctl-library-" + test.libraryTag + " build_mlx5_rom",
 				"catalog native-rshimLoader vmctl-library-" + test.libraryTag + " build_rshim_loader",

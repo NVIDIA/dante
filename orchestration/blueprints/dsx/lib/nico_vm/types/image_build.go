@@ -10,14 +10,16 @@ import (
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
 
-const defaultFRULibraryRevision = "26b623dda122ff8298502df5f36c9d456ddc2333"
+const defaultFRULibraryRevision = "713261ffc6515d78da3fe3f46ac9392fc02f4d37"
 
 var fruLibraryCommitSHA = regexp.MustCompile("^[0-9a-f]{40}$")
+var mctpImageDigest = regexp.MustCompile(`^[^\s@]+@sha256:[0-9a-f]{64}$`)
 
 // DPUBMCConfig selects the BF-26.04-8 virtual management controller.
 type DPUBMCConfig struct {
 	Firmware             string `yaml:"firmware" json:"firmware" path:"true" helptext:"BF-26.04-8 vendor .fwpkg or verified boot flash image on the build host"`
 	RShimImage           string `yaml:"rshim_image" json:"rshim_image" helptext:"USB-capable RShim device OCI reference pinned by digest"`
+	MCTPImage            string `yaml:"mctp_image" json:"mctp_image,omitempty" helptext:"Digest-pinned BlueField MCTP device OCI reference required with stock firmware"`
 	EnableProxy          *bool  `yaml:"enable_proxy" json:"enable_proxy,omitempty" default:"false" helptext:"Route DPF pod Redfish traffic through the compatibility proxy"`
 	LargeWrites          *bool  `yaml:"large_writes" json:"large_writes,omitempty" default:"false" helptext:"Prepare the optional 128 KiB vendor daemon for simulation"`
 	VmctlLibraryRevision string `yaml:"vmctl_library_revision" json:"vmctl_library_revision,omitempty" helptext:"Full lowercase vmctl-library commit SHA for the BlueField FRU; empty uses the stock BMC pin"`
@@ -25,22 +27,32 @@ type DPUBMCConfig struct {
 
 // Selected reports whether a stock DPU BMC was chosen. Configuration loading
 // allocates the mapping even when the workspace omits it, so a mapping with
-// neither firmware nor an RShim image means the BMC simulator.
+// none of firmware, RShim, or MCTP means the BMC simulator.
 func (c *DPUBMCConfig) Selected() bool {
-	return c != nil && (c.Firmware != "" || c.RShimImage != "")
+	return c != nil && (c.Firmware != "" || c.RShimImage != "" || c.MCTPImage != "")
 }
 
 // NormalizeFRURevision keeps the default revision equivalent to an omitted
 // value when comparing deployment settings with existing build artifacts.
 func (c *DPUBMCConfig) NormalizeFRURevision() (*DPUBMCConfig, error) {
-	if c == nil || c.VmctlLibraryRevision == "" {
-		return c, nil
+	if c == nil {
+		return nil, nil
 	}
-	if !fruLibraryCommitSHA.MatchString(c.VmctlLibraryRevision) {
-		return nil, fmt.Errorf("dpu_bmc.vmctl_library_revision must be a full 40-character lowercase commit SHA")
+	if c.VmctlLibraryRevision != "" {
+		if !fruLibraryCommitSHA.MatchString(c.VmctlLibraryRevision) {
+			return nil, fmt.Errorf("dpu_bmc.vmctl_library_revision must be a full 40-character lowercase commit SHA")
+		}
+		if c.Firmware == "" || c.RShimImage == "" {
+			return nil, fmt.Errorf("dpu_bmc.vmctl_library_revision requires firmware and rshim_image")
+		}
 	}
-	if c.Firmware == "" || c.RShimImage == "" {
-		return nil, fmt.Errorf("dpu_bmc.vmctl_library_revision requires firmware and rshim_image")
+	if c.Selected() {
+		if c.Firmware == "" || c.RShimImage == "" {
+			return nil, fmt.Errorf("stock DPU BMCs require dpu_bmc.firmware and dpu_bmc.rshim_image")
+		}
+		if !mctpImageDigest.MatchString(c.MCTPImage) {
+			return nil, fmt.Errorf("stock DPU BMCs require dpu_bmc.mctp_image to name a digest-pinned BlueField MCTP package")
+		}
 	}
 	if c.VmctlLibraryRevision == defaultFRULibraryRevision {
 		normalized := *c

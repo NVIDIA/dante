@@ -7,6 +7,7 @@ import gzip
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -70,7 +71,26 @@ def run_before_boot_configuration(flavor, command):
         raise ValueError('stock BFB install hook must rebuild exactly one boot configuration')
 
 
-def prepare_flavor(stock, diagnostics=False):
+def mctp_enabled(config):
+    board = config.get('dpu_bmc') or {}
+    if not any(board.get(name) for name in ('firmware', 'rshim_image', 'mctp_image')):
+        return False
+    image = board.get('mctp_image', '')
+    if not isinstance(image, str) or not re.fullmatch(r'[^\s@]+@sha256:[0-9a-f]{64}', image):
+        raise ValueError('stock DPU BMCs require dpu_bmc.mctp_image to name a digest-pinned BlueField MCTP package')
+    if not board.get('firmware') or not board.get('rshim_image'):
+        raise ValueError('dpu_bmc.mctp_image requires firmware and rshim_image')
+    return True
+
+
+def install_rshim_logger(flavor):
+    payload = base64.b64encode(Path(__file__).with_name('mctp-guest-log.py').read_bytes()).decode('ascii')
+    target = '/mnt/usr/local/libexec/rshim-bfrshlog'
+    run_before_boot_configuration(flavor, f"  printf '%s' {payload} | base64 -d > {target} || return\n"
+                                         f"  chmod 0755 {target} || return\n")
+
+
+def prepare_flavor(stock, diagnostics=False, mctp=False):
     profile = stock / 'examples/nico-local/rshim'
     flavor = load(profile / 'prepare-flavor.py').prepare(stock)
     # A hard reset can leave the installed OS waiting forever in its
@@ -80,6 +100,8 @@ def prepare_flavor(stock, diagnostics=False):
     # failure to install it is logged and the BFB install continues.
     run_before_boot_configuration(flavor, installed_os_command(
         'install-sysroot-requeue.sh', on_failure=SYSROOT_REQUEUE_FAILURE))
+    if mctp:
+        install_rshim_logger(flavor)
     if not diagnostics:
         return flavor
     parameters = flavor['grub']['kernelParameters']
@@ -105,7 +127,7 @@ def prepare(source, runtime, stack, config, flavor_path):
     dpu_memory = config.get('dpu_memory_mib', 12288)
     if type(dpu_memory) is not int or dpu_memory <= 0:
         raise ValueError('stock BFB dpu_memory_mib must be a positive integer')
-    flavor = prepare_flavor(stock, boot_diagnostics(config))
+    flavor = prepare_flavor(stock, boot_diagnostics(config), mctp_enabled(config))
     flavor_path.write_text(json.dumps(flavor) + '\n')
     bmc = source / 'examples/nico-local/bmc'
     rshim_inputs = bmc / 'rshim'
@@ -254,7 +276,7 @@ def authorize(runtime):
     working = Path(config['working_directory'])
     public_key = installed_dpu_public_key(runtime, working / 'state', working / 'bin/vm')
     path = runtime / 'native-doca-spec.json'
-    flavor = prepare_flavor(source / 'stock', boot_diagnostics(config))
+    flavor = prepare_flavor(source / 'stock', boot_diagnostics(config), mctp_enabled(config))
     auth = load(profile / 'authorize-flavor.py')
     flavor = auth.authorize(flavor, public_key, (profile / 'vsock-ssh.py').read_text())
     # Match the deployment registry rather than the standalone example's default.

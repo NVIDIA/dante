@@ -291,6 +291,8 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, s
 			files[filepath.Join(source, "devices/bluefield-fru/go.mod")] = "module x\n"
 			files[filepath.Join(source, "devices/bluefield-fru/main.go")] = "// port0_mac port1_mac oob_mac\n"
 			files[filepath.Join(source, "devices/bluefield-fru/ipmb.go")] = "area := make([]byte, (len(rendered)/25+1)*25)\n"
+		case "mctp":
+			files[filepath.Join(source, "devices/bluefield-mctp/go.mod")] = "module mctp\n"
 		case "default-config":
 			// The RShim device names the parameter where it reads its endpoint's settings.
 			files[filepath.Join(source, "devices/rshim/main.go")] = "defaultConfig, err := rshimDefaultConfig(d.Parameter(\"default_config\"))\n"
@@ -347,7 +349,7 @@ python3 "$ASSETS/split-dsx-site-stack.py" "$2" "$3"; attach_stock_dpu_bmc "$3"`,
 }
 
 func TestStockDPUBMCStageBuildsFlashAndRewritesTheManifest(t *testing.T) {
-	all := []string{"board", "usb", "fru"}
+	all := []string{"board", "usb", "fru", "mctp"}
 	output, manifest, h, err := stockDPUBMCStage(t, all)
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
@@ -530,7 +532,7 @@ func roleManifests(t *testing.T, h *destroyHarness) map[string]string {
 // virtual-board suffix: the deploy writes the suffix once the stacks' keys exist, gives it to the stock units' RShim
 // devices as default_config and starts their stacks again. The units behind the proxy are not touched.
 func TestStockDPUBMCDefaultBFCfgReachesTheRShimDevice(t *testing.T) {
-	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru", "default-config"})
+	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru", "mctp", "default-config"})
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
 	}
@@ -605,7 +607,7 @@ func parameterNames(parameters map[string]string) []string {
 // A vmctl-library whose RShim device does not take default_config keeps the stock units as they were: no manifest
 // changes and no stack is started again.
 func TestStockDPUBMCDefaultBFCfgNeedsALibraryThatTakesIt(t *testing.T) {
-	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru"})
+	output, _, h, err := stockDPUBMCStage(t, []string{"board", "usb", "fru", "mctp"})
 	if err != nil {
 		t.Fatalf("stage_stock_dpu_bmc: %v\n%s", err, output)
 	}
@@ -637,7 +639,8 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 		{[]string{"board", "fru"}, nil, "no USB RShim"},
 		{[]string{"board", "usb"}, nil, "no bluefield-fru device"},
 		{[]string{"board", "usb", "fru-fixed-areas"}, nil, "serves fixed 3200-byte network areas"},
-		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256=" + strings.Repeat("0", 64)},
+		{[]string{"board", "usb", "fru"}, nil, "requires BlueField MCTP"},
+		{[]string{"board", "usb", "fru", "mctp"}, []string{"DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256=" + strings.Repeat("0", 64)},
 			"does not have stock_dpu_bmc.firmware_sha256"},
 		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES=yes"}, "must be true or false"},
 		{[]string{"board", "usb", "fru", "nvme"}, []string{"DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK=yes"},
@@ -652,7 +655,7 @@ func TestStockDPUBMCStageFailsClosed(t *testing.T) {
 			"refuses the power requests of a device with unbound ports"},
 		{[]string{"board", "usb", "fru", "board-power-old-launcher"}, []string{"DSX_SITE_STOCK_DPU_BMC_BOARD_POWER=true"},
 			"cannot give a BMC its board power controller"},
-		{[]string{"board", "usb", "fru"}, []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "is not a DPF unit"},
+		{[]string{"board", "usb", "fru", "mctp"}, []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=csc"}, "is not a DPF unit"},
 	} {
 		output, manifest, _, err := stockDPUBMCStage(t, test.features, test.env...)
 		if err == nil || !strings.Contains(output, test.want) {

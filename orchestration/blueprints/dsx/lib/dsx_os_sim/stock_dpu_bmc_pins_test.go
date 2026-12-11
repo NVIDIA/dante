@@ -5,6 +5,7 @@ package dsx_os_sim
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -55,27 +56,37 @@ func TestStockDPUBMCUnitSelectsTheSecondPinnedPair(t *testing.T) {
 	}
 }
 
-// Without a stock unit the source stage asks for the VM source of the dsx-site pins, under the tag it had before the
-// second pair existed, and checks it against the dsx-site reference digest.
-func TestSecondPinnedPairLeavesADefaultSiteAlone(t *testing.T) {
-	h, library := revisionHarness(t)
-	snippet := `catalog_get() { printf 'catalog %s %s\n' "$1" "$2"; exit 0; }
-echo "reference $PINNED_VM_SOURCE_SHA256 $VM_SOURCE_SHA256"
-stage_source`
-	out, err := runFunctions(t, h, library, snippet)
-	if err != nil {
-		t.Fatalf("stage_source: %v\n%s", err, out)
-	}
+func TestPinnedVMSourceSkipsCacheEntriesWithoutTheExpectedDigest(t *testing.T) {
 	site := readAsset(t, "assets/dsx-site.sh")
-	reference := readonlyValue(t, site, "dsx-site.sh", "VM_SOURCE_SHA256", "[0-9a-f]{64}")
-	for _, want := range []string{"reference " + reference + " " + reference + "\n",
-		"catalog vm-source vmctl-" + pinnedVmctl[:12] + "-library-" + pinnedLibrary[:12] + "\n"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("a site without a stock unit lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, stockPairVmctl[:12]) || strings.Contains(out, stockPairLibrary[:12]) {
-		t.Errorf("a site without a stock unit names the second pair:\n%s", out)
+	for _, test := range []struct {
+		name, vmctl, library, digestSetting string
+		env                                 []string
+	}{
+		{"default", pinnedVmctl, pinnedLibrary, "VM_SOURCE_SHA256", nil},
+		{"stock", stockPairVmctl, stockPairLibrary, "STOCK_DPU_BMC_VM_SOURCE_SHA256", []string{"DSX_SITE_STOCK_DPU_BMC_UNITS=dh3"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, functions := revisionHarness(t)
+			pins := "vmctl-" + test.vmctl[:12] + "-library-" + test.library[:12]
+			digest := readonlyValue(t, site, "dsx-site.sh", test.digestSetting, "[0-9a-f]{64}")
+			catalog := filepath.Join(h.root, "work/dsx-site/catalog")
+			h.write(filepath.Join(catalog, "vm-source-"+pins+".tar.gz"), "stale archive\n")
+			const snippet = `catalog_get() {
+  if [[ -e $3 ]]; then fail "picked up the stale VM source at $3"; fi
+  printf 'catalog %s %s %s\n' "$1" "$2" "$3"
+  exit 0
+}
+stage_source`
+			out, err := runFunctions(t, h, functions, snippet, test.env...)
+			if err != nil {
+				t.Fatalf("stage_source: %v\n%s", err, out)
+			}
+			tag := pins + "-sha256-" + digest
+			want := "catalog vm-source " + tag + " " + filepath.Join(catalog, "vm-source-"+tag+".tar.gz")
+			if !strings.Contains(out, want+"\n") {
+				t.Errorf("stage_source output lacks %q:\n%s", want, out)
+			}
+		})
 	}
 }
 

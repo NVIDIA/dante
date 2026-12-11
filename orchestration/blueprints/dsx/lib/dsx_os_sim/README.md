@@ -83,6 +83,11 @@ parameter, or an RShim device package (`stock_dpu_bmc.rshim_image`), keeps
 the manifests as they were and restarts nothing; a native install on such a
 unit then has none of the virtual board's settings.
 
+Each stock unit attaches the vmctl-library `bluefield-mctp` device to its BMC and DPU. The device exposes
+MLNXBF04 to the stock DPU driver. Its OS-up firmware call sets the state returned by the BMC over NC-SI.
+The stock-site pins include the device. If you override the pins, use compatible vmctl and vmctl-library
+revisions that include it.
+
 ## Stages
 
 `dsx-site.sh STAGE [STAGE...]` runs each stage in order. `all`, or no

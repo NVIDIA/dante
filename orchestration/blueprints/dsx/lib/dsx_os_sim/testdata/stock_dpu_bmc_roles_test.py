@@ -44,6 +44,9 @@ class StockDpuBmcRoles(unittest.TestCase):
         library.mkdir(parents=True)
         (library / "go.mod").write_text("module x\n")
         (library / "main.go").write_text("// port0_mac port1_mac oob_mac\n")
+        self.mctp = self.source / "devices/bluefield-mctp"
+        self.mctp.mkdir()
+        (self.mctp / "go.mod").write_text("module mctp\n")
         self.before = {unit: self.role(unit) for unit in MODULE.UNITS}
 
     def role(self, unit):
@@ -100,12 +103,15 @@ class StockDpuBmcRoles(unittest.TestCase):
                 # Its one change: it no longer serves the tray's AC power cycle.
                 machine = {**machine, "env": {key: value for key, value in machine["env"].items()
                                               if key != MODULE.TRAY_POWER_SETTLE}}
+            if name == "dh3-dpu":
+                machine = {**machine, "devices": {**machine["devices"],
+                            "mctp-boot": {"source": "bluefield-mctp-dh3", "port": "boot"}}}
             if name != "dh3-dpu-bmc":
                 self.assertEqual(after["vms"][name], machine, name)
         for name, device in before["devices"].items():
             if name != "dh3-rshim":
                 self.assertEqual(after["devices"][name], device, name)
-        self.assertEqual(set(after["devices"]) - set(before["devices"]), {"dh3-bluefield-fru"})
+        self.assertEqual(set(after["devices"]) - set(before["devices"]), {"dh3-bluefield-fru", "bluefield-mctp-dh3"})
         for section in ("version", "name", "networks", "volumes"):
             self.assertEqual(after.get(section), before.get(section), section)
 
@@ -136,7 +142,8 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.assertEqual(bmc["devices"], {
             "rshim": {"source": "dh3-rshim", "port": "host", "network": "dh3-tmfifo"},
             "fru": {"source": "dh3-bluefield-fru", "port": "fru"},
-            "ipmb": {"source": "dh3-bluefield-fru", "port": "ipmb"}})
+            "ipmb": {"source": "dh3-bluefield-fru", "port": "ipmb"},
+            "mctp": {"source": "bluefield-mctp-dh3", "port": "ncsi"}})
 
     def test_the_stock_bmc_has_nothing_the_board_refuses(self):
         self.attach(["dh3"])
@@ -149,6 +156,21 @@ class StockDpuBmcRoles(unittest.TestCase):
         self.attach(["dh3"])
         self.assertEqual(self.role("dh3")["devices"]["dh3-rshim"],
                          {"build": "../../../dante-vm/devices/rshim", "parameters": {"usb_only": "true"}})
+
+    def test_stock_bmc_without_mctp_is_rejected_before_writing_manifests(self):
+        (self.mctp / "go.mod").unlink()
+        before = self.manifests()
+        self.refused("require the bluefield-mctp device", ["dh3"])
+        self.assertEqual(self.manifests(), before)
+
+    def test_library_mctp_pairs_stock_bmc_and_dpu(self):
+        self.attach(["dh3"])
+        role = self.role("dh3")
+        name = "bluefield-mctp-dh3"
+        self.assertEqual(role["devices"][name]["build"], "../../../dante-vm/devices/bluefield-mctp")
+        self.assertEqual(role["devices"][name]["parameters"]["uefi_version"], "4.15.0-19-g37c6f5adb2")
+        self.assertEqual(role["vms"]["dh3-dpu-bmc"]["devices"]["mctp"], {"source": name, "port": "ncsi"})
+        self.assertEqual(role["vms"]["dh3-dpu"]["devices"]["mctp-boot"], {"source": name, "port": "boot"})
 
     def test_rshim_image_replaces_the_library_build_only_on_request(self):
         self.attach(["dh"], rshim_image=IMAGE)
@@ -166,6 +188,7 @@ class StockDpuBmcRoles(unittest.TestCase):
         dpu, before = self.role("dh3")["vms"]["dh3-dpu"], self.before["dh3"]["vms"]["dh3-dpu"]
         self.assertNotIn("volumes", before)
         self.assertEqual(dpu.pop("volumes"), {"default": {"controller": "nvme"}})
+        self.assertEqual(dpu["devices"].pop("mctp-boot"), {"source": "bluefield-mctp-dh3", "port": "boot"})
         self.assertEqual(dpu, before)
         for unit in ("dhs", "dh", "dh2"):
             self.assertEqual(self.role(unit), self.before[unit], unit)

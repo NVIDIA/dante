@@ -90,7 +90,7 @@ func TestResolveServiceChartVersions(t *testing.T) {
 }
 
 // Configuration loading allocates dpu_bmc even when the workspace omits it.
-// Only a mapping that names firmware or an RShim image selects the stock BMC.
+// A mapping without firmware, an RShim image, or an MCTP image selects the simulator.
 func TestResolveRequestTreatsAnEmptyStockDPUBMCMappingAsTheSimulator(t *testing.T) {
 	disabled := false
 	conf := types.Config{DPF: types.DPFConfig{ChartVersion: "1.0.0", DPUBMC: &vmtypes.DPUBMCConfig{EnableProxy: &disabled, LargeWrites: &disabled}}}
@@ -99,8 +99,11 @@ func TestResolveRequestTreatsAnEmptyStockDPUBMCMappingAsTheSimulator(t *testing.
 		t.Fatalf("empty mapping selected a stock DPU BMC: %+v, %v", req.DPUBMC, err)
 	}
 	conf.DPF.DPUBMC.Firmware = "/inputs/bf3-bmc-fw.fwpkg"
+	conf.DPF.DPUBMC.RShimImage = "registry.example.invalid/rshim@sha256:" + strings.Repeat("0", 64)
+	conf.DPF.DPUBMC.MCTPImage = "registry.example.invalid/bluefield-mctp@sha256:" + strings.Repeat("a", 64)
 	req, err = resolveRequest(conf, &stages.Results{})
-	if err != nil || req.DPUBMC == nil || req.DPUBMC.Firmware != conf.DPF.DPUBMC.Firmware {
+	if err != nil || req.DPUBMC == nil || req.DPUBMC.Firmware != conf.DPF.DPUBMC.Firmware ||
+		req.DPUBMC.RShimImage != conf.DPF.DPUBMC.RShimImage || req.DPUBMC.MCTPImage != conf.DPF.DPUBMC.MCTPImage {
 		t.Fatalf("lost the stock DPU BMC selection: %+v, %v", req.DPUBMC, err)
 	}
 }

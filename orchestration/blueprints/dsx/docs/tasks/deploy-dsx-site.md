@@ -83,7 +83,10 @@ pin does not need the timer and does not get it.
 A pin keeps its catalog tag. A set commit that differs from the pin appears
 in full in the catalog tags of these artifacts:
 
-- The VM source. Its tag names the vmctl and the vmctl-library commit.
+- The VM source. Its tag names the vmctl and vmctl-library commits. A pinned
+  build also includes its expected VM source archive SHA-256 in the catalog
+  tag and local cache filename, so a recipe change can select a new archive
+  with the same commits.
 - The mlx5 option ROM and the RShim loader.
 - The InfraSim image. The image name also contains the full commit. The load
   does not compare this image with the archive digest and image ID of the lock.
@@ -539,6 +542,10 @@ The site holds no credential for a stock BMC, because its factory account must
 stay untouched for NICo's ingest. For such a unit the health and hardware
 contract checks confirm that a Redfish service answers at the BMC's address and
 MAC, and skip the checks that log in or reset the BMC.
+
+Each stock DPU BMC uses the BlueField MCTP device to discover its DPU and read its boot state.
+The stock-site defaults include the device and its matching vmctl runtime. Revision overrides
+must provide compatible Core and vmctl-library versions with BlueField MCTP support.
 
 The stock BMC has no power link to its DPU. For the stock units the site
 installs `dsx-dpu-power-follow.service` on the simulator host, which watches
