@@ -8,11 +8,13 @@
 set -eu
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 # Ubuntu 24.04 (kernel 6.8, iproute2 6.1): the fabric router's EVPN needs VXLAN vnifilter and VRFs.
-# Mirrors (UBUNTU_PORTS_URL, DEBIAN_SNAPSHOT_URL) and DEBIAN_TRIXIE_SNAPSHOT from build-vmctl-images.sh.
+# The dated Ubuntu and Debian snapshots and their mirrors (UBUNTU_SNAPSHOT_URL, UBUNTU_NOBLE_SNAPSHOT,
+# DEBIAN_SNAPSHOT_URL, DEBIAN_TRIXIE_SNAPSHOT) from build-vmctl-images.sh: ubuntu-dpu.packages pins the noble
+# snapshot's versions. The snapshot service serves amd64 and arm64 (ports) alike under ubuntu/<timestamp>/.
 . /tmp/dsx-site-mirrors.env
 cat >/etc/apt/sources.list.d/ubuntu.sources <<APT
 Types: deb
-URIs: ${UBUNTU_PORTS_URL}/
+URIs: ${UBUNTU_SNAPSHOT_URL}/${UBUNTU_NOBLE_SNAPSHOT}/
 Suites: noble noble-updates noble-security
 Components: main universe restricted multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

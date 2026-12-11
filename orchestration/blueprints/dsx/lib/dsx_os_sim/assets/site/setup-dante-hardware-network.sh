@@ -117,10 +117,11 @@ printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit' | \
 printf '%s\n' '#!ipxe' 'echo DSX PXE fixture consumed' 'exit 1' | \
   sudo -n tee "$pxe_root/boot-arm64.ipxe" >/dev/null
 if [[ ${DSX_SITE_HOST_ARCH:?DSX_SITE_HOST_ARCH is required} == arm64 ]]; then
-  # Debian's ipxe package (architecture all) carries the arm64 EFI build; Ubuntu 24.04's does not.
+  # Debian's ipxe package (architecture all) carries the arm64 EFI build; Ubuntu 24.04's does not. It comes from the
+  # pool of a dated Debian snapshot, which keeps the version after Debian replaces it.
   ipxe_work=$(mktemp -d)
   curl --fail --silent --show-error --location --retry 3 --output "$ipxe_work/ipxe.deb" \
-    "${DSX_SITE_DEBIAN_URL:-http://deb.debian.org/debian}/pool/main/i/ipxe/ipxe_1.21.1+git20250501.dad20602+dfsg-1_all.deb"
+    "${DSX_SITE_DEBIAN_SNAPSHOT_URL:-https://snapshot.debian.org/archive/debian}/20261120T000000Z/pool/main/i/ipxe/ipxe_1.21.1+git20250501.dad20602+dfsg-1_all.deb"
   printf '%s  %s\n' eeaca79dbde0fb86c102bf1d362c6f6a67ed0ddab38b3dd12e1b332339f5dd99 \
     "$ipxe_work/ipxe.deb" | sha256sum --check --status
   dpkg-deb --fsys-tarfile "$ipxe_work/ipxe.deb" |

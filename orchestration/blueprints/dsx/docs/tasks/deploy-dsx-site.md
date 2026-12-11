@@ -63,14 +63,19 @@ not public yet. If the registry does not have its image, set
 `stratum_repository`, and `stratum_git_token` when the repository needs
 credentials.
 
-The InfraSim builder image installs exact Ubuntu package versions. The live
-Ubuntu archive keeps only the newest version of a package, so these versions
-stop installing after the next security update. The InfraSim lock names the
-Ubuntu release and the snapshot whose packages its commit's builder pins
-(`builder_apt_snapshot`). The build of the lock's commit gets the apt sources
-of that snapshot from `ubuntu_snapshot_url`, and the host's CA certificates
-for it, in every step of the builder image. A build of another commit (`infrasim_commit`) uses the apt sources of
-its base image.
+Every exact package version that the deploy installs or downloads comes from a
+dated snapshot (`ubuntu_snapshot_url`, `debian_snapshot_url`), not from a live
+archive. The live archive keeps only the newest version of a package, so an
+exact version stops installing after the next update. This covers the host,
+the guest images, the VMaaS worker's edk2, the arm64 iPXE package and the
+InfraSim builder image.
+
+The InfraSim builder image comes from the InfraSim source and installs exact
+Ubuntu package versions. The InfraSim lock names the Ubuntu release and the
+snapshot whose packages its commit's builder pins (`builder_apt_snapshot`).
+The build of the lock's commit gets the apt sources of that snapshot, and the
+host's CA certificates for it, in every step of the builder image. A build of
+another commit (`infrasim_commit`) uses the apt sources of its base image.
 
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
@@ -341,11 +346,11 @@ simulator run, the deploy stops before its first stage. Run
 | `git_token` | string (secret) | `""` | No | HTTPS token for private source repositories that a build needs. Environment alias `DSX_SITE_GIT_TOKEN` |
 | `stratum_repository` | string | `""` | Only to build the InfraSim image | InfraSim (formerly StratumSim) source repository (HTTPS). Required when the registry does not have the InfraSim image; the build uses `infrasim_commit`, or the commit in the dsx-site InfraSim lock |
 | `stratum_git_token` | string (secret) | `""` | No | HTTPS token that can read the InfraSim repository and its private Cargo dependencies. Necessary only if the registry does not have the InfraSim image. Environment alias `DSX_SITE_STRATUM_GIT_TOKEN` |
-| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL (apt mirror for the host and for the InfraSim builder image) |
-| `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Ubuntu archive base URL (apt mirror for amd64 guest images) |
-| `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Ubuntu ports archive base URL (apt mirror for arm64 guest images and single packages) |
-| `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (BMC container build, arm64 iPXE package) |
-| `debian_snapshot_url` | string | `https://snapshot.debian.org/archive/debian` | No | Debian snapshot service base URL (apt mirror for the DPU router image) |
+| `ubuntu_snapshot_url` | string | `https://snapshot.ubuntu.com/ubuntu` | No | Ubuntu snapshot service base URL: the source of every pinned Ubuntu package (the host, the guest images, the InfraSim builder image and the VMaaS worker's edk2) |
+| `ubuntu_archive_url` | string | `http://archive.ubuntu.com/ubuntu` | No | Not used: every pinned Ubuntu package comes from `ubuntu_snapshot_url`. Accepted for existing configurations |
+| `ubuntu_ports_url` | string | `http://ports.ubuntu.com/ubuntu-ports` | No | Not used: every pinned Ubuntu package comes from `ubuntu_snapshot_url`. Accepted for existing configurations |
+| `debian_url` | string | `http://deb.debian.org/debian` | No | Debian archive base URL (the BMC container build) |
+| `debian_snapshot_url` | string | `https://snapshot.debian.org/archive/debian` | No | Debian snapshot service base URL (the DPU router image and the arm64 iPXE package) |
 | `infra_controller_archive_url` | string | `https://github.com/dsx-ai-factory/infra-controller/archive` | No | Base URL of infra-controller source archives (`<url>/<commit>.tar.gz`) for the BMC container build |
 | `goproxy` | string | `https://proxy.golang.org` | No | Go module proxy for the Go toolchain and the Go builds |
 | `cloud_image_url` | string | `https://cloud-images.ubuntu.com/releases/jammy/release-20261020/ubuntu-22.04-server-cloudimg-arm64.img` | No | Ubuntu 22.04 arm64 cloud image (qcow2) for the guest images |

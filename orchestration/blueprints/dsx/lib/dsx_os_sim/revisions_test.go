@@ -8,9 +8,11 @@ package dsx_os_sim
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -335,6 +337,79 @@ func TestInfraSimBuilderUsesTheLockSnapshot(t *testing.T) {
 				t.Errorf("apt source mounts = %t, want %t:\n%s", mounted, test.sources != "", recorded)
 			}
 		})
+	}
+}
+
+// Every exact package version that the deploy installs or downloads comes from a dated snapshot, never from a live
+// archive: the live archive keeps only a package's newest version, so a pin stops resolving after the next update.
+// The guest image builders' apt sources name a snapshot, and no script downloads a pool file from a live mirror.
+func TestExactVersionsComeFromDatedSnapshots(t *testing.T) {
+	live := regexp.MustCompile(`(?i)(ubuntu_ports_url|ubuntu_archive_url|debian_url|ports\.ubuntu\.com|archive\.ubuntu\.com|deb\.debian\.org)[^\n]*/pool/`)
+	err := fs.WalkDir(assets, "assets", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".sh") {
+			return err
+		}
+		content, err := assets.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if match := live.Find(content); match != nil {
+			t.Errorf("%s downloads a pool file from a live archive: %s", path, match)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"build-vmctl-images.sh", "build-dpu-image-guest.sh", "build-bmc-image-guest.sh"} {
+		content, err := assets.ReadFile("assets/site/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources := 0
+		for _, line := range strings.Split(string(content), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "URIs:") {
+				continue
+			}
+			sources++
+			if !strings.Contains(strings.ToLower(line), "snapshot") {
+				t.Errorf("%s: an apt source that is not a dated snapshot: %s", file, strings.TrimSpace(line))
+			}
+		}
+		if sources == 0 {
+			t.Errorf("%s has no apt source", file)
+		}
+	}
+}
+
+// The VMaaS worker's edk2 package comes from the pool of the dated Ubuntu snapshot that its lock names.
+func TestVmaasEdk2ComesFromTheLockSnapshot(t *testing.T) {
+	content, err := assets.ReadFile("assets/site/vmaas-worker-kvm.lock.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Edk2 struct{ Version, Snapshot string } `json:"edk2"`
+	}
+	if err := json.Unmarshal(content, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z$`).MatchString(lock.Edk2.Snapshot) {
+		t.Fatalf("vmaas-worker-kvm.lock.json: edk2 snapshot %q is not a snapshot timestamp", lock.Edk2.Snapshot)
+	}
+	h, library := revisionHarness(t)
+	calls := filepath.Join(h.root, "curl-calls")
+	h.write(filepath.Join(h.stubs, "curl"), "#!/bin/bash\necho \"${@: -1}\" >>"+calls+"\n")
+	const mirror = "https://mirror.example.com/ubuntu"
+	out, err := runFunctions(t, h, library, `build_vmaas_edk2 "$STATE/edk2.deb" `+lock.Edk2.Version+` `+lock.Edk2.Snapshot,
+		"DSX_SITE_UBUNTU_SNAPSHOT_URL="+mirror)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	recorded, _ := os.ReadFile(calls)
+	want := mirror + "/" + lock.Edk2.Snapshot + "/pool/main/e/edk2/qemu-efi-aarch64_" + lock.Edk2.Version + "_all.deb\n"
+	if !strings.HasSuffix(string(recorded), want) {
+		t.Errorf("build_vmaas_edk2 fetched %q, want %q", recorded, want)
 	}
 }
 
