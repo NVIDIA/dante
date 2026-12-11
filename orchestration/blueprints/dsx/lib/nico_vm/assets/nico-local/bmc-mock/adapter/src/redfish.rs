@@ -39,6 +39,9 @@ const RESET_BODY_LIMIT: usize = 64 * 1024;
 
 const HPE_RESET_PATH: &str =
     "/redfish/v1/Systems/{system_id}/Actions/Oem/Hpe/HpeComputerSystemExt.SystemReset";
+/// bmc-mock's IPMI stand-in. Its `chassis_power_reset` and `dpu_legacy_boot`
+/// actions restart the host without a Redfish reset.
+const IPMI_PATH: &str = "/ipmi";
 
 type CycleResult = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
 
@@ -249,10 +252,20 @@ impl VmMedia {
         media::inserted_identity(&mut session, &self.domain, target).await
     }
 
-    async fn boot_once(&self, device_id: &str, media_id: &str) -> Result<(), ActionError> {
+    async fn boot_once(
+        &self,
+        device_id: &str,
+        media_id: &str,
+        requests: &BoardRequests,
+    ) -> Result<(), ActionError> {
         let target = self.target(device_id)?;
         let mut session = self.callbacks.session().await?;
-        media::boot_media_once(&mut session, &self.domain, target, media_id).await
+        // The boot's start or reset is a host power request like a Redfish
+        // reset. A repeated request for an accepted boot sends none.
+        media::boot_media_once(&mut session, &self.domain, target, media_id, || {
+            requests.note_host_power()
+        })
+        .await
     }
 }
 
@@ -269,6 +282,7 @@ pub(crate) fn extend(
 ) -> Router<BmcState<LibvirtCallbacks>> {
     let requests = Arc::new(BoardRequests::default());
     let action_vm = vm.clone();
+    let action_requests = requests.clone();
     let board_vm = vm.clone();
     let board_state = state.clone();
     router
@@ -278,7 +292,13 @@ pub(crate) fn extend(
                 move |state: State<BmcState<LibvirtCallbacks>>,
                       path: Path<(String, String)>,
                       request: Json<serde_json::Value>| {
-                    boot_once(state, path, request, action_vm.clone())
+                    boot_once(
+                        state,
+                        path,
+                        request,
+                        action_vm.clone(),
+                        action_requests.clone(),
+                    )
                 },
             ),
         )
@@ -362,6 +382,33 @@ async fn reset_layer(
             Err(error) => return backend_error(error, "checking board cycle completion"),
         }
         return next.run(request).await;
+    }
+    if board_attached
+        && request.method() == Method::POST
+        && request
+            .extensions()
+            .get::<MatchedPath>()
+            .is_some_and(|path| path.as_str() == IPMI_PATH)
+    {
+        let (parts, body) = request.into_parts();
+        let Ok(bytes) = axum::body::to_bytes(body, RESET_BODY_LIMIT).await else {
+            return redfish_error(StatusCode::BAD_REQUEST, "could not read the IPMI request");
+        };
+        let restarts = serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|ipmi| {
+            matches!(
+                ipmi.get("action").and_then(serde_json::Value::as_str),
+                Some("chassis_power_reset" | "dpu_legacy_boot")
+            )
+        });
+        let response = next
+            .run(Request::from_parts(parts, Body::from(bytes)))
+            .await;
+        // The reply does not tell an accepted restart from a refused one.
+        // Counting a refused one only makes the next cycle request run a cycle.
+        if restarts {
+            requests.note_host_power();
+        }
+        return response;
     }
     let is_reset = request.method() == Method::POST
         && request
@@ -626,6 +673,7 @@ async fn boot_once(
     Path((system_id, device_id)): Path<(String, String)>,
     Json(request): Json<serde_json::Value>,
     vm: Arc<VmMedia>,
+    requests: Arc<BoardRequests>,
 ) -> Response {
     let Some(drive) = state.virtual_media_drive(&system_id, &device_id) else {
         return redfish_error(StatusCode::NOT_FOUND, "no such virtual media device");
@@ -650,7 +698,7 @@ async fn boot_once(
             "boot requires the exact inserted read-only image",
         );
     }
-    let result = vm.boot_once(&device_id, media_id).await;
+    let result = vm.boot_once(&device_id, media_id, &requests).await;
     drop(guard);
     match result {
         Ok(()) => Json(json!({"Image": image, "MediaId": media_id})).into_response(),

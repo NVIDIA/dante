@@ -125,7 +125,13 @@ result of the cycle that ended, also after a forced power-off in between,
 DANTE's `src/redfish.rs` runs a new cycle, under iLO's precondition again. A
 power request accepted while a cycle runs does not disturb it, and that cycle
 has no retries once it has ended, because the backend carries the request out
-after it. The backend's own memory of a cycle that ended after its request
+after it. A `VM.BootOnce` that starts or resets the host, and a restart
+through bmc-mock's IPMI stand-in (`chassis_power_reset`, `dpu_legacy_boot`),
+are such power requests too; a repeated `VM.BootOnce` for a boot that was
+already accepted sends no power command and is none. That part is the
+library's own change, proposed in vmctl-library #93 and taken here before it
+merged: `src/media.rs` announces the power command to `src/redfish.rs`. The
+backend's own memory of a cycle that ended after its request
 timed out (`late_board_completion` in `board-session.rs`) is unchanged: for
 its retry window it still answers the next cycle request, so after a host
 power request the adapter fails that cycle request with HTTP 500 instead of
