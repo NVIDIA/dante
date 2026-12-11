@@ -4,7 +4,9 @@
 """Tests for stock-dpu-bmc-roles.py against the role manifests of the site's own stack, with DANTE's adapter."""
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
 import sys
@@ -19,6 +21,11 @@ HERE = Path(__file__).resolve().parent.parent / "assets" / "site"
 SPEC = importlib.util.spec_from_file_location("stock_dpu_bmc_roles", HERE / "stock-dpu-bmc-roles.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+# The generator of the virtual-board bf.cfg suffix, which is the stock units' default bf.cfg.
+SUFFIX_SPEC = importlib.util.spec_from_file_location("make_bfcfg_suffix", HERE / "dpf-bfcfg/make-bfcfg-suffix.py")
+SUFFIX_MODULE = importlib.util.module_from_spec(SUFFIX_SPEC)
+SUFFIX_SPEC.loader.exec_module(SUFFIX_MODULE)
+STACK_KEYS = "".join(f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{letter * 43} vm-managed\n" for letter in "ABCD")
 # DANTE's stock DPU BMC adapter as the site stages it.
 ADAPTER = Path(os.environ["STOCK_DPU_BMC_ADAPTER"])
 VERSIONS = ["uefi=4.15.0-19-g37c6f5adb2", "bsp=4.15.0.13977"]
@@ -49,6 +56,34 @@ class StockDpuBmcRoles(unittest.TestCase):
             library_fru_build="../../../dante-vm/devices/bluefield-fru",
             library_board_power_build="../../../dante-vm/devices/board_power_controller",
             version=VERSIONS if versions is None else versions))
+
+    def library_rshim(self, source):
+        """The vmctl-library RShim device of the VM source, with the given main.go."""
+        device = self.source / "devices/rshim"
+        device.mkdir(parents=True, exist_ok=True)
+        (device / "main.go").write_text(source)
+
+    def suffix(self):
+        """The suffix the site generates for its own stack, with four stack keys."""
+        return SUFFIX_MODULE.suffix(yaml.safe_load((HERE / "stack-arm64.yaml").read_text()), STACK_KEYS)
+
+    def default_bfcfg(self, units, text):
+        """Run default-bfcfg with the suffix file holding text (str or bytes); returns the manifests it printed."""
+        suffix = Path(self.temporary.name) / "suffix.sh"
+        suffix.write_bytes(text if isinstance(text, bytes) else text.encode())
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            MODULE.default_bfcfg(argparse.Namespace(role_dir=self.roles, vmctl_source=self.source, unit=units,
+                                                    suffix=suffix))
+        return printed.getvalue().splitlines()
+
+    def default_refused(self, message, units, text):
+        with self.assertRaises(SystemExit) as raised:
+            self.default_bfcfg(units, text)
+        self.assertIn(message, str(raised.exception))
+
+    def manifests(self):
+        return {path.name: path.read_bytes() for path in sorted(self.roles.glob("*.yaml"))}
 
     def refused(self, message, *arguments, **options):
         with self.assertRaises(SystemExit) as raised:
@@ -263,6 +298,130 @@ class StockDpuBmcRoles(unittest.TestCase):
         stack["vms"]["dh3-dpu"]["env"]["DPU_OOB_MAC"]["value"] = "02:00:00:05:00:99"
         manifest.write_text(yaml.safe_dump(stack, sort_keys=False))
         self.refused("has no NIC with its DPU_OOB_MAC", ["dh3"])
+
+    def test_stock_unit_gets_the_suffix_as_its_default_bfcfg_when_the_library_takes_it(self):
+        self.library_rshim('defaultConfig, err := rshimDefaultConfig(d.Parameter("default_config"))\n')
+        self.attach(["dh3", "dhs"])
+        attached, files = {unit: self.role(unit) for unit in MODULE.UNITS}, self.manifests()
+        suffix = self.suffix()
+        printed = self.default_bfcfg(["dh3", "dhs"], suffix)
+        self.assertEqual(printed, [str(self.roles / "stack-dh3.yaml"), str(self.roles / "stack-dhs.yaml")])
+        for unit in ("dh3", "dhs"):
+            role = self.role(unit)
+            # The text the proxy installs with for the units it fronts: the native-install marker, then the suffix.
+            self.assertEqual(role["devices"][f"{unit}-rshim"], {
+                "build": "../../../dante-vm/devices/rshim",
+                "parameters": {"usb_only": "true", "default_config": "DSX_SITE_NATIVE_INSTALL=yes\n" + suffix}})
+            # Nothing else in the unit's stack changed.
+            role["devices"][f"{unit}-rshim"]["parameters"].pop("default_config")
+            self.assertEqual(role, attached[unit], unit)
+        # The units the proxy fronts, and every other role manifest, are not rewritten.
+        after = self.manifests()
+        for name, content in files.items():
+            if name not in ("stack-dh3.yaml", "stack-dhs.yaml"):
+                self.assertEqual(after[name], content, name)
+        # A second run finds the text in place: nothing to write, nothing for the deploy to restart.
+        files = self.manifests()
+        self.assertEqual(self.default_bfcfg(["dh3", "dhs"], suffix), [])
+        self.assertEqual(self.manifests(), files)
+
+    def test_older_library_rshim_gets_no_default_bfcfg(self):
+        self.attach(["dh3"])
+        files = self.manifests()
+        # No RShim device source at all, one that does not name the parameter, and one whose tests alone name it.
+        self.assertEqual(self.default_bfcfg(["dh3"], self.suffix()), [])
+        self.library_rshim('usbOnly := d.Parameter("usb_only")\n')
+        (self.source / "devices/rshim/main_test.go").write_text('"default_config"\n')
+        self.assertEqual(self.default_bfcfg(["dh3"], self.suffix()), [])
+        self.assertEqual(self.manifests(), files)
+        self.assertNotIn("default_config", self.role("dh3")["devices"]["dh3-rshim"]["parameters"])
+
+    def test_library_source_is_searched_below_the_device_directory(self):
+        self.library_rshim("package main\n")
+        endpoint = self.source / "devices/rshim/endpoint"
+        endpoint.mkdir()
+        (endpoint / "boot.go").write_text('parameters["default_config"]\n')
+        self.attach(["dh3"])
+        self.assertEqual(self.default_bfcfg(["dh3"], self.suffix()), [str(self.roles / "stack-dh3.yaml")])
+
+    def test_a_default_bfcfg_is_removed_for_a_library_that_does_not_take_it(self):
+        self.library_rshim('"default_config"\n')
+        self.attach(["dh3"])
+        attached = self.role("dh3")
+        self.default_bfcfg(["dh3"], self.suffix())
+        self.library_rshim("package main\n")
+        self.assertEqual(self.default_bfcfg(["dh3"], self.suffix()), [str(self.roles / "stack-dh3.yaml")])
+        self.assertEqual(self.role("dh3"), attached)
+
+    def test_rshim_device_package_gets_no_default_bfcfg(self):
+        # Its source is not in the VM source, so nothing says whether it takes the parameter.
+        self.library_rshim('"default_config"\n')
+        self.attach(["dh3"], rshim_image=IMAGE)
+        files = self.manifests()
+        self.assertEqual(self.default_bfcfg(["dh3"], self.suffix()), [])
+        self.assertEqual(self.manifests(), files)
+
+    def test_default_bfcfg_is_only_for_units_on_stock_firmware(self):
+        self.library_rshim('"default_config"\n')
+        self.attach(["dh3"])
+        files = self.manifests()
+        # dh is behind the DPU BMC proxy, which appends the suffix itself. Nothing is written, dh3's manifest included.
+        self.default_refused("dh-dpu-bmc is not on stock firmware", ["dh3", "dh"], self.suffix())
+        self.default_refused("is not a DPF unit", ["csc"], self.suffix())
+        self.default_refused("no unit named", [], self.suffix())
+        self.assertEqual(self.manifests(), files)
+
+    def test_generated_suffix_passes_the_rshim_devices_rules(self):
+        # The device takes UTF-8 text of at most 1 MiB with no control byte but newline, carriage return and tab, and
+        # no DEL; it does not start with anything else. Checked here on the bytes, apart from the script's own check.
+        text = (MODULE.NATIVE_INSTALL + self.suffix()).encode()
+        self.assertGreater(len(text), 10 << 10)
+        self.assertLessEqual(len(text), 1 << 20)
+        text.decode("utf-8")
+        self.assertEqual(sorted({byte for byte in text if byte < 0x20 or byte == 0x7F} - {0x09, 0x0A, 0x0D}), [])
+        MODULE.check_default_config(text.decode())
+        self.assertTrue(MODULE.default_config(self.write_suffix(self.suffix())).startswith(
+            "DSX_SITE_NATIVE_INSTALL=yes\n\n# dsx-site: the virtual board"))
+
+    def write_suffix(self, text):
+        path = Path(self.temporary.name) / "checked-suffix.sh"
+        path.write_bytes(text.encode())
+        return path
+
+    def test_text_the_rshim_device_refuses_stops_the_rewrite(self):
+        self.library_rshim('"default_config"\n')
+        self.attach(["dh3"])
+        files = self.manifests()
+        marker = "\n# dsx-site: the virtual board\n"
+        for message, text in (
+                ("control character 0x1b in line 5", marker + "a=1\n\x1b[0m\n"),
+                ("control character 0x00 in line 4", marker + "a=\x00\n"),
+                ("control character 0x7f in line 4", marker + "a=\x7f\n"),
+                ("control character 0x0b in line 4", marker + "a=\x0b\n"),
+                ("over 1048576", marker + "#" * (1 << 20)),
+                ("is not UTF-8", marker.encode() + b"a=\xff\n"),
+                ("is not the virtual-board suffix", "device=/dev/vda\n")):
+            self.default_refused(message, ["dh3"], text)
+        Path(self.temporary.name, "suffix.sh").unlink()
+        with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()):
+            MODULE.default_bfcfg(argparse.Namespace(role_dir=self.roles, vmctl_source=self.source, unit=["dh3"],
+                                                    suffix=Path(self.temporary.name) / "suffix.sh"))
+        self.assertIn("cannot read the virtual-board suffix", str(raised.exception))
+        self.assertEqual(self.manifests(), files)
+
+    def test_default_bfcfg_round_trips_the_manifest_byte_for_byte(self):
+        self.library_rshim('"default_config"\n')
+        self.attach(["dh3"])
+        # The generated suffix (tens of KiB of shell with long base64 lines), and text YAML could fold or retype:
+        # tabs, carriage returns, trailing and leading blanks, blank lines, lines longer than the dump width, YAML's
+        # own syntax, quotes, backslashes and characters outside ASCII and the BMP.
+        awkward = ("\n# dsx-site: the virtual board\n\tindented with a tab\r\n  two leading blanks and two trailing  \n"
+                   "\n\n---\nkey: value # not a comment\n- item\n'single' \"double\" back\\slash \\n $VAR ${X:-y}\n"
+                   + "x" * 500 + " " + "y" * 500 + "\n" + "caf\u00e9 \u2028 \U0001F600 \u00a0\n" + "no newline at the end")
+        for text in (self.suffix(), awkward):
+            self.assertEqual(self.default_bfcfg(["dh3"], text), [str(self.roles / "stack-dh3.yaml")])
+            self.assertEqual(self.role("dh3")["devices"]["dh3-rshim"]["parameters"]["default_config"],
+                             MODULE.NATIVE_INSTALL + text)
 
 
 if __name__ == "__main__":

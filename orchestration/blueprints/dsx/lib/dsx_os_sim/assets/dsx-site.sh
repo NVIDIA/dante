@@ -36,16 +36,20 @@ readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://g
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
 readonly VMCTL_PIN=875e656b22c99690d3af74df815bdec0f24e05fd
 readonly VMCTL_LIBRARY_PIN=37c96f48f6b4e17ce84c27d1e6f798f3f77f9533
-# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main with the BlueField-3 BMC board and its
-# IPMB receive fix (#372), and vmctl-library main with the bluefield-fru device that serves content-sized areas
-# (#81). The pins above have neither. The site builds from this pair when stock_dpu_bmc.units names a unit and
-# neither vmctl_revision nor vmctl_library_revision is set; one of the two settings alone keeps the pins above for
-# the other, since only the pair is qualified together. A site without a stock unit never reads these three lines.
+# TEMPORARY second pair, for a site with a stock DPU BMC unit only: vmctl main (#381), which has the BlueField-3 BMC
+# board and its IPMB receive fix (#372), and vmctl-library main (#90), which has the bluefield-fru device that serves
+# content-sized areas (#81) and the RShim device's default_config parameter. The pins above have none of these.
+# vmctl-library's mlx5 device at that commit needs the VF MSI-X aperture option of vmctl #373, so the two commits move
+# together. The site builds from this pair when stock_dpu_bmc.units names a unit and neither vmctl_revision nor
+# vmctl_library_revision is set; one of the two settings alone keeps the pins above for the other, since only the
+# pair is qualified together. A site without a stock unit never reads these three lines. The reference digest is the
+# one of a build from the pins: build-vm-source.sh names where each commit comes from in the archive, so a build of
+# the same two commits from the revision settings has another digest.
 # Retire them, native-devices-*-stock-dpu-bmc.lock.json and their UPSTREAM.md rows when the pins above move to
 # commits that have the board and the device.
-readonly STOCK_DPU_BMC_VMCTL_PIN=a11c65ef77ebe772c8d44b0099852aa7f6eec8da
-readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=26b623dda122ff8298502df5f36c9d456ddc2333
-readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=0f71352f8be9830540fe347e4378247a19754b754fd24325f320b7cbe591837b
+readonly STOCK_DPU_BMC_VMCTL_PIN=7f9871831a7403a6f02799ea93a702b693ed814b
+readonly STOCK_DPU_BMC_VMCTL_LIBRARY_PIN=763f19ff7008e792a5e5302b4283aa7e53621ff0
+readonly STOCK_DPU_BMC_VM_SOURCE_SHA256=8638ab80a925c676a790e8def6674d0fbffe961ebb8f44a2834acb57d4252493
 PIN_SET=default PINNED_VMCTL=$VMCTL_PIN PINNED_VMCTL_LIBRARY=$VMCTL_LIBRARY_PIN
 if [[ -n ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} && -z ${DSX_SITE_VMCTL_REVISION:-} && -z ${DSX_SITE_VMCTL_LIBRARY_REVISION:-} ]]; then
   PIN_SET=stock-dpu-bmc PINNED_VMCTL=$STOCK_DPU_BMC_VMCTL_PIN PINNED_VMCTL_LIBRARY=$STOCK_DPU_BMC_VMCTL_LIBRARY_PIN
@@ -1272,6 +1276,34 @@ headroom_min_free_kbytes() {
   printf '%s\n' "$target"
 }
 
+# Give the stock units' RShim devices the bf.cfg of a BFB that arrives with none, in their role manifests under $1.
+# DPF's install carries DPF's bf.cfg, which has the virtual-board suffix (site-config-bfcfg.py). NICo's native install,
+# which a decommission runs, carries none: the device then installs with this default, the suffix as the DPU BMC proxy
+# uses it alone for the units it fronts (stock-dpu-bmc-roles.py default-bfcfg). The suffix holds the SSH keys of the
+# site's vmctl stacks, which exist only once the stacks were started, so this runs after the first stack up and
+# applies each changed manifest with a second one, with the BMC image reference $2 as the first had it: vm restarts
+# the unit's DPU BMC and DPU, the two machines on the device, before anything was configured on them. A vmctl-library
+# whose RShim device has no default_config changes no manifest, and nothing is restarted.
+default_stock_dpu_bfcfg() {
+  local role_dir=$1 bmc_image=$2 unit manifest manifests arguments=()
+  for unit in $STOCK_DPU_BMC_UNITS; do
+    arguments+=(--unit "$unit")
+  done
+  as_operator env DSX_SITE_ROOT="$ROOT" DSX_SITE_OPERATOR_HOME="$OPERATOR_HOME" \
+    bash "$ASSETS/write-dsx-dpu-bfcfg-suffix.sh" ||
+    fail "could not write the virtual-board bf.cfg suffix for the DPU BMCs of $STOCK_DPU_BMC_UNITS"
+  manifests=$(as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" default-bfcfg --role-dir "$role_dir" \
+    --vmctl-source "$SOURCE" --suffix "$STATE/dpu-bmc-proxy-bfcfg-suffix.sh" "${arguments[@]}") ||
+    fail "could not give the RShim devices of $STOCK_DPU_BMC_UNITS their default bf.cfg in their role manifests"
+  while IFS= read -r manifest; do
+    [[ -n $manifest ]] || continue
+    log "applying the default bf.cfg of the stock DPU BMC's RShim device: $manifest"
+    as_operator env NICO_LOCAL_BMC_IMAGE="$bmc_image" "$ROOT/bin/vm" --state-dir "$STATE" stack up --force \
+      -f "$manifest" </dev/null ||
+      fail "the stack did not start with the default bf.cfg of its RShim device: $manifest"
+  done <<<"$manifests"
+}
+
 stage_topology() {
   local image_lock stack node_image role_dir role_manifests bmc_image
   stack="$ASSETS/stack-$OUTER_ARCH.yaml"
@@ -1324,6 +1356,7 @@ stage_topology() {
       DSX_SITE_NETWORK_MANIFEST="$ASSETS/stack-networks.yaml" \
       DSX_SITE_IMAGE_BUILDER="$ASSETS/build-vmctl-images.sh" \
       bash "$ASSETS/start-dsx-site-stacks.sh" || { report_vm_start_logs; fail "the site's hardware stacks did not start"; }
+    [[ -z $STOCK_DPU_BMC_UNITS ]] || default_stock_dpu_bfcfg "$role_dir" "$bmc_image"
     as_operator bash "$ASSETS/detach-dsx-host-config-drives.sh"
     as_operator env DSX_VMCTL_STATE_DIR="$STATE" \
       bash "$ASSETS/rotate-dsx-guest-host-keys.sh"

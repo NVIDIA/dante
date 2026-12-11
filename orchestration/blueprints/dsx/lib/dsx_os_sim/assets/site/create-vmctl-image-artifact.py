@@ -109,7 +109,8 @@ def build_manifest(args: argparse.Namespace) -> dict[str, object]:
 def write_artifact(disk: Path, output: Path, manifest: dict[str, object]) -> None:
     encoded = compact_json(manifest)
     with output.open("wb") as raw:
-        with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as compressed:
+        # Image identity uses the disk digest. Favor packing speed for multi-gigabyte disks.
+        with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=1, mtime=0) as compressed:
             with tarfile.open(fileobj=compressed, mode="w") as archive:
                 manifest_info = tarfile.TarInfo("manifest.json")
                 manifest_info.size = len(encoded)

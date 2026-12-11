@@ -39,7 +39,19 @@ as YAML, so its comments and layout are not kept.
 
 The stock BMC has no power_target: vmctl has no path from that firmware to its DPU's power.
 
+default-bfcfg gives the RShim device of each named stock unit the bf.cfg of a BFB that arrives with none, as the
+device's default_config parameter. DPF's install carries DPF's bf.cfg, which holds the virtual-board suffix already
+(site-config-bfcfg.py), and the device then ignores the default. NICo's native install (the BFB a decommission
+installs) carries no bf.cfg: without a default the installer finds no disk and the installed OS has none of the
+virtual board's settings. The default is what the DPU BMC proxy installs with for the units it fronts
+(dpu-bmc-proxy/native.go): the native-install marker, then the suffix. The suffix holds the SSH keys of the site's
+vmctl stacks, so it exists only after the stacks were started, which is after attach: this command runs then, and it
+prints the role manifests it changed, one per line, for the deploy to apply (vm stack up). A unit that is not named,
+and a unit the DPU BMC proxy fronts, is not read or written. The parameter is set only for a vmctl-library RShim
+device whose source names it; with an older library, or an RShim device package, the manifests stay as they are.
+
   stock-dpu-bmc-roles.py attach --adapter DIR --state DIR --role-dir DIR --vmctl-source DIR --unit UNIT ...
+  stock-dpu-bmc-roles.py default-bfcfg --role-dir DIR --vmctl-source DIR --suffix FILE --unit UNIT ...
 """
 
 from __future__ import annotations
@@ -48,6 +60,7 @@ import argparse
 import importlib.util
 import os
 import re
+import sys
 import types
 from pathlib import Path
 
@@ -62,6 +75,18 @@ IMAGE = re.compile(r"[A-Za-z0-9_./:-]+@sha256:[0-9a-f]{64}")
 LIBRARY_RSHIM = "vmctl-library/rshim@sha256:" + "0" * 64
 # Parameters a vmctl-library FRU device may predate; they are passed only to a device whose source names them.
 OPTIONAL_FRU_PARAMETERS = ("port0_mac", "port1_mac", "oob_mac")
+# The RShim device parameter with the bf.cfg of a BFB that arrives with none. A vmctl-library RShim device may predate
+# it; it is passed only to a device whose source names it.
+DEFAULT_CONFIG = "default_config"
+# The device refuses to start with a default_config over this size, or one that is not UTF-8 text free of control
+# characters other than newline, carriage return and tab.
+MAX_DEFAULT_CONFIG_BYTES = 1 << 20
+# The first line of the virtual-board suffix (dpf-bfcfg/make-bfcfg-suffix.py).
+SUFFIX_MARKER = "# dsx-site: the virtual board"
+# What precedes the suffix in a bf.cfg without DPF's, as the DPU BMC proxy writes it for the units it fronts
+# (dpu-bmc-proxy/native.go, nativeBFCfg): the suffix then skips the one step that needs DPF's cloud-init seed. Without
+# it that step fails in a native install and the install hook stops before it sets the virtual UART.
+NATIVE_INSTALL = "DSX_SITE_NATIVE_INSTALL=yes\n"
 # The host BMC setting that makes it serve the tray's AC power cycle (nico-local/bmc/run-bmc.sh).
 TRAY_POWER_SETTLE = "BMC_TRAY_POWER_SETTLE_SECONDS"
 # vmctl's name for the NVMe controller of a disk attachment (volumes.<binding>.controller).
@@ -249,6 +274,83 @@ def attach(arguments: argparse.Namespace) -> None:
         write(manifest, stack)
 
 
+def check_default_config(text: str) -> None:
+    """The RShim device's own rules for default_config, so a text it would refuse stops the deploy here and not a
+    device that does not start."""
+    size = len(text.encode("utf-8"))
+    if size > MAX_DEFAULT_CONFIG_BYTES:
+        fail(f"the default bf.cfg is {size} bytes, over {MAX_DEFAULT_CONFIG_BYTES}")
+    for number, line in enumerate(text.split("\n"), 1):
+        for char in line:
+            if (ord(char) < 0x20 and char not in "\r\t") or ord(char) == 0x7F:
+                fail(f"the default bf.cfg has the control character {ord(char):#04x} in line {number}")
+
+
+def default_config(suffix: Path) -> str:
+    """The bf.cfg of an install without DPF's: the native-install marker, then the virtual-board suffix as written."""
+    try:
+        # Bytes, not read_text: the text must reach the device as the proxy reads it, with its line ends unchanged.
+        text = suffix.read_bytes().decode("utf-8")
+    except OSError as error:
+        fail(f"cannot read the virtual-board suffix {suffix}: {error.strerror}")
+    except UnicodeDecodeError:
+        fail(f"the virtual-board suffix {suffix} is not UTF-8")
+    if not text.lstrip("\n").startswith(SUFFIX_MARKER):
+        fail(f"{suffix} is not the virtual-board suffix: it does not start with {SUFFIX_MARKER!r}")
+    text = NATIVE_INSTALL + text
+    check_default_config(text)
+    return text
+
+
+def rshim_takes_default_config(vmctl_source: Path) -> bool:
+    """Whether the vmctl-library RShim device of the site's VM source names the default_config parameter."""
+    device = vmctl_source / "devices/rshim"
+    return any(DEFAULT_CONFIG in path.read_text(errors="replace")
+               for path in sorted(device.rglob("*.go")) if not path.name.endswith("_test.go"))
+
+
+def set_default_config(stack: dict, unit: str, text: str | None) -> bool:
+    """Set, or with no text remove, the default bf.cfg of one stock unit's RShim device in its role stack. Returns
+    whether the stack changed."""
+    rshim = f"{unit}-rshim"
+    devices = stack.get("devices") or {}
+    device = devices.get(rshim)
+    parameters = device.get("parameters") if isinstance(device, dict) else None
+    if f"{unit}-bluefield-fru" not in devices or not isinstance(parameters, dict) or parameters.get("usb_only") != "true":
+        fail(f"{unit}-dpu-bmc is not on stock firmware: its RShim device takes no default bf.cfg")
+    if "build" not in device:
+        # An RShim device package (--rshim-image): its source is not here to say whether it takes the parameter.
+        text = None
+    before = parameters.get(DEFAULT_CONFIG)
+    if text is None:
+        parameters.pop(DEFAULT_CONFIG, None)
+    else:
+        parameters[DEFAULT_CONFIG] = text
+    return parameters.get(DEFAULT_CONFIG) != before
+
+
+def default_bfcfg(arguments: argparse.Namespace) -> None:
+    units = check_units(arguments.unit)
+    text = default_config(arguments.suffix)
+    if not rshim_takes_default_config(arguments.vmctl_source):
+        print(f"stock-dpu-bmc-roles: the RShim device of the vmctl-library at {arguments.vmctl_source} takes no "
+              f"{DEFAULT_CONFIG}: a BFB without a bf.cfg is installed without the virtual board's settings",
+              file=sys.stderr)
+        text = None
+    changed = {}
+    for unit in units:
+        manifest = arguments.role_dir / f"stack-{unit}.yaml"
+        stack = read(manifest)
+        if set_default_config(stack, unit, text):
+            changed[manifest] = (unit, stack)
+    for manifest, (unit, stack) in changed.items():
+        write(manifest, stack)
+        # The manifest is YAML: the device must get the text byte for byte.
+        if read(manifest)["devices"][f"{unit}-rshim"]["parameters"].get(DEFAULT_CONFIG) != text:
+            fail(f"the {DEFAULT_CONFIG} written to {manifest} does not read back as the default bf.cfg")
+        print(manifest)
+
+
 def check_units(units: list[str]) -> list[str]:
     if not units:
         fail("no unit named")
@@ -296,7 +398,17 @@ def main() -> None:
                          help="the vmctl-library FRU device's build path as a role manifest names it")
     command.add_argument("--library-board-power-build", default="../../../dante-vm/devices/board_power_controller",
                          help="the vmctl-library board power controller's build path as a role manifest names it")
+    command = commands.add_parser("default-bfcfg")
+    command.add_argument("--role-dir", required=True, type=Path, help="directory of the stack-<unit>.yaml files")
+    command.add_argument("--unit", action="append", default=[], help="a unit on stock firmware; repeat for more")
+    command.add_argument("--vmctl-source", required=True, type=Path,
+                         help="the VM source the site's daemon was built from, with the vmctl-library devices")
+    command.add_argument("--suffix", required=True, type=Path,
+                         help="the virtual-board bf.cfg suffix (dpf-bfcfg/make-bfcfg-suffix.py)")
     arguments = parser.parse_args()
+    if arguments.command == "default-bfcfg":
+        default_bfcfg(arguments)
+        return
     for path in (arguments.library_fru_build, arguments.library_board_power_build):
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", path):
             fail(f"unsupported path {path!r}")
