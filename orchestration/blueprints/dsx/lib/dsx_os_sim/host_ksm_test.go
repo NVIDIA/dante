@@ -256,7 +256,7 @@ func TestAcceptanceLeavesKSMAloneWithoutHostKSM(t *testing.T) {
 		h, library, ksm, proc := ksmHarness(t)
 		ksmDir(t, h, ksm, "0")
 		guest(t, h, proc, "101", "dh-host", "virt-11.1,virtualization=on,gic-version=3,mem-merge=off,accel=kvm")
-		// The acceptance checks themselves are the site's scripts; here they pass.
+		// The site scripts that acceptance runs are stubs here.
 		out, err := runFunctions(t, h, library, "as_operator() { :; }\nbash() { :; }\nstage_acceptance", test.env...)
 		if err != nil {
 			t.Fatalf("host_ksm %s: stage_acceptance: %v\n%s", test.name, err, out)
