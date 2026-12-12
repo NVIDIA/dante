@@ -32,7 +32,7 @@ import argparse, datetime, hashlib, http.client, ipaddress, json, os, re, select
     threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-SERIAL = re.compile(rb"STRATUMSIM-(?:CHS|SYS)-[A-Z0-9-]+")
+SERIAL = re.compile(rb"(?:STRATUMSIM|INFRASIM)-(?:CHS|SYS)-[A-Z0-9-]+")
 FORWARDED = re.compile(r'\s*(?:for=[^;,]*;\s*)?host="?([0-9.]+)(?::[0-9]+)?"?\s*', re.I)
 HOP = {"host", "connection", "content-length", "transfer-encoding", "keep-alive", "forwarded", "proxy-connection",
        "upgrade", "te", "trailer"}

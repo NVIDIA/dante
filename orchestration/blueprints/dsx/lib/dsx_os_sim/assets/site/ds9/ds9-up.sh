@@ -134,7 +134,11 @@ sim)
     # The image runs as uid 65532 and writes /state, /app/traces and the Forge session store: writable volumes (:U).
     # The Forge store variable has the image's name: STRATUMSIM_ before InfraSim's rename, INFRASIM_ after it.
     podman volume exists ds9-forge || podman volume create ds9-forge >/dev/null
-    podman run -d --name ds9-sim --network ns:/run/netns/$ns --restart=always \
+    # With nvos_password_expired, NVOS switches start with an expired factory admin password (see rack-sim-up.sh).
+    expired=()
+    [[ ${DS9_SIM_NVOS_PASSWORD_EXPIRED:-false} != true ]] ||
+      expired=(-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1)
+    podman run -d --name ds9-sim --network ns:/run/netns/$ns --restart=always "${expired[@]}" \
       -e STRATUMSIM_FORGE_STATE_DIR=/forge -e INFRASIM_FORGE_STATE_DIR=/forge \
       -v ds9-state:/state:U -v ds9-traces:/app/traces:U -v ds9-forge:/forge:U "${DS9_SIM_IMAGE:?DS9_SIM_IMAGE is required}" >/dev/null
     chmod 0700 "$(podman volume inspect ds9-forge --format '{{.Mountpoint}}')"
@@ -143,12 +147,14 @@ sim)
   nsx curl -sf -o /dev/null $api/api/v1/datacenter || { echo "ds9-sim API is not up" >&2; exit 1; } ;;
 load)
   scout=(); [[ ${DS9_SCOUT:-} == 1 ]] && scout=(--scout)
+  # The power shelves load as InfraSim's Delta shelf, or with lite_on_power_shelves its Lite-On shelf (gen-ds9-subset.py).
+  shelves=(); [[ ${DS9_SIM_LITE_ON_POWER_SHELVES:-false} != true ]] || shelves=(--lite-on-shelves)
   # The first compute tray answers when the racks are loaded: `up` keeps them (and their power and BIOS state).
   probe=$(python3 -c 'import json,sys; print(next(d["label"] for d in json.load(open(sys.argv[1]))["devices"] if d["kind"] == "compute"))' "$dir/devices.json")
   if [[ ${#scout[@]} -eq 0 ]] && nsx curl -sf $api/api/v1/simulators | grep -qF "\"$probe\""; then
     echo "DS9 racks already loaded"; exit 0
   fi
-  python3 "$dir/gen-ds9-subset.py" config "$dir/ds9.yaml" "$dir/devices.json" $run $run/ds9.json "${scout[@]}"
+  python3 "$dir/gen-ds9-subset.py" config "$dir/ds9.yaml" "$dir/devices.json" $run $run/ds9.json "${scout[@]}" "${shelves[@]}"
   # A load replaces every rack simulator (1428 at 42 racks); with Scout on enrolled trays it outlasts InfraSim's
   # default 60 s API request timeout, which aborts it partway (HTTP 408, part of the racks reloaded). DANTE sets the
   # fleet submission deadline the same way before its load (nico_factory/scout.go, timeout_seconds default 1800).

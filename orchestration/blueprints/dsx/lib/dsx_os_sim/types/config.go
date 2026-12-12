@@ -47,6 +47,8 @@ type Site struct {
 	HostKSM                   *bool             `yaml:"host_ksm" default:"false" helptext:"Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with mem-merge=off. Trades scanner CPU time for guest memory; takes effect on a fresh deploy"`
 	HostMemoryHeadroom        *bool             `yaml:"host_memory_headroom" default:"true" helptext:"Keep a free-memory reserve on the host for the guests' page faults: vm.min_free_kbytes at 3% of the host's memory (at most 8 GiB, never lowered) and vm.watermark_scale_factor 200, set before the guests start, with the clean page cache dropped; destroy restores the previous values. For hosts whose guests write enough to their disks to fill the host's memory with page cache"`
 	SiteNTPServer             *bool             `yaml:"site_ntp_server" default:"false" helptext:"Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock"`
+	NVOSPasswordExpired       *bool             `yaml:"nvos_password_expired" default:"false" helptext:"Start the InfraSim NVLink switches (NVOS) with an expired factory admin password, as switches come from the factory. NICo 2.5 and later rotate it; earlier NICo cannot log in. Takes effect on a fresh deploy"`
+	LiteOnPowerShelves        *bool             `yaml:"lite_on_power_shelves" default:"false" helptext:"Load the InfraSim Vera Rubin power shelves of the rack and DS9 as InfraSim's Lite-On shelf type (vera-rubin-power-shelf-110kw-liteon, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (vera-rubin-power-shelf-110kw-delta, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim 15c39cfc or later (infrasim_commit). Takes effect on a fresh deploy"`
 	CSCHostOS                 string            `yaml:"csc_host_os" default:"ubuntu" helptext:"OS image of csc-host: ubuntu (the default: the site's node image) or nvke (the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap)"`
 	NVKERepository            string            `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. No user name or token in the URL; use git_token. Not valid with csc_host_os ubuntu"`
 	HostContainer             HostContainer     `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 24.04) in a privileged systemd container on the host"`
@@ -161,6 +163,16 @@ type HostContainer struct {
 // KSMEnabled reports whether the deploy turns KSM on for the host.
 func (s Site) KSMEnabled() bool {
 	return s.HostKSM != nil && *s.HostKSM
+}
+
+// NVOSPasswordExpiredEnabled reports whether the InfraSim switches start with an expired factory password.
+func (s Site) NVOSPasswordExpiredEnabled() bool {
+	return s.NVOSPasswordExpired != nil && *s.NVOSPasswordExpired
+}
+
+// LiteOnPowerShelvesEnabled reports whether the rack and DS9 load their power shelves as InfraSim's Lite-On shelf type.
+func (s Site) LiteOnPowerShelvesEnabled() bool {
+	return s.LiteOnPowerShelves != nil && *s.LiteOnPowerShelves
 }
 
 // MemoryHeadroomEnabled reports whether the deploy keeps a free-memory reserve on the host. It is on unless the

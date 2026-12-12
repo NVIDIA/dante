@@ -106,6 +106,31 @@ keeps its own sources, with a warning. An `infrasim_commit` build uses the
 sources of its base image. The RShim package comes from its versioned DOCA
 repository path, checked by its SHA-256.
 
+Two settings, off by default, give the rack the behaviour that NICo 2.5 and
+later expect and earlier NICo cannot handle. Turn them on for a site that runs
+NICo 2.5 or later.
+
+- `nvos_password_expired: true` starts the InfraSim switches (NVOS) with an
+  expired factory `admin` password, as switches come from the factory. An SSH
+  login as `admin` with the factory password gets the password-change
+  dialogue, and the shell opens only after a new password is set. The new
+  password stays until the InfraSim container restarts. NICo 2.5 rotates it;
+  earlier NICo cannot log in.
+- `lite_on_power_shelves: true` loads the Vera Rubin power shelves of the
+  rack and DS9 as InfraSim's Lite-On shelf type,
+  `vera-rubin-power-shelf-110kw-liteon` with PMC firmware 2.3.4: a Lite-On
+  BMC with no Systems and six power supplies, which NICo 2.5 ingests as power
+  shelves. Off, the shelves load as InfraSim's Delta shelf type,
+  `vera-rubin-power-shelf-110kw-delta` with PMC firmware 3.3.8, which NICo 2.4
+  and later ingest by its manufacturer. InfraSim's generic
+  `vera-rubin-power-shelf-110kw` serves no Systems either, and NICo 2.4
+  does not ingest it. Both vendor types are in InfraSim from commit
+  `15c39cfc9444b3fbcfc447322143f9c96ccfcf64`: an older `infrasim_commit`
+  fails the rack's configuration load.
+
+A deploy on a host where the rack or DS9 InfraSim container already exists
+keeps that container and its settings: change them on a fresh deploy.
+
 To build from other source commits, set `vmctl_revision`,
 `vmctl_library_revision` or `infrasim_commit`. Each value is empty or a full
 40-character lowercase commit SHA. The task rejects other values before any
@@ -417,6 +442,8 @@ simulator run, the deploy stops before its first stage. Run
 | `host_ksm` | boolean | `false` | No | Turn Linux KSM (kernel same-page merging) on for the host after the site is accepted, and start the guests that use nested virtualization with `mem-merge=off`. Takes effect on a fresh deploy |
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
+| `nvos_password_expired` | boolean | `false` | No | Start the InfraSim NVLink switches (NVOS) with an expired factory admin password, as switches come from the factory. NICo 2.5 and later rotate it; earlier NICo cannot log in. Takes effect on a fresh deploy |
+| `lite_on_power_shelves` | boolean | `false` | No | Load the InfraSim Vera Rubin power shelves of the rack and DS9 as InfraSim's Lite-On shelf type (`vera-rubin-power-shelf-110kw-liteon`, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (`vera-rubin-power-shelf-110kw-delta`, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim `15c39cfc` or later (`infrasim_commit`). Takes effect on a fresh deploy |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 24.04 systemd container on the host |

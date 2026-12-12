@@ -1,7 +1,7 @@
 {
  "schema": "dsx-site-stratumsim/v1",
- "image": "localhost/stratumsim:610b810f",
- "image_id": "17e66ec5426af8402d9e1883a2783a7f811cd794a869de9b6a1fae01ff1c241b",
- "source_commit": "610b810fc7e0134310a8a0a55e645f94b913b2ff",
- "archive_sha256": "5d6fe20d8d7656cbd28e295a39ea236f4c8843d2e176965f2a548eb660005372"
+ "image": "localhost/stratumsim:6860b1df",
+ "image_id": "d6693753120c31b25a6598c1bffc207ff8dfdcf1e38c37121071e63b9fead9f3",
+ "source_commit": "6860b1dfcea28878cc983a362fab330982d43138",
+ "archive_sha256": "de68134cecb7446e7ff12cd3b08c8426e1f16cbb7437838533097893d37dd31c"
 }
