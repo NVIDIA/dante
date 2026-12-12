@@ -268,6 +268,27 @@ These points are not measured:
 - The effect of the reserve, the reclaim setting and the page cache drops one
   at a time.
 
+## Role stack start
+
+The `topology` stage starts the site in role stacks: `csc`, `dhs`, `dh`,
+`dh2`, `dh3` and the fabric stack. The stage starts all stacks together. The
+fabric stack starts a few seconds earlier: the router of the fabric stack
+shares the uplink networks of the data hall DPUs, and the other stacks start
+when those networks run. Each stack writes its own log,
+`stack-up-<stack>.log`, in the `dsx-site-phases` directory of the VM state.
+The stage waits for all stacks and fails when one of them fails. It prints the
+log of each stack when that stack is done.
+
+When the machine configuration of a stack changed (for example a new image),
+the stage removes that stack and starts it again.
+
+The supported hosts are arm64 hosts that run KVM directly, with
+`kvm-arm.mode=nested` (see `validate-dsx-site-host`).
+
+Parallel start does not change the memory that the guests use when they run,
+but more guests touch new memory at the same time. `host_memory_headroom` sets
+its reserve before the first stack starts.
+
 ## Site NTP server
 
 `site_ntp_server: true` serves the simulator host's clock to the site over NTP.

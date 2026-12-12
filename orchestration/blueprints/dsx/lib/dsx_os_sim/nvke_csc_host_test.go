@@ -644,3 +644,86 @@ func TestNVKEOSImageBuildRemovesStaleScratch(t *testing.T) {
 		t.Errorf("another build's scratch was removed: %v", err)
 	}
 }
+
+// import-vmctl-images.sh imports the images together, retries an import that found the vm state database busy, and
+// writes each image's host key.
+func TestImportVmctlImagesTogetherAndRetriesABusyState(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	dir := t.TempDir()
+	script, err := assets.ReadFile("assets/site/import-vmctl-images.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "import.sh"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := filepath.Join(dir, "content")
+	if err := os.MkdirAll(content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"image.tar.gz": "image", "ssh_host_ed25519_key.pub": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBase64Key test\n"} {
+		if err := os.WriteFile(filepath.Join(content, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	artifact := filepath.Join(dir, "artifact.tar")
+	if out, err := exec.Command("tar", "-cf", artifact, "-C", content, "image.tar.gz", "ssh_host_ed25519_key.pub").CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+	// Each import waits until all four started (up to 10 s); the bmc import finds the state busy once.
+	imports := filepath.Join(dir, "imports")
+	vm := filepath.Join(dir, "vm")
+	if err := os.WriteFile(vm, []byte(`#!/bin/bash
+echo "$*" >>`+imports+`
+case "$*" in *"--tag nico-local/bmc "*) if [ ! -f `+dir+`/busy ]; then touch `+dir+`/busy; echo "vm: state database is busy"; exit 1; fi ;; esac
+for i in $(seq 100); do [ "$(grep -c 'image import' `+imports+`)" -ge 4 ] && exit 0; /bin/sleep 0.1; done
+echo "imports did not run together"; exit 1
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := func(tag string) map[string]string { return map[string]string{"tag": tag, "artifact": artifact} }
+	list, err := json.Marshal(map[string]any{
+		"schema": "dsx-site-vmctl-images-resolved/v1", "architecture": "arm64",
+		"images": map[string]any{"node": entry("nico-local/node-arm64"), "bmc": entry("nico-local/bmc"),
+			"dpu": entry("nico-local/dpu-arm64"), "nvke": entry("nvke/node-arm64")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := filepath.Join(dir, "resolved.json")
+	if err := os.WriteFile(resolved, list, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubs := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(stubs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stubs, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hardware := filepath.Join(dir, "hardware")
+	command := exec.Command(bash, filepath.Join(dir, "import.sh"))
+	command.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "VM_BIN="+vm, "VM_STATE_DIR="+state,
+		"DSX_SITE_HOST_ARCH=arm64", "DSX_SITE_VMCTL_IMAGE_LOCK="+resolved, "DSX_DANTE_HARDWARE_DIR="+hardware)
+	out, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("import: %v\n%s", err, out)
+	}
+	mustContain(t, "the output", string(out), "retrying bmc: the vm state database was busy",
+		"imported nico-local/node-arm64", "imported nico-local/bmc", "imported nico-local/dpu-arm64", "imported nvke/node-arm64")
+	for _, key := range []string{"node-arm64", "bmc", "dpu-arm64", "nvke-node-arm64"} {
+		if _, err := os.Stat(filepath.Join(hardware, "nico-local", key, key+"-ssh_host_ed25519_key.pub")); err != nil {
+			t.Errorf("no host key for %s: %v", key, err)
+		}
+	}
+	if leftover, _ := filepath.Glob(filepath.Join(state, ".import.*")); len(leftover) != 0 {
+		t.Errorf("work directories left behind: %v", leftover)
+	}
+}
