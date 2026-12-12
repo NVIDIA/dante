@@ -3,13 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Start the site's emulated hardware: the role stacks (hosts, DPUs, their BMCs and networks) that
-# split-dsx-site-stack.py wrote, one stack at a time. Nothing here installs NICo or Kubernetes.
+# split-dsx-site-stack.py wrote. Nothing here installs NICo or Kubernetes.
 #
 # The images come from the dsx-site catalog (build-vmctl-images.sh, DSX_SITE_IMAGE_BUILDER); they are imported again
 # only when the stacks or the resolved image list change. The role stacks share the lab networks, which vmctl does
 # not adopt once a stack created them, so they are created here first; then the pre-up hook attaches the site's own
 # networking, and each stack starts. A stack whose machine configuration changed (a new image or environment) is
 # recreated.
+#
+# All stacks start together, each with its own log; the fabric stack starts first (see below).
 set -Eeuo pipefail
 
 readonly vm=${VM_BIN:?VM_BIN is required}
@@ -80,23 +82,112 @@ if [[ -n $pre_up_hook ]]; then
   "$pre_up_hook"
 fi
 
-# One stack at a time: host VMs starting together can fail QEMU's KVM CPU probe under nested virtualization.
-stack_log="$phase_dir/stack-up.log"
+stack_up() { "$vm" --state-dir "$state_dir" stack up --force -f "$1"; }
+
+# Start one stack, writing its output to $2. vmctl does not recreate machines whose image or environment changed, so
+# such a stack is taken down and started again. The role stacks share networks created above, so those and anything
+# the pre-up hook attached stay in place.
+start_stack() {
+  local manifest=$1 output=$2 attempt
+  stack_up "$manifest" >"$output" 2>&1 && return 0
+  # vmctl aborts a stack up when a network it resolved changed before it applied the stack, and says to retry (see
+  # the shared networks below). The start order avoids that; this retry covers what the order does not.
+  for attempt in 1 2 3; do
+    grep -q "stack changed during the operation" "$output" || break
+    printf '[dsx-site-stacks] retrying %s: a shared network changed during stack up (retry %d)\n' "$manifest" "$attempt" >>"$output"
+    sleep "$((attempt * 2 + RANDOM % 3))"
+    stack_up "$manifest" >>"$output" 2>&1 && return 0
+  done
+  grep -q "stack machine configuration changed" "$output" || return 1
+  printf '[dsx-site-stacks] recreating %s after its machine configuration changed\n' "$manifest" >>"$output"
+  "$vm" --state-dir "$state_dir" stack down --force --remove-orphans -f "$manifest" >>"$output" 2>&1 &&
+    stack_up "$manifest" >>"$output" 2>&1
+}
+
+stack_log() { printf '%s/stack-up-%s.log\n' "$phase_dir" "$(basename "$1" .yaml)"; }
+
+# The networks that a stack's guests (NICs and device uplinks) share with another stack's.
+shared_networks() {
+  python3 -c 'import sys, yaml
+def names(node, parent=None):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "network" and isinstance(value, str):
+                yield value
+            else:
+                yield from names(value, key)
+    elif isinstance(node, list):
+        for value in node:
+            if isinstance(value, str):
+                if parent == "nics":
+                    yield value
+            else:
+                yield from names(value, parent)
+def used(path):
+    with open(path) as stream:
+        return set(names((yaml.safe_load(stream) or {}).get("vms") or {}))
+mine = used(sys.argv[1])
+others = set().union(*(used(path) for path in sys.argv[2:]))
+print("\n".join(sorted(mine & others)))' "$@"
+}
+
+# A network has a running namespace once a guest attaches to it or it is exported to the host (the pre-up hook's).
+network_running() {
+  "$vm" --state-dir "$state_dir" network inspect --format json "$1" 2>/dev/null | python3 -c 'import json, sys
+try:
+    view = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+network = view.get("network")
+sys.exit(0 if isinstance(network, str) or (isinstance(network, dict) and network.get("namespace_pid", 0) > 0) else 1)'
+}
+
+failed=()
+# Every stack starts together; each stack's output is printed when it finishes.
+#
+# vmctl starts a network's namespace when the first guest attaches to it and records it on the network, and a stack up
+# fails ("stack changed during the operation", "saved network configuration changed") when a network it resolved
+# changed before it applied the stack. The networks of the stack networks manifest exist before any stack starts, so
+# the only such change is a shared network's namespace starting. Every network the csc and data hall stacks share
+# with each other is exported to the host by the pre-up hook, so its namespace is already running. The fabric
+# stack's router shares each data hall DPU's uplink networks, which nothing else attaches: the fabric stack starts
+# first, and the others start as soon as those uplinks are running (seconds: the router is the fabric stack's only
+# guest), or when the fabric stack ends. The csc stack has no network to wait for.
+fabric=() rest=()
 for manifest in "${stacks[@]}"; do
-  log "starting $manifest"
-  if "$vm" --state-dir "$state_dir" stack up --force -f "$manifest" >"$stack_log" 2>&1; then
-    cat -- "$stack_log" >&2
-  elif grep -q "stack machine configuration changed" "$stack_log"; then
-    # vmctl does not recreate machines whose image or environment changed. The role stacks share networks created
-    # above, so those and anything the pre-up hook attached stay in place.
-    cat -- "$stack_log" >&2
-    log "recreating $manifest after its machine configuration changed"
-    "$vm" --state-dir "$state_dir" stack down --force --remove-orphans -f "$manifest"
-    "$vm" --state-dir "$state_dir" stack up --force -f "$manifest" || fail "stack failed: $manifest"
-  else
-    cat -- "$stack_log" >&2
-    fail "stack failed: $manifest"
-  fi
-  log "ready: $manifest"
+  if [[ $(basename "$manifest") == stack-fabric.yaml ]]; then fabric+=("$manifest"); else rest+=("$manifest"); fi
 done
+started=() pids=()
+start_in_background() {
+  log "starting $1"
+  start_stack "$1" "$(stack_log "$1")" &
+  pids+=("$!")
+  started+=("$1")
+}
+if ((${#fabric[@]} > 0)); then
+  start_in_background "${fabric[0]}"
+  uplinks=$(shared_networks "${fabric[0]}" ${rest[@]+"${rest[@]}"}) || fail "could not read the stacks' networks"
+  waiting=()
+  for network in $uplinks; do waiting+=("$network"); done
+  for ((poll = 0; ${#waiting[@]} > 0 && poll < 90; poll++)); do
+    remaining=()
+    for network in "${waiting[@]}"; do network_running "$network" || remaining+=("$network"); done
+    waiting=(${remaining[@]+"${remaining[@]}"})
+    if ((${#waiting[@]} == 0)) || ! kill -0 "${pids[0]}" 2>/dev/null; then break; fi
+    sleep 2
+  done
+  ((${#waiting[@]} == 0)) || log "starting the other stacks before these shared networks run: ${waiting[*]}"
+fi
+for manifest in ${rest[@]+"${rest[@]}"}; do start_in_background "$manifest"; done
+for index in "${!pids[@]}"; do
+  manifest=${started[index]}
+  if wait "${pids[index]}"; then
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    log "ready: $manifest"
+  else
+    cat -- "$(stack_log "$manifest")" >&2 || true
+    failed+=("$manifest")
+  fi
+done
+((${#failed[@]} == 0)) || fail "stacks failed: ${failed[*]}"
 log "the site's hosts, DPUs, BMCs and networks are running"
