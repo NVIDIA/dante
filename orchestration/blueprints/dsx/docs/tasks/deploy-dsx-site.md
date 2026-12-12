@@ -326,9 +326,19 @@ host has its gateway addresses and before the BMC services start:
 
 Each server runs with `chronyd -x`, so it answers requests and never adjusts
 the host's clock. It answers the site's own networks only (`10.44.0.0/15` and
-`10.46.0.0/16`) and has no control socket. Its configuration is under
-`/etc/chrony/dsx-site` and its PID files are under `/run/chrony`, the paths
-that Ubuntu's AppArmor profile for `chronyd` allows.
+`10.46.0.0/16`) and has no control socket on the network. Its configuration
+is under `/etc/chrony/dsx-site`, and its PID file and its Unix command socket
+(`dsx-site-ntp-<address>.sock`) are under `/run/chrony`, the paths that
+Ubuntu's AppArmor profile for `chronyd` allows. The unit gives `/run/chrony`
+to chrony's user (`_chrony`) with mode `0750`, so only root and that user
+reach the socket.
+
+The socket is how a server is stopped: the unit's stop command is
+`chronyc -h <socket> shutdown`. On a host that is itself a container, the
+service manager can carry an AppArmor label from which the `chronyd` profile
+accepts no signal. systemd's kill is then denied and `chronyd` keeps running,
+while the unit reads as stopped. The request on the socket needs no signal
+and leaves the profile unchanged.
 
 The setting needs `chronyd` on the host. The host's package lock
 (`ubuntu-outer-noble.packages`) installs `chrony` on every host, with or

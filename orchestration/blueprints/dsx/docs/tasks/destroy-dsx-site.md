@@ -32,9 +32,14 @@ leaves a value that another owner changed after the deploy. When a restore
 fails, the task fails and keeps the marker, so that it can run again.
 
 When a deploy with `site_ntp_server: true` started the site NTP server, the
-task stops its services with the other services. It removes their unit and
-configuration only after it has confirmed that every service is stopped and
-nothing answers NTP on the site's gateway addresses. When a stop fails or
+task stops its services with the other services. A server that still answers
+after systemd has stopped its service is asked to exit over its command socket
+(`chronyc -h /run/chrony/dsx-site-ntp-<address>.sock shutdown`); see
+[Site NTP server](deploy-dsx-site.md#site-ntp-server). The task removes the
+unit and configuration only after it has confirmed that every service is
+stopped and nothing answers NTP on the site's gateway addresses. A server
+that a deploy before this socket existed started has no socket, and on a host
+where systemd cannot signal it the task cannot stop it. When a stop fails or
 cannot be confirmed, the task reports the error, keeps the unit and the
 configuration, and fails, so that it can run again. A host that never had the
 server is not touched.

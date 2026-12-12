@@ -17,14 +17,17 @@ var siteNTPGateways = []string{"10.44.0.1", "10.44.1.1", "10.45.0.1", "10.45.1.1
 
 // siteNTP runs configure-dsx-site-ntp.sh against stubbed host commands. present are the host's addresses, listens
 // the addresses something answers NTP on, active whether systemctl reports the units as running, and disableFails
-// and ssFails whether stopping a unit and listing the listeners fail.
+// and ssFails whether stopping a unit and listing the listeners fail. sockets are the addresses whose server has a
+// command socket, and chronycFails whether a server refuses the request to exit; one that accepts it stops answering.
 type siteNTP struct {
-	t                *testing.T
-	dir, etc, units  string
-	present, listens []string
-	active           bool
-	disableFails     bool
-	ssFails          bool
+	t                     *testing.T
+	dir, etc, units, runs string
+	present, listens      []string
+	sockets               []string
+	active                bool
+	disableFails          bool
+	ssFails               bool
+	chronycFails          bool
 }
 
 func newSiteNTP(t *testing.T) *siteNTP {
@@ -34,8 +37,8 @@ func newSiteNTP(t *testing.T) *siteNTP {
 	}
 	dir := t.TempDir()
 	n := &siteNTP{t: t, dir: dir, etc: filepath.Join(dir, "etc"), units: filepath.Join(dir, "units"),
-		present: siteNTPGateways, listens: siteNTPGateways}
-	for _, d := range []string{filepath.Join(dir, "stubs"), n.units} {
+		runs: filepath.Join(dir, "run"), present: siteNTPGateways, listens: siteNTPGateways}
+	for _, d := range []string{filepath.Join(dir, "stubs"), n.units, n.runs} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -61,11 +64,23 @@ func (n *siteNTP) run(action string) (string, error) {
 		n.t.Fatal(err)
 	}
 	var addresses, sockets strings.Builder
+	listeners := filepath.Join(n.dir, "listeners")
 	for i, address := range n.present {
 		addresses.WriteString("echo '" + string(rune('2'+i)) + ": net" + string(rune('0'+i)) + "    inet " + address + "/24 brd x scope global net'\n")
 	}
 	for _, address := range n.listens {
-		sockets.WriteString("echo 'UNCONN 0 0 " + address + ":123 0.0.0.0:*'\n")
+		sockets.WriteString("UNCONN 0 0 " + address + ":123 0.0.0.0:*\n")
+	}
+	if err := os.WriteFile(listeners, []byte(sockets.String()), 0o644); err != nil {
+		n.t.Fatal(err)
+	}
+	for _, address := range siteNTPGateways {
+		_ = os.Remove(filepath.Join(n.runs, "dsx-site-ntp-"+address+".sock"))
+	}
+	for _, address := range n.sockets {
+		if err := os.WriteFile(filepath.Join(n.runs, "dsx-site-ntp-"+address+".sock"), nil, 0o644); err != nil {
+			n.t.Fatal(err)
+		}
 	}
 	isActive := "exit 3"
 	if n.active {
@@ -74,11 +89,18 @@ func (n *siteNTP) run(action string) (string, error) {
 	n.stub("id", "echo 1000\n")
 	n.stub("sudo", "exec \"$@\"\n")
 	n.stub("ip", addresses.String())
+	ss := "cat " + listeners + "\n"
 	if n.ssFails {
-		sockets.WriteString("exit 1\n")
+		ss += "exit 1\n"
 	}
-	n.stub("ss", sockets.String())
+	n.stub("ss", ss)
 	n.stub("chronyd", "exit 0\n")
+	// chronyc -h <socket> shutdown: the server named by the socket stops answering, unless it refuses.
+	chronyc := "address=${2##*/dsx-site-ntp-}; address=${address%.sock}\ngrep -vF \"$address:123\" " + listeners + " >" + listeners + ".new\nmv " + listeners + ".new " + listeners + "\necho '200 OK'\n"
+	if n.chronycFails {
+		chronyc = "echo '506 Cannot talk to daemon'; exit 1\n"
+	}
+	n.stub("chronyc", "echo \"$*\" >>"+filepath.Join(n.dir, "chronyc.log")+"\n"+chronyc)
 	disable := "exit 0"
 	if n.disableFails {
 		disable = "echo 'Failed to disable unit: Access denied' >&2; exit 1"
@@ -89,6 +111,7 @@ func (n *siteNTP) run(action string) (string, error) {
 		"PATH=" + filepath.Join(n.dir, "stubs") + ":" + os.Getenv("PATH"),
 		"DSX_SITE_NTP_ETC=" + n.etc, "DSX_SITE_NTP_UNIT_DIR=" + n.units,
 		"DSX_SITE_NTP_CHRONYD=" + filepath.Join(n.dir, "stubs", "chronyd"), "DSX_SITE_NTP_WAIT_SECONDS=1",
+		"DSX_SITE_NTP_CHRONYC=" + filepath.Join(n.dir, "stubs", "chronyc"), "DSX_SITE_NTP_RUN=" + n.runs,
 	}
 	output, err := command.CombinedOutput()
 	return string(output), err
@@ -113,7 +136,8 @@ func TestSiteNTPServesTheHostClockOnTheSiteGatewaysOnly(t *testing.T) {
 	for _, address := range siteNTPGateways {
 		conf := n.read(filepath.Join(n.etc, address+".conf"))
 		for _, want := range []string{"bindaddress " + address + "\n", "local stratum 10\n", "allow 10.44.0.0/15\n", "cmdport 0\n",
-			"bindcmdaddress /\n", "pidfile /run/chrony/dsx-site-ntp-" + address + ".pid\n"} {
+			"bindcmdaddress " + n.runs + "/dsx-site-ntp-" + address + ".sock\n", "user _chrony\n",
+			"pidfile " + n.runs + "/dsx-site-ntp-" + address + ".pid\n"} {
 			if !strings.Contains(conf, want) {
 				t.Errorf("%s.conf lacks %q:\n%s", address, want, conf)
 			}
@@ -129,6 +153,19 @@ func TestSiteNTPServesTheHostClockOnTheSiteGatewaysOnly(t *testing.T) {
 	unit := n.read(filepath.Join(n.units, "dsx-site-ntp@.service"))
 	if !strings.Contains(unit, " -d -x -f "+n.etc+"/%i.conf") {
 		t.Errorf("the unit must run chronyd in the foreground without clock control:\n%s", unit)
+	}
+	// A stop asks chronyd to exit over its own socket: a signal can be denied on a host that is a container. The
+	// socket's directory belongs to chronyd's user, or chronyd would not serve the socket.
+	for _, want := range []string{
+		"ExecStop=-" + filepath.Join(n.dir, "stubs", "chronyc") + " -h " + n.runs + "/dsx-site-ntp-%i.sock shutdown\n",
+		"ExecStartPre=/usr/bin/install -d -m 0750 -o _chrony -g 1000 " + n.runs + "\n",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("the unit lacks %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "RuntimeDirectory") {
+		t.Errorf("systemd must not own the socket directory (it would give it to root):\n%s", unit)
 	}
 	if !strings.Contains(n.read(filepath.Join(n.dir, "systemctl.log")), "disable --now chrony.service chronyd.service") {
 		t.Error("the distribution's chronyd was not stopped; it would take the port on every address")
@@ -204,6 +241,72 @@ func TestSiteNTPRemove(t *testing.T) {
 			}
 		})
 	}
+}
+
+// systemd reports a unit as stopped although its signal to chronyd was denied (a host that is a container, where
+// chronyd's AppArmor profile does not accept the service manager's label). The removal then asks each server that
+// still answers to exit over its command socket, and goes on only once nothing answers.
+func TestSiteNTPRemoveStopsServersThatSystemdCouldNotSignal(t *testing.T) {
+	asked := func(n *siteNTP) string { return n.read(filepath.Join(n.dir, "chronyc.log")) }
+	t.Run("the servers exit on request", func(t *testing.T) {
+		n := newSiteNTP(t)
+		if output, err := n.run("install"); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+		n.sockets = siteNTPGateways
+		output, err := n.run("remove")
+		if err != nil || !strings.Contains(output, "removed the site NTP server") {
+			t.Fatalf("remove failed: %v\n%s", err, output)
+		}
+		for _, address := range siteNTPGateways {
+			if !strings.Contains(asked(n), "-h "+n.runs+"/dsx-site-ntp-"+address+".sock shutdown\n") {
+				t.Errorf("the server on %s was not asked to exit:\n%s", address, asked(n))
+			}
+		}
+		if _, err := os.Stat(n.etc); err == nil {
+			t.Error("the configuration is still there after removal")
+		}
+	})
+	t.Run("a server refuses", func(t *testing.T) {
+		n := newSiteNTP(t)
+		if output, err := n.run("install"); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+		n.sockets, n.listens, n.chronycFails = siteNTPGateways, []string{"10.44.1.1"}, true
+		output, err := n.run("remove")
+		for _, want := range []string{"chronyc shutdown for 10.44.1.1 failed: 506 Cannot talk to daemon",
+			"something still answers NTP on 10.44.1.1", "its unit and configuration are kept"} {
+			if err == nil || !strings.Contains(output, want) {
+				t.Fatalf("remove must fail and say %q: %v\n%s", want, err, output)
+			}
+		}
+		if strings.Count(asked(n), "shutdown") != 1 {
+			t.Errorf("only the server that still answers is asked:\n%s", asked(n))
+		}
+	})
+	// A server without a socket cannot be asked; the removal fails as before.
+	t.Run("a server has no socket", func(t *testing.T) {
+		n := newSiteNTP(t)
+		if output, err := n.run("install"); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+		n.listens = []string{"10.45.0.1"}
+		output, err := n.run("remove")
+		if err == nil || !strings.Contains(output, "something still answers NTP on 10.45.0.1") || asked(n) != "" {
+			t.Fatalf("remove must fail without asking: %v\n%s\n%s", err, output, asked(n))
+		}
+	})
+	// Servers that systemd did stop are not asked.
+	t.Run("nothing answers", func(t *testing.T) {
+		n := newSiteNTP(t)
+		if output, err := n.run("install"); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+		n.sockets, n.listens = siteNTPGateways, nil
+		if output, err := n.run("remove"); err != nil || asked(n) != "" {
+			t.Fatalf("remove failed or asked a stopped server: %v\n%s\n%s", err, output, asked(n))
+		}
+	})
 }
 
 // A removal that was interrupted leaves the unit without the configuration, or the configuration without the unit.
