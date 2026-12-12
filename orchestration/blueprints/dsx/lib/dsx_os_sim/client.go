@@ -412,6 +412,13 @@ func (c Client) env(digest string) map[string]string {
 	if c.site.NTPServerEnabled() || bmc.Enabled() {
 		env["DSX_SITE_NTP_SERVER"] = "true"
 	}
+	// The InfraSim behaviours that only NICo 2.5 and later handle reach the scripts only when they are on.
+	if c.site.NVOSPasswordExpiredEnabled() {
+		env["DSX_SITE_NVOS_PASSWORD_EXPIRED"] = "true"
+	}
+	if c.site.LiteOnPowerShelvesEnabled() {
+		env["DSX_SITE_LITE_ON_POWER_SHELVES"] = "true"
+	}
 	return env
 }
 

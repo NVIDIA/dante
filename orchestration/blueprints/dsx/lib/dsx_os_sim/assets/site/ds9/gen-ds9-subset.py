@@ -18,7 +18,12 @@ MACs (locally administered): 02:00:00:<0x10 + rack index>:<role>:<index>; role 0
 
 Usage:
   gen-ds9-subset.py manifest FIXTURE OUT_DEVICES_JSON RACK [RACK...]
-  gen-ds9-subset.py config FIXTURE DEVICES_JSON IP_DIR OUT_CONFIG_JSON [--scout] [--forge-endpoint URL]"""
+  gen-ds9-subset.py config FIXTURE DEVICES_JSON IP_DIR OUT_CONFIG_JSON [--scout] [--forge-endpoint URL] [--lite-on-shelves]
+
+The power shelves are one of InfraSim's vendor Vera Rubin shelves, BMCs with no Systems (InfraSim's generic shelf, the
+fixture's type, has no Systems either, and NICo 2.4 does not ingest it): the Delta shelf (DELTA_SHELF: PMC
+firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer, or with --lite-on-shelves the Lite-On shelf
+(LITE_ON_SHELF: PMC firmware 2.3.4), which NICo 2.5 and later ingest."""
 import pathlib
 import json, os, sys, yaml, argparse
 
@@ -30,6 +35,8 @@ NVOS_PROFILE = {"nvos_version": "25.03.0762", "hardware_platform": "vera-rubin-n
 # InfraSim listener ports (one per protocol per device; 42 racks use 2814): all below 32768, where Linux's ephemeral
 # range starts (InfraSim listeners there failed to bind at 42 racks).
 PORT0 = int(os.environ.get("DS9_PORT0", "28000"))
+DELTA_SHELF = {"type": "vera-rubin-power-shelf-110kw-delta", "firmware_version": "3.3.8"}
+LITE_ON_SHELF = {"type": "vera-rubin-power-shelf-110kw-liteon", "firmware_version": "2.3.4"}
 
 
 def load(fixture):
@@ -151,6 +158,8 @@ def config(args):
                  "remote_transfer": {"enabled": True, "allowed_schemes": ["ftp", "http", "https", "scp", "sftp"]}}]
         else:
             e["management_interfaces"] = mis
+            if d["kind"] == "power-shelf":
+                e.update(LITE_ON_SHELF if args.lite_on_shelves else DELTA_SHELF)
             e["protocols"] = [{"type": "Redfish", "address": "0.0.0.0", "port": p["redfish"],
                                "management_interface": "bmc"}]
         if d["kind"] == "compute":
@@ -184,6 +193,7 @@ sp = ap.add_subparsers(dest="cmd", required=True)
 m = sp.add_parser("manifest"); m.add_argument("fixture"); m.add_argument("out"); m.add_argument("racks", nargs="+")
 c = sp.add_parser("config"); c.add_argument("fixture"); c.add_argument("devices"); c.add_argument("ipdir"); c.add_argument("out")
 c.add_argument("--scout", action="store_true")
+c.add_argument("--lite-on-shelves", action="store_true")
 # The data hall NICo API's address (the data hall site configuration: nico-api's load-balancer VIP).
 c.add_argument("--forge-endpoint", default="https://10.46.1.12:443")
 a = ap.parse_args()

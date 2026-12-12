@@ -363,6 +363,39 @@ func TestEnvPassesHostKSMOnlyWhenOn(t *testing.T) {
 	}
 }
 
+// The scripts get DSX_SITE_NVOS_PASSWORD_EXPIRED and DSX_SITE_LITE_ON_POWER_SHELVES only when their settings are on,
+// and both settings are off by default (NICo before 2.5 handles neither).
+func TestEnvPassesTheNICo25InfraSimSettingsOnlyWhenOn(t *testing.T) {
+	off, on := false, true
+	plain := NewClient(nil, types.Site{}).env("digest")
+	for name, c := range map[string]struct {
+		variable string
+		site     func(*bool) types.Site
+	}{
+		"nvos_password_expired": {"DSX_SITE_NVOS_PASSWORD_EXPIRED", func(v *bool) types.Site { return types.Site{NVOSPasswordExpired: v} }},
+		"lite_on_power_shelves": {"DSX_SITE_LITE_ON_POWER_SHELVES", func(v *bool) types.Site { return types.Site{LiteOnPowerShelves: v} }},
+	} {
+		for _, v := range []*bool{nil, &off} {
+			env := NewClient(nil, c.site(v)).env("digest")
+			if value, ok := env[c.variable]; ok || len(env) != len(plain) {
+				t.Errorf("%s %v: %s=%q, %d variables, want none and %d", name, v, c.variable, value, len(env), len(plain))
+			}
+		}
+		env := NewClient(nil, c.site(&on)).env("digest")
+		if env[c.variable] != "true" || len(env) != len(plain)+1 {
+			t.Errorf("%s true: %s = %q with %d variables, want true and %d", name, c.variable, env[c.variable], len(env), len(plain)+1)
+		}
+	}
+	var site types.Site
+	if err := defaults.Set(&site); err != nil {
+		t.Fatal(err)
+	}
+	if site.NVOSPasswordExpired == nil || *site.NVOSPasswordExpired || site.LiteOnPowerShelves == nil || *site.LiteOnPowerShelves ||
+		site.NVOSPasswordExpiredEnabled() || site.LiteOnPowerShelvesEnabled() {
+		t.Fatalf("defaults: nvos_password_expired %v, lite_on_power_shelves %v, want false", site.NVOSPasswordExpired, site.LiteOnPowerShelves)
+	}
+}
+
 // The scripts get DSX_SITE_NTP_SERVER only when site_ntp_server is on, and the setting is off by default.
 func TestEnvPassesSiteNTPServerOnlyWhenOn(t *testing.T) {
 	off, on := false, true

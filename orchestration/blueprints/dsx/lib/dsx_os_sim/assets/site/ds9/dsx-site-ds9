@@ -36,6 +36,10 @@ case $cmd in
 esac
 DS9_SIM_IMAGE=$(cat "$state/image")
 export DS9_SIM_IMAGE
+# The site's settings (dsx-site.sh writes them; a file from before them means off).
+setting() { [[ -f $state/settings ]] || return 0; sed -n "s/^$1=//p" "$state/settings" | tail -n 1; }
+DS9_SIM_NVOS_PASSWORD_EXPIRED=$(setting NVOS_PASSWORD_EXPIRED) DS9_SIM_LITE_ON_POWER_SHELVES=$(setting LITE_ON_POWER_SHELVES)
+export DS9_SIM_NVOS_PASSWORD_EXPIRED DS9_SIM_LITE_ON_POWER_SHELVES
 case $cmd in
   down) exec bash "$lib/ds9-up.sh" down "$lib" ;;
   scout)
