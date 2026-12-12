@@ -40,20 +40,27 @@ stock_dpu_bmc_certificate_replaced() {
     "when it provisions the DPU, and the site does not check the BMC after that: refused, not checked." >&2
 }
 readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 
 [[ -s "$redfish_password" && -s "$client_config" ]]
 password=$(<"$redfish_password")
 [[ $password =~ ^[0-9A-Fa-f]{64}$ ]]
-factory_config=$(mktemp)
-payload=$(mktemp)
-response=$(mktemp)
-trap 'rm -f -- "$factory_config" "$payload" "$response"' EXIT
-chmod 0600 "$factory_config" "$payload"
-printf '{"Password":"%s"}\n' "$password" >"$payload"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+payload="$work/payload"
+(umask 077 && printf '{"Password":"%s"}\n' "$password" >"$payload")
+unset password
 
-for entry in "${bmcs[@]}"; do
-  IFS=: read -r bmc address <<<"$entry"
-  selected "$bmc" || continue
+# Each BMC is checked, and a CSC BMC rotated, by itself, so the BMCs are done in parallel. Each has its own files.
+configure() {
+  local bmc=$1 address factory factory_config response certificate origin url ready verified
+  local collection_status account code
+  local -a identity
+  factory_config="$work/$bmc.factory.curl"
+  response="$work/$bmc.response"
+  (umask 077 && : >"$factory_config")
+  address=${addresses[$bmc]}
   case $bmc in
     *-host-bmc) factory=factory_password ;;
     *-dpu-bmc) factory=0penBmc ;;
@@ -87,12 +94,12 @@ for entry in "${bmcs[@]}"; do
     curl "${identity[@]}" --silent --output /dev/null "$url" || verified=$?
     [[ $verified != 60 ]] || ! stock_bmc "$bmc" || stock_dpu_bmc_certificate_replaced "$bmc"
     echo "authenticated Redfish endpoint did not become ready: $bmc ($address)" >&2
-    exit 1
+    return 1
   }
 
   if [[ $(status --config "$client_config" "$url/Systems") == 200 ]]; then
     echo "PASS $bmc: site credential"
-    continue
+    return 0
   fi
   collection_status=$(status --config "$factory_config" "$url/AccountService/Accounts")
   if [[ $bmc == *-dpu-bmc && $bmc != csc-* && $collection_status == 403 ]]; then
@@ -105,23 +112,23 @@ for entry in "${bmcs[@]}"; do
       [[ $(status --config "$factory_config" "$origin$account") == 200 ]] &&
       jq -e --arg account "$account" '.["@odata.id"] == $account and .PasswordChangeRequired == true' "$response" >/dev/null; then
       echo "PASS $bmc: factory credential confirmed, password change required at ingest"
-      continue
+      return 0
     fi
   fi
   [[ $collection_status == 200 ]] || {
     echo "Factory authentication check failed for $bmc (accounts collection HTTP $collection_status)" >&2
-    exit 1
+    return 1
   }
   if [[ $bmc != csc-* ]]; then
     echo "PASS $bmc: factory credential (NICo's ingest rotates it)"
-    continue
+    return 0
   fi
   account=$(curl --config "$factory_config" "${identity[@]}" \
     --fail --silent "$url/AccountService/Accounts" |
     python3 -c 'import json,sys; members=json.load(sys.stdin).get("Members", []); print(members[0]["@odata.id"] if len(members) == 1 else "")')
   [[ $account =~ ^/redfish/v1/AccountService/Accounts/[A-Za-z0-9._-]+$ ]] || {
     echo "BMC did not expose exactly one rotatable Redfish account: $bmc" >&2
-    exit 1
+    return 1
   }
   code=$(curl --config "$factory_config" "${identity[@]}" \
     --request PATCH --header 'Content-Type: application/json' \
@@ -129,14 +136,23 @@ for entry in "${bmcs[@]}"; do
     --write-out '%{http_code}' "$origin$account")
   [[ $code = 200 || $code = 204 ]] || {
     echo "Redfish factory password rotation failed: $bmc (HTTP $code)" >&2
-    exit 1
+    return 1
   }
   [[ $(status --config "$client_config" "$url/Systems") == 200 ]] || {
     echo "the site credential does not work after the rotation: $bmc" >&2
-    exit 1
+    return 1
   }
   echo "PASS $bmc: rotated to the site credential"
+}
+
+declare -A addresses=()
+selected_bmcs=()
+for entry in "${bmcs[@]}"; do
+  IFS=: read -r bmc address <<<"$entry"
+  selected "$bmc" || continue
+  addresses[$bmc]=$address
+  selected_bmcs+=("$bmc")
 done
-unset password
+dsx_parallel configure ${selected_bmcs[@]+"${selected_bmcs[@]}"}
 
 echo 'PASS authenticated Redfish BMCs'

@@ -13,6 +13,8 @@ readonly upstream_interface=$(ip route show default | awk 'NR == 1 { print $5 }'
 upstream_dns=$(awk '$1 == "nameserver" { print $2; exit }' /etc/resolv.conf)
 [[ $upstream_dns =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo 'no IPv4 nameserver in /etc/resolv.conf' >&2; exit 1; }
 readonly upstream_dns
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 
 export_network() {
   local network=$1 cidr=$2 host_interface
@@ -52,6 +54,10 @@ reachable=(
   10.45.1.41 10.45.1.42 10.45.1.44
   10.45.1.51 10.45.1.52 10.45.1.54
 )
+# configure_guest sorts each guest: its address, and whether it gets one here. setup_guest then addresses the guests
+# that get one, in parallel.
+setup=()
+declare -A setup_arguments=()
 configure_guest() {
   local guest=$1 interface=$2 mac=$3 cidr=$4 gateway=${5:-} dns=${6:-} route=${7:-}
   if stock_bmc "$guest"; then
@@ -65,6 +71,13 @@ configure_guest() {
   fi
   [[ -z $gateway ]] || reachable+=("${cidr%/*}")
   selected "$guest" || return 0
+  setup+=("$guest")
+  setup_arguments[$guest]="$interface|$mac|$cidr|$gateway|$dns|$route"
+}
+
+setup_guest() {
+  local guest=$1 interface mac cidr gateway dns route
+  IFS='|' read -r interface mac cidr gateway dns route <<<"${setup_arguments[$guest]}"
   "$vm" shell "$guest" -- sudo rm -f /tmp/configure-dsx-guest-network.sh
   "$vm" cp "$guest_helper" "$guest:/tmp/configure-dsx-guest-network.sh"
   "$vm" shell "$guest" -- sudo sh /tmp/configure-dsx-guest-network.sh \
@@ -108,28 +121,46 @@ configure_oob_guest dh3-dpu-bmc enp1s0 02:00:00:05:00:01 10.45.1.51/24
 configure_oob_guest dh3-dpu enp0s3 02:00:00:05:00:03 10.45.1.52/24
 configure_oob_guest dh3-host-bmc enp1s0 02:00:00:05:00:04 10.45.1.54/24
 
-for address in "${reachable[@]}"; do
-  [[ " ${blank[*]} " != *" $address "* ]] || continue
-  # A guest can miss the first ping while its new address settles.
-  for ((attempt = $(attempts "$address"); attempt > 0; attempt--)); do
-    ping -c 1 -W 2 "$address" >/dev/null && continue 2
+dsx_parallel setup_guest ${setup[@]+"${setup[@]}"}
+
+# A guest can miss the first ping while its new address settles.
+ping_from_host() {
+  local attempt
+  for ((attempt = $(attempts "$1"); attempt > 0; attempt--)); do
+    ping -c 1 -W 2 "$1" >/dev/null && return 0
   done
-  echo "guest $address is unreachable" >&2
-  exit 1
-done
+  echo "guest $1 is unreachable" >&2
+  return 1
+}
+
+ping_from_csc_host() {
+  local attempt
+  for ((attempt = $(attempts "$1"); attempt > 0; attempt--)); do
+    "$vm" shell csc-host -- ping -c 1 -W 2 "$1" >/dev/null && return 0
+  done
+  echo "csc-host cannot reach $1" >&2
+  return 1
+}
+
+# not_blank ADDRESS...: the addresses that are not a blank guest's.
+not_blank() {
+  local address
+  for address in "$@"; do
+    if [[ " ${blank[*]} " != *" $address "* ]]; then
+      printf '%s\n' "$address"
+    fi
+  done
+}
+
+mapfile -t addresses < <(not_blank "${reachable[@]}")
+dsx_parallel ping_from_host ${addresses[@]+"${addresses[@]}"}
 
 # The CSC host must reach every BMC and DPU, as NICo and the bring-up tools run there.
 bmc_and_dpu_addresses=(10.44.1.11 10.44.1.12 10.44.1.14 10.44.1.21 10.44.1.22 10.44.1.24
   10.45.1.31 10.45.1.32 10.45.1.34)
 bmc_and_dpu_addresses+=(10.45.1.41 10.45.1.42 10.45.1.44)
 bmc_and_dpu_addresses+=(10.45.1.51 10.45.1.52 10.45.1.54)
-for address in "${bmc_and_dpu_addresses[@]}"; do
-  [[ " ${blank[*]} " != *" $address "* ]] || continue
-  for ((attempt = $(attempts "$address"); attempt > 0; attempt--)); do
-    "$vm" shell csc-host -- ping -c 1 -W 2 "$address" >/dev/null && continue 2
-  done
-  echo "csc-host cannot reach $address" >&2
-  exit 1
-done
+mapfile -t addresses < <(not_blank "${bmc_and_dpu_addresses[@]}")
+dsx_parallel ping_from_csc_host ${addresses[@]+"${addresses[@]}"}
 
 echo PASS
