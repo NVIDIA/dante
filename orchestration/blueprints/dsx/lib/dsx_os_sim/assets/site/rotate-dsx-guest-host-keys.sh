@@ -11,6 +11,8 @@ readonly known_hosts="$state_dir/ssh/identity.known_hosts"
 # The setting, or what the deploy recorded when a hook calls this script by itself (stock-dpu-bmc-units.sh).
 # shellcheck source=stock-dpu-bmc-units.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stock-dpu-bmc-units.sh"
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
 stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
 guests=()
@@ -49,22 +51,18 @@ wait_for_shell() {
   return 1
 }
 
-pending=$(mktemp "$state_dir/ssh/.known-hosts.XXXXXX")
-trap 'rm -f -- "$pending"' EXIT HUP INT TERM
-chmod 0600 "$pending"
-if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
-  # Keep the other units' per-guest entries; the selected guests get new ones below.
-  # Drop the baked-image wildcards so no shared image key stays trusted.
-  for guest in "${guests[@]}"; do
-    selected "$guest" || continue
-    "$vm" inspect "$guest" | python3 -c 'import json, sys; print("vm-" + json.load(sys.stdin)["id"] + " ")'
-  done >"$pending.ids"
-  grep -v -F -f "$pending.ids" "$known_hosts" | awk '$1 ~ /^vm-[0-9a-f-]+$/' >"$pending" || true
-  rm -f -- "$pending.ids"
-fi
-
+selected_guests=()
 for guest in "${guests[@]}"; do
-  selected "$guest" || continue
+  if selected "$guest"; then
+    selected_guests+=("$guest")
+  fi
+done
+readonly selected_guests
+
+# Each guest's new known_hosts line goes to a file of its own, so that the guests can be done in parallel; the
+# known_hosts file is then written from these files in the fixed order of the guests.
+rotate() {
+  local guest=$1 machine_id public_key
   wait_for_shell "$guest"
   machine_id=$(
     "$vm" inspect "$guest" | python3 -c \
@@ -72,7 +70,7 @@ for guest in "${guests[@]}"; do
   )
   [[ $machine_id =~ ^[0-9a-f-]{36}$ ]] || {
     echo "invalid machine ID returned by $guest: $machine_id" >&2
-    exit 1
+    return 1
   }
   public_key=$("$vm" shell "$guest" -- sudo sh -c '
     set -eu
@@ -83,15 +81,84 @@ for guest in "${guests[@]}"; do
   ')
   [[ $public_key == ssh-ed25519\ * ]] || {
     echo "invalid SSH host key returned by $guest" >&2
-    exit 1
+    return 1
   }
-  printf 'vm-%s %s\n' "$machine_id" "$public_key" >>"$pending"
-done
+  printf 'vm-%s %s\n' "$machine_id" "$public_key" >"$rotated/$guest.part"
+  mv -f -- "$rotated/$guest.part" "$rotated/$guest"
+  echo "new host key"
+}
 
+# publish_rotated: when the rotation stops before its end (a failed guest, a signal), the guests that rotated may have
+# their new keys already, and vm shell reaches them only with those keys. Trust the new keys of the guests that
+# rotated and keep every other entry of known_hosts. known_hosts changes only when the new file is complete. The trap
+# runs this where bash ignores errexit, so every step is checked.
+publish_rotated() {
+  local guest
+  local -a done_guests=()
+  for guest in "${selected_guests[@]}"; do
+    if [[ -s $rotated/$guest ]]; then
+      done_guests+=("$guest")
+    fi
+  done
+  if ((${#done_guests[@]} > 0)); then
+    : >"$pending.ids" || return 1
+    for guest in "${done_guests[@]}"; do
+      awk '{ print $1 " " }' "$rotated/$guest" >>"$pending.ids" || return 1
+    done
+    : >"$pending" || return 1
+    if [[ -f $known_hosts ]]; then
+      # grep exits 1 when it selects no line, 2 on an error.
+      grep -v -F -f "$pending.ids" "$known_hosts" >>"$pending"
+      (($? <= 1)) || return 1
+    fi
+    for guest in "${done_guests[@]}"; do
+      cat -- "$rotated/$guest" >>"$pending" || return 1
+    done
+    mv -f -- "$pending" "$known_hosts" || return 1
+  fi
+  echo "the host key rotation did not finish; known_hosts trusts the new keys of: ${done_guests[*]:-no guest}" >&2
+}
+
+# finish: on any exit before known_hosts has every new key, publish the keys of the guests that rotated; then remove
+# the work files. When that fails, the new keys stay in their files for a person to trust by hand.
+published=false
+finish() {
+  rm -f -- "$pending.ids"
+  if [[ $published != true ]] && ! publish_rotated; then
+    echo "could not write known_hosts; the new keys of the guests that rotated are in $rotated" >&2
+    rm -f -- "$pending" "$pending.ids"
+    return
+  fi
+  rm -f -- "$pending" "$pending.ids"
+  rm -rf -- "$rotated"
+}
+
+pending=$(mktemp "$state_dir/ssh/.known-hosts.XXXXXX")
+rotated=$(mktemp -d "$state_dir/ssh/.rotated.XXXXXX")
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+chmod 0600 "$pending"
+if [[ $roles != "$all_roles" && -f $known_hosts ]]; then
+  # Keep the other units' per-guest entries; the selected guests get new ones below.
+  # Drop the baked-image wildcards so no shared image key stays trusted.
+  for guest in "${selected_guests[@]}"; do
+    "$vm" inspect "$guest" | python3 -c 'import json, sys; print("vm-" + json.load(sys.stdin)["id"] + " ")'
+  done >"$pending.ids"
+  grep -v -F -f "$pending.ids" "$known_hosts" | awk '$1 ~ /^vm-[0-9a-f-]+$/' >"$pending" || true
+  rm -f -- "$pending.ids"
+fi
+
+echo "rotating the SSH host keys of ${#selected_guests[@]} guests: ${selected_guests[*]}"
+dsx_parallel rotate "${selected_guests[@]}"
+for guest in "${selected_guests[@]}"; do
+  cat -- "$rotated/$guest"
+done >>"$pending"
 mv -f -- "$pending" "$known_hosts"
-trap - EXIT HUP INT TERM
+published=true
+echo "trusted the new host keys of ${#selected_guests[@]} guests"
+# The guests restart sshd 2 s after their new key is written.
 sleep 4
-for guest in "${guests[@]}"; do
-  selected "$guest" || continue
-  wait_for_shell "$guest"
-done
+dsx_parallel wait_for_shell "${selected_guests[@]}"
+echo "every rotated guest answers SSH with its new host key"

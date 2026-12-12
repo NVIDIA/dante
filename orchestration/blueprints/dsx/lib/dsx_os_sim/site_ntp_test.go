@@ -308,7 +308,7 @@ func TestSiteNTPStartsOnlyWithTheSetting(t *testing.T) {
 	}
 	script := string(content)
 	network := strings.Index(script, `bash "$ASSETS/configure-dsx-site-network.sh"`)
-	ntp := strings.Index(script, `[[ $SITE_NTP_SERVER != true ]] || bash "$ASSETS/configure-dsx-site-ntp.sh" install`)
+	ntp := strings.Index(script, `[[ $SITE_NTP_SERVER != true ]] || step configure-dsx-site-ntp.sh bash "$ASSETS/configure-dsx-site-ntp.sh" install`)
 	if !strings.Contains(script, `readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}`) {
 		t.Error("the NTP server must be off unless DSX_SITE_NTP_SERVER is set")
 	}

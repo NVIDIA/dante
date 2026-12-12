@@ -39,6 +39,17 @@ Some stages write a marker keyed by the asset SHA-256. A later run with the
 same assets skips the work of these stages. The `acceptance` stage marks the
 bring-up as complete.
 
+The log gives the duration in seconds of each stage and of each site script
+that the `topology`, `acceptance` and `health` stages run. The scripts that do
+the same work on each guest, BMC or address do it for up to 8 of them at the
+same time. Each line of their output starts with the name of its guest, BMC or
+address.
+
+The `acceptance` stage makes the site usable and publishes its access. It
+does not check the site. `validate-dsx-site` checks it: run that task after
+this one, as the `deploy-dsx-os-sim` workflow does. A `deploy-dsx-site` run
+without `validate-dsx-site` runs no site checks.
+
 The default stage list `all` runs these stages in order:
 
 1. `baremetal_host`
@@ -149,7 +160,7 @@ With `host_ksm: true`, the deploy does these steps:
 1. The `topology` stage adds `mem-merge=off` to the machine type of each
    guest that asks for `virtualization=on`. In the site this is `dh-host`,
    the VMaaS worker. The stack is otherwise the same.
-2. After its checks pass, the `acceptance` stage sets `pages_to_scan` to
+2. The `acceptance` stage sets `pages_to_scan` to
    5000 and `sleep_millisecs` to 20 in `/sys/kernel/mm/ksm`, and then sets
    `run` to 1.
 
@@ -223,7 +234,7 @@ With the setting on, the deploy does these steps:
    starts earlier and frees page cache before the guests need the memory.
 4. It drops the clean page cache (`vm.drop_caches` 1). Guest memory and dirty
    data stay as they are.
-5. After its checks pass, the `acceptance` stage drops the clean page cache
+5. The `acceptance` stage drops the clean page cache
    again. The deploy itself fills the cache with image builds and imports.
 
 The deploy fails when the host does not take the values or they do not read
@@ -357,8 +368,8 @@ With the image, csc-host gets:
   `/var/lib/containerd`, `/var/lib/kubelet` and `/var/lib/etcd`.
 - A kubelet drop-in that sets `--max-pods=220`.
 
-Every step fails the deploy when it fails. The `acceptance` stage, and the
-`health` stage of `validate-dsx-site`, check csc-host's image, node name,
+Every step fails the deploy when it fails. The `health` stage of
+`validate-dsx-site` checks csc-host's image, node name,
 management address and default route, netplan, data volume, pod limit, TPM
 and the NVKE agent package. `health` checks the OS that the site was deployed
 with: the deploy records `csc_host_os: nvke` in `markers/csc-host-os`.
@@ -649,6 +660,8 @@ When you run DANTE in Docker, publish the Visualizer port, for example
 |---|---|
 | `assets_sha256` | SHA-256 of the staged asset archive |
 | `stages` | Stages that the task ran; `[all]` when `stages` is empty |
+| `work_dir` | `work_dir` of the deployed simulator |
+| `host_container` | Name of the host container that runs the simulator; empty when `host_container.enabled` is `false` |
 
 In dry-run, the task records the staging, host container and script actions.
 It does not connect to the host. `assets_sha256` is the real archive digest.
