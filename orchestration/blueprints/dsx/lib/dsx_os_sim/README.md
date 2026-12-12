@@ -109,14 +109,15 @@ and vmctl-library commits (no record means the pins). Before a stage other than
 `health` and `destroy`, a run with other commits removes these markers, of
 every digest, and `bringup-complete`. It stops instead while guests of the simulator
 run. This includes a DANTE update that changes a pin after a run recorded the
-previous pins. `acceptance` writes the `bringup-complete`
-marker.
+previous pins. `acceptance` publishes the site's access and writes the
+`bringup-complete` marker. It does not check the site; `health` does.
 
 Two stages are not part of `all`:
 
 - `health` runs the site health checks. It fails when `bringup-complete` is
   missing. It repeats the rack and DS9 checks for each of those stages that ran
-  on the host, and reports a stage that did not run.
+  on the host, and reports a stage that did not run. Each run runs every
+  site check.
 - `destroy` stops what this simulator owns: the rack and DS9 services, its
   stacks, and QEMU processes that run from its state directory. Other guests of
   the operator are left alone. When everything has stopped, it removes the
@@ -163,6 +164,10 @@ The tasks add these variables for single scripts:
   `DSX_SITE_MIN_CPUS`, `DSX_SITE_MIN_MEMORY_GIB` and `DSX_SITE_MIN_DISK_GIB`.
 - `host-container.sh`: `DSX_SITE_HOST_CONTAINER_NAME`,
   `DSX_SITE_HOST_CONTAINER_IMAGE` and `DSX_SITE_HOST_CONTAINER_BASE_IMAGE`.
+
+No task sets `DSX_SITE_PARALLEL`. In a manual run of `dsx-site.sh`, it sets
+how many guests, BMCs or addresses a site script works on at the same time
+(`site/dsx-parallel.sh`). The default is 8.
 
 ## Host container mode
 

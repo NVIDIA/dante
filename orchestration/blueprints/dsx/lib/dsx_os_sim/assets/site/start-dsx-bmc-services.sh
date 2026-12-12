@@ -31,27 +31,26 @@ stock_bmc() { [[ $1 == *-dpu-bmc && $stock_units == *" ${1%-dpu-bmc} "* ]]; }
 readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
 readonly stock_boot_seconds=${DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS:-1200}
 [[ $stock_boot_seconds =~ ^[1-9][0-9]*$ ]] || { echo "invalid DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS" >&2; exit 2; }
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 
-for bmc in "${bmcs[@]}"; do
-  selected "$bmc" || continue
-  stock_bmc "$bmc" && continue
-  "$vm" shell "$bmc" -- sudo systemctl enable --now --quiet vm-nico-bmc.service
-done
-for bmc in "${bmcs[@]}"; do
-  selected "$bmc" || continue
+# Each BMC starts and writes its certificate by itself, so the BMCs are done in parallel.
+start_bmc() {
+  local bmc=$1 deadline address ready
   if stock_bmc "$bmc"; then
     deadline=$((SECONDS + stock_boot_seconds))
     until address=$("$stock_address" "$bmc" 2>/dev/null) &&
         timeout 5s openssl s_client -connect "$address:443" </dev/null >/dev/null 2>&1; do
       ((SECONDS < deadline)) || {
         echo "stock DPU BMC did not answer TLS within ${stock_boot_seconds}s: $bmc" >&2
-        exit 1
+        return 1
       }
       sleep 5
     done
     printf 'PASS %s stock firmware answers TLS at %s\n' "$bmc" "$address"
-    continue
+    return 0
   fi
+  "$vm" shell "$bmc" -- sudo systemctl enable --now --quiet vm-nico-bmc.service
   ready=0
   for attempt in {1..60}; do
     if "$vm" shell "$bmc" -- sudo test -s /var/lib/nico-bmc/tls/tls.crt; then
@@ -63,7 +62,15 @@ for bmc in "${bmcs[@]}"; do
   [[ $ready == 1 ]] || {
     echo "BMC certificate was not written: $bmc" >&2
     "$vm" shell "$bmc" -- sudo journalctl -u vm-nico-bmc.service --no-pager -n 40 >&2 || true
-    exit 1
+    return 1
   }
   printf 'PASS %s vm-nico-bmc started\n' "$bmc"
+}
+
+selected_bmcs=()
+for bmc in "${bmcs[@]}"; do
+  if selected "$bmc"; then
+    selected_bmcs+=("$bmc")
+  fi
 done
+dsx_parallel start_bmc ${selected_bmcs[@]+"${selected_bmcs[@]}"}

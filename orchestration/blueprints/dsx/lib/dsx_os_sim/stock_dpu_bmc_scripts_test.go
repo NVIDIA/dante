@@ -104,9 +104,11 @@ func (s *siteScripts) address(answer string) {
 
 func (s *siteScripts) run(env []string, name string, args ...string) (string, error) {
 	s.t.Helper()
-	// The scripts source this helper from their own directory.
-	if name != "stock-dpu-bmc-units.sh" {
-		s.script("stock-dpu-bmc-units.sh")
+	// The scripts source these helpers from their own directory.
+	for _, helper := range []string{"stock-dpu-bmc-units.sh", "dsx-parallel.sh"} {
+		if name != helper {
+			s.script(helper)
+		}
 	}
 	command := exec.Command("bash", append([]string{s.script(name)}, args...)...)
 	command.Env = []string{

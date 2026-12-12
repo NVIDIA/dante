@@ -55,6 +55,8 @@ fail() { echo "configure-dsx-dpu-bmc-proxy: $*" >&2; exit 1; }
 
 # shellcheck source=stock-dpu-bmc-units.sh
 . "$assets/stock-dpu-bmc-units.sh"
+# shellcheck source=dsx-parallel.sh
+. "$assets/dsx-parallel.sh"
 stock_dpu_bmc_units >/dev/null || fail "invalid stock_dpu_bmc.units"
 # bmcs: the units the proxy fronts. stock: the units whose BMC is the real firmware.
 bmcs=() stock=()
@@ -177,14 +179,22 @@ for entry in ${stock[@]+"${stock[@]}"}; do
   done < <(sudo iptables -t nat -S PREROUTING | grep -F -- "--to-destination $listen" || true)
   echo "$name: stock BlueField-3 BMC firmware; DPF and NICo reach it directly at its own address"
 done
+# The rules are added one at a time (iptables takes a lock per change); the listeners are then checked in parallel.
+listeners=()
+declare -A listener_of=()
 for entry in ${bmcs[@]+"${bmcs[@]}"}; do
   read -r name address listen mac <<<"$entry"
   rule=(-d "$address/32" -p tcp --dport 443 -j DNAT --to-destination "$listen")
   sudo iptables -t nat -C PREROUTING "${rule[@]}" 2>/dev/null || sudo iptables -t nat -A PREROUTING "${rule[@]}"
-  # The service root is unauthenticated; it answers once the proxy reaches the BMC.
-  curl --silent --fail --insecure --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors "https://$listen/redfish/v1" ||
-    fail "the proxy for $name does not answer on $listen"
+  listeners+=("$name")
+  listener_of[$name]=$listen
 done
+# The service root is unauthenticated; it answers once the proxy reaches the BMC.
+listener_answers() {
+  curl --silent --fail --insecure --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors \
+    "https://${listener_of[$1]}/redfish/v1" || fail "the proxy for $1 does not answer on ${listener_of[$1]}"
+}
+dsx_parallel listener_answers ${listeners[@]+"${listeners[@]}"}
 # The URLs a site config's [dpf.deployments.bf3] bfb_url can name: the CSC's DHS DPU on site-oob, the data hall's DPUs on
 # dh-oob.
 for media_gateway in "$site_gateway" "$gateway"; do

@@ -27,14 +27,17 @@ stock_dpu_bmc_certificate_replaced() {
 }
 readonly stock_address="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-stock-dpu-bmc-address.sh"
 declare -A fingerprints=()
+# shellcheck source=dsx-parallel.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dsx-parallel.sh"
 
-sudo -n install -d -m 0755 -o root -g root "$destination"
-for entry in "${bmcs[@]}"; do
-  IFS=: read -r bmc address <<<"$entry"
-  selected "$bmc" || continue
-  authoritative=$(mktemp)
-  presented=$(mktemp)
-  trap 'rm -f -- "$authoritative" "$presented"' EXIT
+# Each BMC's certificate is read and checked by itself, so the BMCs are done in parallel. A check writes the BMC's
+# certificate and its digest to the work directory; the certificates are then compared with each other and installed
+# in the fixed order of the BMCs.
+capture() {
+  local bmc=$1 address authoritative presented site_certificate presented_digest authoritative_digest
+  address=${addresses[$bmc]}
+  authoritative="$work/$bmc.authoritative"
+  presented="$work/$bmc.presented"
 
   if stock_bmc "$bmc"; then
     # The firmware leases its address; it is the bootstrap one until NICo's DHCP takes over.
@@ -46,12 +49,12 @@ for entry in "${bmcs[@]}"; do
     site_certificate="$root/state/stock-dpu-bmc/${bmc%-dpu-bmc}/certificate.pem"
     [[ -f $site_certificate && ! -L $site_certificate ]] || {
       echo "no site certificate for the stock DPU BMC: $bmc ($site_certificate)" >&2
-      exit 1
+      return 1
     }
     openssl x509 -in "$site_certificate" -out "$authoritative"
     openssl x509 -in "$authoritative" -noout -ext subjectAltName | grep -q 'DNS:library-bmc' || {
       echo "the site certificate of the stock DPU BMC does not name library-bmc: $bmc" >&2
-      exit 1
+      return 1
     }
     for attempt in {1..30}; do
       if timeout 5s openssl s_client -connect "$address:443" -showcerts </dev/null 2>/dev/null |
@@ -62,25 +65,19 @@ for entry in "${bmcs[@]}"; do
     done
     [[ -s $presented ]] || {
       echo "BMC TLS endpoint did not become ready: $bmc ($address)" >&2
-      exit 1
+      return 1
     }
     openssl x509 -in "$presented" -noout -checkend 3600 >/dev/null
     presented_digest=$(openssl x509 -in "$presented" -outform DER | sha256sum | awk '{print $1}')
     [[ $presented_digest == "$(openssl x509 -in "$authoritative" -outform DER | sha256sum | awk '{print $1}')" ]] || {
       echo "stock DPU BMC does not present the certificate the site gave it: $bmc ($address)" >&2
       stock_dpu_bmc_certificate_replaced "$bmc"
-      exit 1
+      return 1
     }
-    [[ -z ${fingerprints[$presented_digest]:-} ]] || {
-      echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$presented_digest]}" >&2
-      exit 1
-    }
-    fingerprints[$presented_digest]=$bmc
-    sudo -n install -m 0644 -o root -g root "$presented" "$destination/$bmc.pem"
-    rm -f -- "$authoritative" "$presented"
-    trap - EXIT
+    cp -- "$presented" "$work/$bmc.pem"
+    printf '%s\n' "$presented_digest" >"$work/$bmc.digest"
     printf 'PASS %s stock firmware presents the certificate the site gave it\n' "$bmc"
-    continue
+    return 0
   fi
 
   # Establish identity through vmctl's host-key-verified guest channel before
@@ -102,20 +99,40 @@ for entry in "${bmcs[@]}"; do
   done
   [[ -s $presented ]] || {
     echo "BMC TLS endpoint did not become ready: $bmc ($address)" >&2
-    exit 1
+    return 1
   }
   presented_digest=$(openssl x509 -in "$presented" -outform DER |
     sha256sum | awk '{print $1}')
   [[ $presented_digest == "$authoritative_digest" ]] || {
     echo "BMC TLS identity does not match vmctl guest: $bmc ($address)" >&2
+    return 1
+  }
+  cp -- "$authoritative" "$work/$bmc.pem"
+  printf '%s\n' "$authoritative_digest" >"$work/$bmc.digest"
+}
+
+declare -A addresses=()
+selected_bmcs=()
+for entry in "${bmcs[@]}"; do
+  IFS=: read -r bmc address <<<"$entry"
+  selected "$bmc" || continue
+  addresses[$bmc]=$address
+  selected_bmcs+=("$bmc")
+done
+
+sudo -n install -d -m 0755 -o root -g root "$destination"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+dsx_parallel capture ${selected_bmcs[@]+"${selected_bmcs[@]}"}
+# Every BMC has its own TLS identity: no certificate is installed when two BMCs present the same one.
+for bmc in ${selected_bmcs[@]+"${selected_bmcs[@]}"}; do
+  digest=$(<"$work/$bmc.digest")
+  [[ -z ${fingerprints[$digest]:-} ]] || {
+    echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$digest]}" >&2
     exit 1
   }
-  [[ -z ${fingerprints[$authoritative_digest]:-} ]] || {
-    echo "duplicate BMC TLS identity: $bmc and ${fingerprints[$authoritative_digest]}" >&2
-    exit 1
-  }
-  fingerprints[$authoritative_digest]=$bmc
-  sudo -n install -m 0644 -o root -g root "$authoritative" "$destination/$bmc.pem"
-  rm -f -- "$authoritative" "$presented"
-  trap - EXIT
+  fingerprints[$digest]=$bmc
+done
+for bmc in ${selected_bmcs[@]+"${selected_bmcs[@]}"}; do
+  sudo -n install -m 0644 -o root -g root "$work/$bmc.pem" "$destination/$bmc.pem"
 done
