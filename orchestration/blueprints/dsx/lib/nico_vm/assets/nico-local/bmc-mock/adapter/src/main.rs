@@ -105,7 +105,7 @@ struct Args {
     /// its system and chassis `SerialNumber`; for example the serial in the
     /// VM's SMBIOS. Without it, bmc-mock derives the serial from the BMC's MAC
     /// address. Only a host-role BMC with the `hpe_proliant_dl380a_gen11` or
-    /// `supermicro_sys_221h_tnr` profile accepts it: other profiles report other
+    /// `supermicro_x13` profile accepts it: other profiles report other
     /// serials, and a DPU's
     /// serial must match the one its host's inventory reports. The host's DPUs
     /// keep their own serials.
@@ -231,11 +231,11 @@ impl Args {
             && (self.machine_role != MachineRole::Host
                 || !matches!(
                     self.hardware_profile,
-                    HardwareType::HpeProliantDl380aGen11 | HardwareType::SupermicroSys221hTnr
+                    HardwareType::HpeProliantDl380aGen11 | HardwareType::SupermicroX13
                 ))
         {
             eyre::bail!(
-                "--chassis-serial requires the host machine role and the hpe_proliant_dl380a_gen11 or supermicro_sys_221h_tnr profile"
+                "--chassis-serial requires the host machine role and the hpe_proliant_dl380a_gen11 or supermicro_x13 profile"
             );
         }
         Ok(())

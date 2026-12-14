@@ -939,7 +939,7 @@ async fn chassis_serial_replaces_the_mac_derived_serial() {
         MachineInfo::Host(host) => host,
         MachineInfo::Dpu(_) => panic!("{options:?}: not a host"),
     };
-    for profile in ["hpe_proliant_dl380a_gen11", "supermicro_sys_221h_tnr"] {
+    for profile in ["hpe_proliant_dl380a_gen11", "supermicro_x13"] {
         let host = ["--hardware-profile", profile, "--dpu-count", "1"];
         let configured = [&host[..], &["--chassis-serial", SERIAL]].concat();
         let default = host_info(&host);

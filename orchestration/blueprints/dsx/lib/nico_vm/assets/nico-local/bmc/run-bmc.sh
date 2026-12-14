@@ -82,7 +82,7 @@ case "$restart_force_after" in
 esac
 # The serial a host BMC reports for its host (Redfish system and chassis
 # SerialNumber), for example the serial in the VM's SMBIOS. The adapter accepts
-# it only for a host BMC with the hpe_proliant_dl380a_gen11 or supermicro_sys_221h_tnr
+# it only for a host BMC with the hpe_proliant_dl380a_gen11 or supermicro_x13
 # profile. Unset or
 # empty passes nothing, which keeps bmc-mock's serial derived from the BMC's
 # MAC address; a site's expected machines may name that serial. Set it in
