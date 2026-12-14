@@ -344,6 +344,8 @@ async fn start(
             // reboot and reset, and consumes its boot selection there.
             restart_loads_persistent_definition: true,
             virtual_media_timeout: None,
+            virtual_media_returns_when_queued: false,
+            reinsert_virtual_media_on_start: false,
         },
         stop.clone().drop_guard(),
     );
