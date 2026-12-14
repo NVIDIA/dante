@@ -77,6 +77,7 @@ readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
 readonly STOCK_DPU_BMC_DPU_NVME_DISK=${DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK:-false}
 # stock_dpu_bmc.board_power: the stock units get vmctl-library's board power controller, and their host BMCs cycle the
 # whole board (host, DPU and DPU BMC) for an AC power cycle. Without it a stock unit's host BMC rejects that cycle.
+readonly DPU_START_INSTALLED=${DPU_START_INSTALLED:-false}
 readonly STOCK_DPU_BMC_BOARD_POWER=${DSX_SITE_STOCK_DPU_BMC_BOARD_POWER:-false}
 readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
 readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
@@ -1223,6 +1224,9 @@ stage_stock_dpu_bmc() {
     unit_arguments+=(--unit "$unit=$mac")
   done
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    large+=(--start-installed)
+  fi
   as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --firmware "$firmware" --sha256 "$STOCK_DPU_BMC_FIRMWARE_SHA256" --directory "$directory" \
     "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
@@ -1368,6 +1372,16 @@ default_stock_dpu_bfcfg() {
   manifests=$(as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" default-bfcfg --role-dir "$role_dir" \
     --vmctl-source "$SOURCE" --suffix "$STATE/dpu-bmc-proxy-bfcfg-suffix.sh" "${arguments[@]}") ||
     fail "could not give the RShim devices of $STOCK_DPU_BMC_UNITS their default bf.cfg in their role manifests"
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    for unit in $STOCK_DPU_BMC_UNITS; do
+      as_operator python3 -c 'import sys, yaml
+unit, path = sys.argv[1:]
+with open(path) as f:
+    cfg = yaml.safe_load(f)["devices"][unit + "-rshim"]["parameters"].get("default_config", "")
+sys.exit(0 if cfg.startswith("DSX_SITE_NATIVE_INSTALL=yes\n") else 1)' "$unit" "$role_dir/stack-$unit.yaml" ||
+        fail "start_installed requires the virtual-board bf.cfg on $unit"
+    done
+  fi
   while IFS= read -r manifest; do
     [[ -n $manifest ]] || continue
     log "applying the default bf.cfg of the stock DPU BMC's RShim device: $manifest"
@@ -1472,6 +1486,21 @@ stage_topology() {
   # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
   # has not executed. Installs nothing with a vmctl that does so itself.
   step configure-dsx-pending-boot-replay.sh as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    local unit deadline=$((SECONDS + 3600))
+    for unit in $STOCK_DPU_BMC_UNITS; do
+      until as_operator timeout 25 "$ROOT/bin/vm" --state-dir "$STATE" shell "$unit-dpu" -- sh -ec '
+        case $(findmnt -n -o SOURCE /) in /dev/vda2|/dev/nvme0n1p2) ;; *) exit 1 ;; esac
+        grep -Fxq bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod /etc/mlnx-release
+        test "$(systemctl show bfup.service -p Result --value)" = success
+        test -n "$(systemctl show bfup.service -p ExecMainExitTimestamp --value)"
+      '; do
+        (( SECONDS < deadline )) || fail "$unit-dpu did not boot the installed BFB within one hour"
+        sleep 15
+      done
+      log "$unit-dpu booted the installed BFB and completed bfup.service"
+    done
+  fi
   step configure-dsx-dpf-dpu-ovs.sh as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   step exercise-dsx-pxe-fixture.sh as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   step configure-dsx-endpoint-bootstrap.sh as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
@@ -2102,6 +2131,7 @@ select_stock_dpu_bmc() {
   # Named only when on, so the record of a site deployed before the setting existed still matches.
   [[ $selected == none || $STOCK_DPU_BMC_DPU_NVME_DISK != true ]] || selected+=" dpu_nvme_disk=true"
   [[ $selected == none || $STOCK_DPU_BMC_BOARD_POWER != true ]] || selected+=" board_power=true"
+  [[ $selected == none || $DPU_START_INSTALLED != true ]] || selected+=" start_installed=true"
   [[ -f $MARKERS/stock-dpu-bmc ]] && previous=$(<"$MARKERS/stock-dpu-bmc")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||

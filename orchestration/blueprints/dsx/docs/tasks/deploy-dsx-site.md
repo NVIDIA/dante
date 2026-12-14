@@ -547,6 +547,12 @@ cycle that never reached the DPU. A NICo decommission of a stock unit's host
 therefore stops at the host power cycle. Serving the cycle there needs a real
 power cut for the unit's DPU.
 
+Set `stock_dpu_bmc.start_installed: true` to install the site's pinned stock BFB on
+each selected DPU during initial site deployment. Each stock BMC streams the BFB
+through RShim once using its virtual-board configuration. Deployment waits for
+the installed disk to boot and for the guest's `bfup.service` to finish. The
+default is false and leaves the DPU disk blank for provisioning.
+
 `stock_dpu_bmc.board_power: true` gives each stock unit that power cut:
 vmctl-library's board power controller, one for the unit. Its management port
 is a PCI device of the unit's host BMC, and its other three ports hold the

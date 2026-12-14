@@ -91,6 +91,16 @@ class BuildStockDpuBmcFlash(unittest.TestCase):
         self.assertEqual((directory / "dh3/identity.pem").read_bytes(), identities["dh3"])
         self.assertEqual(self.fake.overlays["dh3"]["etc/ssl/certs/https/server.pem"][1], identities["dh3"])
 
+    def test_installed_start_targets_each_stock_bmcs_own_gateway(self):
+        units = {"dhs": "02:00:00:02:00:01", "dh3": "02:00:00:05:00:01"}
+        MODULE.build(self.fake, self.firmware, self.sha256, self.work / "out", units, True, start_installed=True)
+        for unit, gateway in [("dhs", "10.44.1.1"), ("dh3", "10.45.1.1")]:
+            overlay = self.fake.overlays[unit]
+            self.assertIn("etc/dpu-start-installed.sh", overlay)
+            service = overlay["etc/systemd/system/dpu-start-installed.service"][1].decode()
+            self.assertIn("ExecStart=/bin/sh /etc/dpu-start-installed.sh " + gateway, service)
+            self.assertIn("ConditionPathExists=!/etc/dpu-bootstrap-started", service)
+
     def test_a_firmware_other_than_the_pinned_one_builds_nothing(self):
         with self.assertRaises(SystemExit) as raised:
             self.build({"dh3": "02:00:00:05:00:01"}, sha256="0" * 64)
