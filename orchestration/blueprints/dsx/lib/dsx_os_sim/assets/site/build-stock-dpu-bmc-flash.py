@@ -6,9 +6,11 @@
 The build itself is DANTE's stock_dpu_bmc.py (the nico-local-dpf stack's adapter, staged under dante/stock-dpu-bmc):
 it verifies the vendor firmware by its pinned digests, writes the shared 64 MiB boot flash, and for each BMC a
 128 MiB writable flash with that BMC's management MAC in the U-Boot environment and the vendor RShim service enabled.
+With --large-writes the boot flash's read-only root filesystem also carries the patched vendor RShim daemon and the
+batched BFB download: a factory reset of the BMC erases its writable flash, and they must still be there afterwards.
 This script gives it the site's layout and each BMC's TLS identity:
 
-  <directory>/firmware.mtd                the verified boot flash, shared by every stock BMC
+  <directory>/firmware.mtd                the boot flash made from the verified firmware, shared by every stock BMC
   <directory>/<unit>/inputs/flash.qcow2   the unit's writable flash
   <directory>/<unit>/Image.pkr.hcl        its vmctl image build
   <directory>/<unit>/identity.pem         the BMC's HTTPS certificate and private key (0600), made once per unit
@@ -121,6 +123,10 @@ def build(module: types.ModuleType, firmware: Path, sha256: str, directory: Path
     directory.mkdir(parents=True, exist_ok=True)
     boot = directory / "firmware.mtd"
     with tempfile.TemporaryDirectory(dir=directory) as staging:
+        try:
+            flash = module.boot_flash(flash, large_writes, Path(staging))
+        except ValueError as error:
+            fail(str(error))
         staged = Path(staging) / boot.name
         staged.write_bytes(flash)
         staged.replace(boot)
@@ -147,7 +153,8 @@ def main() -> None:
     parser.add_argument("--unit", action="append", default=[], metavar="UNIT=MAC",
                         help="a DPF unit and its DPU BMC's management MAC; repeat for more")
     parser.add_argument("--large-writes", action="store_true",
-                        help="install the patched vendor RShim daemon (128 KiB USB boot FIFO)")
+                        help="put the patched vendor RShim daemon (128 KiB USB boot FIFO) and the batched BFB "
+                             "download into the boot flash")
     parser.add_argument("--start-installed", action="store_true",
                         help="install the site BFB through RShim on first deployment")
     arguments = parser.parse_args()
