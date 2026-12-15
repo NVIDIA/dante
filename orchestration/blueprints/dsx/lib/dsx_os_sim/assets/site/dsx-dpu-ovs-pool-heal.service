@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=DSX DPF DPU: restart DOCA OVS once when its packet pool is too small for a port MTU
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dsx-dpu-ovs-pool-heal
+# The restart count and the other markers; they go with the boot.
+RuntimeDirectory=dsx-ovs-pool-heal
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=300
