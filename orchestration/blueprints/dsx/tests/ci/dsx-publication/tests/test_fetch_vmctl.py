@@ -100,6 +100,22 @@ class FetchTests(unittest.TestCase):
         source.assert_called_once_with(self.source, COMMIT)
         return result
 
+    def test_publication_layout_round_trip(self):
+        bundle = self.prepare()
+        for name, data in self.executables.items():
+            (self.source / name).write_bytes(data)
+        layout = self.root / "layout"
+        manifest = fetcher.BUNDLE.VMCTL.directory_layout(self.source, layout, "cli", KEY, "arm64")
+        blobs = layout / "blobs/sha256"
+        self.blobs = {"sha256:" + path.name: path.read_bytes() for path in blobs.iterdir()}
+        self.registry.manifest.return_value = json.loads(self.blobs[manifest])
+        self.registry.resolve.return_value = manifest
+        bundle["vmctl"][0]["digest"] = manifest
+        self.bundle.write_text(json.dumps(bundle))
+        self.run_fetch()
+        for name, data in self.executables.items():
+            self.assertEqual((self.output / name).read_bytes(), data)
+
     def test_full_bundle_accepts_cli_and_requires_its_complete_vm_catalog(self):
         manifest, _, _, _ = fixture()
         vm = vm_report(manifest["tag"])

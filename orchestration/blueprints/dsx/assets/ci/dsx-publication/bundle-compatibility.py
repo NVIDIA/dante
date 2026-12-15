@@ -17,7 +17,7 @@ MANIFEST = REFERENCE + "manifest.json"
 # Explicit VM disk selections bypass recipe execution and cache-key calculation.
 # Keep their recipes and deployment contract unchanged while inheriting them.
 NICO_PATHS = (
-    NICO_VM, NICO_DPF,
+    NICO_VM, NICO_DPF, "ci/vmctl-artifacts/fetch-release.sh",
     "src/dante/tasks/dsx/build_nico_vm_images/",
     "src/dante/tasks/dsx/build_nico_vm_runtime/",
     "src/dante/tasks/dsx/publish_nico_vm_images/",

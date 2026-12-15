@@ -12,22 +12,19 @@ import (
 	"testing"
 )
 
-// TestNativeQEMUDropInMatchesVendoredVM checks the vm contracts that the
-// native QEMU drop-in relies on: the daemon environment overrides, the native
-// QEMU installation path, and the QEMU 8.0 minimum for managed passt egress.
-func TestNativeQEMUDropInMatchesVendoredVM(t *testing.T) {
-	version := readVendoredVMFile(t, "internal/clients/qemu/version.go")
-	for _, declaration := range []string{`EnvQEMUSystemAArch64 = "VM_QEMU_SYSTEM_AARCH64"`, `EnvQEMUSystemX86_64  = "VM_QEMU_SYSTEM_X86_64"`} {
-		if !strings.Contains(version, declaration) {
-			t.Fatalf("vendored vm no longer declares %s; update configureVMDaemonNativeQEMURemoteScript", declaration)
-		}
+// OSS vmctl resolves the managed runtime directly. The daemon drop-in
+// continues to support older binaries selected by explicit overrides.
+func TestNativeQEMUPathMatchesReleasedVM(t *testing.T) {
+	version := readVMReleaseFile(t, "internal/clients/qemu/version.go")
+	if !strings.Contains(version, "return nativeqemu.Resolve(name)") {
+		t.Fatal("check the pinned vmctl runtime selection")
 	}
 	if !strings.Contains(version, "if major < 8 {") || !strings.Contains(version, "QEMU is too old for managed passt networking") {
-		t.Fatal("vendored vm changed its managed passt QEMU minimum; update configureVMDaemonNativeQEMURemoteScript")
+		t.Fatal("pinned vmctl changed its managed passt QEMU minimum; update configureVMDaemonNativeQEMURemoteScript")
 	}
-	runtime := readVendoredVMFile(t, "internal/nativeqemu/runtime.go")
-	if !strings.Contains(runtime, `const Root = "/usr/local/lib/vm/qemu"`) || !strings.Contains(runtime, `filepath.Join(current, "bin", filepath.Base(executable))`) {
-		t.Fatal("vendored vm moved its native QEMU executables; update nativeQEMUBinDirectory")
+	runtime := readVMReleaseFile(t, "internal/nativeqemu/runtime.go")
+	if !strings.Contains(runtime, `const Root = "/usr/local/lib/vm/qemu"`) || !strings.Contains(runtime, `filepath.Join(current, "bin", executable)`) {
+		t.Fatal("pinned vmctl moved its native QEMU executables; update nativeQEMUBinDirectory")
 	}
 	if nativeQEMUBinDirectory != "/usr/local/lib/vm/qemu/current/bin" {
 		t.Fatalf("nativeQEMUBinDirectory = %q", nativeQEMUBinDirectory)

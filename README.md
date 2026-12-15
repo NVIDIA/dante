@@ -168,17 +168,16 @@ does not change those source files' version restriction. See
 `THIRD_PARTY_NOTICE` for the exact paths and attribution.
 
 The RShim userspace DMA C support under
-`orchestration/blueprints/dsx/assets/vm/devices/rshim/guest` and its embedded reference copy retains
+`orchestration/blueprints/dsx/lib/nico_vm/assets/reference/devices/rshim/guest` retains
 `GPL-2.0-or-later OR BSD-3-Clause`. Its
 [upstream daemon license](LICENSES/RShim-user-space-LICENSE) and the
 [GPL license text](LICENSES/GPL-2.0-or-later.txt) are distributed separately.
 See `THIRD_PARTY_NOTICE` for paths, attribution, and the pinned source revision.
 
-The QEMU native support files under
-[`orchestration/blueprints/dsx/assets/vm/internal/clients/qemu/native`](orchestration/blueprints/dsx/assets/vm/internal/clients/qemu/native)
-identified in `THIRD_PARTY_NOTICE` are licensed under GPL-2.0-or-later.
-Their [GPL license text](LICENSES/GPL-2.0-or-later.txt) is distributed separately;
-DSX OS Sim Lab's Apache-2.0 license does not replace those file-level licenses.
+The DSX container and publication tools build [OSS vmctl](https://github.com/dsx-ai-factory/vmctl)
+from a full commit SHA. The [source downloader](orchestration/blueprints/dsx/assets/ci/vmctl-artifacts/fetch-release.sh)
+verifies the archive checksum before extraction. The DSX site uses its own
+qualified vmctl and vmctl-library revision pairs.
 
 The bundled orchestration name and logo assets are separately governed NVIDIA brand assets and
 are not licensed under Apache-2.0. The Apache License does not grant trademark

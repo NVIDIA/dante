@@ -6,6 +6,8 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -26,6 +28,16 @@ def archive(path, metadata):
 
 
 class BlankDiskTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is required for OSS exports")
+    def test_reads_zstd_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "disk.tar"
+            metadata = {"schema": "vm.image/v2", "layers": [{}],
+                        "source": {"buildInput": {"hash": "a" * 64}}}
+            archive(path, metadata)
+            subprocess.run(["zstd", "-q", str(path)], check=True)
+            self.assertEqual(blank.read_manifest(path.with_suffix(".tar.zst")), metadata)
+
     def test_recipe_catalog_contains_dpf_host_disk(self):
         entries = blank.catalog(Path("/source"), Path("/prepared"))
         self.assertEqual(len(entries), 1)

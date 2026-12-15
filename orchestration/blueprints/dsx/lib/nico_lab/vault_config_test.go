@@ -101,6 +101,8 @@ func TestSingleReplicaVaultConfiguration(t *testing.T) {
 			assert.NilError(t, os.MkdirAll(filepath.Dir(valuesPath), 0o755))
 			assert.NilError(t, os.WriteFile(valuesPath, []byte(vaultRaftFixture), 0o644))
 			assert.NilError(t, os.WriteFile(scriptPath, []byte(tc.script), 0o755))
+			// Establish the mode whose preservation we check, independent of umask.
+			assert.NilError(t, os.Chmod(scriptPath, 0o755))
 
 			// Exercise the exact embedded Python used by the generated worktree
 			// preparation script, without running its Git or deployment commands.

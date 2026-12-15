@@ -33,7 +33,6 @@ ROOTS = [
     ASSETS / 'reference/examples',
     ASSETS / 'reference/stock/examples',
     ASSETS / 'reference/devices/rshim',
-    REPOSITORY / 'src/vm/devices/rshim',
     REPOSITORY / 'ci/dsx-publication',
     REPOSITORY / 'src/dante/pkg/nvcf_sample',
 ]

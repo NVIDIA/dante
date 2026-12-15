@@ -61,7 +61,7 @@ imported from NVIDIA's vmctl-library `584fbdde7454a907425876c4ab349c5c4fddff4d`
 that revision except for one Containerfile comment, which names
 `build-bmc-mock.sh` instead of `assemble.sh`, and `adapter/testdata/vm-bmc-virsh`,
 which accepts only the argument forms that DANTE's `vm-bmc-virsh` shim accepts
-and renders the bmc-mock drives (see the shim note in `src/vm/UPSTREAM.md`).
+and renders the bmc-mock drives.
 Compare the copies with that revision when the adapter is refreshed. The copies keep their upstream copyright and MIT
 license notices, and `THIRD_PARTY_NOTICE` lists them; the image license label
 is `MIT AND Apache-2.0`, as upstream. `vmctl-bmc-runtime.patch` was removed, and the default
@@ -157,10 +157,10 @@ live in `reference`, with host adaptation scripts in `adapter` and only DPU
 image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
 records each raw input and its storage path. DANTE's existing BMC recipe
 replaces the upstream BMC recipes; service images remain owned by
-`build-nico-images`. See `src/vm/UPSTREAM.md` for runtime provenance.
+`build-nico-images`. The controller runtime is pinned separately in the DSX blueprint’s `assets/ci/vmctl-artifacts/fetch-release.sh`.
 
 On 2026-10-13 the embedded native devices and their runtime dependencies were
-refreshed to `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, matching `src/vm`.
+refreshed to `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, matching the runtime at that time.
 The profile and image recipes retain their existing inputs. The manifest's
 `runtime_source_revision` identifies the new runtime inputs separately from
 the profile's `source_revision`. Use the importer's `--runtime-only` mode to

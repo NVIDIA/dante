@@ -220,7 +220,7 @@ elif args[:2] == ['devices','list']: print('[]')
                 firmware = json.loads((root / "reports/firmware.json").read_text())
                 if modern:
                     self.assertEqual(recorded[0], ["rom", str(root / "rom-build")])
-                    self.assertEqual(recorded[2][:2], ["artifacts", "push"])
+                    self.assertFalse(any(event[0] == "artifacts" for event in recorded))
                     self.assertEqual(len(firmware), 1)
                     self.assertEqual(set(path.name for path in (root / "firmware/mlx5-arm64-option-rom").iterdir()),
                                      {"15b3a2dc.efirom", "COPYING.ipxe", "SOURCE.json"})
@@ -230,41 +230,34 @@ elif args[:2] == ['devices','list']: print('[]')
 
 
 class NativeSourceTests(unittest.TestCase):
-    def test_uses_selected_cache_code_without_changing_publisher_checkout(self):
+    def test_public_runtime_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "publisher/src/vm/internal/nativeqemu"
-            source.mkdir(parents=True)
-            code = 'package nativeqemu\n\nconst schema = "selected-revision-schema"\n'
-            (source / "cache.go").write_text(code)
-            module = native.prepare(root / "publisher", root / "build")
-            self.assertEqual((source / "cache.go").read_text(), code)
-            self.assertEqual((module / "cmd/ci-publish-native-qemu/cache.go").read_text(),
-                             code.replace("package nativeqemu\n", "package main\n"))
-            self.assertTrue((module / "cmd/ci-publish-native-qemu/main.go").is_file())
-            self.assertTrue((module / "cmd/ci-publish-native-qemu/lifecycle.go").is_file())
-            self.assertFalse((root / "publisher/src/vm/cmd").exists())
-
-    def test_rejects_a_changed_source_package_contract(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "publisher/src/vm/internal/nativeqemu"
-            source.mkdir(parents=True)
-            (source / "cache.go").write_text("package unexpected\n")
+            binary = root / "qemu"
+            binary.write_bytes(b"test")
+            (root / "vmctl-runtime.json").write_text(json.dumps({
+                "build_id": "a"*64, "version": "11.1", "host_architecture": "arm64",
+                "files": {"qemu": hashlib.sha256(b"test").hexdigest()}}))
+            self.assertEqual(native.verify(root, "arm64")["input_key"], "sha256:" + "a"*64)
             with self.assertRaises(ValueError):
-                native.prepare(root / "publisher", root / "build")
+                native.verify(root, "amd64")
+            binary.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                native.verify(root, "arm64")
 
-    @unittest.skipUnless(shutil.which("go"), "Go executes the actual native-QEMU cache lifecycle")
-    def test_verified_native_qemu_hit_never_rebuilds_or_repacks(self):
-        with tempfile.TemporaryDirectory(prefix="dante-qemu-lifecycle-") as directory:
+    def test_layout_is_reproducible(self):
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "go.mod").write_text("module native-qemu-cache-lifecycle\n\ngo 1.24\n")
-            for name in ("lifecycle.go", "lifecycle_test.go"):
-                (root / name).write_bytes((ROOT / "native-qemu" / (name + ".txt")).read_bytes())
-            result = subprocess.run(["go", "test", "-count=1", "-v", "."], cwd=root,
-                                    env={**os.environ, "GOWORK": "off", "GOTOOLCHAIN": "local"},
-                                    capture_output=True, text=True, timeout=90)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            cli = root / "cli"
+            cli.mkdir()
+            (cli / "vm").write_bytes(b"test")
+            def pack(name):
+                return artifacts.directory_layout(cli, root / name, "cli", "a"*64, "amd64")
+            first = pack("one")
+            os.utime(cli / "vm", (1, 1))
+            self.assertEqual(first, pack("two"))
+            (cli / "vm").write_bytes(b"changed")
+            self.assertNotEqual(first, pack("three"))
 
 
 class NativeVerificationTests(unittest.TestCase):

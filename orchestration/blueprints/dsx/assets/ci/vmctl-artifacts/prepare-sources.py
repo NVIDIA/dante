@@ -52,7 +52,7 @@ def prepare(repository, destination):
         data = original
         # Matches configure_device_modules in DANTE's adapter/configure.py.
         if path.suffix == ".go" or path.name == "go.mod":
-            data = data.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm")
+            data = data.replace(b"github.com/nvidia-dev/vmctl", b"github.com/NVIDIA/vmctl")
         rewritten += data != original
         path.write_bytes(data)
         executable = original.startswith(b"#!") or path.suffix in (".sh", ".py") or path.name == "build"

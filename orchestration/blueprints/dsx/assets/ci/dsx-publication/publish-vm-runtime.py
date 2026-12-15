@@ -309,7 +309,11 @@ def publish(root, repository, tag, authfile):
     for entry in cache_entries:
         digest = registry.resolve(entry["canonical_reference"])
         if not digest:
-            raise ValueError("VM builder did not publish a required image cache parent")
+            subprocess.run([str(binary), "--state-dir", str(state), "image", "push",
+                            entry["vm_hash"], entry["canonical_reference"]], check=True)
+            digest = registry.resolve(entry["canonical_reference"])
+            if not digest:
+                raise ValueError("VM image push did not publish a required cache parent")
         verify_vm(inspect_vm(binary, state, pinned(entry["canonical_reference"], digest)), dict(entry, digest=digest))
         entry.update(registry.alias(dict(entry, expected_digest=digest)))
     cache_by_key = {entry["input_key"]: entry for entry in cache_entries}

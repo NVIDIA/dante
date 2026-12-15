@@ -117,8 +117,8 @@ awk -v asset="$helmfile_asset" '$2 == asset { print; found=1 } END { if (!found)
 tar -xzf "$download_dir/$helmfile_asset" -C "$download_dir" helmfile
 install -m 0755 "$download_dir/helmfile" /usr/local/bin/helmfile
 
-# Match src/vm/go.mod; install verified archives into versioned directories.
-go_version=1.26.7
+# Match the pinned OSS vmctl toolchain.
+go_version=1.26.10
 go_prefix="/usr/local/lib/go$go_version"
 if [ ! -x "$go_prefix/bin/go" ] || [ "$(GOTOOLCHAIN=local "$go_prefix/bin/go" version)" != "go version go$go_version linux/$host_arch" ]; then
   go_asset="go$go_version.linux-$host_arch.tar.gz"

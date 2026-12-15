@@ -9,7 +9,7 @@ dante_vm_build_helper() {
   shift 3
   local source_root=${DANTE_DPF_SOURCE:?} state=${VM_STATE_DIR:?}
   local cgo=${DANTE_VM_HELPER_CGO:-0} compiler=${CC:-gcc}
-  local go_binary key directory stage status actual recorded tool_directory inventory names input
+  local go_binary key directory stage actual recorded tool_directory inventory names input
   local build_directory=$package build_package=. go_environment
   local -a inputs=() compiler_inputs=()
   if [[ -f $package ]]; then build_directory=$(dirname "$package"); build_package=$(basename "$package"); fi
@@ -19,17 +19,11 @@ dante_vm_build_helper() {
       go build -trimpath -buildvcs=false "$@" -o "$output" "$build_package")
     return $?
   fi
-  # The cache needs vm's artifacts command, which a vmctl built from public
-  # source does not have. Say so before inspecting the package.
-  mkdir -p "$state" || return 1
-  if ! "$VM_BIN" --state-dir "$state" artifacts key --input "$source_root/dante/helper-cache.sh" >/dev/null; then
-    echo "artifact_cache is enabled, but '$VM_BIN artifacts key' failed. A vmctl built from public source has no artifacts command: set artifact_cache: false for build-nico-vm-images and build-nico-vm-runtime, or use a vm that provides it." >&2
-    return 1
-  fi
   go_binary=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOROOT) || return 1
   go_binary=$go_binary/bin/go
   tool_directory=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env GOTOOLDIR) || return 1
   go_environment=$(cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" go env -json GOVERSION GOAMD64 GOARM64 GOEXPERIMENT GOFLAGS CGO_CFLAGS CGO_CPPFLAGS CGO_CXXFLAGS CGO_LDFLAGS) || return 1
+  mkdir -p "$state" || return 1
   inventory=$(mktemp "$state/.helper-packages.XXXXXXXX") || return 1
   names=$(mktemp "$state/.helper-inputs.XXXXXXXX") || { rm -f -- "$inventory"; return 1; }
   # Inspect the same package/target/flags that build will use, including local
@@ -81,13 +75,22 @@ PY
     [[ -f $cc_libc ]] || { echo 'C compiler must resolve its target libc.so.6' >&2; return 1; }
     compiler_inputs=(--input "$cc_path" --input "$cc_libc" --arg "cc-version=$("$compiler" --version)")
   fi
-  key=$("$VM_BIN" --state-dir "$state" artifacts key \
+  key=$(python3 - \
     --input "$source_root/dante/helper-cache.sh" \
     --input "$go_binary" --input "$tool_directory/compile" --input "$tool_directory/link" \
     --arg "helper-schema=vm.helper/build/v2" --arg "package=${package#"$source_root"/}" \
     --arg "architecture=$architecture" --arg "cgo=$cgo" \
     --arg "go-env=$go_environment" \
-    --arg "flags=-trimpath -buildvcs=false $*" "${inputs[@]}" "${compiler_inputs[@]}") || return 1
+    --arg "flags=-trimpath -buildvcs=false $*" "${inputs[@]}" "${compiler_inputs[@]}" <<'PYKEY'
+import hashlib, sys
+from pathlib import Path
+digest = hashlib.sha256()
+for flag, value in zip(sys.argv[1::2], sys.argv[2::2]):
+    data = Path(value).read_bytes() if flag == "--input" else value.encode()
+    digest.update(flag.encode() + hashlib.sha256(data).digest())
+print("sha256:" + digest.hexdigest())
+PYKEY
+  ) || return 1
   directory=$state/dante-helper-cache/$key
   if [[ -f $directory/binary && -f $directory/content.sha256 && ! -L $directory/binary && ! -L $directory/content.sha256 ]]; then
     actual=$(sha256sum "$directory/binary" | awk '{ print $1 }') || return 1
@@ -97,29 +100,20 @@ PY
     [[ ! -e $directory ]] || { echo 'incomplete helper cache entry exists' >&2; return 1; }
     mkdir -p "$state/dante-helper-cache" || return 1
     stage=$(mktemp -d "$state/dante-helper-cache/.build.XXXXXXXX") || return 1
-    if "$VM_BIN" --state-dir "$state" artifacts restore --kind helpers --key "$key" --directory "$stage"; then
-      :
-    else
-      status=$?
-      if [[ $status != 3 ]]; then rm -rf -- "$stage"; return "$status"; fi
-      if ! (cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" CC="$compiler" \
-        go build -trimpath -buildvcs=false "$@" -o "$stage/binary" "$build_package"); then
-        rm -rf -- "$stage"; return 1
-      fi
-      sha256sum "$stage/binary" | awk '{ print $1 }' >"$stage/content.sha256"
+    if ! (cd "$build_directory" && GOWORK=off GOOS=linux GOARCH="$architecture" CGO_ENABLED="$cgo" CC="$compiler" \
+      go build -trimpath -buildvcs=false "$@" -o "$stage/binary" "$build_package"); then
+      rm -rf -- "$stage"; return 1
     fi
+    sha256sum "$stage/binary" | awk '{ print $1 }' >"$stage/content.sha256"
     [[ -f $stage/binary && ! -L $stage/binary && -x $stage/binary && -f $stage/content.sha256 && ! -L $stage/content.sha256 ]] || {
-      echo 'restored helper package is incomplete' >&2; rm -rf -- "$stage"; return 1;
+      echo 'built helper package is incomplete' >&2; rm -rf -- "$stage"; return 1;
     }
     actual=$(sha256sum "$stage/binary" | awk '{ print $1 }')
     [[ $actual == "$(cat "$stage/content.sha256")" ]] || {
-      echo 'restored helper content failed verification' >&2; rm -rf -- "$stage"; return 1;
+      echo 'built helper content failed verification' >&2; rm -rf -- "$stage"; return 1;
     }
     mv "$stage" "$directory" || return 1
   fi
-  # A previously local-only build can be published when the workflow enables
-  # publication later. The CLI skips this operation in read-only cache mode.
-  "$VM_BIN" --state-dir "$state" artifacts push --kind helpers --key "$key" --directory "$directory" || return 1
   install -d -m 0755 "$(dirname "$output")" || return 1
   install -m 0755 "$directory/binary" "$output"
 }

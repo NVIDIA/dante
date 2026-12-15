@@ -80,8 +80,8 @@ The guide records the non-obvious EC2 adjustments:
 
 - Generate registry settings with the host's private address, then set only
   `ssh.ip_address` to the public management endpoint when running remotely.
-- Stage the reviewed DANTE `src/vm` on the target and set
-  `install-nico-vm-prereqs.remote_vm_source_path` to compile the native runtime.
+- Set `install-nico-vm-prereqs.vm_source_revision` to the full commit SHA
+  in the DSX blueprint's `assets/ci/vmctl-artifacts/fetch-release.sh`.
 - Clear both explicit MFT package paths to select the built-in pinned downloads.
 - Run the source/registry/MicroK8s workload bootstrap before the DPF profile,
   reusing the host cluster with `install_if_missing: false`. Match its pod CIDR, and avoid

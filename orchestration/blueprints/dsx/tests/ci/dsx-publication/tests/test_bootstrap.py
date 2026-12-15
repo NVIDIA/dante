@@ -126,7 +126,9 @@ install_helm
             with self.subTest(machine=machine), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 source = root / "selected source"
-                (source / "src/vm").mkdir(parents=True)
+                fetch = source / "ci/vmctl-artifacts/fetch-release.sh"
+                fetch.parent.mkdir(parents=True)
+                fetch.write_text('mkdir -p "$1"\n')
                 binary = root / "tools"
                 binary.mkdir()
                 compiler = binary / "go"
@@ -156,8 +158,8 @@ prepare_vm_binary {shlex.quote(str(source))} {shlex.quote(str(output.parent.pare
                 })
                 self.assertEqual(result.returncode, 0, result.stderr)
                 build = json.loads(record.read_text())
-                self.assertEqual(build["directory"], str(source / "src/vm"))
-                self.assertEqual(build["env"], {"GOWORK": "off", "GOTOOLCHAIN": "go1.26.7",
+                self.assertEqual(build["directory"], str(root / "run directory/vmctl"))
+                self.assertEqual(build["env"], {"GOWORK": "off", "GOTOOLCHAIN": "go1.26.10",
                                                "CGO_ENABLED": "1", "GOOS": "linux", "GOARCH": architecture})
                 self.assertEqual(build["args"], ["build", "-mod=readonly", "-trimpath", "-buildvcs=false",
                                                 "-o", str(output), "./cmd/vm"])
@@ -167,6 +169,7 @@ prepare_vm_binary {shlex.quote(str(source))} {shlex.quote(str(output.parent.pare
 uname() { if [[ "$1" == -s ]]; then printf Linux; else printf aarch64; fi; }
 mkdir() { :; }
 cd() { :; }
+bash() { :; }
 go() { return 23; }
 VM_BIN=/existing/vm
 if prepare_vm_binary /selected/source /run; then exit 99; else status=$?; fi

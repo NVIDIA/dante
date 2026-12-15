@@ -10,8 +10,9 @@ RUN go mod download
 COPY src/dante/ ./
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/dante . && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/rms-test-runner ./cmd/rms-test-runner
 FROM ${VM_BUILDER_IMAGE} AS vm-tools
-WORKDIR /source/src/vm
-COPY src/vm/ ./
+COPY ci/vmctl-artifacts/fetch-release.sh /tmp/
+RUN bash /tmp/fetch-release.sh /source/vmctl
+WORKDIR /source/vmctl
 RUN mkdir -p /out/linux-amd64 /out/linux-arm64 && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/linux-amd64/vm ./cmd/vm && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/linux-amd64/vm-bmc-virsh ./library/bmc/shims/virsh/cmd/vm-bmc-virsh && \
@@ -27,6 +28,7 @@ COPY src/skills/ /dante/src/skills/
 ENV DANTE_SKILLS_DIR=/dante/src/skills
 COPY LICENSE THIRD_PARTY_NOTICE /usr/share/doc/dante/
 COPY LICENSES/ /usr/share/doc/dante/LICENSES/
+COPY --from=vm-tools /source/vmctl/LICENSE /usr/share/doc/dante/LICENSES/vmctl-MIT.txt
 COPY iac/ /iac/
 WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/dante"]

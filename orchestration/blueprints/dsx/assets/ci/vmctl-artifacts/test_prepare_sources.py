@@ -36,7 +36,7 @@ class PreparationTests(unittest.TestCase):
         report = self.run_prepare()
         self.assertEqual(report["verified_files"], 1)
         self.assertEqual(report["rewritten_files"], 1)
-        self.assertEqual((self.output / "devices/test/go.mod").read_bytes(), self.original.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm"))
+        self.assertEqual((self.output / "devices/test/go.mod").read_bytes(), self.original.replace(b"github.com/nvidia-dev/vmctl", b"github.com/NVIDIA/vmctl"))
         self.assertEqual((self.reference / "module.txt").read_bytes(), self.original)
         self.assertFalse(list(self.root.rglob("__pycache__")))
 

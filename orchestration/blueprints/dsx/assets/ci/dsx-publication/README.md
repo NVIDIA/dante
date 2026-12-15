@@ -541,9 +541,10 @@ The bundle contains:
 - The selected source's DPF Go helpers and shared vmctl helpers, including
   `mlx5-control` and `mlx5-backend`, for both guest architectures; the matching
   native `vm` and `vm-library` executables; and native QEMU runtimes including
-  the firmware shipped in the QEMU installation. These and the device/ROM
-  packages use vmctl's original content-addressed cache keys plus suffixed OCI
-  aliases.
+  the firmware shipped in the QEMU installation. The public `vm devices push` and `vm image push` commands publish device
+  and disk packages. DANTE verifies the manifest from `vm host qemu-build`
+  and uses ORAS to publish the runtime, CLI, helpers and option ROM.
+  Helper builds reuse local cache entries only. Bundle aliases retain the selected tag.
 - The standalone ARM64 DPF host blank-disk recipe. It uses pinned Packer
   and QEMU disk tools without booting a guest.
 - Five NICo VM disks: `host-blank`, `host-os`, `dpu-target`, `fabric`, and
@@ -670,14 +671,9 @@ path and expected checksum. If Dante runs in Docker, mount that directory
 read-only at the same absolute path inside the controller container, such as
 `--mount "type=bind,src=$VMCTL_DIRECTORY,dst=$VMCTL_DIRECTORY,readonly"`.
 
-For compatible publisher sources, the configurator also sets
-`image_registry.artifact_tag`, selecting vmctl artifact aliases by their exact
-build-input keys. Older sources that lack this field retain canonical vmctl
-cache lookup, with an explicit warning. Host-specific QEMU keys include host
-toolchain and package inputs, so a different host may still require a build.
-Bundle selection is not an offline or no-build guarantee. The shared
-[`use-ngc-bundle` skill](../../src/skills/dsx/use-ngc-bundle/SKILL.md) guides
-agents through this flow for natural requests naming a bundle tag.
+The configurator retains `image_registry.artifact_tag` for compatible bundle consumers.
+The pinned OSS CLI uses explicit image and device commands. It does not accept
+legacy project-wide artifact settings. Helper builds reuse verified local entries.
 
 Schema 1 bundles remain readable, but they do not contain the five provisioned
 VM images. For schema 2, the configurator projects `image_registry.vm_images`

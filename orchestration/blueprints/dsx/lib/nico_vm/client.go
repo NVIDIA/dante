@@ -778,7 +778,7 @@ fi
 `
 
 // nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
-// installs (src/vm internal/nativeqemu Root + "/current/bin").
+// installs (vmctl internal/nativeqemu Root + "/current/bin").
 const nativeQEMUBinDirectory = "/usr/local/lib/vm/qemu/current/bin"
 
 // nativeQEMUDropInName sorts before the VMaaS host QEMU drop-in
@@ -788,10 +788,11 @@ const nativeQEMUDropInName = "55-dante-native-qemu.conf"
 // configureVMDaemonNativeQEMURemoteScript points vm-daemon.service at vm's own
 // QEMU for each guest architecture whose system QEMU is older than 8.0.
 //
-// vm starts machines without native devices with the qemu-system-<arch> on
+// The pinned OSS runtime uses managed QEMU directly. Older vmctl builds
+// start machines without native devices with the qemu-system-<arch> on
 // PATH, and managed passt egress needs QEMU 8.0 or newer. Ubuntu 22.04 ships
 // QEMU 6.2, so the lab's BMC guests failed to start there ("QEMU is too old for
-// managed passt networking"). vm reads VM_QEMU_SYSTEM_AARCH64 and
+// managed passt networking"). Those builds read VM_QEMU_SYSTEM_AARCH64 and
 // VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
 // --native-devices has already installed the QEMU this selects. Hosts whose
 // system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
@@ -1249,7 +1250,7 @@ printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
 }
 
 // vm doctor requires passt at the path of vm's pinned source release
-// (src/vm/internal/clients/passt). vm's own installer runs only without
+// (vmctl internal/clients/passt). vm's own installer runs only without
 // --skip-deps, so build the same release here; tests keep the pins in sync.
 const (
 	passtVersion      = "2026_01_20.386b5f5"

@@ -295,10 +295,6 @@
       "destination": "src/skills/dsx"
     },
     {
-      "source": "assets/vm",
-      "destination": "src/vm"
-    },
-    {
       "source": "container/Dockerfile",
       "destination": "container/Dockerfile.dsx"
     },
@@ -428,7 +424,7 @@
     "images": {
       "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
       "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb",
-      "VM_BUILDER_IMAGE": "docker.io/library/golang:1.26.7@sha256:e30143be198ab04cf7ba25fba83ab3a692ca584c994aad0bf131fa0eb32dd8c1"
+      "VM_BUILDER_IMAGE": "docker.io/library/golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551"
     }
   }
 }

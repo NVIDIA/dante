@@ -47,14 +47,13 @@ class ArtifactCacheTest(unittest.TestCase):
         with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="nvcr.io/org/team", DANTE_VM_ARTIFACT_PUBLISH="true", DANTE_VM_ARTIFACT_TAG=""):
             module("configure-vm-cache").configure_project(state)
         config = yaml.safe_load((state / ".vm.cfg").read_text())
-        self.assertEqual(config, {"log-level": "debug", "timeouts": {"image-build": "2h"},
-                                  "artifact-registry": "nvcr.io/org/team", "artifact-publish": True})
+        self.assertEqual(config, {"log-level": "debug", "timeouts": {"image-build": "2h"}})
         self.assertEqual((state / ".vm.cfg").stat().st_mode & 0o777, 0o600)
         with mock.patch.dict(os.environ, DANTE_VM_ARTIFACT_REGISTRY="", DANTE_VM_ARTIFACT_PUBLISH="false", DANTE_VM_ARTIFACT_TAG=""):
             module("configure-vm-cache").configure_project(state)
-        self.assertEqual(yaml.safe_load((state / ".vm.cfg").read_text()), {"log-level": "debug", "timeouts": {"image-build": "2h"}})
+        self.assertNotIn("artifact-publish", yaml.safe_load((state / ".vm.cfg").read_text()))
 
-    def test_bundle_tag_is_preserved_and_cleared_without_overwriting_project_policy(self):
+    def test_bundle_settings_stay_out_of_vmctl_project_policy(self):
         state = self.root / "state"
         state.mkdir()
         path = state / ".vm.cfg"
@@ -64,9 +63,9 @@ class ArtifactCacheTest(unittest.TestCase):
                                  DANTE_VM_ARTIFACT_PUBLISH="false", DANTE_VM_ARTIFACT_TAG=tag):
                 module("configure-vm-cache").configure_project(state)
             config = yaml.safe_load(path.read_text())
-            self.assertEqual(config.get("artifact-tag", ""), tag)
+            self.assertNotIn("artifact-tag", config)
             self.assertEqual(config["log-level"], "debug")
-            self.assertFalse(config["artifact-publish"])
+            self.assertNotIn("artifact-publish", config)
         self.assertNotIn("artifact-tag", config)
 
     def test_invalid_or_writable_bundle_leaves_existing_project_untouched(self):
@@ -184,7 +183,7 @@ class ArtifactCacheTest(unittest.TestCase):
                 self.assertEqual(destination.read_bytes(), data)
         self.assertFalse((self.root / "escape").exists())
 
-    def test_helper_cache_reuses_local_and_remote_content_and_rejects_corruption(self):
+    def test_helper_cache_reuses_local_content_and_rejects_corruption(self):
         source = self.root / "source"
         (source / "dante").mkdir(parents=True)
         (source / "pkg").mkdir()
@@ -225,27 +224,7 @@ if Path(sys.argv[0]).name == "go":
         output.chmod(0o755)
         record("build")
 else:
-    assert args[:1] == ["--state-dir"], args
-    args = args[2:]
-    assert args[0] == "artifacts", args
-    if args[1] == "key":
-        digest = hashlib.sha256()
-        for index in range(2,len(args),2):
-            value = args[index+1]
-            digest.update(Path(value).read_bytes() if args[index] == "--input" else value.encode())
-        print(digest.hexdigest())
-    else:
-        key = args[args.index("--key")+1]
-        directory = Path(args[args.index("--directory")+1])
-        remote = root/"remote"/key
-        record(args[1])
-        if args[1] == "restore":
-            if os.environ.get("FIXTURE_REGISTRY_ERROR"): sys.exit(1)
-            if not remote.exists(): sys.exit(3)
-            shutil.copytree(remote,directory,dirs_exist_ok=True)
-        else:
-            assert args[1] == "push"
-            shutil.copytree(directory,remote,dirs_exist_ok=True)
+    raise AssertionError("helper builds must not use private vm commands")
 '''
         for name in ("vm", "go"):
             (tools / name).write_text("#!" + sys.executable + "\n" + program)
@@ -261,23 +240,18 @@ else:
 
         result = run()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "events").read_text().splitlines(), ["restore", "build", "push"])
+        self.assertEqual((self.root / "events").read_text().splitlines(), ["build"])
         # A rebuilt vmctl executable and unrelated proxy edits do not compile
         # this helper; its selected package/dependency closure is unchanged.
         (tools / "vm").write_text((tools / "vm").read_text() + "\n# new vmctl build\n")
         (source / "unrelated.go").write_text("another deployment path")
         result = run()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "events").read_text().splitlines(), ["restore", "build", "push", "push"])
-        shutil.rmtree(self.root / "state/dante-helper-cache")
-        result = run()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "events").read_text().splitlines(), ["restore", "build", "push", "push", "restore", "push"])
+        self.assertEqual((self.root / "events").read_text().splitlines(), ["build"])
         binary = next((self.root / "state/dante-helper-cache").glob("*/binary"))
         binary.write_text("corrupt")
         self.assertNotEqual(run().returncode, 0)
         shutil.rmtree(self.root / "state/dante-helper-cache")
-        self.assertNotEqual(run({"FIXTURE_REGISTRY_ERROR": "1"}).returncode, 0)
         self.assertEqual((self.root / "events").read_text().splitlines().count("build"), 1)
         (source / "pkg/main.go").write_text("package changed\n")
         result = run()
@@ -290,20 +264,13 @@ else:
             self.assertEqual((self.root / "events").read_text().splitlines().count("build"), count)
         self.assertNotEqual(run({"FIXTURE_LIST_ERROR": "1"}).returncode, 0)
         self.assertEqual((self.root / "events").read_text().splitlines().count("build"), 7)
+
+
+
         (self.root / "events").unlink()
-        # A vmctl built from public source has no artifacts command. With the
-        # cache enabled that is reported before any package is inspected or built.
-        (tools / "oss-vm").write_text("#!/bin/sh\necho 'unknown command \"artifacts\"' >&2\nexit 2\n")
-        (tools / "oss-vm").chmod(0o755)
-        result = run({"VM_BIN": str(tools / "oss-vm"), "FIXTURE_LIST_ERROR": "1"})
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn('unknown command "artifacts"', result.stderr)
-        self.assertIn("set artifact_cache: false", result.stderr)
-        self.assertFalse((self.root / "events").exists())
         result = run({"DANTE_VM_ARTIFACT_REGISTRY": "", "VM_BIN": str(tools / "missing-vm")})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "events").read_text().splitlines(), ["build"])
-
 
 
 if __name__ == "__main__":

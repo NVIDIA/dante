@@ -867,48 +867,46 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	}
 }
 
-// With nvos_password_expired, the rack and DS9 InfraSim containers start their NVOS switches with an expired factory
-// admin password, so an SSH login as admin gets the password-change dialogue that RMS's factory-password recovery
-// (NICo 2.5 and later) answers. Without it they start as before, for earlier NICo.
+// DS9 implementation files are external. The site launcher still owns the
+// settings passed to both services, including their defaults.
+func TestInfraSimServiceSettings(t *testing.T) {
+	site := readAsset(t, "assets/dsx-site.sh")
+	for _, setting := range []string{"NVOS_PASSWORD_EXPIRED", "LITE_ON_POWER_SHELVES"} {
+		if !strings.Contains(site, "readonly "+setting+"=${DSX_SITE_"+setting+":-false}") {
+			t.Errorf("missing default for %s", setting)
+		}
+	}
+	for _, service := range []string{"rack", "ds9"} {
+		start := strings.Index(site, "stage_"+service+"() {")
+		if start < 0 {
+			t.Fatalf("missing %s stage", service)
+		}
+		stage, _, _ := strings.Cut(site[start:], "\n}")
+		settings := `printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
+    > /var/lib/dsx-site-` + service + "/settings"
+		if !strings.Contains(stage, settings) {
+			t.Errorf("%s stage does not write both InfraSim settings", service)
+		}
+	}
+}
+
 func TestInfraSimExpiresTheFactoryPasswordOnlyWithTheSetting(t *testing.T) {
-	const expired = `expired=(-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1)`
-	for name, want := range map[string]struct{ container, setting string }{
-		"assets/site/rack-sim/rack-sim-up.sh": {"rack-sim", "RACK_SIM_NVOS_PASSWORD_EXPIRED"},
-		"assets/site/ds9/ds9-up.sh":           {"ds9-sim", "DS9_SIM_NVOS_PASSWORD_EXPIRED"},
-	} {
-		content, err := assets.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := strings.ReplaceAll(string(content), "\\\n", " ")
-		guard := strings.Index(script, "[[ ${"+want.setting+":-false} != true ]] ||")
-		set := strings.Index(script, expired)
-		run := strings.Index(script, "podman run -d --name "+want.container+" ")
-		if guard < 0 || set < guard || run < set {
-			t.Errorf("%s: the expired password must be set only when %s is true, before the podman run (%d, %d, %d)",
-				name, want.setting, guard, set, run)
-			continue
-		}
-		line := script[run:]
-		if end := strings.IndexByte(line, '\n'); end >= 0 {
-			line = line[:end]
-		}
-		if !strings.Contains(line, `"${expired[@]}"`) {
-			t.Errorf("%s: %s starts without the expired-password variables:\n%s", name, want.container, line)
-		}
+	script := readAsset(t, "assets/site/rack-sim/rack-sim-up.sh")
+	start := strings.Index(script, "expired=()")
+	run := strings.Index(script, "podman run -d --name rack-sim ")
+	if start < 0 || run < start {
+		t.Fatal("missing rack password setup before container startup")
 	}
-	site, err := assets.ReadFile("assets/dsx-site.sh")
-	if err != nil {
-		t.Fatal(err)
+	line, _, _ := strings.Cut(strings.ReplaceAll(script[run:], "\\\n", " "), "\n")
+	if !strings.Contains(line, `"${expired[@]}"`) {
+		t.Fatal("rack-sim starts without the expired-password arguments")
 	}
-	for _, want := range []string{
-		`readonly NVOS_PASSWORD_EXPIRED=${DSX_SITE_NVOS_PASSWORD_EXPIRED:-false}`,
-		`readonly LITE_ON_POWER_SHELVES=${DSX_SITE_LITE_ON_POWER_SHELVES:-false}`,
-		`> /var/lib/dsx-site-rack/settings`,
-		`> /var/lib/dsx-site-ds9/settings`,
-	} {
-		if !strings.Contains(string(site), want) {
-			t.Errorf("dsx-site.sh does not have %q", want)
+	const flags = "-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1"
+	for setting, want := range map[string]string{"true": flags, "false": "", "": ""} {
+		cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+script[start:run]+`printf '%s' "${expired[*]}"`)
+		cmd.Env = append(os.Environ(), "RACK_SIM_NVOS_PASSWORD_EXPIRED="+setting)
+		if output, err := cmd.CombinedOutput(); err != nil || string(output) != want {
+			t.Errorf("rack setting %q: got %q (%v), want %q", setting, output, err, want)
 		}
 	}
 }
@@ -934,35 +932,13 @@ func shelfTypes(t *testing.T, config []byte) map[string]int {
 	return types
 }
 
-// With lite_on_power_shelves, the rack and DS9 load their power shelves as InfraSim's Lite-On Vera Rubin shelf (PMC
-// firmware 2.3.4), the BMC NICo 2.5 and later ingest; without it as InfraSim's Delta shelf (PMC firmware 3.3.8), which
-// NICo 2.4 and later ingest. Neither keeps the generic type, which NICo 2.4 does not ingest.
+// The rack must select a shelf type and firmware that NICo can ingest.
 func TestLiteOnPowerShelvesSelectTheAuthoredShelfType(t *testing.T) {
 	const (
 		delta  = `vera-rubin-power-shelf-110kw-delta "3.3.8"`
 		liteOn = `vera-rubin-power-shelf-110kw-liteon "2.3.4"`
 	)
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is unavailable")
-	}
-	dir := t.TempDir()
-	write := func(name, content string) string {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	asset := func(name string) string {
-		content, err := assets.ReadFile("assets/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(content)
-	}
-
-	// The rack: rack-sim-up.sh's own lines rewrite rack.json on its way to InfraSim's config load.
-	up := asset("site/rack-sim/rack-sim-up.sh")
+	up := readAsset(t, "assets/site/rack-sim/rack-sim-up.sh")
 	var lines []string
 	for _, line := range strings.Split(up, "\n") {
 		if strings.HasPrefix(line, "shelf=") || strings.HasPrefix(line, "vendor=") ||
@@ -973,7 +949,10 @@ func TestLiteOnPowerShelvesSelectTheAuthoredShelfType(t *testing.T) {
 	if len(lines) != 3 || !strings.Contains(up, `sed "s/$shelf/$vendor/g" "$dir/rack.json" |`) {
 		t.Fatalf("rack-sim-up.sh no longer selects the shelf type with shelf, vendor and sed (%d lines)", len(lines))
 	}
-	rack := write("rack.json", asset("site/rack-sim/rack.json"))
+	rack := filepath.Join(t.TempDir(), "rack.json")
+	if err := os.WriteFile(rack, []byte(readAsset(t, "assets/site/rack-sim/rack.json")), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for setting, want := range map[string]string{"true": liteOn, "false": delta, "": delta} {
 		command := exec.Command("bash", "-c", "set -euo pipefail\n"+strings.Join(lines, "\n")+"\n"+
 			`sed "s/$shelf/$vendor/g" "$1"`, "test", rack)
@@ -986,71 +965,20 @@ func TestLiteOnPowerShelvesSelectTheAuthoredShelfType(t *testing.T) {
 			t.Errorf("rack setting %q: power shelves %v, want 4 %s", setting, got, want)
 		}
 	}
-
-	// DS9: gen-ds9-subset.py writes the configuration that ds9-up.sh loads.
-	if err := exec.Command("python3", "-c", "import yaml").Run(); err != nil {
-		t.Skip("python3 has no yaml module for gen-ds9-subset.py")
-	}
-	for _, name := range []string{"ds9.yaml", "devices.json", "ds9-addr.py", "gen-ds9-subset.py"} {
-		write(name, asset("site/ds9/"+name))
-	}
-	ips := filepath.Join(dir, "ips")
-	if err := os.Mkdir(ips, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if output, err := exec.Command("python3", filepath.Join(dir, "ds9-addr.py"), filepath.Join(dir, "devices.json"), ips).CombinedOutput(); err != nil {
-		t.Fatalf("ds9-addr.py: %v\n%s", err, output)
-	}
-	for flags, want := range map[string]string{"--lite-on-shelves": liteOn, "": delta} {
-		out := filepath.Join(dir, "ds9.json")
-		args := []string{filepath.Join(dir, "gen-ds9-subset.py"), "config", filepath.Join(dir, "ds9.yaml"),
-			filepath.Join(dir, "devices.json"), ips, out}
-		if flags != "" {
-			args = append(args, flags)
-		}
-		if output, err := exec.Command("python3", args...).CombinedOutput(); err != nil {
-			t.Fatalf("gen-ds9-subset.py %s: %v\n%s", flags, err, output)
-		}
-		config, err := os.ReadFile(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := shelfTypes(t, config); len(got) != 1 || got[want] == 0 {
-			t.Errorf("DS9 %q: power shelves %v, want only %s", flags, got, want)
-		}
-	}
-	// The setting reaches gen-ds9-subset.py from the DS9 settings file.
-	for name, want := range map[string]string{
-		"site/ds9/ds9-up.sh":    `shelves=(); [[ ${DS9_SIM_LITE_ON_POWER_SHELVES:-false} != true ]] || shelves=(--lite-on-shelves)`,
-		"site/ds9/dsx-site-ds9": `DS9_SIM_LITE_ON_POWER_SHELVES=$(setting LITE_ON_POWER_SHELVES)`,
-		"dsx-site.sh": `printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
-    > /var/lib/dsx-site-ds9/settings`,
-	} {
-		if !strings.Contains(asset(name), want) {
-			t.Errorf("%s does not have %q", name, want)
-		}
-	}
-	if !strings.Contains(asset("site/ds9/ds9-up.sh"), `$run/ds9.json "${scout[@]}" "${shelves[@]}"`) {
-		t.Error("ds9-up.sh does not pass the shelf type to gen-ds9-subset.py")
-	}
 }
 
 func TestRedfishSerialRewritesMatchBothInfraSimNames(t *testing.T) {
-	// NICo keeps device serials of at most 32 characters. These adapters shorten the serials that InfraSim generates.
-	// The prefix is STRATUMSIM- before the rename and INFRASIM- after it: a pattern for only one name lets the long
-	// serials through, and NICo then rejects the power shelves and switches of the rack.
-	const pattern = `SERIAL = re.compile(rb"(?:STRATUMSIM|INFRASIM)-(?:CHS|SYS)-[A-Z0-9-]+")`
-	for _, name := range []string{
-		"assets/site/rack-sim/redfish-identity-proxy.py",
-		"assets/site/ds9/ds9-bmc-router.py",
-		"assets/site/ds9/ds9-dcim.py",
-	} {
-		content, err := assets.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(content), pattern) {
-			t.Errorf("%s: no serial pattern for both InfraSim names (%s)", name, pattern)
-		}
+	proxy := readAsset(t, "assets/site/rack-sim/redfish-identity-proxy.py")
+	const check = `
+for prefix in (b"STRATUMSIM", b"INFRASIM"):
+    for kind in (b"CHS", b"SYS"):
+        serial = b"-".join((prefix, kind, b"RACK-SHELF-0123456789ABCDEF"))
+        expected = b"SIM-" + hashlib.sha256(serial).hexdigest()[:16].upper().encode()
+        assert SERIAL.sub(short, serial) == expected, serial
+        assert SERIAL.sub(short, expected) == expected, expected
+`
+	cmd := exec.Command("python3", "-c", "__name__ = 'rack_proxy'\n"+proxy+"\n"+check)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("rack serial rewrite: %v\n%s", err, output)
 	}
 }

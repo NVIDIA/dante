@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "scope": "Source dependency inventory; import reachability checked on Linux/amd64 with default build tags. No compiled artifact redistribution is asserted.",
-  "go_required_version_pairs": 142,
-  "go_selected_version_pairs": 279,
+  "go_required_version_pairs": 141,
+  "go_selected_version_pairs": 161,
   "npm_runtime_version_pairs": 94,
   "graph_only_explanation": "Selected by Go module graph metadata but not directly required or imported by the audited Linux/amd64 source/tests; no third-party source from these modules is bundled in this source tree. Other platforms/build tags need their own import check.",
   "components": [
@@ -29,54 +29,36 @@
       "version": "v2.0.6",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/charm.land/bubbletea/v2/@v/v2.0.6.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "charm.land/lipgloss/v2",
       "version": "v2.0.6",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/charm.land/lipgloss/v2/@v/v2.0.6.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "cloud.google.com/go/auth",
@@ -95,24 +77,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "cloud.google.com/go/compute/metadata",
-      "version": "v0.7.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/cloud.google.com/go/compute/metadata/@v/v0.7.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "cloud.google.com/go/compute/metadata",
@@ -155,24 +119,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "filippo.io/edwards25519",
-      "version": "v1.1.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/filippo.io/edwards25519/@v/v1.1.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/Azure/azure-sdk-for-go/sdk/azcore",
@@ -429,42 +375,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/ClickHouse/ch-go",
-      "version": "v0.67.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/!click!house/ch-go/@v/v0.67.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/ClickHouse/clickhouse-go/v2",
-      "version": "v2.40.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/!click!house/clickhouse-go/v2/@v/v2.40.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp",
       "version": "v1.34.0",
       "license": "Apache-2.0",
@@ -483,61 +393,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/Microsoft/go-winio",
-      "version": "v0.6.2",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/!microsoft/go-winio/@v/v0.6.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/anchore/go-lzo",
-      "version": "v0.1.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/anchore/go-lzo/@v/v0.1.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/devices/rshim/go.mod"
-    },
-    {
-      "name": "github.com/andybalholm/brotli",
-      "version": "v1.2.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/andybalholm/brotli/@v/v1.2.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/antihax/optional",
       "version": "v1.0.0",
       "license": "MIT",
@@ -554,24 +409,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/antlr4-go/antlr/v4",
-      "version": "v4.13.0",
-      "license": "BSD-2-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/antlr4-go/antlr/v4/@v/v4.13.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/aws/aws-sdk-go-v2",
@@ -982,42 +819,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/aymanbagabas/go-udiff",
-      "version": "v0.4.1",
-      "license": "BSD-3-Clause AND MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/aymanbagabas/go-udiff/@v/v0.4.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/bits-and-blooms/bitset",
-      "version": "v1.24.6",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/bits-and-blooms/bitset/@v/v1.24.6.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/cenkalti/backoff/v5",
       "version": "v5.0.3",
       "license": "MIT",
@@ -1053,8 +854,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -1071,261 +871,162 @@
       "version": "v0.4.3",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/colorprofile/@v/v0.4.3.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/ultraviolet",
       "version": "v0.0.0-20260811164956-006e29f97886",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/ultraviolet/@v/v0.0.0-20260811164956-006e29f97886.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/ansi",
       "version": "v0.11.8",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/ansi/@v/v0.11.8.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
-      "notice_required": true,
-      "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/charmbracelet/x/exp/golden",
-      "version": "v0.0.0-20250806222409-83e3a29d542f",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/charmbracelet/x/exp/golden/@v/v0.0.0-20250806222409-83e3a29d542f.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "notice_required": true,
+      "graph_only": false,
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/exp/ordered",
       "version": "v0.1.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/exp/ordered/@v/v0.1.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/term",
       "version": "v0.2.2",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/term/@v/v0.2.2.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/termios",
       "version": "v0.1.1",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/termios/@v/v0.1.1.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/vt",
       "version": "v0.0.0-20260830003929-9f48cc723c1c",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/vt/@v/v0.0.0-20260830003929-9f48cc723c1c.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/charmbracelet/x/windows",
       "version": "v0.2.2",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/charmbracelet/x/windows/@v/v0.2.2.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/clipperhouse/displaywidth",
       "version": "v0.11.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/clipperhouse/displaywidth/@v/v0.11.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/clipperhouse/stringish",
@@ -1339,8 +1040,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -1381,27 +1081,18 @@
       "version": "v2.7.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/clipperhouse/uax29/v2/@v/v2.7.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/cncf/xds/go",
@@ -1431,50 +1122,13 @@
       "source": "https://proxy.golang.org/github.com/coder/websocket/@v/v1.8.12.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/containerd/errdefs",
-      "version": "v1.0.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/containerd/errdefs/@v/v1.0.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/containerd/errdefs/pkg",
-      "version": "v0.3.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/containerd/errdefs/pkg/@v/v0.3.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/cpuguy83/go-md2man/v2",
@@ -1493,24 +1147,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/cpuguy83/go-md2man/v2",
-      "version": "v2.0.7",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/cpuguy83/go-md2man/v2/@v/v2.0.7.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/creack/pty",
@@ -1561,24 +1197,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/danieljoos/wincred",
-      "version": "v1.2.2",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/danieljoos/wincred/@v/v1.2.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/davecgh/go-spew",
       "version": "v1.1.1",
       "license": "ISC",
@@ -1591,8 +1209,7 @@
       ],
       "selected_by": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [
@@ -1669,68 +1286,19 @@
       "version": "v1.9.2",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/diskfs/go-diskfs/@v/v1.9.2.zip",
       "required_by": [
         "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt",
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/distribution/reference",
-      "version": "v0.6.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/distribution/reference/@v/v0.6.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/djherbis/times",
-      "version": "v1.6.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/djherbis/times/@v/v1.6.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/devices/rshim/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt"
     },
     {
       "name": "github.com/dnaeon/go-vcr",
@@ -1755,184 +1323,73 @@
       "version": "v29.5.3+incompatible",
       "license": "Apache-2.0",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/docker/cli/@v/v29.5.3+incompatible.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/docker/docker-credential-helpers",
       "version": "v0.9.3",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/docker/docker-credential-helpers/@v/v0.9.3.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/docker/go-connections",
-      "version": "v0.7.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/docker/go-connections/@v/v0.7.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/docker/go-units",
-      "version": "v0.5.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/docker/go-units/@v/v0.5.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/dustin/go-humanize",
       "version": "v1.0.1",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/dustin/go-humanize/@v/v1.0.1.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/elastic/go-sysinfo",
-      "version": "v1.15.4",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/elastic/go-sysinfo/@v/v1.15.4.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/elastic/go-windows",
-      "version": "v1.0.2",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/elastic/go-windows/@v/v1.0.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/elliotwutingfeng/asciiset",
       "version": "v0.0.0-20260129054604-cfde2086bc57",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/elliotwutingfeng/asciiset/@v/v0.0.0-20260129054604-cfde2086bc57.zip",
       "required_by": [
         "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt",
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt"
     },
     {
       "name": "github.com/envoyproxy/go-control-plane",
@@ -2008,24 +1465,6 @@
     },
     {
       "name": "github.com/felixge/httpsnoop",
-      "version": "v1.0.4",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/felixge/httpsnoop/@v/v1.0.4.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/felixge/httpsnoop",
       "version": "v1.1.0",
       "license": "MIT",
       "kind": "go",
@@ -2067,42 +1506,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/go-faster/city",
-      "version": "v1.0.1",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/go-faster/city/@v/v1.0.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/go-faster/errors",
-      "version": "v0.7.1",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/go-faster/errors/@v/v0.7.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/go-jose/go-jose/v4",
       "version": "v4.1.4",
       "license": "Apache-2.0",
@@ -2132,8 +1535,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -2157,8 +1559,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -2237,24 +1638,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/go-sql-driver/mysql",
-      "version": "v1.9.3",
-      "license": "MPL-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/go-sql-driver/mysql/@v/v1.9.3.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/go-stack/stack",
       "version": "v1.8.1",
       "license": "MIT",
@@ -2277,25 +1660,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/go-test/deep",
-      "version": "v1.1.1",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/go-test/deep/@v/v1.1.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/devices/rshim/go.mod"
     },
     {
       "name": "github.com/go-viper/mapstructure/v2",
@@ -2364,24 +1728,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/golang-jwt/jwt/v4",
-      "version": "v4.5.2",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/golang-jwt/jwt/v4/@v/v4.5.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/golang-jwt/jwt/v5",
       "version": "v5.3.1",
       "license": "MIT",
@@ -2410,42 +1756,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/golang-sql/civil",
-      "version": "v0.0.0-20220223132316-b832511892a9",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/golang-sql/civil/@v/v0.0.0-20220223132316-b832511892a9.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/golang-sql/sqlexp",
-      "version": "v0.1.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/golang-sql/sqlexp/@v/v0.1.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/golang/glog",
       "version": "v1.2.5",
       "license": "Apache-2.0",
@@ -2462,24 +1772,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/golang/protobuf",
-      "version": "v1.5.3",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/golang/protobuf/@v/v1.5.3.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/golang/protobuf",
@@ -2529,9 +1821,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [
@@ -2546,27 +1836,18 @@
       "version": "v0.21.7",
       "license": "Apache-2.0",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/google/go-containerregistry/@v/v0.21.7.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/google/jsonschema-go",
@@ -2591,24 +1872,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/google/pprof",
-      "version": "v0.0.0-20260802141513-ef3492d7dac3",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/google/pprof/@v/v0.0.0-20260802141513-ef3492d7dac3.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/google/s2a-go",
@@ -2639,25 +1902,16 @@
       "required_by": [
         "src/dante/go.mod",
         "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt",
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
-        "src/dante/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "test_imports": [
-        "src/dante/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "notice_required": true,
       "graph_only": false,
@@ -2767,24 +2021,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/hashicorp/golang-lru/v2",
-      "version": "v2.0.7",
-      "license": "MPL-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/hashicorp/golang-lru/v2/@v/v2.0.7.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/inconshreveable/mousetrap",
       "version": "v1.1.0",
       "license": "Apache-2.0",
@@ -2796,86 +2032,13 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/jackc/pgpassfile",
-      "version": "v1.0.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/jackc/pgpassfile/@v/v1.0.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/jackc/pgservicefile",
-      "version": "v0.0.0-20240606120523-5a60cdf6a761",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/jackc/pgservicefile/@v/v0.0.0-20240606120523-5a60cdf6a761.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/jackc/pgx/v5",
-      "version": "v5.7.5",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/jackc/pgx/v5/@v/v5.7.5.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/jackc/puddle/v2",
-      "version": "v2.2.2",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/jackc/puddle/v2/@v/v2.2.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/jedib0t/go-pretty",
@@ -2900,42 +2063,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/joho/godotenv",
-      "version": "v1.5.1",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/joho/godotenv/@v/v1.5.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/jonboulle/clockwork",
-      "version": "v0.5.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/jonboulle/clockwork/@v/v0.5.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/kelseyhightower/envconfig",
@@ -2975,8 +2102,7 @@
       "source": "https://proxy.golang.org/github.com/keybase/go-keychain/@v/v0.0.1.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
@@ -3019,32 +2145,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
-    },
-    {
-      "name": "github.com/klauspost/compress",
-      "version": "v1.18.7",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "statically_linked",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/klauspost/compress/@v/v1.18.7.zip",
-      "required_by": [
-        "src/vm/go.mod"
-      ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
-      "notice_required": true,
-      "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
     },
     {
       "name": "github.com/kr/pretty",
@@ -3255,27 +2355,18 @@
       "version": "v1.4.1",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/lucasb-eyer/go-colorful/@v/v1.4.1.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/mattn/go-isatty",
@@ -3286,19 +2377,14 @@
       "ships": false,
       "source": "https://proxy.golang.org/github.com/mattn/go-isatty/@v/v0.0.24.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/mattn/go-runewidth",
@@ -3329,144 +2415,36 @@
       "version": "v0.0.24",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/mattn/go-runewidth/@v/v0.0.24.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/mfridman/interpolate",
       "version": "v0.0.2",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/mfridman/interpolate/@v/v0.0.2.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/mfridman/xflag",
-      "version": "v0.1.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/mfridman/xflag/@v/v0.1.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/microsoft/go-mssqldb",
-      "version": "v1.9.2",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/microsoft/go-mssqldb/@v/v1.9.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/moby/docker-image-spec",
-      "version": "v1.3.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/moby/docker-image-spec/@v/v1.3.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/moby/moby/api",
-      "version": "v1.54.2",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/moby/moby/api/@v/v1.54.2.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/moby/moby/client",
-      "version": "v0.4.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/moby/moby/client/@v/v0.4.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/modelcontextprotocol/go-sdk",
@@ -3515,27 +2493,18 @@
       "version": "v0.2.2",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/muesli/cancelreader/@v/v0.2.2.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/mxschmitt/playwright-go",
@@ -3570,19 +2539,14 @@
       "ships": false,
       "source": "https://proxy.golang.org/github.com/ncruces/go-strftime/@v/v1.0.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/oklog/ulid",
@@ -3613,54 +2577,36 @@
       "version": "v1.0.0",
       "license": "Apache-2.0",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/opencontainers/go-digest/@v/v1.0.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/opencontainers/image-spec",
       "version": "v1.1.1",
       "license": "Apache-2.0",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/opencontainers/image-spec/@v/v1.1.1.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/orisano/pixelmatch",
@@ -3681,49 +2627,22 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/paulmach/orb",
-      "version": "v0.11.1",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/paulmach/orb/@v/v0.11.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/pierrec/lz4/v4",
       "version": "v4.1.26",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/pierrec/lz4/v4/@v/v4.1.26.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/pkg/browser",
@@ -3748,25 +2667,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/pkg/xattr",
-      "version": "v0.4.12",
-      "license": "BSD-2-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/pkg/xattr/@v/v0.4.12.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/devices/rshim/go.mod"
     },
     {
       "name": "github.com/planetscale/vtprotobuf",
@@ -3799,8 +2699,7 @@
       ],
       "selected_by": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [
@@ -3815,99 +2714,54 @@
       "version": "v3.26.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/pressly/goose/v3/@v/v3.26.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
-      "notice_required": true,
-      "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/prometheus/procfs",
-      "version": "v0.15.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/prometheus/procfs/@v/v0.15.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "notice_required": true,
+      "graph_only": false,
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/remyoudompheng/bigfft",
       "version": "v0.0.0-20230129092748-24d4a6f8daec",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/remyoudompheng/bigfft/@v/v0.0.0-20230129092748-24d4a6f8daec.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/rivo/uniseg",
       "version": "v0.4.7",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/rivo/uniseg/@v/v0.4.7.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/rogpeppe/fastuuid",
@@ -3937,32 +2791,13 @@
       "source": "https://proxy.golang.org/github.com/rogpeppe/go-internal/@v/v1.14.1.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/russross/blackfriday",
-      "version": "v1.6.0",
-      "license": "BSD-2-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/russross/blackfriday/@v/v1.6.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/russross/blackfriday/v2",
@@ -3974,32 +2809,13 @@
       "source": "https://proxy.golang.org/github.com/russross/blackfriday/v2/@v/v2.1.0.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "github.com/santhosh-tekuri/jsonschema/v5",
-      "version": "v5.3.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/santhosh-tekuri/jsonschema/v5/@v/v5.3.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "github.com/segmentio/asm",
@@ -4013,8 +2829,7 @@
         "src/udprouter/go.mod"
       ],
       "selected_by": [
-        "src/udprouter/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
@@ -4075,72 +2890,36 @@
       "version": "v0.4.0",
       "license": "Apache-2.0",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/sethvargo/go-retry/@v/v0.4.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
-      "notice_required": true,
-      "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/shopspring/decimal",
-      "version": "v1.4.0",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/shopspring/decimal/@v/v1.4.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "notice_required": true,
+      "graph_only": false,
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/sirupsen/logrus",
       "version": "v1.9.4",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/sirupsen/logrus/@v/v1.9.4.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/spf13/cobra",
@@ -4154,8 +2933,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -4179,8 +2957,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -4276,8 +3053,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [
@@ -4342,95 +3118,40 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/tursodatabase/libsql-client-go",
-      "version": "v0.0.0-20240902231107-85af5b9d094d",
-      "license": "MIT",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/tursodatabase/libsql-client-go/@v/v0.0.0-20240902231107-85af5b9d094d.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "github.com/ulikunitz/xz",
       "version": "v0.5.15",
       "license": "BSD-2-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/ulikunitz/xz/@v/v0.5.15.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/devices/rshim/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/devices/rshim/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/go.mod.txt"
     },
     {
       "name": "github.com/urfave/cli/v3",
       "version": "v3.11.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/urfave/cli/v3/@v/v3.11.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
-      "notice_required": true,
-      "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/vertica/vertica-sql-go",
-      "version": "v1.3.3",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/vertica/vertica-sql-go/@v/v1.3.3.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "notice_required": true,
+      "graph_only": false,
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/xdg-go/pbkdf2",
@@ -4491,63 +3212,18 @@
       "version": "v0.0.0-20220910002029-abceb7e1c41e",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/github.com/xo/terminfo/@v/v0.0.0-20220910002029-abceb7e1c41e.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "github.com/ydb-platform/ydb-go-genproto",
-      "version": "v0.0.0-20241112172322-ea1f63298f77",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/ydb-platform/ydb-go-genproto/@v/v0.0.0-20241112172322-ea1f63298f77.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "github.com/ydb-platform/ydb-go-sdk/v3",
-      "version": "v3.108.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/ydb-platform/ydb-go-sdk/v3/@v/v3.108.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "github.com/yosida95/uritemplate/v3",
@@ -4592,24 +3268,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "github.com/ziutek/mymysql",
-      "version": "v1.5.4",
-      "license": "BSD-2-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/github.com/ziutek/mymysql/@v/v1.5.4.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "go.mongodb.org/mongo-driver",
       "version": "v1.17.7",
       "license": "Apache-2.0",
@@ -4645,8 +3303,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -4678,24 +3335,6 @@
     },
     {
       "name": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
-      "version": "v0.61.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/@v/v0.61.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
       "version": "v0.69.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -4711,24 +3350,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "go.opentelemetry.io/otel",
-      "version": "v1.41.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/@v/v1.41.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "go.opentelemetry.io/otel",
@@ -4876,24 +3497,6 @@
     },
     {
       "name": "go.opentelemetry.io/otel/metric",
-      "version": "v1.41.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/metric/@v/v1.41.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "go.opentelemetry.io/otel/metric",
       "version": "v1.44.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -4984,24 +3587,6 @@
     },
     {
       "name": "go.opentelemetry.io/otel/trace",
-      "version": "v1.41.0",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/go.opentelemetry.io/otel/trace/@v/v1.41.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "go.opentelemetry.io/otel/trace",
       "version": "v1.44.0",
       "license": "Apache-2.0",
       "kind": "go",
@@ -5071,27 +3656,18 @@
       "version": "v1.11.0",
       "license": "MIT",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/go.uber.org/multierr/@v/v1.11.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "go.yaml.in/yaml/v3",
@@ -5103,32 +3679,13 @@
       "source": "https://proxy.golang.org/go.yaml.in/yaml/v3/@v/v3.0.4.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "golang.org/x/crypto",
-      "version": "v0.40.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.40.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "golang.org/x/crypto",
@@ -5159,24 +3716,6 @@
       "path": "src/dante/go.mod"
     },
     {
-      "name": "golang.org/x/exp",
-      "version": "v0.0.0-20250620022241-b7579e27df2b",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/golang.org/x/exp/@v/v0.0.0-20250620022241-b7579e27df2b.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
       "name": "golang.org/x/mod",
       "version": "v0.37.0",
       "license": "BSD-3-Clause",
@@ -5188,8 +3727,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -5200,24 +3738,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "golang.org/x/net",
-      "version": "v0.42.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/golang.org/x/net/@v/v0.42.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "golang.org/x/net",
@@ -5259,8 +3779,7 @@
         "src/dante/go.mod"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod"
@@ -5282,22 +3801,16 @@
       "source": "https://proxy.golang.org/golang.org/x/sync/@v/v0.22.0.zip",
       "required_by": [
         "src/dante/go.mod",
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "test_imports": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "notice_required": true,
       "graph_only": false,
@@ -5315,28 +3828,19 @@
         "src/dante/go.mod",
         "src/dante/pkg/dsx/nico_vm/assets/reference/devices/mlx5/go.mod.txt",
         "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/udprouter/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "selected_by": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "test_imports": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "notice_required": true,
       "graph_only": false,
@@ -5360,24 +3864,6 @@
       "notice_required": false,
       "graph_only": true,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "golang.org/x/text",
-      "version": "v0.27.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/golang.org/x/text/@v/v0.27.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "golang.org/x/text",
@@ -5438,8 +3924,7 @@
       "source": "https://proxy.golang.org/golang.org/x/tools/@v/v0.47.0.zip",
       "required_by": [],
       "selected_by": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
@@ -5509,24 +3994,6 @@
     },
     {
       "name": "google.golang.org/genproto/googleapis/rpc",
-      "version": "v0.0.0-20240123012728-ef4313101c80",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/google.golang.org/genproto/googleapis/rpc/@v/v0.0.0-20240123012728-ef4313101c80.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "google.golang.org/genproto/googleapis/rpc",
       "version": "v0.0.0-20260706201446-f0a921348800",
       "license": "Apache-2.0",
       "kind": "go",
@@ -5551,24 +4018,6 @@
     },
     {
       "name": "google.golang.org/grpc",
-      "version": "v1.62.1",
-      "license": "Apache-2.0",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/google.golang.org/grpc/@v/v1.62.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "google.golang.org/grpc",
       "version": "v1.84.0-dev.0.20260825144003-d5a41119e0e3",
       "license": "Apache-2.0",
       "kind": "go",
@@ -5590,24 +4039,6 @@
       "notice_required": true,
       "graph_only": false,
       "path": "src/dante/go.mod"
-    },
-    {
-      "name": "google.golang.org/protobuf",
-      "version": "v1.33.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/google.golang.org/protobuf/@v/v1.33.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
     },
     {
       "name": "google.golang.org/protobuf",
@@ -5643,8 +4074,7 @@
       "source": "https://proxy.golang.org/gopkg.in/check.v1/@v/v0.0.0-20161208181325-20d25e280405.zip",
       "required_by": [],
       "selected_by": [
-        "src/udprouter/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [],
       "test_imports": [],
@@ -5704,23 +4134,17 @@
       "source": "https://proxy.golang.org/gopkg.in/yaml.v3/@v/v3.0.1.zip",
       "required_by": [
         "src/dante/go.mod",
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
       "selected_by": [
         "src/dante/go.mod",
-        "src/udprouter/go.mod",
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
+        "src/udprouter/go.mod"
       ],
       "runtime_imports": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "test_imports": [
-        "src/dante/go.mod",
-        "src/vm/go.mod"
+        "src/dante/go.mod"
       ],
       "notice_required": true,
       "graph_only": false,
@@ -5757,325 +4181,86 @@
       "ships": false,
       "source": "https://proxy.golang.org/gotest.tools/v3/@v/v3.5.2.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
       "runtime_imports": [],
       "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "howett.net/plist",
-      "version": "v1.0.1",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/howett.net/plist/@v/v1.0.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/cc/v4",
-      "version": "v4.29.1",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/cc/v4/@v/v4.29.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/ccgo/v4",
-      "version": "v4.34.6",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/ccgo/v4/@v/v4.34.6.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/fileutil",
-      "version": "v1.4.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/fileutil/@v/v1.4.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/gc/v2",
-      "version": "v2.6.5",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/gc/v2/@v/v2.6.5.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/gc/v3",
-      "version": "v3.1.4",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/gc/v3/@v/v3.1.4.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/goabi0",
-      "version": "v0.2.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/goabi0/@v/v0.2.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "modernc.org/libc",
       "version": "v1.74.4",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/modernc.org/libc/@v/v1.74.4.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "modernc.org/mathutil",
       "version": "v1.7.1",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/modernc.org/mathutil/@v/v1.7.1.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "modernc.org/memory",
       "version": "v1.11.0",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/modernc.org/memory/@v/v1.11.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "modernc.org/opt",
-      "version": "v0.2.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/opt/@v/v0.2.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/sortutil",
-      "version": "v1.2.1",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/sortutil/@v/v1.2.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "modernc.org/sqlite",
       "version": "v1.56.0",
       "license": "BSD-3-Clause",
       "kind": "go",
-      "usage": "statically_linked",
+      "usage": "build_only",
       "ships": false,
       "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.56.0.zip",
       "required_by": [
-        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt",
-        "src/vm/go.mod"
+        "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
       ],
-      "selected_by": [
-        "src/vm/devices/mlx5/go.mod",
-        "src/vm/devices/rshim/go.mod",
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [
-        "src/vm/go.mod"
-      ],
-      "test_imports": [
-        "src/vm/go.mod"
-      ],
+      "selected_by": [],
+      "runtime_imports": [],
+      "test_imports": [],
       "notice_required": true,
       "graph_only": false,
-      "path": "src/vm/devices/mlx5/go.mod"
-    },
-    {
-      "name": "modernc.org/strutil",
-      "version": "v1.2.1",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/strutil/@v/v1.2.1.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
-    },
-    {
-      "name": "modernc.org/token",
-      "version": "v1.1.0",
-      "license": "BSD-3-Clause",
-      "kind": "go",
-      "usage": "build_only",
-      "ships": false,
-      "source": "https://proxy.golang.org/modernc.org/token/@v/v1.1.0.zip",
-      "required_by": [],
-      "selected_by": [
-        "src/vm/go.mod"
-      ],
-      "runtime_imports": [],
-      "test_imports": [],
-      "notice_required": false,
-      "graph_only": true,
-      "path": "src/vm/go.mod"
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/go.mod.txt"
     },
     {
       "name": "@date-fns/tz",
@@ -7582,19 +5767,9 @@
     },
     {
       "name": "vmctl RShim userspace DMA support",
-      "version": "see src/vm/UPSTREAM.md and source-manifest.sha256",
+      "version": "see src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json",
       "license": "GPL-2.0-or-later OR BSD-3-Clause",
-      "path": "src/vm/devices/rshim/guest",
-      "source_offer": true,
-      "usage": "bundled",
-      "ships": true,
-      "notice_required": true
-    },
-    {
-      "name": "vmctl QEMU native support",
-      "version": "QEMU 10.2.4 integration sources",
-      "license": "GPL-2.0-or-later",
-      "path": "src/vm/internal/clients/qemu/native",
+      "path": "src/dante/pkg/dsx/nico_vm/assets/reference/devices/rshim/guest",
       "source_offer": true,
       "usage": "bundled",
       "ships": true,

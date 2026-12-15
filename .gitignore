@@ -22,7 +22,6 @@ reports/
 .claude
 
 # Generated native build output; canonical VM source belongs to DSX.
-/orchestration/blueprints/dsx/assets/vm/devices/rshim/bootmedia/loader/build/
 
 # Python bytecode caches
 __pycache__/

@@ -76,7 +76,7 @@ snapshot and its manifest remain unchanged.
 The active reference is imported from vmctl `main` revision
 `3e02290b264c34c56db73a82aeca632aeb782750`. Its stack
 format is 0.6. Runtime
-provenance and retained DANTE adaptations are documented in `src/vm/UPSTREAM.md`.
+source and checksum pins are in `assets/ci/vmctl-artifacts/fetch-release.sh` under the DSX blueprint.
 The redundant historical `assets/native_reference` copy has been removed.
 
 The adapter rewrites Go module paths only in the staged runtime source so both
@@ -108,15 +108,14 @@ workspace: those own a standalone control-plane VM.
 Local validation from the repository root:
 
 ```sh
-just dante-build
-just nico-vm-tools-build
+cd orchestration
+just build-blueprint dsx
 just dante-vet
-(cd src/vm && go test ./...)
-(cd src/dante && go test ./pkg/dsx/nico_dpf ./pkg/dsx/nico_vm ./pkg/dsx/nico_lab ./pkg/config ./tasks/deploy_nico/... ./tasks/destroy_nico/...)
+just test-blueprint dsx
 ```
 
 The adapter suite compiles both device modules against the actual SDK embedded
-by the vendored vm source, renders all three pairs, executes first-boot NIC
+by the pinned OSS release, renders all three pairs, executes first-boot NIC
 renaming against that topology, and checks image inputs and cleanup ordering.
 It never starts VMs or contacts Kubernetes. Helm must be runnable for chart tests.
 

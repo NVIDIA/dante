@@ -37,26 +37,43 @@ repository=$(cd -- "$script_dir/../.." && pwd -P)
 mkdir -p -- "$work"
 work=$(cd -- "$work" && pwd -P)
 mkdir -p "$work/bin" "$work/reports" "$work/state"
-export GOWORK=off GOTOOLCHAIN=go1.26.7 GOFLAGS=-buildvcs=false
+export GOWORK=off GOTOOLCHAIN=go1.26.10 GOFLAGS=-buildvcs=false
 export VM_BIN=$work/bin/vm VM_STATE_DIR=$work/state
 export DANTE_DPF_SOURCE
 DANTE_DPF_SOURCE=$(mktemp -d "$work/source.XXXXXXXX")
 python3 "$script_dir/prepare-sources.py" --repository "$repository" --output "$DANTE_DPF_SOURCE" --report "$work/reports/source-preparation.json"
-python3 - "$VM_STATE_DIR/.vm.cfg" "$registry" "$publish" <<'PY'
-import json
-from pathlib import Path
-import re
-import sys
-path, registry, publish = sys.argv[1:]
-if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)+", registry):
-    raise SystemExit("registry must name a registry and namespace, without credentials, scheme, tag or digest")
-Path(path).write_text("artifact-registry: " + json.dumps(registry) + "\nartifact-publish: " + publish + "\n")
-PY
+[[ $registry =~ ^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+$ ]] || {
+  echo "Invalid registry namespace" >&2; exit 1;
+}
+vm_source=$(mktemp -d "$work/release.XXXXXXXX")
 (
-  cd "$repository/src/vm"
+  bash "$repository/ci/vmctl-artifacts/fetch-release.sh" "$vm_source/vmctl"
+  cd "$vm_source/vmctl"
   CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -buildvcs=false -o "$VM_BIN" ./cmd/vm
 )
-# Discover this private project's configuration for every vmctl invocation.
+# Device/image commands use a daemon. Keep it in this run, without installing
+# systemd services or starting the guest BMC/vsock listener.
+export XDG_RUNTIME_DIR XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/user-state"
+# Unix-domain socket names are limited to 108 bytes; avoid the long build path.
+XDG_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/dsvm.XXXXXXXX")
+mkdir -pm 700 "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
+"$VM_BIN" daemon --command-only >"$work/reports/daemon.log" 2>&1 &
+daemon_pid=$!
+cleanup_daemon() {
+  local result=$?
+  trap - EXIT
+  kill -TERM "$daemon_pid" 2>/dev/null || true
+  wait "$daemon_pid" 2>/dev/null || true
+  rm -rf -- "$XDG_RUNTIME_DIR" "$vm_source"
+  exit "$result"
+}
+trap cleanup_daemon EXIT
+for ((attempt=0; attempt<100; attempt++)); do
+  [[ ! -S $XDG_RUNTIME_DIR/vm/daemon.sock ]] || break
+  kill -0 "$daemon_pid" 2>/dev/null || { cat "$work/reports/daemon.log" >&2; exit 1; }
+  sleep 0.1
+done
+[[ -S $XDG_RUNTIME_DIR/vm/daemon.sock ]] || { echo 'Private vmctl daemon did not start.' >&2; exit 1; }
 cd "$VM_STATE_DIR"
 "$VM_BIN" --state-dir "$VM_STATE_DIR" devices build "$DANTE_DPF_SOURCE/devices/mlx5/cmd/mlx5-device" | tee "$work/reports/mlx5.digest"
 "$VM_BIN" --state-dir "$VM_STATE_DIR" devices build "$DANTE_DPF_SOURCE/devices/power_reset_controller" | tee "$work/reports/power_reset_controller.digest"
@@ -96,7 +113,7 @@ for path in sorted((root / "bin").rglob("*")):
 devices = json.loads((root / "reports/devices.json").read_text())
 digests = {(root / ("reports/" + name + ".digest")).read_text().strip() for name in ("mlx5", "power_reset_controller")}
 selected = [entry for entry in devices if entry["digest"] in digests]
-if len(selected) != 2 or any(entry["metadata"]["platform"]["architecture"] != "arm64" or not entry["metadata"].get("build_input_hash") for entry in selected):
+if len(selected) != 2 or any(entry["metadata"]["platform"]["architecture"] != "arm64" for entry in selected):
     raise SystemExit("native package metadata is incomplete or has the wrong architecture")
 for entry in selected:
     library = root / "state/device-packages" / entry["digest"].removeprefix("sha256:") / "device.so"
@@ -105,4 +122,7 @@ for entry in selected:
         raise SystemExit("native library digest or ELF architecture mismatch: " + str(library))
 (root / "reports/build.json").write_text(json.dumps({"registry": sys.argv[2], "publication_enabled": sys.argv[3] == "true", "devices": selected, "executables": outputs}, indent=2) + "\n")
 PY
+if [[ $publish == true ]]; then
+  python3 "$repository/ci/dsx-publication/vmctl-artifacts.py" standalone "$work" "$registry" "${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+fi
 printf 'Verified build report: %s/reports/build.json\n' "$work"

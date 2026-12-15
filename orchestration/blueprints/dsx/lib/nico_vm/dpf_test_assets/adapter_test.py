@@ -1123,7 +1123,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     rom[:2] = b'\x55\xaa'
                     (root/"internal/optionrom/rom/15b3a2dc.efirom").write_bytes(rom)
                 result = subprocess.run(["go", "mod", "edit",
-                    "-replace=github.com/nvidia/dante/src/vm="+sdk], cwd=root,
+                    "-replace=github.com/NVIDIA/vmctl="+sdk], cwd=root,
                     capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = subprocess.run(["go", "run", "-mod=mod", "-buildvcs=false", package], cwd=root,

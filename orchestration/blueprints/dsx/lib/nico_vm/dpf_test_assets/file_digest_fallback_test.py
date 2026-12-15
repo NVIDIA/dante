@@ -18,7 +18,6 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / 'assets'
 REPOSITORY_SOURCE = HERE.parents[3]
-VENDORED_VM = REPOSITORY_SOURCE.parent / 'vm'
 PAYLOAD = b'vendor payload' * 100000
 PAYLOAD_SHA256 = hashlib.sha256(PAYLOAD).hexdigest()
 
@@ -70,21 +69,19 @@ class FileDigestFallbackTest(unittest.TestCase):
     def test_standalone_rshim_boot_checks_the_image(self):
         # The image is not the pinned BFB, so the script stops at its checksum
         # assertion and reports the digest it computed.
-        for root in (ASSETS / 'reference', VENDORED_VM):
-            with self.subTest(root=str(root)):
-                with patch.object(sys, 'argv', ['boot.py', str(self.payload)]):
-                    with self.assertRaises(AssertionError) as raised:
-                        runpy.run_path(str(root / 'devices/rshim/standalone/boot.py'), run_name='__main__')
-                self.assertEqual(str(raised.exception), PAYLOAD_SHA256)
+        root = ASSETS / 'reference'
+        with patch.object(sys, 'argv', ['boot.py', str(self.payload)]):
+            with self.assertRaises(AssertionError) as raised:
+                runpy.run_path(str(root / 'devices/rshim/standalone/boot.py'), run_name='__main__')
+        self.assertEqual(str(raised.exception), PAYLOAD_SHA256)
 
     def test_standalone_dms_probe_checks_the_official_bfb(self):
-        for root in (ASSETS / 'reference', VENDORED_VM):
-            with self.subTest(root=str(root)):
-                code = heredoc(root / 'devices/rshim/standalone/dms-probe.sh', 'VERIFY')
-                with patch.object(sys, 'argv', ['verify', str(self.payload)]):
-                    with self.assertRaises(AssertionError) as raised:
-                        exec(compile(code, 'dms-probe-verify', 'exec'), {'__name__': '__main__'})
-                self.assertEqual(str(raised.exception), PAYLOAD_SHA256)
+        root = ASSETS / 'reference'
+        code = heredoc(root / 'devices/rshim/standalone/dms-probe.sh', 'VERIFY')
+        with patch.object(sys, 'argv', ['verify', str(self.payload)]):
+            with self.assertRaises(AssertionError) as raised:
+                exec(compile(code, 'dms-probe-verify', 'exec'), {'__name__': '__main__'})
+        self.assertEqual(str(raised.exception), PAYLOAD_SHA256)
 
     def test_stock_rshim_verifier_checks_the_installed_bfb(self):
         code = heredoc(ASSETS / 'reference/stock/examples/nico-local/rshim/verify.sh', 'PY')
@@ -105,7 +102,7 @@ class FileDigestFallbackTest(unittest.TestCase):
         # Hosts, BMCs and guests may run Python 3.10, which lacks file_digest.
         # Also scan Python that Go code embeds, and the bundle consumer in
         # ci/dsx-publication. Tests may name the API to remove it.
-        roots = [ASSETS, VENDORED_VM / 'devices', REPOSITORY_SOURCE / 'pkg/nvcf_sample', HERE.parent,
+        roots = [ASSETS, REPOSITORY_SOURCE / 'pkg/nvcf_sample', HERE.parent,
                  REPOSITORY_SOURCE.parent.parent / 'ci/dsx-publication']
         call = re.compile(r'hashlib\.file_digest\s*\(|from\s+hashlib\s+import\b[^\n]*\bfile_digest\b')
         found = [str(path) for root in roots for path in root.rglob('*')
