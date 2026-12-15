@@ -9,6 +9,11 @@
 #
 # An OVS abort can still leave HBN's nl2doca dead behind a supervisord RUNNING state (dsx-dpu-nl2doca-heal.sh); the
 # dsx-dpu-nl2doca-heal timer on each DPU checks it every 20 s and restarts it, logging every heal.
+#
+# The software datapath receives into DOCA OVS's packet pool. When the uplink MTU is raised on a running OVS, OVS
+# keeps the pool it made for the 1500 MTU and frames over about 2 KiB are lost (dsx-dpu-ovs-pool-heal.sh); the
+# dsx-dpu-ovs-pool-heal timer on each DPU checks the pool every 30 s and restarts ovs-vswitchd once when it is too
+# small, logging what it saw and did.
 set -Eeuo pipefail
 
 readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
@@ -52,4 +57,17 @@ for dpu in "${dpus[@]}"; do
     systemctl enable --now --quiet dsx-dpu-nl2doca-heal.timer
   ' </dev/null
   printf 'dpu %-8s nl2doca: checked and healed every 20 s (dsx-dpu-nl2doca-heal.timer)\n' "$dpu"
+
+  for file in dsx-dpu-ovs-pool-heal.sh dsx-dpu-ovs-pool-heal.service dsx-dpu-ovs-pool-heal.timer; do
+    "$vm" cp "$assets/$file" "$dpu:/tmp/$file"
+  done
+  "$vm" shell "$dpu" -- sudo sh -c '
+    set -e
+    install -m 0755 /tmp/dsx-dpu-ovs-pool-heal.sh /usr/local/sbin/dsx-dpu-ovs-pool-heal
+    install -m 0644 /tmp/dsx-dpu-ovs-pool-heal.service /tmp/dsx-dpu-ovs-pool-heal.timer /etc/systemd/system/
+    rm -f /tmp/dsx-dpu-ovs-pool-heal.sh /tmp/dsx-dpu-ovs-pool-heal.service /tmp/dsx-dpu-ovs-pool-heal.timer
+    systemctl daemon-reload
+    systemctl enable --now --quiet dsx-dpu-ovs-pool-heal.timer
+  ' </dev/null
+  printf 'dpu %-8s OVS packet pool: checked every 30 s, one restart when too small (dsx-dpu-ovs-pool-heal.timer)\n' "$dpu"
 done

@@ -17,6 +17,8 @@ stock-rshim flavor (prepare-flavor.py, authorize-flavor.py):
 - a fresh SSH host key per install, printed on the DPU's console with the proxy's install nonce
   (DSX_SITE_INSTALL_NONCE), so the proxy can add it to vm's managed known_hosts and strict checking stays on;
 - the HBN nl2doca heal timer (dsx-dpu-nl2doca-heal, as bring-up installs it on a DPU that already has an OS);
+- the DOCA OVS packet pool heal timer (dsx-dpu-ovs-pool-heal, installed the same two ways): it restarts ovs-vswitchd
+  once when the pool OVS made for the 1500 MTU is still in use after the uplink MTU was raised;
 - DANTE's initramfs root-mount recovery unit (install-sysroot-requeue.sh, from NVIDIA/dante#159 until it merges):
   after NICo's hard restart, systemd can cancel the root mount after an fsck journal replay and leave the OS waiting
   in its initramfs. Installing it is best effort: a failure is logged (DANTE_SYSROOT_REQUEUE_INSTALL_FAILED) and the
@@ -27,7 +29,7 @@ No password is set. The ports are named by the MACs of every blank DPF DPU in th
 The suffix is valid without DPF's bf.cfg: it chains a prior bfb_custom_action1 only when one is defined. For a native
 install the proxy sets DSX_SITE_NATIVE_INSTALL before the suffix, and the hook then skips its one step that needs DPF's
 bf.cfg, the normalization of DPF's cloud-init seed. The other DPF pieces (kubelet's node IP, HBN AppArmor, the nl2doca
-heal timer, the OVS bounds) are installed either way: they are inert until DPF provisions the DPU again.
+and OVS pool heal timers, the OVS bounds) are installed either way: they are inert until DPF provisions the DPU again.
 
 usage: make-bfcfg-suffix.py STACK_YAML VM_PUBLIC_KEY OUTPUT
 """
@@ -168,6 +170,9 @@ TTYPath=/dev/ttyAMA0
         ("/usr/local/sbin/dsx-dpu-nl2doca-heal", site_asset("dsx-dpu-nl2doca-heal.sh"), "0755"),
         ("/etc/systemd/system/dsx-dpu-nl2doca-heal.service", site_asset("dsx-dpu-nl2doca-heal.service"), "0644"),
         ("/etc/systemd/system/dsx-dpu-nl2doca-heal.timer", site_asset("dsx-dpu-nl2doca-heal.timer"), "0644"),
+        ("/usr/local/sbin/dsx-dpu-ovs-pool-heal", site_asset("dsx-dpu-ovs-pool-heal.sh"), "0755"),
+        ("/etc/systemd/system/dsx-dpu-ovs-pool-heal.service", site_asset("dsx-dpu-ovs-pool-heal.service"), "0644"),
+        ("/etc/systemd/system/dsx-dpu-ovs-pool-heal.timer", site_asset("dsx-dpu-ovs-pool-heal.timer"), "0644"),
         ("/etc/systemd/system/vm-vsock-ssh.service", unit + """Description=VM management SSH over virtio-vsock
 After=ssh.service
 Wants=ssh.service
@@ -261,7 +266,7 @@ bfb_custom_action1() {{
     done
   fi
   chroot /mnt systemctl enable rshim-platform-network.service nico-local-disable-gro.timer ssh.service \\
-    vm-vsock-ssh.service dsx-dpu-nl2doca-heal.timer || return
+    vm-vsock-ssh.service dsx-dpu-nl2doca-heal.timer dsx-dpu-ovs-pool-heal.timer || return
   sed -i 's/earlycon=pl011,0x01000000/earlycon=pl011,0x9000000/g; s/earlycon=pl011,0x13010000/earlycon=pl011,0x9000000/g' \\
     /mnt/etc/default/grub || return
   # The initramfs root-mount recovery unit (DANTE install-sysroot-requeue.sh); best effort.
