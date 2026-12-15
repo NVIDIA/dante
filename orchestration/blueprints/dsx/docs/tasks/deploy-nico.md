@@ -1270,14 +1270,15 @@ The selection takes effect only in the DPF lifecycle: `deploy-nico` needs
 VMs. It stops at configuration time when `dpu_bmc` is set while the DPF stages
 are off, or when `build-nico-vm-images.dpu_bmc` inside `deploy-nico` differs
 from `prepare-nico-dpf.dpf.dpu_bmc`, because either would start the BMC
-simulator instead. A mapping with neither `firmware` nor `rshim_image` selects
-the simulator. Stock BMC options require both fields.
+simulator instead. A mapping with none of `firmware`, `rshim_image`, or
+`mctp_image` selects the simulator. Stock BMC runs require all three fields.
 
 ```yaml
 dpu_bmc:
   firmware: /srv/firmware/bf3-bmc-fw.fwpkg
   rshim_image: "<USB-capable RShim device repository>@sha256:<digest>"
-  vmctl_library_revision: "26b623dda122ff8298502df5f36c9d456ddc2333"
+  mctp_image: "<BlueField MCTP device repository>@sha256:<digest>"
+  vmctl_library_revision: "713261ffc6515d78da3fe3f46ac9392fc02f4d37"
   large_writes: false
   enable_proxy: false
 ```
@@ -1304,6 +1305,13 @@ Omit `dpu_bmc.vmctl_library_revision` to use the SHA-256-verified archive for
 the commit shown above. To use another revision, supply its full 40-character
 lowercase commit SHA. The build fetches that commit with Git and uses its
 `devices/bluefield-fru` directory.
+Set `dpu_bmc.mctp_image` to a digest-pinned BlueField MCTP device package.
+The deploy attaches it to each stock DPU BMC and DPU. The installed guest
+signals OS-up through the stock boot-control driver and its Arm firmware call; reported firmware
+versions are modeled inventory, while the DPU runs QEMU firmware.
+The device requires Arm KVM and a vmctl runtime with I²C target and ArmPlatform
+support. The DSX site stock-unit profile selects the matching Core and library
+revisions when neither revision is overridden.
 The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
 a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
 its host.

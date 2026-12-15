@@ -12,14 +12,15 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import uuid
 from urllib.request import urlopen
 import zlib
 
 import yaml
 
 HERE = Path(__file__).resolve().parent
-FRU_LIBRARY_REVISION = "26b623dda122ff8298502df5f36c9d456ddc2333"
-FRU_LIBRARY_ARCHIVE_SHA256 = "affa178482ff262396a99bc34ebdb23de5a94550cc0504cd6a6403419dcbb269"
+FRU_LIBRARY_REVISION = "713261ffc6515d78da3fe3f46ac9392fc02f4d37"
+FRU_LIBRARY_ARCHIVE_SHA256 = "65c1b66c92a3a84dfd6f86640443bfdc723fa9bf92d423c1cacb67f75945315e"
 FRU_LIBRARY_REPOSITORY = "https://github.com/dsx-ai-factory/vmctl-library.git"
 FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
@@ -205,6 +206,9 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
     reference = config.get("rshim_image", "")
     if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", reference):
         raise ValueError("dpu_bmc.rshim_image must be a digest-pinned USB-capable RShim package")
+    mctp_image = config.get("mctp_image", "")
+    if not isinstance(mctp_image, str) or not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", mctp_image):
+        raise ValueError("stock DPU BMCs require dpu_bmc.mctp_image to name a digest-pinned BlueField MCTP package")
     large = config.get("large_writes", False)
     if type(large) is not bool:
         raise ValueError("dpu_bmc.large_writes must be a boolean")
@@ -244,6 +248,15 @@ def attach_unit(stack, runtime, config, key, dpu, nic, name, fru, unit, network,
                     "ipmb": {"source": fru, "port": "ipmb"}},
         "nics": old["nics"], "allow_egress": False,
     }
+    mctp = f"bluefield-mctp-{unit}"
+    serial = stack["vms"][dpu]["smbios"]["serial"]
+    stack["devices"][mctp] = {
+        "image": mctp_image,
+        "parameters": {"uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"nico-mctp:{serial}")),
+                       "uefi_version": versions["uefi"]},
+    }
+    stack["vms"][key]["devices"]["mctp"] = {"source": mctp, "port": "ncsi"}
+    stack["vms"][dpu]["devices"]["mctp-boot"] = {"source": mctp, "port": "boot"}
 
 
 def build(runtime):

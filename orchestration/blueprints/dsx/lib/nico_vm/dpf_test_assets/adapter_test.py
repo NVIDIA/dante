@@ -666,7 +666,8 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             runtime = self.runtime.parent / f'stock-{proxy}'
             runtime.mkdir()
             config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
-                                               'rshim_image': ref, 'large_writes': large})
+                                               'rshim_image': ref, 'mctp_image': 'registry.example/bluefield-mctp@sha256:' + 'b' * 64,
+                                               'large_writes': large})
             if proxy is not None:
                 config['dpu_bmc']['enable_proxy'] = proxy
             revision = "a" * 40 if large else helper.FRU_LIBRARY_REVISION
@@ -718,6 +719,35 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             restored = module('restore-vm-images').prepared_stack(stack)
             self.assertEqual(restored['vms']['nico-local-dpf-dpu-bmc-1']['image'],
                              stack['vms']['nico-local-dpf-dpu-bmc-1']['image'])
+
+    def test_stock_bmc_uses_paired_bootctl_and_uart_logger(self):
+        mctp = 'registry.example/bluefield-mctp@sha256:' + 'b' * 64
+        config = dict(self.config, dpu_bmc={'firmware': '/inputs/vendor.mtd',
+                      'rshim_image': 'registry.example/rshim@sha256:' + 'a' * 64,
+                      'mctp_image': mctp})
+        with mock.patch('platform.machine', return_value='aarch64'):
+            module('configure').prepare(self.runtime, SNAPSHOT, config)
+        stack = yaml.safe_load((self.runtime/'source/examples/nico-local-dpf/vm.yaml').read_text())
+        identities = set()
+        for number in range(1, 4):
+            name = f'bluefield-mctp-{number}'
+            self.assertEqual(stack['devices'][name]['image'], mctp)
+            identities.add(stack['devices'][name]['parameters']['uuid'])
+            self.assertEqual(stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']['devices']['mctp'],
+                             {'source': name, 'port': 'ncsi'})
+            self.assertEqual(stack['vms'][f'nico-local-dpf-dpu-{number}']['devices']['mctp-boot'],
+                             {'source': name, 'port': 'boot'})
+        self.assertEqual(len(identities), 3)
+        flavor = json.loads((self.runtime/'native-doca-spec.json').read_text())
+        hook = '\n'.join(flavor['bfcfgParameters'])
+        match = re.search(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d > /mnt/usr/local/libexec/rshim-bfrshlog", hook)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (SNAPSHOT/'dante/mctp-guest-log.py').read_bytes())
+        self.assertNotIn('NICO_MCTP_BOOT_SIGNAL', hook)
+        self.assertNotIn('nico-mctp-ready', hook)
+        for bad in ('', 'registry.example/bluefield-mctp:latest', 'registry.example/bluefield-mctp@sha256:bad'):
+            with self.subTest(image=bad), self.assertRaisesRegex(ValueError, 'digest-pinned'):
+                module('stock_bfb').mctp_enabled({'dpu_bmc': dict(config['dpu_bmc'], mctp_image=bad)})
 
     def test_vendor_bmc_fetches_the_pinned_fru(self):
         helper = module("stock_dpu_bmc")
