@@ -82,8 +82,23 @@ def identity(directory: Path) -> Path:
     return combined
 
 
+def bootstrap_service(overlay: Path, unit: str) -> None:
+    """Start the writer with RShim. Its receipt lives on the persistent BMC flash."""
+    units = overlay / "etc/systemd/system"
+    dropin = units / "rshim.service.d"
+    dropin.mkdir(parents=True)
+    (dropin / "start-installed.conf").write_text("[Unit]\nWants=dpu-start-installed.service\n")
+    gateway = "10.44.1.1" if unit == "dhs" else "10.45.1.1"
+    (units / "dpu-start-installed.service").write_text(
+        "[Unit]\nAfter=rshim.service\nConditionPathExists=!/etc/dpu-bootstrap-started\n"
+        "[Service]\nType=oneshot\nTimeoutStartSec=1h\n"
+        f"ExecStart=/bin/sh /etc/dpu-start-installed.sh {gateway}\n")
+    (overlay / "etc/dpu-start-installed.sh").write_bytes(
+        Path(__file__).with_name("dpu-start-installed.sh").read_bytes())
+
+
 def build(module: types.ModuleType, firmware: Path, sha256: str, directory: Path, units: dict[str, str],
-          large_writes: bool) -> None:
+          large_writes: bool, start_installed: bool = False) -> None:
     if not SHA256.fullmatch(sha256):
         fail("--sha256 must be 64 lowercase hexadecimal characters")
     for unit, mac in units.items():
@@ -118,6 +133,8 @@ def build(module: types.ModuleType, firmware: Path, sha256: str, directory: Path
             descriptor = os.open(server, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as output:
                 output.write(combined.read_bytes())
+            if start_installed:
+                bootstrap_service(Path(staging), unit)
             module.prepare(directory / unit, boot, large_writes, mac, Path(staging))
 
 
@@ -131,6 +148,8 @@ def main() -> None:
                         help="a DPF unit and its DPU BMC's management MAC; repeat for more")
     parser.add_argument("--large-writes", action="store_true",
                         help="install the patched vendor RShim daemon (128 KiB USB boot FIFO)")
+    parser.add_argument("--start-installed", action="store_true",
+                        help="install the site BFB through RShim on first deployment")
     arguments = parser.parse_args()
     units: dict[str, str] = {}
     for item in arguments.unit:
@@ -139,7 +158,7 @@ def main() -> None:
             fail(f"--unit wants UNIT=MAC once for each unit, got {item!r}")
         units[unit] = mac
     build(adapter(arguments.adapter), arguments.firmware, arguments.sha256, arguments.directory, units,
-          arguments.large_writes)
+          arguments.large_writes, arguments.start_installed)
 
 
 if __name__ == "__main__":

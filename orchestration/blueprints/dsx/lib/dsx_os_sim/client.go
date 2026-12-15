@@ -394,6 +394,9 @@ func (c Client) env(digest string) map[string]string {
 			env["DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK"] = "true"
 		}
 		// Likewise the board power controller, which a stock unit gets only on request.
+		if bmc.StartInstalled {
+			env["DPU_START_INSTALLED"] = "true"
+		}
 		if bmc.BoardPowerEnabled() {
 			env["DSX_SITE_STOCK_DPU_BMC_BOARD_POWER"] = "true"
 		}

@@ -79,6 +79,7 @@ type StockDPUBMC struct {
 	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	DPUNVMeDisk      *bool  `yaml:"dpu_nvme_disk" default:"false" helptext:"Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a bf.cfg; false keeps the virtio disk"`
+	StartInstalled   bool   `yaml:"start_installed" default:"false" helptext:"Install the pinned stock BFB on each selected DPU before provisioning"`
 	BoardPower       *bool  `yaml:"board_power" default:"false" helptext:"Give each stock unit vmctl-library's board power controller, with which its host BMC power cycles the host, the DPU and the DPU BMC together for an AC power cycle; false leaves the host BMC rejecting that cycle"`
 }
 
@@ -109,6 +110,9 @@ func (s StockDPUBMC) Validate() error {
 			return fmt.Errorf("stock_dpu_bmc.units: %q is named twice", unit)
 		}
 		seen[unit] = true
+	}
+	if s.StartInstalled && (!s.Enabled() || s.RShimImage != "") {
+		return fmt.Errorf("stock_dpu_bmc.start_installed requires stock units and a source-built RShim with default_config")
 	}
 	if !s.Enabled() {
 		return nil
