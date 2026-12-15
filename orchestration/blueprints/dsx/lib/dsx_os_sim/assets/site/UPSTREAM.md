@@ -142,7 +142,17 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   NICo waits for; DPF's replies are unchanged. The suffix skips its one
   DPF-only install step for a native install, the normalization of DPF's
   cloud-init seed; the DPF pieces it writes (kubelet node IP, HBN AppArmor,
-  the nl2doca heal timer) stay inert until DPF provisions the DPU again.
+  the nl2doca and OVS packet pool heal timers) stay inert until DPF
+  provisions the DPU again.
+- The DPF DPUs run DOCA OVS with the software datapath
+  (`dpf-bfcfg/30-dsx-emulated-mlx5.conf`, `configure-dsx-dpf-dpu-ovs.sh`).
+  Two timers on each DPU repair what that OVS build leaves behind, and both
+  come with the suffix and with `configure-dsx-dpf-dpu-ovs.sh`:
+
+  | Timer | Checks | Heals |
+  | --- | --- | --- |
+  | `dsx-dpu-nl2doca-heal` | HBN's `nl2docad` and its `/cumulus/nl2docad` mount, every 20 s | Restarts `nl2doca` in the HBN container when it stays dead after an OVS abort |
+  | `dsx-dpu-ovs-pool-heal` | The element size of each DOCA port's packet pool against the port's MTU, every 30 s | Restarts `ovs-vswitchd` when the pool made for the 1500 MTU is still in use after the uplink MTU was raised; at most twice per boot |
 - The lock files have no URLs or registry names. Catalog tags come from build
   inputs. `import-vmctl-images.sh` imports from the artifact catalog.
 - Package and source mirrors are `DSX_SITE_*` settings with public defaults.
