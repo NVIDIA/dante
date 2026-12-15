@@ -407,6 +407,68 @@ the `dante_topology_images` and `topology` stages again. If guests of the
 simulator run, the deploy stops before its first stage. Run
 `destroy-dsx-site` first.
 
+## DPF DPU OVS packet pool
+
+The site runs DOCA OVS on its DPF DPUs with the software datapath
+(`hw-offload=false`), because the DPU's network device is emulated. A systemd
+drop-in sets that before every `ovs-vswitchd` start. With the software
+datapath, every forwarded frame is received into OVS's packet pool.
+
+DOCA OVS sizes that pool for the MTU a port has when it first starts. When
+the uplink is added to a running OVS and its MTU is raised to 9216 a moment
+later, OVS logs
+
+```text
+p0: the requested 'MTU' configuration cannot be applied on the fly. Restarting the port
+```
+
+and keeps the pool it made for the 1500 MTU. The uplink and the
+representors share the pool. OVS then reports MTU 9216 on every port, but a
+frame longer than about 2 KiB is dropped or delivered with a corrupt tail, in
+both directions. BGP sessions in HBN reset each time an update does not fit
+in a short frame. An `ovs-vswitchd` that starts with the MTU already in its
+database makes a pool of the right size.
+
+Each DPF DPU therefore runs `dsx-dpu-ovs-pool-heal.timer`. Every 30 seconds
+its service compares the pool with the port MTUs and, when the pool is too
+small, restarts `ovs-vswitchd` once:
+
+| Step | What the service does |
+| --- | --- |
+| Scope | Stops unless `ovs-vswitchd` is running and `other_config:hw-offload` is `false` in the OVS database |
+| Read | Takes the MTU that OVS reports for every port of type `dpdk`, and the `elt_size` of each port's pool from `ovs-appctl netdev-doca/get-mempool-info <port>` |
+| Judge | A pool is too small when `elt_size` is less than the frame (MTU + 26 bytes) rounded up to 1024 bytes, plus 128 bytes: 2176 for MTU 1500, 10368 for MTU 9216 |
+| Wait | Acts only when the same `ovs-vswitchd` process has had a too-small pool for 30 seconds |
+| Heal | Runs `systemctl restart ovs-vswitchd.service`, then waits up to 60 seconds for a pool that is large enough |
+| Bound | Restarts at most twice per boot, the second no sooner than 10 minutes after the first, then logs `GAVE UP` once and leaves OVS alone |
+
+The service does nothing when the pool is large enough, when `hw-offload` is
+not `false`, when there is no DOCA port yet, and when the pool query is
+unavailable. A process and port list that it has judged as large enough are
+not queried again until one of them changes.
+
+A restart of `ovs-vswitchd` interrupts forwarding on the DPU for a few
+seconds and, on a DPU that DPF has finished provisioning, resets the BGP
+sessions of HBN once. With the 30-second timer and the 30-second wait, the
+restart comes 30 to 90 seconds after OVS first reports the raised MTU with
+the small pool.
+
+The service logs to the journal with the tag `dsx-ovs-pool-heal` and to
+`/var/log/dsx-ovs-pool-heal.log` on the DPU:
+
+| Line | Meaning |
+| --- | --- |
+| `pool too small: <port> has MTU ...` | The first observation. A restart follows if the state lasts |
+| `HEAL: ...` | The restart, with the port, both sizes and the restart count |
+| `HEALED: ...` | The pool after the restart is large enough |
+| `HEAL FAILED: ...` | The restart failed, or the pool is still too small after it |
+| `GAVE UP: ...` | The restart limit is reached. Nothing more is restarted until the next boot |
+
+The unit reaches a DPU the same two ways as the `hw-offload=false` drop-in:
+in the `bf.cfg` suffix of every BFB install, so a DPU that NICo reinstalls
+gets it again, and from the simulator host during the deploy for a DPU that
+already has an OS.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
