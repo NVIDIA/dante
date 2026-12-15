@@ -242,8 +242,8 @@ func TestNVKECSCStackChangesOnlyCSCHost(t *testing.T) {
 	}
 }
 
-// With csc_host_os nvke and host_ksm together, the topology stage installs the NVKE csc-host stack with mem-merge=off on
-// the nested guest: the two rewrites touch different VMs.
+// With csc_host_os nvke and host_ksm together, the topology stage installs the NVKE csc-host stack with
+// memory_merge: false on the nested guest: the two rewrites touch different VMs.
 func TestNVKECSCStackWithHostKSM(t *testing.T) {
 	needPython(t)
 	h, library, _, _ := ksmHarness(t)
@@ -263,7 +263,7 @@ func TestNVKECSCStackWithHostKSM(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := strings.Replace(string(rewritten), nestedMachineType+"\n", nestedNoMerge+"\n", 1); string(installed) != want {
-		t.Errorf("the installed stack is not the NVKE stack with mem-merge=off on the nested guest:\n%s", installed)
+		t.Errorf("the installed stack is not the NVKE stack with memory_merge: false on the nested guest:\n%s", installed)
 	}
 	for _, line := range []string{"    image: nvke/node-arm64\n", "      VM_NODE_NAME: {value: dsx-sim-csc}\n", nestedNoMerge + "\n"} {
 		if !strings.Contains(string(installed), line) {
