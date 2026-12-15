@@ -161,7 +161,7 @@ def oob_mac(unit: str, dpu: dict) -> str:
 
 def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, firmware: Path, large_writes: bool,
                 rshim_image: str, fru_build: str, fru_parameters: set[str] | None, versions: dict[str, str],
-                dpu_nvme_disk: bool = False, board_power_build: str = "") -> None:
+                mctp_build: str, dpu_nvme_disk: bool = False, board_power_build: str = "") -> None:
     """Rewrite one unit's entries in its role stack. fru_build is the vmctl-library FRU device's build path, and
     fru_parameters names the optional parameters that device takes. dpu_nvme_disk puts the DPU's disk on NVMe.
     board_power_build, when set, is the build path of vmctl-library's board power controller, which the unit then
@@ -206,7 +206,10 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
             # The settle time is what marks the host BMC that answers the tray's power cycle today.
             fail(f"{unit}-host-bmc does not serve the tray's power cycle")
 
-    config = {"firmware": str(firmware), "rshim_image": rshim_image or LIBRARY_RSHIM, "large_writes": large_writes}
+    # The shared adapter validates package references. Replace the placeholder
+    # with the local library build before writing the manifest.
+    config = {"firmware": str(firmware), "rshim_image": rshim_image or LIBRARY_RSHIM, "large_writes": large_writes,
+              "mctp_image": "vmctl-library/bluefield-mctp@sha256:" + "0" * 64}
     try:
         # Naming the device's source keeps the adapter from fetching vmctl-library: the site builds the device from
         # its own VM source.
@@ -214,6 +217,10 @@ def attach_unit(module: types.ModuleType, stack: dict, state: Path, unit: str, f
                            fru_source=fru_build)
     except (KeyError, ValueError) as error:
         fail(f"{unit}: {error}")
+
+    mctp = stack["devices"][f"bluefield-mctp-{unit}"]
+    mctp.pop("image")
+    mctp["build"] = mctp_build
 
     if not rshim_image:
         stack["devices"][rshim] = {**library_rshim, "parameters": stack["devices"][rshim]["parameters"]}
@@ -258,6 +265,10 @@ def attach(arguments: argparse.Namespace) -> None:
     source = (library / "main.go").read_text() if (library / "main.go").is_file() else ""
     fru_parameters = {name for name in OPTIONAL_FRU_PARAMETERS if name in source}
     fru_build = arguments.library_fru_build
+    mctp_source = arguments.vmctl_source / "devices/bluefield-mctp"
+    if not (mctp_source / "go.mod").is_file():
+        fail("stock DPU BMCs require the bluefield-mctp device in vmctl-library")
+    mctp_build = str(Path(fru_build).parent / "bluefield-mctp")
     board_power_build = ""
     if arguments.board_power:
         if not (arguments.vmctl_source / "devices/board_power_controller/go.mod").is_file():
@@ -268,7 +279,7 @@ def attach(arguments: argparse.Namespace) -> None:
         manifest = arguments.role_dir / f"stack-{unit}.yaml"
         stack = read(manifest)
         attach_unit(module, stack, state, unit, firmware, arguments.large_writes, arguments.rshim_image, fru_build,
-                    fru_parameters, versions, arguments.dpu_nvme_disk, board_power_build)
+                    fru_parameters, versions, mctp_build, arguments.dpu_nvme_disk, board_power_build)
         stacks[manifest] = stack
     for manifest, stack in stacks.items():
         write(manifest, stack)
