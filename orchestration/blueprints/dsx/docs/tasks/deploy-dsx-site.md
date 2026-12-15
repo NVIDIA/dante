@@ -517,6 +517,7 @@ differently from a simulated one:
 | Redfish service | Started over `vm shell` | Started by the firmware. The host waits for its TLS endpoint, up to `DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS` (default 1200) |
 | TLS identity | Certificate read from the guest and compared with the endpoint | Certificate and key made by the host and put into the BMC's writable flash before its first boot; the endpoint must present that certificate |
 | DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
+| DPU's OOB port | Reserved a bootstrap address, which a DPU with no OS never asks for | Ignored by the bootstrap DHCP, so the DPU gets its OOB address from NICo only |
 | Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
 | SSH host key rotation | Rotated over `vm shell` | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
@@ -552,6 +553,14 @@ each selected DPU during initial site deployment. Each stock BMC streams the BFB
 through RShim once using its virtual-board configuration. Deployment waits for
 the installed disk to boot and for the guest's `bfup.service` to finish. The
 default is false and leaves the DPU disk blank for provisioning.
+
+The installed OS asks for a lease on its OOB port as soon as it is up, which
+with this setting is before NICo leases on that network. The site's bootstrap
+DHCP therefore ignores the OOB MAC of every stock unit's DPU, with or without
+this setting. A bootstrap lease lasts 12 hours and would outlive the hand-off,
+while NICo gives the same address to another machine on the network. The DPU's
+OS has no OOB address until the network is relayed to NICo; the deployment
+reaches the DPU over `vm shell`, which does not use that network.
 
 `stock_dpu_bmc.board_power: true` gives each stock unit that power cut:
 vmctl-library's board power controller, one for the unit. Its management port

@@ -167,33 +167,81 @@ func selfSigned(t *testing.T, names ...string) (string, string) {
 
 const stockDH3 = "DSX_SITE_STOCK_DPU_BMC_UNITS=dh3"
 
-// The bootstrap DHCP gives a stock DPU BMC's MAC the unit's bootstrap address on a short lease; every other line of
-// both fragments is what it is without a stock unit.
-func TestStockDPUBMCBootstrapLease(t *testing.T) {
-	fragments := func(env ...string) string {
-		s := newSiteScripts(t)
-		s.vm(`case "$*" in *"network inspect --format json "*) echo "{\"host_interface\": \"br-${*: -1}\"}" ;; esac` + "\n")
-		if out, err := s.run(env, "configure-dsx-site-dhcp.sh"); err != nil {
-			t.Fatalf("configure-dsx-site-dhcp.sh: %v\n%s", err, out)
-		}
-		var all string
-		for _, name := range []string{"dsx-site-dhcp-site.conf", "dsx-site-dhcp-dh.conf"} {
-			content, err := os.ReadFile(filepath.Join(s.dir, "etc", name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			all += string(content)
-		}
-		return all
+// The two bootstrap DHCP fragments (CSC and DHS networks, then the data hall's) as configure-dsx-site-dhcp.sh writes
+// them for the given environment.
+func bootstrapDHCPFragments(t *testing.T, env ...string) string {
+	t.Helper()
+	s := newSiteScripts(t)
+	s.vm(`case "$*" in *"network inspect --format json "*) echo "{\"host_interface\": \"br-${*: -1}\"}" ;; esac` + "\n")
+	if out, err := s.run(env, "configure-dsx-site-dhcp.sh"); err != nil {
+		t.Fatalf("configure-dsx-site-dhcp.sh: %v\n%s", err, out)
 	}
-	plain := fragments()
-	mustNotContain(t, "the fragments without a stock unit", plain, ",5m")
-	stock := fragments("DSX_SITE_STOCK_DPU_BMC_UNITS=dhs dh3")
+	var all string
+	for _, name := range []string{"dsx-site-dhcp-site.conf", "dsx-site-dhcp-dh.conf"} {
+		content, err := os.ReadFile(filepath.Join(s.dir, "etc", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all += string(content)
+	}
+	return all
+}
+
+// The bootstrap reservation of each DPF unit's DPU OOB port, as the fragments have it without a stock unit.
+var bootstrapDPUOOB = map[string]string{
+	"dhs": "dhcp-host=02:00:00:02:00:03,10.44.1.22\n", "dh": "dhcp-host=02:00:00:03:00:03,10.45.1.32\n",
+	"dh2": "dhcp-host=02:00:00:04:00:03,10.45.1.42\n", "dh3": "dhcp-host=02:00:00:05:00:03,10.45.1.52\n",
+}
+
+// The bootstrap DHCP gives a stock DPU BMC's MAC the unit's bootstrap address on a short lease and ignores the
+// unit's DPU OOB MAC; every other line of both fragments is what it is without a stock unit.
+func TestStockDPUBMCBootstrapLease(t *testing.T) {
+	plain := bootstrapDHCPFragments(t)
+	mustNotContain(t, "the fragments without a stock unit", plain, ",5m", ",ignore")
+	stock := bootstrapDHCPFragments(t, "DSX_SITE_STOCK_DPU_BMC_UNITS=dhs dh3")
 	mustContain(t, "the fragments", stock, "dhcp-host=02:00:00:02:00:01,10.44.1.21,5m\n",
 		"dhcp-host=02:00:00:05:00:01,10.45.1.51,5m\n", "dhcp-host=02:00:00:03:00:01,10.45.1.31\n",
 		"dhcp-host=02:00:00:05:00:04,10.45.1.54\n")
-	if strings.ReplaceAll(stock, ",5m", "") != plain {
-		t.Fatalf("stock units changed more than their BMCs' leases:\n%s", stock)
+	restored := strings.ReplaceAll(stock, ",5m", "")
+	for _, unit := range []string{"dhs", "dh3"} {
+		reservation := bootstrapDPUOOB[unit]
+		restored = strings.ReplaceAll(restored, reservation[:strings.LastIndex(reservation, ",")]+",ignore\n", reservation)
+	}
+	if restored != plain {
+		t.Fatalf("stock units changed more than their BMCs' leases and their DPUs' OOB reservations:\n%s", stock)
+	}
+}
+
+// A stock unit's DPU runs the stock BFB, whose OOB port asks for a lease as soon as its OS is up: before NICo
+// leases on that network when the OS is installed before provisioning. The bootstrap DHCP must not answer it, or
+// the DPU keeps a bootstrap address that NICo then gives to another machine. The MAC is ignored, not left out, so
+// that it gets nothing from the dynamic range either; the other units keep their reservations.
+func TestStockDPUOOBGetsNoBootstrapLease(t *testing.T) {
+	plain := bootstrapDHCPFragments(t)
+	for _, reservation := range bootstrapDPUOOB {
+		mustContain(t, "the fragments without a stock unit", plain, reservation)
+	}
+	if again := bootstrapDHCPFragments(t, "DSX_SITE_STOCK_DPU_BMC_UNITS="); again != plain {
+		t.Fatalf("an empty stock unit list changed the fragments:\n%s", again)
+	}
+	stock := bootstrapDHCPFragments(t, "DSX_SITE_STOCK_DPU_BMC_UNITS=dh2 dh3")
+	mustContain(t, "the fragments", stock, "dhcp-host=02:00:00:04:00:03,ignore\n", "dhcp-host=02:00:00:05:00:03,ignore\n",
+		bootstrapDPUOOB["dhs"], bootstrapDPUOOB["dh"],
+		// The CSC's DPU is not a DPF unit and keeps its reservation whatever the list says.
+		"dhcp-host=02:00:00:01:00:03,10.44.1.12\n",
+		// The dynamic ranges are why a MAC has to be ignored and not only left out.
+		"dhcp-range=set:oob,10.44.1.100,10.44.1.199,255.255.255.0,12h\n",
+		"dhcp-range=set:dhoob,10.45.1.100,10.45.1.199,255.255.255.0,12h\n")
+	mustNotContain(t, "the fragments", stock, bootstrapDPUOOB["dh2"], bootstrapDPUOOB["dh3"], "10.45.1.42", "10.45.1.52")
+	if count := strings.Count(stock, ",ignore\n"); count != 2 {
+		t.Fatalf("%d MACs are ignored, want the two stock units' DPU OOB MACs:\n%s", count, stock)
+	}
+	all := bootstrapDHCPFragments(t, "DSX_SITE_STOCK_DPU_BMC_UNITS=dhs dh dh2 dh3")
+	for unit, reservation := range bootstrapDPUOOB {
+		mustNotContain(t, "the fragments with every DPF unit stock ("+unit+")", all, reservation)
+	}
+	if count := strings.Count(all, ",ignore\n"); count != 4 {
+		t.Fatalf("%d MACs are ignored, want four:\n%s", count, all)
 	}
 }
 
