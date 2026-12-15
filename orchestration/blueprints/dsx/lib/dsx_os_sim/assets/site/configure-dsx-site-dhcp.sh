@@ -25,6 +25,12 @@ host_interface() {
 # asks again within minutes and NICo's DHCP sees it, without anything reaching into the firmware.
 readonly stock_units=" ${DSX_SITE_STOCK_DPU_BMC_UNITS:-} "
 stock_lease() { [[ $stock_units != *" $1 "* ]] || printf ',5m'; }
+# The DPU of such a unit runs the stock BFB, whose oob_net0 asks for a lease as soon as the OS is up, and nothing
+# here reaches that OS over the network. Its OOB MAC is ignored, so that the DPU never holds a bootstrap address
+# when NICo starts leasing on the same network: with stock_dpu_bmc.start_installed the OS runs before the relay, and
+# a 12 hour bootstrap lease would outlive it while NICo gives the same address to another machine. Ignored, not
+# left out: an unlisted MAC would get a lease from the dynamic range. After the relay NICo's DHCP serves the MAC.
+stock_oob() { if [[ $stock_units == *" $1 "* ]]; then printf 'ignore'; else printf '%s' "$2"; fi; }
 
 temporary=$(mktemp)
 trap 'rm -f -- "$temporary"' EXIT
@@ -86,7 +92,7 @@ dhcp-host=02:00:00:01:00:01,10.44.1.11
 dhcp-host=02:00:00:01:00:03,10.44.1.12
 dhcp-host=02:00:00:01:00:04,10.44.1.14
 dhcp-host=02:00:00:02:00:01,10.44.1.21$(stock_lease dhs)
-dhcp-host=02:00:00:02:00:03,10.44.1.22
+dhcp-host=02:00:00:02:00:03,$(stock_oob dhs 10.44.1.22)
 dhcp-host=02:00:00:02:00:04,10.44.1.24
 EOF
 
@@ -105,15 +111,15 @@ dhcp-boot=tag:dh,tag:!ipxe,tag:efi-arm64,ipxe-arm64.efi,dsx-pxe,10.45.0.1
 dhcp-boot=tag:dh,tag:!ipxe,tag:!efi-arm64,undionly.kpxe,dsx-pxe,10.45.0.1
 dhcp-host=02:00:00:03:00:02,10.45.0.33
 dhcp-host=02:00:00:03:00:01,10.45.1.31$(stock_lease dh)
-dhcp-host=02:00:00:03:00:03,10.45.1.32
+dhcp-host=02:00:00:03:00:03,$(stock_oob dh 10.45.1.32)
 dhcp-host=02:00:00:03:00:04,10.45.1.34
 dhcp-host=02:00:00:04:00:02,10.45.0.43
 dhcp-host=02:00:00:04:00:01,10.45.1.41$(stock_lease dh2)
-dhcp-host=02:00:00:04:00:03,10.45.1.42
+dhcp-host=02:00:00:04:00:03,$(stock_oob dh2 10.45.1.42)
 dhcp-host=02:00:00:04:00:04,10.45.1.44
 dhcp-host=02:00:00:05:00:02,10.45.0.53
 dhcp-host=02:00:00:05:00:01,10.45.1.51$(stock_lease dh3)
-dhcp-host=02:00:00:05:00:03,10.45.1.52
+dhcp-host=02:00:00:05:00:03,$(stock_oob dh3 10.45.1.52)
 dhcp-host=02:00:00:05:00:04,10.45.1.54
 EOF
 # Saved local fragments from an earlier handoff may name stale interfaces.
