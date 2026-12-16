@@ -15,14 +15,12 @@ import (
 var siteChecks = []string{"dsx-site-health-check.sh", "check-dsx-host-ssh-auth.sh", "check-dsx-nvke-csc-host.sh",
 	"check-dsx-new-hardware-contracts.sh", "configure-dsx-bmc-auth.sh"}
 
-// checkHarness is the revision harness without the rack and DS9 stages.
+// checkHarness is the revision harness without the rack stage.
 func checkHarness(t *testing.T) (*destroyHarness, string) {
 	t.Helper()
 	h, library := revisionHarness(t)
-	for _, marker := range []string{"rack-deployed", "ds9-deployed"} {
-		if err := os.Remove(filepath.Join(h.root, "work/dsx-site/markers", marker)); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Remove(filepath.Join(h.root, "work/dsx-site/markers/rack-deployed")); err != nil {
+		t.Fatal(err)
 	}
 	return h, library
 }

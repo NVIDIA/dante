@@ -46,7 +46,7 @@ func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
 		}
 		h.write(filepath.Join(dir, "assets", name), string(content))
 	}
-	for _, marker := range []string{"topology-abc", "bringup-complete", "rack-deployed", "ds9-deployed"} {
+	for _, marker := range []string{"topology-abc", "bringup-complete", "rack-deployed"} {
 		h.write(filepath.Join(dir, "work/dsx-site/markers", marker), "")
 	}
 	h.write(filepath.Join(dir, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site-roles/stack-csc.yaml"), "")
