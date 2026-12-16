@@ -16,7 +16,7 @@ func TestDryRunDoesNotClaimPairedSite(t *testing.T) {
 	before := danteexec.DefaultExecMode
 	danteexec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { danteexec.DefaultExecMode = before })
-	task := stage{conf: types.Config{SiteName: "stratum-ds9", DeploymentID: "ds9", APIBaseURL: "http://unreachable.invalid", APITokenURL: "http://unreachable.invalid/token", APIClientID: "demo", APIClientSecret: "test", Organization: "test-org", TimeoutSeconds: 120}}
+	task := stage{conf: types.Config{SiteName: "stratum-demo", DeploymentID: "demo", APIBaseURL: "http://unreachable.invalid", APITokenURL: "http://unreachable.invalid/token", APIClientID: "demo", APIClientSecret: "test", Organization: "test-org", TimeoutSeconds: 120}}
 	result := &stages.Results{}
 	err := task.run(result)
 	assert.NilError(t, err)

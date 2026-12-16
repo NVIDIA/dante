@@ -31,8 +31,7 @@ for d in mf["devices"]:
         e["nvos_mac"] = d["interfaces"][1]["mac"]
     devices.append(e)
 rack = {"rack_id": mf["rack_id"]}
-# With the DS9 racks (rack-1-1 ...), this rack is rack 0: its display names follow the DS9 ones, and the data hall
-# hosts take the first compute tray slots of the NVL72 layout (U3, U4). The hosts keep their VM names: the NICo UI's
+# The data hall hosts take the first compute tray slots of the NVL72 layout (U3, U4). The hosts keep their VM names: the NICo UI's
 # instance terminal runs `vm shell <expected-machine name>` (DANTE's nico-ui portable/terminal.py).
 rack["name"] = "rack-0-0"
 compute = 0

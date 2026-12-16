@@ -72,16 +72,16 @@ enforce_tls = false
 compute_tray_backend = "rms"
 nv_switch_backend = "rms"
 power_shelf_backend = "rms"
-[rack_profiles.VRNVL72_DS9]
+[rack_profiles.VRNVL72]
 product_family = "vrnvl72"
 rack_hardware_topology = "vr_nvl72r1_c2g4_topology"
-[rack_profiles.VRNVL72_DS9.rack_capabilities.compute]
+[rack_profiles.VRNVL72.rack_capabilities.compute]
 vendor = "nvidia"
 count = 18
-[rack_profiles.VRNVL72_DS9.rack_capabilities.switch]
+[rack_profiles.VRNVL72.rack_capabilities.switch]
 vendor = "nvidia"
 count = 9
-[rack_profiles.VRNVL72_DS9.rack_capabilities.power_shelf]
+[rack_profiles.VRNVL72.rack_capabilities.power_shelf]
 vendor = "nvidia"
 count = 8
 `, r.SiteName, r.Name+".local", r.BMCNetwork, h.Addr().Next().String(), last.String(), r.RMSAddress)

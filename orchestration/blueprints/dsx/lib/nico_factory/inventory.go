@@ -132,7 +132,7 @@ func PrepareInventory(r factorytypes.InventoryRequest, dry bool) (factorytypes.I
 			continue
 		}
 		if typ == "vera-rubin-nvl72-rack" {
-			records = append(records, nico.ExpectedResourceSpec{Kind: nico.ExpectedRackResource, RackID: label, Desired: map[string]any{"name": label, "rackProfileId": "VRNVL72_DS9"}})
+			records = append(records, nico.ExpectedResourceSpec{Kind: nico.ExpectedRackResource, RackID: label, Desired: map[string]any{"name": label, "rackProfileId": "VRNVL72"}})
 			continue
 		}
 		kind := nico.ExpectedResourceKind("")

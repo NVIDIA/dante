@@ -209,7 +209,7 @@ vms:
     image: nico-local/blank-host
     arch: aarch64
     firmware: /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
-    # With the DS9 racks (stratum-ui): the data hall's NICo manages ~760 machines and ~1700 BMCs. Measured with 42 racks
+    # Sizing reflects a 42-rack deployment with ~760 machines and ~1700 BMCs. Measurements
     # on one host: a 38 GiB node working set (nico-ssh-console-rs 6.4 GiB, PostgreSQL, NICo API), which the lean
     # 56 GiB leaves no room for after NKE's ~18 GiB reserve; 80 GiB adds headroom for the NICo API (6 GiB limit) and
     # PostgreSQL (3 x 8 GiB limits) the stratum-ui site config sets.
