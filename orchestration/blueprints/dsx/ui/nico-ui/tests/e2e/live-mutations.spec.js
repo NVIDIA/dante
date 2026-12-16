@@ -10,6 +10,7 @@ const {
   navigateTo,
   resource,
   submit,
+  verifyBatchInstance,
   workflowAction,
   workflowDialog
 } = require("./support/ui");
@@ -164,6 +165,28 @@ async function liveApiGet(page, suffix, query = {}) {
   });
 }
 
+// A fresh NVL72 instance takes about six minutes to provision on the simulated rack.
+const instanceConvergenceTimeout = process.env.NICO_UI_E2E_DEVLAB_SITE_ID ? 450_000 : 180_000;
+// Core releases the machine before REST finishes publishing the deletion.
+const instanceDeletionTimeout = process.env.NICO_UI_E2E_DEVLAB_SITE_ID ? 720_000 : 180_000;
+
+async function waitForWorkshopBatchCapacity(page, siteId, instanceTypeId) {
+  if (!process.env.NICO_UI_E2E_DEVLAB_SITE_ID) return;
+  // NICo removes the Instance before its Machine finishes post-configuration checks.
+  await expect.poll(async () => {
+    const response = await liveApiGet(page, "machine", { siteId, pageSize: 100 });
+    expect(response.ok()).toBeTruthy();
+    const machines = await response.json();
+    return machines.filter((machine) => machine.siteId === siteId && machine.instanceTypeId === instanceTypeId
+      && machine.status === "Ready" && !machine.instanceId && !machine.tenantId
+      && !(machine.health?.alerts || []).length).length;
+  }, {
+    message: "Waiting for two healthy, unassigned workshop machines for the batch",
+    timeout: instanceDeletionTimeout,
+    intervals: [2_000, 5_000, 10_000]
+  }).toBeGreaterThanOrEqual(2);
+}
+
 async function waitForLiveInstanceReady(page, instanceId, expectedName) {
   await expect.poll(async () => {
     const response = await liveApiGet(page, `instance/${instanceId}`);
@@ -174,7 +197,7 @@ async function waitForLiveInstanceReady(page, instanceId, expectedName) {
     return { name: instance?.name || "", status };
   }, {
     message: `instance ${instanceId} did not return Ready after its edit`,
-    timeout: 180_000,
+    timeout: instanceConvergenceTimeout,
     intervals: [500, 1_000, 2_000]
   }).toEqual({ name: expectedName, status: "Ready" });
 }
@@ -205,7 +228,7 @@ async function waitForResourceGone(page, options) {
     return 1;
   }, {
     message: `${options.kind} ${options.id} remained visible after its accepted deletion`,
-    timeout: 180_000,
+    timeout: options.kind === "instance" ? instanceDeletionTimeout : 180_000,
     intervals: [500, 1_000, 2_000]
   }).toBe(0);
   await expect(resource(page, options.kind, options.id)).toHaveCount(0, { timeout: 30_000 });
@@ -237,16 +260,25 @@ async function waitForMachineAssociationPresent(page, instanceTypeId, machineId,
 
 async function deleteResourceThroughUI(page, options) {
   const row = resource(page, options.kind, options.id);
+  if (options.kind === "instance") {
+    const current = await liveApiGet(page, options.path);
+    if (current.status() === 404 || (current.ok() && (await current.json()).status === "Terminating")) {
+      await waitForResourceGone(page, options);
+      return;
+    }
+    expect(current.ok()).toBeTruthy();
+  }
   if (await row.count() === 0) {
     await waitForResourceGone(page, options);
     return;
   }
   await row.click();
-  const responsePromise = waitForMutation(page, "DELETE", options.path);
   await workflowAction(page, options.workflow).click();
   const dialog = workflowDialog(page, options.dialog);
-  await submit(dialog, options.submit);
-  const response = await responsePromise;
+  const [response] = await Promise.all([
+    waitForMutation(page, "DELETE", options.path),
+    submit(dialog, options.submit)
+  ]);
   expect(response.ok()).toBeTruthy();
   await waitForResourceGone(page, options);
 }
@@ -397,7 +429,8 @@ test.describe("live provider mutations", () => {
 test.describe("live tenant mutations", () => {
   test("@live @mutating persists instance CRUD, batch, and lifecycle convergence", async ({ page }) => {
     requireLiveMutationEnvironment(requiredTenantVariables);
-    test.setTimeout(900_000);
+    // Creation, edit, reboot, batch provisioning, three terminations and machine reclaim.
+    test.setTimeout(process.env.NICO_UI_E2E_DEVLAB_SITE_ID ? 4 * instanceConvergenceTimeout + 4 * instanceDeletionTimeout + 60_000 : 900_000);
 
     const siteId = process.env.NICO_UI_E2E_SITE_ID;
     const tenantId = process.env.NICO_UI_E2E_TENANT_ID;
@@ -429,33 +462,38 @@ test.describe("live tenant mutations", () => {
       cleanupIds.add(instance.id);
       await expectTotal(page, "instance-total", initialTotal + 1);
       await expect(page.getByRole("heading", { name: `${runName}-instance` })).toBeVisible();
-      await expect(page.getByTestId("instance-status-history")).toContainText("Ready", { timeout: 180_000 });
+      await expect(page.getByTestId("instance-status-history")).toContainText("Ready", { timeout: instanceConvergenceTimeout });
 
       await workflowAction(page, "edit-instance").click();
       dialog = workflowDialog(page, "Edit instance");
       await control(dialog, "name").fill(`${runName}-instance-updated`);
       await control(dialog, "labels").fill(`{"e2e-run":"${runName}","revision":"2"}`);
       await submitAndReadJSON(page, dialog, "Save instance", "PATCH", `instance/${instance.id}`);
-      await expect(page.getByRole("heading", { name: `${runName}-instance-updated` })).toBeVisible();
       await waitForLiveInstanceReady(page, instance.id, `${runName}-instance-updated`);
-      await expect(page.getByLabel("Resource detail").locator(".badge").first()).toHaveText("Ready", { timeout: 180_000 });
+      await expect(page.getByRole("heading", { name: `${runName}-instance-updated` })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByLabel("Resource detail").locator(".badge").first()).toHaveText("Ready", { timeout: instanceConvergenceTimeout });
 
       await workflowAction(page, "reboot-instance").click();
       dialog = workflowDialog(page, "Reboot instance");
       await submitAndReadJSON(page, dialog, "Reboot instance", "PATCH", `instance/${instance.id}`);
       await expect(page.getByTestId("instance-status-history")).toContainText("Rebooting", { timeout: 120_000 });
-      await expect(page.getByLabel("Resource detail").locator(".badge").first()).toHaveText("Ready", { timeout: 180_000 });
+      await expect(page.getByLabel("Resource detail").locator(".badge").first()).toHaveText("Ready", { timeout: instanceConvergenceTimeout });
 
       await navigateTo(page, "instances");
       await deleteResourceThroughUI(page, { kind: "instance", id: instance.id, workflow: "delete-instance", dialog: "Delete instance", submit: "Terminate instance", path: `instance/${instance.id}` });
       cleanupIds.delete(instance.id);
-      await expect(resource(page, "instance", instance.id)).toHaveCount(0, { timeout: 180_000 });
+      await expect(resource(page, "instance", instance.id)).toHaveCount(0, { timeout: instanceConvergenceTimeout });
       await expectTotal(page, "instance-total", initialTotal);
 
+      await waitForWorkshopBatchCapacity(page, siteId, instanceTypeId);
       await workflowAction(page, "batch-create-instances").click();
       dialog = workflowDialog(page, "Create instance batch");
       await control(dialog, "namePrefix").fill(`${runName}-batch`);
       await control(dialog, "count").fill("2");
+      if (process.env.NICO_UI_E2E_DEVLAB_SITE_ID) {
+        // The workshop reserves two machines without promising a shared NVLink domain.
+        await control(dialog, "topologyOptimized").uncheck();
+      }
       await control(dialog, "tenantId").selectOption(tenantId);
       await control(dialog, "siteId").selectOption(siteId);
       await control(dialog, "instanceTypeId").selectOption(instanceTypeId);
@@ -464,32 +502,21 @@ test.describe("live tenant mutations", () => {
       await control(dialog, "subnetId").selectOption(subnetId);
       const batch = await submitAndReadJSON(page, dialog, "Launch batch", "POST", "instance/batch");
       for (const created of batch) cleanupIds.add(created.id);
+      expect(new Set(batch.map((created) => created.id)).size).toBe(2);
       await expectTotal(page, "instance-total", initialTotal + 2);
       for (const created of batch) {
-        const row = resource(page, "instance", created.id);
-        await expect(row).toBeVisible();
-        await expect.poll(async () => {
-          const match = (await row.textContent())?.match(/\b(Ready|Error)\b/);
-          return match?.[1] || "";
-        }, {
-          message: `batch instance ${created.id} did not reach Ready or Error`,
-          timeout: 180_000,
-          intervals: [1_000, 2_000, 5_000]
-        }).toMatch(/^(Ready|Error)$/);
-        await row.click();
-        const status = page.getByLabel("Resource detail").locator(".badge").first();
-        await expect(status).toHaveText(/^(Ready|Error)$/);
-        await expect(page.getByTestId("instance-status-history")).toContainText((await status.textContent()).trim(), { timeout: 30_000 });
-        await navigateTo(page, "instances");
+        const expectedStatus = process.env.NICO_UI_E2E_DEVLAB_SITE_ID ? "Ready" : /^(Ready|Error)$/;
+        await verifyBatchInstance(page, created, expectedStatus, instanceConvergenceTimeout);
       }
 
     }, () => [
       ["open tenant instance inventory", () => navigateTo(page, "instances")],
       ...[...cleanupIds].map((id) => [`terminate instance ${id}`, async () => {
         await deleteResourceThroughUI(page, { kind: "instance", id, workflow: "delete-instance", dialog: "Delete instance", submit: "Terminate instance", path: `instance/${id}` });
-        await expect(resource(page, "instance", id)).toHaveCount(0, { timeout: 180_000 });
+        await expect(resource(page, "instance", id)).toHaveCount(0, { timeout: instanceConvergenceTimeout });
       }]),
-      ["reconcile the original instance total", () => expectTotal(page, "instance-total", initialTotal)]
+      ["reconcile the original instance total", () => expectTotal(page, "instance-total", initialTotal)],
+      ["verify workshop capacity after release", () => waitForWorkshopBatchCapacity(page, siteId, instanceTypeId)]
     ]);
   });
 });

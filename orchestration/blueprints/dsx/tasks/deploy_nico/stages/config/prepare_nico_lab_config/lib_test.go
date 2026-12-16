@@ -4,6 +4,7 @@
 package prepare_nico_lab_config
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/creasty/defaults"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
+	registrytypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/deploy_nico_registry/types"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/config/prepare_nico_lab_config/types"
 	"gotest.tools/v3/assert"
 )
@@ -63,6 +65,7 @@ func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) 
 		workflowConf: tasks.WorkflowConfig{},
 	}
 	result := &stages.Results{}
+	result.DeployNicoRegistry = &registrytypes.Result{Endpoint: "dsx-local.example:5042"}
 	err := task.run(result)
 	assert.NilError(t, err)
 	assert.Assert(t, result.PrepareNicoLabConfig != nil)
@@ -78,4 +81,13 @@ func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) 
 	assert.NilError(t, err)
 	assert.Equal(t, strings.Count(string(actions), `"action":"ssh run script"`), 1)
 	assert.Assert(t, strings.Contains(string(actions), `"action":"configure NICo RMS connection"`))
+
+	// The recorded SSH action includes the script hash. Changing only the
+	// advertised registry must change the script sent to the build host.
+	dante_exec.DefaultRecordFile = filepath.Join(t.TempDir(), "second.jsonl")
+	result.DeployNicoRegistry.Endpoint = "another.example:5042"
+	assert.NilError(t, task.run(result))
+	other, err := os.ReadFile(dante_exec.DefaultRecordFile)
+	assert.NilError(t, err)
+	assert.Assert(t, !bytes.Equal(actions, other))
 }

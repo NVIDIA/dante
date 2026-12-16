@@ -18,7 +18,9 @@ documents host setup and modeled workload preparation.
 For requests such as "do a full DSX deploy workflow", "do a full DSX destroy
 workflow", or "do a full DSX resume workflow", use the repository-shared
 [`generate-dsx-workspace`](orchestration/blueprints/dsx/skills/generate-dsx-workspace/SKILL.md)
-skill. Deploy selects `--full-dsx-deploy` (alias `--full-deploy`); destroy selects
+skill. “Do a DSX OS Sim Starter Kit deployment” selects `--dsx-starter-kit-deploy`,
+an alias for the existing VM-backed `--full-dsx-deploy` (`--full-deploy`) workflow.
+It deploys NICo, RMS, StratumSIM, DPF and vmctl. Destroy selects
 `--full-dsx-destroy` (alias `--full-destroy`) with the existing deployment's
 identity and cleanup paths. Warm destroy selects `--warm-dsx-destroy`. A request
 such as "DSX warm destroy and DSX full deploy" selects `--dsx-redeploy warm`;
@@ -40,6 +42,13 @@ list or resume boundary, validate, and execute the requested operation. Preserve
 the selected checkout and local work. A combined request authorizes both phases
 in the stated order; a standalone operation does not imply another phase.
 Do not start a second runner when the selected workflow is already running.
+
+For DSX Devlab Deploy, Warm Destroy and Full Destroy, use the Devlab routes
+in the same skill. “Deploy DSX OS Starter Kit DevLab” selects NICo, RMS, DPF
+and the full NVL72 DevLab container rack (`--dsx-devlab-deploy --devlab-rack nvl72`).
+“Deploy DSX OS Starter Kit DevLab with Stratum SIM” adds `--with-stratum-sim`.
+Native DevLab reads the bundled equipment YAML. With StratumSIM enabled, seed its Builder with the full rack design and apply the exported first revision in DevLab. Both DevLab routes disable the vmctl lifecycle.
+Include the live Infra UI and workshop in deployment qualification.
 
 ## Required Lifecycle Skills
 
@@ -71,11 +80,10 @@ final verdict:
   those Kit component files. Do not treat the identifier alone as a mismatch
   with DSX OS Sim's top-level Apache-2.0 license, and do not rewrite it to
   `Apache-2.0`. Continue to report unrelated findings in that subtree.
-- Existing `MIT` SPDX identifiers under
-  `orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/` are intentional.
-  Those files are copied from NVIDIA's vmctl-library and keep their upstream
-  license; `THIRD_PARTY_NOTICE` lists them. Do not rewrite them to
-  `Apache-2.0`.
+- The vmctl-library files listed in `THIRD_PARTY_NOTICE` under
+  `orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/`
+  retain their upstream MIT identifiers. The DANTE-authored
+  `adapter/src/pki.rs` and `adapter/src/pki/tests.rs` use Apache-2.0.
 - `LicenseRef-NVIDIA-Branding` is the intentional license for NVIDIA branding
   assets. Its definition is `LICENSES/LicenseRef-NVIDIA-Branding.txt`, and
   matching `.license` sidecars must not be relabeled as `Apache-2.0` or counted

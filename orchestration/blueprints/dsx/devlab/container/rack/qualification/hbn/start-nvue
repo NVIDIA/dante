@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+# A first API apply can restart FRR. If its original startup is still in
+# progress, both watchfrr processes contend for the same PID lock.
+for attempt in $(seq 1 90); do
+    if test -s /run/frr/watchfrr.pid && vtysh -c 'show daemons' | grep -qw zebra &&
+            ! pgrep -f '^(/[^ ]+ )?/usr/lib/frr/frrinit.sh start$' >/dev/null; then
+        exec /usr/bin/python3 /usr/sbin/nvued
+    fi
+    sleep 1
+done
+echo 'The stock FRR initialization did not finish' >&2
+exit 1

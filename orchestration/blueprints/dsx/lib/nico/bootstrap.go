@@ -168,6 +168,17 @@ func (c Client) PrepareSiteAgent(req SiteAgentPreparationRequest) (SiteAgentPrep
 	if strings.TrimSpace(req.ValuesPath) != "" {
 		valuesArg = " -f " + shellQuote(req.ValuesPath)
 	}
+	providerFilter := fmt.Sprintf("org='%s' AND deleted IS NULL", organization)
+	providerSeed := ""
+	if req.ProviderID != "" {
+		if !uuidValue.MatchString(req.ProviderID) {
+			return SiteAgentPreparationResult{}, fmt.Errorf("invalid site infrastructure provider UUID")
+		}
+		providerFilter += fmt.Sprintf(" AND id='%s'", req.ProviderID)
+	} else {
+		// Standalone site bootstraps may have no authenticated REST endpoint.
+		providerSeed = fmt.Sprintf("sql \"BEGIN; LOCK TABLE infrastructure_provider IN SHARE ROW EXCLUSIVE MODE; INSERT INTO infrastructure_provider (id, name, display_name, org, created, updated, created_by) SELECT gen_random_uuid(), 'default', 'default', '%s', now(), now(), '%s' WHERE NOT EXISTS (SELECT 1 FROM infrastructure_provider WHERE %s); COMMIT;\" >/dev/null", organization, siteUUID, providerFilter)
+	}
 	script := fmt.Sprintf(`
 set -euo pipefail
 primary="$(kubectl get pods -n postgres -l application=spilo -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.labels.spilo-role}{"\n"}{end}' | awk '$2=="master"{print $1}' | head -1)"
@@ -178,8 +189,11 @@ for attempt in $(seq 1 24); do
   [ "${attempt}" -eq 24 ] && { echo 'REST site table not ready' >&2; exit 1; }
   sleep 5
 done
-sql "INSERT INTO infrastructure_provider (id, name, display_name, org, created, updated, created_by) SELECT gen_random_uuid(), 'default', 'default', '%s', now(), now(), '%s' WHERE NOT EXISTS (SELECT 1 FROM infrastructure_provider WHERE org='%s' AND name='default' AND deleted IS NULL);" >/dev/null
-sql "INSERT INTO site (id, name, display_name, org, infrastructure_provider_id, registration_token, registration_token_expiration, is_infinity_enabled, is_serial_console_enabled, status, created, updated, created_by, config) SELECT '%s', '%s', '%s', '%s', (SELECT id FROM infrastructure_provider WHERE org='%s' AND name='default' AND deleted IS NULL LIMIT 1), gen_random_uuid(), now() + interval '7 days', false, false, 'Pending', now(), now(), '%s', jsonb_build_object('native_networking', true, 'network_security_group', true, 'flow', true) WHERE NOT EXISTS (SELECT 1 FROM site WHERE id='%s');" >/dev/null
+%s
+provider_id="$(sql "SELECT id FROM infrastructure_provider WHERE %s;")"
+[[ "${provider_id}" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'Expected one active infrastructure provider for the site organization' >&2; exit 1; }
+sql "INSERT INTO site (id, name, display_name, org, infrastructure_provider_id, registration_token, registration_token_expiration, is_infinity_enabled, is_serial_console_enabled, status, created, updated, created_by, config) SELECT '%s', '%s', '%s', '%s', '${provider_id}', gen_random_uuid(), now() + interval '7 days', false, false, 'Pending', now(), now(), '%s', jsonb_build_object('native_networking', true, 'network_security_group', true, 'flow', true) WHERE NOT EXISTS (SELECT 1 FROM site WHERE id='%s');" >/dev/null
+[[ "$(sql "SELECT count(*) FROM site WHERE id='%s' AND org='%s' AND infrastructure_provider_id='${provider_id}' AND deleted IS NULL;")" == 1 ]] || { echo 'Registered site infrastructure provider differs from the selected organization' >&2; exit 1; }
 sql "INSERT INTO status_detail (id, entity_id, status, message, count, created, updated) SELECT gen_random_uuid(), '%s', 'Pending', 'received site creation request, pending pairing', 1, now(), now() WHERE NOT EXISTS (SELECT 1 FROM status_detail WHERE entity_id='%s');" >/dev/null
 prior="$(kubectl get configmap nico-rest-site-agent-config -n nico-rest -o jsonpath='{.data.CLUSTER_ID}' 2>/dev/null || true)"
 if kubectl get secret site-registration -n nico-rest >/dev/null 2>&1 && [ -n "${prior}" ] && [ "${prior}" != %s ]; then
@@ -192,7 +206,7 @@ kubectl wait --for=condition=Ready certificate/core-grpc-client-site-agent-certs
 output="$(kubectl exec -n temporal deploy/temporal-admintools -- temporal operator namespace create -n %s --retention 72h --address "temporal-frontend.temporal.svc.cluster.local.:7233" --tls-cert-path /var/secrets/temporal/certs/server-interservice/tls.crt --tls-key-path /var/secrets/temporal/certs/server-interservice/tls.key --tls-ca-path /var/secrets/temporal/certs/server-interservice/ca.crt --tls-server-name interservice.server.temporal.local 2>&1)" || {
   printf '%%s' "${output}" | grep -qi 'already exists' || { printf '%%s\n' "${output}" >&2; exit 1; }
 }
-`, organization, siteUUID, organization, siteUUID, siteName, siteName, organization, organization, siteUUID, siteUUID, siteUUID, siteUUID, shellQuote(siteUUID), shellQuote(req.ChartPath), valuesArg, shellQuote(siteUUID), shellQuote(siteUUID))
+`, providerSeed, providerFilter, siteUUID, siteName, siteName, organization, siteUUID, siteUUID, siteUUID, organization, siteUUID, siteUUID, shellQuote(siteUUID), shellQuote(req.ChartPath), valuesArg, shellQuote(siteUUID), shellQuote(siteUUID))
 	if err := c.runBash(req.SourcePath, script); err != nil {
 		return SiteAgentPreparationResult{}, fmt.Errorf("prepare NICo site-agent dependencies: %w", err)
 	}

@@ -1,0 +1,50 @@
+[
+  {
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "name": "nico-local-dpf-host-1",
+    "bmcMacAddress": "02:00:00:01:00:04",
+    "defaultBmcUsername": "root",
+    "defaultBmcPassword": "__HOST_PASSWORD__",
+    "chassisSerialNumber": "020000010004",
+    "fallbackDPUSerialNumbers": [
+      "MT020000010003"
+    ],
+    "isDpfEnabled": true,
+    "hostLifecycleProfile": {
+      "disableLockdown": true
+    },
+    "description": "DSX vmctl three-host DPF lab"
+  },
+  {
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "name": "nico-local-dpf-host-2",
+    "bmcMacAddress": "02:00:00:02:00:04",
+    "defaultBmcUsername": "root",
+    "defaultBmcPassword": "__HOST_PASSWORD__",
+    "chassisSerialNumber": "020000020004",
+    "fallbackDPUSerialNumbers": [
+      "MT020000020003"
+    ],
+    "isDpfEnabled": true,
+    "hostLifecycleProfile": {
+      "disableLockdown": true
+    },
+    "description": "DSX vmctl three-host DPF lab"
+  },
+  {
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "name": "nico-local-dpf-host-3",
+    "bmcMacAddress": "02:00:00:03:00:04",
+    "defaultBmcUsername": "root",
+    "defaultBmcPassword": "__HOST_PASSWORD__",
+    "chassisSerialNumber": "020000030004",
+    "fallbackDPUSerialNumbers": [
+      "MT020000030003"
+    ],
+    "isDpfEnabled": true,
+    "hostLifecycleProfile": {
+      "disableLockdown": true
+    },
+    "description": "DSX vmctl three-host DPF lab"
+  }
+]

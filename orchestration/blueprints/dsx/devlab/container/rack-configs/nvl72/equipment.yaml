@@ -1,0 +1,7359 @@
+# Slide 16 single-rack design. The GB200 equipment profile represents the shared NVL72 topology.
+# BMC and OS roles share host/DPU equipment records. Target: 131 Devlab rack containers.
+# Ethernet ports and cables are explicit. OOB placement is a proposed single-homed port map.
+# connectx0..3 terminate at the upstream fabric boundary. Rail and NVLink domain names
+# in equipment metadata document logical membership only. No IB or NVLink datapath is implied.
+# Primary host boot uses BlueField A. The admin network is widened from the sample /28
+# to a proposed isolated /24 for 36 host-PFs. Addresses and listener ports are synthetic.
+# Generic network-switch entries describe Ethernet topology; switch NOS provisioning is separate.
+version: 1.0.0
+name: Devlab NVL72 dual-DPU rack
+description: Slide 16 topology with GB200 equipment types. Simulated endpoint identities and addressing.
+metadata:
+  datacenter_id: devlab-nvl72-r01
+  datacenter_name: Devlab NVL72 rack 01
+  version: '1.0'
+  location: Proposed Devlab lab
+  last_updated: '2026-12-08T00:00:00Z'
+  description: 18 compute trays, 36 DPUs, 6 shared Ethernet switches, 9 NVLink trays, 8 power shelves.
+management_networks:
+- cidr: 198.18.0.0/20
+  family: ipv4
+  label: dante-factory-bmc
+- cidr: 198.19.0.0/20
+  family: ipv4
+  label: dante-factory-host
+- cidr: 192.168.50.0/24
+  family: ipv4
+  label: dante-factory-admin
+- cidr: 198.20.0.0/20
+  dhcp_service:
+    type: internal
+  family: ipv4
+  label: dante-factory-dpu
+equipment:
+- label: nvl72-r01-utility
+  name: Modeled utility feed
+  protocols: []
+  type: utility-substation
+  children:
+  - nvl72-r01-ac
+- label: nvl72-r01-ac
+  name: AC distribution
+  protocols: []
+  type: rack-power-distribution-unit
+  parent: nvl72-r01-utility
+  children:
+  - nvl72-r01
+  - nvl72-r01-shelf-01
+  - nvl72-r01-shelf-02
+  - nvl72-r01-shelf-03
+  - nvl72-r01-shelf-04
+  - nvl72-r01-shelf-05
+  - nvl72-r01-shelf-06
+  - nvl72-r01-shelf-07
+  - nvl72-r01-shelf-08
+- label: nvl72-r01
+  name: GB200 NVL72 rack 01
+  protocols: []
+  type: gb200-nvl72-rack
+  parent: nvl72-r01-ac
+- label: nvl72-r01-busbar
+  name: Shared DC busbar
+  protocols: []
+  type: gb200-rack-busbar-1400a
+  container: nvl72-r01
+  feeds:
+  - parent: nvl72-r01-shelf-01
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-02
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-03
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-04
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-05
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-06
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-07
+    role: Primary
+    fraction: 0.125
+    label: DC
+  - parent: nvl72-r01-shelf-08
+    role: Primary
+    fraction: 0.125
+    label: DC
+  children:
+  - nvl72-r01-host-01
+  - nvl72-r01-host-02
+  - nvl72-r01-host-03
+  - nvl72-r01-host-04
+  - nvl72-r01-host-05
+  - nvl72-r01-host-06
+  - nvl72-r01-host-07
+  - nvl72-r01-host-08
+  - nvl72-r01-host-09
+  - nvl72-r01-host-10
+  - nvl72-r01-host-11
+  - nvl72-r01-host-12
+  - nvl72-r01-host-13
+  - nvl72-r01-host-14
+  - nvl72-r01-host-15
+  - nvl72-r01-host-16
+  - nvl72-r01-host-17
+  - nvl72-r01-host-18
+  - nvl72-r01-nvlink-01
+  - nvl72-r01-nvlink-02
+  - nvl72-r01-nvlink-03
+  - nvl72-r01-nvlink-04
+  - nvl72-r01-nvlink-05
+  - nvl72-r01-nvlink-06
+  - nvl72-r01-nvlink-07
+  - nvl72-r01-nvlink-08
+  - nvl72-r01-nvlink-09
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-oob-a
+  name: OOB-A Ethernet switch
+  metadata:
+    role: OOB management
+    rack_served: nvl72-r01
+    model: SN2201
+  container: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:aa:34:4f:52:3c
+    assignment:
+      type: static
+      address: 198.18.6.1
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-oob-a
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:6f:14:f5:b4:59
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:74:80:9c:70:69
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:50:39:a2:de:c4
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:9a:94:d8:bd:9e
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:d4:7c:fa:6f:c7
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:b2:c8:4b:a4:7a
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:14:34:7a:c1:25
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:5a:3a:2e:41:cf
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:cb:c9:40:06:f2
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:8d:b1:77:49:d9
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:2b:d3:6b:29:a5
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:e6:d3:90:fc:d8
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:e1:58:65:21:02
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:2d:4a:5b:eb:9f
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:b6:fb:75:d9:85
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:3d:03:9c:ad:d2
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:bf:ec:50:53:96
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:2f:b3:ed:37:94
+    - name: swp19
+      source:
+        type: standalone
+        mac: 02:99:b4:7a:bb:7b
+    - name: swp20
+      source:
+        type: standalone
+        mac: 02:60:30:e5:26:27
+    - name: swp21
+      source:
+        type: standalone
+        mac: 02:75:8d:e2:d4:9a
+    - name: swp22
+      source:
+        type: standalone
+        mac: 02:3c:9f:6d:62:22
+    - name: swp23
+      source:
+        type: standalone
+        mac: 02:b0:02:f7:ba:4c
+    - name: swp24
+      source:
+        type: standalone
+        mac: 02:2b:57:bd:ec:dc
+    - name: swp25
+      source:
+        type: standalone
+        mac: 02:84:73:dc:3a:6b
+    - name: swp26
+      source:
+        type: standalone
+        mac: 02:a5:5e:04:ec:b2
+    - name: swp27
+      source:
+        type: standalone
+        mac: 02:53:c5:ee:68:ed
+    - name: swp28
+      source:
+        type: standalone
+        mac: 02:e5:e9:a4:a6:e8
+    - name: swp29
+      source:
+        type: standalone
+        mac: 02:61:3f:b9:4b:a3
+    - name: swp30
+      source:
+        type: standalone
+        mac: 02:af:9c:15:4c:d4
+    - name: swp31
+      source:
+        type: standalone
+        mac: 02:de:66:8d:e6:a1
+    - name: swp32
+      source:
+        type: standalone
+        mac: 02:ea:5a:7e:a0:ac
+    - name: swp33
+      source:
+        type: standalone
+        mac: 02:80:d1:2e:97:88
+    - name: swp34
+      source:
+        type: standalone
+        mac: 02:0f:b1:9f:c2:1d
+    - name: swp35
+      source:
+        type: standalone
+        mac: 02:ba:26:cf:24:e0
+    - name: swp36
+      source:
+        type: standalone
+        mac: 02:37:00:8e:35:eb
+    - name: swp37
+      source:
+        type: standalone
+        mac: 02:ff:63:4c:a4:58
+    - name: swp38
+      source:
+        type: standalone
+        mac: 02:9b:8c:2b:da:83
+    - name: swp39
+      source:
+        type: standalone
+        mac: 02:11:5e:43:8a:00
+    - name: swp40
+      source:
+        type: standalone
+        mac: 02:85:61:85:fb:e6
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-oob-b
+  name: OOB-B Ethernet switch
+  metadata:
+    role: OOB management
+    rack_served: nvl72-r01
+    model: SN2201
+  container: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:8c:86:cd:ec:9d
+    assignment:
+      type: static
+      address: 198.18.6.2
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-oob-b
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:8f:cc:ff:43:82
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:26:87:66:4d:b6
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:8e:c7:c0:f9:87
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:2d:19:31:41:c0
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:62:9e:dd:94:62
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:93:69:88:ae:70
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:f4:a2:52:16:89
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:cf:ff:84:01:ec
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:ca:64:69:82:49
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:6d:9e:93:27:e4
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:a6:16:f7:5c:27
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:e4:3d:3f:eb:32
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:d5:63:22:77:3a
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:64:fc:28:6c:91
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:7e:d7:6d:68:96
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:60:4c:b8:33:25
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:fc:d5:2d:11:b6
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:a2:d9:5f:80:35
+    - name: swp19
+      source:
+        type: standalone
+        mac: 02:27:0d:16:a5:d8
+    - name: swp20
+      source:
+        type: standalone
+        mac: 02:e1:de:77:28:8c
+    - name: swp21
+      source:
+        type: standalone
+        mac: 02:f5:2d:e2:35:44
+    - name: swp22
+      source:
+        type: standalone
+        mac: 02:89:ac:89:ca:3b
+    - name: swp23
+      source:
+        type: standalone
+        mac: 02:a8:3f:c7:4e:2f
+    - name: swp24
+      source:
+        type: standalone
+        mac: 02:73:2d:f1:75:26
+    - name: swp25
+      source:
+        type: standalone
+        mac: 02:73:0c:44:d2:1d
+    - name: swp26
+      source:
+        type: standalone
+        mac: 02:09:b8:0e:72:c2
+    - name: swp27
+      source:
+        type: standalone
+        mac: 02:02:08:56:be:ae
+    - name: swp28
+      source:
+        type: standalone
+        mac: 02:60:62:1e:6f:28
+    - name: swp29
+      source:
+        type: standalone
+        mac: 02:d5:a0:4c:a1:1e
+    - name: swp30
+      source:
+        type: standalone
+        mac: 02:ad:bc:92:33:48
+    - name: swp31
+      source:
+        type: standalone
+        mac: 02:9a:97:af:4f:00
+    - name: swp32
+      source:
+        type: standalone
+        mac: 02:3b:af:ed:43:c1
+    - name: swp33
+      source:
+        type: standalone
+        mac: 02:26:9c:0b:03:2b
+    - name: swp34
+      source:
+        type: standalone
+        mac: 02:72:f8:9a:7d:9a
+    - name: swp35
+      source:
+        type: standalone
+        mac: 02:84:d5:78:24:03
+    - name: swp36
+      source:
+        type: standalone
+        mac: 02:d5:db:cf:c8:d9
+    - name: swp37
+      source:
+        type: standalone
+        mac: 02:29:10:d2:17:a1
+    - name: swp38
+      source:
+        type: standalone
+        mac: 02:cd:85:61:71:29
+    - name: swp39
+      source:
+        type: standalone
+        mac: 02:0d:e2:97:02:c6
+    - name: swp40
+      source:
+        type: standalone
+        mac: 02:8d:7e:4a:c6:c8
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-inband-01
+  name: INBAND-01 Ethernet switch
+  metadata:
+    role: in-band management
+    rack_served: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:b4:52:fe:4b:4e
+    assignment:
+      type: static
+      address: 198.18.6.3
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-inband-01
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:c5:e9:03:d3:ad
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:64:2b:85:1f:52
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:27:0a:dc:74:59
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:63:5f:01:75:b4
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:4f:78:a0:e9:12
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:5c:10:6f:9e:ba
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:1f:10:dc:41:13
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:b2:80:5a:c5:bd
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:cc:8b:62:0e:eb
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:1f:08:af:af:6b
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:42:ed:97:a5:00
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:b2:3a:c9:95:50
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:f4:ea:04:bf:0e
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:15:8e:0a:3a:d7
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:e7:03:bd:9e:be
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:66:21:7a:c0:d1
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:b9:f8:a1:6f:77
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:5f:5f:72:02:55
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-inband-02
+  name: INBAND-02 Ethernet switch
+  metadata:
+    role: in-band management
+    rack_served: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:ba:86:eb:b2:58
+    assignment:
+      type: static
+      address: 198.18.6.4
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-inband-02
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:30:d6:5f:df:69
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:8a:c3:45:69:6b
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:82:cf:2e:bf:84
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:a5:80:8e:3e:8b
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:13:ed:e6:6e:ea
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:ec:d2:f9:b9:ec
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:14:22:a1:e1:77
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:66:a4:84:23:b8
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:2f:24:1f:b4:5f
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:20:b2:92:d1:78
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:ee:f1:0c:ac:50
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:90:ba:0d:dc:d9
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:63:ff:3e:87:26
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:db:7d:0b:d3:c0
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:3b:83:c7:be:10
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:6c:ba:3e:46:a5
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:59:ac:86:03:16
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:8c:e7:85:3e:c2
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-storage-03
+  name: STORAGE-03 Ethernet switch
+  metadata:
+    role: storage
+    rack_served: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:82:10:9c:6f:2c
+    assignment:
+      type: static
+      address: 198.18.6.5
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-storage-03
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:85:12:5c:f1:16
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:18:c7:fa:74:67
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:52:61:6c:43:4d
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:58:d2:0f:bc:41
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:8b:8e:05:75:a9
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:61:32:ee:73:07
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:6f:09:cf:61:58
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:42:30:71:d2:cc
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:f4:54:a6:a7:3b
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:9a:7d:0d:a0:74
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:0f:78:0b:fc:0f
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:49:7b:9e:15:f8
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:d4:b0:8e:f0:b6
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:31:9d:29:38:2b
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:3f:2c:04:3e:fc
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:f5:32:29:bd:d4
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:73:8c:e8:2a:cb
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:d5:ed:2b:c7:6e
+- type: network-switch
+  protocols: []
+  label: nvl72-r01-storage-04
+  name: STORAGE-04 Ethernet switch
+  metadata:
+    role: storage
+    rack_served: nvl72-r01
+  management_interfaces:
+  - id: mgmt
+    kind: management
+    network: dante-factory-bmc
+    mac: 02:46:43:ff:7a:8b
+    assignment:
+      type: static
+      address: 198.18.6.6
+      prefix: 20
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-storage-04
+    ports:
+    - name: swp1
+      source:
+        type: standalone
+        mac: 02:a5:6f:66:06:84
+    - name: swp2
+      source:
+        type: standalone
+        mac: 02:6f:99:f9:f0:d0
+    - name: swp3
+      source:
+        type: standalone
+        mac: 02:a8:ce:a6:36:f5
+    - name: swp4
+      source:
+        type: standalone
+        mac: 02:f4:9f:76:6e:c6
+    - name: swp5
+      source:
+        type: standalone
+        mac: 02:04:bd:71:54:ca
+    - name: swp6
+      source:
+        type: standalone
+        mac: 02:13:5e:22:7d:2f
+    - name: swp7
+      source:
+        type: standalone
+        mac: 02:f9:c2:ae:45:45
+    - name: swp8
+      source:
+        type: standalone
+        mac: 02:54:62:45:f0:31
+    - name: swp9
+      source:
+        type: standalone
+        mac: 02:79:fe:d1:c3:f9
+    - name: swp10
+      source:
+        type: standalone
+        mac: 02:e4:ea:e5:ef:f1
+    - name: swp11
+      source:
+        type: standalone
+        mac: 02:c2:3f:a6:9d:b5
+    - name: swp12
+      source:
+        type: standalone
+        mac: 02:cb:17:f0:97:27
+    - name: swp13
+      source:
+        type: standalone
+        mac: 02:ff:aa:14:9d:c4
+    - name: swp14
+      source:
+        type: standalone
+        mac: 02:e3:23:71:e2:e8
+    - name: swp15
+      source:
+        type: standalone
+        mac: 02:66:49:63:2c:7b
+    - name: swp16
+      source:
+        type: standalone
+        mac: 02:77:15:a1:22:ee
+    - name: swp17
+      source:
+        type: standalone
+        mac: 02:bd:be:fb:0a:a3
+    - name: swp18
+      source:
+        type: standalone
+        mac: 02:19:a3:bc:9b:55
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-01-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-01-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-01-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-1E09C45C8785508C
+  label: nvl72-r01-host-01
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.1
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:b3:e1:b9:e5:1c
+    network: dante-factory-bmc
+  name: Compute tray 01
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20001
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-01
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-01
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-01
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:6a:0e:66:c7:1d
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:63:63:5e:00:e4
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:c2:15:0b:77:94
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:cf:51:0d:7b:a2
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.11/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-01-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-84914EF93E88AA86
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-84914EF93E88AA86
+  label: nvl72-r01-host-01-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.19
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:92:68:dd:a8:d5
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.1
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:c8:4f:ca:db:84
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-01-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: f8abe86c-09a2-5524-9ead-9f43b2684f23
+  - assignment:
+      address: 192.168.50.101
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:85:42:71:9e:55
+    network: dante-factory-admin
+  name: Tray 01 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20002
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-01-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:97:cb:66:b1:96
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:f1:2c:93:d0:ca
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-01-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-A973AA94C4136A46
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-A973AA94C4136A46
+  label: nvl72-r01-host-01-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.20
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:2f:ee:ac:4d:2e
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.2
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:81:51:1d:64:b9
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-01-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: b890614d-6708-571e-81ef-4757745f9db8
+  - assignment:
+      address: 192.168.50.102
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:f7:96:be:bc:16
+    network: dante-factory-admin
+  name: Tray 01 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20003
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-01-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:50:ee:3d:1a:d4
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:3d:59:e7:47:34
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-02-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-02-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-02-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-B3CF1B4365500F4A
+  label: nvl72-r01-host-02
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.2
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:95:21:35:30:9b
+    network: dante-factory-bmc
+  name: Compute tray 02
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20004
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-02
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-02
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-02
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:39:e7:b7:ca:41
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:d5:b0:91:8b:5b
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:a8:f9:b8:83:2f
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:3d:35:10:63:19
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.12/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-02-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-C47AE82E181D3470
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-C47AE82E181D3470
+  label: nvl72-r01-host-02-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.21
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e5:54:ee:c1:98
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.3
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:d8:69:75:96:2d
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-02-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: acca572b-9359-5b6d-aeb8-9b7a7905a388
+  - assignment:
+      address: 192.168.50.103
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:3e:3b:d5:1c:38
+    network: dante-factory-admin
+  name: Tray 02 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20005
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-02-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:9d:e7:aa:ef:8f
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:63:8d:51:9e:2c
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-02-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-28323E7800A32BC3
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-28323E7800A32BC3
+  label: nvl72-r01-host-02-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.22
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:af:fe:ae:95:f5
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.4
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:20:4f:d8:4f:75
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-02-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 6e49cc35-84b2-5bcf-9744-67f6143bd980
+  - assignment:
+      address: 192.168.50.104
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:80:37:92:11:69
+    network: dante-factory-admin
+  name: Tray 02 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20006
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-02-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:84:71:99:4f:7a
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:a9:0f:0a:4b:57
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-03-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-03-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-03-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-6BB0513C8B43028A
+  label: nvl72-r01-host-03
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.3
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:b0:83:10:20:7a
+    network: dante-factory-bmc
+  name: Compute tray 03
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20007
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-03
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-03
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-03
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:19:bb:0a:fa:34
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:7d:f4:44:8f:a7
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:af:97:ad:4c:56
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:98:03:f7:e0:80
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.13/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-03-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-00379740265DE460
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-00379740265DE460
+  label: nvl72-r01-host-03-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.23
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:35:72:53:a5:9c
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.5
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:3b:b9:7c:d3:12
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-03-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 8c0d389c-3b19-5bd5-9e9f-ce0989b15aa7
+  - assignment:
+      address: 192.168.50.105
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:49:14:2a:0d:1b
+    network: dante-factory-admin
+  name: Tray 03 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20008
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-03-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:81:57:c0:01:be
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:5e:7c:17:4c:f0
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-03-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-00462F4C6F844A9B
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-00462F4C6F844A9B
+  label: nvl72-r01-host-03-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.24
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:8d:25:fc:da:16
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.6
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:99:5b:47:f9:d0
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-03-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 5c53815b-8ceb-5182-852b-2305f73c5d93
+  - assignment:
+      address: 192.168.50.106
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:cf:da:b1:c1:fe
+    network: dante-factory-admin
+  name: Tray 03 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20009
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-03-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:7d:ac:d3:81:77
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:fb:80:77:16:eb
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-04-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-04-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-04-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-F5A9A47E81A506FC
+  label: nvl72-r01-host-04
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.4
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:80:e5:e4:84:3e
+    network: dante-factory-bmc
+  name: Compute tray 04
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20010
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-04
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-04
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-04
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:35:37:72:4d:68
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:05:99:c8:06:62
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:2a:48:44:42:cd
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:59:44:4e:e7:c8
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.14/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-04-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-99388ABC7AFB4622
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-99388ABC7AFB4622
+  label: nvl72-r01-host-04-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.25
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:99:99:f3:53:a2
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.7
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:13:9c:a2:d8:49
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-04-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 8a5e669b-f407-563a-8fc5-67704ed49b9b
+  - assignment:
+      address: 192.168.50.107
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:60:56:bc:b1:8b
+    network: dante-factory-admin
+  name: Tray 04 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20011
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-04-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:a9:e0:54:5a:35
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:df:47:9b:ad:82
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-04-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-CE8ED51FEE5E1523
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-CE8ED51FEE5E1523
+  label: nvl72-r01-host-04-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.26
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:12:da:53:17:4e
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.8
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:ce:5e:31:c7:ec
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-04-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: a1038a13-e93e-5f3c-aff9-cebaeaf93828
+  - assignment:
+      address: 192.168.50.108
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:7d:74:94:ab:f6
+    network: dante-factory-admin
+  name: Tray 04 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20012
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-04-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:57:ba:36:08:5d
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:bf:ab:7a:3d:4b
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-05-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-05-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-05-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-D47E8029A696FD97
+  label: nvl72-r01-host-05
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.5
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e8:2b:94:4f:02
+    network: dante-factory-bmc
+  name: Compute tray 05
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20013
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-05
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-05
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-05
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:42:87:17:95:ed
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:3a:06:10:c7:eb
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:56:38:be:8f:61
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:53:8c:f3:b2:dd
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.15/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-05-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-12630B2ACDE98847
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-12630B2ACDE98847
+  label: nvl72-r01-host-05-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.27
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e7:9a:bf:50:ef
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.9
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:9f:87:b6:28:8e
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-05-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 9bd0f31a-4479-5bcd-8504-87ada8a3f9f9
+  - assignment:
+      address: 192.168.50.109
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:c9:7d:fc:f6:84
+    network: dante-factory-admin
+  name: Tray 05 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20014
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-05-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:e0:8d:5c:23:38
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:64:07:55:98:78
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-05-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-85F09C4488CD5E51
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-85F09C4488CD5E51
+  label: nvl72-r01-host-05-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.28
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:a3:a6:f1:dc:ef
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.10
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:eb:57:04:b4:6d
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-05-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: cd2d0257-ed66-50be-9ca6-5fdc055d73a4
+  - assignment:
+      address: 192.168.50.110
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:54:93:67:cd:27
+    network: dante-factory-admin
+  name: Tray 05 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20015
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-05-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:95:2e:e4:94:7b
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:a1:ec:a8:9e:79
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-06-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-06-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-06-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-33C5E9A6079A1DF5
+  label: nvl72-r01-host-06
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.6
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:15:2c:86:e2:8a
+    network: dante-factory-bmc
+  name: Compute tray 06
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20016
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-06
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-06
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-06
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:c9:41:d0:06:6d
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:0c:fb:50:1a:29
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:fb:c3:c3:a3:25
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:bd:4e:3b:9c:8b
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.16/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-06-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-F5CF11D7EADB78E1
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-F5CF11D7EADB78E1
+  label: nvl72-r01-host-06-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.29
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e6:a7:78:59:ac
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.11
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:63:6b:a9:69:7c
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-06-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: a7dadbae-4e85-5a73-a15d-d14d3b952ae4
+  - assignment:
+      address: 192.168.50.111
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:94:57:17:a1:7c
+    network: dante-factory-admin
+  name: Tray 06 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20017
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-06-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:43:e4:ba:01:db
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:68:e7:2a:9a:94
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-06-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-7D928ED3CB1A2D7D
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-7D928ED3CB1A2D7D
+  label: nvl72-r01-host-06-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.30
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e0:dd:0a:95:b9
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.12
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:bb:ba:1b:91:91
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-06-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 996b4639-1b70-5227-865d-b3d6d714be7b
+  - assignment:
+      address: 192.168.50.112
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:6b:72:8a:8a:cf
+    network: dante-factory-admin
+  name: Tray 06 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20018
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-06-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:b4:27:25:e6:25
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:d9:52:cb:84:08
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-07-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-07-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-07-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-6A3A3DB1F0DD9F26
+  label: nvl72-r01-host-07
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.7
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:54:fb:4f:5d:df
+    network: dante-factory-bmc
+  name: Compute tray 07
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20019
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-07
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-07
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-07
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:bc:37:05:67:52
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:9a:67:8e:47:46
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:df:49:83:83:55
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:fd:bd:c5:eb:07
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.17/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-07-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-8FD886042673C7F0
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-8FD886042673C7F0
+  label: nvl72-r01-host-07-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.31
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:93:d8:ae:e8:2b
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.13
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:e9:1d:0f:0f:32
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-07-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 9f349624-7235-58dd-a068-7cd81fdb7da1
+  - assignment:
+      address: 192.168.50.113
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:52:55:d3:a3:6e
+    network: dante-factory-admin
+  name: Tray 07 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20020
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-07-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:65:96:8a:d7:b5
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:76:ce:2d:94:49
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-07-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-D7AA9DAD93C0A676
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-D7AA9DAD93C0A676
+  label: nvl72-r01-host-07-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.32
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:4c:04:90:0d:94
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.14
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:c8:3e:bc:2a:4a
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-07-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 836bbd32-2eff-56c6-a0d8-aacf363d3171
+  - assignment:
+      address: 192.168.50.114
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:42:99:d9:02:f4
+    network: dante-factory-admin
+  name: Tray 07 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20021
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-07-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:c1:14:d0:f6:89
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:23:b5:a0:7c:6b
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-08-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-08-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-08-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-E4811689D00C7986
+  label: nvl72-r01-host-08
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.8
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:26:fc:b6:dd:4c
+    network: dante-factory-bmc
+  name: Compute tray 08
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20022
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-08
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-08
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-08
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:06:df:b0:5e:c9
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:34:33:19:cd:27
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:3c:f9:9e:2d:bc
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:f2:30:79:1d:78
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.18/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-08-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-CCB342C56FF2E64E
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-CCB342C56FF2E64E
+  label: nvl72-r01-host-08-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.33
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:57:65:4d:c9:9d
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.15
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:41:4c:1f:5e:0c
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-08-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: b47b07a3-4680-5347-a1b8-5cf80b17b908
+  - assignment:
+      address: 192.168.50.115
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:b0:f4:6f:0e:f1
+    network: dante-factory-admin
+  name: Tray 08 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20023
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-08-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:d7:1d:8b:35:81
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:1a:92:6c:62:21
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-08-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-CB3602496FF67FE0
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-CB3602496FF67FE0
+  label: nvl72-r01-host-08-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.34
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:22:24:65:fa:22
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.16
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:0d:8d:bb:bb:1e
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-08-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 58836662-5ca2-5e1b-af4b-995f62db02f9
+  - assignment:
+      address: 192.168.50.116
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:30:c3:8d:72:11
+    network: dante-factory-admin
+  name: Tray 08 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20024
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-08-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:c8:3f:a6:3a:48
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:e6:4b:cd:f2:01
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-09-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-09-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-09-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-E1D5AF28CCA1BB63
+  label: nvl72-r01-host-09
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.9
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:2a:ed:77:3f:65
+    network: dante-factory-bmc
+  name: Compute tray 09
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20025
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-09
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-09
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-09
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:67:7c:64:02:07
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:ed:63:ec:e5:b1
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:1c:8a:3e:a4:bb
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:5e:e5:5e:1c:b6
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.19/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-09-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-0B4F40EAB9934396
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-0B4F40EAB9934396
+  label: nvl72-r01-host-09-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.35
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:52:cc:47:ba:10
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.17
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:ff:7d:da:2c:cd
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-09-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 57f0e882-f06a-5c26-a235-4bd1d16a5c34
+  - assignment:
+      address: 192.168.50.117
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:1a:06:33:2f:75
+    network: dante-factory-admin
+  name: Tray 09 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20026
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-09-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:70:7e:0e:c1:6d
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:2f:bf:60:18:9c
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-09-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-B1CC21659F94D1D5
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-B1CC21659F94D1D5
+  label: nvl72-r01-host-09-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.36
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:01:60:e0:5a:7e
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.18
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:cf:62:87:9a:be
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-09-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 1f1b46e9-a558-5f03-b5f6-4bb3fef4ca09
+  - assignment:
+      address: 192.168.50.118
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:f9:0a:6b:9f:56
+    network: dante-factory-admin
+  name: Tray 09 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20027
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-09-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:f8:08:fc:b5:a8
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:e9:44:ce:f1:dd
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-10-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-10-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-10-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-0771BA928FC202E0
+  label: nvl72-r01-host-10
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.10
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:d1:62:4c:fa:59
+    network: dante-factory-bmc
+  name: Compute tray 10
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20028
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-10
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-10
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-10
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:e1:5b:aa:a6:63
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:4d:f6:bd:8e:a4
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:f8:28:ff:33:30
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:c0:bd:b6:1b:28
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.20/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-10-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-1FB453C1232A5882
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-1FB453C1232A5882
+  label: nvl72-r01-host-10-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.37
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e4:29:91:e7:9b
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.19
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:03:fd:38:f5:d1
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-10-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 66bcffd4-4c8f-5d96-9673-6c326adaa34c
+  - assignment:
+      address: 192.168.50.119
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:67:79:0a:64:1e
+    network: dante-factory-admin
+  name: Tray 10 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20029
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-10-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:6b:56:62:50:cd
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:9f:b8:57:da:26
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-10-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-5E985ECB79D7C328
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-5E985ECB79D7C328
+  label: nvl72-r01-host-10-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.38
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:2e:89:19:bf:8d
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.20
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:71:ea:0f:cc:c2
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-10-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: b55484ac-f989-53af-a873-51aaf9b7492f
+  - assignment:
+      address: 192.168.50.120
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:8f:aa:71:82:1d
+    network: dante-factory-admin
+  name: Tray 10 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20030
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-10-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:47:73:12:c6:b7
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:95:8c:1d:c8:68
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-11-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-11-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-11-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-F7E6CC89B6509EB4
+  label: nvl72-r01-host-11
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.11
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:49:6e:33:d3:42
+    network: dante-factory-bmc
+  name: Compute tray 11
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20031
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-11
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-11
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-11
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:99:ea:3e:71:de
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:7e:81:b7:3d:1d
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:a8:06:c2:f1:39
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:e8:32:14:f9:b9
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.21/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-11-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-68A354F6570F749E
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-68A354F6570F749E
+  label: nvl72-r01-host-11-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.39
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:0b:f1:82:79:3f
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.21
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:cd:f8:5f:bf:a0
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-11-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: fddb4092-87a2-577f-82f6-aa695a5c2dcf
+  - assignment:
+      address: 192.168.50.121
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:7e:18:88:b0:53
+    network: dante-factory-admin
+  name: Tray 11 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20032
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-11-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:07:5d:3b:4f:18
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:3b:61:9a:a8:9a
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-11-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-86ECD83F890E61A3
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-86ECD83F890E61A3
+  label: nvl72-r01-host-11-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.40
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:64:8b:f4:b7:52
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.22
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:12:cf:b8:3c:95
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-11-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 30646808-9ddb-5b0d-bb04-f8fd8b8c0024
+  - assignment:
+      address: 192.168.50.122
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:e9:62:ee:5f:4f
+    network: dante-factory-admin
+  name: Tray 11 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20033
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-11-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:3f:d8:23:4c:51
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:ea:9a:e2:96:35
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-12-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-12-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-12-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-AAF6564F401E4C71
+  label: nvl72-r01-host-12
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.12
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:86:d4:6c:c8:a2
+    network: dante-factory-bmc
+  name: Compute tray 12
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20034
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-12
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-12
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-12
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:2d:e5:8d:ab:84
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:7e:70:69:db:d4
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:e5:f8:37:83:8b
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:e7:d0:2f:be:71
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.22/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-12-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-6DADDB2788E27437
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-6DADDB2788E27437
+  label: nvl72-r01-host-12-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.41
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:ab:33:92:c5:b0
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.23
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:96:3c:49:3b:d0
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-12-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: da725796-c344-5fed-a704-c408749a2e88
+  - assignment:
+      address: 192.168.50.123
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:8b:41:fa:62:fd
+    network: dante-factory-admin
+  name: Tray 12 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20035
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-12-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:91:95:32:d6:0a
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:6b:66:66:d1:78
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-12-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-67336E49CDAB39CA
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-67336E49CDAB39CA
+  label: nvl72-r01-host-12-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.42
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:82:24:76:78:fd
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.24
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:f0:6b:67:3c:8d
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-12-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 20a09f11-3421-589b-a6a3-3f8464e688e3
+  - assignment:
+      address: 192.168.50.124
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:04:61:2d:61:90
+    network: dante-factory-admin
+  name: Tray 12 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20036
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-12-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:49:f4:45:b7:81
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:6b:cc:c4:b5:50
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-13-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-13-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-13-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-23BDFF5105C9C7B3
+  label: nvl72-r01-host-13
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.13
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:a0:f9:78:50:1c
+    network: dante-factory-bmc
+  name: Compute tray 13
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20037
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-13
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-13
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-13
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:ab:16:46:79:c4
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:d2:1f:ea:be:fe
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:25:47:57:65:23
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:de:2e:20:6e:51
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.23/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-13-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-E45087BF804D64A1
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-E45087BF804D64A1
+  label: nvl72-r01-host-13-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.43
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:05:72:46:a9:98
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.25
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:77:ce:cc:be:9a
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-13-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 3da7acec-4379-5747-abac-57488cbc160e
+  - assignment:
+      address: 192.168.50.125
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:2c:c1:7d:68:b4
+    network: dante-factory-admin
+  name: Tray 13 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20038
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-13-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:78:12:aa:c5:f5
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:64:63:88:3a:83
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-13-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-2D50A2C0BCE3CF76
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-2D50A2C0BCE3CF76
+  label: nvl72-r01-host-13-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.44
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:b3:7f:97:88:9e
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.26
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:ed:3d:4a:98:93
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-13-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 3457440c-586d-5b0f-a8a3-a65e9a780547
+  - assignment:
+      address: 192.168.50.126
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:6b:0a:2d:f0:72
+    network: dante-factory-admin
+  name: Tray 13 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20039
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-13-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:65:c6:5c:03:90
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:08:bf:67:12:02
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-14-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-14-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-14-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-212D928A4DD77732
+  label: nvl72-r01-host-14
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.14
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e7:53:82:a4:29
+    network: dante-factory-bmc
+  name: Compute tray 14
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20040
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-14
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-14
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-14
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:b2:17:36:7f:43
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:0f:34:32:88:8a
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:68:0b:0d:8c:9f
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:10:7e:2d:1a:16
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.24/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-14-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-4864B3F6D69BFA53
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-4864B3F6D69BFA53
+  label: nvl72-r01-host-14-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.45
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:fb:2b:d3:65:41
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.27
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:7a:39:71:76:18
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-14-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: c7d70630-5915-5c2a-94e2-a3c0e442192c
+  - assignment:
+      address: 192.168.50.127
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:8d:02:fd:6b:2c
+    network: dante-factory-admin
+  name: Tray 14 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20041
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-14-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:ff:a2:dd:82:6a
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:57:b8:14:86:4d
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-14-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-3BF07007A05602BA
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-3BF07007A05602BA
+  label: nvl72-r01-host-14-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.46
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:e4:6a:0f:54:5c
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.28
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:cd:cd:23:e4:ec
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-14-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: d672ea7b-d05c-5fa4-aab0-f26fc0ea639b
+  - assignment:
+      address: 192.168.50.128
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:15:d3:0d:a0:06
+    network: dante-factory-admin
+  name: Tray 14 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20042
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-14-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:97:01:2b:94:de
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:5e:1f:42:bb:71
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-15-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-15-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-15-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-054BEA754C5EBDDB
+  label: nvl72-r01-host-15
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.15
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:bf:5b:5f:8e:a6
+    network: dante-factory-bmc
+  name: Compute tray 15
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20043
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-15
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-15
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-15
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:aa:99:dd:91:3f
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:8a:e1:ea:83:72
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:b8:80:90:be:35
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:7a:e0:d1:1a:0d
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.25/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-15-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-D014693D81E6094E
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-D014693D81E6094E
+  label: nvl72-r01-host-15-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.47
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:68:61:17:0b:d2
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.29
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:f6:23:d2:57:58
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-15-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 04cc3d55-76aa-51e9-845d-d5b97feac38d
+  - assignment:
+      address: 192.168.50.129
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:78:ca:04:d2:dc
+    network: dante-factory-admin
+  name: Tray 15 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20044
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-15-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:f4:75:34:f3:1b
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:58:52:43:c9:79
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-15-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-19F0730F88B68EB7
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-19F0730F88B68EB7
+  label: nvl72-r01-host-15-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.48
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:80:1e:7c:48:4c
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.30
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:bc:88:01:9c:d1
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-15-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 7f65a060-0d55-5568-b6ec-4123ae0b227a
+  - assignment:
+      address: 192.168.50.130
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:b0:07:d4:c0:a5
+    network: dante-factory-admin
+  name: Tray 15 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20045
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-15-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:de:be:85:de:16
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:23:67:2e:12:44
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-16-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-16-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-16-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-D7A7C21D77B434CE
+  label: nvl72-r01-host-16
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.16
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:29:47:32:f2:8b
+    network: dante-factory-bmc
+  name: Compute tray 16
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20046
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-16
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-16
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-16
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:38:95:a4:1d:82
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:41:5f:0a:22:5e
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:5c:72:e4:23:45
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:aa:4f:df:69:2c
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.26/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-16-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-39F1B907A2A8799B
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-39F1B907A2A8799B
+  label: nvl72-r01-host-16-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.49
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:49:52:58:65:37
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.31
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:39:d9:91:ed:6d
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-16-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 14a8ef42-ca2e-5bae-aad1-225857697a30
+  - assignment:
+      address: 192.168.50.131
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:ab:fe:93:b3:3e
+    network: dante-factory-admin
+  name: Tray 16 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20047
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-16-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:8c:65:fc:40:d3
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:86:87:fe:a0:ac
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-16-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-83E9603304A08440
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-83E9603304A08440
+  label: nvl72-r01-host-16-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.50
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:57:3e:b0:3e:05
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.32
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:f8:b1:4a:76:18
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-16-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 887738f8-2b49-58b1-9369-130b9a7ab22c
+  - assignment:
+      address: 192.168.50.132
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:2d:30:fb:4a:33
+    network: dante-factory-admin
+  name: Tray 16 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20048
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-16-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:e2:c4:ff:26:ff
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:c6:07:5a:d0:0b
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-17-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-17-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-17-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-D9B0E7E44CEA3C2E
+  label: nvl72-r01-host-17
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.17
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:81:93:28:1b:96
+    network: dante-factory-bmc
+  name: Compute tray 17
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20049
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-17
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-17
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-17
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:e7:9f:af:92:80
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:cc:4b:d9:be:5b
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:11:ea:df:d5:86
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:a7:59:11:da:b4
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.27/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-17-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-14B1E0DEBE0F1568
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-14B1E0DEBE0F1568
+  label: nvl72-r01-host-17-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.51
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:37:70:d8:ad:54
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.33
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:c2:12:1c:b5:c1
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-17-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: 80185d3e-70a3-59e6-be7b-b91d95901ad2
+  - assignment:
+      address: 192.168.50.133
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:02:59:e9:c4:36
+    network: dante-factory-admin
+  name: Tray 17 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20050
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-17-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:cb:30:5d:80:50
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:df:e5:15:1c:36
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-17-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-F9121193F1EE5533
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-F9121193F1EE5533
+  label: nvl72-r01-host-17-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.52
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:1a:77:b0:b1:9e
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.34
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:dd:5b:ce:46:ee
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-17-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 6379548d-9d28-5d5f-b6eb-90cdfdba94dc
+  - assignment:
+      address: 192.168.50.134
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:d9:3e:f1:12:66
+    network: dante-factory-admin
+  name: Tray 17 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20051
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-17-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:9b:b8:d6:f7:27
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:2d:c0:23:b6:51
+- attachments:
+  - kind: pcie_card
+    equipment: nvl72-r01-host-18-bf-a
+    slot: '1'
+  - kind: pcie_card
+    equipment: nvl72-r01-host-18-bf-b
+    slot: '2'
+  boot_options:
+  - interface:
+      equipment: nvl72-r01-host-18-bf-a
+      id: host-pf
+    method: uefi_http_v4
+    system: HGX_Baseboard_0
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 8
+      model: Synthetic workshop ARM64 CPU
+      sockets: 1
+      threads_per_socket: 8
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 8192
+  hardware_identity:
+  - kind: system
+    resource_id: HGX_Baseboard_0
+    serial_number: DEVLAB-5950DCEC1030D375
+  label: nvl72-r01-host-18
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.18
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:9a:37:be:46:bd
+    network: dante-factory-bmc
+  name: Compute tray 18
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20052
+    type: Redfish
+  storage_media:
+  - content_marker: nvl72-seed-18
+    hardware:
+      capacity_mib: 65536
+      model: Synthetic workshop NVMe
+      pci_path: /devices/pci0000:00/0000:01:00.0/nvme/nvme0
+      serial: NVL72-SSD-18
+    id: nvme0
+    kind: nvme
+  type: gb200-compute-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-18
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: connectx0
+      source:
+        type: standalone
+        mac: 02:c5:36:df:88:2a
+    - name: connectx1
+      source:
+        type: standalone
+        mac: 02:06:83:02:ef:12
+    - name: connectx2
+      source:
+        type: standalone
+        mac: 02:54:94:6d:b3:6b
+    - name: connectx3
+      source:
+        type: standalone
+        mac: 02:ec:a6:2f:af:39
+  metadata:
+    devlab:
+      connectx_ipv4: 198.19.64.28/24
+    compute_rails:
+      connectx0: rail-0
+      connectx1: rail-1
+      connectx2: rail-2
+      connectx3: rail-3
+    nvlink_fabric: nvl72-r01-nvlink-domain
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-18-bf-a
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-2BCAAB20F1C5EBCC
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-2BCAAB20F1C5EBCC
+  label: nvl72-r01-host-18-bf-a
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.53
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:4d:20:12:05:f0
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.35
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:6d:67:9a:82:61
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-18-bf-a
+      undi_major: 2
+      undi_minor: 1
+      uuid: f5d588c5-aac6-55f8-a49f-a4cfc2c2e7e3
+  - assignment:
+      address: 192.168.50.135
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:7a:78:6c:18:cb
+    network: dante-factory-admin
+  name: Tray 18 BlueField A
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20053
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-18-bf-a
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:08:be:86:0a:3a
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:14:45:6d:bd:8c
+- boot_options:
+  - interface:
+      equipment: nvl72-r01-host-18-bf-b
+      id: host
+    method: uefi_http_v4
+    system: Bluefield
+  dmi:
+    board_name: BlueField SoC
+    product_name: BlueField-3 SmartNIC Main Card
+    product_serial: DEVLAB-77A390B404483005
+    system_vendor: NVIDIA
+  hardware:
+    architecture: aarch64
+    cpus:
+    - cores_per_socket: 4
+      model: Synthetic workshop DPU CPU
+      sockets: 1
+      threads_per_socket: 4
+      vendor: StratumSIM
+    memory:
+    - count: 1
+      memory_type: Synthetic RAM
+      size_mib: 2048
+  hardware_identity:
+  - kind: system
+    resource_id: Bluefield
+    serial_number: DEVLAB-77A390B404483005
+  label: nvl72-r01-host-18-bf-b
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.54
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:d2:5f:35:ca:10
+    network: dante-factory-bmc
+  - assignment:
+      requested_address: 198.20.4.36
+      require_lease: true
+      type: dhcp
+      vendor_class: HTTPClient:Arch:00011:UNDI:002001
+    id: host
+    kind: boot
+    mac: 02:53:47:e9:56:2d
+    network: dante-factory-dpu
+    pxe:
+      architecture_code: 11
+      boot_method: http
+      buildarch: arm64
+      client_ip_source: assigned_ip
+      enabled: true
+      product: nvl72-r01-host-18-bf-b
+      undi_major: 2
+      undi_minor: 1
+      uuid: 23b82fc7-4c20-596f-bfdc-3f748f07f32c
+  - assignment:
+      address: 192.168.50.136
+      prefix: 24
+      type: static
+    id: host-pf
+    kind: boot
+    mac: 02:eb:be:e2:e5:d2
+    network: dante-factory-admin
+  name: Tray 18 BlueField B
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20054
+    type: Redfish
+  type: bluefield-dpu
+  container: nvl72-r01
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-host-18-bf-b
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: p0
+      source:
+        type: standalone
+        mac: 02:fe:10:1a:a1:82
+    - name: p1
+      source:
+        type: standalone
+        mac: 02:9f:63:56:a9:45
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-03CD7E065E4344EC
+  label: nvl72-r01-nvlink-01
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.55
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:8c:fe:31:a4:2e
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.55
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:8b:87:fb:44:7f
+    network: dante-factory-bmc
+  name: NVLink switch tray 01
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20055
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-01
+    management_interface: nvos
+    management_mac: 02:8b:87:fb:44:7f
+    nmxc:
+      enabled: true
+    nmxc_port: 26002
+    nvue_port: 26000
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-03CD7E065E4344EC
+    ssh_port: 26001
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-01
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-BBF35F4E8EE8E07E
+  label: nvl72-r01-nvlink-02
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.56
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:db:bd:bb:cc:0e
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.56
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:15:61:e2:db:94
+    network: dante-factory-bmc
+  name: NVLink switch tray 02
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20056
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-02
+    management_interface: nvos
+    management_mac: 02:15:61:e2:db:94
+    nmxc:
+      enabled: true
+    nmxc_port: 26005
+    nvue_port: 26003
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-BBF35F4E8EE8E07E
+    ssh_port: 26004
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-02
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-F80433201B80DE76
+  label: nvl72-r01-nvlink-03
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.57
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:72:cd:db:f7:46
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.57
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:d4:5f:cb:48:c8
+    network: dante-factory-bmc
+  name: NVLink switch tray 03
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20057
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-03
+    management_interface: nvos
+    management_mac: 02:d4:5f:cb:48:c8
+    nmxc:
+      enabled: true
+    nmxc_port: 26008
+    nvue_port: 26006
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-F80433201B80DE76
+    ssh_port: 26007
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-03
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-2FB39796BBBE8A39
+  label: nvl72-r01-nvlink-04
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.58
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:60:41:f2:4d:6d
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.58
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:a2:f5:20:ad:52
+    network: dante-factory-bmc
+  name: NVLink switch tray 04
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20058
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-04
+    management_interface: nvos
+    management_mac: 02:a2:f5:20:ad:52
+    nmxc:
+      enabled: true
+    nmxc_port: 26011
+    nvue_port: 26009
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-2FB39796BBBE8A39
+    ssh_port: 26010
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-04
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-8F04C3D672EC12E2
+  label: nvl72-r01-nvlink-05
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.59
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:c3:4e:93:af:46
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.59
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:c9:6d:83:89:05
+    network: dante-factory-bmc
+  name: NVLink switch tray 05
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20059
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-05
+    management_interface: nvos
+    management_mac: 02:c9:6d:83:89:05
+    nmxc:
+      enabled: true
+    nmxc_port: 26014
+    nvue_port: 26012
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-8F04C3D672EC12E2
+    ssh_port: 26013
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-05
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-1295B19CD24733A7
+  label: nvl72-r01-nvlink-06
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.60
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:1d:83:67:e1:f9
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.60
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:df:71:e3:87:e1
+    network: dante-factory-bmc
+  name: NVLink switch tray 06
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20060
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-06
+    management_interface: nvos
+    management_mac: 02:df:71:e3:87:e1
+    nmxc:
+      enabled: true
+    nmxc_port: 26017
+    nvue_port: 26015
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-1295B19CD24733A7
+    ssh_port: 26016
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-06
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-44C4DC85B726B99B
+  label: nvl72-r01-nvlink-07
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.61
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:d6:b4:a0:a3:f4
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.61
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:53:14:a9:da:1e
+    network: dante-factory-bmc
+  name: NVLink switch tray 07
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20061
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-07
+    management_interface: nvos
+    management_mac: 02:53:14:a9:da:1e
+    nmxc:
+      enabled: true
+    nmxc_port: 26020
+    nvue_port: 26018
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-44C4DC85B726B99B
+    ssh_port: 26019
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-07
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-3CE78E9465629CE8
+  label: nvl72-r01-nvlink-08
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.62
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:ee:37:2f:da:25
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.62
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:27:74:51:de:d6
+    network: dante-factory-bmc
+  name: NVLink switch tray 08
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20062
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-08
+    management_interface: nvos
+    management_mac: 02:27:74:51:de:d6
+    nmxc:
+      enabled: true
+    nmxc_port: 26023
+    nvue_port: 26021
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-3CE78E9465629CE8
+    ssh_port: 26022
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-08
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: system
+    resource_id: GBNvlinkSwitch_0
+    serial_number: DEVLAB-7F5E686FF949F0AC
+  label: nvl72-r01-nvlink-09
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.63
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:b1:b2:1e:c9:c8
+    network: dante-factory-bmc
+  - assignment:
+      address: 198.18.5.63
+      prefix: 20
+      type: static
+    id: nvos
+    kind: nvos
+    mac: 02:54:b0:5f:5f:35
+    network: dante-factory-bmc
+  name: NVLink switch tray 09
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20063
+    type: Redfish
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    hostname: nvl72-r01-nvlink-09
+    management_interface: nvos
+    management_mac: 02:54:b0:5f:5f:35
+    nmxc:
+      enabled: true
+    nmxc_port: 26026
+    nvue_port: 26024
+    profile_selection:
+      hardware_platform: gb200-nvl-switch-tray
+      nvos_version: 25.02.2553
+    serial_number: DEVLAB-7F5E686FF949F0AC
+    ssh_port: 26025
+    type: NVOS
+  type: gb200-nvl-switch-tray
+  container: nvl72-r01
+  parent: nvl72-r01-busbar
+  metadata:
+    nvlink_fabric: nvl72-r01-nvlink-domain
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-nvlink-09
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+    - name: nvos-mgmt
+      source:
+        type: management_interface
+        interface: nvos
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-EC633B823CC96ECA
+  label: nvl72-r01-shelf-01
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.64
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:5c:77:7e:ac:10
+    network: dante-factory-bmc
+  name: Power shelf 01
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20064
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-01
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-45EE44379A1BCA05
+  label: nvl72-r01-shelf-02
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.65
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:7b:ea:1b:9b:6f
+    network: dante-factory-bmc
+  name: Power shelf 02
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20065
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-02
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-3087F331DB41D3E7
+  label: nvl72-r01-shelf-03
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.66
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:76:3b:75:d5:68
+    network: dante-factory-bmc
+  name: Power shelf 03
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20066
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-03
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-9F8821D8865893E5
+  label: nvl72-r01-shelf-04
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.67
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:c1:99:f0:9c:30
+    network: dante-factory-bmc
+  name: Power shelf 04
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20067
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-04
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-E7E55BAEE9F5CE7B
+  label: nvl72-r01-shelf-05
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.68
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:81:e7:af:16:8b
+    network: dante-factory-bmc
+  name: Power shelf 05
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20068
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-05
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-65E058136FC81588
+  label: nvl72-r01-shelf-06
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.69
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:8c:91:41:cc:30
+    network: dante-factory-bmc
+  name: Power shelf 06
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20069
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-06
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-501BB51912C6111E
+  label: nvl72-r01-shelf-07
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.70
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:50:67:63:8f:d4
+    network: dante-factory-bmc
+  name: Power shelf 07
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20070
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-07
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+- hardware_identity:
+  - kind: chassis
+    resource_id: PowerShelf_0
+    serial_number: DEVLAB-566C7A5CBECD4DFE
+  label: nvl72-r01-shelf-08
+  management_interfaces:
+  - assignment:
+      address: 198.18.4.71
+      prefix: 20
+      type: static
+    id: bmc
+    kind: bmc
+    mac: 02:f2:07:15:cb:12
+    network: dante-factory-bmc
+  name: Power shelf 08
+  protocols:
+  - address: 0.0.0.0
+    endpoint_mode: port_map
+    management_interface: bmc
+    port: 20071
+    type: Redfish
+  type: gb200-power-shelf-33kw
+  container: nvl72-r01
+  parent: nvl72-r01-ac
+  children:
+  - nvl72-r01-busbar
+  physical_network:
+    chassis:
+      type: local
+      value: nvl72-r01-shelf-08
+    ports:
+    - name: oob
+      source:
+        type: management_interface
+        interface: bmc
+physical_links:
+- endpoints:
+  - equipment: nvl72-r01-host-01
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-01-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp1
+- endpoints:
+  - equipment: nvl72-r01-host-02
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-02-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp2
+- endpoints:
+  - equipment: nvl72-r01-host-03
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-03-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp3
+- endpoints:
+  - equipment: nvl72-r01-host-04
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-04-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp4
+- endpoints:
+  - equipment: nvl72-r01-host-05
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-05-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp5
+- endpoints:
+  - equipment: nvl72-r01-host-06
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-06-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp6
+- endpoints:
+  - equipment: nvl72-r01-host-07
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-07-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp7
+- endpoints:
+  - equipment: nvl72-r01-host-08
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-08-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp8
+- endpoints:
+  - equipment: nvl72-r01-host-09
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-09-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp9
+- endpoints:
+  - equipment: nvl72-r01-host-10
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-10-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp10
+- endpoints:
+  - equipment: nvl72-r01-host-11
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-11-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp11
+- endpoints:
+  - equipment: nvl72-r01-host-12
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-12-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp12
+- endpoints:
+  - equipment: nvl72-r01-host-13
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp19
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp20
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp19
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-13-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp13
+- endpoints:
+  - equipment: nvl72-r01-host-14
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp20
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp21
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp21
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-14-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp14
+- endpoints:
+  - equipment: nvl72-r01-host-15
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp22
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp23
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp22
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-15-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp15
+- endpoints:
+  - equipment: nvl72-r01-host-16
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp23
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp24
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp24
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-16-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp16
+- endpoints:
+  - equipment: nvl72-r01-host-17
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp25
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp26
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp25
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-17-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp17
+- endpoints:
+  - equipment: nvl72-r01-host-18
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp26
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-a
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp27
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-a
+    port: p0
+  - equipment: nvl72-r01-inband-01
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-a
+    port: p1
+  - equipment: nvl72-r01-inband-02
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-b
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp27
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-b
+    port: p0
+  - equipment: nvl72-r01-storage-03
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-host-18-bf-b
+    port: p1
+  - equipment: nvl72-r01-storage-04
+    port: swp18
+- endpoints:
+  - equipment: nvl72-r01-nvlink-01
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp28
+- endpoints:
+  - equipment: nvl72-r01-nvlink-01
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-b
+    port: swp28
+- endpoints:
+  - equipment: nvl72-r01-nvlink-02
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp29
+- endpoints:
+  - equipment: nvl72-r01-nvlink-02
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-a
+    port: swp29
+- endpoints:
+  - equipment: nvl72-r01-nvlink-03
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp30
+- endpoints:
+  - equipment: nvl72-r01-nvlink-03
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-b
+    port: swp30
+- endpoints:
+  - equipment: nvl72-r01-nvlink-04
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp31
+- endpoints:
+  - equipment: nvl72-r01-nvlink-04
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-a
+    port: swp31
+- endpoints:
+  - equipment: nvl72-r01-nvlink-05
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp32
+- endpoints:
+  - equipment: nvl72-r01-nvlink-05
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-b
+    port: swp32
+- endpoints:
+  - equipment: nvl72-r01-nvlink-06
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp33
+- endpoints:
+  - equipment: nvl72-r01-nvlink-06
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-a
+    port: swp33
+- endpoints:
+  - equipment: nvl72-r01-nvlink-07
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp34
+- endpoints:
+  - equipment: nvl72-r01-nvlink-07
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-b
+    port: swp34
+- endpoints:
+  - equipment: nvl72-r01-nvlink-08
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp35
+- endpoints:
+  - equipment: nvl72-r01-nvlink-08
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-a
+    port: swp35
+- endpoints:
+  - equipment: nvl72-r01-nvlink-09
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp36
+- endpoints:
+  - equipment: nvl72-r01-nvlink-09
+    port: nvos-mgmt
+  - equipment: nvl72-r01-oob-b
+    port: swp36
+- endpoints:
+  - equipment: nvl72-r01-shelf-01
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp37
+- endpoints:
+  - equipment: nvl72-r01-shelf-02
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp37
+- endpoints:
+  - equipment: nvl72-r01-shelf-03
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp38
+- endpoints:
+  - equipment: nvl72-r01-shelf-04
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp38
+- endpoints:
+  - equipment: nvl72-r01-shelf-05
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp39
+- endpoints:
+  - equipment: nvl72-r01-shelf-06
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp39
+- endpoints:
+  - equipment: nvl72-r01-shelf-07
+    port: oob
+  - equipment: nvl72-r01-oob-a
+    port: swp40
+- endpoints:
+  - equipment: nvl72-r01-shelf-08
+    port: oob
+  - equipment: nvl72-r01-oob-b
+    port: swp40

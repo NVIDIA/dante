@@ -1,0 +1,194 @@
+--- a/crates/bmc-mock/Cargo.toml
++++ b/crates/bmc-mock/Cargo.toml
+@@ -26,6 +26,8 @@
+ # bmc-mock should be usable independently of NICo.
+ # Do not add new carbide-* dependencies, including dev-dependencies.
+ [dependencies]
++nmxc-mock = { package = "carbide-nmxc-mock", path = "../nmxc-mock" }
++uuid = { features = ["v5"], workspace = true }
+ bmc-platform = { path = "../bmc-platform" }
+ axum = { workspace = true }
+ axum-extra = { features = ["typed-header"], workspace = true }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -908,6 +908,7 @@
+  "bmc-platform",
+  "bytes",
+  "carbide-axum-utils",
++ "carbide-nmxc-mock",
+  "chrono",
+  "clap",
+  "eyre",
+@@ -947,6 +948,7 @@
+  "tracing",
+  "tracing-subscriber",
+  "url",
++ "uuid",
+ ]
+ 
+ [[package]]
+--- a/crates/bmc-mock/src/lib.rs
++++ b/crates/bmc-mock/src/lib.rs
+@@ -120,7 +120,7 @@
+ /// A switch's NVUE REST API, served at its NVOS address, and the simulation
+ /// controls over what it reports.
+ pub use nvue::{
+-    LeakState, NvueState, SystemHealthStatus, UnknownLeakSensor, UnknownUser, nvue_router,
++    LeakState, NvueState, SystemHealthStatus, UnknownLeakSensor, UnknownUser, nvue_router, nvue_router_with_identity,
+ };
+ pub use power_state::validate_power_reset;
+ pub use rack_info::RackInfo;
+--- a/crates/bmc-mock/src/nvue/mod.rs
++++ b/crates/bmc-mock/src/nvue/mod.rs
+@@ -341,6 +341,22 @@
+     Some((router(state.clone(), injection), state))
+ }
+ 
++/// Bind a standalone switch listener to the rack's declared NVOS identity.
++pub fn nvue_router_with_identity(
++    host: &HostMachineInfo,
++    injection: Arc<InjectionStore>,
++    hostname: String,
++    release: &'static str,
++    username: String,
++    password: String,
++) -> Option<Router> {
++    let mut config = host.nvue_config()?;
++    config.hostname = hostname;
++    config.product_release = release;
++    config.admin = Account::new(username, password);
++    Some(router(Arc::new(NvueState::from_config(config)), injection))
++}
++
+ /// The router serving `state`, with the nginx front (method gate and Basic
+ /// auth) ahead of every route and fault injection ahead of that.
+ fn router(state: Arc<NvueState>, injection: Arc<InjectionStore>) -> Router {
+--- a/crates/nmxc-mock/src/state.rs
++++ b/crates/nmxc-mock/src/state.rs
+@@ -92,6 +92,7 @@
+     gpu_uids: BTreeSet<u64>,
+     partitions: BTreeMap<u32, Partition>,
+     next_id: u32,
++    pub(crate) static_config: BTreeMap<(String, String), String>,
+ }
+ 
+ impl DomainState {
+@@ -117,6 +118,7 @@
+             gpu_uids,
+             partitions,
+             next_id: 1,
++            static_config: BTreeMap::new(),
+         }
+     }
+ 
+--- a/crates/nmxc-mock/src/service.rs
++++ b/crates/nmxc-mock/src/service.rs
+@@ -86,6 +86,55 @@
+                 minor_version: nmx::ProtoMsgMinorVersion::ProtoMsgMinorVersion as i32,
+             })?;
+             Ok(Response::new(hello))
++        }
++
++        /// Read the configuration previously applied to this modeled domain.
++        async fn get_static_config(&self, request: Request<nmx::GetStaticConfigRequest>) -> RpcResult<nmx::StaticConfigResponse> {
++            let response = self.with_domain(&request, |domain, state| {
++                let config = match request.get_ref().config_request.as_ref() {
++                    Some(nmx::get_static_config_request::ConfigRequest::ConfigKeys(keys)) => {
++                        let values = keys.config_key.iter().filter_map(|key| {
++                            state.static_config.get(&(key.config_file_name.clone(), key.key.clone())).map(|value| nmx::ConfigKeyVal {
++                                config_file_name: key.config_file_name.clone(), key: key.key.clone(), value: value.clone(),
++                            })
++                        }).collect();
++                        nmx::static_config::Config::ConfigKeyVals(nmx::ConfigKeyVals { config_key_val: values })
++                    }
++                    request => {
++                        let files: std::collections::BTreeSet<String> = match request {
++                            Some(nmx::get_static_config_request::ConfigRequest::ConfigFiles(files)) => files.config_file.iter().map(|file| file.config_file_name.clone()).collect(),
++                            _ => state.static_config.keys().map(|(file, _)| file.clone()).collect(),
++                        };
++                        let contents = files.into_iter().map(|file| {
++                            let text = state.static_config.iter().filter(|((name, _), _)| *name == file).map(|((_, key), value)| format!("{key}={value}\n")).collect::<String>();
++                            nmx::ConfigFileContent { config_file_name: file, config_file_content: text }
++                        }).collect();
++                        nmx::static_config::Config::ConfigFileContents(nmx::ConfigFileContents { config_file_content: contents })
++                    }
++                };
++                nmx::StaticConfigResponse {
++                    server_header: Some(self.header(domain, Ok(()))),
++                    static_config: Some(nmx::StaticConfig { context: request.get_ref().context.clone(), config: Some(config) }),
++                }
++            })?;
++            Ok(Response::new(response))
++        }
++
++        /// Apply key values to the addressed domain; subsequent reads return them.
++        async fn set_static_config(&self, request: Request<nmx::SetStaticConfigRequest>) -> RpcResult<nmx::ReturnCode> {
++            let Some(nmx::static_config::Config::ConfigKeyVals(values)) = request.get_ref().static_config.as_ref().and_then(|config| config.config.as_ref()) else {
++                return Err(Status::unimplemented("only static configuration key values are modeled"));
++            };
++            if values.config_key_val.iter().any(|value| value.config_file_name.is_empty() || value.key.is_empty()) {
++                return Err(Status::invalid_argument("static configuration requires a file and key"));
++            }
++            let response = self.with_domain(&request, |domain, state| {
++                for value in &values.config_key_val {
++                    state.static_config.insert((value.config_file_name.clone(), value.key.clone()), value.value.clone());
++                }
++                nmx::ReturnCode { server_header: Some(self.header(domain, Ok(()))) }
++            })?;
++            Ok(Response::new(response))
+         }
+ 
+         /// Reports the domain's size limits, derived from its inventory.
+@@ -382,8 +431,6 @@
+ 
+     unimplemented {
+         factory_reset(FactoryResetRequest) -> ReturnCode,
+-        get_static_config(GetStaticConfigRequest) -> StaticConfigResponse,
+-        set_static_config(SetStaticConfigRequest) -> ReturnCode,
+         get_admin_state(GetAdminStateRequest) -> GetAdminStateResponse,
+         set_admin_state(SetAdminStateRequest) -> SetAdminStateResponse,
+         get_domain_state_info(GetDomainStateInfoRequest) -> DomainStateInfo,
+--- a/crates/nmxc-mock/tests/wire_grpc.rs
++++ b/crates/nmxc-mock/tests/wire_grpc.rs
+@@ -369,3 +369,41 @@
+         status.message()
+     );
+ }
++
++#[tokio::test]
++async fn devlab_static_config_roundtrip_is_domain_scoped() {
++    let url = serve(vec![rack_a(), rack_b()]).await;
++    let mut a = client_addressing(&url, "10.0.0.1").await;
++    let mut b = client_addressing(&url, "10.0.0.2").await;
++    let query = || nmx::GetStaticConfigRequest {
++        gateway_id: NMX_C_GATEWAY_ID.into(), context: None,
++        config_request: Some(nmx::get_static_config_request::ConfigRequest::ConfigKeys(nmx::ConfigKeys {
++            config_key: vec![nmx::ConfigKey { config_file_name: "fm_config".into(), key: "MNNVL_TOPOLOGY".into() }],
++        })),
++    };
++    let values = |response: nmx::StaticConfigResponse| match response.static_config.unwrap().config.unwrap() {
++        nmx::static_config::Config::ConfigKeyVals(values) => values.config_key_val,
++        _ => panic!("expected configuration keys"),
++    };
++    assert!(values(a.get_static_config(query()).await.unwrap().into_inner()).is_empty());
++    a.set_static_config(nmx::SetStaticConfigRequest {
++        gateway_id: NMX_C_GATEWAY_ID.into(),
++        static_config: Some(nmx::StaticConfig { context: None, config: Some(nmx::static_config::Config::ConfigKeyVals(nmx::ConfigKeyVals {
++            config_key_val: vec![nmx::ConfigKeyVal { config_file_name: "fm_config".into(), key: "MNNVL_TOPOLOGY".into(), value: "gb200_nvl72r1_c2g4_topology".into() }],
++        })) }),
++    }).await.unwrap();
++    let actual = values(a.get_static_config(query()).await.unwrap().into_inner());
++    assert_eq!(actual.len(), 1);
++    assert_eq!(actual[0].value, "gb200_nvl72r1_c2g4_topology");
++    let files = a.get_static_config(nmx::GetStaticConfigRequest {
++        gateway_id: NMX_C_GATEWAY_ID.into(), context: None,
++        config_request: Some(nmx::get_static_config_request::ConfigRequest::ConfigFiles(nmx::ConfigFiles {
++            config_file: vec![nmx::ConfigFile { config_file_name: "fm_config".into() }],
++        })),
++    }).await.unwrap().into_inner();
++    match files.static_config.unwrap().config.unwrap() {
++        nmx::static_config::Config::ConfigFileContents(files) => assert_eq!(files.config_file_content[0].config_file_content, "MNNVL_TOPOLOGY=gb200_nvl72r1_c2g4_topology\n"),
++        _ => panic!("expected file contents"),
++    }
++    assert!(values(b.get_static_config(query()).await.unwrap().into_inner()).is_empty());
++}

@@ -1,0 +1,4 @@
+# Local browser build and test outputs.
+/dist/
+/node_modules/
+/tests/artifacts/

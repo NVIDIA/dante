@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Prepare the inventory-bound BlueField provisioning view
+Before=dpu-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=devlab-bluefield
+RuntimeDirectoryMode=0700
+StateDirectory=devlab-bluefield
+StateDirectoryMode=0700
+ExecStart=/usr/local/lib/devlab/bluefield.py prepare

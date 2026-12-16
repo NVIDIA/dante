@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Copy this first-deploy profile into the private workspace inputs directory.
+set-equipment-inventory:
+  output_inventory: workshop-expected.json
+  bmc_username: &bmc_user REPLACE_WITH_LAB_BMC_USERNAME
+  bmc_password: &bmc_password REPLACE_WITH_LAB_BMC_PASSWORD
+  nvos_username: REPLACE_WITH_LAB_NVOS_USERNAME
+  nvos_password: REPLACE_WITH_LAB_NVOS_PASSWORD
+deploy-devlab:
+  rack: nvl72
+  site:
+    name: workshop-fleet
+    existing_core_service: nico-api
+    rack_product_family: gb200
+    provider_ipv4_cidr: 10.60.0.0/16
+  fleet:
+    name: workshop-fleet
+    require_dpf_ingestion: true
+    wait_ready: true
+    wait_expected_inventory: true
+    factory_bmc_username: *bmc_user
+    factory_bmc_password: *bmc_password
+    reconcile_factory_credentials: true
+    instance_services_enabled: true
+    attest_host_scouts: true
+    runtime_binary: /infrasim
+    # These names select the packaged validation catalog and DPF service settings.
+    # The workspace SSH target controls where the workflow runs.
+    validation_catalog_tag: stratumsim-workshop
+    dpf_service_profile: spark2-registration
+    redfish_providers:
+      nvlink-switch-tray: rust
+      power-shelf: rust
+    timeout_seconds: 7200
+  router:
+    asn: 65000
+    image_stream: debian:bookworm:arm64:default
+  rack_images:
+    nvos_builder_image: docker.io/library/rust@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126

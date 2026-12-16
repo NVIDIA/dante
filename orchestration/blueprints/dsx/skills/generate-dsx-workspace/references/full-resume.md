@@ -29,6 +29,8 @@ instruction to launch a workflow.
 
 ## Reconcile and resume
 
+For a native Devlab rack recovering after an outer host reboot, repeat the [Devlab host preflight](devlab-host-preflight.md) for kernel keys, modules and management services before retrying enrollment.
+
 1. Preserve the failed cursor, terminal report, logs and original generated
    inputs before a resumed run updates the same report directory. Inspect the
    failed task's partial resources and connectivity. For enrollment, reconcile

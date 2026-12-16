@@ -1,0 +1,87 @@
+--- a/crates/bmc-mock/src/machine_info.rs
++++ b/crates/bmc-mock/src/machine_info.rs
+@@ -41,6 +41,7 @@
+ pub struct HostMachineInfo {
+     pub hw_type: HardwareType,
+     pub rack_placement: Option<RackPlacement>,
++    pub rack_chassis_serial: Option<String>,
+     pub bmc_mac_address: MacAddress,
+     pub serial: String,
+     pub dpus: Vec<DpuMachineInfo>,
+@@ -421,6 +422,7 @@
+         Self {
+             hw_type,
+             rack_placement: None,
++            rack_chassis_serial: None,
+             bmc_mac_address,
+             serial: bmc_mac_address.to_string().replace(':', ""),
+             non_dpu_mac_address: if dpus.is_empty()
+@@ -784,6 +786,7 @@
+     fn wiwynn_gb200_nvl(&self) -> hw::wiwynn_gb200_nvl::WiwynnGB200Nvl<'_> {
+         hw::wiwynn_gb200_nvl::WiwynnGB200Nvl {
+             bmc_mac: self.bmc_mac_address.to_string(),
++            rack_chassis_serial: self.rack_chassis_serial.as_deref(),
+             // Chassis_0 and System_0 expose the PDB serial; the tray serial is in Assembly.
+             system_serial_number: self.system_serial.clone().unwrap_or_else(|| format!("{}-pdb", self.serial)).into(),
+             chassis_serial_number: Cow::Borrowed(&self.serial),
+--- a/crates/bmc-mock/src/hw/wiwynn_gb200_nvl.rs
++++ b/crates/bmc-mock/src/hw/wiwynn_gb200_nvl.rs
+@@ -25,6 +25,7 @@
+ pub(crate) struct WiwynnGB200Nvl<'a> {
+     pub(crate) system_serial_number: Cow<'a, str>,
+     pub(crate) chassis_serial_number: Cow<'a, str>,
++    pub(crate) rack_chassis_serial: Option<&'a str>,
+     pub(crate) compute_board: [hw::nvidia_gb200::BiancaBoard<'a>; 2],
+     pub(crate) dpus: Vec<hw::bluefield3::Bluefield3<'a>>,
+     pub(crate) bmc_mac: String,
+@@ -172,6 +173,21 @@
+                         self.compute_board
+                             .iter()
+                             .flat_map(|board| board.hgx_gpu_processors(hgx_baseboard_id))
++                            .map(|processor| {
++                                if let Some(topology) = &self.topology {
++                                    let gpu = processor.with_mnnvlink_topology(
++                                        topology.chassis_physical_slot_number.into(),
++                                        topology.compute_tray_index.into(),
++                                    );
++                                    if let Some(serial) = self.rack_chassis_serial {
++                                        gpu.with_mnnvlink_chassis_serial(serial)
++                                    } else {
++                                        gpu
++                                    }
++                                } else {
++                                    processor
++                                }
++                            })
+                             .collect(),
+                     ),
+                     memory: Some(
+@@ -251,7 +267,11 @@
+                 ..redfish::chassis::SingleChassisConfig::defaults()
+             }))
+             .chain((0..4).map(|index| {
+-                hw::nvidia_gbx00::cbc_chassis(format!("CBC_{index}").into(), self.topology.as_ref())
++                let mut chassis = hw::nvidia_gbx00::cbc_chassis(format!("CBC_{index}").into(), self.topology.as_ref());
++                if let Some(serial) = self.rack_chassis_serial {
++                    chassis.serial_number = Some(serial.to_owned().into());
++                }
++                chassis
+             }))
+             .chain(
+                 [(0, "HGX_CPU_0"), (1, "HGX_CPU_1")]
+--- a/crates/bmc-mock/src/redfish/processor.rs
++++ b/crates/bmc-mock/src/redfish/processor.rs
+@@ -68,6 +68,13 @@
+ 
+     pub(crate) fn metrics_json(&self) -> serde_json::Value {
+         self.metrics.clone()
++    }
++
++    pub(crate) fn with_mnnvlink_chassis_serial(mut self, chassis_serial: &str) -> Self {
++        self.resource = self.resource.patch(json!({"Oem": {"Nvidia": {
++            "MNNVLinkTopology": {"ChassisSerialNumber": chassis_serial}
++        }}}));
++        self
+     }
+ 
+     /// Adds the Vera Rubin compute-tray position reported by an NVIDIA GPU.

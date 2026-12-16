@@ -12,6 +12,7 @@ import (
 	factorytypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_factory/types"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -27,12 +28,45 @@ func ValidateSiteRequest(r factorytypes.SiteRequest, planned bool) error {
 	if planned && strings.HasPrefix(r.SiteID, "dry-run-") {
 		r.SiteID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(r.SiteID)).String()
 	}
+	if r.ExistingCoreService != "" {
+		if _, err := uuid.Parse(r.SiteID); err != nil || !dnsLabel.MatchString(r.ExistingCoreService) || !dnsLabel.MatchString(r.BaseCoreNamespace) || !dnsLabel.MatchString(r.RESTNamespace) || !dnsLabel.MatchString(r.Name) || r.TimeoutSeconds < 1 || r.TimeoutSeconds > 3600 {
+			return fmt.Errorf("existing Core preparation requires the registered site UUID, Core service and namespace, site-agent namespace, rack-group owner and a bounded deadline")
+		}
+		return nil
+	}
+	if r.FlowTemporalNamespace != "" && r.FlowTemporalNamespace != r.Name+"-flow" && r.FlowTemporalNamespace != "dante-flow-"+r.SiteID {
+		return fmt.Errorf("declared site registration must own the Flow Temporal namespace")
+	}
 	return siteValidate(r)
 }
 
+func siteNetworkDefaults(r factorytypes.SiteRequest) factorytypes.SiteRequest {
+	if r.AdminNetwork == "" {
+		r.AdminNetwork = "10.224.0.0/20"
+	}
+	if r.FabricNetwork == "" {
+		r.FabricNetwork = "10.222.0.0/20"
+	}
+	if r.LoopbackNetwork == "" {
+		r.LoopbackNetwork = "10.223.0.0/20"
+	}
+	return r
+}
 func siteValidate(r factorytypes.SiteRequest) error {
+	if r.SimulationProbeImage != "" && !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$`).MatchString(r.SimulationProbeImage) {
+		return fmt.Errorf("simulation_probe_image must be an immutable registry digest")
+	}
+
+	r = siteNetworkDefaults(r)
+
+	if r.RackComputeCount < 0 || r.RackSwitchCount < 0 || r.RackPowerShelfCount < 0 {
+		return fmt.Errorf("rack profile counts must not be negative")
+	}
 	if len(r.Name) > 40 {
 		return fmt.Errorf("simulator site namespace must be at most 40 characters")
+	}
+	if len(r.Name+"-api."+r.Name+".svc.cluster.local") > 64 {
+		return fmt.Errorf("simulator site name creates a certificate commonName longer than 64 bytes; choose a shorter name")
 	}
 	for _, v := range []string{r.Name, r.BaseCoreNamespace, r.DatabaseNamespace, r.RESTNamespace, r.TemporalNamespace, r.CertificateIssuer} {
 		if !dnsLabel.MatchString(v) {
@@ -55,11 +89,20 @@ func siteValidate(r factorytypes.SiteRequest) error {
 	if r.TimeoutSeconds < 1 || r.TimeoutSeconds > 3600 {
 		return fmt.Errorf("site bootstrap deadline must be 1 to 3600 seconds")
 	}
-	b, e := netip.ParsePrefix(r.BMCNetwork)
-	h, f := netip.ParsePrefix(r.HostNetwork)
-	if e != nil || f != nil || !b.Addr().Is4() || !h.Addr().Is4() || b.Overlaps(h) || h.Bits() < 16 || h.Bits() > 28 || b.Bits() < 16 || b.Bits() > 28 || b != b.Masked() || h != h.Masked() {
-		return fmt.Errorf("distinct IPv4 simulator prefixes are required")
+	prefixes := []netip.Prefix{}
+	for _, cidr := range []string{r.BMCNetwork, r.HostNetwork, r.FabricNetwork, r.LoopbackNetwork, r.AdminNetwork} {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() || prefix.Bits() < 16 || prefix.Bits() > 28 {
+			return fmt.Errorf("distinct canonical IPv4 /16 through /28 management, fabric, loopback and admin prefixes are required")
+		}
+		for _, prior := range prefixes {
+			if prior.Overlaps(prefix) {
+				return fmt.Errorf("management, fabric, loopback and admin prefixes must not overlap")
+			}
+		}
+		prefixes = append(prefixes, prefix)
 	}
+
 	return nil
 }
 func (c Client) waitObject(ctx context.Context, ns, kind, name string, ready func(map[string]any) bool) (map[string]any, error) {
@@ -93,6 +136,24 @@ func (c Client) PrepareSite(ctx context.Context, r factorytypes.SiteRequest) (fa
 	result := factorytypes.SiteResult{Planned: c.DryRun, SiteID: r.SiteID, Namespace: r.Name, CoreService: r.Name + "-api", FlowNamespace: r.Name + "-flow"}
 	if e := ValidateSiteRequest(r, c.DryRun); e != nil {
 		return result, e
+	}
+	if r.ExistingCoreService != "" {
+		result.Namespace, result.CoreService, result.FlowNamespace = r.BaseCoreNamespace, r.ExistingCoreService, ""
+		result.SharedSiteAgentNamespace = r.RESTNamespace
+		if c.DryRun {
+			return result, nil
+		}
+		agent, err := c.Kube.Get(ctx, r.RESTNamespace, "configmap", "nico-rest-site-agent-config")
+		if err != nil {
+			return result, err
+		}
+		data := obj(agent["data"])
+		addr := result.CoreService + "." + result.Namespace + ".svc.cluster.local"
+		actual := str(data["CORE_GRPC_ADDRESS"])
+		if data["CLUSTER_ID"] != r.SiteID || (actual != addr+":1079" && actual != addr+".:1079") {
+			return result, fmt.Errorf("existing site agent does not pair site %s with Core %s", r.SiteID, addr)
+		}
+		return result, nil
 	}
 	if c.DryRun {
 		return result, nil
@@ -136,7 +197,7 @@ func (c Client) PrepareSite(ctx context.Context, r factorytypes.SiteRequest) (fa
 		return result, e
 	}
 	if priorPlan != nil && obj(priorPlan["data"])["fingerprint"] != planHash {
-		return result, fmt.Errorf("site configuration changed; use an explicit maintenance workflow rather than silently replacing an enrolled site")
+		return result, fmt.Errorf("site configuration changed (recorded %s, requested %s); use an explicit maintenance workflow rather than silently replacing an enrolled site", str(obj(priorPlan["data"])["fingerprint"]), planHash)
 	}
 	if e = c.applyOwned(ctx, owned, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta(owned, planName, r.Name), "data": map[string]any{"fingerprint": planHash}}); e != nil {
 		return result, e
@@ -216,7 +277,7 @@ func (c Client) PrepareSite(ctx context.Context, r factorytypes.SiteRequest) (fa
 	if e = c.prepareTemporal(ctx, r, r.SiteID); e != nil {
 		return result, e
 	}
-	if e = c.prepareTemporal(ctx, r, r.Name+"-flow"); e != nil {
+	if e = c.prepareTemporal(ctx, r, flowTemporalNamespace(r)); e != nil {
 		return result, e
 	}
 	if e = c.deployFlow(ctx, r); e != nil {
@@ -236,6 +297,13 @@ func (c Client) helm(ctx context.Context, release, chart, ns string, values map[
 	_, e := cluster.Helm(ctx, data, "upgrade", "--install", release, chart, "--namespace", ns, "--values", "-", "--wait", "--timeout", "300s")
 	return e
 }
+func flowTemporalNamespace(r factorytypes.SiteRequest) string {
+	if r.FlowTemporalNamespace != "" {
+		return r.FlowTemporalNamespace
+	}
+	return "dante-flow-" + r.SiteID
+}
+
 func (c Client) prepareTemporal(ctx context.Context, r factorytypes.SiteRequest, name string) error {
 	// Use the platform's configured admin-tools client identity, without copying keys.
 	data, e := c.Kube.Kubectl(ctx, nil, "-n", r.TemporalNamespace, "get", "pods", "-l", "app.kubernetes.io/component=admintools", "-o", "json")

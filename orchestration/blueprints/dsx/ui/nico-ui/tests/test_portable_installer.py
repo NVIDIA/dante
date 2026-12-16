@@ -55,7 +55,7 @@ class CodexInstallerTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="dsx demo install ")
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.profile = self.root / "codex profile"
         self.profile.mkdir()
         self.config = self.profile / "config.toml"

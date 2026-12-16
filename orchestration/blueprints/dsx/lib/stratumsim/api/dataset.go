@@ -26,6 +26,15 @@ var labelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,252}$`)
 
 // ReadDataset permits only a regular file contained in the resolved workspace.
 func ReadDataset(workspace, name string) (*Dataset, error) {
+	data, err := ReadDatasetFile(workspace, name)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDataset(data)
+}
+
+// ReadDatasetFile reads private equipment input with the same workspace confinement as ReadDataset.
+func ReadDatasetFile(workspace, name string) ([]byte, error) {
 	if strings.TrimSpace(workspace) == "" || strings.TrimSpace(name) == "" {
 		return nil, errors.New("dataset workspace and file are required")
 	}
@@ -69,7 +78,7 @@ func ReadDataset(workspace, name string) (*Dataset, error) {
 	if err != nil {
 		return nil, errors.New("cannot read dataset file")
 	}
-	return ParseDataset(data)
+	return data, nil
 }
 
 // ParseDataset preserves the full document while producing a canonical JSON

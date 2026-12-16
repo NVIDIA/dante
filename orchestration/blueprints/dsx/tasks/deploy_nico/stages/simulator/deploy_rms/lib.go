@@ -51,6 +51,7 @@ func request(w tasks.WorkflowConfig, c types.Config, prior *stages.Results) rms_
 		ChartPath: c.ChartPath, ValuesPath: c.ValuesPath, Values: c.Values,
 		ImageRepository: repository, ImageTag: tag, Namespace: c.Namespace,
 		Release: c.Release, DatabaseMode: c.DatabaseMode, ImagePullSecret: c.ImagePullSecret,
-		Insecure: c.Insecure != nil && *c.Insecure, WaitTimeoutSeconds: c.WaitTimeoutSeconds,
+		SwitchMTLS: c.SwitchMTLS != nil && *c.SwitchMTLS,
+		Insecure:   c.Insecure != nil && *c.Insecure, WaitTimeoutSeconds: c.WaitTimeoutSeconds,
 	}
 }

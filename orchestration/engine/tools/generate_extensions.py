@@ -48,7 +48,7 @@ def generate_configuration(stage, manifest):
 
 def generate_hooks(stage, manifest):
     hooks = manifest.get('hooks', {})
-    supported = {'commands', 'core_resume', 'core_links', 'core_start', 'core_finalize', 'core_block', 'visualizer_handlers', 'visualizer_validate', 'visualizer_wrap', 'kubeconfig'}
+    supported = {'commands', 'core_resume', 'core_links', 'core_start', 'core_finalize', 'core_block', 'visualizer_handlers', 'visualizer_validate', 'visualizer_wrap', 'kubeconfig', 'core_web_host', 'config_yaml'}
     if set(hooks) - supported:
         raise ValueError('unknown extension hook')
     for functions in hooks.values():
@@ -75,7 +75,21 @@ def generate_hooks(stage, manifest):
     for name in ('deploy', 'destroy'):
         declared = manifest.get('legacy_workflows', {}).get(name, [])
         core += 'var default' + name.title() + 'Workflow = []string{' + ','.join(json.dumps(task) for task in declared) + '}\n'
-    emit(stage, 'src/dante/core/blueprint_hooks_generated.go', 'core', {'tasks': PREFIX + 'tasks'}, core)
+    hosts = hooks.get('core_web_host', [])
+    if len(hosts) > 1:
+        raise ValueError('multiple HTTP host composition hooks')
+    core += 'func newWebHost(c tasks.WorkflowConfig, visualizer report_visualizer.Server) (web_host.Server, error) {\n'
+    if hosts:
+        core += 'return ' + hosts[0] + '(c, visualizer)\n'
+    else:
+        core += 'return web_host.NewServer(web_host.Config{Host: c.Global.Visualizer.Host, Port: c.Global.Visualizer.Port, Fallback: visualizer.Handler()})\n'
+    core += '}\n'
+    emit(stage, 'src/dante/core/blueprint_hooks_generated.go', 'core', {'tasks': PREFIX + 'tasks', 'report_visualizer': PREFIX + 'pkg/report_visualizer', 'web_host': PREFIX + 'pkg/web_host'}, core)
+    normalization = 'func normalizeBlueprintConfig(literal string, config *tasks.WorkflowConfig) error {\n'
+    for function in hooks.get('config_yaml', []):
+        normalization += f'if err := {function}(literal, config); err != nil {{ return err }}\n'
+    normalization += 'return nil\n}\n'
+    emit(stage, 'src/dante/pkg/config/blueprint_config_generated.go', 'config', {'tasks': PREFIX + 'tasks'}, normalization)
     client = 'func blueprintKubeConfig(c WorkflowConfig, r WorkflowResults) string {\n'
     for function in hooks.get('kubeconfig', []):
         client += f'if value := {function}(c, r); value != "" {{ return value }}\n'

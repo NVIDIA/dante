@@ -64,6 +64,40 @@ func TestInlineHelmValuesPreserveUserSettingsAndManagedContract(t *testing.T) {
 	}
 }
 
+func TestSwitchMTLSWithPlaintextAPI(t *testing.T) {
+	req := labRequest()
+	req.SwitchMTLS = true
+	if _, err := normalizeDeploy(req); err == nil {
+		t.Fatal("expected switch certificate configuration to be required")
+	}
+	api := map[string]any{
+		"defaultSwitchDomain": "rack", "dnsDomain": "rack.example",
+		"switchCertCertificates": []any{map[string]any{"domain": "rack", "secret": "switch-server"}},
+		"clientTlsCertificates":  []any{map[string]any{"domain": "rack", "secret": "rms-client"}},
+	}
+	req.Values = map[string]any{"apiServer": api}
+	req, err := normalizeDeploy(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := values(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := yaml.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range api {
+		if got := field(decoded, "apiServer", key); !reflect.DeepEqual(got, want) {
+			t.Errorf("apiServer.%s = %v, want %v", key, got, want)
+		}
+	}
+	if field(decoded, "apiServer", "allowInsecure") != true || field(decoded, "apiServer", "tls", "enabled") != false || field(decoded, "apiServer", "insecureSwitch") != false {
+		t.Fatal("mixed API and switch transports did not survive Helm rendering")
+	}
+}
+
 func TestInlineValuesSupportSecureExternalConfiguration(t *testing.T) {
 	req := labRequest()
 	req.Insecure, req.DatabaseMode = false, "external"

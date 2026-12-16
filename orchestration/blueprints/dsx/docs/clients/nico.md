@@ -106,6 +106,12 @@ stable identity match, creates only a missing record, PATCHes only changed
 response-visible fields, and reads back every create or patch. A POST conflict
 causes a fresh list and readback; it is never interpreted as an upsert.
 
+For current NICo, use `nvosInterfaces` with explicit MAC and primary-port
+identity. The client converts legacy `nvosMacAddresses` inputs when the deployed
+OpenAPI schema supports the current field, preserving their order and choosing
+the first as primary. Legacy contracts retain the legacy declaration; supplying
+only the current field to an older contract is rejected before any REST call.
+
 ```go
 result, operations, err := session.ReconcileExpectedResource(ctx, nico.ExpectedResourceSpec{
     Kind:          nico.ExpectedSwitchResource,
@@ -113,7 +119,7 @@ result, operations, err := session.ReconcileExpectedResource(ctx, nico.ExpectedR
     ManagementMAC: "02:00:00:00:00:02",
     Desired: map[string]any{
         "switchSerialNumber": "switch-serial",
-        "nvosMacAddresses":  []string{"02:00:00:00:00:12"},
+        "nvosInterfaces": []any{map[string]any{"macAddress": "02:00:00:00:00:12", "isPrimary": true}},
         "rackId":            "rack-01",
     },
     CreateCredentials: &nico.ExpectedResourceCredentials{

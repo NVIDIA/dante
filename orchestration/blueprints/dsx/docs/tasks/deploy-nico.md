@@ -5,6 +5,17 @@ SPDX-License-Identifier: Apache-2.0
 
 # Deploy NICo Task
 
+For generated NVL72 DevLab workspaces, `deploy-nico-core.devlab_credentials.enabled` initializes Site Explorer's Vault credentials before the Core Helm install. The generator supplies `vault_namespace`, `vault_pod`, `vault_token_namespace` and `vault_token_secret` from the fleet. Sites with an initial UEFI password also supply `initial_uefi_secret` and `uefi_secret_namespace`. Stage this Secret after cluster bootstrap and before Core installation.
+
+For NVL72 profiles with a tenant endpoint or private chart reader, the generator also sets `deploy-nico-core.devlab_dpf_access`. Before installing the Core chart, DevLab binds the Kamaji tenant API to the allocated NodePort and waits for DPF's admin kubeconfig. For private HTTP chart registries it configures the DPF service controller's TLS chart reader and waits for its rollout. NICo can then install its DPU service interfaces and templates with their dependencies available.
+
+| Parameter in `devlab_dpf_access` | Purpose |
+| --- | --- |
+| `fleet` | Identifies the owner of the chart reader. |
+| `tenant_endpoint` | Selects the DPF `cluster`, its `namespace` and the worker-reachable IPv4 `address`. |
+| `chart_registry` | Selects the controller `namespace`, chart `registry` authority and upstream HTTP `endpoint`. |
+| `network_image` | Supplies the chart-reader image. The stage can also use the image from the NICo simulator image build. |
+
 ## Overview
 
 The minimum supported OS for the SSH target host is Ubuntu 24.04 LTS.
@@ -221,7 +232,11 @@ running the task. The filesystem containing `source_path` must meet
 #### `deploy-nico-registry`
 
 Creates or starts a persistent Docker Distribution registry on the current
-host. The data volume is retained during normal cleanup.
+host. During lab preparation, DSX OS Sim adds the registry’s advertised
+`address:port` to NICo’s `machine_validation_config.approved_plugin_registries`.
+The approval covers container plugin registrations from that registry on the site.
+NICo applies its existing plugin type and privilege settings. The data volume is
+retained during normal cleanup.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -285,6 +300,7 @@ and `prepare-nico-dpf` use the DPF artifacts by default.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo image builds |
+| `reuse_retained_images` | boolean | `false` | For native `images` with DPF builds disabled and no external image cache, reuse the destination registry images when all service and base manifests match the host platform and their tags derive from the checked-out full commit. Missing manifests or platforms trigger the grouped build. |
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
 | `registry` | string | — | Destination registry namespace reachable by every cluster node |
 | `tag` | string | — | Immutable image tag |
@@ -331,13 +347,15 @@ the plan without cloning, compiling, or pushing.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `build_fleet_network` | boolean | `false` | Also build and publish the Python/iproute2 runtime consumed by `connect-nico-simulator-fleet` |
+| `build_fleet_network` | boolean | `false` | Also build and publish the Python/iproute2 runtime consumed by `deploy-devlab` |
 | `stratum_patch_path` | string | — | Optional build-host patch path applied only during the build |
 | `stratum_patch_sha256` | string | — | Required SHA256 for the optional patch; included in the image tag and result |
 | `git_config_path` | string | — | Optional build-host Git config for private dependency mirrors. Scoped to the build and passed to Bazel repository rules; does not change host Git defaults. |
 | `bazel_cache_path` | string | — | Optional build-host Bazel cache directory |
 | `skip` | boolean | `false` | Skip simulator source builds |
 | `source_root` | string | — | Remote parent directory for clean stratum and nv-rms checkouts |
+| `work_directory` | string | — | Directory for generated simulator build overlays and the default Bazel cache. |
+| `builder_name` | string | — | Existing Buildx builder used for RMS and fleet network images. Generated DevLab workspaces use the dedicated NICo builder. |
 | `stratum_repository` | string | — | Authorized Stratum Git repository URL |
 | `stratum_revision` | string | — | Full immutable Stratum commit ID |
 | `rms_repository` | string | `https://github.com/NVIDIA/nv-rms.git` | RMS Git repository URL |
@@ -379,6 +397,8 @@ registry trust or kube-proxy arguments change.
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip MicroK8s startup |
 | `sudo_password` | string | — | Optional sudo password for the MicroK8s host; defaults to ssh.password (secret) Environment alias: `NICO_SUDO_PASSWORD`. |
+| `devlab_mode` | boolean | `false` | Place the management node in an owned container. |
+| `management` | mapping | empty | Deployment UUID, storage pool, pinned image fingerprint or build recipe, and optional registry hosts directory. See [management placement](../guides/devlab-management.md). |
 | `install_if_missing` | boolean | `false` | Install MicroK8s from the configured snap channel when absent |
 | `channel` | string | `1.32/stable` | MicroK8s snap channel to install or refresh |
 | `restart_existing` | boolean | `false` | Restart an already-running MicroK8s installation before validation |
@@ -483,6 +503,7 @@ deployment. The VM-backed workspaces use `lab_admin_cidr: 192.168.49.0/24` and
 | `dpf.enabled` | boolean | `true` | Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack |
 | `dpf.service_registry` | string | — | Registry/repository prefix reachable by DPU nodes; defaults to the DPF build result |
 | `dpf.helm_repository` | string | — | OCI Helm repository reachable by DPF controllers; defaults to the DPF build result |
+| `dpf.bootstrap_ca_config_map` | string | — | Mount the named tenant ConfigMap’s `ca.crt` in the stock DPU agent init container. The Devlab worker bootstrap publishes the site trust bundle to this ConfigMap. |
 | `dpf.image_tag` | string | — | DPF service image tag; defaults to the DPF build result |
 | `dpf.chart_version` | string | — | DPF service chart version; defaults to the DPF build result |
 | `dpf.bfb_url` | string | — | Published DPU OS/BFB URL selected by NICo for BlueField-3 provisioning |
@@ -864,7 +885,11 @@ Temporal client certificates and waits for the Flow PostgreSQL credentials.
 Installs or upgrades the site-local agent after Core, REST, and Flow are
 reachable. It reuses the prior site UUID or generates one, seeds the REST site
 record, pre-applies the client certificate, and creates the per-site Temporal
-namespace. For an additional site, set `prepare_dependencies: false`,
+namespace. When REST and Keycloak development endpoints are available for the
+site organization, the agent uses the provider ID returned by NICo’s
+`GET /v2/org/{org}/nico/infrastructure-provider/current`. A standalone bootstrap
+reuses the organization’s active provider and creates one only if none exists.
+For an additional site, set `prepare_dependencies: false`,
 `site_uuid`, and `core_address`.
 
 | Parameter | Type | Default | Description |
@@ -902,6 +927,7 @@ before enrollment. Supply `api_client_secret` in a private workspace file.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | Skip simulator site registration |
+| `enable_flow_capability` | boolean | `false` | Enable Flow explicitly on older REST deployments that admit provider capability updates. Newer deployments report this through site-agent inventory. |
 | `source_path` | string | — | Local NICo source checkout containing the deployed REST OpenAPI contract |
 | `site_name` | string | — | Exact name of the separate simulator site |
 | `deployment_id` | string | — | Stable deployment ownership identifier retained across reruns |
@@ -922,9 +948,11 @@ All entries and API routes are validated before writing; each write is read
 back; reruns resume from current API state. Records are never deleted, and
 protected sites never receive inventory. `site_id` defaults to the
 `register-nico-simulator-site` result. `inventory_file` defaults to the preceding
-`prepare-nico-simulator-inventory` task result. Relative `inventory_file` paths resolve
+`set-equipment-inventory` task result. Relative `inventory_file` paths resolve
 against the workspace; the manifest is limited to 32 MiB and 20000 entries.
-Expected records describe intended equipment only; import does not prove
+The import waits within its deadline for the site agent to make the REST site
+`Registered` before submitting Expected records. Kubernetes readiness alone is
+insufficient. Expected records describe intended equipment only; import does not prove
 discovery or readiness.
 
 | Parameter | Type | Default | Description |
@@ -932,6 +960,7 @@ discovery or readiness.
 | `machine_batch_size` | integer | `100` | Use the Expected Machine batch API for new machines, 1 to 100; zero uses individual writes |
 | `concurrency` | integer | `8` | Concurrent independent REST reconciliations, 1 to 32; racks finish before devices |
 | `request_timeout_seconds` | integer | `120` | Per-request deadline for synchronous NICo workflows |
+| `resource_kinds` | string list | all kinds | Import only these Expected resource kinds: `expected-rack`, `expected-machine`, `expected-switch`, `expected-power-shelf`. Use `[expected-rack]` to bootstrap a workshop before its device declaration lessons. |
 | `skip` | boolean | `false` | Skip expected inventory import |
 | `source_path` | string | — | Local NICo checkout containing the deployed REST OpenAPI contract |
 | `inventory_file` | string | Prepare-inventory result | JSON inventory manifest containing site-scoped ExpectedResourceSpec records |

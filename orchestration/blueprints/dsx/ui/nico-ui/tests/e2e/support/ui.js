@@ -30,6 +30,20 @@ function resource(scope, kind, id) {
   return scope.locator(`[data-resource-kind="${kind}"][data-resource-id="${id}"]`).first();
 }
 
+async function verifyBatchInstance(page, instance, expectedStatus, timeout) {
+  const row = resource(page, "instance", instance.id);
+  await expect(row.locator(".badge")).toHaveText(expectedStatus, { timeout });
+  await navigateTo(page, "instances");
+  await expect(page.getByRole("button", { name: "Close details", exact: true })).toBeHidden();
+  await row.click({ timeout: 15_000 });
+  const detail = page.getByLabel("Resource detail");
+  await expect(detail.getByRole("heading", { name: instance.name, exact: true })).toBeVisible();
+  const status = detail.locator(".detail-status > .badge");
+  await expect(status).toHaveText(expectedStatus);
+  await expect(page.getByTestId("instance-status-history")).toContainText((await status.textContent()).trim(), { timeout: 30_000 });
+  await navigateTo(page, "instances");
+}
+
 function workflowDialog(page, name) {
   return page.getByRole("dialog", { name: new RegExp(name, "i") });
 }
@@ -54,6 +68,7 @@ module.exports = {
   openMockNICo,
   resource,
   submit,
+  verifyBatchInstance,
   workflowAction,
   workflowDialog
 };

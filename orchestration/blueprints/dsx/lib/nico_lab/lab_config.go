@@ -4,6 +4,7 @@
 package nico_lab
 
 import (
+	_ "embed"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -12,6 +13,9 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/chartcache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
+
+//go:embed plugin_registry.py
+var pluginRegistryPython string
 
 // nicoLabVPCVNIRangesPython renders nico.VPCVNIPoolRangesTOML as the
 // replacement value the site-config Python below writes for the
@@ -364,6 +368,26 @@ func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 	if err != nil {
 		return "", err
 	}
+	pluginRegistry := ""
+	registryPrerequisites := ""
+	labPython := "python3"
+	if req.LocalRegistryEndpoint != "" {
+		// Check dependencies before replacing a previously generated worktree.
+		registryPrerequisites = `lab_python=python3
+if ! python3 -c 'import yaml, tomllib' 2>/dev/null && ! python3 -c 'import yaml, tomli' 2>/dev/null; then
+  lab_python=/usr/bin/python3
+  packages=()
+  /usr/bin/python3 -c 'import yaml' 2>/dev/null || packages+=(python3-yaml)
+  /usr/bin/python3 -c 'import tomllib' 2>/dev/null || /usr/bin/python3 -c 'import tomli' 2>/dev/null || packages+=(python3-tomli)
+  if [ "${#packages[@]}" -gt 0 ]; then
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq "${packages[@]}"
+  fi
+fi
+`
+		labPython = `"${lab_python}"`
+		pluginRegistry = pluginRegistryPython + "\nconfigure_local_plugin_registry(root, " + strconv.Quote(req.LocalRegistryEndpoint) + ")\n"
+	}
 	coreProvisioningConfig := nicoCoreSecureDiscoveryConfigurationPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
@@ -379,7 +403,7 @@ func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 source=%s
 output=%s
 [ -d "${source}/.git" ] || { echo "NICo lab configuration requires a git checkout: ${source}" >&2; exit 1; }
-if [ -e "${output}" ]; then
+%sif [ -e "${output}" ]; then
   if [ %s != true ]; then
     echo "NICo lab output already exists: ${output}" >&2
     exit 1
@@ -397,7 +421,7 @@ cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
 (umask 022; git -C "${output}" submodule update --init --recursive)
 %sremote_arch="$(uname -m)"
-python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
+%s - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path
 import ipaddress
 import itertools
@@ -837,14 +861,14 @@ for relative, replacements in absolute_dns_replacements.items():
 %s
 PY
 cleanup=false
-`, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting), hydration,
+`, shellQuote(source), shellQuote(output), registryPrerequisites, strconv.FormatBool(req.ReplaceExisting), hydration, labPython,
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
 		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(strings.TrimSpace(req.LabAdminCIDR)),
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+healthChecks+"\n"+
-			strings.Join(req.AdditionalPatches, "\n")+"\n"+
+			strings.Join(req.AdditionalPatches, "\n")+"\n"+pluginRegistry+
 			metalLBReleaseParserCompatibilityPython+"\n"+
 			vaultCertificateReloadCompatibilityPython), nil
 }

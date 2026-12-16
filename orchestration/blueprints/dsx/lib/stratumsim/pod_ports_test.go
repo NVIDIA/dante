@@ -56,3 +56,27 @@ func TestPodPortsRefreshesAddressWithoutDeviceServices(t *testing.T) {
 		t.Fatal("published stale or fictitious service endpoint")
 	}
 }
+
+func TestMetadataHandoffPreservesSimulatorAndReturnsOnlyObservedPorts(t *testing.T) {
+	c, k, _, req := testClient(t)
+	req = normalize(req)
+	req.EndpointMode = "metadata"
+	for range 2 {
+		got, err := c.Deploy(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.EndpointMode != "metadata" || got.APIURL != "" || len(got.Devices) != 2 || got.Devices[0].BMC.Ports[0].TargetPort != 30101 || got.Devices[1].NVOS.DNSName != "" {
+			t.Fatalf("unexpected handoff: %+v", got)
+		}
+		if k.objects[objectKey(req.Namespace, "Deployment", req.Name)] == nil || k.objects[objectKey(req.Namespace, "Service", req.Name+"-api")] == nil || len(k.deleted) != 0 {
+			t.Fatal("metadata handoff must preserve the simulator Deployment and API Service")
+		}
+		if len(k.dials) != 0 {
+			t.Fatal("metadata handoff should not probe device endpoints")
+		}
+		if k.objects[objectKey(req.Namespace, "ConfigMap", req.Name+"-state")] == nil {
+			t.Fatal("missing metadata checkpoint")
+		}
+	}
+}

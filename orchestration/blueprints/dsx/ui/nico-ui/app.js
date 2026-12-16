@@ -3397,6 +3397,10 @@
     const siteId = instance?.siteId || instanceType?.siteId || allocation?.siteId || vpc?.siteId || subnet?.siteId
       || vpcPrefix?.siteId || infinibandPartition?.siteId || nvLinkLogicalPartition?.siteId || selectedSiteId();
     const tenantId = account?.tenantId || instance?.tenantId || allocation?.tenantId || operatorContext().currentTenantId || accountOptions()[0]?.value || "";
+    const context = operatorContext();
+    const launchTenantOptions = context.activePerspective === "tenant" && context.currentTenantId
+      ? [{ value: context.currentTenantId, label: data.currentTenant?.displayName || context.currentTenantOrg || context.currentTenantId }]
+      : accountOptions();
     const vpcs = vpcOptions(siteId);
     const selectedVpcId = instance?.vpcId || vpcs[0]?.value || "";
     const constraint = allocation?.allocationConstraints?.find((candidate) => candidate.id === secondaryId) || allocation?.allocationConstraints?.[0];
@@ -3423,7 +3427,7 @@
     const commonCreateInstanceFields = (batch = false) => `${inputField(batch ? "Name prefix" : "Name", batch ? "namePrefix" : "name", "", { required: true, minLength: 2 })}
       ${batch ? inputField("Count", "count", 2, { type: "number", required: true, min: 2, max: 18 }) : ""}
       ${inputField("Description", "description", "")}
-      ${selectField("Tenant", "tenantId", accountOptions(), tenantId, { required: true })}
+      ${selectField("Tenant", "tenantId", launchTenantOptions, tenantId, { required: true })}
       ${selectField("Site", "siteId", siteOptions(), siteId, { required: true, help: "Used to constrain the visible capacity inputs; NICo derives the instance site from the selected VPC and capacity." })}
       ${selectField("Instance type", "instanceTypeId", instanceTypeOptions(siteId), "", { required: batch, emptyLabel: batch ? undefined : "Select an instance type or targeted machine" })}
       ${!batch ? selectField("Machine", "machineId", visibleItems("machines").filter((machine) => machine.siteId === siteId && isMachineTargetCandidate(machine)).map(targetedMachineOption), "", { emptyLabel: "Use instance type allocation", help: "Available only when TargetedInstanceCreation is effective for this Tenant Account and site. Options marked override required need the explicit exception below.", hidden: !canTargetMachineAtSite(siteId), disabled: !canTargetMachineAtSite(siteId) }) : ""}
@@ -4268,7 +4272,8 @@
     ["secondaryVpcIds", "infinibandInterfaces", "nvLinkInterfaces", "dpuExtensionServiceDeployments", "sshKeyGroupIds"].forEach((name) => {
       const control = form.elements?.namedItem(name);
       if (control && !control.disabled && (name !== "nvLinkInterfaces" || formValue(form, name).trim())) {
-        payload[name] = parseJSONField(form, name, "array", []);
+        const values = parseJSONField(form, name, "array", []);
+        if (name !== "secondaryVpcIds" || values.length) payload[name] = values;
       }
     });
     payload.infinibandInterfaces = (payload.infinibandInterfaces || []).map(projectInfiniBandRequest);
@@ -4790,6 +4795,7 @@
           dpuExtensionServiceDeployments: parseJSONField(form, "dpuExtensionServiceDeployments", "array", []).map(projectDpuServiceRequest)
         };
         const currentInfiniBandRequests = desiredFabricInterfaces(currentInstance?.infinibandInterfaces || []).map(projectInfiniBandRequest);
+        if (!body.secondaryVpcIds.length && !currentInstance?.secondaryVpcIds?.length) delete body.secondaryVpcIds;
         if (currentInfiniBandRequests.length && !body.infinibandInterfaces.length) {
           throw new Error("Current NICo does not remove existing InfiniBand interfaces from an empty replacement array");
         }
@@ -5034,7 +5040,8 @@
     instancePollGenerations.set(id, generation);
     resourceDeletionTombstones.delete(resourceDetailKey("instance", id));
     const intervalMs = Math.max(50, Number(runtime.instancePollIntervalMs) || 3000);
-    const maxAttempts = Math.max(1, Number(runtime.instancePollMaxAttempts) || 100);
+    // The simulator's stock controller can publish an instance deletion nine minutes after accepting it.
+    const maxAttempts = Math.max(1, Number(runtime.instancePollMaxAttempts) || (options.deleting ? 240 : 150));
     let attempt = 0;
     let observedTransition = options.transitionObserved === true;
     const poll = async () => {
@@ -5119,6 +5126,7 @@
           instanceHistory.delete(id);
           instanceHistoryGenerations.delete(id);
           closeDeletedResource("instance", id);
+          renderCurrentView({ preserveDrawer: true });
           let refreshed = false;
           await refreshResources().then(() => { refreshed = true; }).catch(() => null);
           if (generation !== instancePollGenerations.get(id)) return;
@@ -5473,6 +5481,7 @@
       data[definition.collection] = data[definition.collection].filter((item) => item.id !== spec.id);
       deleteResourceDetailState(key);
       closeDeletedResource(spec.kind, spec.id);
+      renderCurrentView({ preserveDrawer: true });
       let refreshed = false;
       await refreshResources().then(() => { refreshed = true; }).catch(() => null);
       if (generation !== providerPollGenerations.get(key)) return true;

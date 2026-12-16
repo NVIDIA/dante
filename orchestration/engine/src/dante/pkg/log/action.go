@@ -22,7 +22,8 @@ type ActionLog struct {
 }
 
 type TaskLog struct {
-	StartedAt time.Time `json:"started_at"`
+	TargetHost string    `json:"target_host,omitempty"`
+	StartedAt  time.Time `json:"started_at"`
 	// function -> logs
 	ActionLog map[string][]ActionLog `json:"action_log"`
 	Links     []Link                 `json:"links"`
@@ -48,6 +49,18 @@ var (
 	// fresh reason for later retries of the same task.
 	errorReasonLogged = make(map[string]bool)
 )
+
+// SetWorkflowTarget records the configured SSH endpoint with the report that owns it.
+func SetWorkflowTarget(host string) {
+	if host == "" {
+		return
+	}
+	actionMu.Lock()
+	defer actionMu.Unlock()
+	entry := taskMap[globalLinksTask]
+	entry.TargetHost = host
+	taskMap[globalLinksTask] = entry
+}
 
 // BeginWorkflow clears process-local action history before a workflow starts.
 // Resume restores the selected checkpoint prefix immediately after this reset.
@@ -240,6 +253,9 @@ func MergeReport(content []byte) error {
 		}
 		for activity, entries := range current.ActionLog {
 			mergedActions[activity] = append(mergedActions[activity], entries...)
+		}
+		if current.TargetHost == "" {
+			current.TargetHost = restored.TargetHost
 		}
 		current.ActionLog = mergedActions
 		current.Links = append(append([]Link(nil), restored.Links...), current.Links...)

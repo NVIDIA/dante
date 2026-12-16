@@ -135,6 +135,7 @@
       this.tokenProvider = options.tokenProvider || (() => "");
       this.fetch = options.fetch || globalThis.fetch?.bind(globalThis);
       this.maxCollectionPages = positiveInteger(options.maxCollectionPages, defaultMaxCollectionPages);
+      this.readTimeoutMs = positiveInteger(options.readTimeoutMs, 30000);
       if (!this.fetch) throw new Error("NicoApiClient requires fetch");
       if (!this.organization) throw new Error("NicoApiClient requires an organization");
     }
@@ -186,16 +187,33 @@
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(options.body);
       }
-      const response = await this.fetch(`${path}${queryString(options.query)}`, { method, headers, body, signal: options.signal });
-      const text = await response.text();
-      let payload = null;
-      if (text) {
-        try { payload = JSON.parse(text); } catch { payload = text; }
+      // Explicit watches own their cancellation signal and lifetime. Bound the
+      // otherwise unbounded inventory reads used during dashboard startup.
+      const controller = method === "GET" && !options.signal ? new AbortController() : null;
+      let timedOut = false;
+      const timer = controller ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.readTimeoutMs) : null;
+      try {
+        const response = await this.fetch(`${path}${queryString(options.query)}`, { method, headers, body, signal: controller?.signal || options.signal });
+        const text = await response.text();
+        let payload = null;
+        if (text) {
+          try { payload = JSON.parse(text); } catch { payload = text; }
+        }
+        if (!response.ok) {
+          throw new NicoApiError(`NICo API ${method} ${path} returned ${response.status}`, response.status, payload);
+        }
+        return { payload, headers: response.headers };
+      } catch (error) {
+        if (timedOut) {
+          throw new NicoApiError(`NICo API GET ${path} timed out after ${this.readTimeoutMs} ms`, 408, null);
+        }
+        throw error;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
       }
-      if (!response.ok) {
-        throw new NicoApiError(`NICo API ${method} ${path} returned ${response.status}`, response.status, payload);
-      }
-      return { payload, headers: response.headers };
     }
 
     async requestWithMetadata(method, path, options = {}) {

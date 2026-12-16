@@ -23,7 +23,8 @@ func TestDPFServiceConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	snippet, err := renderDPFServicesPython(LabConfigRequest{DPFEnabled: true,
-		DPFServiceRegistry: "registry.example/nico", DPFImageTag: "test", DPFHelmRepository: "oci://charts.example/nico", DPFChartVersion: "0.2.0", DPFBFBURL: "http://pxe.example/dpu.qcow2"})
+		DPFBootstrapCAConfigMap: "test-bootstrap-ca",
+		DPFServiceRegistry:      "registry.example/nico", DPFImageTag: "test", DPFHelmRepository: "oci://charts.example/nico", DPFChartVersion: "0.2.0", DPFBFBURL: "http://pxe.example/dpu.qcow2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +43,7 @@ config = tomllib.loads(textwrap.dedent(site))
 assert config['allow_insecure_discovery'] is False
 dpf = config['dpf']
 assert dpf['enabled'] is True
+assert dpf['dpu_agent_bootstrap_ca'] == {'source':'mounted','object_kind':'config_map','key':'ca.crt','name':'test-bootstrap-ca'}
 for service, image in [('dpu_agent','forge-dpu-agent'), ('dhcp_server','forge-dhcp-server'), ('fmds','carbide-fmds'), ('otel','otelcol-contrib')]:
     values = dpf['services'][service]
     assert values['helm_repo_url'] == 'oci://charts.example/nico'

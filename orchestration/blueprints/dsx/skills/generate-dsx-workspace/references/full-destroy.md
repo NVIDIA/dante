@@ -65,3 +65,56 @@ The next full deploy uses `rebuild: true` for VM images and
 outside the deployment root may remain; record them separately from removed
 deployment artifacts. Image cleanup is scoped to owned tags and can leave
 untagged content that has other references.
+
+
+## Full DevLab cleanup
+
+Use `--dsx-devlab-full-destroy` with the live deployment's root, builder names,
+site ID, router workers and management placement. Full destroy removes the rack and
+both management volumes even if the site profile retained them on warm destroy.
+
+For an install interrupted before NICo site registration, check the failed
+deploy report and the management deployment UUID before teardown. In a verified
+management cluster, DevLab can continue when the site-agent namespace, Core
+deployment and fleet attachments are absent. A conflicting live site UUID
+stops teardown. When repeating a completed full destroy, use the same host and
+deployment identity. The management check probes for the instance and its named
+volumes across remaining pools, including when the original pool was removed.
+
+The final `destroy-devlab` task runs after registry cleanup. It retires workshop
+Compose groups whose FMDS mounts identify a selected worker, clears their
+forwarding rules, removes the dedicated rack build directory and its Incus
+imports, checks the staged DPF configuration and removes management state.
+The final task also retires the default-project images pinned in the destroy
+router and management configuration, including their aliases. For a retired
+migration or other historical site image, add its full fingerprint to the site
+profile under `destroy-devlab.retire_image_fingerprints`. The generated README
+lists the selected fingerprints. Cleanup checks all projects for instances and
+snapshots using those images and stops if any are still in use. An already
+absent fingerprint is safe to retry. Warm destroy retains these images.
+
+For the next deployment, use a reproducible router image source and the
+management `image_build` recipe, or reimport the exact pinned inputs.
+Resume a failed final task from its checkpoint.
+
+For installations that used the older shared `~/.cache/dsx/devlab-rack` cache,
+copy `payload.results.DeployDevlab.rack_images` from the matching deploy
+checkpoint into `destroy-devlab.legacy_rack_images` in the teardown profile.
+Match the checkpoint's host, site ID, remote root and management deployment ID.
+Check older reports for the same deployment if it went through warm cycles.
+Use the corresponding role, registry digest and fingerprint to retire its
+legacy archives and imports. For earlier incomplete attempts on that site, add
+the verified imported image fingerprints from their installer logs to
+`destroy-devlab.retire_image_fingerprints`. Match them to local role receipts
+and the selected registry. Full destroy also removes the native Scout media,
+runtime source archive and publication receipt that match the selected legacy
+role build inputs. Verify their absence before the next deployment.
+Check qualification receipts for optional
+workshop services and compare those exact projects, networks and volumes with
+the host. Resolve externally staged site build directories against install
+evidence. Report any unexplained residue before counting a clean run.
+
+Verify the deployment root, rack cache, management UUID directory, registry
+container and volume, and both builders including their BuildKit state volumes
+are absent on the SSH target. The operator's local report is the audit record.
+Only warm destroy permits retention of deployment-owned caches.

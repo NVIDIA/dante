@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -Eeuo pipefail
+test "$(uname -m)" = aarch64
+test -d /out
+test ! -e /out/scout.squashfs
+version=$(dpkg-deb -f /stage/build-output/forge-scout.deb Version)
+mkdir -p /work/output /work/package-cache
+expected_binary=$(dpkg-deb --fsys-tarfile /stage/build-output/forge-scout.deb | \
+    tar -xOf - ./opt/forge/forge-scout | sha256sum | cut -d ' ' -f 1)
+# The public Scout profile also ships a source for PXE-served site packages.
+# This build stages its Scout package from the selected Git commit.
+site_apt=mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/apt/sources.list.d/forge.list
+if [[ -f $site_apt ]]; then
+    sed -i '\|http://carbide-pxe\.forge/public/blobs/internal/apt/|d' "$site_apt"
+fi
+# Use the package choices made by the upstream hook after driver pinning.
+postinst=mkosi.profiles/scout-oss-aarch64/mkosi.postinst.chroot
+install_line='apt-get ${APT_SANDBOX_OPTS} -y install ${NV_PACKAGES}'
+if grep -Fxq "$install_line" "$postinst"; then
+    install -m 0644 /usr/local/lib/devlab/prefetch-scout-packages.py /stage/build-output/
+    sed -i '/^apt-get \${APT_SANDBOX_OPTS} -y install \${NV_PACKAGES}$/i python3 /build-output/prefetch-scout-packages.py ${NV_PACKAGES}\nrm -f /build-output/prefetch-scout-packages.py' "$postinst"
+fi
+# Invoke the original profile and its original postoutput hook. The staged
+# files match NICo's copy-forge-scout, module-loader and update-check tasks.
+./mkosi/bin/mkosi -E "PKG_VERSION=$version" --profile scout-oss-aarch64 \
+    --output-dir=/work/output --package-cache-directory=/work/package-cache \
+    --extra-tree=/stage build
+test -s /work/output/scout.squashfs
+cp /work/output/scout.squashfs /out/
+cp /builder-packages.tsv /nico-revision /mkosi-revision /out/
+sha256sum /stage/build-output/forge-scout.deb > /out/scout-package.sha256
+unsquashfs -cat /out/scout.squashfs opt/forge/forge-scout | sha256sum > /out/scout-binary.sha256
+test "$(cut -d ' ' -f 1 /out/scout-binary.sha256)" = "$expected_binary"
+unsquashfs -cat /out/scout.squashfs var/lib/dpkg/status > /out/rootfs-packages.txt
+cd /out
+sha256sum scout.squashfs > SHA256SUMS

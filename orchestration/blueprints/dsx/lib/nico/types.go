@@ -219,6 +219,7 @@ type SiteAgentPreparationRequest struct {
 	SiteUUID          string
 	SiteName          string
 	Organization      string
+	ProviderID        string
 }
 
 // SiteAgentPreparationResult contains the stable site UUID used by the chart.

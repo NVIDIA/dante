@@ -205,7 +205,7 @@ func sshProfileFixture(t *testing.T) (*instanceTerminalHandler, *sshFixture, *at
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &instanceTerminalHandler{config: conf, profiles: profiles, requireUser: true, baseURL: api.URL + "/", path: "/terminal/", client: api.Client(), csrf: "test-csrf", tickets: map[string]terminalTicket{}, idleTimeout: time.Minute, lifetime: time.Minute}
+	h := &instanceTerminalHandler{config: conf, profiles: profiles, requireUser: true, baseURL: api.URL + "/", path: "/terminal/", client: api.Client(), csrf: "test-csrf", idleTimeout: time.Minute, lifetime: time.Minute}
 	return h, target, revoked
 }
 func profileServer(t *testing.T, h *instanceTerminalHandler) *httptest.Server {

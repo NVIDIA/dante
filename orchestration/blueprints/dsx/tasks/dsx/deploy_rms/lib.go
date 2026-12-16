@@ -76,6 +76,7 @@ func (t Task) request(results tasks.WorkflowResults) rms_deploy.Request {
 		ChartPath: t.conf.ChartPath, ValuesPath: t.conf.ValuesPath, Values: t.conf.Values,
 		ImageRepository: repository, ImageTag: tag, Namespace: t.conf.Namespace,
 		Release: t.conf.Release, DatabaseMode: t.conf.DatabaseMode, ImagePullSecret: t.conf.ImagePullSecret,
-		Insecure: t.conf.Insecure != nil && *t.conf.Insecure, WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
+		SwitchMTLS: t.conf.SwitchMTLS != nil && *t.conf.SwitchMTLS,
+		Insecure:   t.conf.Insecure != nil && *t.conf.Insecure, WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
 	}
 }

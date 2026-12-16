@@ -61,13 +61,44 @@ func (c Client) preflightRMS(ctx context.Context, r Request, p plan) (map[string
 }
 
 func (c Client) installRMS(ctx context.Context, r Request, p plan, dep map[string]any) error {
-	routes := map[string]any{}
-	for _, d := range p.Devices {
-		routes[d.IP] = map[string]any{"host": p.Simulator.Name + "-fleet-runtime." + p.Simulator.Namespace + ".svc.cluster.local", "port": d.Port}
+	if r.SharedSiteAgentNamespace != "" {
+		// Shared Services reach the Core sidecar from RMS and DPF. On an
+		// upgrade remove only the redundant containers installed by this fleet.
+		if obj(obj(dep["metadata"])["labels"])[ownerKey] != r.Name {
+			return c.Kube.WaitDeployment(ctx, r.RMSNamespace, "rms-api-server")
+		}
+		spec := obj(obj(obj(dep["spec"])["template"])["spec"])
+		changed := false
+		for field, owned := range map[string]map[string]bool{
+			"containers": {r.Name + "-network": true}, "initContainers": {r.Name + "-init": true},
+			"volumes": {r.Name: true, r.Name + "-no-api": true},
+		} {
+			var retained []any
+			items := array(spec[field])
+			for _, item := range items {
+				if !owned[str(obj(item)["name"])] {
+					retained = append(retained, item)
+				}
+			}
+			if len(retained) != len(items) {
+				spec[field] = retained
+				changed = true
+			}
+		}
+		if changed {
+			after, err := json.Marshal(dep)
+			if err != nil {
+				return err
+			}
+			if _, err := c.Kube.Kubectl(ctx, after, "replace", "-f", "-"); err != nil {
+				return err
+			}
+		}
+		return c.Kube.WaitDeployment(ctx, r.RMSNamespace, "rms-api-server")
 	}
-	data, _ := json.Marshal(map[string]any{"routes": routes})
+	data, _ := json.Marshal(configuredFleetRoutes(r, p))
 	metadata := meta(r, r.Name, r.RMSNamespace)
-	metadata["annotations"] = map[string]any{fingerprintKey: p.Fingerprint}
+	metadata["annotations"] = map[string]any{fingerprintKey: p.Fingerprint, "dante.nvidia.com/site-id": r.SiteID}
 	if err := c.applyOwned(ctx, r, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": metadata, "data": map[string]any{"routes.json": string(data), "network_bridge.py": bridge}}); err != nil {
 		return err
 	}
@@ -75,8 +106,15 @@ func (c Client) installRMS(ctx context.Context, r Request, p plan, dep map[strin
 	template := obj(obj(dep["spec"])["template"])
 	spec := obj(template["spec"])
 	mask := map[string]any{"name": r.Name + "-no-api", "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount", "readOnly": true}
-	init := map[string]any{"name": r.Name + "-init", "image": r.NetworkImage, "command": []any{"sh", "-ec", "ip route replace local " + r.BMCNetwork + " dev lo"}, "securityContext": map[string]any{"runAsUser": 0, "capabilities": map[string]any{"add": []any{"NET_ADMIN"}}}, "volumeMounts": []any{mask}}
+	init := map[string]any{"name": r.Name + "-init", "image": r.NetworkImage, "command": []any{"sh", "-ec", fleetLocalRoutes(r, p, false)}, "securityContext": map[string]any{"runAsUser": 0, "capabilities": map[string]any{"add": []any{"NET_ADMIN"}}}, "volumeMounts": []any{mask}}
 	container := map[string]any{"name": r.Name + "-network", "image": r.NetworkImage, "command": []any{"python3", "/fleet/network_bridge.py", "/fleet/routes.json"}, "securityContext": map[string]any{"runAsUser": 65532, "runAsGroup": 65532, "runAsNonRoot": true, "allowPrivilegeEscalation": false, "capabilities": map[string]any{"drop": []any{"ALL"}}}, "volumeMounts": []any{map[string]any{"name": r.Name, "mountPath": "/fleet", "readOnly": true}, mask}, "resources": map[string]any{"requests": map[string]any{"cpu": "100m", "memory": "128Mi"}, "limits": map[string]any{"cpu": "4", "memory": "512Mi"}}, "readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz", "port": 8089}, "periodSeconds": 5}}
+	if r.GoScoutImage != "" {
+		// RMS must see the same simulator-facing protocol adaptations as Core.
+		// The legacy bridge and image remain unchanged when Go support is omitted.
+		container["image"] = compatibilityProxyImage(r)
+		container["command"] = []any{"/usr/local/bin/dsx-scout"}
+		container["args"] = []any{"proxy", "--config", "/fleet/routes.json"}
+	}
 	for field, values := range map[string][]map[string]any{"containers": {container}, "initContainers": {init}, "volumes": {{"name": r.Name, "configMap": map[string]any{"name": r.Name}}, {"name": r.Name + "-no-api", "emptyDir": map[string]any{}}}} {
 		items := array(spec[field])
 		for _, v := range values {
@@ -110,7 +148,11 @@ func (c Client) installRMS(ctx context.Context, r Request, p plan, dep map[strin
 	spec["securityContext"] = security
 	tm := obj(template["metadata"])
 	annotations := obj(tm["annotations"])
-	annotations["dante.nvidia.com/fleet-runtime"] = fmt.Sprintf("%x", sha256.Sum256([]byte(bridge+string(data)+r.NetworkImage)))
+	runtimeIdentity := bridge + string(data) + r.NetworkImage
+	if r.GoScoutImage != "" {
+		runtimeIdentity += "|go-proxy=" + compatibilityProxyImage(r)
+	}
+	annotations["dante.nvidia.com/fleet-runtime"] = fmt.Sprintf("%x", sha256.Sum256([]byte(runtimeIdentity)))
 	tm["annotations"] = annotations
 	template["metadata"] = tm
 	labels := obj(obj(dep["metadata"])["labels"])

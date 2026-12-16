@@ -49,6 +49,11 @@ collection shape is reported as unavailable instead of being treated as an
 empty collection. A 100-page per-collection safety limit also terminates a
 nonconforming endpoint that returns endless unique full pages without
 pagination metadata; completed pages remain visible as a partial collection.
+Inventory reads without a caller-owned cancellation signal time out after 30
+seconds, so an unavailable site cannot indefinitely block the dashboard. The
+client's `readTimeoutMs` option can adjust that bound. Explicitly cancellable
+watches retain their original signal and lifetime; mutation requests retain
+their existing behavior.
 
 Collection counts use three distinct states: an exact `0` means the API
 successfully returned an empty collection, `—` means the first request failed

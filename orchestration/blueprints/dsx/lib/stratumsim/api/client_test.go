@@ -5,8 +5,10 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -304,5 +306,48 @@ func TestHealthAcceptsIndependentSchemaButRejectsExplicitFailure(t *testing.T) {
 		if (err != nil) != (body == `{"success":false}`) {
 			t.Fatalf("health schema handled incorrectly: %v", err)
 		}
+	}
+}
+
+func TestBuilderExportsInitialRevisionAndReconcilesLostCreate(t *testing.T) {
+	const id = "23ced9d7-58c3-4101-a427-97512af8ccf8"
+	const seed = "equipment: []\n"
+	const name = "devlab-nvl72"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(seed)))
+	creates := 0
+	client, err := NewClient("http://builder.invalid", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == draftsPath:
+			var payload map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload["name"] != name || payload["yaml"] != seed {
+				t.Fatalf("wrong initial design: %v", err)
+			}
+			creates++
+			return nil, errors.New("lost create response")
+		case r.URL.Path == draftsPath:
+			var drafts []map[string]string
+			if creates > 0 {
+				drafts = append(drafts, map[string]string{"id": id, "name": name})
+			}
+			return response(200, map[string]any{"drafts": drafts, "total": len(drafts)}), nil
+		case r.URL.Path == draftsPath+"/"+id+"/revisions/1":
+			return response(200, map[string]any{"draft_id": id, "revision": 1, "yaml": "equipment: []\r\n", "content_sha256": digest}), nil
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			return nil, nil
+		}
+	})}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		got, err := client.InitialBuilderRevision(context.Background(), name, []byte(seed))
+		if err != nil || got.YAML != "equipment: []\r\n" || creates != 1 {
+			t.Fatalf("export or reuse failed: %v, creates %d", err, creates)
+		}
+	}
+	digest = strings.Repeat("0", 64)
+	if _, err := client.InitialBuilderRevision(context.Background(), name, []byte(seed)); err == nil {
+		t.Fatal("accepted mismatched export digest")
 	}
 }

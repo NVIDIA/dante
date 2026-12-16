@@ -11,6 +11,7 @@ const {
   openMockNICo,
   resource,
   submit,
+  verifyBatchInstance,
   workflowAction,
   workflowDialog
 } = require("./support/ui");
@@ -79,6 +80,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     test(`launches from Instances without editing the ${network} defaults`, async ({ page, nicoApi }) => {
       nicoApi.state.instances.find((instance) => instance.id === "instance-a").name = "dsx-demo-worker-1";
       nicoApi.state.vpcs.find((vpc) => vpc.id === "vpc-a").networkVirtualizationType = network;
+      nicoApi.state.tenantAccounts = [];
       if (network !== "ETHERNET_VIRTUALIZER") {
         nicoApi.state.subnets = nicoApi.state.subnets.filter((subnet) => subnet.vpcId !== "vpc-a");
       }
@@ -103,6 +105,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
           : [{ subnetId: "subnet-a", isPhysical: true }]
       });
       expect(payload).not.toHaveProperty("machineId");
+      expect(payload).not.toHaveProperty("secondaryVpcIds");
       const created = nicoApi.state.instances.find((instance) => instance.name === "dsx-demo-worker-2");
       await expect(resource(page, "instance", created.id)).toContainText("dsx-demo-worker-2");
     });
@@ -232,7 +235,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
       }],
       dpuExtensionServiceDeployments: [],
       sshKeyGroupIds: [],
-      secondaryVpcIds: [],
       labels: { purpose: "playwright" }
     });
     await expect.poll(() => nicoApi.matchingRequests("GET", "instance").length).toBeGreaterThan(initialInstanceRefreshes);
@@ -588,7 +590,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
       phoneHomeEnabled: false,
       autoNetwork: false,
       interfaces: [{ subnetId: "subnet-a", isPhysical: true }],
-      secondaryVpcIds: [],
       infinibandInterfaces: [],
       dpuExtensionServiceDeployments: [],
       sshKeyGroupIds: [],
@@ -670,7 +671,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     const created = nicoApi.state.instances.filter((instance) => instance.name.startsWith("alpha-batch-e2e"));
     expect(created).toHaveLength(2);
     await expectTotal(page, "instance-total", 3);
-    for (const instance of created) await expect(resource(page, "instance", instance.id)).toBeVisible();
+    for (const instance of created) await verifyBatchInstance(page, instance, "Ready", 15_000);
   });
 
   test("rejects forbidden interface fields in the web form before sending a mutation", async ({ page, nicoApi }) => {

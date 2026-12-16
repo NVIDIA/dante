@@ -26,7 +26,7 @@ func inventoryRequest(t *testing.T) factorytypes.InventoryRequest {
 	return factorytypes.InventoryRequest{Workspace: dir, DatasetFile: "source.yaml", OutputDataset: "prepared.yaml", OutputInventory: "expected.json", BMCNetwork: "198.18.32.0/24", HostNetwork: "198.19.64.0/24", BMCUsername: "sim-user", BMCPassword: "test-only"}
 }
 func request() Request {
-	return Request{RMSNamespace: "other-rms", RMSRelease: "other-rms", Name: "other-fleet", Namespace: "other-core", CoreDeployment: "other-api", CoreService: "other-api", CoreCASecret: "other-cert", CoreConfigMap: "other-config", SiteAgentConfigMap: "other-agent", SiteID: "a624a16d-2b90-46d3-bb5a-87ec4cda915c", BMCNetwork: "198.18.32.0/24", HostNetwork: "198.19.64.0/24", NetworkImage: "python:3.12-alpine", ScoutImage: "example.invalid/scout:pinned", TimeoutSeconds: 300}
+	return Request{RMSNamespace: "other-rms", RMSRelease: "other-rms", Name: "other-fleet", Namespace: "other-core", CoreDeployment: "other-api", CoreService: "other-api", CoreCASecret: "other-cert", CoreConfigMap: "other-config", SiteAgentConfigMap: "other-agent", SiteID: "a624a16d-2b90-46d3-bb5a-87ec4cda915c", BMCNetwork: "198.18.32.0/24", HostNetwork: "198.19.64.0/24", NetworkImage: "example.invalid/network:pinned", ScoutImage: "example.invalid/scout:pinned", TimeoutSeconds: 300}
 }
 func prepared(t *testing.T) (Request, stratumsim.Result, []nico.ExpectedResourceSpec) {
 	t.Helper()
@@ -157,7 +157,7 @@ func TestEnrollmentPreservesCredentialsAndSemanticMAC(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(segments) != 2 || len(updates) != 1 || updates[0].Current["bmcPassword"] != "test-only" {
+	if len(segments) != 4 || len(updates) != 1 || updates[0].Current["bmcPassword"] != "test-only" {
 		t.Fatal("credentials not preserved")
 	}
 	p.Devices[0].Current = updates[0].Current
@@ -171,7 +171,7 @@ func TestEnrollmentPreservesCredentialsAndSemanticMAC(t *testing.T) {
 }
 func TestExplorerEditsOnlyTargetSection(t *testing.T) {
 	o := map[string]any{"data": map[string]any{"site.toml": "[rms]\napi_url = \"http://test\"\n[site_explorer]\ncreate_machines = false\n[other]\nvalue = 3\n"}}
-	if e := enableExplorer(o); e != nil {
+	if e := configureFleetExplorer(o, Request{ExploreMode: "nv-redfish"}); e != nil {
 		t.Fatal(e)
 	}
 	s := str(obj(o["data"])["site.toml"])
@@ -191,7 +191,7 @@ func TestExplorerCoreAliases(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			data := map[string]any{"carbide-api-site-config.toml": original, tt.secondKey: tt.secondText}
-			err := enableExplorer(map[string]any{"data": data})
+			err := configureFleetExplorer(map[string]any{"data": data}, Request{ExploreMode: "nv-redfish"})
 			if (err != nil) != tt.wantError {
 				t.Fatalf("unexpected error: %v", err)
 			}

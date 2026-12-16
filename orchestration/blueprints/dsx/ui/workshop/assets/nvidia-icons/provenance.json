@@ -1,0 +1,20 @@
+{
+  "source": "https://github.com/NVIDIA/icons",
+  "commit": "0b6fd5f2d6fe98b3f24465aae172fbd25750a818",
+  "license": "CC-BY-4.0",
+  "variant": "line",
+  "icons": [
+    "cpu",
+    "cog",
+    "window-terminal",
+    "datacenter",
+    "workstation-system",
+    "ethernet",
+    "ethernet-port",
+    "network",
+    "power-supply-unit",
+    "power",
+    "cube-stack"
+  ],
+  "usage": "Original SVG geometry, scaled and theme-colored; course role mappings are local, not NVIDIA-defined BMC or OS symbols."
+}

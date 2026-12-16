@@ -94,8 +94,8 @@ TASK_COMMENTS = {
 }
 
 PROFILES = {
-    "spark1": {
-        "target": "spark-1",
+    "arm64-host-1": {
+        "target": "arm64-host-1",
         "exec_mode": "standard",
         "ssh_user": "",
         "task_user": "",
@@ -114,8 +114,8 @@ PROFILES = {
         "aiperf_image": AIPERF_TAG,
         "is_csp": False,
     },
-    "spark2": {
-        "target": "spark-2",
+    "arm64-host-2": {
+        "target": "arm64-host-2",
         "exec_mode": "standard",
         "ssh_user": "",
         "task_user": "",
@@ -167,6 +167,9 @@ PROFILES = {
         "is_csp": True,
     },
 }
+
+# Retain the selected SSH destinations of previously generated profiles.
+LEGACY_PROFILES = {f"spark{slot}": f"arm64-host-{slot}" for slot in (1, 2)}
 
 for profile in PROFILES.values():
     profile.setdefault("block_on_exit", "always")
@@ -1924,8 +1927,8 @@ ssh -i /workspace/.dante/ssh/nemoclaw-spark_id_ed25519 \\
 ```
 """
     else:
-        workspace_name = f"nemoclaw_workspace_{profile['target']}"
-        target = str(profile["target"])
+        workspace_name = f"nemoclaw_workspace_{profile_name}"
+        target = "ARM64 host selected by ssh.ip_address in dante.yaml"
         secrets_note = "Edit secrets only in `.env` and `.nemoclaw_env` when present."
         run_notes = f"""## Common Workflows
 
@@ -2038,7 +2041,7 @@ python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_
   --force
 ```
 
-The `spark1`, `spark2`, and `csp` profiles reproduce the standard workspace
+The `arm64-host-1`, `arm64-host-2`, and `csp` profiles reproduce the standard workspace
 layout and non-secret configuration deterministically. Fresh output contains
 credential placeholders only. On an existing workspace, `--force` preserves
 `.env`, `.nemoclaw_env`, `.aws`, `.dante`, reports, Terraform state, and
@@ -2203,7 +2206,9 @@ def is_checked_in_workspace_output(output: Path) -> bool:
 
 
 def profile_for_output(profile_name: str, output: Path) -> dict[str, object]:
-    profile = dict(PROFILES[profile_name])
+    profile = dict(PROFILES[LEGACY_PROFILES.get(profile_name, profile_name)])
+    if profile_name in LEGACY_PROFILES:
+        profile["target"] = "spark-" + profile_name.removeprefix("spark")
     if is_checked_in_workspace_output(output):
         profile["exec_mode"] = "dry-run"
     return profile
@@ -2252,14 +2257,15 @@ def generate_workspace(profile_name: str, output: Path, force: bool, aiperf_prof
     if not is_checked_in_workspace_output(output):
         write_file_if_missing(output / ".env", render_env(profile_name))
         write_file_if_missing(output / ".nemoclaw_env", render_nemoclaw_env(profile_name))
-    write_file(output / "README.md", render_readme(profile_name, profile, aiperf_profile_name))
+    public_name = LEGACY_PROFILES.get(profile_name, profile_name)
+    write_file(output / "README.md", render_readme(public_name, profile, aiperf_profile_name))
     if profile["is_csp"]:
         write_file(output / "credentials.sh", render_csp_credentials_script())
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=sorted(PROFILES), required=True)
+    parser.add_argument("--profile", choices=sorted(PROFILES.keys() | LEGACY_PROFILES.keys()), metavar="{arm64-host-1,arm64-host-2,csp}", required=True)
     parser.add_argument(
         "--aiperf-profile",
         choices=sorted(AIPERF_PROFILES),

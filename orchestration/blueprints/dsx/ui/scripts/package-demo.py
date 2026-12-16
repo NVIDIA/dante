@@ -18,7 +18,7 @@ PLUGIN_NAME = "dsx-codex-plugin"
 def plugin_files(root):
     # Deliberately include source/documentation, never local connection registries,
     # developer caches, environment files or credentials from a user's home.
-    paths = [root / name for name in ("README.md", "LICENSE", "AGENTS.md")]
+    paths = [root / name for name in ("README.md", "AGENTS.md")]
     extensions = {".py", ".md", ".json", ".yaml", ".yml", ".html", ".license", ".cjs", ".js", ".css"}
     for directory in (".codex-plugin", "skills", "scripts", "docs", "tests", "evals"):
         for path in sorted((root / directory).rglob("*")):
@@ -29,6 +29,8 @@ def plugin_files(root):
             if path.is_file():
                 paths.append(path)
     files = {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(paths)}
+    license_path = root / "LICENSE"
+    files["LICENSE"] = (license_path if license_path.is_file() else legal_root() / "LICENSE").read_bytes()
     manifest_name = ".codex-plugin/plugin.json"
     manifest = json.loads(files[manifest_name])
     if manifest.get("name") != PLUGIN_NAME or not any(name.endswith("/SKILL.md") for name in files):
@@ -41,6 +43,14 @@ def plugin_files(root):
     manifest["version"] = manifest["version"].split("+", 1)[0] + "+codex.demo." + digest.hexdigest()[:20]
     files[manifest_name] = (json.dumps(manifest, indent=2) + "\n").encode()
     return files
+
+
+def legal_root():
+    # Both a source checkout and an assembled blueprint carry these files together.
+    for parent in DSX.parents:
+        if (parent / "LICENSE").is_file() and (parent / "THIRD_PARTY_NOTICE").is_file():
+            return parent
+    raise SystemExit("Missing DSX license and third-party notice.")
 
 
 def package(output, hq_config=None):
@@ -70,7 +80,7 @@ def package(output, hq_config=None):
         if path.is_file():
             files["vendor/" + path.relative_to(vendor).as_posix()] = path.read_bytes()
     for name in ("LICENSE", "THIRD_PARTY_NOTICE"):
-        files[name] = (DSX.parents[1] / name).read_bytes()
+        files[name] = (legal_root() / name).read_bytes()
     files["codex-marketplace/.agents/plugins/marketplace.json"] = (ui / "portable/marketplace.json").read_bytes()
     files["codex-marketplace/.agents/plugins/marketplace.json.license"] = (ui / "portable/marketplace.json.license").read_bytes()
     for name, content in plugin_files(DSX / PLUGIN_NAME).items():

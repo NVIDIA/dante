@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=NVOS certificate configuration and service transport
+Requires=devlab-nvos.service devlab-nvos-ssh.service
+After=devlab-nvos.service devlab-nvos-ssh.service
+ConditionPathExists=/etc/devlab/nvos-account
+
+[Service]
+EnvironmentFile=/etc/devlab/nvos-account
+ExecStart=/usr/local/libexec/devlab-nv-control serve
+StateDirectory=devlab-nvos
+StateDirectoryMode=0700
+UMask=0077
+ReadWritePaths=/var/lib/devlab-nvos-ssh/chroot/run
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_READ_SEARCH
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

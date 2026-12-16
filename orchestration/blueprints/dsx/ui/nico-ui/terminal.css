@@ -45,3 +45,9 @@
 @media (max-width: 600px) {
   .instance-terminal-header { align-items: flex-start; flex-direction: column; padding: 12px; }
 }
+
+.workshop-terminal { margin: 0; color: #e8edf0; background: #101416; font-family: system-ui, sans-serif; }
+.workshop-terminal main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.workshop-terminal h1 { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.workshop-terminal .button { border: 1px solid #465158; border-radius: 5px; padding: 8px 12px; cursor: pointer; }
+.workshop-terminal .button:disabled { opacity: .5; cursor: default; }

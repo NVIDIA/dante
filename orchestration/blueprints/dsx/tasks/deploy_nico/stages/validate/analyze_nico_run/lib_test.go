@@ -145,6 +145,40 @@ func TestBundleRedactionPreservesEscapedJSONLogMessages(t *testing.T) {
 	assert.Assert(t, strings.Contains(string(redacted), `"password":"<redacted>"`))
 }
 
+func TestBundleRedactsSignedRegistryRedirects(t *testing.T) {
+	root := t.TempDir()
+	keyID := "AKIA" + strings.Repeat("W", 16)
+	base := "https://cdn.example.invalid/blob?"
+	query := "region=demo&X-Amz-Credential=" + keyID + "%2Fscope&X-Amz-Signature=signed-value&akamai_signature=edge-value"
+	event := "Failed to pull: Get \"" + base + query + "\": TLS handshake timeout"
+	encoded, err := json.Marshal(map[string]string{"message": event})
+	assert.NilError(t, err)
+	files := map[string]string{
+		"events.txt":   event,
+		"logs.json":    string(encoded),
+		"summary.html": strings.ReplaceAll(event, "&", "&amp;"),
+	}
+	for name, body := range files {
+		assert.NilError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0600))
+	}
+	assert.Assert(t, len(scanSecretFindings(root)) > 0)
+	assert.NilError(t, redactBundle(root, nil))
+	assert.Equal(t, len(scanSecretFindings(root)), 0)
+	for name := range files {
+		body, err := os.ReadFile(filepath.Join(root, name))
+		assert.NilError(t, err)
+		assert.Assert(t, strings.Contains(string(body), base+"<redacted>"))
+		assert.Assert(t, strings.Contains(string(body), "TLS handshake timeout"))
+		for _, sensitive := range []string{keyID, "signed-value", "edge-value"} {
+			assert.Assert(t, !strings.Contains(string(body), sensitive))
+		}
+	}
+	assert.Equal(t, len(jsonParseErrors(root)), 0)
+	assert.Assert(t, !signedQueryParameter.MatchString("?X-Amz-Signature=<redacted>"))
+	unsigned := base + "namespace=demo&tag=pinned"
+	assert.Equal(t, redactText(unsigned, nil), unsigned)
+}
+
 func TestSecretScanRequiresExplicitAssignment(t *testing.T) {
 	root := t.TempDir()
 	logPath := filepath.Join(root, "selected-task-log.json")

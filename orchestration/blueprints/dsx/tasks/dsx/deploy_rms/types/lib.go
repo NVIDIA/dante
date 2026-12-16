@@ -25,7 +25,8 @@ type Config struct {
 	Namespace          string            `yaml:"namespace" default:"rms" helptext:"Dedicated RMS Kubernetes namespace"`
 	Release            string            `yaml:"release" default:"rms" helptext:"DANTE-owned RMS Helm release name"`
 	DatabaseMode       string            `yaml:"database_mode" default:"memory" helptext:"memory for disposable labs or external for a pre-provisioned database"`
-	Insecure           *bool             `yaml:"insecure" default:"false" helptext:"Explicit lab opt-in to plaintext API and insecure outbound switch transport"`
+	Insecure           *bool             `yaml:"insecure" default:"false" helptext:"Lab opt-in to a plaintext RMS API and, unless switch_mtls is enabled, plaintext switch transport"`
+	SwitchMTLS         *bool             `yaml:"switch_mtls" default:"false" helptext:"Keep outbound switch mTLS enabled when using a plaintext RMS API; supply the switch domain and certificate Secret references in Helm values"`
 	ImagePullSecret    string            `yaml:"image_pull_secret" helptext:"Existing image-pull Secret in the RMS namespace"`
 	WaitTimeoutSeconds int               `yaml:"wait_timeout_seconds" default:"600" helptext:"Overall Helm deployment timeout in seconds, up to 3600"`
 }

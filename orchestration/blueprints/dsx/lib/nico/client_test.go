@@ -202,6 +202,21 @@ func TestDeployFlowDryRunForcesAbsoluteServiceDNS(t *testing.T) {
 	assert.Equal(t, result.Release, "flow")
 }
 
+func TestPrepareSiteAgentUsesAuthenticatedProvider(t *testing.T) {
+	const providerID = "ce02e45f-f2bf-4939-a5b5-4fac6cb3f538"
+	client, capture := newCaptureSSHClient(t)
+	_, err := NewRemoteClient(client, "").PrepareSiteAgent(SiteAgentPreparationRequest{
+		SiteUUID: "d8807f03-a241-4db1-a5fc-0fe3b4b7ce3f", SiteName: "lab", Organization: "test-org", ProviderID: providerID,
+	})
+	assert.NilError(t, err)
+	execution := <-capture
+	assert.NilError(t, execution.err)
+	script := string(execution.stdin)
+	assert.Assert(t, strings.Contains(script, "SELECT id FROM infrastructure_provider WHERE org='test-org' AND deleted IS NULL AND id='"+providerID+"'"))
+	assert.Assert(t, !strings.Contains(script, "INSERT INTO infrastructure_provider"))
+	assert.Assert(t, !strings.Contains(script, "name='default'"))
+}
+
 func TestResolveSiteUUIDDryRunIsStable(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })

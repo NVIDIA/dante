@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Run the pinned NICo service binaries outside the Incus DPU's modeled memory.
+# gRPC binds to the private control link. FMDS binds HTTP to the metadata link.
+services:
+  dhcp:
+    image: ${DHCP_IMAGE:?}
+    user: "0:0"
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    entrypoint: [/var/support/forge-dhcp/bin/forge-dhcp-server]
+    command:
+      - --interfaces=d_pf0hpf_if
+      - --grpc-listen-addr=${DHCP_IP:?}:10079
+      - --metrics-listen-addr=${DHCP_IP:?}:10080
+    extra_hosts:
+      - "carbide-api.forge=${API_IP:?}"
+    volumes:
+      - dhcp-config:/var/support/forge-dhcp/conf
+      - dhcp-logs:/var/support/forge-dhcp/logs
+    networks:
+      control:
+        ipv4_address: ${DHCP_IP:?}
+        interface_name: ctrl0
+      metadata:
+        interface_name: d_pf0hpf_if
+      egress:
+        interface_name: uplink0
+        gw_priority: 1
+  fmds:
+    image: ${FMDS_IMAGE:?}
+    user: "0:0"
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    entrypoint: [/usr/bin/carbide-fmds]
+    command:
+      - --grpc-address=${FMDS_IP:?}:50052
+      - --metrics-address=${FMDS_IP:?}:8888
+      - --rest-address=169.254.169.254:80
+      - --forge-api=https://carbide-api.forge
+      - --root-ca=/opt/forge/forge_root.pem
+      - --client-cert=/opt/forge/machine_cert.pem
+      - --client-key=/opt/forge/machine_cert.key
+    extra_hosts:
+      - "carbide-api.forge=${API_IP:?}"
+    networks:
+      control:
+        ipv4_address: ${FMDS_IP:?}
+        interface_name: ctrl0
+      metadata:
+        interface_name: f_pf0hpf_if
+      egress:
+        interface_name: uplink0
+        gw_priority: 1
+    volumes:
+      - type: bind
+        source: ${FORGE_DIR:?}
+        target: /opt/forge
+        read_only: true
+        bind:
+          create_host_path: false
+networks:
+  control:
+    name: ${COMPOSE_PROJECT_NAME:?}-control
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: ${CONTROL_BRIDGE:?}
+    ipam:
+      config:
+        - subnet: ${CONTROL_SUBNET:?}
+          aux_addresses:
+            dpu: ${WORKER_IP:?}
+  metadata:
+    # The devices assign the same fixed link-local IPv4 pair in each isolated
+    # tray. IPv6-only IPAM leaves those IPv4 addresses under HBN/FMDS control.
+    name: ${COMPOSE_PROJECT_NAME:?}-metadata-l2
+    internal: true
+    enable_ipv4: false
+    enable_ipv6: true
+  egress: {}
+volumes:
+  dhcp-config: {}
+  dhcp-logs: {}

@@ -46,7 +46,7 @@ For an AWS/CSP workspace, `terraform.tfstate`, `terraform.tfstate.backup`, and g
 
 | Profile | Host source | SSH auth | Extra files | Workflows |
 |---------|-------------|----------|-------------|-----------|
-| DGX Spark | Fixed `ssh.ip_address`, such as `spark-1` | Username/password, with secrets in `.env` | No Terraform state | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*` |
+| DGX Spark | Fixed `ssh.ip_address`, such as `arm64-host-1` | Username/password, with secrets in `.env` | No Terraform state | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*` |
 | AWS EC2/CSP provisioned VM | Blank `ssh.ip_address`; DANTE fills host from `provision-nemoclaw-vm` result, including `127.0.0.1:<port>` when using provision-managed AWS SSM | `ubuntu` with generated `.dante/ssh` key unless `ssh.ssh_key_path` is set | Host-mounted `$HOME/.aws`, `terraform.tfstate`, generated `.dante/ssh` | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*`; generated CSP workflows include provision first and deprovision last |
 | Existing AWS EC2 VM | Explicit `ssh.ip_address` or `DANTE_SSH_IPADDRESS` | `ubuntu` with `ssh.ssh_key_path` or a workspace key | No provisioning state required unless DANTE owns lifecycle | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*` |
 
@@ -107,9 +107,9 @@ hand-authoring the baseline files:
 
 ```bash
 python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py \
-  --profile spark1 \
+  --profile arm64-host-1 \
   --aiperf-profile spark-balanced \
-  --output "$HOME/nemoclaw_workspace_spark1" \
+  --output "$HOME/nemoclaw_workspace_arm64-host-1" \
   --force
 ```
 
@@ -121,9 +121,11 @@ Supported profiles:
 
 | Profile | Output convention | Notes |
 | --- | --- | --- |
-| `spark1` | `$HOME/nemoclaw_workspace_spark1` | Uses the first configured Spark host and non-conflicting local ports. |
-| `spark2` | `$HOME/nemoclaw_workspace_spark2` | Uses the second configured Spark host and non-conflicting local ports. |
+| `arm64-host-1` | `$HOME/nemoclaw_workspace_arm64-host-1` | Uses the first configured ARM64 host and non-conflicting local ports. |
+| `arm64-host-2` | `$HOME/nemoclaw_workspace_arm64-host-2` | Uses the second configured ARM64 host and non-conflicting local ports. |
 | `csp` | `$HOME/nemoclaw_workspace_csp` | Reproduces the checked-in CSP workspace shape, adds AWS/CSP provisioning, SSM, top-level AWS profile config, `credentials.sh`, and all-provider OpenClaw/Hermes workflows that provision/connect and deprovision the VM at the end. |
+
+For the ARM64 profiles, configure the selected host alias in DNS for the runner, or update the generated workspace with the target’s reachable hostname.
 
 ## Export Skill For Local Agents
 
@@ -252,7 +254,7 @@ Example task block formatting:
 tasks:
   # Starts the Ollama runtime container and preloads the configured models.
   deploy-ollama:
-    hostname: "spark-1"
+    hostname: "arm64-host-1"
     port: 11434
 
   # Runs AIPerf through the selected agent API and direct runtime API, then publishes metrics.
@@ -466,11 +468,11 @@ tasks:
 
 The remote ports stay at the provider defaults that NemoClaw expects. Change only the local ports when multiple workspaces run from the same operator machine.
 
-For DGX Spark targets such as `spark-1` or `spark-2`, use username/password auth:
+For DGX Spark targets such as `arm64-host-1` or `arm64-host-2`, use username/password auth:
 
 ```yaml
 ssh:
-  ip_address: "spark-1"
+  ip_address: "arm64-host-1"
   user: "spark-user"
   password: ""
   ssh_key_path: ""
@@ -486,7 +488,7 @@ NEMOCLAW_SUDO_PASSWORD=<spark-sudo-password>
 Manual diagnostics should use an interactive SSH login and let the terminal prompt for the password:
 
 ```bash
-ssh spark-user@spark-1
+ssh spark-user@arm64-host-1
 ```
 
 For provisioned EC2 NemoClaw VMs, prefer key auth. The default AWS module uses the `ubuntu` user. If `tasks.provision-nemoclaw-vm.public_key` is empty, DANTE generates a workspace-local keypair under `$WORKSPACE/.dante/ssh` and later deploy, validate, AIPerf, destroy, and deprovision tasks automatically try that key before password auth.
@@ -1006,8 +1008,8 @@ For AWS SSM:
 
 ## Container Run Commands
 
-Container names are workspace-scoped. Use `dante-local-run-spark1`,
-`dante-local-run-spark2`, or `dante-local-run-csp` for all workflows in that
+Container names are workspace-scoped. Use `dante-local-run-arm64-host-1`,
+`dante-local-run-arm64-host-2`, or `dante-local-run-csp` for all workflows in that
 workspace, including NemoClaw/OpenClaw, NemoHermes, custom one-off task
 sequences, and destroy paths. Do not add agent, workflow, or custom suffixes;
 run only one active Dante container per workspace name at a time.
@@ -1016,7 +1018,7 @@ Source a helper instead of repeating the full Docker invocation for every
 workflow:
 
 ```bash
-export WORKSPACE="$HOME/nemoclaw_workspace_spark1"
+export WORKSPACE="$HOME/nemoclaw_workspace_arm64-host-1"
 
 run_dante_exec () {
   local config="$1"
@@ -1031,7 +1033,7 @@ run_dante_exec () {
   fi
   mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \
-    --name dante-local-run-spark1 \
+    --name dante-local-run-arm64-host-1 \
     --network=host \
     -e DANTE_GLOBAL_BLOCKONEXIT=never \
     --mount type=bind,source="$WORKSPACE",target=/workspace \
@@ -1102,7 +1104,7 @@ run_dante_exec dante-ollama-nemohermes.yaml provision-nemoclaw-vm deploy-ollama 
 
 For an already-provisioned EC2 VM, keep the same helper and add
 `-e DANTE_SSH_IPADDRESS="<reachable-ip-or-dns>"` to the `docker run` command.
-For Spark1 and Spark2 parallel runs, source the helper in two terminals with the
+For ARM64 host 1 and ARM64 host 2 parallel runs, source the helper in two terminals with the
 corresponding `WORKSPACE` and `--name` values.
 
 To run Hermes instead of NemoClaw, use the same helper with the matching
@@ -1142,10 +1144,10 @@ order:
 ```markdown
 | Run | Target | Conc. | Status | Failed req. | Req/s | Out tok/s | Tok/s/user | p50 latency | p90 latency | p50 TTFT | p90 TTFT |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Spark1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
+| ARM64 host 1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
 ```
 
-For Spark comparison pages, use `Spark1` and `Spark2` in the `Run` column. For
+For Spark comparison pages, use `ARM64 host 1` and `ARM64 host 2` in the `Run` column. For
 single-workspace pages, still include the `Run` column with the workspace label.
 Only include targets configured in the archived workflow's AIPerf summary or
 task config. Do not add direct-provider, OpenClaw, or Hermes rows solely because

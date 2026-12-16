@@ -165,6 +165,7 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	session, operations, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).OpenMachineFlow(context.Background(), validMachineFlowRequest([]byte(dryRunOpenAPIContract)))
 	assert.NilError(t, err)
 	assert.Equal(t, len(operations), 4)
+	assert.Equal(t, operations[3].ResourceID, "provider-1")
 	site, _, err := session.FindSite(context.Background(), "nico-local-dns-lab")
 	assert.NilError(t, err)
 	assert.Equal(t, site.Status, "Pending")

@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+
+account=${INFRASIM_NVOS_ADMIN_USERNAME:?missing NVOS administrator}
+password=${INFRASIM_NVOS_ADMIN_PASSWORD:?missing NVOS administrator password}
+case "$account" in
+    ""|[!a-z_]*|*[!a-z0-9_-]*) exit 1 ;;
+esac
+case "$password" in
+    *'
+'*) exit 1 ;;
+esac
+
+state=/var/lib/devlab-nvos-ssh
+if [ -f "$state/account" ]; then
+    test "$(cat "$state/account")" = "$account"
+else
+    ! getent passwd "$account" >/dev/null
+    useradd --system --user-group --no-create-home --home-dir /files --shell /usr/sbin/nologin "$account"
+    printf '%s\n' "$account" > "$state/account"
+fi
+test "$(id -u "$account")" -ne 0
+printf '%s:%s\n' "$account" "$password" | chpasswd
+install -d -m 0755 "$state/chroot"
+install -d -m 0700 -o "$account" -g "$account" "$state/chroot/files"
+if ! test -s "$state/host_key"; then
+    ssh-keygen -q -N "" -t ed25519 -f "$state/host_key"
+fi
+shell=/usr/local/libexec/devlab-nv-control
+if test -x "$shell"; then
+    install -D -m 0755 "$shell" "$state/chroot$shell"
+    usermod --shell "$shell" "$account"
+    install -d -m 0755 "$state/chroot/run" "$state/chroot/home/admin"
+    install -d -m 0751 -o "$account" -g "$account" "$state/chroot/home/admin/certs"
+fi
+cat > /run/devlab-nvos-ssh/sshd_config <<CONFIG
+Port 22
+HostKey $state/host_key
+AllowUsers $account
+PermitRootLogin no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PubkeyAuthentication no
+DisableForwarding yes
+PermitTTY no
+ChrootDirectory $state/chroot
+Subsystem sftp internal-sftp -d /files
+CONFIG
+if ! test -x "$shell"; then
+    echo "ForceCommand internal-sftp -d /files" >> /run/devlab-nvos-ssh/sshd_config
+fi

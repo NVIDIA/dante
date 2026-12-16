@@ -1348,3 +1348,42 @@ test("discovery detail requests can be aborted when a watch stops", async () => 
     assert.equal(result.reason.message, "aborted");
   }
 });
+
+test("a stalled inventory read times out and retains partial collection results", { timeout: 2000 }, async () => {
+  const client = new NicoApiClient({ organization: "test-org", readTimeoutMs: 15,
+    fetch: async (url, options) => {
+      if (new URL(url, "http://nico.test").searchParams.get("pageNumber") === "1") {
+        return new Response(JSON.stringify([{ id: "known-machine" }]));
+      }
+      return new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
+    }
+  });
+  await assert.rejects(client.listAll("machines", { pageSize: 1 }), (error) => {
+    assert.ok(error instanceof NicoCollectionError);
+    assert.equal(error.status, 408);
+    assert.deepEqual(error.partialItems, [{ id: "known-machine" }]);
+    assert.match(error.message, /timed out/);
+    return true;
+  });
+});
+
+test("read timeouts preserve caller cancellation and do not change mutation signals", async () => {
+  const caller = new AbortController();
+  const client = new NicoApiClient({ organization: "test-org", readTimeoutMs: 1000,
+    fetch: async (url, options) => {
+      if (options.method === "POST") {
+        assert.equal(options.signal, caller.signal);
+        return new Response("{}");
+      }
+      return new Promise((resolve, reject) => {
+        const cancelled = () => reject(options.signal.reason);
+        if (options.signal.aborted) cancelled();
+        else options.signal.addEventListener("abort", cancelled, { once: true });
+      });
+    }
+  });
+  const read = client.request("GET", "/read", { signal: caller.signal });
+  caller.abort(new Error("caller cancelled"));
+  await assert.rejects(read, /caller cancelled/);
+  await client.request("POST", "/write", { signal: caller.signal });
+});

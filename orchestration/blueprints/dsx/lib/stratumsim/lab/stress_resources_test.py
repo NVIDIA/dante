@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from stress_resources import DATABASE_RESOURCES, apply_initial_stress_resources
+from stress_resources import DATABASE_RESOURCES, REST_DATABASE, apply_initial_stress_resources, apply_nvl72_postgres_cpu
 
 
 class InitialResourcesTest(unittest.TestCase):
@@ -32,6 +32,23 @@ class InitialResourcesTest(unittest.TestCase):
             self.assertTrue(all(s.startswith("# preserved\n") and s.endswith("unrelated: unchanged\n") for s in first))
             apply_initial_stress_resources(root)
             self.assertEqual(first, [(root / row[0]).read_text() for row in DATABASE_RESOURCES])
+
+    def test_nvl72_updates_only_stock_rest_database_cpu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            core = root / DATABASE_RESOURCES[0][0]
+            rest = root / REST_DATABASE[0]
+            core_before, rest_before = core.read_text(), rest.read_text()
+            expected = rest_before.replace('cpu: "250m"', 'cpu: "1"').replace('cpu: "500m"', 'cpu: "2"')
+            for _ in range(2):
+                apply_nvl72_postgres_cpu(root)
+                self.assertEqual(rest.read_text(), expected)
+                self.assertEqual(core.read_text(), core_before)
+            custom = rest_before.replace('cpu: "500m"', 'cpu: "4"')
+            rest.write_text(custom)
+            apply_nvl72_postgres_cpu(root)
+            self.assertEqual(rest.read_text(), custom)
 
     def test_all_files_validated_before_any_write(self):
         for replacement in ('cpu: "custom"', 'cpu: "250m"\n            cpu: "250m"'):

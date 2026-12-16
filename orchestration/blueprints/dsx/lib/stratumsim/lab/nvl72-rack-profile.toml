@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Site profile for the 18-tray static equipment file. NICo derives the ID
+# from the expected rack group's devlab_nvl72 topology and NVIDIA members.
+[rack_profiles.DEVLAB_NVL72_NVIDIA]
+product_family = "gb200"
+rack_hardware_topology = "gb200_nvl72r1_c2g4_topology"
+rack_capabilities.compute = { name = "GB200", vendor = "NVIDIA", count = 18 }
+rack_capabilities.switch = { vendor = "NVIDIA", count = 9 }
+rack_capabilities.power_shelf = { vendor = "LiteOn", count = 8 }
+
+[switch_state_controller]
+switch_mtls_services = ["nvue_api", "scale_up_fabric_telemetry", "scale_up_fabric_manager"]

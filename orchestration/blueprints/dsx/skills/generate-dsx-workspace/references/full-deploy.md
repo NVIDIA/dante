@@ -1,9 +1,9 @@
 # Full DSX build and deployment
 
-Use `--full-dsx-deploy` for an ARM64 single-node remote Linux lab containing NICo, RMS,
-StratumSIM, DPF and the modeled VM stack. Use the canonical
-`blueprints/dsx/examples/deploy-dsx-full.yaml` and its
-`full-deploy-inputs/` assets. Do not assemble a different task graph or patch
+“Do a DSX OS Sim Starter Kit deployment” selects `--dsx-starter-kit-deploy`, an alias
+for `--full-dsx-deploy`. It deploys NICo, RMS, StratumSIM, DPF and the vmctl stack
+on an ARM64 Linux host. Use the canonical `blueprints/dsx/workflows/deploy-dsx-full.yaml`
+and the `blueprints/dsx/examples/full-deploy-inputs/` assets. Do not assemble a different task graph or patch
 generated YAML. Do not combine this profile with `--dpf`, `--full-stack`,
 `--full-destroy`, or `--no-vm-lifecycle`.
 
@@ -40,7 +40,7 @@ machine enrollment gate. Do not weaken them to obtain a successful workflow.
 
 | Argument | Requirement |
 | --- | --- |
-| `--full-dsx-deploy` / `--full-deploy` | Select this deploy-only profile. |
+| `--full-dsx-deploy` / `--full-deploy` / `--dsx-starter-kit-deploy` | Select the DSX OS Sim Starter Kit deployment. |
 | `--full-deploy-inputs` | Required path to private JSON with the exact inputs below. No credentials. |
 | `--full-deploy-dataset` | Required nonempty equipment YAML, copied to `datasets/equipment.yaml`. |
 | `--workspace-name` | New deployment identity; target root is `/home/<remote-user>/nico/<workspace-name>`. |

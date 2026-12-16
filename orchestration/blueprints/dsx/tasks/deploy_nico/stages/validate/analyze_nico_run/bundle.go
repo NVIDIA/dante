@@ -153,6 +153,10 @@ var (
 	secretAssignmentPattern = regexp.MustCompile(`(?i)\b(api[_-]?key|token|password|secret|client[_-]?secret|session[_-]?token|authorization)\b(["']?\s*[:=]\s*["']?)([^"',\s}\\\]]+)`)
 	bearerPattern           = regexp.MustCompile(`(?i)\b(authorization["'\s:=]+bearer\s+)([^"',\s}\]]+)`)
 	urlTokenPattern         = regexp.MustCompile(`(?i)([?&](?:token|api_key|key)=)([^&\s"']+)`)
+	// Kubernetes image-pull errors can include a CDN's entire presigned URL.
+	// JSON-encoded logs escape ampersands, and HTML reports encode them as entities.
+	urlQueryPattern      = regexp.MustCompile(`(?i)https?://[^\s"'<>?\\]+\?(?:\\+u0026|[^\s"'<>\\])+`)
+	signedQueryParameter = regexp.MustCompile(`(?i)(?:[?&]|&amp;|\\+u0026)(?:x-amz-(?:credential|signature|security-token)|akamai_signature)=[a-z0-9%._+~/-]+`)
 )
 
 func redactText(value string, configuredSecrets []string) string {
@@ -161,6 +165,15 @@ func redactText(value string, configuredSecrets []string) string {
 		if len(secret) >= 4 {
 			value = strings.ReplaceAll(value, secret, "<redacted>")
 		}
+	}
+	if strings.Contains(value, "?") {
+		value = urlQueryPattern.ReplaceAllStringFunc(value, func(raw string) string {
+			if signedQueryParameter.MatchString(raw) {
+				address, _, _ := strings.Cut(raw, "?")
+				return address + "?<redacted>"
+			}
+			return raw
+		})
 	}
 	value = bearerPattern.ReplaceAllString(value, `${1}<redacted>`)
 	value = secretAssignmentPattern.ReplaceAllString(value, `${1}${2}<redacted>`)
@@ -172,6 +185,7 @@ func scanSecretFindings(root string) []secretFinding {
 		name    string
 		pattern *regexp.Regexp
 	}{
+		{"signed_url_query", signedQueryParameter},
 		{"private_key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
 		{"aws_access_key", regexp.MustCompile(`\bA(KIA|SIA)[A-Z0-9]{16}\b`)},
 		{"nvidia_api_key", regexp.MustCompile(`\bnvapi-[A-Za-z0-9_-]{20,}\b`)},

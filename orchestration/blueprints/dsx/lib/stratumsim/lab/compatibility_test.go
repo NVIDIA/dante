@@ -26,6 +26,14 @@ func TestInitialStressResourcesPython(t *testing.T) {
 	assert.NilError(t, err, string(output))
 }
 
+func TestNVL72SelectsSharedDatabaseCPU(t *testing.T) {
+	patch := "\napply_nvl72_postgres_cpu(root)\n"
+	for _, profile := range []string{"", "nvl72"} {
+		req := applyLabConfig(t, Config{DevlabRackProfile: profile})
+		assert.Equal(t, strings.Contains(strings.Join(req.AdditionalPatches, "\n"), patch), profile == "nvl72")
+	}
+}
+
 func TestInitialStressResourcesRequireDedicatedLab(t *testing.T) {
 	for _, conf := range []Config{
 		{StratumSIMDatasetPerformanceProfile: "unlimited"},

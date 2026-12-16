@@ -80,6 +80,27 @@ func TestReconcileExpectedResourceSkipsMatchingWrite(t *testing.T) {
 	assert.Assert(t, !strings.Contains(operationText(operations), "server-secret"))
 }
 
+func TestExpectedSwitchReconciliationPreservesCanonicalMACIdentity(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		spec := expectedResourceTestSpec(ExpectedSwitchResource)
+		spec.Desired["nvosMacAddresses"] = []string{"02:1e:46:19:11:01"}
+		server := &expectedResourceTestServer{resource: expectedResourceResponse("resource-1", spec)}
+		server.resource["nvosMacAddresses"] = []any{"02:1E:46:19:11:01"}
+		if changed {
+			server.resource["nvosMacAddresses"] = []any{"02:1E:46:19:11:02"}
+		}
+		result, _, err := server.session(t).ReconcileExpectedResource(context.Background(), spec)
+		assert.NilError(t, err)
+		if changed {
+			assert.Equal(t, result.Action, ExpectedResourcePatched)
+			assert.Equal(t, server.patchCount, 1)
+		} else {
+			assert.Equal(t, result.Action, ExpectedResourceUnchanged)
+			assert.Equal(t, server.patchCount, 0)
+		}
+	}
+}
+
 func TestReconcileExpectedResourcePatchesChangedReturnedFields(t *testing.T) {
 	spec := expectedResourceTestSpec(ExpectedSwitchResource)
 	server := &expectedResourceTestServer{resource: expectedResourceResponse("resource-1", spec)}

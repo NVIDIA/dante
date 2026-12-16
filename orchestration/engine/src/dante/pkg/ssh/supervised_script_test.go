@@ -146,6 +146,10 @@ func TestSupervisorStopsProcessGroupOnEOFAndLostHeartbeat(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatalf("supervisor left script running: %s", output.Bytes())
 			}
+			if !strings.Contains(string(output.Bytes()), "SSH supervisor heartbeat read exited ") ||
+				!strings.Contains(string(output.Bytes()), "(lease 1s)") {
+				t.Fatalf("missing supervisor read status and lease: %s", output.Bytes())
+			}
 			before, err := os.ReadFile(outputFile)
 			if err != nil {
 				t.Fatal(err)

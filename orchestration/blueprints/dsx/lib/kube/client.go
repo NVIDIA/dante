@@ -33,7 +33,7 @@ type Client struct {
 }
 
 func NewRemote(client dantessh.Client, kubeconfig string, dryRun bool) *Client {
-	return &Client{DryRun: dryRun, runner: remoteRunner{client: client}, ssh: client, kubeconfig: kubeconfig}
+	return &Client{DryRun: dryRun, runner: remoteRunner{client: client, config: kubeconfig}, ssh: client, kubeconfig: kubeconfig}
 }
 
 // NewMicroK8sRemote uses MicroK8s' bundled kubectl and Helm, preserving their

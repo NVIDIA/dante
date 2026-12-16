@@ -21,6 +21,14 @@ const (
 	scriptCancellationWait  = 5 * time.Second
 )
 
+// SupervisedSessionOpenError means the remote command was never submitted.
+type SupervisedSessionOpenError struct{ Err error }
+
+func (e *SupervisedSessionOpenError) Error() string {
+	return "open supervised SSH session: " + e.Err.Error()
+}
+func (e *SupervisedSessionOpenError) Unwrap() error { return e.Err }
+
 type supervisedSession struct {
 	stdin io.WriteCloser
 }
@@ -60,8 +68,17 @@ func (s *supervisedStdin) Close() error {
 // heartbeat lease also stops work after a silent transport failure. Commands
 // must not deliberately detach from the group (use timeout --foreground).
 func RunSupervisedScriptStreamingWithEnv(ctx context.Context, client Client, script string, env map[string]string) ([]byte, error) {
+	return RunSupervisedScriptWithLease(ctx, client, script, env, 10*time.Second)
+}
+
+// RunSupervisedScriptWithLease allows callers to tolerate longer heartbeat gaps.
+// Closing stdin still signals cancellation to the remote process group immediately.
+func RunSupervisedScriptWithLease(ctx context.Context, client Client, script string, env map[string]string, lease time.Duration) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if lease <= scriptHeartbeatInterval || lease%time.Second != 0 {
+		return nil, fmt.Errorf("SSH heartbeat lease must be a whole number of seconds greater than %s", scriptHeartbeatInterval)
 	}
 	names, err := sortedShellEnvNames(env)
 	if err != nil {
@@ -93,7 +110,8 @@ func RunSupervisedScriptStreamingWithEnv(ctx context.Context, client Client, scr
 	ready := make(chan supervisedSession, 1)
 	done := make(chan result, 1)
 	go func() {
-		output, err := runSupervisedSession(ctx, client, supervisedScriptCommand(names, "10", "2"), payload.String(), ready)
+		command := supervisedScriptCommand(names, fmt.Sprint(int64(lease/time.Second)), "2")
+		output, err := runSupervisedSession(ctx, client, command, payload.String(), ready)
 		done <- result{output, err}
 	}()
 	select {
@@ -129,7 +147,7 @@ func RunSupervisedScriptStreamingWithEnv(ctx context.Context, client Client, scr
 func runSupervisedSession(ctx context.Context, client Client, command, payload string, ready chan<- supervisedSession) ([]byte, error) {
 	session, err := client.NewSession()
 	if err != nil {
-		return nil, fmt.Errorf("open supervised SSH session: %w", err)
+		return nil, &SupervisedSessionOpenError{Err: err}
 	}
 	defer session.Close()
 	if err := ctx.Err(); err != nil {
@@ -220,8 +238,16 @@ setsid bash "$dante_supervised_file" </dev/null 3<&- &
 dante_supervised_pid=$!
 (
   trap - EXIT HUP INT TERM
-  while IFS= read -r -t ` + leaseSeconds + ` dante_supervised_heartbeat <&3; do
-    [ "$dante_supervised_heartbeat" = '.' ] || break
+  while :; do
+    dante_supervised_read_start=$SECONDS
+    if IFS= read -r -t ` + leaseSeconds + ` dante_supervised_heartbeat <&3; then
+      if [ "$dante_supervised_heartbeat" = '.' ]; then continue; fi
+      echo 'SSH supervisor received an invalid heartbeat' >&2
+    else
+      printf 'SSH supervisor heartbeat read exited %d after %ds (lease %ss)\n' \
+        "$?" "$((SECONDS - dante_supervised_read_start))" ` + leaseSeconds + ` >&2
+    fi
+    break
   done
   kill -TERM -- "-$dante_supervised_pid" 2>/dev/null || kill -TERM "$dante_supervised_pid" 2>/dev/null || true
   sleep ` + graceSeconds + `

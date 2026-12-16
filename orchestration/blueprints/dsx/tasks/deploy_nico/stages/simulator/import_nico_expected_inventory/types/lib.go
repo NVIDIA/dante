@@ -3,6 +3,7 @@
 package import_nico_expected_inventory
 
 type Config struct {
+	ResourceKinds         []string `yaml:"resource_kinds" helptext:"Optional Expected resource kinds to import; empty imports all, expected-rack bootstraps a workshop before its device declaration lessons"`
 	MachineBatchSize      int      `yaml:"machine_batch_size" default:"100" helptext:"Use the Expected Machine batch API for new machines, 1 to 100; zero uses individual writes"`
 	Concurrency           int      `yaml:"concurrency" default:"8" helptext:"Concurrent independent REST reconciliations, 1 to 32; racks finish before devices"`
 	RequestTimeoutSeconds int      `yaml:"request_timeout_seconds" default:"120" helptext:"Per-request deadline for synchronous NICo workflows"`

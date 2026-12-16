@@ -5,9 +5,12 @@ package build_nico_simulator_images
 import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 
 type Config struct {
+	WorkDirectory      string            `yaml:"work_directory" helptext:"Build overlays and default Bazel cache directory; defaults to .dante-simulator-build under source_root"`
+	BuilderName        string            `yaml:"builder_name" helptext:"Existing dedicated Buildx builder for RMS and fleet network images"`
+	SkipStratum        *bool             `yaml:"skip_stratum" default:"false" helptext:"Build RMS and the optional fleet network image without fetching or building Stratum Sim"`
 	GitConfigPath      string            `yaml:"git_config_path" helptext:"Optional build-host Git config for private dependency mirrors; scoped to the build and forwarded to Bazel repository rules"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
-	BuildFleetNetwork  *bool             `yaml:"build_fleet_network" default:"false" helptext:"Also build and publish the Python/iproute2 runtime used by connect-nico-simulator-fleet"`
+	BuildFleetNetwork  *bool             `yaml:"build_fleet_network" default:"false" helptext:"Also build and publish the Python/iproute2 runtime used by deploy-devlab"`
 	StratumPatchPath   string            `yaml:"stratum_patch_path" helptext:"Optional build-host patch path applied only during the build"`
 	StratumPatchSHA256 string            `yaml:"stratum_patch_sha256" helptext:"Required SHA256 for the optional patch; included in the image tag and result"`
 	BazelCachePath     string            `yaml:"bazel_cache_path" helptext:"Optional build-host Bazel cache directory"`

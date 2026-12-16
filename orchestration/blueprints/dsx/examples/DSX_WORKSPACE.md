@@ -19,6 +19,12 @@ regardless of the host's hardware brand.
 
 | Prompt | Generator selection | Workflow |
 | --- | --- | --- |
+| Do a DSX OS Sim Starter Kit deployment on `<remote-host>`. | `--dsx-starter-kit-deploy` (alias for `--full-dsx-deploy`) | `deploy-dsx-full` with NICo, RMS, StratumSIM, DPF and vmctl |
+| Deploy DSX OS Starter Kit DevLab on `<remote-host>` (also “DSX Devlab Deploy”). | `--dsx-devlab-deploy --devlab-rack nvl72 --devlab-profile <file>` | `deploy-dsx-devlab` with NICo, RMS, DPF and the full NVL72 DevLab rack |
+| Deploy DSX OS Starter Kit DevLab with Stratum SIM on `<remote-host>`. | Add `--with-stratum-sim` to the DevLab command above | `deploy-dsx-devlab` with the same rack and services plus StratumSIM |
+| DSX Devlab Warm Destroy on `<remote-host>`. | `--dsx-devlab-warm-destroy --devlab-profile <file>` | `destroy-dsx-devlab-warm` |
+| Do a DSX Devlab warm destroy and full Devlab deploy on `<remote-host>`. | `--dsx-devlab-redeploy warm --devlab-profile <file>` | `destroy-dsx-devlab-warm`, then `deploy-dsx-devlab` |
+| DSX Devlab Full Destroy on `<remote-host>`. | `--dsx-devlab-full-destroy --devlab-profile <file>` | `destroy-dsx-devlab-full` |
 | Do a full DSX deploy workflow on `<remote-host>`. | `--full-dsx-deploy` | `deploy-dsx-full` |
 | Do a full DSX destroy workflow on `<remote-host>`. | `--full-dsx-destroy` | `destroy-dsx-full` |
 | Do a DSX warm destroy workflow on `<remote-host>`. | `--warm-dsx-destroy` | `destroy-dsx-warm` |
@@ -34,6 +40,8 @@ filenames, task graph and completed work.
 
 ## Generate and run
 
+Both DevLab profiles deploy NICo, RMS and DPF. Native DevLab reads the bundled NVL72 YAML. With StratumSIM enabled, StratumSIM Builder saves the bundled NVL72 design as revision one of `devlab-nvl72`. The simulator task reads that immutable revision, verifies its SHA-256 and writes `stratumsim-builder/equipment.yaml`. DevLab derives expected inventory from the export and applies it to the rack. See [Devlab deployment and Infra UI acceptance](full-deploy-inputs/devlab.md).
+
 The current full deployment profile requires ARM64 Linux, usable KVM/vhost-vsock
 and the documented host prerequisites. It configures MicroK8s and three modeled
 machines. Follow the [host bootstrap instructions](NICO_MICROK8S_WORKSPACE.md#prepare-a-new-ubuntu-2204-or-2404-target-host)
@@ -42,7 +50,7 @@ The private inputs JSON records exact source revisions and verified target
 settings; the equipment YAML supplies the simulator dataset. Keep credentials
 outside those files.
 
-The generator includes a `configuration.md` guide in each full-deploy workspace.
+Each generated Devlab deploy README includes the [fast bring-up configuration and verification steps](full-deploy-inputs/devlab.md#fast-devlab-bring-up). The VM-backed full-deploy workspace includes a `configuration.md` guide.
 Its [canonical configuration contract](full-deploy-inputs/configuration.md)
 covers the standalone Flow layout, strict values discovery, separate component
 ownership, DPF operator inputs, VM cache controls, enrollment gates, time

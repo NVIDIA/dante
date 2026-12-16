@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Workshop terminal</title>
+  <link rel="stylesheet" href="./assets/vendor/xterm.css">
+  <link rel="stylesheet" href="./assets/terminal.css">
+  <script defer src="./assets/vendor/xterm.js"></script>
+  <script defer src="./assets/vendor/addon-fit.js"></script>
+  <script defer src="./assets/terminal.js"></script>
+  <script defer src="./assets/workshop-terminal.js"></script>
+</head>
+<body class="workshop-terminal">
+  <main aria-labelledby="terminal-title">
+    <header class="instance-terminal-header">
+      <div><h1 id="terminal-title">Workshop terminal</h1><p role="status" aria-live="polite">Connecting…</p></div>
+      <div class="instance-terminal-actions">
+        <button class="button" type="button" data-terminal-reconnect disabled>Reconnect</button>
+        <button class="button" type="button" data-terminal-close>Close terminal</button>
+      </div>
+    </header>
+    <div class="instance-terminal-screen"></div>
+  </main>
+</body>
+</html>

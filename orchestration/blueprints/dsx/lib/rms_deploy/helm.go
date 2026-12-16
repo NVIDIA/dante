@@ -91,7 +91,7 @@ func normalizeDeploy(req Request) (Request, error) {
 	if req.DatabaseMode != "memory" && req.DatabaseMode != "external" {
 		return req, fmt.Errorf("database_mode must be memory or external; standalone Postgres is not managed by this task")
 	}
-	if (req.DatabaseMode == "external" || !req.Insecure) && req.ValuesPath == "" && len(req.Values) == 0 {
+	if (req.DatabaseMode == "external" || !req.Insecure || req.SwitchMTLS) && req.ValuesPath == "" && len(req.Values) == 0 {
 		return req, fmt.Errorf("values or values_path is required for external Postgres or secure RMS certificate configuration")
 	}
 	if req.ImagePullSecret != "" && (!dnsName.MatchString(req.ImagePullSecret) || len(req.ImagePullSecret) > 63) {
@@ -180,12 +180,14 @@ func values(req Request) ([]byte, error) {
 		"apiServer": map[string]any{
 			"enabled": true, "replicaCount": 1, "port": 8801,
 			"image":         map[string]any{"repository": req.ImageRepository, "tag": req.ImageTag},
-			"allowInsecure": req.Insecure, "insecureSwitch": req.Insecure, "tls": map[string]any{"enabled": !req.Insecure, "caEnabled": true},
+			"allowInsecure": req.Insecure, "insecureSwitch": req.Insecure && !req.SwitchMTLS, "tls": map[string]any{"enabled": !req.Insecure, "caEnabled": true},
 			"serviceMonitor": map[string]any{"enabled": false},
 		},
 	}
 	if req.Insecure {
 		overrides["certificates"] = map[string]any{"enabled": false}
+	}
+	if req.Insecure && !req.SwitchMTLS {
 		api := overrides["apiServer"].(map[string]any)
 		api["switchCertCertificates"] = []any{}
 		api["clientTlsCertificates"] = []any{}
@@ -373,10 +375,20 @@ func validateLifecycle(raw []byte) error {
 }
 
 func (c Client) waitForTCP(ctx context.Context, address string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// Keep the configured deployment deadline while bounding each SSH channel
+	// open, so a stale transport can reconnect before the readiness budget ends.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	for {
-		conn, err := c.Kube.DialContext(ctx, "tcp", address)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := c.Kube.DialContext(attempt, "tcp", address)
+		cancel()
 		if err == nil {
 			return conn.Close()
 		}

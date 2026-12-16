@@ -118,6 +118,22 @@ class AssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'destination conflict'):
             self.assemble()
 
+    def test_file_list_mount_copies_only_declared_assets(self):
+        listing = self.blueprint / 'ui/bundle.json'
+        listing.write_text(json.dumps(['assets/app.js']))
+        (self.blueprint / 'ui/assets').mkdir()
+        (self.blueprint / 'ui/assets/app.js').write_text('application')
+        (self.blueprint / 'ui/preview.png').write_bytes(b'preview')
+        self.manifest['mounts'].append({'source': 'ui', 'file_list': 'bundle.json', 'destination': 'dist'})
+        self.save()
+        stage = self.assemble()
+        self.assertEqual(tree_manifest(stage / 'dist'), {'assets/app.js': sha256(self.blueprint / 'ui/assets/app.js')})
+        for entry, error in [('absent.js', 'missing mount file'), ('../lib/client.go', 'unsafe assembly path')]:
+            with self.subTest(entry=entry):
+                listing.write_text(json.dumps([entry]))
+                with self.assertRaisesRegex(ValueError, error):
+                    self.assemble()
+
     def test_unsafe_paths_are_rejected(self):
         for path in ('../escape', '/absolute', '.git/config'):
             with self.subTest(path=path):

@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workshop address plan · DSX OS Sim Lab</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#172018;--line:#cbd5c5;--panel:#f2f6ef;--link:#386500}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:28px 24px 70px}h1{font-size:36px;line-height:1.2}h2{margin-top:36px}a{color:var(--link)}p,li,td{overflow-wrap:anywhere}nav{display:flex;gap:24px;flex-wrap:wrap}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:11px 9px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}.table-wrap{overflow:auto}th{background:var(--panel)}code,pre{font:14px/1.6 ui-monospace,monospace}pre{padding:16px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}.note{border-left:4px solid #76b900;padding:12px 18px;background:var(--panel)}@media(prefers-color-scheme:dark){:root{--bg:#141a17;--fg:#edf2ed;--line:#56624f;--panel:#202a23;--link:#bbef70}}@media(max-width:600px){main{padding:22px 14px}h1{font-size:29px}table{min-width:700px}}
+</style></head><body><main>
+<nav aria-label="Course navigation"><a href="../../#host">Rack setup</a><a href="../../#rack">Rack inventory</a></nav>
+<h1>NVL72 workshop address plan</h1>
+<p>The equipment inventory describes 18 compute trays. Each has a host BMC, two BlueField BMCs, two DPU OS management interfaces and a host-facing PF on each card. BlueField A supplies the primary host boot interface. NICo reports the current machine and instance assignments.</p>
+<h2>Authored compute endpoints</h2>
+<p>Match the tray label and both BlueField serials to the prepared inventory. The following addresses come from the bundled equipment. Open the component terminal and read <code>ip -br address</code> and <code>ip route</code> to verify runtime state.</p>
+<div class="table-wrap"><table><thead><tr><th>Tray</th><th>Host BMC</th><th>BlueField</th><th>DPU BMC</th><th>DPU OS</th><th>Host PF</th></tr></thead><tbody id="endpoints"></tbody></table></div>
+<h2>Ethernet, NVLink and power</h2>
+<p>The six Ethernet switches carry management and data links. The nine NVLink switch trays have separate BMC and NVOS identities. Each of the eight power shelves has a management endpoint. Check the expected switch and shelf serials in the site inventory.</p>
+<h2>Tenant access</h2>
+<p>Read the assigned tenant block, subnet, gateway and instance interfaces from NICo. To test east-west reachability, allocate three eligible trays, record their current addresses and verify the route from each tenant OS. The equipment addresses above identify provisioning and management interfaces.</p>
+<script src="../nvl72-inventory.js"></script>
+<script>
+const endpoints = document.getElementById('endpoints');
+for (const tray of window.NVL72.hosts) {
+  for (const dpu of tray.dpus) {
+    const row = endpoints.insertRow();
+    for (const value of [tray.label, tray.bmc.ip, dpu.name, dpu.bmc.ip, dpu.host.ip, dpu['host-pf'].ip]) {
+      row.insertCell().textContent = value;
+    }
+  }
+}
+</script></main></body></html>

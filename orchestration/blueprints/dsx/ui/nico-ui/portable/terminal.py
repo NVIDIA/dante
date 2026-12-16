@@ -172,6 +172,11 @@ class Process:
                 os.killpg(self.child.pid, signal.SIGHUP)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                # Closing the PTY can exit the child before Darwin signals its group.
+                # Reap an already exited child and propagate a genuine permission error.
+                if self.child.poll() is None:
+                    raise
             try:
                 self.child.wait(timeout=1)
             except subprocess.TimeoutExpired:
@@ -180,6 +185,9 @@ class Process:
                 os.killpg(self.child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                if self.child.poll() is None:
+                    raise
             self.child.wait()
 
 

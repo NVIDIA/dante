@@ -87,3 +87,13 @@ docs-catalog:
 # Verify and load the exported OCI archive under dante-<name>:local.
 load-blueprint name="dsx":
     python3 build/load_image.py "{{name}}"
+
+# Build one Devlab runtime image and load it under its development tag.
+container-devlab platform="native":
+    python3 build/devlab_container.py --platform "{{platform}}"
+    python3 build/load_image.py dsx --stage .build/devlab --tag devlab:latest
+
+container-scout platform="native": (container-devlab platform)
+
+load-scout:
+    python3 build/load_image.py dsx --stage .build/devlab --tag dante-dsx-scout:local

@@ -29,14 +29,23 @@ type Device struct {
 	UnsupportedProtocols []string  `json:"unsupported_protocols,omitempty" yaml:"unsupported_protocols,omitempty"`
 }
 
+type BuilderExport struct {
+	DatasetFile   string `json:"dataset_file" yaml:"dataset_file"`
+	DraftID       string `json:"draft_id,omitempty" yaml:"draft_id,omitempty"`
+	Revision      int    `json:"revision,omitempty" yaml:"revision,omitempty"`
+	ContentSHA256 string `json:"content_sha256,omitempty" yaml:"content_sha256,omitempty"`
+}
+
 type Result struct {
-	EndpointMode  string   `json:"endpoint_mode" yaml:"endpoint_mode"`
-	Namespace     string   `json:"namespace" yaml:"namespace"`
-	Name          string   `json:"name" yaml:"name"`
-	DatasetSHA256 string   `json:"dataset_sha256" yaml:"dataset_sha256"`
-	APIURL        string   `json:"api_url,omitempty" yaml:"api_url,omitempty"`
-	Devices       []Device `json:"devices" yaml:"devices"`
-	Planned       bool     `json:"planned" yaml:"planned"`
+	BuilderExport     *BuilderExport `json:"builder_export,omitempty" yaml:"builder_export,omitempty"`
+	InitialUEFISecret string         `json:"initial_uefi_secret,omitempty" yaml:"initial_uefi_secret,omitempty"`
+	EndpointMode      string         `json:"endpoint_mode" yaml:"endpoint_mode"`
+	Namespace         string         `json:"namespace" yaml:"namespace"`
+	Name              string         `json:"name" yaml:"name"`
+	DatasetSHA256     string         `json:"dataset_sha256" yaml:"dataset_sha256"`
+	APIURL            string         `json:"api_url,omitempty" yaml:"api_url,omitempty"`
+	Devices           []Device       `json:"devices" yaml:"devices"`
+	Planned           bool           `json:"planned" yaml:"planned"`
 }
 
 type DestroyResult struct {

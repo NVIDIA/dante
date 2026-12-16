@@ -4,8 +4,13 @@
 package deploy_nico_core
 
 import (
+	"context"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/devlab"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
+	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"strings"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -88,6 +93,30 @@ func (t stage) run(prior *stages.Results) error {
 	}, func(req nico.ChartRequest) (nico.PhaseResult, error) {
 		if err := client.WaitForPostgreSQLWritable(nico.PostgreSQLReadinessRequest{Namespace: conf.PostgreSQLNamespace, ClusterName: conf.PostgreSQLCluster, Database: conf.PostgreSQLDatabase}); err != nil {
 			return nico.PhaseResult{}, err
+		}
+		if conf.DevlabDPFAccess != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			access := *conf.DevlabDPFAccess
+			if access.NetworkImage == "" && prior.BuildNicoSimulatorImages != nil {
+				access.NetworkImage = prior.BuildNicoSimulatorImages.NetworkImage
+			}
+			dryRun := danteexec.DefaultExecMode == "dry-run"
+			config := t.workflowConf.GetKubeConfig(prior.Workflow)
+			site := devlab.Client{Kube: kube.NewRemote(sshClient, config, dryRun), DryRun: dryRun}
+			charts := devlab.ChartClient{SSH: sshClient, Kubeconfig: config, DryRun: dryRun}
+			if err := site.PrepareDPFAccess(ctx, access, charts); err != nil {
+				return nico.PhaseResult{}, fmt.Errorf("prepare DevLab DPF access before NICo Core: %w", err)
+			}
+		}
+		if bootstrap := conf.DevlabCredentials; bootstrap.Enabled != nil && *bootstrap.Enabled {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			dryRun := danteexec.DefaultExecMode == "dry-run"
+			site := devlab.Client{Kube: kube.NewRemote(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow), dryRun), DryRun: dryRun}
+			if err := site.EnsureSiteCredentials(ctx, bootstrap.VaultTokenNamespace, bootstrap.VaultTokenSecret, bootstrap.VaultNamespace, bootstrap.VaultPod, bootstrap.UEFISecretNamespace, "", bootstrap.InitialUEFISecret); err != nil {
+				return nico.PhaseResult{}, fmt.Errorf("prepare DevLab site credentials before NICo Core: %w", err)
+			}
 		}
 		return client.DeployChart(req)
 	})

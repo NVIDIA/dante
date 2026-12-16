@@ -5,7 +5,7 @@
 FROM ubuntu:24.04 AS mft-runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl kmod libstdc++6 libudev1 && \
-    curl --fail --silent --show-error --location --retry 3 \
+    curl --fail --no-progress-meter --location --retry 3 --retry-all-errors --retry-max-time 300 \
       https://linux.mellanox.com/public/repo/doca/3.2.3/ubuntu24.04/arm64-sbsa/mft_4.34.1-25_arm64.deb \
       --output /tmp/mft.deb && \
     echo '5a42f6e47957c2c80b4c08b0087da2aa088d958d1a72eda1fb29275d979f8afe  /tmp/mft.deb' | sha256sum --check --status && \

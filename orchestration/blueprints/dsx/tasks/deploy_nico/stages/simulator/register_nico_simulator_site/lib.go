@@ -49,6 +49,11 @@ func (t stage) run(prior *stages.Results) error {
 	if err != nil {
 		return err
 	}
+	if c.EnableFlowCapability != nil && *c.EnableFlowCapability {
+		if _, err = session.EnableSimulatorFlow(ctx, site.ID, c.SiteName, c.DeploymentID); err != nil {
+			return err
+		}
+	}
 	prior.RegisterNicoSimulatorSite = &types.Result{SiteID: site.ID, SiteName: site.Name, Status: site.Status, DeploymentID: c.DeploymentID, Planned: danteexec.DefaultExecMode == "dry-run"}
 	log.Notice(fmt.Sprintf("Simulator site %s: %s (%s). Site-agent pairing is a separate step.", site.Name, site.ID, site.Status))
 	return nil

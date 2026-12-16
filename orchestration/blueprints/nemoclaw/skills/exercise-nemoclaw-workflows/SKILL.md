@@ -7,7 +7,7 @@ description: Create and exercise DANTE NemoClaw workspaces for DGX Spark or clou
 
 Use this skill to turn an operator request into a runnable DANTE workspace for NemoClaw, then execute the matching containerized DANTE workflow and inspect the report output.
 
-For standard workspaces, generate files with `scripts/generate_workspace.py` instead of recreating YAML from memory. Supported deterministic profiles are `spark1`, `spark2`, and `csp`; the script writes `dante.yaml` as the default OpenClaw all-provider config, six provider-plus-agent config files (`dante-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two all-provider config files (`dante-all-nemoclaw.yaml` and `dante-all-nemohermes.yaml`), two demo all-provider config files (`dante-demo-all-nemoclaw.yaml` and `dante-demo-all-nemohermes.yaml`), six provider-specific demo config files (`dante-demo-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two legacy Ollama demo aliases (`dante-demo-nemoclaw.yaml` and `dante-demo-nemohermes.yaml`), `.env`, `.nemoclaw_env`, `README.md`, and `credentials.sh` for CSP. Fresh generation writes credential placeholders only; `--force` preserves the existing workspace's secret and runtime files without rendering their values into YAML or README output. The provider-specific NemoClaw demo configs also include DeepCode demo workflows named `deploy-nemo-deep-code-with-<provider>`. CSP workspaces use top-level `aws.profile` plus a host-mounted `$HOME/.aws` directory, not a workspace AWS env file.
+For standard workspaces, generate files with `scripts/generate_workspace.py` instead of recreating YAML from memory. Supported deterministic profiles are `arm64-host-1`, `arm64-host-2`, and `csp`; the script writes `dante.yaml` as the default OpenClaw all-provider config, six provider-plus-agent config files (`dante-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two all-provider config files (`dante-all-nemoclaw.yaml` and `dante-all-nemohermes.yaml`), two demo all-provider config files (`dante-demo-all-nemoclaw.yaml` and `dante-demo-all-nemohermes.yaml`), six provider-specific demo config files (`dante-demo-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two legacy Ollama demo aliases (`dante-demo-nemoclaw.yaml` and `dante-demo-nemohermes.yaml`), `.env`, `.nemoclaw_env`, `README.md`, and `credentials.sh` for CSP. Fresh generation writes credential placeholders only; `--force` preserves the existing workspace's secret and runtime files without rendering their values into YAML or README output. The provider-specific NemoClaw demo configs also include DeepCode demo workflows named `deploy-nemo-deep-code-with-<provider>`. CSP workspaces use top-level `aws.profile` plus a host-mounted `$HOME/.aws` directory, not a workspace AWS env file.
 
 When the skill is needed outside the Dante container, export only the NemoClaw skill collection into the target workspace:
 
@@ -73,7 +73,7 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 - Create both `.env` and `.nemoclaw_env` when the run command uses `--env-file` for them. An empty `.nemoclaw_env` is valid for Docker, but do not point `tasks.deploy-nemoclaw.nemoclaw_credentials_file` at it unless it contains real `KEY=VALUE` credentials.
 - Do not copy runtime artifacts between unrelated workspaces. Exclude `reports`, failure artifacts, logs, Docker cache directories, and generated provider state; preserve `.dante/ssh` only when intentionally continuing or deprovisioning the same AWS EC2 VM.
 - Keep checked-in provider YAML files under `ci/workspaces` at `global.exec_mode: "dry-run"`. Keep host-local workspaces under `$HOME` at `global.exec_mode: "standard"` so actual Spark/CSP runs are not accidentally rendered as dry-run. Keep `global.block_on_exit: "always"` in both places, and publish the YAML Visualizer port on host loopback. Bind it to `0.0.0.0` inside the workflow container and keep the report server with that runner.
-- Name Docker containers after the workspace/profile only. Use `dante-local-run-spark1`, `dante-local-run-spark2`, or `dante-local-run-csp` for all NemoClaw/OpenClaw, NemoHermes, custom task sequence, and destroy runs in that workspace; do not append agent, workflow, or custom suffixes.
+- Name Docker containers after the workspace/profile only. Use `dante-local-run-arm64-host-1`, `dante-local-run-arm64-host-2`, or `dante-local-run-csp` for all NemoClaw/OpenClaw, NemoHermes, custom task sequence, and destroy runs in that workspace; do not append agent, workflow, or custom suffixes.
 - Make generated provider YAML files readable. The generator already adds standard task comments before each task config block, with blank lines between task config blocks. Define workflows as compact comma-separated task-name rows scoped to the selected provider. Do not create one-task workflow aliases; use `--task <task-name>` for single-task execution. If hand-editing custom YAML, preserve that style.
 - Set task-control retry fields on `validate-nemoclaw`, `agent-eval`, `validate-nemo-deep-code` when present, `aiperf`, and `archive-nemoclaw-run`: `max_retries: 3`, `min_successes: 1`, and `retry_duration: 10s`. Set `run_when: always` only on `archive-nemoclaw-run` so bundle collection still runs after an earlier task fails.
 - Keep generated named workflows limited to the provider NemoClaw deploy/destroy, NemoHermes deploy/destroy, and Deep Code deploy/destroy paths: `deploy-nemoclaw-with-ollama`, `destroy-nemoclaw-with-ollama`, `deploy-nemohermes-with-ollama`, `destroy-nemohermes-with-ollama`, `deploy-nemo-deep-code-with-ollama`, `destroy-nemo-deep-code-with-ollama`, and the matching `vllm` and `nim` variants. NVIDIA-hosted workflows should name both the hosted provider and the agent path explicitly: `deploy-nvidia-hosted-nemoclaw`, `deploy-nvidia-hosted-hermes`, and `deploy-nvidia-hosted-deepcode`, with matching `destroy-nvidia-hosted-*` workflows. For CSP workspaces, those named workflows must include `provision-nemoclaw-vm` first so blank host fields are filled from the provision result and the process-scoped SSM tunnel is available; destroy workflows should run `archive-nemoclaw-run` before `deprovision-nemoclaw-vm`.
@@ -85,10 +85,10 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 ## Workflow
 
 1. Identify the workspace path, target host, SSH user, SSH auth mode, SSH transport (`direct`, `aws-ssm`, or operator-managed tunnel), runtime provider, model, dashboard port, and whether the host is already provisioned.
-2. Generate or update workspace files. For `spark1`, `spark2`, or `csp`, run:
+2. Generate or update workspace files. For `arm64-host-1`, `arm64-host-2`, or `csp`, run:
 
    ```bash
-   python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py --profile <spark1|spark2|csp> --aiperf-profile <profile> --output <workspace> --force
+   python3 blueprints/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py --profile <arm64-host-1|arm64-host-2|csp> --aiperf-profile <profile> --output <workspace> --force
    ```
 
    For custom workspaces, use the provider configuration matrix and task comments in `references/workspace-and-workflows.md` so every task block has the model, endpoint, tokenizer, workflow ordering, and explanation it needs. If the runtime is NIM, resolve and pin the NIM image tag before writing the NIM config files. If AIPerf is enabled, choose and document a performance profile, and set direct-plus-agent targets and tokenizers explicitly.
@@ -108,7 +108,7 @@ When AIPerf artifacts are present, include a concise benchmark summary in the fi
 - Agent efficacy: if `agent-eval` artifacts are present, report scenario count, successes, failures, average `quality_score`, total `wall_clock_seconds`, scenario `time_to_first_token` when available, required facts found/missing, and hallucination flags before the synthetic performance table.
 - Matrix: endpoint type, streaming mode, concurrency, request count, input tokens, output tokens, tokenizer, and whether this is a smoke run or a benchmark run.
 - Provider table: provider, target, model, status, error count, request latency p50/p90/p99, TTFT p50/p90/p99, inter-token latency p50/p90/p99, request throughput, output tokens/sec, output token count behavior, and notes.
-- Visualizer analysis table: when writing `reports/<run-id>/analysis/perf-summary.html`, make the first AIPerf table a compact primary-cell table with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use the workspace/run label in `Run` such as `Spark1`, `Spark2`, or the provider pass name. Include only targets configured in the archived workflow's AIPerf summary or task config; do not synthesize `ollama-direct`, `openclaw-agent`, or `hermes-agent` rows merely because they are useful comparison targets. If a configured primary target is present in the archived target list but has no result row, render that configured target as `not run` with `n/a` metrics. For streaming profiles title it `Primary Streaming AIPerf Cells`; for non-streaming profiles title it `Primary AIPerf Cells` and state the streaming mode in the subtitle. In the visualizer iframe, start the HTML body with this table inside a white card; do not repeat the manifest title above it. Match the visualizer style with a muted gray table header, thin row separators, dense padding, bold row text, and rounded green/yellow/red status pills. Preserve raw normalized AIPerf fields in a secondary minutiae table below this compact table.
+- Visualizer analysis table: when writing `reports/<run-id>/analysis/perf-summary.html`, make the first AIPerf table a compact primary-cell table with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use the workspace/run label in `Run` such as `ARM64 host 1`, `ARM64 host 2`, or the provider pass name. Include only targets configured in the archived workflow's AIPerf summary or task config; do not synthesize `ollama-direct`, `openclaw-agent`, or `hermes-agent` rows merely because they are useful comparison targets. If a configured primary target is present in the archived target list but has no result row, render that configured target as `not run` with `n/a` metrics. For streaming profiles title it `Primary Streaming AIPerf Cells`; for non-streaming profiles title it `Primary AIPerf Cells` and state the streaming mode in the subtitle. In the visualizer iframe, start the HTML body with this table inside a white card; do not repeat the manifest title above it. Match the visualizer style with a muted gray table header, thin row separators, dense padding, bold row text, and rounded green/yellow/red status pills. Preserve raw normalized AIPerf fields in a secondary minutiae table below this compact table.
 - Expected range table: for the most important observed values, include an `Expected range` column or a companion latency table. Treat ranges as health bands, not hard SLAs. Base them on the exact model, runtime, GPU, profile, and prior same-workspace/same-host runs when available; otherwise label them as heuristic expectations. Include expected ranges for output tokens/sec, output sequence length, p50 request latency, and p50 TTFT. Mark values as `not comparable` when output length, model family, tokenizer, request count, streaming mode, or fixed-output settings differ.
 - Validity notes: missing provider artifacts, null metrics, raw `error_summary` entries, output-token mismatch warnings, single-request limitations, timeout events, and any deploy/validation warnings that affect comparability.
 - Conclusion: whether the run is a valid benchmark comparison, a smoke validation only, or an invalid benchmark, plus the most likely next action.
@@ -134,7 +134,7 @@ When publishing visualizer HTML, the primary-cell table should use this shape:
 ```markdown
 | Run | Target | Conc. | Status | Failed req. | Req/s | Out tok/s | Tok/s/user | p50 latency | p90 latency | p50 TTFT | p90 TTFT |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Spark1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
+| ARM64 host 1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
 ```
 
 Call out direct-provider versus agent-layer behavior explicitly. Direct provider success with agent-layer failure is a key result, not a contradiction. If the agent path reports `Unsupported OpenAI object type: None`, null metrics, or AIPerf timeouts, report it as an agent/API compatibility problem and do not compare its throughput to direct-provider throughput as if it were healthy.
@@ -142,7 +142,7 @@ Call out direct-provider versus agent-layer behavior explicitly. Direct provider
 ## Common Run Command
 
 ```bash
-export WORKSPACE="$HOME/nemoclaw_workspace_spark1"
+export WORKSPACE="$HOME/nemoclaw_workspace_arm64-host-1"
 
 run_dante_exec () {
   local config="$1"
@@ -157,7 +157,7 @@ run_dante_exec () {
   fi
   mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \
-    --name dante-local-run-spark1 \
+    --name dante-local-run-arm64-host-1 \
     --network=host \
     -e DANTE_GLOBAL_BLOCKONEXIT=never \
     --mount type=bind,source="$WORKSPACE",target=/workspace \
@@ -193,7 +193,7 @@ Use `--resume-report <run-id>` for exact selection and `--resume-from
 so it must be idempotent.
 
 Use the workspace-scoped `--name` for parallel runs across workspaces, for
-example `dante-local-run-spark1`, `dante-local-run-spark2`, and
+example `dante-local-run-arm64-host-1`, `dante-local-run-arm64-host-2`, and
 `dante-local-run-csp`. Do not add OpenClaw, Hermes, workflow, or custom
 suffixes; there should be one active Dante container per workspace name.
 

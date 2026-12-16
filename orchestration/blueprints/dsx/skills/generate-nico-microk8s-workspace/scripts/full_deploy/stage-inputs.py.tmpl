@@ -32,5 +32,26 @@ os.umask(0o077)
 directory.mkdir(parents=True, exist_ok=True)
 for name, content in files.items():
     (directory / name).write_bytes(content)
+receipt = directory / ".dante-input-sha256.json"
+if receipt.is_symlink():
+    raise ValueError("unexpected staging receipt symlink")
+receipt.write_text(json.dumps({name: hashlib.sha256(data).hexdigest() for name, data in files.items()}))
 owner.write_text(str(root))
+if "external_sources" in payload:
+    paths = root / ".devlab-external-paths.json"
+    if paths.is_symlink():
+        raise ValueError("unexpected external path receipt symlink")
+    source = payload["external_sources"]
+    bazel = payload["external_bazel"]
+    if paths.exists():
+        recorded = json.loads(paths.read_bytes())
+        if (source, bazel) != (recorded["source"], recorded["bazel"]):
+            raise ValueError("site build paths changed for an existing deployment")
+    else:
+        clones = [name for name in ["stratum", "nv-rms"] if source and not (Path(source) / name).exists()]
+        cache = Path(bazel) / (".dsx-" + root.name) if bazel else None
+        if cache and cache.exists():
+            raise ValueError("unowned Bazel cache at " + str(cache))
+        paths.write_text(json.dumps(dict(root=str(root), source=source, clones=clones, bazel=bazel)))
+
 print("Prepared " + str(len(files)) + " verified DPF configuration files in " + str(directory))

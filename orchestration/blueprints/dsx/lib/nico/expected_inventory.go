@@ -61,6 +61,11 @@ func (s *MachineFlowSession) ReconcileExpectedInventory(ctx context.Context, sit
 		if err != nil {
 			return nil, nil, fmt.Errorf("inventory item %d: %w", i+1, err)
 		}
+		if spec.Kind == ExpectedSwitchResource && !s.dryRun {
+			if err := adaptExpectedSwitchInterfaces(s.req.OpenAPISpec, spec.Desired); err != nil {
+				return nil, nil, fmt.Errorf("inventory item %d: %w", i+1, err)
+			}
+		}
 		if spec.SiteID != siteID {
 			return nil, nil, fmt.Errorf("inventory item %d belongs to another site", i+1)
 		}

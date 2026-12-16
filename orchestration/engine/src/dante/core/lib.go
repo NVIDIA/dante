@@ -135,7 +135,15 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 		if err != nil {
 			log.Fatal(err)
 		}
-		go svr.Listen()
+		host, err := newWebHost(c, svr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			if err := host.Listen(); err != nil {
+				log.Error(fmt.Sprintf("HTTP host stopped: %s", err))
+			}
+		}()
 	}
 	if err := startBlueprintServices(c); err != nil {
 		log.Fatal(err)
@@ -217,6 +225,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	secrets.Collect(c)
 	log.InitLogging(c.Global.Logging)
 	log.BeginWorkflow()
+	log.SetWorkflowTarget(c.SSH.IPAddress)
 	registerBlueprintLinks(c)
 	tasklifecycle.BeginWorkflow()
 	for _, t := range todo {
@@ -264,6 +273,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	// Checkpoint restoration replaces the complete action-log prefix. Re-register
 	// configured process-level entry points so older checkpoints and checkpoints
 	// written before server startup cannot remove them from Visualizer navigation.
+	log.SetWorkflowTarget(c.SSH.IPAddress)
 	registerBlueprintLinks(c)
 	for _, invocation := range todo {
 		log.RegisterTask(invocation.Name)

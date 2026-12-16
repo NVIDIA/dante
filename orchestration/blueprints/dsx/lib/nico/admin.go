@@ -18,18 +18,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/reflection"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
-	reflectionv1alpha "google.golang.org/grpc/reflection/grpc_reflection_v1alpha"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -873,11 +869,11 @@ func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientC
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	files, err := loadReflectionFiles(callCtx, connection, string(forgeServiceName))
+	files, err := reflection.LoadFiles(callCtx, connection, string(forgeServiceName))
 	if err != nil {
 		return fmt.Errorf("inspect NICo Forge API: %w", err)
 	}
-	service, err := reflectedService(files, forgeServiceName)
+	service, err := reflection.Service(files, forgeServiceName)
 	if err != nil {
 		return err
 	}
@@ -1090,89 +1086,6 @@ func (c Client) resolveServiceClusterIP(namespace, service string) (string, erro
 		return "", errors.New("resolve NICo Forge service: service has no routable ClusterIP")
 	}
 	return address, nil
-}
-
-func loadReflectionFiles(ctx context.Context, connection grpc.ClientConnInterface, symbol string) (*protoregistry.Files, error) {
-	stream, err := reflectionv1alpha.NewServerReflectionClient(connection).ServerReflectionInfo(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer stream.CloseSend()
-
-	files := make(map[string]*descriptorpb.FileDescriptorProto)
-	pending := []reflectionQuery{{symbol: symbol}}
-	queriedFiles := make(map[string]struct{})
-	for len(pending) > 0 {
-		query := pending[0]
-		pending = pending[1:]
-		request := &reflectionv1alpha.ServerReflectionRequest{}
-		if query.symbol != "" {
-			request.MessageRequest = &reflectionv1alpha.ServerReflectionRequest_FileContainingSymbol{FileContainingSymbol: query.symbol}
-		} else {
-			if _, exists := queriedFiles[query.filename]; exists {
-				continue
-			}
-			queriedFiles[query.filename] = struct{}{}
-			request.MessageRequest = &reflectionv1alpha.ServerReflectionRequest_FileByFilename{FileByFilename: query.filename}
-		}
-		if err := stream.Send(request); err != nil {
-			return nil, err
-		}
-		response, err := stream.Recv()
-		if err != nil {
-			return nil, err
-		}
-		if reflectionErr := response.GetErrorResponse(); reflectionErr != nil {
-			return nil, fmt.Errorf("server reflection failed with code %d: %s", reflectionErr.ErrorCode, reflectionErr.ErrorMessage)
-		}
-		fileResponse := response.GetFileDescriptorResponse()
-		if fileResponse == nil {
-			return nil, errors.New("server reflection returned no file descriptors")
-		}
-		for _, encoded := range fileResponse.FileDescriptorProto {
-			file := &descriptorpb.FileDescriptorProto{}
-			if err := proto.Unmarshal(encoded, file); err != nil {
-				return nil, errors.New("server reflection returned an invalid file descriptor")
-			}
-			if file.GetName() == "" {
-				return nil, errors.New("server reflection returned an unnamed file descriptor")
-			}
-			files[file.GetName()] = file
-		}
-		for _, file := range files {
-			for _, dependency := range file.Dependency {
-				if _, exists := files[dependency]; !exists {
-					pending = append(pending, reflectionQuery{filename: dependency})
-				}
-			}
-		}
-	}
-	set := &descriptorpb.FileDescriptorSet{File: make([]*descriptorpb.FileDescriptorProto, 0, len(files))}
-	for _, file := range files {
-		set.File = append(set.File, file)
-	}
-	registry, err := protodesc.NewFiles(set)
-	if err != nil {
-		return nil, fmt.Errorf("link reflected protobuf descriptors: %w", err)
-	}
-	return registry, nil
-}
-
-type reflectionQuery struct {
-	symbol   string
-	filename string
-}
-
-func reflectedService(files *protoregistry.Files, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
-	descriptor, err := files.FindDescriptorByName(name)
-	if err != nil {
-		return nil, fmt.Errorf("NICo Forge service is unavailable: %w", err)
-	}
-	service, ok := descriptor.(protoreflect.ServiceDescriptor)
-	if !ok {
-		return nil, errors.New("reflected NICo Forge symbol is not a service")
-	}
-	return service, nil
 }
 
 func invokeDynamicUnary(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, methodName protoreflect.Name, values map[protoreflect.Name]any) error {

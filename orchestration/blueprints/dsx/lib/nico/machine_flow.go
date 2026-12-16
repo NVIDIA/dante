@@ -110,6 +110,7 @@ func (c *LifecycleHTTPClient) openMachineFlow(ctx context.Context, request Machi
 		var resource map[string]any
 		op, initializeErr := session.doJSON(ctx, initialization.name, http.MethodGet, initialization.requestPath, initialization.evidencePath, nil, []int{http.StatusOK}, &resource)
 		op.ResourceType = initialization.resourceType
+		op.ResourceID, _ = resource["id"].(string)
 		operations = append(operations, op)
 		if initializeErr != nil {
 			return nil, operations, fmt.Errorf("%s: %w", initialization.name, initializeErr)

@@ -215,3 +215,6 @@ func (s Server) Listen() error {
 	defer listener.Close()
 	return s.server.Serve(listener)
 }
+
+// Handler exposes the dashboard to a shared HTTP host.
+func (s Server) Handler() http.Handler { return s.server.Handler }

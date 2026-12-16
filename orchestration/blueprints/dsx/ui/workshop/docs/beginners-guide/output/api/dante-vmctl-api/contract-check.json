@@ -1,0 +1,100 @@
+{
+  "dante_commit": "4e48d322018c7d59f8a0aebbdb6b225b7bac5dd5",
+  "rest_contract_commit": "29832de0e23bd7d153d38666498b081dcdaa2359",
+  "spec_sha256": "848845c081db95179fa6c605486335446bcd10b58b94911f121274967d683364",
+  "live_requests_executed": false,
+  "checks": [
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/expected-machine",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/expected-machine",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/expected-machine",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PUT",
+      "path": "/v2/org/{org}/nico/credential/bmc",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/credential/uefi",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/credential/uefi",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/expected-machine/batch",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/site-explorer/endpoint/action",
+      "result": "constraints checked"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v2/org/{org}/nico/machine/{machineId}/power",
+      "result": "constraints checked"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/org/{org}/nico/site",
+      "result": "constraints checked"
+    }
+  ],
+  "validation_scope": [
+    "request paths and methods",
+    "required fields",
+    "JSON value types",
+    "enum values",
+    "string lengths and patterns",
+    "UUID format",
+    "array item limits and references"
+  ],
+  "not_verified": [
+    "deployed API revision",
+    "runtime authorization",
+    "credential validity",
+    "Site identity",
+    "backend state",
+    "successful device provisioning"
+  ]
+}

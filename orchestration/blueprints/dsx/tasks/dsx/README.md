@@ -182,7 +182,7 @@ docker login "${NICO_BUILD_REGISTRY_HOST}"
 For a two-DGX-Spark lab, a registry hosted on the first Spark is acceptable:
 
 ```text
-spark1.example:5000
+arm64-host-a.example:5000
 ```
 
 Prefer Transport Layer Security (TLS) with a certificate authority trusted by
@@ -252,7 +252,7 @@ from every Kubernetes host, not only from the build host.
 
 ## Step 6: create the Kubernetes cluster
 
-MicroK8s runs directly on the selected Spark. The Spark 1 lab workflow owns the
+MicroK8s runs directly on the selected Spark. The host A lab workflow owns the
 single-node installation, its containerd configuration, addons, kubeconfig,
 and cleanup lifecycle.
 
@@ -272,15 +272,15 @@ The output path is relative to the current `reports/<run-id>/` directory. The
 task captures credential-bearing output without streaming it to the report and
 writes the file with `0600` permissions.
 
-For two physical Sparks, join MicroK8s nodes or use K3s or kubeadm:
+For two physical ARM64 hosts, join MicroK8s nodes or use K3s or kubeadm:
 
 ```text
-DGX Spark 1
+ARM64 host A
 ├── DANTE
 ├── shared container registry
 └── MicroK8s control-plane and schedulable worker
 
-DGX Spark 2
+ARM64 host B
 └── Optional MicroK8s worker
 ```
 
@@ -290,7 +290,7 @@ PostgreSQL/Patroni instances.
 
 For a development lab, choose one of these approaches:
 
-1. Create three logical Kubernetes nodes across the two physical Sparks. This
+1. Create three logical Kubernetes nodes across the two physical ARM64 hosts. This
    satisfies scheduling but does not provide true three-host availability.
 2. Create and clearly label a non-HA lab profile with reduced Vault and
    PostgreSQL replica counts, and parameterize the upstream preflight minimum.
@@ -298,12 +298,12 @@ For a development lab, choose one of these approaches:
 Do not silently bypass the preflight check. A two-node deployment using
 three-member defaults must be treated as an unsupported topology.
 
-For a two-node lab, use MetalLB Layer 2 advertisement when both Sparks share the
+For a two-node lab, use MetalLB Layer 2 advertisement when both hosts share the
 same Layer 2 network. Use Border Gateway Protocol (BGP) only when the lab
 network and top-of-rack routing are intentionally configured for it.
 
 The default local-path storage is node-local and is not replicated between the
-Sparks. It is acceptable for a disposable lab, but losing a host can also lose
+hosts. It is acceptable for a disposable lab, but losing a host can also lose
 its bound Vault or PostgreSQL data.
 
 ## Step 7: configure the NICo site
@@ -494,11 +494,11 @@ Complete lab validation should eventually include:
 Keep deployment-health success distinct from end-to-end hardware lifecycle
 success in DANTE reports.
 
-## Spark execution and reports
+## ARM64 host execution and reports
 
-Run `deploy-nico-k3s` and `configure-nico-registry-trust` once on each Spark,
-using `role: server` on Spark 1 and `role: agent` on Spark 2. The other build
-and registry tasks normally run on Spark 1.
+Run `deploy-nico-k3s` and `configure-nico-registry-trust` once on each ARM64 host,
+using `role: server` on host A and `role: agent` on host B. The other build
+and registry tasks normally run on host A.
 
 The canonical workspace defines complete deploy, destroy, and combined
 workflows. DANTE

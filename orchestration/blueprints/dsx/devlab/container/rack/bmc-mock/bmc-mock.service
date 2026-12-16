@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Infra-controller Redfish BMC simulator
+After=network.target
+ConditionPathExists=/etc/devlab/bmc-inventory.json
+
+[Service]
+StateDirectory=devlab-bmc
+StateDirectoryMode=0700
+Environment=DEVLAB_BMC_STATE=/var/lib/devlab-bmc
+Environment=DEVLAB_BMC_INVENTORY=/etc/devlab/bmc-inventory.json
+EnvironmentFile=/usr/share/devlab/bmc-role
+EnvironmentFile=/usr/share/devlab/bmc-firmware
+EnvironmentFile=-/etc/devlab/bmc-firmware
+ExecStart=/usr/local/bin/bmc-mock --machine-role ${BMC_ROLE} --state-backend internal --hardware-profile wiwynn_gb200_nvl --cert-path /etc/devlab/bmc-tls --port 443 --redfish-auth --dpu-bmc-firmware ${DPU_BMC_FIRMWARE}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

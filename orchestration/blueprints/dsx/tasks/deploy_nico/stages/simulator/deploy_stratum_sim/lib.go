@@ -35,8 +35,8 @@ func Run(w tasks.WorkflowConfig, c types.Config, prior *stages.Results) (*types.
 	defer httpClient.CloseIdleConnections()
 	client := stratumsim.NewEquipmentClient(cluster, httpClient, dryRun)
 	datasetFile, image := c.DatasetFile, c.Image
-	if datasetFile == "" && prior.Workflow.PrepareNicoSimulatorInventory != nil {
-		datasetFile = prior.Workflow.PrepareNicoSimulatorInventory.DatasetFile
+	if datasetFile == "" && prior.Workflow.SetEquipmentInventory != nil {
+		datasetFile = prior.Workflow.SetEquipmentInventory.DatasetFile
 	}
 	imageBuild := c.Build
 	imageBuild.ImageRegistry = c.ImageRegistry.WithDefaults(w.ImageRegistryDefaults())
@@ -54,7 +54,8 @@ func Run(w tasks.WorkflowConfig, c types.Config, prior *stages.Results) (*types.
 		return prior.DeployStratumSim, err
 	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
-		Workspace: w.Global.WorkspaceDir, Namespace: c.Namespace, Name: c.Name,
+		BuilderDesign: c.BuilderDesign,
+		Workspace:     w.Global.WorkspaceDir, Namespace: c.Namespace, Name: c.Name,
 		Image: image, DatasetFile: datasetFile, Racks: c.Racks,
 		RedfishSerialFormat: c.RedfishSerialFormat,
 		EndpointMode:        c.EndpointMode,

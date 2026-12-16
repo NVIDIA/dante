@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1705" viewBox="0 0 2200 1705" role="img" aria-labelledby="title desc">
+<title id="title">DSX OS AI Factory Blueprint — Devlab</title><desc id="desc">DANTE provisions a containerized rack from equipment inventory. NICo communicates with BMCs, Scout and the DPU agent directly. DPF manages DPU workers. The diagram illustrates the NVL72 workshop rack.</desc>
+<defs>
+<marker id="green" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#76b900"/></marker>
+<marker id="cyan" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#00a9ce"/></marker>
+<marker id="gray" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#506273"/></marker>
+</defs>
+<rect x="0" y="0" width="2200" height="1705" rx="0" fill="#f1f4f7" stroke="#f1f4f7" stroke-width="0"/>
+<text x="1100" y="88" font-family="Arial, Helvetica, sans-serif" font-size="43" font-weight="700" fill="#152232" text-anchor="middle">DSX OS AI Factory Blueprint — Devlab</text>
+<rect x="1775" y="22" width="385" height="39" rx="12" fill="#e6f4d1" stroke="#76b900" stroke-width="1.4"/>
+<text x="1968" y="48" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">DEVLAB DEPLOYMENT OPTION</text>
+<rect x="35" y="170" width="235" height="292" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="35" y="170" width="12" height="292" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="37" cy="172" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="37" y="179" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">1</text>
+<text x="65" y="199" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">ENTRY POINTS</text>
+<text x="65" y="235" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#152232" text-anchor="start">Interfaces</text>
+<text x="58" y="268" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">CLI / workspaces</text>
+<text x="58" y="302" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Rack / equipment YAML</text>
+<text x="58" y="336" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">NICo web UI / API</text>
+<text x="58" y="370" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">OpenAPI explorer</text>
+<rect x="315" y="170" width="245" height="292" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="315" y="170" width="12" height="292" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="317" cy="172" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="317" y="179" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">2</text>
+<text x="345" y="199" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">LIFECYCLE CONTROL</text>
+<text x="345" y="235" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#152232" text-anchor="start">Workflow engine</text>
+<text x="338" y="268" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Resolve configuration</text>
+<text x="338" y="302" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Run typed tasks</text>
+<text x="338" y="336" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Resume / retry stages</text>
+<text x="338" y="370" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Publish reports</text>
+<polyline points="273,320 311,320" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<rect x="331" y="418" width="68" height="28" rx="5" fill="#f4faec" stroke="#76b900" stroke-width="1"/>
+<text x="365" y="437" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#152232" text-anchor="middle">Deploy</text>
+<rect x="404" y="418" width="68" height="28" rx="5" fill="#f4faec" stroke="#76b900" stroke-width="1"/>
+<text x="438" y="437" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#152232" text-anchor="middle">Validate</text>
+<rect x="477" y="418" width="68" height="28" rx="5" fill="#f4faec" stroke="#76b900" stroke-width="1"/>
+<text x="511" y="437" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#152232" text-anchor="middle">Destroy</text>
+<rect x="315" y="520" width="245" height="282" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="315" y="520" width="12" height="282" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="317" cy="522" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="317" y="529" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">3</text>
+<text x="345" y="549" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">DSX ADAPTERS</text>
+<text x="345" y="585" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#152232" text-anchor="start">Component tasks</text>
+<text x="338" y="617" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Build / mirror images</text>
+<text x="338" y="649" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Install Helm releases</text>
+<text x="338" y="681" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Provision rack containers</text>
+<text x="338" y="713" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Enroll modeled hosts</text>
+<text x="338" y="745" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Check convergence</text>
+<polyline points="438,465 438,515" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<rect x="35" y="520" width="235" height="282" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="35" y="520" width="12" height="282" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="37" cy="522" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="37" y="529" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">4</text>
+<text x="65" y="549" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">OBSERVABILITY</text>
+<text x="65" y="585" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#152232" text-anchor="start">Reports</text>
+<text x="58" y="617" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Run reports / logs</text>
+<text x="58" y="649" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Task results / errors</text>
+<text x="58" y="681" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Kubernetes status</text>
+<text x="58" y="713" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">NICo / DPU state</text>
+<text x="58" y="745" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="start">Protocol checks</text>
+<polyline points="311,663 274,663" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<rect x="35" y="850" width="525" height="486" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<text x="59" y="886" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#e82922" text-anchor="start">DEVLAB DEPLOYMENT SEQUENCE</text>
+<text x="59" y="919" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#152232" text-anchor="start">deploy-dsx-devlab</text>
+<rect x="59" y="937" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="957" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">1</text>
+<text x="102" y="957" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Prepare the rack inventory from equipment YAML</text>
+<rect x="59" y="979" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="999" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">2</text>
+<text x="102" y="999" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Bootstrap management MicroK8s and the registry</text>
+<rect x="59" y="1021" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1041" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">3</text>
+<text x="102" y="1041" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Load StratumSIM inventory, if selected</text>
+<rect x="59" y="1063" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1083" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">4</text>
+<text x="102" y="1083" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Build and install DPF</text>
+<rect x="59" y="1105" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1125" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">5</text>
+<text x="102" y="1125" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Deploy RMS</text>
+<rect x="59" y="1147" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1167" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">6</text>
+<text x="102" y="1167" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Deploy NICo services and pair the site agent</text>
+<rect x="59" y="1189" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1209" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">7</text>
+<text x="102" y="1209" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Provision the rack with deploy-devlab</text>
+<rect x="59" y="1231" width="29" height="27" rx="6" fill="#eef7e1" stroke="#76b900" stroke-width="1"/>
+<text x="74" y="1251" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#152232" text-anchor="middle">8</text>
+<text x="102" y="1251" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Validate NICo lifecycle after enrollment</text>
+<text x="59" y="1313" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" fill="#506273" text-anchor="start">Steps summarize the generated workflow.</text>
+<g transform="translate(0,-329)">
+<rect x="35" y="1687" width="525" height="242" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<text x="58" y="1723" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#152232" text-anchor="start">RESPONSIBILITIES &amp; LEGEND</text>
+<text x="58" y="1757" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Workflow engine: orchestration / test evidence</text>
+<text x="58" y="1785" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">DSX: infrastructure, rack and DPU control</text>
+<text x="58" y="1813" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Devlab: rack provisioning and power transitions</text>
+<polyline points="61,1857 130,1857" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<text x="145" y="1864" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Deployment / orchestration</text>
+<polyline points="61,1888 130,1888" fill="none" stroke="#00a9ce" stroke-width="3" stroke-linejoin="round" marker-end="url(#cyan)"/>
+<text x="145" y="1895" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Runtime management / device APIs</text>
+<polyline points="61,1918 130,1918" fill="none" stroke="#00a9ce" stroke-width="2" stroke-linejoin="round" marker-end="url(#cyan)" stroke-dasharray="6 5"/>
+<text x="145" y="1925" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" fill="#152232" text-anchor="start">Endpoint / inventory wiring required</text>
+</g>
+<rect x="610" y="170" width="1550" height="1430" rx="8" fill="#fafcfd" stroke="#43566a" stroke-width="1.4"/>
+<rect x="610" y="170" width="12" height="1430" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="612" cy="172" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="612" y="179" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">5</text>
+<text x="640" y="199" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">SIMULATION HOST</text>
+<text x="640" y="235" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" fill="#152232" text-anchor="start">ARM64 Linux simulation host</text>
+<rect x="639" y="255" width="1491" height="47" rx="8" fill="#f4faec" stroke="#a0bc7f" stroke-width="1.4"/>
+<text x="1384" y="286" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#152232" text-anchor="middle">Image registry • rack component images and DSX service images</text>
+<polyline points="563,662 589,662 589,279 635,279" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<text x="583" y="467" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#506273" text-anchor="middle">SSH</text>
+<rect x="639" y="324" width="1491" height="460" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<text x="663" y="359" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#152232" text-anchor="start">Management container: dsx-management • MicroK8s control plane</text>
+<text x="663" y="389" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#506273" text-anchor="start">NICo, RMS and DPF run as site services. StratumSIM can supply inventory when enabled.</text>
+<rect x="659" y="416" width="390" height="261" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="659" y="416" width="12" height="261" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="661" cy="418" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="661" y="425" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">6</text>
+<text x="689" y="445" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">NICo</text>
+<text x="689" y="481" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#152232" text-anchor="start">Host &amp; DPU lifecycle</text>
+<rect x="678" y="497" width="352" height="28" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="854.0" y="516.1" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#152232" text-anchor="middle">Core gRPC API • inventory / desired state</text>
+<rect x="678" y="530" width="352" height="28" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="854.0" y="549.1" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#152232" text-anchor="middle">DHCP / DNS / PXE • BMC proxy</text>
+<rect x="678" y="563" width="352" height="28" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="854.0" y="582.1" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#152232" text-anchor="middle">REST API • workflows • site manager</text>
+<rect x="678" y="596" width="352" height="28" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="854.0" y="615.1" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#152232" text-anchor="middle">Site agent • Flow • PSM / NSM / MCP</text>
+<rect x="678" y="629" width="352" height="28" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="854.0" y="648.1" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#152232" text-anchor="middle">Hardware health • SSH console • NTP</text>
+<rect x="1068" y="416" width="265" height="261" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="1068" y="416" width="12" height="261" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="1070" cy="418" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="1070" y="425" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">7</text>
+<text x="1098" y="445" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">RMS</text>
+<text x="1098" y="481" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#152232" text-anchor="start">Rack management</text>
+<rect x="1087" y="497" width="227" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1200.5" y="517.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Inventory / power / firmware</text>
+<rect x="1087" y="535" width="227" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1200.5" y="555.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Asynchronous jobs / status</text>
+<rect x="1087" y="573" width="227" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1200.5" y="593.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Redfish • NVUE • SSH / NMX-C</text>
+<rect x="1087" y="611" width="227" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1200.5" y="631.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Lab backend: in-memory</text>
+<rect x="1352" y="416" width="355" height="261" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="1352" y="416" width="12" height="261" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="1354" cy="418" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="1354" y="425" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">8</text>
+<text x="1382" y="445" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">DPF</text>
+<text x="1382" y="481" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#152232" text-anchor="start">DPU management</text>
+<rect x="1371" y="497" width="317" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1529.5" y="517.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">DPF operator + provisioning / service CRDs</text>
+<rect x="1371" y="535" width="317" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1529.5" y="555.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Argo CD • NFD • Maintenance Operator</text>
+<rect x="1371" y="573" width="317" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1529.5" y="593.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Kamaji + etcd • DPUCluster</text>
+<rect x="1371" y="611" width="317" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1529.5" y="631.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">DPU OS provisioning • HBN / OVS CNI</text>
+<rect x="1726" y="416" width="384" height="261" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<rect x="1726" y="416" width="12" height="261" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="1728" cy="418" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="1728" y="425" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">9</text>
+<text x="1756" y="445" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">SHARED DEPENDENCIES</text>
+<text x="1756" y="481" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#152232" text-anchor="start">Platform services</text>
+<rect x="1745" y="497" width="346" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1918.0" y="517.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">PostgreSQL operator / databases</text>
+<rect x="1745" y="535" width="346" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1918.0" y="555.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Temporal • Keycloak</text>
+<rect x="1745" y="573" width="346" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1918.0" y="593.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">Vault • cert-manager • External Secrets</text>
+<rect x="1745" y="611" width="346" height="31" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1918.0" y="631.26" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#152232" text-anchor="middle">MetalLB • Multus • hostpath storage</text>
+<rect x="659" y="708" width="1451" height="56" rx="8" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.4"/>
+<text x="682" y="743" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="start">Kamaji tenant control plane</text>
+<text x="1000" y="743" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="400" fill="#152232" text-anchor="start">DPU OS containers enroll as workers. DPF reconciles their network services.</text>
+<rect x="659" y="824" width="931" height="350" rx="8" fill="#f7fbfd" stroke="#43566a" stroke-width="1.4"/>
+<rect x="659" y="824" width="12" height="350" rx="0" fill="#76b900" stroke="#76b900" stroke-width="0"/>
+<circle cx="661" cy="826" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="661" y="833" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">10</text>
+<text x="689" y="853" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#e82922" text-anchor="start">RACK PROVISIONING</text>
+<text x="689" y="889" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" fill="#152232" text-anchor="start">Devlab • deploy-devlab</text>
+<text x="690" y="923" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" fill="#152232" text-anchor="start">Uses the selected equipment inventory to configure the rack on the Linux host.</text>
+<rect x="687" y="945" width="875" height="59" rx="8" fill="white" stroke="#00a9ce" stroke-width="1.4"/>
+<text x="704" y="968" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#152232" text-anchor="start">Inventory</text>
+<text x="704" y="991" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Read prepared equipment records or query the optional StratumSIM deployment.</text>
+<rect x="687" y="1011" width="875" height="59" rx="8" fill="white" stroke="#00a9ce" stroke-width="1.4"/>
+<text x="704" y="1034" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#152232" text-anchor="start">Rack provisioning</text>
+<text x="704" y="1057" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Apply component identities, create system containers and wire interfaces.</text>
+<rect x="687" y="1077" width="875" height="59" rx="8" fill="white" stroke="#00a9ce" stroke-width="1.4"/>
+<text x="704" y="1100" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#152232" text-anchor="start">Power lifecycle</text>
+<text x="704" y="1123" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="start">Apply modeled chassis power transitions to the corresponding containers.</text>
+<polyline points="1075,1177 1075,1252" fill="none" stroke="#76b900" stroke-width="3" stroke-linejoin="round" marker-end="url(#green)"/>
+<text x="1093" y="1219" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#506273" text-anchor="start">Provision and manage rack components</text>
+<polyline points="2085,787 2085,1253" fill="none" stroke="#00a9ce" stroke-width="3" stroke-linejoin="round" marker-end="url(#cyan)"/>
+<polyline points="2045,1254 2045,788" fill="none" stroke="#00a9ce" stroke-width="3" marker-end="url(#cyan)"/>
+<text x="1620" y="902" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#152232" text-anchor="start">Direct runtime traffic</text>
+<text x="1620" y="955" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#152232" text-anchor="start">NICo → host and DPU BMCs</text>
+<text x="1620" y="984" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#506273" text-anchor="start">Redfish over HTTPS</text>
+<text x="1620" y="1040" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#152232" text-anchor="start">Scout and DPU agent → NICo</text>
+<text x="1620" y="1069" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#506273" text-anchor="start">Discovery and registration</text>
+<text x="1620" y="1125" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#152232" text-anchor="start">DPU workers ↔ tenant API</text>
+<text x="1620" y="1154" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#506273" text-anchor="start">Kubernetes enrollment and services</text>
+<rect x="639" y="1258" width="1491" height="279" rx="8" fill="white" stroke="#43566a" stroke-width="1.4"/>
+<circle cx="641" cy="1260" r="21" fill="white" stroke="#152232" stroke-width="2"/>
+<text x="641" y="1267" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#152232" text-anchor="middle">11</text>
+<text x="662" y="1294" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#152232" text-anchor="start">Devlab container rack • NVL72 workshop</text>
+<text x="662" y="1321" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#506273" text-anchor="start">18 dual-DPU compute trays, six Ethernet switches, nine NVLink switch trays and eight power shelves</text>
+<rect x="659" y="1343" width="941" height="171" rx="8" fill="#fafcfd" stroke="#43566a" stroke-width="1.4"/>
+<text x="680" y="1371" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#152232" text-anchor="start">Compute tray × 18</text>
+<rect x="679" y="1388" width="436" height="43" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="897.0" y="1415.28" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="middle">Host BMC • Redfish over HTTPS</text>
+<rect x="1135" y="1388" width="444" height="43" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1357.0" y="1415.28" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="middle">2 DPU BMCs • Redfish over HTTPS</text>
+<rect x="679" y="1443" width="436" height="43" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="897.0" y="1469.94" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" fill="#152232" text-anchor="middle">Host OS • stock Scout registers with NICo</text>
+<rect x="1135" y="1443" width="444" height="43" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1357.0" y="1469.94" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" fill="#152232" text-anchor="middle">2 DPU OS instances • stock agents register with NICo</text>
+<text x="1126" y="1505" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#506273" text-anchor="middle">Modeled BMC power transitions drive container lifecycle</text>
+<rect x="1620" y="1343" width="490" height="171" rx="8" fill="#fafcfd" stroke="#43566a" stroke-width="1.4"/>
+<text x="1641" y="1371" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#152232" text-anchor="start">Rack devices</text>
+<rect x="1641" y="1391" width="448" height="42" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1865.0" y="1418.12" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="middle">6 Ethernet switches • management and data links</text>
+<rect x="1641" y="1445" width="448" height="42" rx="9" fill="#f4fafc" stroke="#00a9ce" stroke-width="1.2"/>
+<text x="1865.0" y="1471.78" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#152232" text-anchor="middle">9 NVLink switch trays • 8 power shelves</text>
+<text x="1865" y="1505" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#506273" text-anchor="middle">Tray and shelf serve their own management APIs</text>
+<rect x="639" y="1551" width="1491" height="32" rx="5" fill="#f0f8fb" stroke="#00a9ce" stroke-width="1.4"/>
+<text x="1384" y="1573" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#152232" text-anchor="middle">Rack networking • management interfaces, fabric bridges and per-DPU uplinks</text>
+<text x="35" y="1637" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#506273" text-anchor="start">The bundled NVL72 equipment.yaml defines the chassis identities, attachments and network interfaces.</text>
+<text x="35" y="1680" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#506273" text-anchor="start">© 2026 NVIDIA CORPORATION &amp; AFFILIATES. Licensed under the Apache License, Version 2.0.</text>
+</svg>

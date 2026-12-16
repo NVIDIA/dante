@@ -1,13 +1,26 @@
-# DSX OS Sim Lab
+# DSX OS Starter Kit
 
-DSX OS Sim Lab provides repeatable simulation labs and deployment, validation and
+DSX OS Starter Kit provides repeatable simulation labs and deployment, validation and
 diagnostics workflows for NVIDIA-accelerated infrastructure. It brings together
 an orchestration engine and blueprints for infrastructure lifecycle, AI agents,
 cloud environments and Omniverse streaming.
 
+Devlab is a blueprint that developers can use to set up an InfraSim simulation
+environment using containers.
+
+## Launch the VM-backed DSX lab from main
+
+Run the Starter Kit on your laptop to deploy NICo, RMS, StratumSIM, DPF, and the modeled VMs on your target host. Start Docker on your laptop. Have an SSH login with sudo access to a dedicated ARM64 Linux host that supports KVM and vhost-vsock. The agent will ask for any missing equipment dataset, source pins, or build inputs.
+
+1. **Open the [setup walkthrough](orchestration/blueprints/dsx/docs/guides/dante-setup.zip?raw=1).** Unzip it and open `dante-setup.html` in your browser. It includes the [setup skills ZIP](orchestration/blueprints/dsx/docs/guides/dante-setup-skills.zip?raw=1).
+2. **Enter your SSH login and workspace.** The default is `~/dsx-os-starter-kit`. Choose **Codex** or **Claude** beside a step to open its prompt in the desktop app. Expand **Prompt** to review the text.
+3. **Smoke test the lab.** Run the step 3 prompt. Review the eight workflow tasks, enrollment of the three modeled machines, and the NICo Infra UI check in your agent chat. Open the reported `/nico-ui/` link to explore the lab.
+
+[Source checkout](https://github.com/NVIDIA/dante/tree/main) · [Manual deployment guide on main](https://github.com/NVIDIA/dante/blob/main/orchestration/blueprints/dsx/skills/generate-dsx-workspace/references/full-deploy.md)
+
 ## How it works
 
-![DSX OS Sim Lab AI-assisted developer environment](orchestration/docs/assets/diagrams/dsx-developer-workflow.png)
+![DSX OS Starter Kit AI-assisted developer environment](orchestration/docs/assets/diagrams/dsx-developer-workflow.png)
 
 The reusable engine runs typed tasks, manages retries and checkpoints, and
 publishes live logs and reports. Each blueprint owns its workflows, component
@@ -21,11 +34,14 @@ diagrams live with the blueprint documentation.
 
 | Blueprint | Exercise it with | Guide |
 | --- | --- | --- |
-| DSX | `generate-dsx-workspace` for NICo, RMS, StratumSIM, DPF and modeled VMs; `use-ngc-bundle` for a requested published bundle. | [DSX guide](orchestration/blueprints/dsx/docs/index.md) |
+| DSX | **DSX OS Sim Starter Kit** deploys NICo, RMS, StratumSIM, DPF and vmctl. **Deploy DSX OS Starter Kit DevLab** deploys NICo, RMS, DPF and the full NVL72 DevLab rack. Native DevLab applies the bundled equipment YAML. Add **with Stratum SIM** to seed StratumSIM Builder with that design and apply its revision-one export. Use `generate-dsx-workspace` for these deployments and `use-ngc-bundle` for a named bundle. | [DSX guide](orchestration/blueprints/dsx/docs/index.md) |
 
 Cloud and GPU workflows require the corresponding target hardware, accounts
-and credentials. The DSX full profile uses an ARM64 Linux target with KVM and
-vhost-vsock, MicroK8s support and documented build-host prerequisites.
+and credentials. The Devlab workshop runs MicroK8s and its simulated components
+in containers on an ARM64 Linux target.
+The VM-backed profile also requires KVM and vhost-vsock. See the
+[Devlab deployment guide](orchestration/blueprints/dsx/examples/full-deploy-inputs/devlab.md)
+for the guestless profile and build-host prerequisites.
 Each blueprint's skill is the authority for its target and lifecycle sequence.
 
 ## Build a runner and use its skills
@@ -123,13 +139,13 @@ and `just test-blueprint dsx` from `orchestration/`.
 ## Status, support and contributions
 
 This is an initial open-source release, maintained on a best-effort basis
-without a guaranteed response time or service-level agreement.
+without a guaranteed response time or service-level agreement. The project is currently closed to outside contributions.
 See [support](SUPPORT.md), [security reporting](SECURITY.md),
 [contribution policy](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-DSX OS Sim Lab is licensed under the [Apache License 2.0](LICENSE). Third-party
+DSX OS Starter Kit is licensed under the [Apache License 2.0](LICENSE). Third-party
 components and separately licensed files are documented in
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).
 
@@ -153,22 +169,33 @@ directory, with the same
 and [license text](orchestration/blueprints/dsx/ui/server/nico_ui_dist/vendor/kubernetes-LICENSE)
 beside the embedded copy.
 
-The plugin under `orchestration/blueprints/dsx/ui/dsx-codex-plugin` is covered by DSX OS Sim Lab's
+The plugin under `orchestration/blueprints/dsx/ui/dsx-codex-plugin` is covered by DSX OS Starter Kit's
 [Apache-2.0 license](LICENSE). Include the root license when exporting the
 plugin for distribution outside this repository.
 
+The independently distributable developer workshop under `orchestration/blueprints/dsx/ui/workshop`
+retains its [Apache-2.0 license](orchestration/blueprints/dsx/ui/workshop/LICENSE),
+[API metadata license](orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata), and
+[provenance and notices](orchestration/blueprints/dsx/ui/workshop/NOTICE). Its NVIDIA Icons geometry
+is licensed under CC-BY-4.0; the upstream
+[license](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/LICENSE) and
+[attribution](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/NOTICE) are preserved.
+The Starter Kit icon retains its separate
+[NVIDIA branding license](orchestration/blueprints/dsx/ui/workshop/LICENSES/LicenseRef-NVIDIA-Branding.txt).
+DSX assembly includes these licenses in the embedded workshop bundle.
+
+The Devlab device plugin ships with [its Go dependency notices](LICENSES/Devlab-Go-notices.txt). The Devlab image also includes the package notices from its worker base and vendor Open vSwitch filesystem. The container runtime is installed separately on the target host.
+
 The NICo DPF assets from vmctl under
 [`orchestration/blueprints/dsx/lib/nico_vm/assets/reference`](orchestration/blueprints/dsx/lib/nico_vm/assets/reference)
-retain their upstream file-level licenses, chiefly Apache-2.0, covered by
-DSX OS Sim Lab's [root license](LICENSE). The reference source archive omits the
-redundant Apache-2.0 license copy. The mlx5 DMA driver source and Makefiles in this
-snapshot retain their `GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
+and the vmctl inputs fetched during DSX assembly retain their upstream file-level
+licenses, chiefly Apache-2.0, covered by DSX OS Starter Kit's [root license](LICENSE).
+The assembled mlx5 DMA driver source and Makefiles retain their `GPL-2.0-only` declarations. Their GNU GPL version 2 text is included in
 [the existing GPL license file](LICENSES/GPL-2.0-or-later.txt); the file name
 does not change those source files' version restriction. See
 `THIRD_PARTY_NOTICE` for the exact paths and attribution.
 
-The RShim userspace DMA C support under
-`orchestration/blueprints/dsx/lib/nico_vm/assets/reference/devices/rshim/guest` retains
+The RShim userspace DMA C support included by DSX assembly retains
 `GPL-2.0-or-later OR BSD-3-Clause`. Its
 [upstream daemon license](LICENSES/RShim-user-space-LICENSE) and the
 [GPL license text](LICENSES/GPL-2.0-or-later.txt) are distributed separately.
@@ -189,3 +216,8 @@ details.
 ## External materials
 
 NOTICE AND DISCLAIMER: This software automatically retrieves, accesses or interacts with external materials. Those retrieved materials are not distributed with this software and are governed solely by separate terms, conditions and licenses. You are solely responsible for finding, reviewing and complying with all applicable terms, conditions, and licenses, and for verifying the security, integrity and suitability of any retrieved materials for your specific use case. This software is provided "AS IS", without warranty of any kind. The author makes no representations or warranties regarding any retrieved materials, and assumes no liability for any losses, damages, liabilities or legal consequences from your use or inability to use this software or any retrieved materials. Use this software and the retrieved materials at your own risk.
+
+The DSX developer workshop retains its [source license](orchestration/blueprints/dsx/ui/workshop/LICENSE),
+[API metadata license](orchestration/blueprints/dsx/ui/workshop/LICENSE.api-metadata),
+[NVIDIA Icons license](orchestration/blueprints/dsx/ui/workshop/assets/nvidia-icons/LICENSE),
+and [branding terms](orchestration/blueprints/dsx/ui/workshop/LICENSES/LicenseRef-NVIDIA-Branding.txt).

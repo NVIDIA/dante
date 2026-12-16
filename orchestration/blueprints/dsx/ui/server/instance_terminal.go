@@ -39,9 +39,8 @@ type terminalTarget struct {
 	Route       string `json:"route"`
 }
 type terminalTicket struct {
-	target  terminalTarget
-	expires time.Time
-	bearer  string
+	target terminalTarget
+	bearer string
 }
 type instanceTerminalHandler struct {
 	profiles                  []terminalProfile
@@ -50,12 +49,10 @@ type instanceTerminalHandler struct {
 	baseURL, user, csrf, path string
 	networks                  []netip.Prefix
 	client                    *http.Client
-	mu                        sync.Mutex
-	setupMu                   sync.Mutex
-	tickets                   map[string]terminalTicket
-	active                    int
-	command                   func(context.Context, terminalTarget) *exec.Cmd
-	idleTimeout, lifetime     time.Duration
+	terminalSlots[terminalTicket]
+	setupMu               sync.Mutex
+	command               func(context.Context, terminalTarget) *exec.Cmd
+	idleTimeout, lifetime time.Duration
 }
 
 func randomTerminalToken() (string, error) {
@@ -85,7 +82,7 @@ func registerInstanceTerminal(m *http.ServeMux, conf Config) error {
 			return fmt.Errorf("terminal public_origin must be an HTTPS origin (HTTP is allowed only for the lab identity)")
 		}
 	}
-	h := &instanceTerminalHandler{config: c, profiles: profiles, requireUser: !development, baseURL: fmt.Sprintf("http://127.0.0.1:%d%sv2/org/%s/nico/", conf.Port, ui.NICoAPIBasePath, url.PathEscape(ui.Organization)), path: "/api/instance-ssh/", client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, tickets: map[string]terminalTicket{}, idleTimeout: 15 * time.Minute, lifetime: time.Hour}
+	h := &instanceTerminalHandler{config: c, profiles: profiles, requireUser: !development, baseURL: fmt.Sprintf("http://127.0.0.1:%d%sv2/org/%s/nico/", conf.Port, ui.NICoAPIBasePath, url.PathEscape(ui.Organization)), path: "/api/instance-ssh/", client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, idleTimeout: 15 * time.Minute, lifetime: time.Hour}
 	h.csrf, err = randomTerminalToken()
 	if err != nil {
 		return err
@@ -312,25 +309,11 @@ func (h *instanceTerminalHandler) create(w http.ResponseWriter, r *http.Request)
 		terminalError(w, 403, err.Error())
 		return
 	}
-	token, err := randomTerminalToken()
-	if err != nil {
-		terminalError(w, 500, "Could not create terminal session")
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for key, ticket := range h.tickets {
-		if time.Now().After(ticket.expires) {
-			delete(h.tickets, key)
-		}
-	}
-	if h.active >= 4 || len(h.tickets) >= 16 {
-		terminalError(w, 429, "All terminal slots are busy. Close an existing terminal and try again.")
-		return
-	}
 	bearer, _ := ctx.Value(terminalTokenKey{}).(string)
-	h.tickets[token] = terminalTicket{target: target, expires: time.Now().Add(30 * time.Second), bearer: bearer}
-	time.AfterFunc(30*time.Second, func() { h.mu.Lock(); delete(h.tickets, token); h.mu.Unlock() })
+	token, ok := h.issue(w, terminalTicket{target: target, bearer: bearer}, 4)
+	if !ok {
+		return
+	}
 	terminalJSON(w, 201, map[string]any{"ticket": token, "websocketPath": h.path + "connect", "target": target})
 }
 func (h *instanceTerminalHandler) connect(w http.ResponseWriter, r *http.Request) {
@@ -343,17 +326,11 @@ func (h *instanceTerminalHandler) connect(w http.ResponseWriter, r *http.Request
 		terminalError(w, 403, "Terminal ticket required")
 		return
 	}
-	h.mu.Lock()
-	ticket, ok := h.tickets[protocols[1]]
-	delete(h.tickets, protocols[1])
-	if !ok || time.Now().After(ticket.expires) || h.active >= 4 {
-		h.mu.Unlock()
-		terminalError(w, 403, "Terminal ticket expired or already used")
+	ticket, ok := h.consume(w, protocols[1], 4)
+	if !ok {
 		return
 	}
-	h.active++
-	h.mu.Unlock()
-	defer func() { h.mu.Lock(); h.active--; h.mu.Unlock() }()
+	defer h.release()
 	target, err := h.resolveProfile(context.WithValue(r.Context(), terminalTokenKey{}, ticket.bearer), ticket.target.InstanceID, ticket.target.Address, ticket.target.ProfileID)
 	if err != nil || target.TenantID != ticket.target.TenantID || target.UserID != ticket.target.UserID {
 		terminalError(w, 403, "Instance access changed. Reopen the terminal.")
@@ -411,103 +388,9 @@ func (h *instanceTerminalHandler) connect(w http.ResponseWriter, r *http.Request
 	// Closing the PTY hangs up the SSH session, including when the browser goes
 	// away. Reap the process on every exit path; never retain terminal output.
 	defer func() { _ = file.Close(); cancel(); _ = cmd.Wait() }()
-	var writeMu sync.Mutex
-	write := func(kind int, data []byte) error {
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		return conn.WriteMessage(kind, data)
-	}
-	status := func(kind, message string) {
-		payload, _ := json.Marshal(map[string]string{"type": kind, "message": message})
-		_ = write(websocket.TextMessage, payload)
-	}
-	status("starting", "Opening SSH connection")
-	outputDone := make(chan struct{})
-	go func() {
-		defer close(outputDone)
-		buf := make([]byte, 16*1024)
-		for {
-			n, e := file.Read(buf)
-			if n > 0 {
-				if write(websocket.BinaryMessage, buf[:n]) != nil {
-					return
-				}
-			}
-			if e != nil {
-				return
-			}
-		}
-	}()
-	inputDone := make(chan struct{})
-	activity := make(chan struct{}, 1)
-	conn.SetReadLimit(64 * 1024)
-	_ = conn.SetReadDeadline(time.Now().Add(75 * time.Second))
-	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(75 * time.Second)) })
-	go func() {
-		defer close(inputDone)
-		for {
-			var msg struct {
-				Type       string `json:"type"`
-				Data       string `json:"data"`
-				Cols, Rows uint16
-			}
-			if conn.ReadJSON(&msg) != nil {
-				return
-			}
-			switch msg.Type {
-			case "input":
-				if len(msg.Data) > 32*1024 {
-					return
-				}
-				if _, err := file.Write([]byte(msg.Data)); err != nil {
-					return
-				}
-				select {
-				case activity <- struct{}{}:
-				default:
-				}
-			case "resize":
-				if msg.Cols < 2 || msg.Cols > 400 || msg.Rows < 1 || msg.Rows > 200 {
-					return
-				}
-				_ = pty.Setsize(file, &pty.Winsize{Cols: msg.Cols, Rows: msg.Rows})
-			default:
-				return
-			}
-		}
-	}()
-	idle := time.NewTimer(h.idleTimeout)
-	defer idle.Stop()
-	ping := time.NewTicker(25 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case <-ping.C:
-			if write(websocket.PingMessage, nil) != nil {
-				return
-			}
-		case <-outputDone:
-			status("closed", "SSH session ended")
-			return
-		case <-inputDone:
-			return
-		case <-ctx.Done():
-			status("closed", "Session time limit reached. Reconnect to start a new session.")
-			return
-		case <-idle.C:
-			status("closed", "Session disconnected after inactivity. Reconnect when ready.")
-			return
-		case <-activity:
-			if !idle.Stop() {
-				select {
-				case <-idle.C:
-				default:
-				}
-			}
-			idle.Reset(h.idleTimeout)
-		}
-	}
+	streamTerminal(ctx, conn, file, file, func(cols, rows uint16) {
+		_ = pty.Setsize(file, &pty.Winsize{Cols: cols, Rows: rows})
+	}, h.idleTimeout, "starting", "Opening SSH connection")
 }
 
 // Register an already nonblocking descriptor with Go's poller. Setting O_NONBLOCK

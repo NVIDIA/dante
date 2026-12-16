@@ -1,0 +1,130 @@
+{
+  "example_site_id": "11111111-1111-4111-8111-111111111111",
+  "expected_machines": [
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "name": "nico-local-dpf-host-1",
+      "bmcMacAddress": "02:00:00:01:00:04",
+      "defaultBmcUsername": "root",
+      "defaultBmcPassword": "__HOST_PASSWORD__",
+      "chassisSerialNumber": "020000010004",
+      "fallbackDPUSerialNumbers": [
+        "MT020000010003"
+      ],
+      "isDpfEnabled": true,
+      "hostLifecycleProfile": {
+        "disableLockdown": true
+      },
+      "description": "DSX vmctl three-host DPF lab"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "name": "nico-local-dpf-host-2",
+      "bmcMacAddress": "02:00:00:02:00:04",
+      "defaultBmcUsername": "root",
+      "defaultBmcPassword": "__HOST_PASSWORD__",
+      "chassisSerialNumber": "020000020004",
+      "fallbackDPUSerialNumbers": [
+        "MT020000020003"
+      ],
+      "isDpfEnabled": true,
+      "hostLifecycleProfile": {
+        "disableLockdown": true
+      },
+      "description": "DSX vmctl three-host DPF lab"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "name": "nico-local-dpf-host-3",
+      "bmcMacAddress": "02:00:00:03:00:04",
+      "defaultBmcUsername": "root",
+      "defaultBmcPassword": "__HOST_PASSWORD__",
+      "chassisSerialNumber": "020000030004",
+      "fallbackDPUSerialNumbers": [
+        "MT020000030003"
+      ],
+      "isDpfEnabled": true,
+      "hostLifecycleProfile": {
+        "disableLockdown": true
+      },
+      "description": "DSX vmctl three-host DPF lab"
+    }
+  ],
+  "bmc_credentials": [
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:01:00:04",
+      "password": "__HOST_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:01:00:01",
+      "password": "__DPU_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:02:00:04",
+      "password": "__HOST_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:02:00:01",
+      "password": "__DPU_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:03:00:04",
+      "password": "__HOST_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "BMCRoot",
+      "username": "root",
+      "macAddress": "02:00:00:03:00:01",
+      "password": "__DPU_PASSWORD__"
+    }
+  ],
+  "uefi_credentials": [
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "Host",
+      "password": "__HOST_UEFI_PASSWORD__"
+    },
+    {
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "kind": "DPU",
+      "password": "__DPU_UEFI_PASSWORD__"
+    }
+  ],
+  "core_dynamic_config": {
+    "setting": "CREATE_MACHINES",
+    "value": "true",
+    "expiry": "60h"
+  },
+  "reexplore": {
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "action": "ReExplore",
+    "target": "EndpointIds",
+    "endpointIds": [
+      "192.168.50.10"
+    ]
+  },
+  "power": {
+    "action": "ForceRestart",
+    "acknowledgeAttachedInstance": false
+  },
+  "site_create": {
+    "name": "nico-local-dns-lab",
+    "description": "DSX vmctl training lab - only if a new Site is explicitly required"
+  }
+}

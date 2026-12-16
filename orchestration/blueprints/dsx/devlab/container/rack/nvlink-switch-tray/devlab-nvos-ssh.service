@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Tray-local NVOS SFTP service
+After=network.target
+ConditionPathExists=/usr/share/devlab/public-nvos
+ConditionPathExists=/etc/devlab/nvos-account
+
+[Service]
+EnvironmentFile=/etc/devlab/nvos-account
+ExecStartPre=/usr/local/libexec/devlab-nvos-ssh
+ExecStart=/usr/sbin/sshd -D -e -f /run/devlab-nvos-ssh/sshd_config
+StateDirectory=devlab-nvos-ssh
+RuntimeDirectory=devlab-nvos-ssh sshd
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

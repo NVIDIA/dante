@@ -164,9 +164,10 @@ manifest, using the target's existing `kubectl` (or `microk8s kubectl`).
 | `namespace` | string | `rms` | No | Dedicated RMS namespace. |
 | `release` | string | `rms` | No | DANTE-owned Helm release name, at most 53 characters. |
 | `database_mode` | string | `memory` | No | `memory` or `external`. |
-| `insecure` | boolean | `false` | No | Disposable-lab opt-in: plaintext RMS API and insecure outbound switch transport. |
+| `insecure` | boolean | `false` | No | Enable a plaintext RMS API for the lab. Outbound switch transport also uses plaintext unless `switch_mtls` is enabled. |
+| `switch_mtls` | boolean | `false` | No | Keep outbound switch mTLS enabled with a plaintext RMS API. Set `apiServer.dnsDomain`, `defaultSwitchDomain`, `switchCertCertificates`, and `clientTlsCertificates` under `values.apiServer` or in `values_path`. Reference separate switch server and RMS client Secrets in the RMS namespace. With a secure API, switch mTLS is already enabled. |
 | `image_pull_secret` | string | — | No | Existing registry Secret in the RMS namespace; site values may also supply pull Secrets. |
-| `wait_timeout_seconds` | integer | `600` | No | Helm operation deadline, 1–3600 seconds. |
+| `wait_timeout_seconds` | integer | `600` | No | Overall Helm, rollout and TCP readiness deadline, 1–3600 seconds. TCP connection attempts each allow five seconds, leaving time for an SSH transport reconnect within this deadline. |
 
 ## Source-build example
 
@@ -254,7 +255,7 @@ tasks:
         NICO_SKIP_RMS: "true"
 ```
 
-For a dedicated simulator Core, `prepare-nico-simulator-site` can consume the
+For a dedicated simulator Core, `deploy-devlab` can consume the
 preceding `deploy-rms` endpoint automatically. The fleet connector consumes the
 namespace/release result and checks Helm ownership before attaching BMC routing.
 

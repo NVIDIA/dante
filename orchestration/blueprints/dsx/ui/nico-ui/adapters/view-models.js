@@ -679,8 +679,11 @@
     const overall = String(health.overall || health.status || "").trim().toLowerCase();
     // Native NICo aggregate reports are healthy when their alert list is empty.
     // An absent or incomplete report must remain unknown.
+    // NICo REST can serialize empty slices in an aggregate host report as null.
+    const aggregate = health.source === "aggregate-host-health";
     const nativeReport = typeof health.source === "string" && health.source.trim()
-      && Array.isArray(health.alerts) && Array.isArray(health.successes);
+      && (Array.isArray(health.alerts) || (aggregate && health.alerts === null))
+      && (Array.isArray(health.successes) || (aggregate && health.successes === null));
     let status = "Unknown";
     if (alerts.length || ["unhealthy", "notready", "not ready", "degraded", "error", "failed"].includes(overall)) {
       status = "Degraded";

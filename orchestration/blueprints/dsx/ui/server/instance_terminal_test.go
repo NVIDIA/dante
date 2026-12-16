@@ -39,7 +39,7 @@ func terminalFixture(t *testing.T) (*instanceTerminalHandler, map[string]any) {
 		}
 	}))
 	t.Cleanup(api.Close)
-	h := &instanceTerminalHandler{config: tasks.VisualizerInstanceTerminalConfig{SiteIDs: []string{"site-a"}}, baseURL: api.URL + "/", user: "rocky", csrf: "test-csrf", path: "/terminal/", client: api.Client(), networks: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}, tickets: map[string]terminalTicket{}, idleTimeout: time.Minute, lifetime: time.Minute}
+	h := &instanceTerminalHandler{config: tasks.VisualizerInstanceTerminalConfig{SiteIDs: []string{"site-a"}}, baseURL: api.URL + "/", user: "rocky", csrf: "test-csrf", path: "/terminal/", client: api.Client(), networks: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}, idleTimeout: time.Minute, lifetime: time.Minute}
 	h.command = func(ctx context.Context, target terminalTarget) *exec.Cmd { return exec.CommandContext(ctx, "/bin/sh") }
 	return h, instance
 }

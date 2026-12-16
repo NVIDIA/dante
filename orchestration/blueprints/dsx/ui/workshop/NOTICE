@@ -1,0 +1,27 @@
+The API metadata in assets/contract.js is derived from NVIDIA Infra Controller
+rest-api/openapi/spec.yaml.
+
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+Source: https://github.com/dsx-ai-factory/infra-controller
+Local source commit: d7f1b5b675cbad7c7630389ea555d3e214b1ee1e
+The specification SHA-256 is embedded in assets/contract.js.
+
+The lesson content, design and browser simulated outcomes are new curriculum
+material. This prototype is not an official NVIDIA Academy course.
+
+The D icon in assets/dante-icon.png is copied unchanged from
+src/report-visualizer/src/assets/dante_logo_sm.png. Its NVIDIA branding
+classification is preserved in assets/dante-icon.png.license and
+LICENSES/LicenseRef-NVIDIA-Branding.txt. It is separate from the Apache-2.0
+API metadata above.
+
+The skill-download document/sparkle/arrow glyph is original curriculum artwork.
+
+DSX curated import
+Original curriculum and browser source are licensed under Apache-2.0 with
+permission from the workshop repository owner. Original repository:
+https://github.com/ahunnargikar-nvidia/dsx-sim-lab-workshop
+Snapshot commit: c1d6f9894bba60618d69d37fd3435e8e1d84ca55
+See PROVENANCE.json and INTEGRATION.md for adaptation and snapshot boundaries.
