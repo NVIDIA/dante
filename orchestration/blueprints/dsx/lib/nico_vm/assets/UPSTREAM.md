@@ -93,6 +93,14 @@ with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
 its bmc-mock Dockerfile uses, and `Cargo.lock.patch` was regenerated for its
 `Cargo.lock`.
 
+The default source moved again on 2026-12-16 to commit
+`a2cad48adaea511f408e35746216bd52164038f8` (infra-controller #10317). It adds
+the `supermicro_x13` host profile that csc-host's BMC runs, reports the boot
+override as `Disabled` when none is set, boots `UsbCd`, and answers a virtual
+media insert once the image is queued, fetching it again when the host resets.
+Those virtual media changes apply to every host profile. The toolchain image
+is unchanged, and `Cargo.lock.patch` was regenerated for its `Cargo.lock`.
+
 The adapter can also serve that cycle, and a Redfish `FullPowerCycle`, with
 a board power attachment: `--board-power`, which `nico-local/bmc/run-bmc.sh`
 passes when the host BMC's machine has vmctl-library's board power controller

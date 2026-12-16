@@ -13,7 +13,7 @@ import (
 )
 
 const DefaultBMCSourceRepository = "https://github.com/dsx-ai-factory/infra-controller.git"
-const DefaultBMCSourceRevision = "018bb3322d3c9cb58622e1cf01f0515e149f506e"
+const DefaultBMCSourceRevision = "a2cad48adaea511f408e35746216bd52164038f8"
 
 // BuildSupportImagesRequest builds container dependencies without starting VMs.
 // PXE outputs require a previously generated DPU disk and a boot artifact base.
