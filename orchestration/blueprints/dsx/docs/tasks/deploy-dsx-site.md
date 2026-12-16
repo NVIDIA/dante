@@ -35,6 +35,18 @@ The host BMCs force a Redfish `GracefulRestart` that their host does not
 complete in 4 minutes, for example when the host waits at its UEFI shell
 after a failed network boot. The DPU BMCs do not.
 
+The host BMCs of the three data hall units (`dh-host-bmc`, `dh2-host-bmc` and
+`dh3-host-bmc`) do not wait at all. They run a Redfish `GracefulRestart` as a
+`ForceRestart`: the host restarts at once, and a running OS is not shut down
+first. NICo sends `GracefulRestart` to an HPE BMC when it wants a hard
+restart. Served gracefully, a request that arrives while the host is in
+firmware, in a network boot or in the disk image writer stays pending, and
+the forced restart then hits whatever the host runs up to 4 minutes later.
+To restart one of these hosts with a clean shutdown, restart it from its OS,
+or send `GracefulShutdown` and then `On`: the BMCs serve `GracefulShutdown`
+as before. `dhs-host-bmc` and `csc-host-bmc` keep the graceful restart with
+the 4-minute limit.
+
 The host BMCs are bmc-mock BMCs. csc-host's BMC uses the `supermicro_x13`
 profile, as a production CSC is a Supermicro X13 rack server. Its system,
 manager and chassis IDs are `1`, its chassis reports the host's serial, and its

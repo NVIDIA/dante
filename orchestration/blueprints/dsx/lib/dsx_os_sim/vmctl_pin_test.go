@@ -114,3 +114,45 @@ func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
 		t.Errorf("found %d host BMCs, want the %d named ones", found, len(hosts))
 	}
 }
+
+// NICo sends GracefulRestart to an HPE BMC when it wants a hard restart. The host BMCs of the three data hall units
+// (dh, dh2, dh3) run it as ForceRestart, so a request that arrives while the host is in firmware or in the disk image
+// writer does not stay pending and restart the host later. run-bmc.sh refuses the setting on a profile that is not
+// HPE. No other guest sets it: the dhs and csc host BMCs keep the graceful restart, for hosts with a data volume.
+func TestDataHallHostBMCsRunGracefulRestartAsForceRestart(t *testing.T) {
+	const setting = "BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART"
+	hosts := map[string]bool{"dh-host-bmc": true, "dh2-host-bmc": true, "dh3-host-bmc": true}
+	found := 0
+	for name, vm := range readStack(t) {
+		var spec struct {
+			Env map[string]struct {
+				Value string `yaml:"value"`
+			} `yaml:"env"`
+		}
+		encoded, err := yaml.Marshal(vm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(encoded, &spec); err != nil {
+			t.Fatal(err)
+		}
+		legacy, set := spec.Env[setting]
+		switch {
+		case hosts[name]:
+			found++
+			if legacy.Value != "true" {
+				t.Errorf("%s: %s = %q, want true on a data hall host BMC", name, setting, legacy.Value)
+			}
+			if spec.Env["BMC_MACHINE_ROLE"].Value != "host" ||
+				!strings.HasPrefix(spec.Env["BMC_HARDWARE_PROFILE"].Value, "hpe_") {
+				t.Errorf("%s: %s needs a host BMC with an hpe_* profile, got role %q and profile %q", name, setting,
+					spec.Env["BMC_MACHINE_ROLE"].Value, spec.Env["BMC_HARDWARE_PROFILE"].Value)
+			}
+		case set:
+			t.Errorf("%s is not a data hall host BMC but sets %s", name, setting)
+		}
+	}
+	if found != len(hosts) {
+		t.Errorf("found %d data hall host BMCs, want the %d named ones", found, len(hosts))
+	}
+}

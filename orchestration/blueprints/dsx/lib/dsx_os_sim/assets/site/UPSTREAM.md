@@ -25,6 +25,27 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   then forces the restart after 4 minutes. The value stays below the vm
   daemon's 5-minute graceful shutdown timeout, so the shim forces the restart
   while the graceful one still runs. The DPU BMCs do not set it.
+- The host BMCs of the three data hall units (`dh`, `dh2`, `dh3`) also set
+  `BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART: "true"`, which `run-bmc.sh` passes to
+  the `vm-bmc-mock` adapter as `--hpe-ilo5-legacy-graceful-restart`. The
+  adapter then runs a Redfish `GracefulRestart` as `ForceRestart` and logs
+  `running GracefulRestart as ForceRestart`. NICo sends `GracefulRestart` to
+  an HPE BMC when it wants a hard restart. Served gracefully, a request that
+  arrives while the host is in firmware, in a network boot or in the disk
+  image writer stays pending, and the forced restart above then hits whatever
+  the host runs up to 4 minutes later, for example the disk image writer. On
+  these three BMCs the 4-minute limit therefore no longer applies to a
+  Redfish `GracefulRestart`; the setting stays for a stack that removes the
+  HPE one. `GracefulShutdown` and every other reset type are unchanged. A
+  `GracefulRestart` of a data hall host never shuts its OS down cleanly: these
+  hosts are tenant nodes that NICo images, with no data volume in the stack.
+  `dhs-host-bmc` and `csc-host-bmc` do not set it. `run-bmc.sh` accepts the
+  setting only for an `hpe_*` profile: `dhs-host-bmc` has one, and
+  `csc-host-bmc` uses `supermicro_x13`, where the setting is refused.
+  `dhs-host` is ingested by NICo like the data hall hosts, but it runs the
+  data hall's services on a data volume, where a restart without a clean
+  shutdown costs more, and the setting has not run there. `csc-host` is not
+  ingested by NICo: its BMC keeps the site credential.
 - The host BMCs of the four units the DPU BMC proxy follows (`dhs`, `dh`,
   `dh2`, `dh3`) set `BMC_TRAY_POWER_SETTLE_SECONDS: 30`, which `run-bmc.sh`
   passes to the `vm-bmc-mock` adapter. A unit on stock DPU BMC firmware
