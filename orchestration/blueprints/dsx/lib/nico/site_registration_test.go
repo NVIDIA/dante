@@ -16,7 +16,7 @@ func TestSimulatorSiteRegistrationUsesAPIAndPreservesExistingSite(t *testing.T) 
 	for _, mode := range []string{"new", "resume", "unowned", "protected"} {
 		t.Run(mode, func(t *testing.T) {
 			posts := 0
-			site := map[string]any{"id": "stratum-site", "name": "stratum-ds9", "description": "DANTE simulator deployment: ds9", "status": "Pending", "registrationToken": "never-report-this"}
+			site := map[string]any{"id": "stratum-site", "name": "stratum-demo", "description": "DANTE simulator deployment: demo", "status": "Pending", "registrationToken": "never-report-this"}
 			if mode == "unowned" {
 				site["description"] = "unrelated site"
 			}
@@ -30,7 +30,7 @@ func TestSimulatorSiteRegistrationUsesAPIAndPreservesExistingSite(t *testing.T) 
 					posts++
 					var payload map[string]string
 					assert.NilError(t, json.NewDecoder(r.Body).Decode(&payload))
-					assert.Equal(t, payload["name"], "stratum-ds9")
+					assert.Equal(t, payload["name"], "stratum-demo")
 					writeLifecycleJSON(t, w, http.StatusCreated, site)
 					return
 				}
@@ -46,7 +46,7 @@ func TestSimulatorSiteRegistrationUsesAPIAndPreservesExistingSite(t *testing.T) 
 				assert.Assert(t, strings.HasSuffix(r.URL.Path, "/site/stratum-site"))
 				writeLifecycleJSON(t, w, http.StatusOK, site)
 			})), false)
-			result, ops, err := session.EnsureSimulatorSite(context.Background(), "stratum-ds9", "ds9", protected)
+			result, ops, err := session.EnsureSimulatorSite(context.Background(), "stratum-demo", "demo", protected)
 			if mode == "protected" || mode == "unowned" {
 				assert.Assert(t, err != nil)
 				assert.Equal(t, posts, 0)
